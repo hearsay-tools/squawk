@@ -165,6 +165,26 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
   } } }])
 })
 
+it.each([1440, 390, 360])('links a closed pull request before Merge without opening or submitting at %i px', async width => {
+  await open('capture', width, 844)
+  const merge = kind('merge_pr')
+  const link = `${merge} a[data-slot="pr-chip"]`
+  browser.waitForFunction(`document.querySelector('${merge} [data-action="card-submit"]') !== null`)
+  expect(browser.evaluate(`document.querySelector('${link}').href`)).toBe('https://github.com/example/billing/pull/87')
+  expect(browser.count(`${merge} button a`)).toBe(0)
+  tabTo(`${merge} [data-action="open-decision"]`)
+  browser.press('Tab')
+  browser.waitForFunction(`document.activeElement.matches('${link}')`)
+  browser.press('Tab')
+  browser.waitForFunction(`document.activeElement.matches('${merge} [data-action="card-submit"]')`)
+  // Cancel only the external navigation, not the event's path through the row.
+  browser.evaluate(`document.querySelector('${link}').addEventListener('click', event => { event.preventDefault(); window.linkClicked = true }, { once: true })`)
+  browser.click(link)
+  browser.waitForFunction('window.linkClicked === true')
+  expectOpen('permission')
+  expect(browser.evaluate('window.writes')).toEqual([])
+})
+
 it('merges from the closed row in one click when the brief leaves nothing to decide', async () => {
   await open('capture')
   browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-action="card-submit"]') !== null`)

@@ -74,7 +74,7 @@ The sentence on Tower depends on what waits:
 
 - **Which decisions, and their order,** do not change: required tiers first, then oldest first. Decisions of one task stay together.
 - **The first decision is open** at 768 px and wider. On a phone it is open too (today none is).
-- **A closed row** has the diamond, the task title, a second line with the kind, the title of the card and the wait, and one button. The squawk code ends the second line. Two decisions of one task are two rows.
+- **A closed row** has the diamond, the task title, a second line with the kind, the title of the card and the wait, and one button. The squawk code ends the second line. If the card names a pull request, its number links to the pull request beside the button, or below the second line on a phone. Two decisions of one task are two rows.
 - **The button** does the work only when nothing is left to read: **Done** on a manual item with no required field, and **Merge** when the brief leaves nothing to decide, as today. Every other row has **Open** or **Review**, which opens it. A permission is never allowed from a closed row.
 - **After an answer** the next decision opens in place. The route and the scroll position do not change.
 - **Typed text stays** with its decision while the user moves to another row and back, until the browser page closes or the decision ends. A new wait or failure on the same task starts empty. When a card changes, keep only the edits that still fit its fields. A failed send after a move names the decision without moving focus.
