@@ -210,7 +210,7 @@ export class RunRecovery {
     this.answerRecoveredRoutedQuestions(inScope);
     // The rest re-arms wakes from durable state and is idempotent, so it runs for every live run
     // even after one adopted family: anything the recovery window held back goes out now.
-    this.rearmRecoveredWakes(inScope);
+    this.rearmRecoveredWakes();
     // Re-arm usage-limit resumes (spec 2026-08-03-auto-resume-after-usage-limit): the wait is
     // routinely longer than a Squawk session, so the deadline is durable and the timer is rebuilt
     // from it. `pump()` reconciles again on every sweep, so this is the fast path, not the only
@@ -267,6 +267,8 @@ export class RunRecovery {
   /** Recovery's first pass over the live set: the input state a dead controller left behind. */
   private recoverUnreadInputs(inScope: (run: RunRecord) => boolean): void {
     for (const run of this.context.store.queries.listRuns().filter(inScope)) {
+      // Terminal updates can cancel the last wait before reconcileAll sees the submitted card.
+      this.repairBeforeCancel(run);
       // A restarted controller cannot answer an old transport's permission RPC.
       if (!this.facade.isActive(run.id) && run.hasPendingPermission) {
         // A permission wait interrupted an unfinished native turn. Route it
@@ -547,25 +549,22 @@ export class RunRecovery {
     for (const run of this.context.store.queries.listRuns().filter(inScope)) if (supervisorIdOf(run) !== undefined) this.peers.inputDelivery.answerRoutedQuestion(run.id);
   }
 
-  private repairBeforeCancel(run: RunRecord, inScope: (run: RunRecord) => boolean): void {
+  private repairBeforeCancel(run: RunRecord): void {
     const store = this.context.store;
-    if (run.status !== 'failed' || !inScope(run) || store.unavailable || run.archived || !canReconcileMessage(run)) return;
+    if (run.status !== 'failed' || !run.waits?.length || store.unavailable || run.archived || !canReconcileMessage(run)) return;
     if (run.cards?.some(card => card.phase === 'submitted' && card.outcomeData?.messageBinding) && claimRunFamily(store, run)) {
       repairMessageAnswers(store, run.id);
     }
   }
 
   /** Re-arms each live run's waits, or queues the wake it owes. */
-  private rearmRecoveredWakes(inScope: (run: RunRecord) => boolean): void {
+  private rearmRecoveredWakes(): void {
     for (const run of this.context.store.queries.listRuns()) {
       // A terminal row keeps its waits (and stays live) until something cancels them. A failed run
       // that owes results keeps them for a human, and its open waits still resolve without a wake.
       if (run.waits?.length && holdsOwedResults(run)) this.peers.waitEngine.rearm(run);
-      else if (run.waits?.length && !['running', 'waiting', 'queued'].includes(run.status)) {
-        // Cancelling the last wait removes a failed, submitted-only row from card recovery.
-        this.repairBeforeCancel(run, inScope);
-        this.peers.waitEngine.cancelAll(run.id);
-      } else if (run.waits?.length) this.peers.wakeAdmission.queueWaitWake(run.id);
+      else if (run.waits?.length && !['running', 'waiting', 'queued'].includes(run.status)) this.peers.waitEngine.cancelAll(run.id);
+      else if (run.waits?.length) this.peers.wakeAdmission.queueWaitWake(run.id);
       // A message the recovery window held back is a wake of its own (hearsay-tools/cezarion#1235).
       else if (['running', 'waiting', 'queued'].includes(run.status) && this.peers.wakeAdmission.owesWake(run)) this.peers.wakeAdmission.queueWaitWake(run.id);
       // The wake above may carry the answer that closed a question: the wait it needed goes now.

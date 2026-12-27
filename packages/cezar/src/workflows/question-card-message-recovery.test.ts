@@ -295,11 +295,12 @@ describe('message answer interrupted before card close', () => {
     });
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('before projection');
     stop.mockRestore();
-    await until(() => wire.inputs().includes('human-answer'));
-    store.persistence.flush();
+    const events = eventCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    expect(openCardBarrierWait(disk[0])?.cardIds).toContain(disk[0].cards[0].id);
     disk[0].status = RUN_STATUS.failed;
-    await restart(false, disk, eventCheckpoint());
+    await until(() => wire.inputs().includes('human-answer'));
+    await restart(false, disk, events);
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
