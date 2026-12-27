@@ -14,7 +14,6 @@ import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { cardWaitEntry, formatCardBarrierResultText, waitSelectors } from './wait-kinds.ts';
 import { processWaitCompletionObligation } from './process-wait-obligation.ts';
-import { atContinue } from './launch-read-resolver.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
 
 export { formatCardBarrierResultText };
@@ -251,7 +250,7 @@ export function reconcileCardBarrier(store: RunStore, waitEngine: WaitEngine, ru
 
   if (remaining.length === 0) {
     if (outcomes.length > 0) {
-      const pending = atContinue.checkpoint(run) && cards.some(card => barrier.cardIds.includes(card.id)
+      const pending = run.continuationMessage?.origin === 'human' && cards.some(card => barrier.cardIds.includes(card.id)
         && card.phase === 'submitted' && card.outcomeData?.acceptedMessage === 'continue');
       waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes } satisfies CardBarrierResolvePayload,
         undefined, undefined, pending ? { queueWake: false } : undefined);

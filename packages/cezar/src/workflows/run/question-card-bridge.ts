@@ -114,15 +114,23 @@ function recoveredQuestionOutcome(
 
 /** Only a receipt stamped on this exact submit counts. In particular a human checkpoint
  * with the same step name, a transcript message and a prior attempt are not receipts. */
-function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard, askSeq: number): boolean {
+export function hasMessageReceipt(runId: string, card: SupervisorCard): boolean {
+  const askSeq = questionCardAskSeq(card);
   const token = card.submitToken;
   const values = card.submittedValues;
   const via = values?.acceptedMessage;
-  if (!token || (via !== 'live' && via !== 'continue')
-    || values?.messageBinding !== messageBinding({ runId, cardId: card.id, askSeq, token })) return false;
+  return askSeq !== undefined && !!token && (via === 'live' || via === 'continue')
+    && values?.messageBinding === messageBinding({ runId, cardId: card.id, askSeq, token });
+}
+
+function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard): boolean {
+  if (!hasMessageReceipt(runId, card)) return false;
+  const run = store.getRun(runId);
+  const answer = card.submittedValues?.messageAnswer;
   closeQuestionCard(store, waitEngine, runId, card.id, {
     phase: 'submitted', from: 'submitting', resolvedBy: 'operator', barrier: 'detach',
-    queueWake: via !== 'continue' || !atContinue.checkpoint(store.getRun(runId)),
+    answer: typeof answer === 'string' ? answer : undefined,
+    queueWake: run?.status !== 'failed' && (card.submittedValues?.acceptedMessage !== 'continue' || !atContinue.checkpoint(run)),
   });
   return true;
 }
@@ -153,7 +161,7 @@ export function reconcileSubmittingAskQuestionCard(
   const run = store.getRun(runId);
   if (askSeq === undefined || !run?.cards?.length || card.phase !== 'submitting') return false;
   if (store.unavailable || store.claims.writeRefusal(runId)) return true;
-  if (card.submittedValues?.messageBinding !== undefined) return recoverMessage(store, waitEngine, runId, card, askSeq);
+  if (card.submittedValues?.messageBinding !== undefined) return recoverMessage(store, waitEngine, runId, card);
   if (!isNativeQuestionCard(card) && card.key !== questionCardKeyForAsk(askSeq)) return false;
   const facts = store.transcriptFacts.transcriptFacts(runId);
   const checkpoint = atContinue.checkpoint(run);

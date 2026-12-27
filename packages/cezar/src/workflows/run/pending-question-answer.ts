@@ -252,13 +252,14 @@ export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a 
 /** A message answer uses a fresh submit token, never the caller's retry ID. The binding lives
  * on the card, so reopening strips it and replacing a checkpoint cannot erase its receipt. */
 export interface CardMessageAttempt {
+  readonly text: string;
   readonly token: string;
   readonly cardId: string;
   readonly askSeq: number;
   readonly runId: string;
 }
 
-export function messageBinding(attempt: CardMessageAttempt): string {
+export function messageBinding(attempt: Omit<CardMessageAttempt, 'text'>): string {
   return uuidFrom(`card-message:${attempt.runId}:${attempt.cardId}:${attempt.askSeq}:${attempt.token}`);
 }
 
@@ -269,7 +270,7 @@ export function messageReceiptPatch(run: RunRecord | undefined, attempt: CardMes
     throw new Error('Question message attempt is no longer current');
   }
   return { cards: run.cards.map(entry => entry === card ? {
-    ...card, submittedValues: { ...card.submittedValues, acceptedMessage: via },
+    ...card, submittedValues: { ...card.submittedValues, acceptedMessage: via, messageAnswer: attempt.text },
   } : entry) };
 }
 

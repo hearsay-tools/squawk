@@ -1,7 +1,10 @@
 import '../server/start-task-card.testkit.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
@@ -9,7 +12,7 @@ import { recovered } from './question-settlement-crash.testkit.ts';
 import { toPastedContent } from './pasted-content.ts';
 import { openCardBarrierWait } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
-import { controlledWire, eventCheckpoint, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { controlledWire, eventCheckpoint, manager, parent, restart, root, semaphore, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
 afterEach(() => { vi.restoreAllMocks(); });
@@ -31,7 +34,7 @@ async function ask() {
 function stopBeforeClose() {
   const update = store.updateRun.bind(store);
   return vi.spyOn(store, 'updateRun').mockImplementation((id, patch) => {
-    if (patch.cards?.some(card => card.phase === 'submitted')) throw new Error('stop before close');
+    if (patch.cards?.some(card => card.kind === 'question' && card.phase === 'submitted')) throw new Error('stop before close');
     return update(id, patch);
   });
 }
@@ -60,8 +63,10 @@ describe('message answer interrupted before card close', () => {
   });
 
   it('retains the picked Continue and detaches the card on restart', async () => {
-    const { id, askSeq } = await ask();
+    const { id, askSeq, wire } = await ask();
     await reload();
+    controlledWire({ replay: true });
+    const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     const stop = stopBeforeClose();
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, askSeq, continueWith: { runner: 'claude', effort: 'high' } })).toThrow('stop before close');
     stop.mockRestore();
@@ -70,6 +75,37 @@ describe('message answer interrupted before card close', () => {
     expect(store.getRun(id)?.cards?.[0]?.phase).toBe('submitted');
     expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
     expect(store.getRun(id)?.effort).toBe('high');
+    capacity.mockRestore();
+    await semaphore.release();
+    await until(() => wire.inputs().includes('human-answer') && !store.getRun(id)?.continuationMessage && store.getRun(id)?.status === RUN_STATUS.waiting);
+    await reload();
+    expect(manager.isActive(id)).toBe(false);
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    // The runner capability probe has no task ID. Count only the initial task and its Continue.
+    expect(wire.inputs().split('\n').filter(line => line.endsWith(`task=${id} start`))).toHaveLength(2);
+  });
+
+  it('delivers an owed sibling outcome once without replaying the image answer', async () => {
+    const { id, wire, askSeq } = await ask();
+    const sibling = await manager.handleCardAction(id, {
+      action: 'set', kind: 'manual', title: 'Approve schema', blocking: true, notify: 'while-open',
+    }, toolGenerationOf(id));
+    if (!sibling.ok) throw new Error(sibling.message);
+    await submitAsShown(manager, store, id, sibling.card.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
+    expect(openCardBarrierWait(store.getRun(id))?.outcomes).toHaveLength(1);
+    const stop = stopBeforeClose();
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('stop before close');
+    stop.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    controlledWire({ replay: true });
+    await reload();
+    await until(() => store.getRun(id)?.agentInputs?.some(input => input.text.includes('Approve schema') && !!input.deliveredAt) === true);
+    await reload();
+    const owed = store.getRun(id)?.agentInputs?.filter(input => input.text.includes('Approve schema'));
+    expect(owed).toHaveLength(1);
+    expect(owed?.[0]?.text).not.toContain(answer);
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
   });
 
   it('repairs missing answer bookkeeping and preserves the other open card and retry ID', async () => {
@@ -109,10 +145,43 @@ describe('message answer interrupted before card close', () => {
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('no receipt');
     expect(resume).not.toHaveBeenCalled();
     stop.mockRestore();
-    await until(() => wire.inputs().includes('human-answer'));
-    await reload();
     expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
+    await until(() => wire.inputs().includes('human-answer'));
     expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    expect(manager.answerPendingQuestion(id, { source: 'user', text: 'manual retry', askSeq }).ok).toBe(true);
+  });
+
+  it('retains a committed long answer on a failed run without waking it', async () => {
+    const { id, askSeq, wire } = await ask();
+    const text = answer.repeat(100);
+    const update = store.updateRun.bind(store);
+    const stop = vi.spyOn(store, 'updateRun').mockImplementation((runId, patch) => {
+      const saved = update(runId, patch);
+      if (patch.cards?.some(card => card.submittedValues?.acceptedMessage)) throw new Error('receipt committed');
+      return saved;
+    });
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text, images, askSeq })).toThrow('receipt committed');
+    stop.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    disk[0].status = RUN_STATUS.failed;
+    await restart(false, disk, eventCheckpoint());
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
+      expect(store.getRun(id)?.cards?.[0]).toMatchObject({ phase: 'submitted', outcomeData: { formattedAnswer: text } });
+      expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toMatchObject([{ answer: text }]);
+      expect(manager.isActive(id)).toBe(false);
+    }
+  });
+
+  it('uses the normal image-only summary for a recovered receipt', async () => {
+    const { id, askSeq } = await ask();
+    const stop = stopBeforeClose();
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: '', images, askSeq })).toThrow('stop before close');
+    stop.mockRestore();
+    await reload();
+    expect(store.getRun(id)?.cards?.[0]).toMatchObject({ phase: 'submitted', outcomeSummary: 'Answered' });
   });
 
   it('ignores a receipt from a different attempt', async () => {
@@ -128,15 +197,19 @@ describe('message answer interrupted before card close', () => {
 
   it('reopens after preparation alone and accepts a manual retry', async () => {
     const { id, askSeq, card } = await ask();
+    let prepared: readonly unknown[] = [];
     const append = store.eventLog.appendEvent.bind(store.eventLog);
     const stop = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
       const saved = append(runId, event);
-      if (event.type === 'user-message') throw new Error('prepared only');
+      if (event.type === 'user-message') {
+        prepared = readPersistedRuns(join(root, '.ai/squawk'));
+        throw new Error('prepared only');
+      }
       return saved;
     });
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: '', images, askSeq })).toThrow('prepared only');
     stop.mockRestore();
-    await reload();
+    await restart(false, prepared, eventCheckpoint());
     expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual([card.id]);
     expect(manager.answerPendingQuestion(id, { source: 'user', text: 'retry', askSeq }).ok).toBe(true);
   });
