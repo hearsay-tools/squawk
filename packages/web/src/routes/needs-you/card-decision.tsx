@@ -171,7 +171,7 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
 function OpenCard(props: CardProps) {
   const { run, projectId, card } = props
   const delivery = useAskAnswer(run, projectId)
-  const tower = useDecisionDraft(projectId, run.id, card.id, card.updatedAt)
+  const tower = useDecisionDraft(projectId, run.id, card.id)
   const { renderCard, engineDraftStore } = useRowControls(props, delivery, tower)
   const ui = run.cardUis?.[card.id]
   // A checklist entry is its own decision here, not a tab containing every manual item.

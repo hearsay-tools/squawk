@@ -16,17 +16,16 @@ interface DecisionDraft {
 
 const empty: DecisionDraft = { edits: {}, picks: {}, text: '', edited: false }
 
-/** A card has its own version. A reply or failure belongs to one wait, not to the whole task. */
+/** A card id names one decision. A reply or failure belongs to one wait, not to the whole task. */
 export function stateVersion(run: RunSummary, kind: string) {
   const time = kind === 'reply' ? run.humanWaitSince ?? run.replySince : run.finishedAt
-  return time ?? JSON.stringify([run.startedAt ?? run.createdAt, run.statePreview?.text, run.error])
+  return time ?? run.startedAt ?? run.createdAt
 }
 
-function stillOpen(run: RunSummary, decision: string, version: string) {
+function stillOpen(run: RunSummary, decision: string, version: string | null) {
   const row = needsYouGroups([run])[0]?.rows.find(item => item.id === decision)
   if (!row) return false
-  // Older indexes have no content version. The next detail read can check it.
-  return row.card ? !row.card.updatedAt || row.card.updatedAt === version : stateVersion(run, row.kind) === version
+  return row.card !== undefined || stateVersion(run, row.kind) === version
 }
 
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
@@ -34,7 +33,7 @@ const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
   const prune = (lookup: (project: string, runId: string) => RunSummary | null | undefined) => {
     for (const key of store.keys('tower')) {
-      const [project, runId, decision, version] = JSON.parse(key) as [string, string, string, string]
+      const [project, runId, decision, version] = JSON.parse(key) as [string, string, string, string | null]
       const run = lookup(project, runId)
       if (run === null || (run && !stillOpen(run, decision, version))) store.drop('tower', key)
     }
@@ -56,7 +55,7 @@ const useStore = pageDraftStore(client => {
   return store
 })
 
-export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string) {
+export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null) {
   const store = useStore()
   const key = JSON.stringify([projectId, runId, decision, version])
   const read = () => store.read('tower', key)

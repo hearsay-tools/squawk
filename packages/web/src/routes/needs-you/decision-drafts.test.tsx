@@ -1,12 +1,13 @@
 // real-clock: fixed timestamps distinguish successive requests, not their age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
-import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { stateVersion } from '@/lib/decision-drafts'
+import { runIndexEntrySchema, runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
 import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
@@ -53,14 +54,15 @@ function mount(target: ApiRun) {
     </QueryClientProvider></MemoryRouter>),
     back: () => view.rerender(page([target, other])),
     settle: () => publish(makeRunRecord({ id: 'target', status: RUN_STATUS.done })),
-    replace: (next: ApiRun) => { target = next; publish(next); view.rerender(page([target, other])) },
+    replace: (next: ApiRun) => { target = next; act(() => { publish(next); client.setQueryData(queryKeys.runs.detail(next.id, 'project'), next) }); view.rerender(page([target, other])) },
   }
 }
 
-it('keeps human fields and engine picks only for the open card version, not resolved engine defaults', async () => {
+it('keeps compatible human fields and engine picks on card replacement, not resolved engine defaults', async () => {
   const run = { ...makeRunRecord({ id: 'target', status: RUN_STATUS.running, cards: [card] }),
     cardUis: { [card.id]: { fields: [
-      { type: 'text', id: 'note', label: 'Note' }, { type: 'engine', id: 'engine', label: 'Agent' },
+      { type: 'text', id: 'note', label: 'Note' }, { type: 'text', id: 'target', label: 'Target', defaultValue: 'old' },
+      { type: 'text', id: 'mode', label: 'Mode' }, { type: 'engine', id: 'engine', label: 'Agent' },
     ] } } } satisfies ApiRun
   const page = mount(run)
   page.open('manual')
@@ -78,11 +80,18 @@ it('keeps human fields and engine picks only for the open card version, not reso
   page.open('manual')
   expect(await screen.findByDisplayValue('Ship')).toBeTruthy()
   expect(screen.getByText('Runner: codex')).toBeTruthy()
-  page.open('reply')
-  page.replace({ ...run, cards: [{ ...card, updatedAt: later }] })
+  fireEvent.change(screen.getByRole('textbox', { name: /Mode/ }), { target: { value: 'public' } })
+  page.replace({ ...run, cards: [{ ...card, updatedAt: later }], cardUis: { [card.id]: { fields: [
+    { type: 'text', id: 'note', label: 'Note' }, { type: 'text', id: 'target', label: 'Target', defaultValue: 'new' },
+    { type: 'toggle', id: 'mode', label: 'Public' }, { type: 'engine', id: 'engine', label: 'Agent' },
+  ] } } })
+  expect(await screen.findByText('This card changed. Check it before you submit.')).toBeTruthy()
+  expect(screen.getByDisplayValue('Ship')).toBeTruthy()
+  expect(screen.getByDisplayValue('new')).toBeTruthy()
+  expect(screen.getByRole('switch', { name: /Public/ }).getAttribute('aria-checked')).toBe('false')
+  page.leave()
+  page.settle()
   expect(hasUnsentInput()).toBe(false)
-  page.open('manual')
-  expect(await screen.findByRole('textbox', { name: /Note/ })).toHaveProperty('value', '')
 })
 
 it.each(['reply', 'failed'])('keeps the %s text only for this wait or failure', async kind => {
@@ -128,4 +137,28 @@ it('keeps a free-text answer and comment across rows and releases both when sett
   expect(screen.getByDisplayValue('Before noon')).toBeTruthy()
   page.settle()
   await waitFor(() => expect(hasUnsentInput()).toBe(false))
+})
+
+
+it.each(['reply', 'failed'])('uses the same %s identity from detail, project and workspace even without a time', kind => {
+  for (const time of [first, undefined]) {
+    const run = makeRunRecord(kind === 'reply' ? { status: RUN_STATUS.waiting, replySince: time }
+      : { status: RUN_STATUS.failed, finishedAt: time })
+    const detail = toRunSummary(run)
+    const list = runSummarySchema.parse(detail)
+    const index = runIndexEntrySchema.parse({ ...detail, projectId: 'project' })
+    expect(stateVersion(detail, kind)).toBe(time ?? run.startedAt ?? run.createdAt)
+    expect(stateVersion(list, kind)).toBe(stateVersion(detail, kind))
+    expect(stateVersion(index, kind)).toBe(stateVersion(detail, kind))
+  }
+})
+
+it('allows a new wait of the open task as soon as both reads agree', async () => {
+  const run = makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, replySince: first })
+  const page = mount(run)
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'First' } })
+  page.replace({ ...run, replySince: later })
+  page.open('reply')
+  expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
+  expect(hasUnsentInput()).toBe(false)
 })
