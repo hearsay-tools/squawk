@@ -119,15 +119,19 @@ export function useProjectMatch(pattern: string): ReturnType<typeof matchPath> {
 }
 
 /** Drop-in `react-router` `Link` that keeps the target inside the active project. */
-export function Link({ to, ...props }: LinkProps & { ref?: React.Ref<HTMLAnchorElement> }) {
+export function Link({ to, state, ...props }: LinkProps & { ref?: React.Ref<HTMLAnchorElement> }) {
   const toScoped = useProjectPath()
-  return <RouterLink {...props} to={toScoped(to)} />
+  const location = useLocation()
+  const panelState = location.state && typeof location.state === 'object' && '__newTaskPanel' in location.state ? location.state : undefined
+  return <RouterLink {...props} to={toScoped(to)} state={state ?? panelState} />
 }
 
 /** Drop-in `NavLink` — the scoped `to` also keeps its own active matching correct. */
-export function NavLink({ to, ...props }: NavLinkProps & { ref?: React.Ref<HTMLAnchorElement> }) {
+export function NavLink({ to, state, ...props }: NavLinkProps & { ref?: React.Ref<HTMLAnchorElement> }) {
   const toScoped = useProjectPath()
-  return <RouterNavLink {...props} to={toScoped(to)} />
+  const location = useLocation()
+  const panelState = location.state && typeof location.state === 'object' && '__newTaskPanel' in location.state ? location.state : undefined
+  return <RouterNavLink {...props} to={toScoped(to)} state={state ?? panelState} />
 }
 
 /**
