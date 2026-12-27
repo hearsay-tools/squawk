@@ -94,6 +94,24 @@ describe('Toaster', () => {
     }
   })
 
+  it('reserves the rendered stack height above a tall sheet until dismissal', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 300)
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 87, 190, 66))
+    try {
+      render(<><div role="dialog" data-swipe-phase="idle" data-state="open" /><Toaster /></>)
+      const sheet = screen.getByRole('dialog')
+      Object.defineProperty(sheet, 'offsetHeight', { value: 241 })
+      act(() => toast('Saved'))
+      expect(sheet.style.maxBlockSize).toBe('135px')
+      act(() => vi.advanceTimersByTime(5200))
+      expect(sheet.style.maxBlockSize).toBe('')
+    } finally {
+      rect.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
   it('animates in on open and out on close, only when motion is allowed', () => {
     render(<Toaster />)
