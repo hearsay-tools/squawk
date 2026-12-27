@@ -67,6 +67,24 @@ describe('measurePhoneToastPlacement', () => {
     expect(measurePhoneToastPlacement(doc, win).top).toContain('152px')
   })
 
+  it('bounds a long notification between a two-line header and the raised task dock', () => {
+    const { doc, win } = fixture()
+    Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 0 } })
+    const header = doc.createElement('header')
+    header.dataset.slot = 'mobile-top-bar'
+    header.getBoundingClientRect = () => box(0, 390, 75)
+    const dock = doc.createElement('footer')
+    dock.dataset.slot = 'thread-dock'
+    dock.getBoundingClientRect = () => box(340, 390, 180)
+    doc.body.append(header, dock)
+
+    const style = measurePhoneToastPlacement(doc, win)
+    expect(style.bottom).toContain('516px')
+    expect(style.maxHeight).toBe('var(--toast-room)')
+    expect(style).toHaveProperty('--toast-room',
+      'calc(844px - max(87px, var(--toast-safe-top)) - max(516px, var(--toast-safe-bottom)))')
+  })
+
   it('stays above the visual viewport when the keyboard covers the bottom controls', () => {
     const { doc, win } = fixture()
     Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 0 } })

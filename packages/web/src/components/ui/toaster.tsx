@@ -195,7 +195,7 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
       // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
       // back to the top so its controls remain readable.
       style={style}
-      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))]"
+      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 max-md:overflow-y-auto max-md:overscroll-contain [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))]"
     >
       {current.map((item) => {
         const action = item.action
@@ -225,7 +225,7 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
                 }
               : {})}
             className={cn(
-              'pointer-events-auto max-w-[min(360px,calc(100vw-32px))] rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
+              'pointer-events-auto max-md:shrink-0 max-w-[min(360px,calc(100vw-32px))] rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
               // tw-animate-css utilities (imported in styles/index.css), the same vocabulary the
               // shadcn primitives use. motion-safe: so `prefers-reduced-motion` keeps the instant
               // appear/disappear it had before.
@@ -242,7 +242,7 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
               className={cn(
                 'min-w-0 break-words whitespace-pre-line',
                 scrollable &&
-                  'block flex-1 max-h-[min(60vh,360px)] overflow-y-auto overscroll-contain rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
+                  'block flex-1 max-h-[min(60vh,360px,calc(var(--toast-room,100dvh)-22px))] overflow-y-auto overscroll-contain rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
               )}
             >
               {item.message}

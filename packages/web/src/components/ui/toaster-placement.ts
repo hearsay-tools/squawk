@@ -15,27 +15,36 @@ function boxes(doc: Document, selector: string): DOMRect[] {
     .filter((box) => box.width > 0 && box.height > 0 && box.bottom > 0)
 }
 
+type PhonePlacement = CSSProperties & { '--toast-room': string }
+
 /** Chrome can already include the safe area or move above the keyboard. Count each inset once. */
-export function measurePhoneToastPlacement(doc: Document, win: Window): CSSProperties {
+export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePlacement {
   const viewport = viewportInsets(win)
-  if (boxes(doc, BOTTOM_SHEET).length) {
-    const top = Math.max(viewport.top, ...boxes(doc, HEADER).map((box) => box.bottom)) + GAP
-    return { top: `max(${top}px, var(--toast-safe-top))` }
+  const above = Math.max(viewport.top, ...boxes(doc, HEADER).map((box) => box.bottom)) + GAP
+  const top = `max(${above}px, var(--toast-safe-top))`
+  const sheet = boxes(doc, BOTTOM_SHEET).length > 0
+  const covered = sheet ? [] : boxes(doc, FOOTERS).map((box) => win.innerHeight - box.top)
+  const below = Math.max(viewport.bottom, ...covered) + GAP
+  const bottom = `max(${below}px, var(--toast-safe-bottom))`
+  const room = `${win.innerHeight}px - ${top} - ${bottom}`
+  return {
+    ...(sheet ? { top } : { bottom }),
+    // Leave at least half the clear band for sheet controls, even for a stack of actions.
+    '--toast-room': sheet ? `calc((${room}) / 2)` : `calc(${room})`,
+    maxHeight: 'var(--toast-room)',
   }
-  const covered = boxes(doc, FOOTERS).map((box) => win.innerHeight - box.top)
-  const bottom = Math.max(viewport.bottom, ...covered) + GAP
-  return { bottom: `max(${bottom}px, var(--toast-safe-bottom))` }
 }
 
 /** While a toast is visible, follow both resizes and replacement of shell controls on navigation. */
 export function useToastPlacement(): CSSProperties | undefined {
   const desktop = useIsDesktop()
-  const [style, setStyle] = useState<CSSProperties>()
+  const [style, setStyle] = useState<PhonePlacement>()
   useLayoutEffect(() => {
     if (desktop) return
     const measure = () => {
       const next = measurePhoneToastPlacement(document, window)
-      setStyle((old) => old?.top === next.top && old?.bottom === next.bottom ? old : next)
+      setStyle((old) => old?.top === next.top && old?.bottom === next.bottom &&
+        old?.['--toast-room'] === next['--toast-room'] ? old : next)
     }
     let frame = 0
     const schedule = () => {

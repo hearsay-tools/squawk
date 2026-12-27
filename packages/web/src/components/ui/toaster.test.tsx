@@ -80,6 +80,14 @@ describe('Toaster', () => {
       expect(stack.style.bottom).toContain('66px')
       expect(stack.style.top).toBe('')
       expect(stack.className).toContain('env(safe-area-inset-bottom)')
+      act(() => {
+        toast('Long details\n'.repeat(30), { action: { label: 'Undo', onAction: vi.fn() } })
+        toast('Archived', { action: { label: 'Restore', onAction: vi.fn() } })
+      })
+      expect(stack.style.maxHeight).toBe('var(--toast-room)')
+      expect(stack.className).toContain('max-md:overflow-y-auto')
+      expect(screen.getByRole('region').className).toContain('--toast-room')
+      expect(screen.getAllByRole('button')).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()
     }
