@@ -34,6 +34,8 @@ const CALM = 'quiet-harbor'
 const OPEN_TASK = 'parcel-open'
 // real-clock: the server and the browser render ages against their own clocks, and every date is an offset from now.
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString()
+/** Two days: the bar and the project switch read the clock at different times, and both must show `2d`. */
+const STABLE_AGE_MINUTES = 2 * 1440
 const record = (id: string, title: string, status: RunRecord['status'], extra: Partial<RunRecord> = {}) =>
   ({ id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude', status, createdAt: ago(180), tokensUsed: 0, archived: false, steps: [], ...extra } satisfies Partial<RunRecord>)
 /** The thread offers a reply only to a task with a session to resume. */
@@ -101,7 +103,7 @@ beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cezar-e2e-desktop-shell-')))
   mkdirSync(artifacts, { recursive: true })
   const busy = repository(root, BUSY, [
-    record('parcel-asks', 'Fix the flaky address validator test', RUN_STATUS.review, { finishedAt: ago(14) }),
+    record('parcel-asks', 'Fix the flaky address validator test', RUN_STATUS.review, { createdAt: ago(STABLE_AGE_MINUTES), finishedAt: ago(STABLE_AGE_MINUTES) }),
     record('parcel-review', 'Add retry to the label printer client', RUN_STATUS.review, { finishedAt: ago(6) }),
     record(OPEN_TASK, 'Make the receipt parser faster on multi-page invoices', RUN_STATUS.review, { finishedAt: ago(2), branch: 'perf/receipt-parser', steps: [WITH_SESSION] }),
     record('parcel-holds', 'Upgrade the queue library', RUN_STATUS.waiting, waitsForTimer()),
