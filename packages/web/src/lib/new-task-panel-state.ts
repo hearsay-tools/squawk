@@ -13,6 +13,7 @@ type PanelEntry = {
 }
 
 const entries = new Map<string, PanelEntry>()
+const EMPTY_ATTACHMENTS: PendingAttachment[] = []
 const listeners = new Set<() => void>()
 const starts = new Set<string>()
 
@@ -25,6 +26,10 @@ export function readNewTaskPanel(scope: NewTaskPanelScope): PanelEntry {
   const current = entries.get(key)
   if (current) return { ...current, attachments: [...current.attachments] }
   return { attachments: [], plan: null, error: null, pluginOptions: {} }
+}
+
+export function readNewTaskPanelAttachments(scope: NewTaskPanelScope): PendingAttachment[] {
+  return entries.get(newTaskPanelKey(scope))?.attachments ?? EMPTY_ATTACHMENTS
 }
 
 function write(scope: NewTaskPanelScope, next: PanelEntry): void {

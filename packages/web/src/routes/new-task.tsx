@@ -66,7 +66,7 @@ import {
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
-import { readNewTaskPanel, subscribeNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
+import { readNewTaskPanel, readNewTaskPanelAttachments, subscribeNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
 import './new-task.css'
 
 const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
@@ -118,7 +118,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const draftProjectId = scopedDraftProject(projectScope, panelProjectId)
   const urlProjectId = resolveUrlProjectId(routeProjectId, panelProjectId)
   const panelScope = panelScopeOf(panelProjectId)
-  const [panelAttachments, setPanelAttachments] = useState<PendingAttachment[]>(() => initialPanelAttachments(panelScope))
+  const { attachmentCount, panelAttachments, setPageAttachmentCount, setAttachments } = useNewTaskAttachments(panelScope)
   const panelError = useSyncExternalStore(subscribeNewTaskPanel, () => panelScope ? readNewTaskPanel(panelScope).error : null, () => null)
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
@@ -151,11 +151,6 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
-  const attachmentCount = panelAttachments.length
-  const setAttachments = (attachments: PendingAttachment[]) => {
-    setPanelAttachments(attachments)
-    storePanelAttachments(panelScope, attachments)
-  }
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
@@ -255,7 +250,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
           externalError={view.externalError}
-          onAttachmentsChange={() => {}}
+          onAttachmentsChange={panelScope ? () => {} : setPageAttachmentCount}
           {...panelAttachmentProps(onClose, panelAttachments, setAttachments)}
           clearOnSuccess={mode.clearOnSuccess}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
@@ -418,9 +413,7 @@ function panelScopeOf(projectId: string | undefined): NewTaskPanelScope | null {
   return projectId === undefined ? null : { hostId: getActiveHostId(), projectId }
 }
 
-function initialPanelAttachments(scope: NewTaskPanelScope | null): PendingAttachment[] {
-  return scope === null ? [] : readNewTaskPanel(scope).attachments
-}
+const EMPTY_ATTACHMENTS: PendingAttachment[] = []
 
 function storePanelAttachments(scope: NewTaskPanelScope | null, attachments: PendingAttachment[]): void {
   if (scope !== null) updateNewTaskPanel(scope, { attachments })
@@ -432,6 +425,22 @@ function panelAttachmentProps(
   onChange: (attachments: PendingAttachment[]) => void,
 ): { attachments?: PendingAttachment[]; onAttachmentsValueChange?: (attachments: PendingAttachment[]) => void } {
   return panel === undefined ? {} : { attachments, onAttachmentsValueChange: onChange }
+}
+
+
+function useNewTaskAttachments(scope: NewTaskPanelScope | null) {
+  const [pageAttachmentCount, setPageAttachmentCount] = useState(0)
+  const panelAttachments = useSyncExternalStore(
+    subscribeNewTaskPanel,
+    () => scope ? readNewTaskPanelAttachments(scope) : EMPTY_ATTACHMENTS,
+    () => EMPTY_ATTACHMENTS,
+  )
+  return {
+    attachmentCount: scope ? panelAttachments.length : pageAttachmentCount,
+    panelAttachments,
+    setPageAttachmentCount,
+    setAttachments: (attachments: PendingAttachment[]) => storePanelAttachments(scope, attachments),
+  }
 }
 
 function newTaskSurface(onClose: (() => void) | undefined) {

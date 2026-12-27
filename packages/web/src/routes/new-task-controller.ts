@@ -536,10 +536,7 @@ export function routeRunMode(input: {
 }
 
 type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
-type Choice = { label: string } & (
-  | { state: 'chosen'; description: OptionDescription; on: boolean }
-  | { state: 'absent' | 'review'; on: false }
-)
+type Choice = PanelPluginChoice
 
 /** A changed description revokes the previous choice until the user acts, even if it reverts. */
 function reconcileChoices(values: Map<string, Choice>, options: OptionDescription[]) {
@@ -564,7 +561,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
   const { hostId, projectId, options, ready, errored, failed, retry } = discovery
   const [selection, setSelection] = useState(() => {
     const storedOptions = panelScope ? readNewTaskPanel(panelScope).pluginOptions : {}
-    const values = new Map<string, Choice>(Object.entries(storedOptions).map(([id, choice]) => [id, choice as Choice]))
+    const values = new Map<string, Choice>(Object.entries(storedOptions).map(([id, choice]) => [id, choice]))
     return { hostId, projectId, values }
   })
   const current = selection.hostId === hostId && selection.projectId === projectId
@@ -577,7 +574,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
       : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
     const nextValues = new Map(values).set(id, choice)
     setSelection({ hostId, projectId, values: nextValues })
-    if (panelScope) updateNewTaskPanel(panelScope, { pluginOptions: Object.fromEntries(nextValues) as Record<string, PanelPluginChoice> })
+    if (panelScope) updateNewTaskPanel(panelScope, { pluginOptions: Object.fromEntries(nextValues) })
   }
   const changes = errored ? [] : [...values].filter(([, choice]) => choice.state === 'review')
     .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) }))
@@ -756,6 +753,7 @@ export function useNewTaskSubmit(input: {
   const withPanelStart = async <T,>(operation: () => Promise<T>): Promise<T> => {
     if (!input.panelScope) return operation()
     if (!claimPanelStart(input.panelScope)) throw new Error('A task start is already in progress for this project.')
+    updateNewTaskPanel(input.panelScope, { error: null })
     try {
       return await operation()
     } catch (error) {
@@ -764,7 +762,7 @@ export function useNewTaskSubmit(input: {
       if (!input.mounted.current) {
         toast(`Task “${input.draft.text.trim() || 'untitled'}” could not start: ${message}`, {
           tone: 'danger',
-          action: { label: 'Open task', onAction: () => { openNewTaskPanel(input.panelScope ? { projectId: input.panelScope.projectId } : {}) } },
+          action: { label: 'Open New task', onAction: () => { openNewTaskPanel(input.panelScope ? { projectId: input.panelScope.projectId } : {}) } },
         })
       }
       throw error
@@ -780,6 +778,7 @@ export function useNewTaskSubmit(input: {
       if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
       if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
       if (draft.planFirst) {
+        // Keep the original draft while planning so Discard returns to it unchanged.
         setPlanning(true)
         try {
           const planned = await postPlan(text, engine.planAccount)
@@ -789,6 +788,7 @@ export function useNewTaskSubmit(input: {
         }
         return
       }
+      // Rejection restores the draft — nothing typed is lost to a race with the pickers.
       const created = await createRun(withPluginOptions(
         buildCreateRunBody({
           task: text,
@@ -837,11 +837,10 @@ export function useNewTaskSubmit(input: {
           input.pluginOptions(),
         ))
         setPlan(null)
-        recordStartedSource(input.source, input.uiState, queryClient)
         started(created, submittedRevision, plan.images)
       })
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
+      if (input.mounted.current) toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
     } finally {
       setStarting(false)
     }
