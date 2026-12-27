@@ -7,7 +7,7 @@ import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,7 @@ import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from './run.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
 import { agentEnvForStep } from './run/launch-context.ts';
+import { isTrustedAccountHome } from '../workspace/agent-profiles.ts';
 
 sealTestRunners(claudeRunner, codexRunner, piRunner);
 
@@ -146,6 +147,13 @@ describe('RunManager agent-profile resolution', () => {
     const resolved = await resolveStepEnv(run.id, 'claude', { recordedProfileId: 'work' });
     expect(resolved.profileId).toBe('work');
     expect(resolved.env.CLAUDE_CONFIG_DIR).toBe(join(home, 'claude-klaudiusz'));
+  });
+
+  it('fails closed when the project root is unknown and for linked account homes', async () => {
+    const outside = join(home, 'outside'); mkdirSync(outside, { recursive: true });
+    expect(isTrustedAccountHome(outside, undefined)).toBe(false);
+    const link = join(home, 'linked'); symlinkSync(outside, link, 'dir');
+    expect(isTrustedAccountHome(link, repoRoot)).toBe(false);
   });
 
   it('does not trust an account home inside the project checkout', async () => {

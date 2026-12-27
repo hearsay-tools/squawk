@@ -173,6 +173,8 @@ export interface OmpRunnerOptions {
  * Contract: oh-my-pi v18.4.11 `docs/rpc.md`, `packages/coding-agent/src/modes/rpc/rpc-mode.ts`.
  * Design record and the implementation-time rulings: `.ai/specs/2026-10-02-omp-runner.md`.
  */
+export function buildOmpRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'omp', extraEnv }); }
+
 export class OmpRunner implements AgentRunner {
   readonly backend = 'omp' as const;
   readonly specSupport = OMP_SPEC_SUPPORT;
@@ -211,7 +213,7 @@ export class OmpRunner implements AgentRunner {
       const spawned = spawnSessionLeader(this.bin, args, {
         cwd: spec.cwd,
         timings: spec.timings,
-        env: buildChildEnv({ backend: this.backend, extraEnv: spec.env }),
+        env: buildOmpRunnerEnv(spec.env),
         scope: spec.scope,
       });
       boundOutputDrainAfterExit(spawned);

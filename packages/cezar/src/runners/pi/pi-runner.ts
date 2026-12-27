@@ -23,6 +23,8 @@ export interface PiRunnerOptions {
  * Contract: https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/rpc.md
  * Pi has its own command/event vocabulary; it is not Claude stream-json.
  */
+export function buildPiRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'pi', extraEnv }); }
+
 export class PiRunner implements AgentRunner {
   readonly backend = 'pi' as const;
   readonly specSupport = PI_SPEC_SUPPORT;
@@ -55,7 +57,7 @@ export class PiRunner implements AgentRunner {
       cwd: spec.cwd,
       timings: spec.timings,
       scope: spec.scope,
-      env: buildChildEnv({ backend: this.backend, extraEnv: spec.env }),
+      env: buildPiRunnerEnv(spec.env),
     });
     boundOutputDrainAfterExit(child);
     let open = true;
