@@ -9,6 +9,7 @@ import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
 import { z } from '@hearsay-tools/squawk/plugin';
+import { jobTargetMissing } from '../../core/os-win-job.ts';
 import { processStartToken } from '../../core/process-stat.ts';
 import { leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { cdpOverPipe, type CdpConnection } from './cdp.ts';
@@ -550,7 +551,7 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
     browser?.close();
     await killChromium(proc);
     const stderrTail = tail.toString('utf8');
-    if (missing) return new ChromiumError('not-installed', stderrTail, message);
+    if (jobTargetMissing(proc) ?? missing) return new ChromiumError('not-installed', stderrTail, message);
     const ErrorType = stalled ? ChromiumStallError : ChromiumError;
     return new ErrorType(SANDBOX_FAILURE.test(stderrTail) ? 'sandbox' : kind, stderrTail, message, kind === 'exited' ? ended : {});
   };

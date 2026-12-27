@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { jobTargetMissing } from '../../packages/cezar/src/core/os-win-job.ts';
 import { spawnOwnedGroup, stopGroup } from '../../packages/cezar/src/detached-process.ts';
 import { acquireTestEnvLease } from '../../.ai/scripts/test-env-lease.mjs';
 
@@ -223,6 +224,22 @@ for (const interrupt of [true, false]) {
     } finally { await stopGroup(leader); }
   });
 }
+
+test('only a missing Windows target signals installation recovery', native, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'squawk-target-'));
+  try {
+    const invalid = join(root, 'invalid.exe');
+    writeFileSync(invalid, 'not an executable');
+    for (const [file, missing] of [[join(root, 'missing.exe'), true], [join(root, 'absent', 'app.exe'), true], [invalid, false], [process.execPath, false]]) {
+      const { child, leader } = spawnOwnedGroup(file, ['-e', 'process.exit(126)'], { stdio: 'ignore' });
+      try {
+        assert.ok(leader.job);
+        assert.equal(await leader.handoff, file === process.execPath);
+        assert.equal(jobTargetMissing(child), missing);
+      } finally { await stopGroup(leader); }
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('owned launches preserve Chromium pipes, arguments and exit status', native, async () => {
   const target = `

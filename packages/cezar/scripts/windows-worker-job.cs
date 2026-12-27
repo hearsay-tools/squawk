@@ -18,7 +18,7 @@ public static class SquawkWorkerJob {
   const uint ExtendedStartupInfoPresent = 0x80000, UseStdHandles = 0x100;
   const uint CreateNewProcessGroup = 0x00000200, DetachedProcess = 0x00000008, CreateBreakawayFromJob = 0x01000000;
   static readonly IntPtr JobListAttribute = (IntPtr)0x2000D;
-  const int NotFound = 2, AccessDenied = 5;
+  const int NotFound = 2, PathNotFound = 3, AccessDenied = 5;
 
   [StructLayout(LayoutKind.Sequential)] struct BasicLimit {
     public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags;
@@ -133,7 +133,7 @@ public static class SquawkWorkerJob {
         }
         handles.Add(job);
       }
-      ProcessInformation info = StartIn(handles.ToArray(), argv);
+      ProcessInformation info = StartIn(handles.ToArray(), argv, marker);
       try {
         foreach (IntPtr job in handles) CloseHandle(job);
         handles.Clear();
@@ -166,7 +166,7 @@ public static class SquawkWorkerJob {
 
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern void GetStartupInfoW(out StartupInfo info);
 
-  static ProcessInformation StartIn(IntPtr[] jobHandles, string[] argv) {
+  static ProcessInformation StartIn(IntPtr[] jobHandles, string[] argv, string marker = null) {
     IntPtr size = IntPtr.Zero;
     InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
     IntPtr list = Marshal.AllocHGlobal(size);
@@ -184,7 +184,13 @@ public static class SquawkWorkerJob {
         startup.Info.StdInput = GetStdHandle(-10); startup.Info.StdOutput = GetStdHandle(-11); startup.Info.StdError = GetStdHandle(-12);
         startup.AttributeList = list;
         ProcessInformation info;
-        if (!CreateProcessW(null, new StringBuilder(CommandLine(argv)), IntPtr.Zero, IntPtr.Zero, true, ExtendedStartupInfoPresent, IntPtr.Zero, null, ref startup, out info)) throw Last("CreateProcess");
+        if (!CreateProcessW(null, new StringBuilder(CommandLine(argv)), IntPtr.Zero, IntPtr.Zero, true, ExtendedStartupInfoPresent, IntPtr.Zero, null, ref startup, out info)) {
+          var error = Last("CreateProcess");
+          // Only the target lookup can signal this, never a missing job, argv file or wrapper.
+          if (!String.IsNullOrEmpty(marker) && (error.NativeErrorCode == NotFound || error.NativeErrorCode == PathNotFound))
+            File.WriteAllText(marker, "target-missing");
+          throw error;
+        }
         CloseHandle(info.Thread);
         return info;
       } finally { DeleteProcThreadAttributeList(list); }

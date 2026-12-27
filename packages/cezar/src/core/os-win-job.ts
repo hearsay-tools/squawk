@@ -90,7 +90,15 @@ function waitForKeeper(keeper: ChildProcess, marker: string): void {
   }
 }
 
+const missingTargets = new WeakMap<ChildProcess, boolean>();
+
+/** Undefined for a direct spawn. A wrapper's own ENOENT or exit code says nothing about the target. */
+export function jobTargetMissing(child: ChildProcess): boolean | undefined {
+  return missingTargets.get(child);
+}
+
 function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string, signal: AbortSignal, beforeCommit?: () => void): Promise<boolean> {
+  missingTargets.set(child, false);
   return new Promise(resolve => {
     let committed = false;
     let settled = false;
@@ -100,6 +108,7 @@ function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: str
       settled = true;
       clearInterval(timer);
       if (!owned) {
+        missingTargets.set(child, markerState(marker) === 'target-missing');
         if (!signal.aborted) console.warn(`Windows job ${committed ? 'commit' : 'admission'} failed (wrapper=${child.exitCode}, keeper=${keeper.exitCode})`);
         keeper.stdin?.destroy();
         if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
