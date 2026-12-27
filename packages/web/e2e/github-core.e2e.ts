@@ -191,10 +191,30 @@ describe('the GitHub tab against the live dry-run server', () => {
     const pr = gh.prs[0]
     if (!pr) throw new Error('the dry-run catalog serves no pull request')
 
-    await openGitHub(`/github/prs/${pr.number}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-merge-box"]') !== null`)
-    expect(browser.text('[data-slot="gh-merge-box"]')).toContain('Ready to merge')
-    expect(browser.text('[data-slot="gh-merge-box"]')).toContain('→ main')
+    // Another spec can leave a saved merge state on the shared server, so the box may open on it.
+    // Hold that state here: merging stays locked until the page's own poll reads a fresh one.
+    const saved = await api<{ available: boolean }>(`/api/v1/github/prs/${pr.number}/merge-state`)
+    expect(saved.available).toBe(true)
+    browser.routeJson('*/merge-state', { ...saved, sync: { status: 'refreshing', pollAfterMs: 1_500 } })
+    try {
+      await openGitHub(`/github/prs/${pr.number}`)
+      const held = browser.waitForValue<{ text: string; locked: boolean }>(`(() => {
+        const box = document.querySelector('[data-slot="gh-merge-box"]');
+        return box && { text: box.textContent, locked: box.querySelector('[aria-label="Merge method"] + button').disabled };
+      })()`)
+      expect(held.text).toContain('Last known requirements')
+      expect(held.text).not.toContain('Ready to merge')
+      expect(held.locked).toBe(true)
+    } finally {
+      browser.unroute('*/merge-state')
+    }
+
+    const ready = browser.waitForValue<string>(
+      `document.querySelector('[data-slot="gh-merge-box"]')?.textContent ?? ''`,
+      (text) => text.includes('Ready to merge'),
+      { failure: 'the merge box never left its saved state' },
+    )
+    expect(ready).toContain('→ main')
     browser.screenshot(`${artifactsDir}/github-merge-ready.png`)
 
     browser.click('[data-slot="gh-merge-box"] [aria-label="Merge method"] + button')
