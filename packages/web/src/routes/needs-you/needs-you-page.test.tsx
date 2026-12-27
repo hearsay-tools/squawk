@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
@@ -590,6 +591,54 @@ it.each([false, true])('keeps failure time and tone separate from an open card i
   fireEvent.click(rows[1]!.querySelector('[data-action="open-decision"]')!)
   checkRows(1)
   expect(screen.getByText('2 of 2')).toBeTruthy()
+})
+
+const humanWait = { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.human, shown: true } } as const
+const states = [
+  ['failed', { status: RUN_STATUS.failed }, 'finishedAt'],
+  ['review', { status: RUN_STATUS.review }, 'finishedAt'],
+  ['reply', humanWait, 'replySince'],
+  ['question', { ...humanWait, hasHumanQuestion: true }, 'humanWaitSince'],
+  ['permission', { status: RUN_STATUS.running, hasPendingPermission: true }, 'permissionSince'],
+] as const
+
+describe.each([false, true])('state times in Tower (workspace: %s)', workspace => {
+  it.each(states)('keys and dates the %s row independently of the adjacent card', (kind, state, field) => {
+    const startedAt = '2026-12-10T09:00:00.000Z'
+    const cardTime = '2026-12-10T10:00:00.000Z'
+    const next = '2026-12-10T11:00:00.000Z'
+    const page = (createdAt: string, time?: string) => {
+      const run = makeHostRunSummary('mixed', {
+        ...state, startedAt, ...(time ? { [field]: time } : {}), squawkCode: '1234',
+        openCards: [{ id: 'check', kind: 'manual', title: 'Check', authority: 'supervisor', blocking: true,
+          notify: 'while-open', phase: cardOpenPhaseSchema.enum.open, createdAt }],
+      })
+      return <MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [run] }]} workspace={workspace} refresh={vi.fn()} /></MemoryRouter>
+    }
+    const activeTime = () => document.querySelector(`[data-kind="${kind}"][data-active] time`)?.getAttribute('datetime')
+    const view = render(page(cardTime))
+    expect(activeTime()).toBe(startedAt)
+    expect(activeTime()).not.toBe(cardTime)
+    view.rerender(page(next))
+    expect(activeTime()).toBe(startedAt)
+    expect(document.querySelector('[data-kind="manual"] time')?.getAttribute('datetime')).toBe(next)
+    view.rerender(page(next, next))
+    expect(screen.getByText(/This no longer needs you/)).toBeTruthy()
+    fireEvent.click(document.querySelector(`[data-kind="${kind}"] [data-action="open-decision"]`)!)
+    expect(activeTime()).toBe(next)
+    view.rerender(page(cardTime, next))
+    expect(activeTime()).toBe(next)
+    view.rerender(page(cardTime, cardTime))
+    expect(screen.getByText(/This no longer needs you/)).toBeTruthy()
+  })
+
+  it('uses the creation time in the Failed section without finish or start times', () => {
+    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [failure] }]} workspace={workspace} refresh={vi.fn()} /></MemoryRouter>)
+    const age = () => document.querySelector('[data-kind="failed"] time')?.getAttribute('datetime')
+    expect(age()).toBe(failure.createdAt)
+    fireEvent.click(screen.getByText('broken'))
+    expect(age()).toBe(failure.createdAt)
+  })
 })
 
 it('omits the position for a failure outside the two counted decisions', () => {

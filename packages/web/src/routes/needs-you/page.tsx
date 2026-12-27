@@ -5,6 +5,7 @@ import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/qu
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
+import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { deriveAttention } from '@/lib/attention'
 import { metaStateWord } from '@/lib/run-row-meta'
@@ -50,11 +51,13 @@ function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[]
 }
 
 function decisions({ id, name, runs }: Project): Decision[] {
-  return needsYouGroups(runs).flatMap(group => group.rows.map(row => ({
-    key: JSON.stringify([id, group.run.id, row.id, row.card ? null : group.since]),
-    projectId: id, projectName: name, group, row, failed: group.failed,
-    since: row.kind === 'failed' ? group.run.finishedAt : row.card?.createdAt ?? group.since,
-  })))
+  return needsYouGroups(runs).flatMap(group => group.rows.map(row => {
+    const since = decisionSince(group.run, row)
+    return {
+      key: JSON.stringify([id, group.run.id, row.id, row.card ? null : since]),
+      projectId: id, projectName: name, group, row, failed: group.failed, since,
+    }
+  }))
 }
 
 export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {

@@ -3,7 +3,7 @@ import type { ApiRun, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { EnginePick } from '@/components/engine-pills'
-import { needsYouGroups } from './needs-you-model'
+import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
 import type { CardFieldEdit } from './supervisor-cards'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
 
@@ -20,6 +20,15 @@ const empty: DecisionDraft = { edits: {}, picks: {}, text: '', edited: false }
 export function stateVersion(run: RunSummary, kind: string) {
   const time = kind === 'reply' ? run.humanWaitSince ?? run.replySince : run.finishedAt
   return time ?? run.startedAt ?? run.createdAt
+}
+
+/** Group time orders tasks. Only the row's own time can identify a wait beside another card. */
+export function decisionSince(run: RunSummary, row: NeedsYouRow) {
+  const fallback = run.startedAt ?? run.createdAt
+  if (row.card) return row.card.createdAt ?? fallback
+  if (row.kind === 'permission') return run.permissionSince ?? fallback
+  if (row.kind === 'question') return run.humanWaitSince ?? fallback
+  return stateVersion(run, row.kind)
 }
 
 function stillOpen(run: RunSummary, decision: string, version: string | null) {
