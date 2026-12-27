@@ -62,6 +62,7 @@ describe('host resource sampler lifecycle', () => {
     const h = harness([available, available]); const listener = vi.fn(); h.sampler.subscribe(listener); h.fireDeadline();
     expect(h.sampler.current().cpu).toMatchObject({ kind: 'unavailable', reason: 'observation timeout' });
     h.resolve(); await Promise.resolve(); await Promise.resolve(); expect(h.source.observe).toHaveBeenCalledTimes(1);
+    h.fireInterval(); expect(h.source.observe).toHaveBeenCalledTimes(2); h.resolve(); await Promise.resolve(); await Promise.resolve(); expect(h.sampler.current().availability).toBe('available');
   });
   it('defers a replacement probe until retired cleanup settles', async () => {
     const h = harness([available, available]); const stop = h.sampler.subscribe(vi.fn()); stop(); const listener = vi.fn(); h.sampler.subscribe(listener);
@@ -73,5 +74,6 @@ describe('host resource sampler lifecycle', () => {
     const h = harness([partial, new Error('denied')]); const listener = vi.fn(); h.sampler.subscribe(listener); h.resolve(partial);
     await Promise.resolve(); await Promise.resolve(); expect(listener).toHaveBeenCalledTimes(1); expect(h.sampler.current().availability).toBe('partial');
     const next = h.sampler.observeNowForTest(); h.resolve(); await next;
+    expect(h.sampler.current().cpu).toMatchObject({ kind: 'unavailable', reason: 'observation failed' });
   });
 });
