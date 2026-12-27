@@ -195,3 +195,10 @@ describe('redactDeep', () => {
     expect((out.item as { nested: Array<{ text: string }> }).nested[0]?.text).toBe('safe');
   });
 });
+
+it('redacts nonstandard discovered provider variable values', () => {
+  const value = 'synthetic-provider-secret-12345';
+  const secrets = collectSecretValues({ 'CUSTOM_PROVIDER_KEY': value });
+  expect(secrets).toContain(value);
+  expect(redactSecrets(`provider=${value}`, secrets)).toBe(`provider=${REDACTED}`);
+});

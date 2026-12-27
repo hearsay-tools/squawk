@@ -166,7 +166,7 @@ export type LaunchOpening = {
 export type BriefDelivery = { form: 'block'; bytes: number } | { form: 'pointer' };
 
 /** The account a step's session runs under: its profile, environment and account binding. */
-export type StepProfile = { env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined };
+export type StepProfile = { env: Record<string, string>; profileId: string; accountHome?: string | undefined; accountBinding?: WorkerAccountBinding | undefined };
 
 /** The model and effort a fresh step's session runs with. */
 export type StepModel = { backendModel: string | undefined; effectiveEffort: string | undefined };

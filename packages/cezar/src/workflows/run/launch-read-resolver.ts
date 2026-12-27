@@ -14,7 +14,7 @@ import { readProjectTaskGrantsSync } from '../../core/task-grants-config.ts';
 import { ModelIdentityError, formatModelIdentity, normalizeModelForBackend } from '../../core/model-identity.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
-import { boundWorkerAccountEnv, captureWorkerAccount, continuationDefStep, continuationDefSteps, continuedDefStep, ownedWorkflow, readWorkerIdentity, removedRunnerStepAfter, workerIdentity, workerStepIdentity, WorkerIdentityError, type WorkerAccountBinding, type WorkerStepIdentity } from '../../core/execution-identity.ts';
+import { boundWorkerAccountEnv, captureWorkerAccount, continuationDefStep, continuationDefSteps, continuedDefStep, ownedWorkflow, readWorkerIdentity, removedRunnerStepAfter, workerIdentity, workerStepIdentity, WorkerIdentityError, type WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { QueuedMessage, RunRecord, RunStore, StepState } from '../../runs/store.ts';
 import type { CreateRunInput, RunEventLog, RunLookup } from '../../runs/ports.ts';
@@ -459,7 +459,7 @@ async function agentEnvForStep(
   runId: string,
   backend: string,
   options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' } = {},
-): Promise<{ env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined }> {
+): Promise<StepProfile> {
   const { store, repoRoot, home } = context;
   // An owned worker binds the account its identity pinned for THIS step; a legacy identity
   // answers every step with its single run-level account, so the one-provider rule still holds there.
@@ -468,7 +468,7 @@ async function agentEnvForStep(
     if (backend !== step.account.provider) throw new WorkerIdentityError('Accepted worker provider identity cannot change');
     const env = baseEnv(runId);
     return { env: { ...env, ...boundWorkerAccountEnv(step.account, buildChildEnv({ backend, extraEnv: env })) },
-      profileId: step.account.profileId, accountBinding: step.account };
+      profileId: step.account.profileId, ...(step.account.homePath ? { accountHome: step.account.homePath } : {}), accountBinding: step.account };
   }
   const run = store.getRun(runId);
   const profileId = options.recordedProfileId
@@ -478,6 +478,7 @@ async function agentEnvForStep(
   return {
     env,
     profileId: resolved.profile.id,
+    ...(resolved.accountHome ? { accountHome: resolved.accountHome } : {}),
     accountBinding: captureWorkerAccount(resolved.profile, buildChildEnv({ backend, extraEnv: env })),
   };
 }
@@ -947,7 +948,7 @@ function accountFor(...args: Parameters<typeof executionAccount>): ReturnType<ty
 
 /** The native list reads the account and working folder selected for this process. */
 function runSkillQuery(state: ActiveRun, runner: string, profile: StepProfile) {
-  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountBinding?.homePath };
+  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountHome };
 }
 
 function skillAccount(profile: StepProfile): string { return profile.profileId; }

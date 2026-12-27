@@ -1,7 +1,10 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import './register-all-runners.testkit.ts';
-import { describe, expect, it } from 'vitest';
-import { buildChildEnv, buildCommandEnv, withoutHomeEnv, looksSecret, unsetEnvKey } from './agent-env.ts';
+import { describe, expect, it, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { buildChildEnv, buildCommandEnv, registerTrustedAccountEnv, withoutHomeEnv, looksSecret, unsetEnvKey } from './agent-env.ts';
 
 // The cases build child envs for several runners and the legacy id; each reads its allow-list prefixes from the registry.
 /**
@@ -539,4 +542,64 @@ describe('MCP bearer token env isolation (hearsay-tools/squawk#4402)', () => {
       expect(Object.keys(cmd).filter((k) => ['HSQ_MCP_TOKEN', 'CEZ_MCP_TOKEN'].includes(k.toUpperCase()))).toEqual([]);
     });
   }
+});
+
+
+describe('selected provider credentials and certificate paths', () => {
+  const roots: string[] = [];
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+
+  it('forwards exact certificate names to runners and commands, but not near matches', () => {
+    const source = {
+      PATH: '/bin', SSL_CERT_FILE: '/cert.pem', SSL_CERT_DIR: '/certs', REQUESTS_CA_BUNDLE: '/requests.pem',
+      CURL_CA_BUNDLE: '/curl.pem', GIT_SSL_CAINFO: '/git.pem', SSL_CERT_FILES: '/wrong', CURL_CA_BUNDLES: '/wrong',
+    };
+    for (const env of [buildChildEnv({ backend: 'codex', source }), buildCommandEnv({ source })]) {
+      expect(env).toMatchObject({ SSL_CERT_FILE: '/cert.pem', SSL_CERT_DIR: '/certs', REQUESTS_CA_BUNDLE: '/requests.pem', CURL_CA_BUNDLE: '/curl.pem', GIT_SSL_CAINFO: '/git.pem' });
+      expect(env.SSL_CERT_FILES).toBeUndefined();
+      expect(env.CURL_CA_BUNDLES).toBeUndefined();
+    }
+  });
+
+  it('discovers only the selected account provider key names and never project config', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_CODEX_KEY"\n');
+    const project = join(root, 'project'); mkdirSync(join(project, '.codex'), { recursive: true }); writeFileSync(join(project, '.codex', 'config.toml'), '[model_providers.project]\nenv_key = "PROJECT_ONLY_KEY"\n');
+    const source = { PATH: '/bin', HOME: root, CODEX_HOME: codex, CUSTOM_CODEX_KEY: 'synthetic', PROJECT_ONLY_KEY: 'project-secret' };
+    const overlay = { PATH: '/bin', CODEX_HOME: codex }; registerTrustedAccountEnv(overlay, 'codex', codex);
+    const env = buildChildEnv({ backend: 'codex', source, extraEnv: overlay });
+    expect(env.CUSTOM_CODEX_KEY).toBe('synthetic');
+    expect(env.PROJECT_ONLY_KEY).toBeUndefined();
+  });
+
+  it('discovers pi, omp and OpenCode provider key declarations from the selected account home', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
+    const pi = join(root, 'pi'); mkdirSync(pi); writeFileSync(join(pi, 'models.json'), '{"providers":{"custom":{"apiKey":"PI_CUSTOM_KEY"}}}');
+    const omp = join(root, 'omp'); mkdirSync(omp); writeFileSync(join(omp, 'models.yml'), 'providers:\n  custom:\n    apiKey: OMP_CUSTOM_KEY\n');
+    const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:OC_CUSTOM_KEY}"}}}}');
+    writeFileSync(join(oc, 'opencode.json'), '{"provider":{"wrong":{"options":{"apiKey":"literal-secret"}}}}');
+    const piSource = { PATH: '/bin', PI_CODING_AGENT_DIR: pi, PI_CUSTOM_KEY: 'pi' }; const piOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: pi }; registerTrustedAccountEnv(piOverlay, 'pi', pi);
+    const ompSource = { PATH: '/bin', PI_CODING_AGENT_DIR: omp, OMP_CUSTOM_KEY: 'omp' }; const ompOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: omp }; registerTrustedAccountEnv(ompOverlay, 'omp', omp);
+    const ocSource = { PATH: '/bin', XDG_CONFIG_HOME: oc, OC_CUSTOM_KEY: 'oc', 'literal-secret': 'wrong' }; const ocOverlay = { PATH: '/bin', XDG_CONFIG_HOME: oc }; registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
+    expect(buildChildEnv({ backend: 'pi', source: piSource, extraEnv: piOverlay }).PI_CUSTOM_KEY).toBe('pi');
+    expect(buildChildEnv({ backend: 'omp', source: ompSource, extraEnv: ompOverlay }).OMP_CUSTOM_KEY).toBe('omp');
+    expect(buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay }).OC_CUSTOM_KEY).toBe('oc');
+    expect(buildChildEnv({ backend: 'opencode', source: { PATH: '/bin', XDG_CONFIG_HOME: oc, 'literal-secret': 'wrong' } })['literal-secret']).toBeUndefined();
+    expect(buildChildEnv({ backend: 'pi', source: { PATH: '/bin', PI_CODING_AGENT_DIR: pi, OMP_CUSTOM_KEY: 'wrong' } }).OMP_CUSTOM_KEY).toBeUndefined();
+  });
+
+  it('carries the trusted account and backend through adapter overlays without granting tools or other runners', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "Codex_Custom_Key"\n');
+    const selected = { PATH: '/bin' };
+    const source = { PATH: '/bin', Codex_Custom_Key: 'codex-secret', PI_CUSTOM_KEY: 'wrong-runner' };
+    registerTrustedAccountEnv(selected, 'codex', codex);
+    const overlays = [selected, { ...selected }, { ...selected, CI_TOOLS: '1' }];
+    for (const overlay of overlays) {
+      expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).Codex_Custom_Key).toBe('codex-secret');
+      expect(buildChildEnv({ backend: 'pi', source, extraEnv: overlay }).Codex_Custom_Key).toBeUndefined();
+      expect(buildCommandEnv({ source, extraEnv: overlay }).Codex_Custom_Key).toBeUndefined();
+      expect(Object.keys(overlay)).not.toContain('trusted-account-env');
+    }
+  });
 });

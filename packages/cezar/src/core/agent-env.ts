@@ -7,6 +7,7 @@
 import { productEnv } from './product-env.ts';
 import { SECRET_NAME_RE } from './secret-redaction.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
+import { discoverProviderKeyNames } from './provider-key-names.ts';
 
 /**
  * Env var names are matched case-INSENSITIVELY (#427 review). Windows spells
@@ -73,6 +74,12 @@ const BASE_ALLOW_NAMES: ReadonlySet<string> = upperSet([
   'GIT_SSH',
   'GIT_SSH_COMMAND',
   'GIT_EXEC_PATH',
+  // User-selected certificate authorities for TLS-intercepting proxies.
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'REQUESTS_CA_BUNDLE',
+  'CURL_CA_BUNDLE',
+  'GIT_SSL_CAINFO',
   // Proxies (matching is case-insensitive, so `http_proxy` is covered too)
   'HTTP_PROXY',
   'HTTPS_PROXY',
@@ -267,6 +274,18 @@ function isTruthy(value: string | undefined): boolean {
   return v !== '' && v !== '0' && v !== 'false';
 }
 
+const TRUSTED_ACCOUNT_ENV = Symbol('trusted-account-env');
+const TRUSTED_ACCOUNT_HOMES = new WeakMap<object, { backend: string; accountHome: string }>();
+
+/** Bind a final launch environment to the account selected by the controller. The enumerable symbol
+ * survives adapter-local object spreads, while `Object.keys` and child process envs never expose it. */
+export function registerTrustedAccountEnv(env: Record<string, string>, backend: string, accountHome: string | undefined): void {
+  if (!accountHome) return;
+  const binding = { backend: resolveRunnerId(backend), accountHome };
+  TRUSTED_ACCOUNT_HOMES.set(env, binding);
+  Object.defineProperty(env, TRUSTED_ACCOUNT_ENV, { value: binding, enumerable: true, configurable: true });
+}
+
 export interface BuildChildEnvOptions {
   backend: string;
   /** Per-run env (HSQ_TASK_DIR etc.) — always applied, wins over host. */
@@ -301,6 +320,7 @@ export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
   // `BACKEND_ALLOW_PREFIXES[backend] ?? BACKEND_ALLOW_PREFIXES.claude` lookup did.
   return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
     backendPrefixes: runnerDefinition(resolveRunnerId(opts.backend)).env.allowPrefixes,
+    providerNames: selectedProviderNames(resolveRunnerId(opts.backend), opts.extraEnv ?? {}),
     gh: true,
     secretProduct: true,
   });
@@ -313,6 +333,12 @@ export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
  * or Vertex credentials and no `gh` token. The command is model-written (`npm run dev` runs
  * whatever the agent put in package.json) and runs outside any backend sandbox.
  */
+function selectedProviderNames(backend: string, extra: Record<string, string>): readonly string[] {
+  const binding = TRUSTED_ACCOUNT_HOMES.get(extra) ?? (extra as Record<PropertyKey, unknown>)[TRUSTED_ACCOUNT_ENV] as { backend: string; accountHome: string } | undefined;
+  if (!binding || binding.backend !== resolveRunnerId(backend)) return [];
+  return discoverProviderKeyNames(backend, binding.accountHome);
+}
+
 export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; source?: NodeJS.ProcessEnv } = {}): NodeJS.ProcessEnv {
   return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, { backendPrefixes: [], gh: false, secretProduct: false });
 }
@@ -320,7 +346,7 @@ export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; sourc
 function curateEnv(
   source: NodeJS.ProcessEnv,
   extra: Record<string, string>,
-  grants: { backendPrefixes: readonly string[]; gh: boolean; /** Secret-shaped `HSQ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretProduct: boolean },
+  grants: { backendPrefixes: readonly string[]; providerNames?: readonly string[]; gh: boolean; /** Secret-shaped `HSQ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretProduct: boolean },
 ): NodeJS.ProcessEnv {
 
   // Names `extra` is about to define, normalized. The host copy of a var the
@@ -411,6 +437,7 @@ function curateEnv(
     // reaches the on-disk NDJSON (see secret-redaction.ts).
     if (grants.gh && GH_ALLOW_NAMES.has(key)) return true;
     if (matchesPrefix(key, backendPrefixes)) return true;
+    if (grants.providerNames?.includes(key)) return true;
     if (cloudNames.has(key) || matchesPrefix(key, cloudPrefixes)) return true;
     // Explicit opt-in passthrough.
     if (passthrough.has(key)) return true;

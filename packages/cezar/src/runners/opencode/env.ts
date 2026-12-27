@@ -1,4 +1,2 @@
 import { MULTI_PROVIDER_PREFIXES, type RunnerEnv } from '@hearsay-tools/squawk/plugin';
-
-/** OpenCode's env allow-list (the `env` part). Data only. */
-export const OPENCODE_ENV = { allowPrefixes: MULTI_PROVIDER_PREFIXES } as const satisfies RunnerEnv;
+export const OPENCODE_ENV = { allowPrefixes: MULTI_PROVIDER_PREFIXES, providerKeyFiles: [{ path: 'opencode.json', format: 'jsonc', collection: ['provider'], fields: ['options.apiKey', 'apiKey'], pattern: '^\\{env:([A-Za-z_][A-Za-z0-9_]*)\\}$' }, { path: 'opencode.jsonc', format: 'jsonc', collection: ['provider'], fields: ['options.apiKey', 'apiKey'], pattern: '^\\{env:([A-Za-z_][A-Za-z0-9_]*)\\}$' }] } as const satisfies RunnerEnv;
