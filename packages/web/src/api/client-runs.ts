@@ -66,6 +66,7 @@ import {
   squawkLookupResponseSchema,
   type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
+import { queueStatusSchema } from '@open-mercato/cezar-api-client/contract/workspace'
 import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import {
   dismissCardResponseSchema,
@@ -135,6 +136,15 @@ export async function getRunsIndex(opts?: ReadOptions): Promise<RunsIndexRespons
 export async function searchRuns(q: string, opts?: ReadOptions): Promise<RunsSearchResponse> {
   // Validated: the palette spreads these rows into its list, so a malformed body must be an error.
   return unwrapValidated(await cez.api.v1.workspace['runs-search'].$get({ query: { q } }, init(opts)), '/workspace/runs-search', runsSearchResponseSchema)
+}
+
+export async function getQueueStatus({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions) {
+  return unwrapValidated(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id']['queue-reason'].$get(
+      { param: { projectId, id: encodeURIComponent(id) }, query: {} }, init(opts),
+    ),
+    `${runPath(id)}/queue-reason`, queueStatusSchema,
+  )
 }
 
 export async function getRunRelationships(id: string, opts?: ReadOptions): Promise<RunRelationships> {

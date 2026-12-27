@@ -11,7 +11,13 @@ export function useWorkspaceConfigSave() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (patch: SetWorkspaceConfigInput) => putWorkspaceConfig(patch),
-    onSuccess: (result) => queryClient.setQueryData(workspaceQueryKeys.config, result),
+    onSuccess: (result, patch) => {
+      queryClient.setQueryData(workspaceQueryKeys.config, result)
+      const resources = patch.resources
+      if (resources?.loadAware !== undefined || resources?.cpuWatermarks || resources?.memoryWatermarks) {
+        void queryClient.resetQueries({ queryKey: workspaceQueryKeys.resources })
+      }
+    },
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
 }

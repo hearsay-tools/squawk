@@ -73,6 +73,7 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
 
 function triggerAriaLabel(facts: ReturnType<typeof useHeaderActivityFacts>): string {
   const parts = [`Session activity: ${facts.statusText}`]
+  if (facts.line.reason) parts.push(facts.line.reason)
   if (facts.nextCheckText) parts.push(`Next check ${facts.nextCheckText}`)
   if (facts.activeStepName) parts.push(`step ${facts.activeStepName}`)
   if (facts.workerCount > 0) parts.push(`${facts.workerCount} ${facts.workerCount === 1 ? 'worker' : 'workers'}`)
@@ -150,6 +151,7 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, status: 
   const agents = `${facts.agentCounts.done}/${facts.agentCounts.total}${short ? '' : ' agents'}`
   const showWorkers = facts.workerCount > 0 && !statusCountsWorkers(status)
   return [
+    ...(facts.line.reason ? [{ id: 'reason', priority: 4, content: <span data-slot="run-activity-queue-reason">{short ? facts.line.shortReason : facts.line.reason}</span> }] : []),
     ...(facts.shownStepName ? [{ id: 'step', priority: 0, content: <span data-slot="run-activity-step" className={cn('truncate', short ? 'max-w-[96px]' : 'max-w-[140px]')}>{facts.shownStepName}</span> }] : []),
     ...(showWorkers ? [{ id: 'workers', priority: 3, content: workersFact(facts.workerCount, short) }] : []),
     ...(facts.agentCounts.total > 0 ? [{ id: 'subagents', priority: 2, content: <span data-slot="activity-subagents-badge">{agents}</span> }] : []),

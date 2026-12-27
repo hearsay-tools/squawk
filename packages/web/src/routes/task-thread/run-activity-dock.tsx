@@ -39,6 +39,7 @@ import { ActivityReferences } from './activity-references'
 import { useAgentIdentity, type AgentIdentity } from './run-agent-identity'
 import { isSessionOpen } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { resumeHint, runActionFlags } from './run-actions'
+import { useQueueReason } from '@/api/live-resources'
 import { runStatusLine, type RunStatusLine } from './run-status'
 import { WaitList, hasWaitRows } from './activity-waits'
 import { ciWaitReferences } from './ci-wait-references'
@@ -253,7 +254,8 @@ export function useActivityStatusFacts(
   const metrics = usageMetricVisibility(health.data)
   const runs = useRuns()
   const queuePosition = run.status === 'queued' ? queuePositions(runs.data ?? []).get(run.id) : undefined
-  const line = runStatusLine(run, { queuePosition })
+  const queueReason = useQueueReason(run)
+  const line = runStatusLine(run, { queuePosition, queueReason })
   const runIsTerminal = !isSessionOpen(run) && run.status !== 'queued'
   // A partial thread can miss agents the newest page starts after, so the section waits for the
   // whole current state rather than show a wrong count (hearsay-tools/cezarion#2588).
@@ -429,7 +431,7 @@ function FoldedSummary({
   ]
   return (
     <>
-      <span data-slot="run-activity-status" title={statusText} className={cn('inline-flex min-w-[calc(0.875rem+3ch)] flex-[0_1_auto] items-center gap-1.5 text-[13px] whitespace-nowrap text-muted-foreground', statusTone(activity))}>{activity.glyph}<span data-slot="run-activity-status-label" className="min-w-0 truncate">{statusText}</span></span>
+      <span data-slot="run-activity-status" title={statusText} className={cn('inline-flex min-w-[calc(0.875rem+3ch)] flex-[0_1_auto] items-center gap-1.5 text-[13px] whitespace-nowrap text-muted-foreground', statusTone(activity))}>{activity.glyph}<span data-slot="run-activity-status-label" className="min-w-0 truncate">{statusText}{activity.line.reason && ` · ${activity.line.reason}`}</span></span>
       {/* A run that waits for the user is not moving its step: on a phone the step would only cut
           to a half word beside "Needs you", so the status stands alone there. The accessible name
           and the open card keep the step. */}
@@ -462,6 +464,7 @@ function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activit
       title={
         <span className="flex min-w-0 flex-col">
           <span data-slot="run-activity-status" className={cn('truncate', statusTone(activity))}>{activity.statusText}</span>
+          {line.reason && <span className="text-[13px] font-normal whitespace-normal text-muted-foreground">{line.reason}</span>}
           {line.nextCheck ? (
             <span data-slot="run-activity-next-check" className="whitespace-normal text-[13px] font-normal text-muted-foreground">
               Next check <time dateTime={line.nextCheck.at}>{line.nextCheck.text}</time>

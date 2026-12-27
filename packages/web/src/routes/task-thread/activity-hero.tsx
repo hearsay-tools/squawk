@@ -64,6 +64,7 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
           <StatusHalo activity={activity} />
           <div className="min-w-0 flex-[1_1_14rem]">
             <p data-slot="run-activity-status" className={cn('text-[20px] leading-7 font-semibold break-words', statusTone(activity))}>{activity.statusText}</p>
+            {activity.line.reason && <p className="text-sm text-muted-foreground">{activity.line.reason}</p>}
             <p className="text-[13px] text-muted-foreground">
               {stage ? <span data-slot="run-activity-step">{stepSentence(stages, stageIndex)}</span> : null}
               {stage && line.nextCheck ? ' · ' : null}

@@ -1,8 +1,16 @@
-import type { ApiRun } from '@open-mercato/cezar-api-client'
-
+import type { ApiRun, QueueReason } from '@open-mercato/cezar-api-client'
 import { deriveAttention, type Attention } from '@/lib/attention'
 import { checkTimeText } from '@/lib/format'
 import { runStatusPresentation } from '@/lib/status-semantics'
+
+export const QUEUE_REASON_LABELS = {
+  'host-cpu': 'Waiting for host CPU',
+  'host-memory': 'Waiting for host memory',
+  'count-cap': 'Waiting for workspace slots',
+  'project-cap': 'Waiting for project slots',
+  'account-hold': 'Waiting for account access',
+  'root-lease': 'Waiting for working folder',
+} as const
 
 /**
  * The one status line a run shows (hearsay-tools/cezarion#1333): the desktop header pill and the
@@ -15,6 +23,8 @@ export interface RunStatusLine {
   attention: Attention
   label: string
   nextCheck?: { at: string; text: string }
+  reason?: string
+  shortReason?: string
 }
 
 /** Only these statuses can have a wait in flight; a finished run's leftovers are history. */
@@ -22,18 +32,25 @@ const IN_FLIGHT: readonly ApiRun['status'][] = ['running', 'queued', 'waiting']
 
 export function runStatusLine(
   run: ApiRun,
-  { queuePosition, now = new Date() }: { queuePosition?: number | undefined; now?: Date },
+  { queuePosition, queueReason, now = new Date() }: { queueReason?: QueueReason | null | undefined; queuePosition?: number | undefined; now?: Date },
 ): RunStatusLine {
   const attention = deriveAttention(run)
   const base = runStatusPresentation(run, attention).label
   const label = queuePosition !== undefined ? `${base} #${queuePosition}` : base
   const nextCheck = IN_FLIGHT.includes(run.status) ? earliestOpenTimer(run, now) : undefined
-  return nextCheck ? { attention, label, nextCheck } : { attention, label }
+  const line: RunStatusLine = { attention, label }
+  if (nextCheck) line.nextCheck = nextCheck
+  if (queueReason && IN_FLIGHT.includes(run.status)) {
+    line.reason = QUEUE_REASON_LABELS[queueReason]
+    line.shortReason = line.reason.slice('Waiting for '.length)
+  }
+  return line
 }
 
 /** `Waiting for CI · Next check 2:30 PM`, or just the label. */
 export function statusLineText(line: RunStatusLine): string {
-  return line.nextCheck ? `${line.label} · Next check ${line.nextCheck.text}` : line.label
+  const reason = line.reason ? ` · ${line.reason}` : ''
+  return `${line.label}${reason}${line.nextCheck ? ` · Next check ${line.nextCheck.text}` : ''}`
 }
 
 function earliestOpenTimer(run: ApiRun, now: Date): RunStatusLine['nextCheck'] {
