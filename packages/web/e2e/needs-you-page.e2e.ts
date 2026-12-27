@@ -231,7 +231,7 @@ it('keeps keyboard focus in the permission frame after a refusal', async () => {
   browser.waitForFunction(`document.querySelector('${permission} [role="alert"]') !== null`)
   expect(browser.evaluate(`document.activeElement === document.querySelector('${allow}')`)).toBe(true)
   browser.press('Tab')
-  expect(browser.evaluate(`document.activeElement === document.querySelector('${permission} button:last-child')`)).toBe(true)
+  browser.waitForFunction(`document.activeElement === document.querySelector('${permission} button:last-child')`)
 })
 
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
