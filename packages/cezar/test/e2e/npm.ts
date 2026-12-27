@@ -1,9 +1,10 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { parseAllDocuments, stringify as stringifyYaml } from 'yaml';
+import { parse as parseYaml, parseAllDocuments, stringify as stringifyYaml } from 'yaml';
 import { npmCli } from '../../../../scripts/release-smoke.mjs';
 import { publicationManifests, RELEASE_MANIFEST_DIRS, type ManifestLike, type ReleaseManifests } from '../../src/release/manifests.ts';
 import { withPublicationPackage } from '../../src/release/publication.ts';
@@ -42,12 +43,18 @@ export function npmPack(cwd: string, destination: string): PackRecord {
 
 /**
  * `env` in which npm resolves only versions that were public one day before the commit under test, so
- * a commit gets the same dependencies in each run. pnpm prefers versions of that age for its lockfile.
- * If only a newer version satisfies a dependency, npm fails and names this date.
+ * a commit gets the same dependencies in each run. pnpm prefers versions of that age for its lockfile,
+ * and lists in `workspace` each newer version that it locked. npm then has no date limit for that package.
  */
-export function fixedReleases(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function fixedReleases(env: NodeJS.ProcessEnv = process.env, workspace = join(repo, 'pnpm-workspace.yaml')): NodeJS.ProcessEnv {
   const committed = execFileSync('git', ['log', '-1', '--format=%cI'], { ...LIMITS, cwd: repo }).trim();
-  return { ...env, npm_config_before: new Date(Date.parse(committed) - 24 * 60 * 60 * 1000).toISOString() };
+  const { minimumReleaseAgeExclude: newer = [] } = parseYaml(readFileSync(workspace, 'utf8')) as { minimumReleaseAgeExclude?: string[] };
+  return {
+    ...env,
+    npm_config_before: new Date(Date.parse(committed) - 24 * 60 * 60 * 1000).toISOString(),
+    // npm takes names without a version, and separates the values of a list by an empty line.
+    ...(newer.length > 0 ? { npm_config_min_release_age_exclude: newer.map(entry => entry.replace(/(?<=.)@.*/, '')).join('\n\n') } : {}),
+  };
 }
 
 /** Install the dependencies of `cwd`'s package.json and `specs`, with no lifecycle script. */

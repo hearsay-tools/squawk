@@ -5,10 +5,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
-import { npmInstall, npmPack, readManifest } from '../e2e/npm.ts';
+import test, { type TestContext } from 'node:test';
+import { fixedReleases, npmInstall, npmPack, readManifest, runNpm } from '../e2e/npm.ts';
 
-test('a packaged install ignores a version that npm lists before it can serve the archive', async t => {
+const DEPENDENCY = '@fixture/dependency';
+
+/** A registry that lists an old 1.0.0 and a new 1.0.1, and serves the archives of `served`. */
+async function setup(t: TestContext, range: string, served: readonly string[]) {
   const root = mkdtempSync(join(tmpdir(), 'packaged-install-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = (name: string, manifest: object) => {
@@ -17,31 +20,50 @@ test('a packaged install ignores a version that npm lists before it can serve th
     writeFileSync(join(path, 'package.json'), JSON.stringify(manifest));
     return path;
   };
-  const archive = readFileSync(join(root, npmPack(folder('dependency', { name: 'dependency', version: '1.0.0' }), root).filename));
+  const pack = (name: string, manifest: object) => join(root, npmPack(folder(name, manifest), root).filename);
+  const archives = new Map(served.map(version => [`/${version}.tgz`, readFileSync(pack(version, { name: DEPENDENCY, version }))]));
 
   const registry = createServer((request, response) => {
-    const origin = `http://${request.headers.host}`;
-    const listed = (version: string) => ({ name: 'dependency', version, dist: { tarball: `${origin}/${version}.tgz` } });
-    if (request.url === '/dependency') {
+    const listed = (version: string) => ({ name: DEPENDENCY, version, dist: { tarball: `http://${request.headers.host}/${version}.tgz` } });
+    if (decodeURIComponent(request.url ?? '') === `/${DEPENDENCY}`) {
       response.setHeader('content-type', 'application/json');
       return void response.end(JSON.stringify({
-        name: 'dependency', 'dist-tags': { latest: '1.0.1' },
+        name: DEPENDENCY, 'dist-tags': { latest: '1.0.1' },
         versions: { '1.0.0': listed('1.0.0'), '1.0.1': listed('1.0.1') },
         time: { '1.0.0': new Date(0).toISOString(), '1.0.1': new Date().toISOString() },
       }));
     }
-    if (request.url === '/1.0.0.tgz') return void response.end(archive);
+    const archive = archives.get(request.url ?? '');
+    if (archive) return void response.end(archive);
     response.writeHead(404).end();
   }).listen(0, '127.0.0.1');
   await once(registry, 'listening');
   t.after(() => { registry.closeAllConnections(); registry.close(); });
 
-  // The packed package under test is newer than each registry version, and it comes from a file.
-  const packed = npmPack(folder('product', { name: 'product', version: '1.0.0', dependencies: { dependency: '^1.0.0' } }), root);
   const consumer = folder('consumer', { private: true });
-  await npmInstall(consumer, [join(root, packed.filename)], {
-    ...process.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', npm_config_noproxy: '127.0.0.1',
-    npm_config_cache: join(root, 'cache'), npm_config_registry: `http://127.0.0.1:${(registry.address() as AddressInfo).port}/`,
-  });
-  assert.equal((await readManifest(join(consumer, 'node_modules/dependency'))).version, '1.0.0');
+  return {
+    root,
+    consumer,
+    // Newer than each registry version, but it comes from a file.
+    packed: pack('product', { name: 'product', version: '1.0.0', dependencies: { [DEPENDENCY]: range } }),
+    env: {
+      ...process.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', npm_config_noproxy: '127.0.0.1',
+      npm_config_cache: join(root, 'cache'), npm_config_registry: `http://127.0.0.1:${(registry.address() as AddressInfo).port}/`,
+    },
+    installed: async () => (await readManifest(join(consumer, 'node_modules', DEPENDENCY))).version,
+  };
+}
+
+test('a packaged install ignores a version that npm lists before it can serve the archive', async t => {
+  const { consumer, packed, env, installed } = await setup(t, '^1.0.0', ['1.0.0']);
+  await npmInstall(consumer, [packed], env);
+  assert.equal(await installed(), '1.0.0');
+});
+
+test('a packaged install takes a new version that pnpm locked for this commit', async t => {
+  const { root, consumer, packed, env, installed } = await setup(t, '^1.0.1', ['1.0.0', '1.0.1']);
+  const workspace = join(root, 'pnpm-workspace.yaml');
+  writeFileSync(workspace, `minimumReleaseAgeExclude:\n  - other@2.0.0\n  - '${DEPENDENCY}@1.0.1'\n`);
+  await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', packed], consumer, fixedReleases(env, workspace));
+  assert.equal(await installed(), '1.0.1');
 });
