@@ -22,10 +22,10 @@ export { makeHostProjectsEntry, makeHostRunsIndexState, makeProject } from '@/te
 
 /** The shared fixtures start as running tasks, which the Finished page does not list. */
 export const makeHostRunSummary: typeof runningRunSummary = (id, over) =>
-  runningRunSummary(id, { status: RUN_STATUS.done, ...over })
+  runningRunSummary(id, { status: RUN_STATUS.done, seenAt: '2026-11-30T13:00:00Z', ...over })
 
 export const makeHostRunEntry: typeof runningRunEntry = (hostId, projectId, id, over) =>
-  runningRunEntry(hostId, projectId, id, { status: RUN_STATUS.done, ...over })
+  runningRunEntry(hostId, projectId, id, { status: RUN_STATUS.done, seenAt: '2026-11-30T13:00:00Z', ...over })
 
 export interface AllTasksFixture {
   localProjects?: ProjectListEntry[]

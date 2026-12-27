@@ -25,6 +25,7 @@ import { originCounts } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
 import { revealedBySearch, useTaskListFolds } from '@/lib/use-task-list-folds'
 import { FinishedPage } from './finished-page'
+import { partitionFinishedTasks } from './hangar/hangar-model'
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
 import { useGlobalBulkActions } from './global-tasks-hosts'
@@ -73,10 +74,10 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const data = useWorkspaceTasksBootstrap({ preserveRenderer: true })
   const { filters, metrics, originsKnown, projects, remote, setQueryDraft, taskFilters, taskTableColumns, view } = data
   const now = useNow(30_000)
-  const { tasks, visible, rows, sections } = useWorkspaceRows(data, now)
+  const { tasks, visible, rows, unreadRows, sections } = useWorkspaceRows(data, now)
   const { tabCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
   const truncated = useTruncatedProjects(data)
-  const unread = useUnreadProjects(data)
+  const unreadProjects = useUnreadProjects(data)
   const origin = filters.origin ?? 'all'
   const bulk = useGlobalBulkActions({ tasks, origin, filters })
   const filtered = hasActiveFilters(filters)
@@ -86,13 +87,14 @@ function useWorkspaceFinishedSource(): FinishedSource {
     [remote.extraSearchHits],
   )
   const load = workspaceLoad(data)
-  const unexplained = moreMatches.length === 0 && (filtered || unread.length === 0)
+  const unexplained = moreMatches.length === 0 && (filtered || unreadProjects.length === 0)
 
   return {
     fixed: WORKSPACE_LIST,
     load,
     now,
     rows,
+    unread: { rows: unreadRows },
     view,
     setView: data.setView,
     scope: {
@@ -149,7 +151,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     notices: (
       <>
         <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
-        <WorkspaceUnreadNotice unread={unread} onRetry={() => retryWorkspace(data)} />
+        <WorkspaceUnreadNotice unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
         <HostIndexStatusStrip
           entries={remote.hostStatusEntries}
           excludedBulkHosts={bulk.excludedBulkHosts}
@@ -213,21 +215,23 @@ function useWorkspaceRows(
     [runners.data, today, metrics.tokens, metrics.cost],
   )
   const rows = React.useMemo(() => visible.map(toRow), [visible, toRow])
+  const partition = React.useMemo(() => partitionFinishedTasks(rows), [rows])
+  const readKeys = React.useMemo(() => new Set(partition.read.map((row) => row.key)), [partition.read])
   const sections = React.useMemo<FinishedSource['sections']>(
     () =>
       groupBy === 'none'
         ? undefined
         : {
             by: groupBy,
-            items: groupGlobalTasks(visible, groupBy).map((group) => ({
+            items: groupGlobalTasks(visible.filter((task) => readKeys.has(toRow(task).key)), groupBy).map((group) => ({
               key: group.key,
               heading: <SectionHeading group={group} by={groupBy} />,
-              rows: group.tasks.map(toRow),
+              rows: group.tasks.map(toRow).filter((row) => readKeys.has(row.key)),
             })),
           },
-    [groupBy, visible, toRow],
+    [groupBy, visible, readKeys, toRow],
   )
-  return { tasks, visible, rows, sections }
+  return { tasks, visible, rows: view === 'active' ? partition.read : partition.archive, unreadRows: view === 'active' ? partition.unread : [], sections }
 }
 
 function useWorkspaceCounts(

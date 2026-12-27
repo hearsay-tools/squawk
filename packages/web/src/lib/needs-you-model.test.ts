@@ -51,10 +51,10 @@ describe('needsYouGroups', () => {
     ]
     const groups = needsYouGroups(runs)
     expect(groups.map(group => group.run.id)).toEqual([
-      'permission', 'question', 'new reply', 'review', 'operator', 'optional', 'failure',
+      'permission', 'question', 'new reply', 'review', 'operator', 'optional',
     ])
     expect(groups.filter(group => !group.failed)).toHaveLength(listCounts(runs).waiting)
-    expect(groups.at(-1)).toMatchObject({ failed: true, since: early, rows: [{ kind: 'failed', required: false }] })
+    expect(groups.some(group => group.run.id === 'failure')).toBe(false)
   })
 
   it('distinguishes shown replies from parsed questions after summary serialization', () => {

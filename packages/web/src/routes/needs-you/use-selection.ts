@@ -51,3 +51,23 @@ export function useSelection<T extends Item>(items: T[]) {
     expire: (item: T, recurring = false) => settle(item.key, recurring, { expired: item }),
   }
 }
+
+/** Shared cursor for result lists that keep one open frame while the backing query changes. */
+export function useSelectionCursor<T extends { key: string }>(items: readonly T[], scope: 'hangar') {
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(() => items[0]?.key)
+  const [focus, setFocus] = useState(false)
+  const current = items.find(item => item.key === selectedKey)
+  const position = current ? items.indexOf(current) : -1
+  const select = (key: string) => {
+    if (!items.some(item => item.key === key)) return
+    setSelectedKey(key)
+    setFocus(true)
+  }
+  const move = (offset: number) => {
+    if (position < 0) return
+    const item = items[position + offset]
+    if (item) select(item.key)
+  }
+  useBareKeys({ 'next-item': () => move(1), 'previous-item': () => move(-1) }, scope)
+  return { open: current, position, focus, select, move }
+}

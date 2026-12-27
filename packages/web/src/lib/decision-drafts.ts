@@ -79,9 +79,11 @@ const useStore = pageDraftStore(client => {
   return store
 })
 
-export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null) {
+export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null, hostId?: string) {
   const store = useStore()
-  const key = JSON.stringify([projectId, runId, decision, version])
+  // Tower keeps its historical keys. Hangar adds the owning host only when it is needed, so the
+  // same project and run id on two connected hosts never share a retry note.
+  const key = JSON.stringify(hostId === undefined ? [projectId, runId, decision, version] : [projectId, runId, decision, version, hostId])
   const read = () => store.read('tower', key)
   const draft = useSyncExternalStore(store.subscribe, read, read)
   const update = useCallback((change: (previous: DecisionDraft) => DecisionDraft) => {

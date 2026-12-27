@@ -21,6 +21,7 @@ import type { TaskRowModel } from '@/lib/task-model'
 import { groupTaskRows, type TaskStatusGroup } from '@/lib/task-origin'
 import { TaskTitleEditorProvider } from '@/lib/task-title-editor'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { UnreadResults } from './hangar/unread-results'
 import type { FinishedEmpty, FinishedLoad, FinishedSource } from './finished-source'
 import {
   ListCount,
@@ -128,6 +129,9 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
     station: 'finished',
     loadFailed: source.load.state === 'failed',
     scope: scope.scope ?? false,
+    subtitle: source.unread && source.unread.rows.length > 0
+      ? `${source.unread.rows.length} finished ${source.unread.rows.length === 1 ? 'result is' : 'results are'} unread too.`
+      : undefined,
   })
   return {
     ...heading,
@@ -207,9 +211,11 @@ function FinishedResults({ source, list }: { source: FinishedSource; list: Finis
       ? <TasksLoading error={load.message} onRetry={load.retry} />
       : <TasksLoading label={fixed.loadingLabel} />
   }
-  if (rows.length === 0) return empty ? <EmptyList source={source} empty={empty} /> : null
-  if (sections) return <SectionedRows source={source} list={list} sections={sections} />
-  return list.groups.map((group) => (
+  const unread = source.unread?.rows ?? []
+  const unreadColumn = unread.length > 0 ? <UnreadResults rows={unread} actions={source.actions} now={source.now} /> : null
+  if (rows.length === 0) return unreadColumn ?? (empty ? <EmptyList source={source} empty={empty} /> : null)
+  if (sections) return <>{unreadColumn}<SectionedRows source={source} list={list} sections={sections} /></>
+  return <>{unreadColumn}{list.groups.map((group) => (
     <StatusGroupSection
       key={group.label}
       id={`${fixed.groupIdPrefix}-${view}-${group.label.replaceAll(' ', '-')}`}
@@ -224,7 +230,7 @@ function FinishedResults({ source, list }: { source: FinishedSource; list: Finis
       <FinishedRows source={source} list={list} rows={group.rows} />
     </StatusGroupSection>
   ))
-}
+}</>}
 
 /** The rows under a reader's own grouping: pins first in each, and one visible table head. */
 function SectionedRows({

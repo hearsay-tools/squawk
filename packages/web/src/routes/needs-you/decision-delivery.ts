@@ -3,8 +3,8 @@ import { useDecisionBusy, useStartDecisionWrite } from '@/lib/decision-write'
 import { useAskAnswer, type AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 
 /** Keep one lock across both the live delivery and its possible continuation. */
-export function useDecisionDelivery(run: ApiRun, projectId: string): AskAnswerDelivery {
-  const delivery = useAskAnswer(run, projectId)
+export function useDecisionDelivery(run: ApiRun, projectId: string, hostId?: string): AskAnswerDelivery {
+  const delivery = useAskAnswer(run, projectId, hostId)
   const start = useStartDecisionWrite()
   const busy = useDecisionBusy()
   return {

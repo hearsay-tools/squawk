@@ -38,6 +38,7 @@ import { useNow } from '@/lib/use-now'
 import { revealedBySearch, useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
 import { FinishedPage } from './finished-page'
+import { partitionFinishedTasks } from './hangar/hangar-model'
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import {
   ArchivedOlder,
@@ -206,6 +207,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
       ),
     [listed, runners, today, metrics.tokens, metrics.cost],
   )
+  const partition = React.useMemo(() => partitionFinishedTasks(rows), [rows])
   const resourceColumns = React.useMemo(
     () => taskColumnsForCapabilities({ tokens: metrics.tokens, cost: metrics.cost }),
     [metrics.tokens, metrics.cost],
@@ -216,7 +218,8 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     fixed: PROJECT_LIST,
     load: projectLoad(data),
     now: data.now,
-    rows,
+    rows: view === 'active' ? partition.read : partition.archive,
+    unread: view === 'active' ? { rows: partition.unread } : undefined,
     view,
     setView: url.setView,
     scope: data.scope,

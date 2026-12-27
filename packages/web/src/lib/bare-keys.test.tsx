@@ -12,7 +12,7 @@ const page = (html: string) => { document.body.innerHTML = html }
 
 describe('the table of bare keys', () => {
   it('gives one meaning to each key and one key to each meaning', () => {
-    expect(BARE_KEYS.map(({ key }) => key.toLowerCase()).sort()).toEqual(['1', '2', '3', '4', '[', 'c', 'j', 'k', 'p'])
+    expect(BARE_KEYS.map(({ key }) => key.toLowerCase()).sort()).toEqual(['1', '2', '3', '4', '[', 'c', 'e', 'j', 'k', 'p'])
     expect(new Set(BARE_KEYS.map(({ action }) => action)).size).toBe(BARE_KEYS.length)
   })
 })

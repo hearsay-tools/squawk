@@ -61,6 +61,8 @@ export interface FinishedSource {
     repoBase?: string | undefined
     requests: readonly ReferenceStatusRequest[]
   }
+  /** Unread finished results, rendered above the table by FinishedPage. */
+  unread?: UnreadResults | undefined
   /** What to say when no row matches; absent when another part of the page already explains it. */
   empty?: FinishedEmpty | undefined
   /** The line under a short list. */
@@ -98,6 +100,12 @@ export type FinishedLoad =
   /** Nothing on the page can be trusted: the failure replaces it. */
   | { state: 'page-failed'; title: string; message: string; retry: () => void }
 
+export interface UnreadResults {
+  rows: readonly TaskRowModel[]
+  otherHosts?: boolean
+  incomplete?: boolean
+}
+
 interface FinishedColumns {
   expanded: NormalizedExpandedColumns
   toggle: (id: TaskColumnId) => void
@@ -105,7 +113,7 @@ interface FinishedColumns {
 }
 
 /** What a row can do. Keep each callback stable: rows are memoised on their props. */
-interface TaskRowActions {
+export interface TaskRowActions {
   /** The row's button and the phone card's swipe. Resolving `false` snaps the card back. */
   archive?: ((row: TaskRowModel) => Promise<unknown>) | undefined
   togglePin?: ((row: TaskRowModel, pinned: boolean) => void) | undefined

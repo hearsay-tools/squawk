@@ -76,7 +76,7 @@ const task = (id: string, title: string, hour: number, extra: Partial<RunSummary
   return {
     ...summaryOf({
       id, title, status: RUN_STATUS.done, workflow: 'quick-task', task: title,
-      createdAt: at, finishedAt: at, tokensUsed: 0, archived: false, steps: [],
+      createdAt: at, finishedAt: at, seenAt: '2026-12-17T13:00:00.000Z', tokensUsed: 0, archived: false, steps: [],
     } as never),
     ...extra,
   }
@@ -197,7 +197,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
-    await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'old', 'mid']))
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(tab('active').textContent).toContain('3')
     expect(tab('active').getAttribute('aria-pressed')).toBe('true')
@@ -278,12 +278,9 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     startCockpit(RUNS)
     open()
     await waitFor(() => expect(rowIds()).toHaveLength(3))
-    fireEvent.click(screen.getByRole('button', { name: /^Mark all read/ }))
-    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all']))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull())
-
+    expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 3' }))
-    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all', '/runs/archive-finished']))
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
     expect(tab('archived').textContent).toContain('4')
   })
@@ -292,7 +289,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     startCockpit(RUNS)
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'Archive Checkout fix' }))
-    await waitFor(() => expect(rowIds()).toEqual(['mid', 'old']))
+    await waitFor(() => expect(rowIds()).toEqual(['old', 'mid']))
     expect(posts()).toEqual([['/runs/new/archive', { archived: true }]])
     expect(tab('active').getAttribute('aria-pressed')).toBe('true')
 
@@ -305,7 +302,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     startCockpit(RUNS)
     setDesktop(false)
     open()
-    await waitFor(() => expect(rowIds(rowSlot.phone)).toEqual(['new', 'mid', 'old']))
+    await waitFor(() => expect(rowIds(rowSlot.phone)).toEqual(['new', 'old', 'mid']))
     const card = document.querySelector(`[data-slot="${rowSlot.phone}"][data-run-id="mid"]`)!
     fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
@@ -384,6 +381,6 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(rowIds()).toEqual([])
     broken = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'old', 'mid']))
   })
 })

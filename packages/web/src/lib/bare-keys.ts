@@ -15,6 +15,7 @@ export const BARE_KEYS = [
   { key: '4', action: 'station-4', leaves: true },
   { key: 'j', action: 'next-item', leaves: true },
   { key: 'k', action: 'previous-item', leaves: true },
+  { key: 'e', action: 'archive-result', leaves: false },
   { key: '[', action: 'toggle-task-list', leaves: false },
   { key: 'p', action: 'project-switch', leaves: false },
   { key: 'c', action: 'new-task', leaves: true },
@@ -44,7 +45,7 @@ function bareKey(event: KeyboardEvent): BareKeyEntry | null {
 
 /** Handle some of the bare keys for the component's lifetime. A key that has nowhere to go now gets
  *  no handler: it stays silent, also while the page has unsaved input. */
-export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }, scope?: 'tower'): void {
+export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }, scope?: 'tower' | 'hangar'): void {
   const current = React.useRef(handlers)
   React.useLayoutEffect(() => {
     current.current = handlers
@@ -56,7 +57,7 @@ export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void)
       if (!entry || !handler) return
       // The handler may move focus into a field, which would then receive this character.
       event.preventDefault()
-      const keepsDraft = scope === 'tower' && (entry.action === 'next-item' || entry.action === 'previous-item')
+      const keepsDraft = (scope === 'tower' || scope === 'hangar') && (entry.action === 'next-item' || entry.action === 'previous-item')
       if (!entry.leaves || keepsDraft || !unsavedInputBlocksKey()) handler()
     }
     window.addEventListener('keydown', onKeyDown)

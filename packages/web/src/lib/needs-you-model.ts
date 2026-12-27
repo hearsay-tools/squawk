@@ -14,7 +14,7 @@ export interface NeedsYouRow {
 
 export interface NeedsYouGroup {
   run: RunSummary
-  /** Only the separate Failed section. Failures with open cards stay in the main list. */
+  /** Kept for the shared row shape; Hangar owns cardless failures. */
   failed: boolean
   rows: NeedsYouRow[]
   since: string
@@ -65,7 +65,9 @@ export function needsYouGroups(runs: readonly RunSummary[]): NeedsYouGroup[] {
   for (const run of runs) {
     if (run.archived || isOwnedWorker(run)) continue
     const tier = needsYouTier(run)
-    if (tier === null && run.status !== 'failed') continue
+    // Cardless failures live in Hangar. A failed run with an open card still has a non-null
+    // attention tier and remains a Tower decision.
+    if (tier === null) continue
     const since = (tier === null ? undefined : needsYouSince(run)) ?? run.finishedAt ?? run.startedAt ?? run.createdAt
     ranked.push({
       tier: tier ?? Number.MAX_SAFE_INTEGER,

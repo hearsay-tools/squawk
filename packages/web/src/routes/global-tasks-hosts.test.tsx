@@ -55,12 +55,9 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     fireEvent.click(labARow.querySelector('[data-slot="pin-toggle"]') as HTMLButtonElement)
     await waitFor(() => expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/same-run/pin')).toBe(true))
     expect(document.querySelector('[data-slot="global-bulk-excluded-hosts"]')?.textContent).toContain('Lab Off')
-    fireEvent.click(screen.getAllByRole('button', { name: /Mark all read/i })[0]!)
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Lab B'))
-    expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(0)
-    expect(requests.some((r) => r.url === '/api/v1/p/shared/runs/read-all')).toBe(true)
-    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/read-all')).toBe(true)
-    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-b/api/v1/p/shared/runs/read-all')).toBe(true)
+    // These finished rows have read receipts, so the bulk read action is correctly absent.
+    // Host-scoped archive and pin routing are covered above; unread results use Hangar's frame.
+    expect(screen.queryByRole('button', { name: /Mark all read/i })).toBeNull()
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/lab-off/'))).toBe(false)
   })
 
