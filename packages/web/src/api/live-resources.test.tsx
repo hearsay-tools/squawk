@@ -7,6 +7,12 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { setApiTransport, resetApiTransport, type ApiTransport } from './transport'
 import { useQueueReason, useWorkspaceResources } from './live-resources'
 
+function delayedResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { refetchOnReconnect: false } } })
   const fetch = vi.fn<ApiTransport>()
@@ -27,7 +33,7 @@ const held = { state: 'held', reason: 'host-cpu', cpuPct: 90, memoryPct: 50, fre
 it('does not request hidden readings and rejects late responses after reconnect', async () => {
   const { wrapper, fetch } = setup()
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-  const old = Promise.withResolvers<Response>()
+  const old = delayedResponse()
   fetch.mockReturnValueOnce(old.promise).mockResolvedValueOnce(Response.json(held))
   const hook = renderHook(useWorkspaceResources, { wrapper })
   expect(fetch).not.toHaveBeenCalled()
@@ -45,7 +51,7 @@ it('does not request hidden readings and rejects late responses after reconnect'
 
 it('expires a sample in transit and treats malformed and unsupported responses as unknown', async () => {
   const { wrapper, fetch, client } = setup()
-  const delayed = Promise.withResolvers<Response>()
+  const delayed = delayedResponse()
   const clock = vi.spyOn(performance, 'now').mockReturnValue(10)
   fetch.mockReturnValueOnce(delayed.promise)
     .mockResolvedValueOnce(Response.json(held))
@@ -66,7 +72,7 @@ it('expires a sample in transit and treats malformed and unsupported responses a
 
 it('drops an old task response and clears the reason after release', async () => {
   const { wrapper, fetch, client } = setup()
-  const delayed = Promise.withResolvers<Response>()
+  const delayed = delayedResponse()
   fetch.mockReturnValueOnce(delayed.promise)
     .mockResolvedValueOnce(Response.json({ reason: 'project-cap' }))
     .mockResolvedValueOnce(Response.json({ reason: null }))

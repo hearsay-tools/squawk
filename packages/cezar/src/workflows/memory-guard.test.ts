@@ -1,3 +1,4 @@
+import { hostFeed, sample as hostSample } from '../workspace/admission.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
@@ -9,7 +10,8 @@ import { emitUsageForTest } from '../core/process-usage.ts';
 sealTestRunners();
 
 describe('RunManager memory guard', () => {
-  const f = setupMonitoringFixture();
+  const host = hostFeed(hostSample(.1, .2));
+  const f = setupMonitoringFixture({ host, initial: { loadAware: true } });
   let session: AgentSession;
   let emit: (event: AgentEvent) => void;
   let settle: () => void;
@@ -19,6 +21,7 @@ describe('RunManager memory guard', () => {
   let notifyStarted: () => void;
 
   beforeEach(() => {
+    host.publish(hostSample(.1, .2));
     limit = 10;
     started = new Promise<void>(resolve => { notifyStarted = resolve; });
     vi.spyOn(f.semaphore, 'memoryLimitMb').mockImplementation(() => limit);
@@ -116,13 +119,15 @@ describe('RunManager memory guard', () => {
 
   it('does not pause on host pressure and still enforces RSS after fallback', async () => {
     const id = await start();
-    const admission = vi.spyOn(f.semaphore, 'admission').mockReturnValue({ mode: 'load-aware-held', reason: 'host-memory' });
+    host.publish(hostSample(.1, .9));
+    expect(f.semaphore.admission().reason).toBe('host-memory');
     const next = f.manager.startRun(f.SINGLE_STEP, { task: 'queued', runner: 'claude' });
     sample(id, 5);
     expect(session.end).not.toHaveBeenCalled();
     expect(f.manager.queueReason(next.id)).toBe('host-memory');
     f.manager.cancel(next.id);
-    admission.mockReturnValue({ mode: 'count-only' });
+    host.publish(hostSample(.1, .9, 6000));
+    expect(f.semaphore.admission().mode).toBe('count-only');
     sample(id);
     settle();
     await waitForProduct(f.manager, f.store, () => !f.manager.isActive(id));

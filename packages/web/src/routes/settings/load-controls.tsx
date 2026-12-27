@@ -14,8 +14,8 @@ function statusText(status: WorkspaceResourceStatus | undefined) {
   switch (status?.state) {
     case 'disabled': return 'Load checks off'
     case 'unavailable': return 'No fresh readings. Count limits still apply.'
-    case 'normal': return 'Load allows starts'
-    case 'held': return status.reason === 'host-cpu' ? 'CPU is holding starts' : 'Memory is holding starts'
+    case 'normal': return 'Load is within limits'
+    case 'held': return status.reason === 'host-cpu' ? 'Waiting for CPU use to fall' : 'Waiting for memory use to fall'
     default: return 'Load status unavailable'
   }
 }

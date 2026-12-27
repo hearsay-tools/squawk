@@ -27,6 +27,7 @@ const sessionId = `e2e-settings-monitoring-${process.pid}`
 const DESKTOP = { width: 1440, height: 900 }
 
 interface WorkspaceResources {
+  maxParallel: number
   cpuWatermarks?: { high: number }
   loadAware?: boolean
   maxMonitoringSessions: number
@@ -233,7 +234,8 @@ async function drive(action: string) {
 }
 
 function captureLoad(view: string) {
-  for (const variant of contrastQaVariants.filter(v => v.density === 'comfortable')) {
+  const variants = contrastQaVariants.filter(v => v.density === 'comfortable')
+  for (const variant of variants.reverse()) {
     applyContrastQaVariant(browser, variant)
     const width = variant.viewport.width
     browser.waitForFunction(`innerWidth === ${width} && document.documentElement.scrollWidth <= innerWidth`)
@@ -254,6 +256,8 @@ it('holds at high and intermediate load, starts once at low load and still count
   await waitForFixtureServer(server, { expectedOrigin: baseUrl })
   gotoResources()
   choose('[data-slot="resources-max-parallel"]', '1')
+  await waitForResources(r => r.maxParallel === 1, 'parallel count')
+  browser.waitForFunction(`document.querySelector('[data-slot="resources-load-aware"]:enabled') !== null`)
   browser.click('[data-slot="resources-load-aware"]')
   await waitForResources(r => r.loadAware === true, 'load switch')
   browser.waitForFunction(`document.querySelector('[data-slot="resources-cpu-high"]:enabled') !== null`)
@@ -262,7 +266,7 @@ it('holds at high and intermediate load, starts once at low load and still count
   browser.click('[data-action="settings-save"]')
   await waitForResources(r => r.cpuWatermarks?.high === .855, 'CPU threshold')
   gotoResources()
-  browser.waitForFunction(`document.querySelector('[data-slot="resources-cpu-high"]').value === '85.5' && document.body.innerText.includes('CPU is holding starts')`)
+  browser.waitForFunction(`document.querySelector('[data-slot="resources-cpu-high"]').value === '85.5' && document.body.innerText.includes('Waiting for CPU use to fall')`)
   captureLoad('resources')
   const first = await drive('first')
   const task = `${baseUrl}/p/${first.project}/tasks/${first.run}`
