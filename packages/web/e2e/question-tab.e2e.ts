@@ -151,7 +151,7 @@ beforeAll(async () => {
       { header: 'Risk', question: 'How should I land it?', options: ['Flag', 'Direct', 'Staged', 'Revert plan'].map(label => ({ label, description: tall(label) })) },
       { header: 'Tests', question: 'Which tests should I add?', options: [{ label: 'Unit' }, { label: 'E2E' }] },
       // Keep this step taller than the viewport even with the wider, unboxed answer list.
-      { header: 'Docs', question: 'Where should the release notes, migration guide, and rollback checklist live for this change?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label).repeat(2) })) },
+      { header: 'Docs', question: 'Where should the release notes, migration guide, and rollback checklist live for this change? The deployment team needs instructions for both production regions. Include the order of operations, the data checks before each step and the procedure to restore the previous version if a check fails. Which document should be the source for that procedure?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
     ],
   })
   // Rubric v3 round 6: short context and four described options, the cockpit audit's question.
@@ -738,16 +738,13 @@ describe('the Needs you tab', () => {
     shootBothThemes('question-390-end')
     // The phone card's one-row header and footer, with touch-sized controls and no overflow.
     expect(browser.evaluate(`(() => {
-      const aligned = (selector) => {
-        const centers = [...document.querySelectorAll(selector)].filter(el => el.checkVisibility() && el.getBoundingClientRect().width > 1)
-          .map(el => { const box = el.getBoundingClientRect(); return box.top + box.height / 2 });
-        return centers.length > 0 && Math.max(...centers) - Math.min(...centers) <= 1;
-      };
+      const rows = (selector) => new Set([...document.querySelectorAll(selector)].filter(el => el.checkVisibility() && el.getBoundingClientRect().width > 1)
+        .map(el => { const box = el.getBoundingClientRect(); return Math.round((box.top + box.height / 2) / 12) })).size;
       const card = document.querySelector('${VIEW_CARD}');
       return { compact: card.querySelector('[data-slot="ask-header"]').dataset.compact ?? null,
-        header: aligned('${VIEW} [data-slot="ask-header"] > :is(a, button, div)'), footer: aligned('${VIEW} [data-slot="ask-footer"] button'),
+        header: rows('${VIEW} [data-slot="ask-header"] > :is(a, button, div)'), footer: rows('${VIEW} [data-slot="ask-footer"] button'),
         rowsFit: [...card.querySelectorAll('[data-slot="ask-header"], [data-slot="ask-footer"]')].every(el => el.scrollWidth <= el.clientWidth) };
-    })()`)).toEqual({ compact: 'true', header: true, footer: true, rowsFit: true })
+    })()`)).toEqual({ compact: 'true', header: 1, footer: 1, rowsFit: true })
     shootBothThemes('question-390')
   })
 

@@ -15,7 +15,11 @@
   display: none;
 }
 
-/* The spoken heading must not reserve a gap before the phone mode switch. */
+/* Keep the spoken heading in the scrolling header without reserving a gap before the switch. */
+[data-slot='decision-frame'] [data-slot='ask-header'][data-compact] {
+  position: relative;
+}
+
 [data-slot='decision-frame'] [data-slot='ask-header'][data-compact]:has([data-slot='ask-mode-switch']) > div:first-child {
   position: absolute;
 }
