@@ -178,7 +178,7 @@ describe('RunManager agent-profile resolution', () => {
   it('does not restore discovery authority for an invalid named delegation selection', async () => {
     const run = newRun({ task: 't', runner: 'claude', agentProfile: 'default' });
     const parent = {
-      runner: 'claude', model: undefined, effort: undefined, allowedTools: undefined,
+      cwd: repoRoot, runner: 'claude', model: undefined, effort: undefined, allowedTools: undefined,
       agentProfile: 'default', accountBinding: { provider: 'claude' as const, profileId: 'default', homePath: join(home, 'missing-parent') },
     };
     await expect(selectDelegationExecutionSettings(
