@@ -39,6 +39,22 @@ afterEach(() => {
 });
 
 describe('DevServer on Windows', () => {
+  it('reports a nested job refusal to the host without leaving a starting preview', async () => {
+    const { DevServer } = await import('./dev-server.ts');
+    const scope = { jobName: () => 'worker', command: vi.fn(), started: vi.fn() };
+    const supervisor = new DevServer({ server, worktreePath: root, dir: root, scope });
+    const state = vi.fn();
+    supervisor.on('state', state);
+    spawnOwnedGroupMock.mockImplementationOnce(() => { throw new Error('nested job denied'); });
+    supervisor.start();
+    expect(state).toHaveBeenCalledExactlyOnceWith('exited');
+    expect(supervisor.state).toBe('exited');
+    expect(supervisor.logTail()).toEqual(['Squawk could not start the command: nested job denied']);
+    expect(existsSync(join(root, '1.pid.json'))).toBe(false);
+    expect(await supervisor.stop('release')).toBe(true);
+    expect(stopGroupMock).not.toHaveBeenCalled();
+  });
+
   it('uses the retained Job Object after the wrapper leader exits, not taskkill on its PID', async () => {
     const leader = fakeLeader(4242);
     const job = '12345678-1234-4234-8234-123456789abc';

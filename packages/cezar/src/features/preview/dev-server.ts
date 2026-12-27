@@ -169,7 +169,11 @@ export class DevServer extends EventEmitter {
     } catch (error) { refuse(error); return; }
     let started: { child: ChildProcess; leader: GroupLeader };
     try { started = this.spawnServer(launch, cwd, logFd, parentJobs); }
-    catch (error) { closeSync(logFd); throw error; }
+    catch (error) {
+      if (process.platform === 'win32') { refuse(error); return; }
+      closeSync(logFd);
+      throw error;
+    }
     const child = started.child;
     if (child.pid !== undefined) this.leader = started.leader;
     const pid = started.leader.pid;

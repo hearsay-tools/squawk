@@ -2,7 +2,7 @@
  * containment (hearsay-tools/squawk#1345) and `hsq job start` breakaway. */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -169,10 +169,19 @@ export function startBreakawayProcess(file: string, args: readonly string[], cwd
 
 /** Whether this host lets this user create a job and start a process inside it at creation. */
 export function probeJobs(helper: JobHelper = realJobHelper): { ok: true } | { reason: string } {
+  // Reuse only the real helper's successful probe. A temp cleanup requires a new
+  // probe, and each launch still creates its own keeper and verifies admission.
+  if (helper === realJobHelper && compiled) {
+    if (existsSync(compiled)) return { ok: true };
+    compiled = undefined;
+  }
   try {
     const [state, ...assembly] = helper.call(['probe'], 60_000).split(' ');
     if (state !== 'ok') return { reason: 'the job probe did not confirm' };
-    if (assembly.length) compiled = assembly.join(' ');
+    if (helper === realJobHelper) {
+      compiled = assembly.join(' ');
+      if (!compiled) return { reason: 'the job probe returned no helper path' };
+    }
     return { ok: true };
   } catch (error) { return { reason: `cannot run a process inside a job (${(error as Error).message.split('\n')[0]})` }; }
 }
