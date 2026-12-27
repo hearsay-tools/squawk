@@ -29,16 +29,29 @@ export function scopedSignal(nav: MobileProjectNav | null | undefined, scope: Si
 /** The known signals beyond the open server: This server's projects under `/h/<hostId>/`, and
  *  every other connected host whose activity is known (`knownHosts`: connected, loaded, not
  *  stale). */
-function otherHostSignals(hostsData: HostsData | undefined): ProjectSignal[] {
-  const hostSignals = hostsData?.hostSignals
-  if (!hostSignals) return []
-  const activeHostId = getActiveHostId()
+function otherHostSignals(hostsData: HostsData | undefined, counts?: (number | undefined)[]): ProjectSignal[] {
   const parts: ProjectSignal[] = []
-  if (activeHostId !== null && hostSignals.local?.known) parts.push(...hostSignals.local.byProject.values())
+  const hostSignals = hostsData?.hostSignals
+  if (!hostSignals) return parts
+  const activeHostId = getActiveHostId()
+  if (activeHostId !== null && hostSignals.local?.known) {
+    parts.push(...hostSignals.local.byProject.values())
+    counts?.push(hostSignals.local.inFlight)
+  }
   for (const host of hostsData?.hosts ?? []) {
     if (host.id === activeHostId) continue
     if (host.state !== 'connected' || !hostSignals.knownHosts.has(host.id)) continue
+    counts?.push(hostSignals.inFlight?.get(host.id))
     parts.push(...(hostSignals.byHost.get(host.id)?.values() ?? []))
   }
   return parts
+}
+
+/** A single older server makes the total unknown, not a smaller exact count. */
+export function otherHostCounts(nav: MobileProjectNav | null | undefined, workspace: boolean) {
+  if (!nav?.signals) return null
+  const counts: (number | undefined)[] = []
+  const parts = otherHostSignals(nav.hostsData, counts)
+  const inFlight = counts.every(count => count !== undefined) ? counts.reduce((sum, count) => sum + count, 0) : undefined
+  return { ...sumSignals(parts), workspace, inFlight }
 }

@@ -27,7 +27,7 @@ export interface StationPageContextValue {
   unread: boolean
   incomplete: boolean
   scopeName: string | null
-  otherHosts: ProjectSignal | null
+  otherHosts: (ProjectSignal & { workspace: boolean; inFlight: number | undefined }) | null
 }
 
 /** The one count source shared by the station bar and station page headings. */

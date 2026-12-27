@@ -22,7 +22,7 @@ import { useBarPanels } from '@/lib/use-bar-panels'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
 import { groundWithoutTabs, phoneTabs } from '@/lib/phone-shell'
-import { scopedSignal } from '@/lib/signal-scope'
+import { otherHostCounts, scopedSignal } from '@/lib/signal-scope'
 import { otherWaitingTasks, type StationData } from '@/lib/station-data'
 import { barPlace, elsewhereSignal, isTowerPage, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
@@ -202,7 +202,7 @@ export function AppShell(props: AppShellProps) {
     unread: countsUnread,
     incomplete: countsUnread || Boolean(nav.projects?.unread?.length && (nav.workspace || nav.projects.unread.includes(nav.currentProjectId ?? ''))),
     scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null,
-    otherHosts: scopedSignal(nav.projects, { kind: 'otherHosts' }),
+    otherHosts: otherHostCounts(nav.projects, nav.workspace),
   }), [countsUnread, nav.currentProjectId, nav.project?.name, nav.projects, nav.workspace, stationData])
   const tabBar = showTabBar && navPending !== 'registry' ? (
     <MobileTabBar

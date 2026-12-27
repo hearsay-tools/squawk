@@ -59,9 +59,23 @@ describe('station page headings', () => {
   })
 
   it('keeps the bar count and adds other-host work on All projects', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 2, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: 2, needsYou: 1, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
     expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
     expect(screen.getByText('2 more tasks in flight on other hosts.')).toBeTruthy()
+  })
+
+  it.each(['working', 'finished'] as const)('keeps other hosts off a project named All projects on %s', (station) => {
+    const otherHosts = { workspace: false, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 1, finishedUnread: 0 }
+    render(<Fixture value={{ ...data(), scopeName: 'All projects', otherHosts }} station={station} subtitle="Live" />)
+    expect(screen.getByText('Live')).toBeTruthy()
+    expect(screen.queryByText(/on other hosts/)).toBeNull()
+  })
+
+  it('keeps the live status without estimating work from an older server', () => {
+    const otherHosts = { workspace: true, inFlight: undefined, needsYou: 1, inMotion: 1, failedUnread: 0, finishedUnread: 0 }
+    render(<Fixture value={{ ...data(), scopeName: 'All projects', otherHosts }} station="working" subtitle="Live" />)
+    expect(screen.getByText('Live')).toBeTruthy()
+    expect(screen.queryByText(/on other hosts/)).toBeNull()
   })
 
   it('keeps a known Tower count when another project is unread', () => {
@@ -77,16 +91,16 @@ describe('station page headings', () => {
   })
 
   it('uses singular other-host units and sums Hangar results', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }} station="finished" />)
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: undefined, needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }} station="finished" />)
     expect(screen.getByText('1 more unread result on other hosts.')).toBeTruthy()
     cleanup()
 
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }} station="finished" />)
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: undefined, needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }} station="finished" />)
     expect(screen.getByText('3 more unread results on other hosts.')).toBeTruthy()
   })
 
   it('does not add a gap before an other-host line when no existing subtitle exists', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
     expect(screen.getByText('1 more task in flight on other hosts.').className).not.toContain('ml-2')
   })
 

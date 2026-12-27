@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toGlobalTasks } from '@/lib/global-tasks'
-import { deriveHostSignals } from '@/lib/host-signals'
+import { deriveHostSignals, hostSignalsEqual, hostSignalsFromResponse } from '@/lib/host-signals'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import type { ProjectSignal } from '@/lib/project-signal'
-import { scopedSignal, type SignalScope } from '@/lib/signal-scope'
+import { elsewhereSignal } from '@/lib/station-model'
+import { otherHostCounts, scopedSignal, type SignalScope } from '@/lib/signal-scope'
 import { makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostsRunsIndexResponse, makeProject } from '@/test/multi-host.testkit'
 
 afterEach(() => { resetHostContextForTests() })
@@ -54,6 +55,29 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
       expect(scopedSignal(nav(), scope)?.needsYou ?? null).toBe(prefix === 'root' ? root : host)
     })
   }
+
+  it('counts local and other known hosts under a host prefix, never a partial sum from older servers', () => {
+    initHostContext({ pathname: '/h/alpha/working' })
+    const directory = nav()
+    const summary = (local?: number, beta?: number) => hostSignalsFromResponse({
+      local: { known: true, signals: { cezar: needs(3) }, inFlight: local },
+      hosts: [
+        { id: 'alpha', state: 'connected', known: true, signals: {} },
+        { id: 'beta', state: 'connected', known: true, signals: {}, inFlight: beta },
+      ],
+    })
+    const counts = (local?: number, beta?: number) => {
+      const current = { ...directory, hostsData: { ...directory.hostsData!, hostSignals: summary(local, beta) } }
+      expect(elsewhereSignal(current, null)).toEqual({ needsYou: 3, failedUnread: 0 })
+      return otherHostCounts(current, true)?.inFlight
+    }
+    expect(counts(1, 2)).toBe(3)
+    expect(counts(1, 0)).toBe(1)
+    expect(counts(1)).toBeUndefined()
+    expect(counts(undefined, 2)).toBeUndefined()
+    expect(hostSignalsEqual(summary(1, 0), summary(1))).toBe(false)
+    expect(hostSignalsEqual(summary(0, 1), summary(1, 1))).toBe(false)
+  })
 
   it('is unknown, not zero, until the runs index has loaded, in every scope', () => {
     for (const { scope } of cases) {

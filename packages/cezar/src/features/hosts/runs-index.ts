@@ -377,6 +377,7 @@ export class HostRunsIndexManager {
         id: entry.id,
         state,
         known,
+        ...(known && tracked ? { inFlight: tracked.store.inFlight } : {}),
         signals: known && tracked ? tracked.store.getProjectSignals() : {},
       });
     }

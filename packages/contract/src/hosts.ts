@@ -450,6 +450,10 @@ export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
 export const projectSignalsRecordSchema = z.record(z.string(), projectSignalSchema);
 export type ProjectSignalsRecord = z.infer<typeof projectSignalsRecordSchema>;
 
+/** Indexed roots in flight. A finished parent with only an open worker is absent from both this
+ * count and the other-host list because the index omits workers. Older servers omit the count. */
+const inFlightCount = z.number().int().nonnegative().optional();
+
 /**
  * Per-host project signal summary in `GET /api/v1/hosts/signals`.
  * Safe for every session (no `reason`, `sshAlias`, `port`, or other admin-only fields).
@@ -461,6 +465,7 @@ export const hostSignalsEntrySchema = z.object({
   known: z.boolean(),
   /** Non-zero per-project counts when `known` is true; empty when `known` is false. */
   signals: projectSignalsRecordSchema,
+  inFlight: inFlightCount,
 });
 export type HostSignalsEntry = z.infer<typeof hostSignalsEntrySchema>;
 
@@ -473,6 +478,7 @@ export const hostsSignalsResponseSchema = z.object({
   local: z.object({
     known: z.boolean(),
     signals: projectSignalsRecordSchema,
+    inFlight: inFlightCount,
   }),
   hosts: z.array(hostSignalsEntrySchema),
   warning: z.string().optional(),

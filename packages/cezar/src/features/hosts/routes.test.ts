@@ -289,6 +289,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       const rawJson = await res.json() as Record<string, unknown>;
       const body = hostsSignalsResponseSchema.parse(rawJson);
       expect(body.local.known).toBe(true);
+      expect(body.local.inFlight).toBe(1);
       const { replySince } = store.getRun(bootWaiting.id)!;
       expect(replySince).toEqual(expect.any(String));
       expect(body.local.signals[bootEntry.id]).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0, needsYouSince: replySince });
