@@ -82,7 +82,8 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
   const groups = React.useMemo(() => (sections ? NO_GROUPS : groupTaskRows(rows, view)), [sections, rows, view])
   const list: FinishedList = { desktop, resources, groups, showReferences: referencesVisible(source, groups) }
   const ready = load.state === 'ready'
-  const markAll = useMarkAllRead(ready && view === 'active' ? source.unread.shown : NO_RESULTS)
+  const [settled, setSettled] = React.useState<readonly string[]>([])
+  const markAll = useMarkAllRead(ready && view === 'active' ? source.unread.shown.filter((result) => !settled.includes(result.key)) : NO_RESULTS)
 
   return (
     <TablePage
@@ -102,7 +103,7 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
       >
         <BulkActionErrorAlert message={markAll.error} onDismiss={markAll.dismissError} />
         {source.notices}
-        {ready && view === 'active' ? <UnreadResults key={source.unread.scope} marked={markAll.accepted} source={source.unread} now={source.now} showCost={source.metrics.cost} /> : null}
+        {ready && view === 'active' ? <UnreadResults key={source.unread.scope} marked={markAll.accepted} onSettled={setSettled} source={source.unread} now={source.now} showCost={source.metrics.cost} /> : null}
         <FinishedControls source={source} list={list} onToggleResources={() => setResources((shown) => !shown)} />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           {source.facets?.bar}

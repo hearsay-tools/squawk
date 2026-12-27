@@ -468,6 +468,7 @@ describe('a list that cannot be read after an accepted action', () => {
     await waitFor(() => expect(openId()).toBe('new'))
     const again = await within(row('bad')).findByRole('button', { name: 'Read again' })
     expect(row('bad').tagName).toBe('DIV')
+    expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy()
     fireEvent.click(row('bad'))
     press('k')
     expect(openId()).toBe('new')

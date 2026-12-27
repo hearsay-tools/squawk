@@ -58,6 +58,7 @@ export function useSelection<T extends Item>(items: readonly T[], scope: 'tower'
     open, stale, setDetailStale, select, visible, position, focus: cursor.focus,
     /** The place in `items` of the open item, or the place that a stale one left. */
     at: stale ? items.filter(item => order.indexOf(item.key) < order.indexOf(stale.key)).length : items.findIndex(item => item.key === open?.key),
+    settled,
     isSettled: (key: string) => settled.includes(key),
     resolve: (key: string, recurring = false) => settle(key, recurring, { advance: key }),
     expire: (item: T, recurring = false) => settle(item.key, recurring, { expired: item }),

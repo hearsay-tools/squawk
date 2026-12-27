@@ -71,16 +71,19 @@ function takesFocus(focus: 'move' | 'advance' | undefined, column: HTMLElement |
 }
 
 /** The unread results: one open in place, the others one row each. */
-export function UnreadResults({ source, now, showCost, marked = [] }: {
+export function UnreadResults({ source, now, showCost, marked = [], onSettled }: {
   source: UnreadSource
   now: number
   showCost: boolean
   /** The keys of the results that Mark all read took. */
   marked?: readonly string[]
+  /** Gets the keys of the closed rows whose action was accepted, while the list still has them. */
+  onSettled?: (keys: readonly string[]) => void
 }) {
   const { all, shown, unreadable } = source
   const context = React.useContext(StationPageContext)
   const selection = useSelection(shown, 'hangar', all)
+  React.useLayoutEffect(() => onSettled?.(selection.settled), [onSettled, selection.settled])
   const readAgain = useReadResultAgain()
   const [notRead, setNotRead] = React.useState<readonly string[]>([])
   const column = React.useRef<HTMLElement>(null)
