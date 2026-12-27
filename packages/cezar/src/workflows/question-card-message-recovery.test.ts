@@ -168,8 +168,12 @@ describe('message answer interrupted before card close', () => {
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
-      expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
-      expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual([card.id]);
+      const restored = store.getRun(id)?.cards?.[0];
+      expect(restored?.id).toBe(card.id);
+      expect(restored?.phase).toBe('open');
+      expect(questionCardAskSeq(restored!)).toBe(askSeq);
+      // Failed runs without owed results cancel waits, not the unanswered question.
+      expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
       expect(manager.isActive(id)).toBe(false);
     }
     expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
