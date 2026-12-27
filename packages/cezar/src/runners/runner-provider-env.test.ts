@@ -8,7 +8,7 @@ import { opencodeServeLaunch } from './opencode/opencode-minimal.ts';
 import { piRunner } from './pi/definition.ts';
 import { buildPiRunnerEnv } from './pi/pi-runner.ts';
 import { clearRuntimeSecrets } from '../core/secret-redaction.ts';
-import { registerTrustedAccountEnv } from '../core/agent-env.ts';
+import { registerTrustedAccountEnv } from '../core/provider-key-names.ts';
 import type { AgentRunSpec } from '@hearsay-tools/squawk/plugin';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

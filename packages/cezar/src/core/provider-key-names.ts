@@ -1,5 +1,6 @@
 import { type Stats, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { bindProviderLookup } from './agent-env.ts';
 import type { RunnerEnv } from './runner-definition.ts';
 import { parseConfigContent } from './config-content.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
@@ -66,4 +67,9 @@ export function discoverProviderKeyNames(runner: string, accountHome: string): r
     if (!lstatSync(accountHome).isDirectory() || realpathSync(accountHome) !== accountHome) return [];
     return [...new Set(files.flatMap(file => read(accountHome, file)))];
   } catch { return []; }
+}
+
+/** Only the controller selects a home. Read its current config at final launch, including Continue. */
+export function registerTrustedAccountEnv(env: Record<string, string>, backend: string, accountHome: string | undefined): void {
+  bindProviderLookup(env, backend, accountHome ? () => discoverProviderKeyNames(backend, accountHome) : undefined);
 }

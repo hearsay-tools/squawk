@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
 import type { AgentRunResult, AgentRunner, AgentRunSpec, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
-import { registerTrustedAccountEnv } from '../../core/agent-env.ts';
+import { registerTrustedAccountEnv } from '../../core/provider-key-names.ts';
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
 import { startManagedSession } from '../../core/managed-session.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';

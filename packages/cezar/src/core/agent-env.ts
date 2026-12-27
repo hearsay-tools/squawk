@@ -7,7 +7,6 @@
 import { productEnv } from './product-env.ts';
 import { registerProviderSecret, SECRET_NAME_RE } from './secret-redaction.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
-import { discoverProviderKeyNames } from './provider-key-names.ts';
 
 /**
  * Env var names are matched case-INSENSITIVELY (#427 review). Windows spells
@@ -275,14 +274,12 @@ function isTruthy(value: string | undefined): boolean {
 }
 
 const TRUSTED_ACCOUNT_ENV = Symbol('trusted-account-env');
-const TRUSTED_ACCOUNT_HOMES = new WeakMap<object, { backend: string; accountHome: string }>();
+type ProviderBinding = { backend: string; lookup: () => readonly string[] };
 
-/** Bind a final launch environment to the account selected by the controller. The enumerable symbol
- * survives adapter-local object spreads, while `Object.keys` and child process envs never expose it. */
-export function registerTrustedAccountEnv(env: Record<string, string>, backend: string, accountHome: string | undefined): void {
-  if (!accountHome) return;
-  const binding = { backend: resolveRunnerId(backend), accountHome };
-  TRUSTED_ACCOUNT_HOMES.set(env, binding);
+/** A private per-launch lookup survives adapter spreads, but not string-keyed child env assembly. */
+export function bindProviderLookup(env: Record<string, string>, backend: string, lookup: ProviderBinding['lookup'] | undefined): void {
+  if (!lookup) { Reflect.deleteProperty(env, TRUSTED_ACCOUNT_ENV); return; }
+  const binding = Object.freeze({ backend: resolveRunnerId(backend), lookup });
   Object.defineProperty(env, TRUSTED_ACCOUNT_ENV, { value: binding, enumerable: true, configurable: true });
 }
 
@@ -336,9 +333,8 @@ export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
 }
 
 function selectedProviderNames(backend: string, extra: Record<string, string>): readonly string[] {
-  const binding = TRUSTED_ACCOUNT_HOMES.get(extra) ?? (extra as Record<PropertyKey, unknown>)[TRUSTED_ACCOUNT_ENV] as { backend: string; accountHome: string } | undefined;
-  if (!binding || binding.backend !== resolveRunnerId(backend)) return [];
-  return [...new Set(discoverProviderKeyNames(backend, binding.accountHome))];
+  const binding = (extra as { [TRUSTED_ACCOUNT_ENV]?: ProviderBinding })[TRUSTED_ACCOUNT_ENV];
+  return binding?.backend === resolveRunnerId(backend) ? binding.lookup() : [];
 }
 
 function providerNameMatches(name: string, discovered: readonly string[]): boolean {

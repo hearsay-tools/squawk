@@ -4,7 +4,8 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { buildChildEnv, buildCommandEnv, registerTrustedAccountEnv, withoutHomeEnv, looksSecret, unsetEnvKey } from './agent-env.ts';
+import { buildChildEnv, buildCommandEnv, withoutHomeEnv, looksSecret, unsetEnvKey } from './agent-env.ts';
+import { registerTrustedAccountEnv } from './provider-key-names.ts';
 import { clearRuntimeSecrets, collectSecretValues, redactSecrets, REDACTED } from './secret-redaction.ts';
 
 // The cases build child envs for several runners and the legacy id; each reads its allow-list prefixes from the registry.
@@ -637,5 +638,12 @@ describe('selected provider credentials and certificate paths', () => {
       expect(buildCommandEnv({ source, extraEnv: overlay }).CUSTOM_CODEX_PROVIDER).toBeUndefined();
       expect(Object.keys(overlay)).not.toContain('trusted-account-env');
     }
+    writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "REPLACEMENT_VAR"\n');
+    const updated = { ...source, REPLACEMENT_VAR: 'new-value' };
+    const resumed = buildChildEnv({ backend: 'codex', source: updated, extraEnv: { ...selected } });
+    expect(resumed.CUSTOM_CODEX_PROVIDER).toBeUndefined();
+    expect(resumed.REPLACEMENT_VAR).toBe('new-value');
+    registerTrustedAccountEnv(selected, 'codex', undefined);
+    expect(buildChildEnv({ backend: 'codex', source: updated, extraEnv: selected }).REPLACEMENT_VAR).toBeUndefined();
   });
 });
