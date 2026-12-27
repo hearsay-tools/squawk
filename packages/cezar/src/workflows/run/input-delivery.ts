@@ -55,6 +55,7 @@ import type { TurnSettler } from './turn-settler.ts';
 import type { WakeAdmission } from './wake-admission.ts';
 import type { QueuedInput } from './queued-input.ts';
 import {
+  canHandOffMessage,
   messageReceiptPatch,
   type CardMessageAttempt,
   bindAnswerInputId,
@@ -945,8 +946,10 @@ export class InputDelivery {
   /** The message that answers a question card, delivered as itself: live, or by a Continue. A
    *  Continue's pick goes only by that Continue, so the pick is never dropped. */
   private deliverCardAnswerMessage(taskId: string, opts: AnswerPendingQuestionOptions, attempt: CardMessageAttempt): ReturnType<QuestionCardMessageDelivery> {
+    if (!canHandOffMessage(this.context.store, attempt)) return { ok: false, error: 'Question is no longer open' };
     const content: PastedContent[] = [...(opts.images ?? []), ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : [])];
     if (!opts.continueWith && this.deliverMessage(taskId, content, undefined, undefined, undefined, attempt)) return { ok: true, state: 'delivered' };
+    if (!canHandOffMessage(this.context.store, attempt)) return { ok: false, error: 'Question is no longer open' };
     const resumed = this.facade.continueRun(taskId, { text: opts.text, ...(opts.images?.length ? { images: opts.images } : {}), ...opts.continueWith, cardMessage: attempt }, false);
     if (!resumed.ok) return { ok: false, error: resumed.error ?? 'Answer could not be delivered' };
     return { ok: true, state: 'queued' };
@@ -1053,6 +1056,7 @@ export class InputDelivery {
   private sendMessageWithNotices(runId: string, state: ActiveRun, session: AgentSession, inputIds: readonly string[], content: ContentBlock[], attempt?: CardMessageAttempt): boolean {
     const added = liveNotices(this.context, runId, session);
     if (!handToTransport(state, session, inputIds, wire => {
+      if (attempt && !canHandOffMessage(this.context.store, attempt)) return false;
       const accepted = wire.sendMessage(withNotices(content, added));
       if (accepted && attempt) {
         const store = this.context.store;

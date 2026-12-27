@@ -151,6 +151,37 @@ describe('message answer interrupted before card close', () => {
     expect(manager.answerPendingQuestion(id, { source: 'user', text: 'manual retry', askSeq }).ok).toBe(true);
   });
 
+  it.each(['binding', 'preparation'])('respects Stop during %s without sending or falling back', async boundary => {
+    const { id, askSeq, wire, card } = await ask();
+    const resume = vi.spyOn(manager, 'continueRun');
+    const update = store.updateRun.bind(store);
+    const append = store.eventLog.appendEvent.bind(store.eventLog);
+    const binding = vi.spyOn(store, 'updateRun').mockImplementation((runId, patch) => {
+      const result = update(runId, patch);
+      if (boundary === 'binding' && patch.cards?.some(entry => entry.submittedValues?.messageBinding)) manager.cancel(id);
+      return result;
+    });
+    const preparation = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+      const saved = append(runId, event);
+      if (boundary === 'preparation' && event.type === 'user-message') manager.cancel(id);
+      return saved;
+    });
+    const input = { source: 'user' as const, text: answer, images, askSeq };
+    expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
+    binding.mockRestore();
+    preparation.mockRestore();
+    expect(resume).not.toHaveBeenCalled();
+    await until(() => !manager.isActive(id));
+    for (let pass = 0; pass < 2; pass++) {
+      await reload();
+      expect(store.getRun(id)?.cards?.[0]).toMatchObject({ id: card.id, phase: 'cleared', resolvedBy: 'stop' });
+      expect(manager.isActive(id)).toBe(false);
+      expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
+      expect(wire.inputs()).not.toContain('human-answer');
+      expect(store.eventLog.readEvents(id).some(e => e.type === 'human-input-delivered')).toBe(false);
+    }
+  });
+
   it('restores a refused attempt on failure but only accepts a retry after explicit Continue', async () => {
     const { id, askSeq, wire, card } = await ask();
     await reload();

@@ -25,7 +25,7 @@ import { historyDeletionPending } from './run-guards.ts';
 import { admissionRefusal } from '../../runs/worker-execution.ts';
 import * as workflowPosition from './workflow-position.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { messageReceiptPatch, recordQuestionAnswerBinding } from './pending-question-answer.ts';
+import { canHandOffMessage, messageReceiptPatch, recordQuestionAnswerBinding } from './pending-question-answer.ts';
 
 interface WorkerIdentityOverride {
   previous: AcceptedWorkerIdentity;
@@ -182,6 +182,16 @@ export class ContinuationAcceptance {
     };
   }
 
+  private messageCheckpoint(runId: string, attempt: ContinueRunOptions['cardMessage'], staged?: WorkerIdentityOverride): ReturnType<typeof messageReceiptPatch> | { cards?: never } | continuation.ContinuationRefusal {
+    if (!attempt) return {};
+    if (canHandOffMessage(this.context.store, attempt)) {
+      return messageReceiptPatch(this.context.store.getRun(runId), attempt, 'continue');
+    }
+    if (staged) this.finalizeWorkerIdentity(runId, staged.previous);
+    void this.host.finishWorkerExecution(runId);
+    return { ok: false, error: 'Question is no longer open' } as const;
+  }
+
   private commitUntouchedContinuation(
     runId: string,
     current: RunRecord,
@@ -191,9 +201,11 @@ export class ContinuationAcceptance {
     identityStaged: boolean,
     attempt: ContinueRunOptions['cardMessage'],
   ): continuation.ContinuationRefusal | undefined {
+    const receipt = this.messageCheckpoint(runId, attempt, identityStaged ? workerOverride : undefined);
+    if ('ok' in receipt) return receipt;
     const queuedPatch = message ? {
       queuedMessages: [...(atLiveInput.queuedMessages(current) ?? []), message],
-      ...(attempt ? messageReceiptPatch(current, attempt, 'continue') : {}),
+      ...receipt,
     } : {};
     const clearPendingFinish = current.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
     if (current.delegation?.role === 'worker') {
@@ -274,8 +286,10 @@ export class ContinuationAcceptance {
     // The recoverable status and original input must commit before startup can await anything.
     // Stamp the card in the same row as the accepted prompt. A later recovered Continue can
     // replace its step ID without losing proof, and a refused checkpoint leaves only intent.
+    const receipt = this.messageCheckpoint(runId, opts.cardMessage);
+    if ('ok' in receipt) return receipt;
     const acceptedPatch = {
-      ...(opts.cardMessage ? messageReceiptPatch(this.context.store.getRun(runId), opts.cardMessage, 'continue') : {}),
+      ...receipt,
       ...(workerOverride ? workerOverride.runPatch : {}),
       continuationMessage: continuation.acceptedMessage(message, stepId, prompt, resumeContext, recovered, conversation, opts, deferForCapacity, run.task),
       ...(!opts.providerRetry && run.autoResumeReason !== undefined ? { autoResumeReason: undefined } : {}),

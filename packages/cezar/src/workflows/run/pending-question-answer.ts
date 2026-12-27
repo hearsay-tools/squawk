@@ -263,10 +263,25 @@ export function messageBinding(attempt: Omit<CardMessageAttempt, 'text'>): strin
   return uuidFrom(`card-message:${attempt.runId}:${attempt.cardId}:${attempt.askSeq}:${attempt.token}`);
 }
 
-export function messageReceiptPatch(run: RunRecord | undefined, attempt: CardMessageAttempt, via: 'live' | 'continue') {
+function currentMessageCard(run: RunRecord | undefined, attempt: CardMessageAttempt) {
   const card = run?.cards?.find(entry => entry.id === attempt.cardId);
-  if (!run?.cards || run.id !== attempt.runId || card?.phase !== 'submitting' || card.submitToken !== attempt.token
-    || card.submittedValues?.messageBinding !== messageBinding(attempt) || card.payload.askSeq !== attempt.askSeq) {
+  return run?.id === attempt.runId && card?.kind === 'question' && card.phase === 'submitting'
+    && card.submitToken === attempt.token && card.payload.askSeq === attempt.askSeq
+    && card.submittedValues?.messageBinding === messageBinding(attempt) && card.submittedValues.acceptedMessage === undefined
+    ? card : undefined;
+}
+
+/** A binding or preparation write may synchronously trigger Stop. Recheck at each handoff. */
+export function canHandOffMessage(store: RunStore, attempt: CardMessageAttempt): boolean {
+  if (store.unavailable || store.claims.writeRefusal(attempt.runId)) return false;
+  const run = store.getRun(attempt.runId);
+  return !!run && !run.stopping && !run.archived && ['queued', 'running', 'waiting'].includes(run.status)
+    && !!currentMessageCard(run, attempt);
+}
+
+export function messageReceiptPatch(run: RunRecord | undefined, attempt: CardMessageAttempt, via: 'live' | 'continue') {
+  const card = currentMessageCard(run, attempt);
+  if (!run?.cards || !card) {
     throw new Error('Question message attempt is no longer current');
   }
   return { cards: run.cards.map(entry => entry === card ? {
