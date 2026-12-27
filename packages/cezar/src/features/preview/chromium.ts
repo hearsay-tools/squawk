@@ -9,9 +9,8 @@ import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
 import { z } from '@hearsay-tools/squawk/plugin';
-import { jobTargetMissing } from '../../core/os-win-job.ts';
 import { processStartToken } from '../../core/process-stat.ts';
-import { leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { jobTargetMissing, leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { cdpOverPipe, type CdpConnection } from './cdp.ts';
 import { LAUNCH_HANG_GUARD_MS, watchChromiumLaunch, type chromiumProcessProgress } from './chromium-launch-progress.ts';
 

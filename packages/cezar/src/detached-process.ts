@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { processStartToken, exitedStat, statFields } from './core/process-stat.ts';
 import { jobEmpty, probeJobs, spawnJobProcess, terminateJob } from './core/os-win-job.ts';
 import { createHash, randomUUID } from 'node:crypto';
+export { jobTargetMissing } from './core/os-win-job.ts';
 export { POWERSHELL, powershellEnv, processStartToken, exitedStat, parseProcStat, linuxBootId } from './core/process-stat.ts';
 
 /**
