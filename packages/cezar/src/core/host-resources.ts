@@ -142,25 +142,28 @@ function createProductionSource(): HostResourceSource {
   if (process.platform === 'darwin' || process.platform === 'win32') return createPortableSource(process.platform);
   return { observe: async () => ({ cpu: unavailable('unsupported platform'), memory: unavailable('unsupported platform') }) };
 }
-function createLinuxSource(): HostResourceSource {
+export function createLinuxSource(
+  fs = realLinuxFs,
+  monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n),
+): HostResourceSource {
   let baselines: Record<string, { primary: number; secondary?: number }> = {};
-  let lastAt = 0;
+  let lastAt: number | null = null;
   let controller: AbortController | null = null;
   return {
     observe: async () => {
       const runController = new AbortController();
       controller = runController;
       try {
-        const now = Number(process.hrtime.bigint() / 1_000_000n);
-        const elapsed = lastAt === 0 ? 0 : now - lastAt;
-        const result = await measureLinux(realLinuxFs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, runController.signal);
+        const now = monotonicMs();
+        const elapsed = lastAt === null ? 0 : now - lastAt;
+        const result = await measureLinux(fs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, runController.signal);
         if (runController.signal.aborted) throw new Error('aborted');
         lastAt = now;
         baselines = result.baselines;
         return { cpu: result.cpu.metric, memory: result.memory.metric };
       } catch (error) {
         baselines = {};
-        lastAt = 0;
+        lastAt = null;
         throw error;
       } finally {
         if (controller === runController) controller = null;

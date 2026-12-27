@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createHostResourceSampler, type Observation } from './host-resources.ts';
+import { createLinuxSource, createHostResourceSampler, type Observation } from './host-resources.ts';
 
 const available: Observation = {
   cpu: { kind: 'available', utilization: .75, capacityCores: 4, source: { kind: 'host', scope: 'host', identity: 'cpu' } },
@@ -75,5 +75,53 @@ describe('host resource sampler lifecycle', () => {
     await Promise.resolve(); await Promise.resolve(); expect(listener).toHaveBeenCalledTimes(1); expect(h.sampler.current().availability).toBe('partial');
     const next = h.sampler.observeNowForTest(); h.resolve(); await next;
     expect(h.sampler.current().cpu).toMatchObject({ kind: 'unavailable', reason: 'observation failed' });
+  });
+});
+
+describe('production Linux source', () => {
+  it('resets continuity after a stale gap, cancellation and a rejected observation', async () => {
+    let now = 0;
+    let fail = false;
+    let pendingSignal: AbortSignal | undefined;
+    const source = createLinuxSource({
+      read: async (path, _limit, signal) => {
+        if (path === '/proc/self/cgroup') {
+          pendingSignal = signal;
+          return '0::/\n';
+        }
+        if (path === '/proc/self/mountinfo') return '32 23 0:29 / /cg rw - cgroup2 cgroup rw\n';
+        if (path === '/proc/stat') return `cpu ${now + 1} 0 0 ${now + 1}`;
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      },
+      cpuTopology: () => {
+        if (fail) throw new Error('topology unavailable');
+        return 2;
+      },
+      hostMemory: async () => ({ totalBytes: 100, availableBytes: 25 }),
+    }, () => now);
+    const warming = { cpu: { kind: 'unavailable', reason: 'warming' }, memory: { utilization: .75 } };
+    const ready = { cpu: { kind: 'available', utilization: .5, capacityCores: 2 } };
+    await expect(source.observe()).resolves.toMatchObject(warming);
+    now += 2000;
+    await expect(source.observe()).resolves.toMatchObject(ready);
+    now += 6000;
+    await expect(source.observe()).resolves.toMatchObject(warming);
+    now += 1000;
+    const cancelled = source.observe();
+    source.cancel?.();
+    expect(pendingSignal?.aborted).toBe(true);
+    await expect(cancelled).rejects.toThrow('aborted');
+    now += 1000;
+    await expect(source.observe()).resolves.toMatchObject(warming);
+    now += 1000;
+    await expect(source.observe()).resolves.toMatchObject(ready);
+    fail = true;
+    now += 1000;
+    await expect(source.observe()).rejects.toThrow('topology unavailable');
+    fail = false;
+    now += 1000;
+    await expect(source.observe()).resolves.toMatchObject(warming);
+    now += 1000;
+    await expect(source.observe()).resolves.toMatchObject(ready);
   });
 });
