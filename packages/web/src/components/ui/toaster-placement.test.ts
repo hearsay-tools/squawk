@@ -1,7 +1,7 @@
 // @vitest-environment jsdom -- geometry fixtures use Document and DOMRect browser globals.
 import { describe, expect, it } from 'vitest'
 
-import { measurePhoneToastPlacement } from './toaster-placement'
+import { fitSheetBelowToast, measurePhoneToastPlacement } from './toaster-placement'
 
 function box(top: number, width = 390, height = 54): DOMRect {
   return { top, bottom: top + height, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect
@@ -94,5 +94,41 @@ describe('measurePhoneToastPlacement', () => {
     doc.body.append(dock)
 
     expect(measurePhoneToastPlacement(doc, win).bottom).toContain('336px')
+  })
+})
+
+describe('fitSheetBelowToast', () => {
+  it('clears a tall menu, retains tighter limits and restores only its own cap after a drag', () => {
+    const sheet = document.createElement('div')
+    const stack = document.createElement('div')
+    stack.style.top = '87px'
+    stack.getBoundingClientRect = () => box(87, 190, 66)
+    sheet.dataset.swipePhase = 'idle'
+    sheet.style.bottom = `${window.innerHeight - 300}px`
+    sheet.style.transform = 'translateY(50px)'
+    Object.defineProperty(sheet, 'offsetHeight', { get: () => parseFloat(sheet.style.maxHeight) || 241 })
+    fitSheetBelowToast(sheet, stack)
+    expect(sheet.style.maxBlockSize).toBe('135px')
+    expect(sheet.style.transform).toBe('translateY(50px)')
+
+    sheet.style.maxHeight = '100px'
+    fitSheetBelowToast(sheet, stack)
+    expect(sheet.style.maxBlockSize).toBe('')
+    expect(sheet.style.maxHeight).toBe('100px')
+    sheet.style.maxHeight = '240px'
+    stack.getBoundingClientRect = () => box(102, 190, 66)
+    fitSheetBelowToast(sheet, stack)
+    expect(sheet.style.maxBlockSize).toBe('120px')
+    sheet.dataset.swipePhase = 'dragging'
+    fitSheetBelowToast(sheet, null)
+    expect(sheet.style.maxBlockSize).toBe('120px')
+    sheet.dataset.swipePhase = 'idle'
+    fitSheetBelowToast(sheet, null)
+    expect(sheet.style.maxBlockSize).toBe('')
+    expect(sheet.style.maxHeight).toBe('240px')
+    fitSheetBelowToast(sheet, stack)
+    sheet.style.maxBlockSize = '80px'
+    fitSheetBelowToast(sheet, null)
+    expect(sheet.style.maxBlockSize).toBe('80px')
   })
 })

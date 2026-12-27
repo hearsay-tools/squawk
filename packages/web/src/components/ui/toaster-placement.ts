@@ -35,14 +35,45 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePla
   }
 }
 
+// A sheet can outlive the stack (including when the last toast expires mid-swipe).
+// Track only our override. The caller still owns maxHeight and its swipe transform.
+const caps = new WeakMap<HTMLElement, { limit: string; previous: string; maxHeight: string; classes: string }>()
+
+/** Measure the untransformed sheet, not its slide-in or swipe offset. Temporarily restore the
+ *  natural limit only when inputs change, never in response to our own ResizeObserver echo. */
+export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null) {
+  if (sheet.dataset.swipePhase !== 'idle') return
+  const { style, className } = sheet
+  const old = caps.get(sheet)
+  if (!old && !stack?.style.top) return
+  const bottom = parseFloat(getComputedStyle(sheet).bottom) || 0
+  const edge = stack?.style.top ? stack.getBoundingClientRect().bottom + GAP : 0
+  const room = Math.max(0, Math.floor(window.innerHeight - bottom - edge))
+  const limit = `${room}px`
+  if (old && old.limit === style.maxBlockSize) {
+    if (edge && old.limit === limit && old.maxHeight === style.maxHeight && old.classes === className) return
+    style.maxBlockSize = old.previous
+  }
+  caps.delete(sheet)
+  if (!edge || sheet.offsetHeight <= room) return
+  caps.set(sheet, { limit, previous: style.maxBlockSize, maxHeight: style.maxHeight, classes: className })
+  style.maxBlockSize = limit
+}
+
+function fitOpenSheets(stack: HTMLElement | null) {
+  for (const sheet of document.querySelectorAll<HTMLElement>(BOTTOM_SHEET)) fitSheetBelowToast(sheet, stack)
+}
+
 /** While a toast is visible, follow both resizes and replacement of shell controls on navigation. */
 export function useToastPlacement(): CSSProperties | undefined {
   const desktop = useIsDesktop()
   const [style, setStyle] = useState<PhonePlacement>()
   useLayoutEffect(() => {
     if (desktop) return
+    const stack = document.querySelector<HTMLElement>('[data-slot="toaster"]')
     const measure = () => {
       const next = measurePhoneToastPlacement(document, window)
+      if (next.top && stack?.style.top) fitOpenSheets(stack)
       setStyle((old) => old?.top === next.top && old?.bottom === next.bottom &&
         old?.['--toast-room'] === next['--toast-room'] ? old : next)
     }
@@ -57,11 +88,12 @@ export function useToastPlacement(): CSSProperties | undefined {
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
     const observe = () => {
       resize?.disconnect()
+      if (stack) resize?.observe(stack)
       for (const node of document.querySelectorAll(`${HEADER}, ${FOOTERS}, ${BOTTOM_SHEET}`)) resize?.observe(node)
       schedule()
     }
     const mutation = new MutationObserver(observe)
-    mutation.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-state'] })
+    mutation.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-state', 'data-swipe-phase'] })
     observe()
     window.addEventListener('resize', schedule)
     const stop = watchViewportInsets(window, measure)
@@ -71,7 +103,12 @@ export function useToastPlacement(): CSSProperties | undefined {
       resize?.disconnect()
       mutation.disconnect()
       window.removeEventListener('resize', schedule)
+      fitOpenSheets(null)
     }
   }, [desktop])
+  // A changed header or viewport pan can move the stack without resizing it.
+  useLayoutEffect(() => {
+    if (!desktop && style?.top) fitOpenSheets(document.querySelector('[data-slot="toaster"]'))
+  }, [desktop, style])
   return desktop ? undefined : style
 }

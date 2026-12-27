@@ -87,6 +87,7 @@ describe('Toaster', () => {
       expect(stack.style.maxHeight).toBe('var(--toast-room)')
       expect(stack.className).toContain('max-md:overflow-y-auto')
       expect(screen.getByRole('region').className).toContain('--toast-room')
+      expect(screen.getByRole('region').className).toContain('max-md:overscroll-auto')
       expect(screen.getAllByRole('button')).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()

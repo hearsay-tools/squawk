@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type FocusEvent } from 'react'
+import { useSyncExternalStore, type FocusEvent, type SyntheticEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -185,6 +185,11 @@ export function Toaster() {
   return <ToastStack current={current} />
 }
 
+// Keep sheet scroll locking on the background, not the notification above it.
+function scrollAboveSheet(event: SyntheticEvent) {
+  event.stopPropagation()
+}
+
 function ToastStack({ current }: { current: readonly ToastItem[] }) {
   const style = useToastPlacement()
   return (
@@ -195,6 +200,8 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
       // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
       // back to the top so its controls remain readable.
       style={style}
+      onWheel={style?.top ? scrollAboveSheet : undefined}
+      onTouchMove={style?.top ? scrollAboveSheet : undefined}
       className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 max-md:overflow-y-auto max-md:overscroll-contain [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))]"
     >
       {current.map((item) => {
@@ -242,7 +249,7 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
               className={cn(
                 'min-w-0 break-words whitespace-pre-line',
                 scrollable &&
-                  'block flex-1 max-h-[min(60vh,360px,calc(var(--toast-room,100dvh)-22px))] overflow-y-auto overscroll-contain rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
+                  'block flex-1 max-h-[min(60vh,360px,calc(var(--toast-room,100dvh)-22px))] overflow-y-auto overscroll-contain max-md:overscroll-auto rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
               )}
             >
               {item.message}
