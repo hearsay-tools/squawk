@@ -18,6 +18,7 @@ import {
   addFailureDetail,
   createFoldState,
   normalizeFailureCause,
+  placementReceipt,
   unwrapFailureCause,
   type DraftEntry,
   type DraftFailure,
@@ -550,7 +551,7 @@ function markConversationCrossings(entries: DraftEntry[]): void {
     if (original > latest || (original === latest && firstSeq > latestSeq)) {
       latest = original
       latestSeq = firstSeq
-    } else if (entry.kind === 'conversation' && entry.deliveredAt) {
+    } else if (entry.kind === 'conversation' && placementReceipt(entry)) {
       entry.moved = true
     }
   }

@@ -1378,14 +1378,29 @@ describe('reduceThread — parent/worker conversation', () => {
     expect(reduceThread([...events, receipt]).turns[1]!.items[1]).toMatchObject({ deliveredAt: at(4) })
   })
 
-  it('keeps a valid pre-send receipt clock without moving the card', () => {
-    const skewed = { ...ack, deliveredAt: at(-1), ts: at(8) }
-    const entry = reduceThread([queued, ...intervening, skewed]).turns[0]!.items[0]!
+  it('keeps a pre-send receipt for display until a usable receipt places the message', () => {
+    const skewed = { ...ack, deliveredAt: at(-1) }
+    const prefix = [queued, ...intervening, skewed, { ...skewed, seq: 8, deliveredAt: at(-2) }]
+    const before = reduceThreadOnce(prefix, true)
+    expect(before.turns.map(turn => kinds(turn.items))).toEqual([['conversation', 'message'], ['tool', 'message'], []])
+    const entry = before.turns[0]!.items[0]!
     expect(entry).toMatchObject({ delivery: 'delivered', deliveredAt: at(-1) })
     expect(entry).not.toHaveProperty('moved')
-    const beforeKinds = reduceThread([queued, ...intervening]).turns.flatMap(turn => kinds(turn.items))
-    const afterKinds = reduceThread([queued, ...intervening, skewed]).turns.flatMap(turn => kinds(turn.items))
-    expect(afterKinds).toEqual(beforeKinds)
+    const corrected = [...prefix, { ...ack, seq: 9 }, { ...skewed, seq: 10 }]
+    const live = reduceThreadOnce(corrected, true)
+    expect(live.turns[1]!.items[1]).toMatchObject({ messageId: id, deliveredAt: at(4), moved: true })
+    expect(live).toEqual(reduceThread(corrected, { activeTurn: true }))
+    expect(entry).toMatchObject({ deliveredAt: at(-1) })
+  })
+
+  it('places a different replayed receipt before a skewed card by its send position', () => {
+    const other = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555', createdAt: at(-4) }
+    const replay = { ...ack, seq: 8, message: other, deliveredAt: at(-1) }
+    const skewed = { ...ack, deliveredAt: at(-2) }
+    const events = [queued, ...intervening, skewed, replay]
+    const items = reduceThread(events).turns[0]!.items
+    expect(items.map(item => item.kind === 'conversation' ? item.messageId : item.kind)).toEqual([other.id, id, 'message'])
+    expect(items[1]).not.toHaveProperty('moved')
   })
 
   it('does not use a pending timestamp, invalid receipt or recording time to move a card', () => {

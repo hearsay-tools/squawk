@@ -417,10 +417,16 @@ export function attachRequestOutcome(fold: FoldState, requestId: string): void {
   }
 }
 
+/** Skewed clocks are real receipts for history and batching, not placement anchors. */
+export function placementReceipt(entry: ThreadConversationMessage): string | undefined {
+  const at = entry.deliveredAt
+  return at && Date.parse(at) < Date.parse(entry.createdAt ?? '') ? undefined : at
+}
+
 /** Use the first event for ordinary entries, never a tool update or a replay's recording time. */
 function placementTime(draft: DraftEntry): number {
   const entry = draft.entry
-  const at = entry.kind === 'conversation' ? entry.deliveredAt ?? entry.createdAt : draft.firstAt
+  const at = entry.kind === 'conversation' ? placementReceipt(entry) ?? entry.createdAt : draft.firstAt
   return Date.parse(at ?? '')
 }
 
@@ -435,16 +441,17 @@ function destination(fold: FoldState, at: number): DraftTurn {
 /** A delayed projection may be the first copy in loaded history. Compare delivery with
  * send, not with the position at which that projection was recorded. */
 function placeConversation(fold: FoldState, entry: ThreadConversationMessage, deliveredAt: string, hadSend: boolean): void {
-  const source = fold.turnOfEntry.get(entry)!
-  const index = source.entries.findIndex(item => item.entry === entry)
-  const draft = source.entries[index]!
   const delivered = Date.parse(deliveredAt)
   const sent = Date.parse(entry.createdAt ?? '')
   if (!Number.isFinite(delivered)) return
-  // Keep a valid receipt clock for history and details even when clock skew makes
-  // it earlier than send. The skewed receipt must not change its original position.
+  if (delivered < sent) {
+    entry.deliveredAt ??= deliveredAt
+    return
+  }
   entry.deliveredAt = deliveredAt
-  if (delivered < sent) return
+  const source = fold.turnOfEntry.get(entry)!
+  const index = source.entries.findIndex(item => item.entry === entry)
+  const draft = source.entries[index]!
   const target = destination(fold, delivered)
   source.entries.splice(index, 1)
   const next = target.entries.findIndex(other => {
@@ -505,7 +512,7 @@ export function upsertConversation(
   mergeConversation(entry, message, delivery, timing)
   attachOutcome(fold, entry)
   touchEntryTurn(fold, entry)
-  if (!entry.deliveredAt && DELIVERY_RANK[delivery] >= DELIVERY_RANK.delivered && timing.deliveredAt) {
+  if (!placementReceipt(entry) && DELIVERY_RANK[delivery] >= DELIVERY_RANK.delivered && timing.deliveredAt) {
     placeConversation(fold, entry, timing.deliveredAt, hadSend)
   }
 }

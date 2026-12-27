@@ -32,6 +32,7 @@ import { orderedUnique, type RunHistoryState } from '@/api/run-history'
 import { openQuestionCardAskSeqs } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
+import { clockLabel } from './thread-time'
 import { useThreadScroll } from './thread-scroller'
 import { clearThreadScrollCaches } from './thread-scroll'
 import { clearOpenCardCache } from './thread-open-cards'
@@ -207,6 +208,22 @@ describe('worker message body replay and live updates', () => {
     fireEvent.click(foldToggle(batch))
     expect(slot(batch, 'recipients')).toBeTruthy()
     expect(batch.textContent).not.toContain('Sent ')
+  })
+
+  it('groups skewed receipts by their actual clock, not the shared send time', () => {
+    const other = { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }
+    const sends = [queued, { ...queued, message: other }]
+    const receipt = { ...delivered, deliveredAt: after(-1) }
+    const view = render(transcript([...sends, receipt, { ...receipt, message: other }]))
+    expect(cards()).toHaveLength(1)
+    view.rerender(transcript([...sends, receipt, { ...receipt, message: other, deliveredAt: after(-2) }]))
+    expect(cards()).toHaveLength(2)
+    const first = cards()[0]!
+    expect(first.textContent).not.toContain('Sent ')
+    fireEvent.click(foldToggle(first))
+    expect(slot(first, 'history')?.textContent).toContain(`delivered ${clockLabel(receipt.deliveredAt)}`)
+    fireEvent.click(within(first).getByRole('button', { name: 'Technical details' }))
+    expect(first.textContent).toContain(receipt.deliveredAt)
   })
 
   it('jumps to the current request and reply rows after a delivery splits the batch', () => {
