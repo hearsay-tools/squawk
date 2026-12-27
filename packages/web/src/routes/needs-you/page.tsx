@@ -1,20 +1,17 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
-import { Count } from '@/components/data-primitives'
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
-import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { deriveAttention } from '@/lib/attention'
 import { metaStateWord } from '@/lib/run-row-meta'
 import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
 import { useNow } from '@/lib/use-now'
-import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RUNNING_SLOTS, type RadarTask } from './clear-skies-radar'
-import { DecisionList, kindLabel, type Decision } from './decision-list'
+import { DecisionList, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
 
 type Project = { id: string; name: string; runs: readonly RunSummary[] }
@@ -41,7 +38,7 @@ export function ProjectNeedsYouRoute() {
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
   return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
-    <span>{unread ? `Could not read ${unread.length} projects: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
+    <span>{unread ? `Could not read ${unread.length} ${unread.length === 1 ? 'project' : 'projects'}: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
     <Button variant="outline" onClick={refresh}>Retry</Button>
   </div>
 }
@@ -58,34 +55,13 @@ function decisions({ id, name, runs }: Project): Decision[] {
   })))
 }
 
-function matches(item: Decision, kind: string | null) {
-  if (kind === null) return true
-  return kind === 'required' ? item.row.required : item.row.kind === kind
-}
-
 export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {
-  const [params, write] = useSearchParamsWriter()
   const items = projects.flatMap(decisions).sort((a, b) => Number(a.failed) - Number(b.failed))
-  const requested = params.get('kind')
-  const kind = requested && items.some(item => matches(item, requested)) ? requested : null
   const complete = unread.length === 0
-  useEffect(() => {
-    if (complete && requested !== kind) write(next => { next.delete('kind'); return next })
-  }, [complete, requested, kind, write])
-  const filters = [null, 'required', ...new Set(items.map(item => item.row.kind))]
-  const taskCount = new Set(items.map(item => JSON.stringify([item.projectId, item.group.run.id]))).size
-  const summary = items.length > 0
-    ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
-    : undefined
   const header = useStationPageHeading({
     station: 'needs-you',
     loadFailed: !complete,
     scope: workspace ? 'All projects' : undefined,
-    status: summary ? (
-      <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
-        {summary}
-      </span>
-    ) : undefined,
   })
   return (
     <TablePage
@@ -93,27 +69,9 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
       density={pageShellDensity(items.length)}
       header={header}
     >
-      <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
+      <div data-slot="needs-you-page" className="flex w-full max-w-[var(--measure)] flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
-        {items.length > 0 ? (
-          <div
-            role="group"
-            aria-label="Filter decisions"
-            className="flex flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-x-visible md:py-0"
-          >
-            {filters.map(filter => (
-              <PillTab key={filter ?? ''} active={kind === filter} aria-pressed={kind === filter} onClick={() => write(next => {
-                if (filter === null) next.delete('kind')
-                else next.set('kind', filter)
-                return next
-              })}>
-                {filter === null ? 'All' : kindLabel(filter)}
-                <Count value={items.filter(item => matches(item, filter)).length} />
-              </PillTab>
-            ))}
-          </div>
-        ) : null}
-        <DecisionQueue key={kind ?? ''} items={items.filter(item => matches(item, kind))} workspace={workspace} refresh={refresh}
+        <DecisionQueue items={items} workspace={workspace} refresh={refresh}
           empty={complete ? <ClearSkies projects={projects} dotLimit={dotLimit} /> : null} />
       </div>
     </TablePage>
@@ -130,7 +88,7 @@ function DecisionQueue({ items, workspace, refresh, empty }: {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
   }, [calm, selection.focus, selection.open])
   return <>
-    {calm ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">{empty}</div> : null}
+    {calm && empty ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">{empty}</div> : null}
     <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
   </>
 }
@@ -165,7 +123,7 @@ function inFlightText(running: number, holding: number): string {
 
 function ClearSkies({ projects, dotLimit }: { projects: readonly Project[]; dotLimit: number }) {
   const { running, holding } = radarTasks(projects, useNow(30_000))
-  return <ClearSkiesEmptyState radar={<ClearSkiesRadar running={running} holding={holding} limit={dotLimit} workingTo={WORKING_TO} />} title="Clear skies"
+  return <ClearSkiesEmptyState radar={<ClearSkiesRadar running={running} holding={holding} limit={dotLimit} workingTo={WORKING_TO} />} title="Tasks in flight"
     description={inFlightText(running.length, holding.length)}
     actions={<Button asChild variant="outline"><Link to={WORKING_TO} relative="path">See what's in flight</Link></Button>} />
 }

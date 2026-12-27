@@ -44,29 +44,30 @@ function Search() {
   return <output>{useLocation().search}</output>
 }
 
-it('separates matching IDs by project and advances within the URL filter', () => {
+it('ignores a saved kind filter, separates matching IDs by project and advances across projects', () => {
   render(<MemoryRouter initialEntries={['/needs-you?kind=review']}>
     <NeedsYouPage projects={projects} workspace refresh={() => undefined} />
   </MemoryRouter>)
-  expect(screen.queryByText('broken')).toBeNull()
+  expect(screen.getByText('broken')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Filter decisions' })).toBeNull()
   fireEvent.click(screen.getByText('Resolve one'))
   expect(screen.getByText('Resolve two')).toBeTruthy()
 })
 
-it('removes an unknown filter without discarding other parameters', async () => {
+it('leaves an unknown filter and other parameters alone', async () => {
   render(<MemoryRouter initialEntries={['/needs-you?kind=bogus&keep=1']}>
     <Search />
     <NeedsYouPage projects={projects} workspace refresh={() => undefined} />
   </MemoryRouter>)
-  expect(await screen.findByText('?keep=1')).toBeTruthy()
+  expect(await screen.findByText('?kind=bogus&keep=1')).toBeTruthy()
   expect(screen.getByText('broken')).toBeTruthy()
 })
 
 it('shows missing project names instead of a false empty state', () => {
   render(<MemoryRouter><NeedsYouPage projects={[]} workspace unread={['Alpha']} refresh={() => undefined} /></MemoryRouter>)
-  expect(screen.getByRole('alert').textContent).toContain('Could not read 1 projects')
+  expect(screen.getByRole('alert').textContent).toContain('Could not read 1 project')
   expect(screen.getByRole('alert').textContent).toContain('Alpha')
-  expect(screen.queryByText('Clear skies')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
 })
 
 it.each([
@@ -84,7 +85,7 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading)
   expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
   const notice = screen.getByRole('alert')
-  expect(notice.textContent).toContain('Could not read 1 projects: Missing')
+  expect(notice.textContent).toContain('Could not read 1 project: Missing')
   expect(within(notice).getByRole('button', { name: 'Retry' })).toBeTruthy()
   expect(document.querySelector('[data-slot="needs-you-page"]')?.firstElementChild).toBe(notice)
   if (count) expect(screen.getByText('Resolve one')).toBeTruthy()
@@ -94,7 +95,7 @@ it('links the complete empty workspace and project Needs you pages to Working in
   render(<MemoryRouter initialEntries={['/needs-you']}>
     <NeedsYouPage projects={[]} workspace refresh={() => undefined} />
   </MemoryRouter>)
-  expect(screen.getByText('Clear skies')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Tasks in flight' })).toBeTruthy()
   expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/working')
   cleanup()
   render(
@@ -200,8 +201,8 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
     </MemoryRouter>,
   )
 
-  // Summary beside heading
-  expect(document.querySelector('[data-slot="needs-you-summary"]')?.textContent).toBe('3 cards · 2 tasks')
+  // The frame carries the position instead of the old summary.
+  expect(document.querySelector('[data-slot="needs-you-summary"]')).toBeNull()
 
   const groups = document.querySelectorAll('[data-slot="needs-you-group"]')
   expect(groups).toHaveLength(2)
@@ -218,12 +219,12 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
   expect(questionRow.getAttribute('data-active')).toBe('true')
   expect(questionRow.firstElementChild?.className).toContain('border-pending')
 
-  // Non-question card shows title as headline and 1-line preview below when collapsed
+  // The task leads and the second line names the card
   const startRow = document.querySelector('[data-slot="needs-you-row"][data-kind="start_task"]') as HTMLElement
   expect(startRow.getAttribute('data-required')).toBeNull()
   expect(startRow.querySelector('[data-slot="needs-you-required"]')).toBeNull()
-  expect(startRow.querySelector('[data-slot="needs-you-headline"]')?.textContent).toBe('Follow-up docs')
-  expect(startRow.querySelector('[data-slot="needs-you-preview"]')?.textContent).toBe('Update the mobile cockpit guide with screenshots.')
+  expect(startRow.querySelector('[data-slot="needs-you-headline"]')?.textContent).toBe('Post-release checklist')
+  expect(startRow.textContent).toContain('Follow-up docs')
 
   // No redundant Open button; CardQuickAction only mounts for manual/merge_pr (not question or start_task)
   expect(screen.queryByRole('button', { name: 'Open' })).toBeNull()
@@ -238,13 +239,14 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
   expect(startRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
 })
 
-it('uses singular summary wording for 1 card and 1 task', () => {
+it('omits a redundant position and summary for one decision', () => {
   render(
     <MemoryRouter initialEntries={['/p/one/needs-you']}>
       <NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [review] }]} refresh={() => undefined} />
     </MemoryRouter>,
   )
-  expect(document.querySelector('[data-slot="needs-you-summary"]')?.textContent).toBe('1 card · 1 task')
+  expect(document.querySelector('[data-slot="needs-you-summary"]')).toBeNull()
+  expect(screen.queryByText('1 of 1')).toBeNull()
   expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
 })
 
@@ -305,7 +307,7 @@ describe('Clear skies radar', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Clear skies')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Tasks in flight' })).toBeTruthy()
     expect(screen.getByText(inFlight('4 tasks in flight: 2 running, 2 holding.'))).toBeTruthy()
     expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/working')
 
@@ -414,7 +416,7 @@ describe('Clear skies radar', () => {
     const view = renderProjectRoute('one')
     expect(screen.getByText('Loading decisions…')).toBeTruthy()
     expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
-    expect(screen.queryByText('Clear skies')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
 
     // Workspace config errored on project page
     queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: true, refetch: refetchConfig })
@@ -453,7 +455,7 @@ describe('Clear skies radar', () => {
     render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
-    expect(screen.queryByText('Clear skies')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
   })
 
   it('adds and removes dots live as tasks start and finish while keeping existing dot slots stable', () => {

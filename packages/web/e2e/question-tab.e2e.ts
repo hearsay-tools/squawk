@@ -443,7 +443,7 @@ describe('the Needs you tab', () => {
     const header = `${VIEW} [data-slot="action-header"]`
     expect(browser.text(pill(MERGE))).toContain(MERGE_TITLE)
     expect(browser.text(pill(MERGE))).toContain('Merge PR')
-    expect(browser.count(`${header} h3`)).toBe(0)
+    expect(browser.text(`${header} h3`)).toContain(MERGE_TITLE)
     expect(browser.count(`${header} [data-slot="pill"]`)).toBe(0)
     expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
     expect(browser.count(`${pill(MERGE)} time[data-slot="relative-time"]`)).toBe(1)
@@ -474,7 +474,8 @@ describe('the Needs you tab', () => {
     })()`, undefined, VIEW)).toBe(true)
     browser.click(pill(ASK))
     selected(ASK, 'Where should we deploy first?')
-    browser.waitForFunction(`document.querySelector('${pill(ASK)}')?.textContent.includes('Required')`)
+    browser.waitForFunction(`document.querySelector('${pill(ASK)}')?.dataset.blocking === 'true'`)
+    expect(browser.text(pill(ASK))).not.toContain('Required')
     browser.click(pill(MERGE))
     selected(MERGE, 'The staging checks passed on the release branch.')
   })

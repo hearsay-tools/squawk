@@ -14,3 +14,8 @@
 [data-slot='decision-frame'] [data-slot='permission-label'] {
   display: none;
 }
+
+/* The spoken heading must not reserve a gap before the phone mode switch. */
+[data-slot='decision-frame'] [data-slot='ask-header'][data-compact]:has([data-slot='ask-mode-switch']) > div:first-child {
+  position: absolute;
+}

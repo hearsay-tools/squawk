@@ -209,3 +209,14 @@ it.each(['manual', 'reply'])('reports a late %s failure without losing text or m
   page.leave()
   page.settle()
 })
+
+it('shows a stale notice and sends nothing after another window settles the open reply', async () => {
+  const page = mount(makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, replySince: first }))
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Not sent' } })
+  page.replace(makeRunRecord({ id: 'target', status: RUN_STATUS.done }))
+  expect(await screen.findByText(/This no longer needs you/)).toBeTruthy()
+  fireEvent.keyDown(document.body, { key: 'Enter' })
+  expect(screen.queryByRole('button', { name: 'Send reply' })).toBeNull()
+  expect(send).not.toHaveBeenCalled()
+  expect(hasUnsentInput()).toBe(false)
+})

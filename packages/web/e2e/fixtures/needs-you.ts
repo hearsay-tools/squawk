@@ -169,9 +169,10 @@ function bootProjectPath(bootProject: string) {
 }
 
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
-export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads') {
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
-  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3 }[mode])
+  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 1 }[mode])
+  if (mode === 'wide') records.push(threadsTask())
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
@@ -180,6 +181,12 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
     window.writes = [];
     window.fetch = async (input, init = {}) => {
       const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (${mode === 'wide'} && path === '/api/v1/projects') {
+        const body = await (await nativeFetch(input, init)).json();
+        const project = body.projects.find(p => p.id === ${JSON.stringify(bootProject)});
+        project.name = 'Billing exports and international subscriptions';
+        return Response.json(body);
+      }
       const local = projectPath(path);
       if (local === '/run-summaries') return Response.json(rows.map(row => row.summary));
       if (path === '/api/v1/workspace/runs-index') return Response.json({

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useRef } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 import type { CardViewHost } from '@/components/card-views'
-import { RelativeTime } from '@/components/data-primitives'
+import { DecisionTime } from '@/components/decision-frame'
 import { PillTab } from '@/components/pill-tab'
 import { StatusDot } from '@/components/status-dot'
 import type { DockTab } from '@/lib/card-dock-state'
@@ -128,7 +128,7 @@ export function NeedsYouCardSelector({
               <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="min-w-0 truncate">{kindText}</span>
                 {!tab.blocking ? <span className="shrink-0">Optional</span> : null}
-                <RelativeTime iso={createdAt} ago className="ms-auto shrink-0 text-xs text-muted-foreground" />
+                <span className="ms-auto shrink-0"><DecisionTime since={createdAt} failed={false} /></span>
               </span>
             </button>
           )

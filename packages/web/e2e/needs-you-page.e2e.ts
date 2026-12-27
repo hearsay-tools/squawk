@@ -14,7 +14,7 @@ const page = '[data-slot="needs-you-page"]'
 const group = `${page} [data-slot="needs-you-group"]`
 const row = `${page} [data-slot="needs-you-row"]`
 const kind = (name: string) => `${row}[data-kind="${name}"]`
-const expanded = '> div > button[aria-expanded="true"]'
+const expanded = '[data-slot="decision-frame"]'
 const permission = `${kind('permission')} [data-slot="permission-card"][data-state="pending"]`
 let browser: AgentBrowser
 let base: string
@@ -31,7 +31,7 @@ afterAll(() => browser?.close())
 
 async function open(mode: Parameters<typeof needsYouApi>[1], width = 1440, height = 1000) {
   browser.setViewport(width, height)
-  const url = mode === 'partial' ? `${base}/needs-you` : `${base}/p/${project}/needs-you`
+  const url = mode === 'partial' || mode === 'wide' ? `${base}/needs-you` : `${base}/p/${project}/needs-you`
   await withFiniteLive(browser, () => browser.goto(url), needsYouApi(project, mode))
   browser.waitForFunction(`document.querySelector('${page}') !== null`)
   return url
@@ -56,7 +56,31 @@ function expectOpen(name: string) {
   expect(browser.count(`${row} ${expanded}`)).toBe(1)
 }
 
-it('settles every decision in order without leaving the project page', async () => {
+function tabTo(selector: string, label?: string) {
+  const target = `[...document.querySelectorAll('${selector}')].find(el => !el.disabled && el.checkVisibility() && ${label ? `el.textContent.trim() === ${JSON.stringify(label)}` : 'true'})`
+  browser.waitForFunction(`Boolean(${target})`)
+  for (let i = 0; i < 40; i++) {
+    if (browser.evaluate(`document.activeElement === ${target}`)) return
+    browser.press('Tab')
+  }
+  throw new Error(`Tab did not reach ${label ?? selector}`)
+}
+
+function keyboardAction(name: string, label: string) {
+  if (name === 'question') {
+    const frame = `${kind(name)} ${expanded}`
+    browser.waitForFunction(`document.querySelector('${frame} [data-slot="ask-options"]') !== null`)
+    expect(browser.evaluate(`document.activeElement === document.querySelector('${frame}')`)).toBe(true)
+    expect(browser.count(`${frame} [data-marked="true"]`)).toBe(0)
+    browser.press('Enter')
+    expect(browser.waitForStable('window.writes.length === 1', { holdMs: 200 })).toBe(true)
+    browser.press('ArrowDown')
+    browser.waitForFunction(`document.querySelector('${frame} [data-marked="true"]')?.innerText.includes('${label}')`)
+  } else tabTo(`${kind(name)} button`, label)
+  browser.press('Enter')
+}
+
+it.each(['keyboard', 'pointer'])('settles every decision in order by %s without leaving the project page', async input => {
   const url = await open('settle')
   browser.waitForFunction(`document.querySelectorAll('${row}').length === 6`)
   expect(browser.count(group)).toBe(5)
@@ -64,7 +88,8 @@ it('settles every decision in order without leaving the project page', async () 
   const prefix = `/api/v1/p/${project}/runs/`
   const writes: unknown[] = []
   function settle(name: string, label: string, path: string, body: unknown) {
-    clickAction(name, label)
+    if (input === 'keyboard') keyboardAction(name, label)
+    else clickAction(name, label)
     browser.waitForFunction(`document.querySelector('${kind(name)}') === null`)
     writes.push({ path: prefix + path, body })
     expect(browser.evaluate('window.writes')).toEqual(writes)
@@ -74,8 +99,11 @@ it('settles every decision in order without leaving the project page', async () 
   expectOpen('question')
   settle('question', 'Dublin', `${ids.question}/cards/${ids.target}/submit`, { updatedAt: expect.any(String), values: { q_0: 'Dublin' } })
   expectOpen('reply')
-  const text = 'Include the escalation contacts.'
-  browser.fill(`${kind('reply')} textarea`, text)
+  const text = input === 'keyboard' ? 'y' : 'Include the escalation contacts.'
+  if (input === 'keyboard') {
+    tabTo(`${kind('reply')} textarea`)
+    browser.press(text)
+  } else browser.fill(`${kind('reply')} textarea`, text)
   settle('reply', 'Send reply', `${ids.reply}/messages`, { text, images: [] })
   expectOpen('review')
   settle('review', 'Accept', `${ids.review}/finish`, null)
@@ -90,7 +118,7 @@ it('settles every decision in order without leaving the project page', async () 
   settle('merge_pr', 'Merge', `${ids.release}/cards/${ids.merge}/submit`, expect.any(Object))
   expectOpen('manual')
   settle('manual', 'Done', `${ids.release}/cards/${ids.manual}/submit`, expect.any(Object))
-  browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Clear skies')`)
+  browser.waitForFunction(`document.querySelector('${page} [data-slot="clear-skies-radar"]') !== null`)
   expect(browser.count(row)).toBe(0)
 }, 90_000)
 
@@ -111,7 +139,7 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
   await open('threads', width, height)
   const card = kind('review_threads')
   browser.waitForFunction(`document.querySelector('${card}')?.innerText.includes('2 threads to decide')`)
-  if (browser.count(`${card} ${expanded}`) === 0) browser.click(`${card} button[aria-expanded]`)
+  expectOpen('review_threads')
   browser.waitForFunction(`document.querySelectorAll('${card} [data-slot="review-thread-comment"]').length === 3`)
   const links = browser.evaluate(`[...document.querySelectorAll('${card} [data-slot="review-thread"] a')].map(el => ({ text: el.textContent, href: el.href, height: el.getBoundingClientRect().height }))`) as { text: string; href: string; height: number }[]
   const pull = 'https://github.com/example/billing/pull/87'
@@ -142,6 +170,42 @@ it('merges from the closed row in one click when the brief leaves nothing to dec
   clickAction('merge_pr', 'Merge')
   browser.waitForFunction(`document.querySelector('${kind('merge_pr')}') === null`)
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.merge}/submit`, body: expect.any(Object) }])
+})
+
+it.each([360, 390])('keeps the complete review kind and project name in a closed workspace row at %i px', async width => {
+  await open('wide', width, 844)
+  const target = kind('review_threads')
+  browser.waitForFunction(`document.querySelector('${target}')?.innerText.includes('Billing exports and international subscriptions')`)
+  const visible = browser.waitForStable(`(() => {
+    const row = document.querySelector('${target}');
+    const kind = row.querySelector('[data-slot="decision-kind"]');
+    return kind?.innerText.trim() === 'Review threads' && kind.scrollWidth <= kind.clientWidth + 1
+      && row.scrollWidth <= row.clientWidth + 1 && row.getBoundingClientRect().right <= innerWidth;
+  })()`, { holdMs: 150 })
+  expect(visible).toBe(true)
+})
+
+it('keeps the page scroll offset when the next decision takes focus', async () => {
+  await open('settle', 390, 640)
+  browser.waitForFunction(`document.querySelector('${permission} button:enabled') !== null`)
+  const scroller = `document.querySelector('[data-slot="main"]')`
+  browser.evaluate(`${scroller}.scrollTop = 64`)
+  browser.waitForFunction(`${scroller}.scrollTop === 64`)
+  browser.click(`${permission} button:first-child`)
+  expectOpen('question')
+  browser.waitForFunction(`document.querySelector('${kind('question')} [data-slot="ask-options"]') !== null`)
+  expect(browser.waitForStable(`${scroller}.scrollTop === 64`, { holdMs: 200 })).toBe(true)
+})
+
+it('opens the first decision on a phone and cannot allow permission from a closed row', async () => {
+  await open('capture', 390, 844)
+  expectOpen('permission')
+  browser.press('j')
+  expectOpen('question')
+  browser.waitForFunction(`document.querySelector('${kind('permission')} [data-slot="permission-card"]') === null`)
+  browser.click(`${kind('permission')} [data-action="open-decision"]`)
+  expectOpen('permission')
+  expect(browser.waitForStable('window.writes.length === 0', { holdMs: 200 })).toBe(true)
 })
 
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
@@ -215,7 +279,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
   expect(metrics.ariaHidden).toBe('true')
   expect(metrics.headingCentered).toBe(true)
   expect(metrics.dotCount).toBe(5)
-  expect(metrics.text).toContain('Clear skies')
+  expect(metrics.text).toContain('Tasks in flight')
   expect(metrics.text).toContain('7 tasks in flight: 6 running, 1 holding. You get a notification when one needs you.')
   expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
   expect(metrics.sweepAnimation).not.toBe('none')
@@ -308,11 +372,8 @@ it.each([[1440, 1000], [360, 640]] as const)('shows three task groups at %i × %
   await open('capture', width, height)
   browser.waitForFunction(`document.querySelectorAll('${row}').length === 4`)
   expect(browser.count(group)).toBe(3)
-  if (width === 360) expect(browser.count(`${row} ${expanded}`)).toBe(0)
-  else {
-    expectOpen('permission')
-    browser.waitForFunction(`document.querySelector('${permission}') !== null`)
-  }
+  expectOpen('permission')
+  browser.waitForFunction(`document.querySelector('${permission}') !== null`)
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })

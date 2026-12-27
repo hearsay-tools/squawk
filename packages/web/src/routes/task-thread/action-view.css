@@ -3,8 +3,8 @@
 
 @media (max-width: 767px) {
   @container question-card-dock (max-width: 359px) {
-    [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
-    [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] { gap: 4px; }
+    [data-slot='decision-frame'] [data-slot='ask-add-comment'] { padding-inline-start: 0; }
     [data-slot='ask-header'][data-compact] [data-slot='ask-mode-switch'] > button { padding-inline: 8px; }
     [data-slot='ask-header'][data-compact] :is([data-slot='ask-show-context'], [data-slot='ask-show-origin']) { padding-inline: 6px; }
     /* "Where asked" stacks on two lines inside its 44 px target, so the header stays one row. */

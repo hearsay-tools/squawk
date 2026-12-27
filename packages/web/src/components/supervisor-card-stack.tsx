@@ -46,7 +46,7 @@ import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
 import type { useDecisionDraft } from '@/lib/decision-drafts'
 import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
-import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
+import { ChecklistHeading, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
@@ -581,7 +581,7 @@ function CardShellHead({ view, cardViewProps, variant, busy, link, actions, draw
   if (inActionView(host)) {
     return (
       <>
-        {variant === 'checklist' ? <ActionHeader card={card} /> : null}
+        {variant === 'checklist' ? <ChecklistHeading card={card} /> : null}
         {context ? <div data-slot="card-context"><Markdown breaks sentAt={card.createdAt}>{context}</Markdown></div> : null}
       </>
     )
@@ -663,7 +663,7 @@ function DockCardShell({
       <TaskFileScope runId={run.id} projectId={cardViewProps.projectId}>
       <article
         {...cardArticleAttrs(card, view.id, busy)}
-        className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
+        className={cn('flex min-w-0 flex-col gap-2', (!actionView || variant === 'checklist') && 'px-3 py-2.5')}
       >
         <CardShellHead view={view} cardViewProps={cardViewProps} variant={variant} busy={submitting} link={link}
           actions={actionsBelow ? null : actions} drawContext={!view.drawsContent && (!actionView || replacesContentView || variant === 'checklist')} />

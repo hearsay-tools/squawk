@@ -121,15 +121,15 @@ function Failure({
       onResolved()
     }
   }
-  const errorMessage = run.error ?? record.blockingReason
+  const errorMessage = run.error !== record.blockingReason ? run.error : undefined
   return (
     <div data-slot="failed-triage" className="flex flex-col gap-3">
-      <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
+      {errorMessage ? <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
         <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
         <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">
           {errorMessage}
         </pre>
-      </div>
+      </div> : null}
       {delivery.mode !== 'unavailable' ? (
         <div className="flex flex-col gap-2">
           <label htmlFor="retry-note" className="text-xs font-medium text-foreground">

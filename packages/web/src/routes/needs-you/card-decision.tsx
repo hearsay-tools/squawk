@@ -161,7 +161,7 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
       {offered ? (
-        <Button type="button" size="sm" variant={review ? 'outline' : 'primary'} data-action={review ? 'card-review' : 'card-submit'}
+        <Button type="button" size="sm" variant="outline" data-action={review ? 'card-review' : 'card-submit'}
           aria-label={`${label}: ${card.title}`} disabled={!review && busy}
           onClick={review ? onReview : () => void handleSubmit(card, fields, undefined, read)}>{label}</Button>
       ) : null}
@@ -185,7 +185,7 @@ function OpenCard(props: CardProps) {
   }
   return (
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
+      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
         <SingleCardPanel framed tab={tab} renderCard={renderCard} />
       </ActionView>
     </CardEngineDraftContext.Provider>
@@ -216,7 +216,7 @@ function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisio
   const tab = buildDockModel(run, host).tabs.find(item => item.kind === 'standalone-ask')
   if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
   return (
-    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
+    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
       <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} compact={compact} onAnswered={onResolved} />
     </ActionView>
   )

@@ -21,12 +21,13 @@ export interface DecisionFrameProps {
   tower?: { projectId: string; focus: boolean | undefined; failed: boolean; project?: string | undefined }
 }
 
-export function DecisionTime({ since, failed }: { since: string | undefined; failed: boolean }) {
+export function DecisionTime({ since, failed, compactRow }: { since: string | undefined; failed: boolean; compactRow?: boolean }) {
+  if (compactRow && !failed) return <><span className="hidden md:inline">waiting </span><RelativeTime iso={since} /></>
   return <RelativeTime iso={since} ago={failed} prefix={failed ? undefined : 'waiting '} />
 }
 
 export function DecisionDiamond({ failed }: { failed?: boolean }) {
-  return <span aria-hidden="true" className={cn('inline-block size-2 shrink-0 rotate-45 rounded-[1px] forced-colors:bg-[CanvasText]', failed ? 'bg-danger' : 'bg-pending')} />
+  return <span data-slot="decision-diamond" data-tone={failed ? 'danger' : 'pending'} aria-hidden="true" className={cn('inline-block size-2 shrink-0 rotate-45 rounded-[1px] forced-colors:bg-[CanvasText]', failed ? 'bg-danger' : 'bg-pending')} />
 }
 
 /** Only an arrow on the frame itself enters the question. The answer list owns the mark. */
@@ -49,9 +50,9 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
   }, [tower?.focus])
   return (
     <section ref={frame} data-slot="decision-frame" aria-label={title ? `${task}: ${title}` : task} tabIndex={-1} onKeyDown={enterQuestion}
-      className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:p-5',
+      className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:p-5',
         blocking ? 'border-pending' : 'border-border')}>
-      <header data-slot="action-header" className="flex min-w-0 flex-col gap-2">
+      <header data-slot="action-header" className="flex min-w-0 flex-col gap-2 wrap-anywhere">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <DecisionDiamond failed={failed} />
           {tower?.project ? <span>{tower.project} ·</span> : null}
