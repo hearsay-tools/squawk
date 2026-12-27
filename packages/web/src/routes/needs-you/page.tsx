@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
@@ -124,8 +124,13 @@ function DecisionQueue({ items, workspace, refresh, empty }: {
   items: Decision[]; workspace: boolean; refresh: () => void; empty: React.ReactNode
 }) {
   const selection = useSelection(items)
+  const calm = !selection.decisions.length && !selection.stale
+  const end = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
+  }, [calm, selection.focus, selection.open])
   return <>
-    {!selection.decisions.length && !selection.stale ? empty : null}
+    {calm ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">{empty}</div> : null}
     <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
   </>
 }

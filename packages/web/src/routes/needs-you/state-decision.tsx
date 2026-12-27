@@ -16,37 +16,38 @@ import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
+import { useLateError } from './late-error'
+import { runTitle } from '@/lib/task-groups'
 import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 
 function Reply({
   run,
   projectId,
-  prompt,
   onResolved,
   version,
 }: {
   run: ApiRun
   projectId: string
-  prompt: string
   version: string
   onResolved: () => void
 }) {
   const delivery = useAskAnswer(run, projectId)
   const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
   const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
+  const lateError = useLateError(runTitle(run))
   const text = draft.text
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const error = await delivery.send(trimmed)
-    if (error === undefined) {
+    if (error !== undefined) lateError(error)
+    else {
       clear()
       onResolved()
     }
   }
   return (
-    <div data-slot="quick-reply" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5">
-      <p className="text-[13px] text-foreground">{prompt}</p>
+    <div data-slot="quick-reply" className="flex flex-col gap-3">
       <Textarea
         aria-label="Reply to task"
         placeholder="Write your reply…"
@@ -98,6 +99,7 @@ function Failure({
   const queryClient = useQueryClient()
   const delivery = useAskAnswer(run, record.projectId)
   const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', version)
+  const lateError = useLateError(runTitle(run))
   const retryNote = draft.text
   const archive = useMutation({
     mutationFn: () => archiveRun(runAddress(record.runId, { projectId: record.projectId }), true),
@@ -112,7 +114,8 @@ function Failure({
   const retry = async () => {
     const prompt = retryNote.trim() || 'Continue and resolve the failure.'
     const error = await delivery.send(prompt)
-    if (error === undefined) {
+    if (error !== undefined) lateError(error)
+    else {
       toast('Task resumed.')
       clear()
       onResolved()
@@ -199,5 +202,5 @@ export function StateDecision({ projectId, runId, row, version, onResolved }: {
   if (row.kind === 'failed') {
     return <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
   }
-  return <Reply run={run} projectId={projectId} prompt={row.title} version={version} onResolved={onResolved} />
+  return <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />
 }

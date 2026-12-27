@@ -17,7 +17,7 @@ import {
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import { useCardForm } from './use-card-form'
-import { StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
+import { defaultTabTitle, tabCreatedAt, tabKindText, StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
@@ -40,6 +40,7 @@ import {
   submitButtonLabel,
   submittingButtonLabel,
 } from '@/lib/supervisor-cards'
+import { runTitle } from '@/lib/task-groups'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
@@ -115,7 +116,6 @@ function resolveStackSelection(
   const panelDomId = panelTab !== undefined ? `${dockId}-panel` : undefined
   const hidesStrip = needsYou && !host?.besideNeedsYou && tabs.length <= 1
   const activeTabDomId = !hidesStrip && effectiveActiveTab ? `${dockId}-tab-${effectiveActiveTab.id}` : undefined
-  const hideHeader = needsYou && tabs.length > 1
   const selectNeedsYouTab = (tab: DockTab) => {
     if (tab.id !== effectiveActiveTab?.id || host?.besideNeedsYou) dock.clickTab(tab)
   }
@@ -125,7 +125,6 @@ function resolveStackSelection(
     panelTab,
     panelDomId,
     activeTabDomId,
-    hideHeader,
     selectNeedsYouTab,
   }
 }
@@ -159,7 +158,7 @@ export function SupervisorCardStack({
       projectId={projectId}
       compact={compact}
       host={host}
-      hideHeader={sel.hideHeader}
+      tabs={tabs}
       totalItemCount={totalItemCount}
       renderCard={renderCard}
     />
@@ -228,7 +227,7 @@ export function useCardControls({
   compact: boolean
   settleCard: (cardId: string) => void
   tower?: ReturnType<typeof useDecisionDraft> | undefined
-  onActionError?: (error: unknown) => void
+  onActionError?: (error: unknown, message: string) => void
 }) {
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
@@ -288,8 +287,8 @@ export function useCardControls({
       return undefined
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return undefined
-      onActionError?.(error)
       const message = describeCardActionError(error, 'submit')
+      onActionError?.(error, message)
       if (isCardChangedError(error)) noteChanged(card.id)
       else setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
@@ -310,8 +309,9 @@ export function useCardControls({
       settleCard(card.id)
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return
-      onActionError?.(error)
-      setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
+      const message = describeCardActionError(error, 'dismiss')
+      onActionError?.(error, message)
+      setErrors((prev) => ({ ...prev, [card.id]: message }))
     } finally {
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
@@ -372,7 +372,7 @@ function CardDockPanel({
   projectId,
   compact,
   host,
-  hideHeader,
+  tabs,
   totalItemCount,
   renderCard,
 }: {
@@ -383,7 +383,7 @@ function CardDockPanel({
   projectId: string | undefined
   compact: boolean
   host: CardViewHost | undefined
-  hideHeader: boolean
+  tabs: readonly DockTab[]
   totalItemCount: number
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
@@ -404,7 +404,7 @@ function CardDockPanel({
       {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
     </div>
   ) : tab.kind === 'card' ? (
-    <SingleCardPanel tab={tab} renderCard={renderCard} />
+    <SingleCardPanel tab={tab} renderCard={renderCard} framed={!!host?.needsYou} />
   ) : null
   const panelClass = cn(
     'flex min-w-0 flex-col',
@@ -423,7 +423,11 @@ function CardDockPanel({
       className={panelClass}
     >
       {host?.needsYou ? (
-        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} hideHeader={hideHeader}>
+        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} frame={{
+          runId: run.id, task: runTitle(run), title: tab.kind === 'todo' ? tab.label : defaultTabTitle(tab),
+          kind: tabKindText(tab), since: tabCreatedAt(tab, host.ask), blocking: tab.blocking,
+          position: tabs.findIndex(item => item.id === tab.id) + 1, count: tabs.length,
+        }}>
           {body}
         </ActionView>
       ) : body}
@@ -437,14 +441,16 @@ function panelScrollsItself(tab: DockTab): boolean {
 }
 
 export function SingleCardPanel({
+  framed,
   tab,
   renderCard,
 }: {
+  framed: boolean
   tab: DockCardTab
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
   const variant = cardVariantOf(tab.card)
-  if (tab.view.frame === 'own') {
+  if (framed || tab.view.frame === 'own') {
     return <>{renderCard(tab.card, variant)}</>
   }
   return (

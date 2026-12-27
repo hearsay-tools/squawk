@@ -42,7 +42,7 @@ describe('ActionView', () => {
     expect(view.querySelector('[data-slot="action-header"] [data-slot="pill"]')).toBeNull()
     expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
     expect(view.querySelector('time')?.dateTime).toBe(createdAt)
-    expect(view.textContent).toContain('does not block the task')
+    expect(view.textContent).toContain('Optional')
     const panel = view.querySelector('[data-slot="action-view-card"]')!
     const report = await screen.findByText('the report')
     expect(view.contains(report)).toBe(true)
@@ -68,7 +68,8 @@ describe('ActionView', () => {
     const { container, rerender } = render(page(ask, 'options'))
     expect(screen.queryByText('Live context')).toBeNull()
     expect(screen.getByText('the report')).toBeTruthy()
-    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.queryByText('Required')).toBeNull()
+    expect(screen.queryByText('Optional')).toBeNull()
     expect(firstActionControl(container)).toBe(screen.getByText('East'))
     rerender(page({ ...ask, id: 'other' }, 'reply'))
     expect(screen.queryByText('Live context')).toBeNull()

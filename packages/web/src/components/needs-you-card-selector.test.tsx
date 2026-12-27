@@ -100,10 +100,12 @@ describe('Task Needs you tab unified card selector', () => {
     const header = container.querySelector('[data-slot="action-header"]')!
     expect(within(header as HTMLElement).getByRole('heading', { name: 'File issues' })).toBeTruthy()
     expect(header.querySelector('[data-slot="action-header-kind"]')?.textContent).toBe('Question')
-    expect(within(header as HTMLElement).getByText('Required')).toBeTruthy()
+    expect(within(header as HTMLElement).queryByText('Required')).toBeNull()
+    expect(header.closest('[data-slot="decision-frame"]')?.className).toContain('border-pending')
+    expect(header.textContent).not.toContain('1 of 1')
   })
 
-  it('renders a title-first horizontal card selector for 2+ cards, supports keyboard nav, and suppresses the repeated ActionHeader title', () => {
+  it('renders a title-first horizontal card selector for 2+ cards, supports keyboard nav, and names the selected card in the frame', () => {
     const q1 = makeCard('00000000-0000-4000-8000-000000000001', { title: 'File issues', blocking: true })
     const q2 = makeCard('00000000-0000-4000-8000-000000000002', { title: 'Choose a release branch', blocking: true })
     const merge = makeCard('00000000-0000-4000-8000-000000000003', {
@@ -134,14 +136,16 @@ describe('Task Needs you tab unified card selector', () => {
     expect(tabs[0]!.getAttribute('data-active')).toBe('true')
     expect(tabs[0]!.className).toContain('border-accent-strong')
     expect(tabs[0]!.textContent).toContain('Question')
-    expect(tabs[0]!.textContent).toContain('Required')
+    expect(tabs[0]!.textContent).not.toContain('Required')
+    expect(tabs[0]!.dataset.blocking).toBe('true')
     expect(tabs[2]!.textContent).toContain('Merge PR')
     expect(tabs[2]!.textContent).not.toContain('Required')
     expect(container.querySelector('[data-slot="card-dock-barrier"]')?.textContent).toContain('2 required')
 
-    // Repeated title heading is suppressed below the selector
+    // The selection and frame agree
     const view = container.querySelector('[data-slot="action-view"]')!
-    expect(within(view as HTMLElement).queryByRole('heading', { name: 'File issues' })).toBeNull()
+    expect(within(view as HTMLElement).getByRole('heading', { name: 'File issues' })).toBeTruthy()
+    expect(view.textContent).toContain('1 of 3')
 
     // Clicking the already-selected card keeps the panel open
     fireEvent.click(tabs[0]!)
@@ -157,10 +161,12 @@ describe('Task Needs you tab unified card selector', () => {
     fireEvent.keyDown(tabs[2]!, { key: 'Home' })
     expect(document.activeElement).toBe(tabs[0])
 
-    // Selecting the merge card suppresses the repeated h3 while preserving its PR chip
+    // Selecting the merge card updates the frame while preserving its PR chip
     fireEvent.click(tabs[2]!)
     expect(tabs[2]!.getAttribute('aria-selected')).toBe('true')
-    expect(within(view as HTMLElement).queryByRole('heading', { name: 'Merge the release fix' })).toBeNull()
+    expect(within(view as HTMLElement).getByRole('heading', { name: 'Merge the release fix' })).toBeTruthy()
+    expect(view.textContent).toContain('3 of 3')
+    expect(view.textContent).toContain('Optional')
     expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
   })
 

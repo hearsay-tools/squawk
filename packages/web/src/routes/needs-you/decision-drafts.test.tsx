@@ -16,7 +16,10 @@ import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { queryKeys } from '@/api/query-keys'
 import { NeedsYouPage } from './page'
 
-vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live' }) }))
+import { resetToasts, Toaster } from '@/components/ui/toaster'
+
+const send = vi.hoisted(() => vi.fn())
+vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live', send }) }))
 vi.mock('@/components/engine-pills', async importOriginal => ({
   ...await importOriginal<typeof import('@/components/engine-pills')>(),
   useResolvedEngine: () => ({ runner: 'claude', canRun: true }),
@@ -32,7 +35,7 @@ const card: SupervisorCard = {
 }
 
 let routes: ReturnType<typeof installApiRoutes>
-afterEach(() => { cleanup(); routes.restore() })
+afterEach(() => { cleanup(); routes?.restore(); resetToasts(); send.mockReset() })
 
 function mount(target: ApiRun) {
   const other = makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
@@ -178,6 +181,31 @@ it('moves from a typed reply with J, restores it with K and lets a station key l
   expect(station).toHaveBeenCalledOnce()
   fireEvent.keyDown(document.body, { key: 'k' })
   expect(await screen.findByDisplayValue('Keep')).toBeTruthy()
+  page.leave()
+  page.settle()
+})
+
+it.each(['manual', 'reply'])('reports a late %s failure without losing text or moving the selection', async kind => {
+  let refuse!: (message: string) => void
+  const refused = new Promise<string>(resolve => { refuse = resolve })
+  send.mockReturnValueOnce(refused)
+  const target = kind === 'manual' ? {
+    ...makeRunRecord({ id: 'target', status: RUN_STATUS.running, cards: [card] }),
+    cardUis: { [card.id]: { submitLabel: 'Done', fields: [{ type: 'text' as const, id: 'note', label: 'Note' }] } },
+  } : makeRunRecord({ id: 'target', title: 'Release', status: RUN_STATUS.waiting, replySince: first })
+  const page = mount(target)
+  routes.prepend({ method: 'POST', path: /\/submit$/, respond: async () => jsonResponse({ error: await refused }, 409) })
+  render(<Toaster />)
+  const input = await screen.findByRole('textbox', { name: kind === 'manual' ? /Note/ : /Reply to task/ })
+  fireEvent.change(input, { target: { value: 'Save me' } })
+  fireEvent.click(screen.getByRole('button', { name: kind === 'manual' ? /Done: Release/ : /Send reply/ }))
+  fireEvent.keyDown(document.body, { key: 'j' })
+  await screen.findByRole('heading', { name: 'Another task' })
+  refuse('Not accepted')
+  expect(await screen.findByText(/Release: .*Not accepted/)).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Another task' })).toBeTruthy()
+  fireEvent.keyDown(document.body, { key: 'k' })
+  expect(await screen.findByDisplayValue('Save me')).toBeTruthy()
   page.leave()
   page.settle()
 })

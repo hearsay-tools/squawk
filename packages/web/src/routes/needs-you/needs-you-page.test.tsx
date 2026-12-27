@@ -13,7 +13,8 @@ import { HOLDING_SLOTS, RUNNING_SLOTS } from './clear-skies-radar'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
 const quickActionCalls = vi.hoisted(() => vi.fn())
-vi.mock('./session', () => ({ PeekSession: () => null, PermissionDecisionRow: () => null }))
+vi.mock('@/components/peek-session', () => ({ PeekSession: () => null }))
+vi.mock('./session', () => ({ PermissionDecisionRow: () => null }))
 vi.mock('./state-decision', () => ({ StateDecision: ({ projectId, onResolved }: { projectId: string; onResolved: () => void }) => (
   <button onClick={onResolved}>Resolve {projectId}</button>
 ) }))
@@ -154,7 +155,7 @@ it('moves from a failed workspace read to partial decisions and retries all sour
   expect(screen.getByText('new')).toBeTruthy()
 })
 
-it('renders summary counts, multi-card task pill, question preview headline, non-question preview, and mounts quick actions only for manual/merge_pr', () => {
+it('keeps task decisions together, names each card, and mounts quick actions only for manual/merge_pr', () => {
   const open = cardOpenPhaseSchema.enum.open
   const qCard = {
     id: '00000000-0000-4000-8000-000000000011',
@@ -202,28 +203,20 @@ it('renders summary counts, multi-card task pill, question preview headline, non
   // Summary beside heading
   expect(document.querySelector('[data-slot="needs-you-summary"]')?.textContent).toBe('3 cards · 2 tasks')
 
-  // Task headers: 1-card task has no count pill; 2-card task has count pill "2"
   const groups = document.querySelectorAll('[data-slot="needs-you-group"]')
   expect(groups).toHaveLength(2)
-  expect(groups[0]!.querySelector('[data-group-count]')).toBeNull()
-  expect(groups[1]!.querySelector('[data-group-count]')?.textContent).toBe('2')
+  expect(groups[0]!.querySelectorAll('[data-slot="needs-you-row"]')).toHaveLength(1)
+  expect(groups[1]!.querySelectorAll('[data-slot="needs-you-row"]')).toHaveLength(2)
   expect(within(groups[0] as HTMLElement).getByRole('link', { name: 'Open task' })).toBeTruthy()
-
-  // Question card shows preview as headline first, quiet metadata below (no stacked pills above title)
   const questionRow = document.querySelector('[data-slot="needs-you-row"][data-kind="question"]') as HTMLElement
   expect(questionRow.getAttribute('data-required')).toBe('true')
   expect(questionRow.querySelector('[data-slot="pill"]')).toBeNull()
-  expect(questionRow.querySelector('[data-slot="needs-you-required"]')?.textContent).toContain('Required')
-  expect(questionRow.querySelector('[data-slot="needs-you-question-tag"]')?.textContent).toBe('Approval')
-  const headline = questionRow.querySelector('[data-slot="needs-you-headline"]')!
-  const required = questionRow.querySelector('[data-slot="needs-you-required"]')!
-  expect(headline.textContent).toBe('Deploy the mobile redesign to staging? (+1 more)')
-  expect(headline.compareDocumentPosition(required) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(questionRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
-
-  // The first row opens on desktop with the teal active frame
+  expect(questionRow.textContent).not.toContain('Required')
+  expect(questionRow.textContent).toContain('1 of 3')
+  expect(questionRow.querySelector('h2')?.textContent).toBe('Roll out mobile UI')
+  expect(questionRow.querySelector('h3')?.textContent).toBe('Approval')
   expect(questionRow.getAttribute('data-active')).toBe('true')
-  expect(questionRow.firstElementChild?.className).toContain('border-accent-strong')
+  expect(questionRow.firstElementChild?.className).toContain('border-pending')
 
   // Non-question card shows title as headline and 1-line preview below when collapsed
   const startRow = document.querySelector('[data-slot="needs-you-row"][data-kind="start_task"]') as HTMLElement
@@ -237,10 +230,11 @@ it('renders summary counts, multi-card task pill, question preview headline, non
   expect(quickActionCalls).toHaveBeenCalledTimes(1)
   expect(quickActionCalls).toHaveBeenCalledWith(manualCard.id)
 
-  // Clicking a collapsed row switches the teal active highlight to it
+  // Clicking a collapsed row opens a neutral frame for an optional decision
   fireEvent.click(within(startRow).getByRole('button', { expanded: false }))
   expect(startRow.getAttribute('data-active')).toBe('true')
-  expect(startRow.firstElementChild?.className).toContain('border-accent-strong')
+  expect(startRow.firstElementChild?.className).toContain('border-border')
+  expect(startRow.textContent).toContain('Optional')
   expect(startRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
 })
 
@@ -578,13 +572,26 @@ it('opens and focuses only decisions, then shows the radar and one Failed sectio
   expect(screen.getAllByRole('heading', { name: 'Failed' })).toHaveLength(1)
   expect(document.activeElement).not.toBe(rows()[0])
   fireEvent.keyDown(document.body, { key: 'j' })
-  expect(document.activeElement).toBe(rows()[1])
+  expect(document.activeElement).toBe(rows()[1]?.querySelector('[data-slot="decision-frame"]'))
   fireEvent.keyDown(document.body, { key: 'k' })
-  expect(document.activeElement).toBe(rows()[0])
+  expect(document.activeElement).toBe(rows()[0]?.querySelector('[data-slot="decision-frame"]'))
   fireEvent.click(screen.getByText('Resolve one'))
-  expect(document.activeElement).toBe(rows()[0])
+  expect(document.activeElement).toBe(rows()[0]?.querySelector('[data-slot="decision-frame"]'))
   fireEvent.click(screen.getByText('Resolve two'))
   expect(screen.getByRole('link', { name: "See what's in flight" })).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'No remaining decisions' }))
   expect(rows()).toHaveLength(2)
   expect(document.querySelector('[data-slot="needs-you-row"][data-active]')).toBeNull()
+})
+
+
+it('moves focus into a fresh frame on each of two J presses', () => {
+  const runs = ['one', 'two', 'three'].map(id => makeHostRunSummary(id, { status: RUN_STATUS.review }))
+  render(<MemoryRouter><NeedsYouPage projects={[{ id: 'a', name: 'A', runs }]} refresh={vi.fn()} /></MemoryRouter>)
+  for (const name of ['two', 'three']) {
+    fireEvent.keyDown(document.body, { key: 'j' })
+    const frame = document.querySelector('[data-slot="decision-frame"]')
+    expect(document.activeElement).toBe(frame)
+    expect(frame?.querySelector('h2')?.textContent).toBe(name)
+  }
 })

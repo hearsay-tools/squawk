@@ -1,22 +1,17 @@
-import { CodedTitle } from '@/components/squawk-code'
-import { useLayoutEffect, useRef } from 'react'
-import { Link } from 'react-router'
+import { DecisionFrame } from '@/components/decision-frame'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
-import { Count, RelativeTime } from '@/components/data-primitives'
-import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
+import { RelativeTime } from '@/components/data-primitives'
+import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
 import { ReferenceChip } from '@/components/reference-chip'
-import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { stateVersion } from '@/lib/decision-drafts'
-import { deriveAttention } from '@/lib/attention'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
-import { scopeTo } from '@/lib/project-router'
 import { cardKindLabel } from '@/lib/supervisor-cards'
 import { runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 import { CardDecision, CardQuickAction } from './card-decision'
 import type { useSelection } from './use-selection'
-import { PeekSession, PermissionDecisionRow } from './session'
+import { PermissionDecisionRow } from './session'
 import { StateDecision } from './state-decision'
 
 export interface Decision {
@@ -35,27 +30,6 @@ export { cardKindLabel as kindLabel }
 
 function isQuickActionKind(kind: string) {
   return kind === 'manual' || kind === 'merge_pr'
-}
-
-function TaskHeading({ item, count }: { item: Decision; count: number }) {
-  const { projectId, group: { run, since } } = item
-  const state = deriveAttention(run)
-  const title = runTitle(run)
-  return (
-    <header data-slot="needs-you-group-header" className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground md:px-4 md:py-2">
-      <StatusDot tone={state.tone} shape={state.shape} pulse={state.pulse} className="shrink-0" title={state.label} />
-      <h3 className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground md:text-sm" title={title}><CodedTitle code={run.squawkCode} title={title} tone={state.tone} /></h3>
-      {count > 1 ? <Count value={count} variant="badge" data-group-count="true" className="shrink-0" /> : null}
-      <RelativeTime iso={since} ago className="hidden shrink-0 md:inline" />
-      <Button asChild size="sm" variant="ghost" className="shrink-0 gap-1 px-2 text-xs text-muted-foreground">
-        <Link to={scopeTo(projectId, `/tasks/${encodeURIComponent(run.id)}`)} aria-label="Open task">
-          <span className="md:hidden">Task</span>
-          <span className="hidden md:inline">Open task</span>
-          <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
-        </Link>
-      </Button>
-    </header>
-  )
 }
 
 function RowActions({ item, active, onReview, cardProps }: {
@@ -93,11 +67,10 @@ function ExpandedBody({ item, cardProps }: {
 }) {
   const { projectId, group, row } = item
   return (
-    <div className="min-w-0 px-3 pb-4 md:px-4">
+    <div className="min-w-0">
       {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
         : <StateDecision {...cardProps} row={row} version={stateVersion(group.run, row.kind)} />}
-      <div className="mt-3"><PeekSession projectId={projectId} runId={group.run.id} /></div>
     </div>
   )
 }
@@ -138,7 +111,7 @@ function RowMeta({ row, active, isQuestionPreview, timestamp }: {
   )
 }
 
-function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }) {
+function DecisionRow({ item, selection, refresh, workspace }: Controls & { item: Decision; workspace: boolean }) {
   const { projectId, group, row } = item
   const active = selection.open?.key === item.key
   // A permission row can represent a new request without ever leaving the summary.
@@ -152,20 +125,22 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
   const headline = isQuestionPreview ? row.card!.preview! : row.title
   const subPreview = !isQuestionPreview && !active ? row.card?.preview : undefined
   const timestamp = row.card?.createdAt ?? group.since
-  const frame = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (active && selection.focus) frame.current?.focus({ preventScroll: true })
-  }, [active, selection.focus])
-  const toggle = () => selection.select(active ? '' : item.key)
+  if (active) return (
+    <div data-slot="needs-you-row" data-kind={row.kind} data-active="true" data-required={row.required || undefined}>
+      <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={timestamp}
+        runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.decisions.length}
+        tower={{ projectId, focus: selection.focus, failed: group.failed, project: workspace ? item.projectName : undefined }}>
+        <ExpandedBody item={item} cardProps={cardProps} />
+      </DecisionFrame>
+    </div>
+  )
+  const toggle = () => selection.select(item.key)
   const review = () => selection.select(item.key)
   return (
     <div
-      ref={frame}
-      tabIndex={active ? -1 : undefined}
       data-slot="needs-you-row"
       data-kind={row.kind}
       data-required={row.required ? 'true' : undefined}
-      data-active={active ? 'true' : undefined}
       className="min-w-0 border-t border-border"
     >
       <div
@@ -203,7 +178,6 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
         </button>
         <RowActions item={item} active={active} onReview={review} cardProps={cardProps} />
       </div>
-      {active ? <ExpandedBody item={item} cardProps={cardProps} /> : null}
     </div>
   )
 }
@@ -232,9 +206,8 @@ export function DecisionList({ selection, workspace, refresh }: Controls & { wor
           <section key={JSON.stringify([first.projectId, first.group.run.id])} className="min-w-0 space-y-3">
             {workspace && start ? <h2 className="text-base font-semibold wrap-anywhere">{first.projectName}</h2> : null}
             {first.group.failed && !previous?.group.failed ? <h2 className="text-sm font-semibold">Failed</h2> : null}
-            <div data-slot="needs-you-group" className="min-w-0 overflow-clip rounded-xl border border-border bg-card">
-              <TaskHeading item={first} count={items.length} />
-              {items.map(item => <DecisionRow key={item.key} item={item} selection={selection} refresh={refresh} />)}
+            <div data-slot="needs-you-group" className="min-w-0 space-y-3">
+              {items.map(item => <DecisionRow key={item.key} item={item} selection={selection} refresh={refresh} workspace={workspace} />)}
             </div>
           </section>
         )

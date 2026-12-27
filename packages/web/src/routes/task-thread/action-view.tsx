@@ -6,7 +6,7 @@ import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contra
 
 import { matchesQuestionCardAsk } from '@/components/card-views'
 import { RelativeTime } from '@/components/data-primitives'
-import { Pill } from '@/components/pill'
+import { DecisionFrame, type DecisionFrameProps } from '@/components/decision-frame'
 import { ReferenceChip } from '@/components/reference-chip'
 import { Button } from '@/components/ui/button'
 import type { DockStandaloneAskTab, DockTab } from '@/lib/card-dock-state'
@@ -30,7 +30,7 @@ function HeaderLine({ title, kind, blocking, createdAt, children }: {
       {kind ? <span data-slot="action-header-kind">{kind}</span> : null}
       {children}
       <RelativeTime iso={createdAt} ago />
-      {blocking ? <Pill className="bg-inbox-count text-inbox-count-foreground">Required</Pill> : <span>does not block the task</span>}
+      {blocking ? null : <span>Optional</span>}
     </header>
   )
 }
@@ -140,10 +140,11 @@ function scrollToItem(view: HTMLElement, item: HTMLElement) {
   view.scrollTop += item.getBoundingClientRect().top - view.getBoundingClientRect().top - 12
 }
 
-export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeader = false, children }: {
+export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, hideHeader = !!frame, children }: {
   tab: DockTab
   runId: string
   projectId?: string | undefined
+  frame?: DecisionFrameProps
   linkedCardId: string | null
   ask?: ThreadAsk | undefined
   /** Omit the repeated title header when a selected row or card selector already heads this card. */
@@ -199,21 +200,24 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeade
     control.focus({ preventScroll: true })
   }
 
+  const content = (
+    <TaskFileScope runId={runId} projectId={projectId}>
+      <ActionIntro tab={tab} ask={ask} hideHeader={hideHeader} />
+      <div
+        ref={panelRef}
+        data-slot="action-view-card"
+        data-linked-card-id={targetId ?? undefined}
+        className="@container/question-card-dock"
+      >
+        {children}
+      </div>
+    </TaskFileScope>
+  )
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div ref={viewRef} data-slot="action-view" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
         <div className={cn('mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 wrap-break-word md:px-6', hideHeader ? 'pt-2 pb-4' : 'py-4')}>
-          <TaskFileScope runId={runId} projectId={projectId}>
-            <ActionIntro tab={tab} ask={ask} hideHeader={hideHeader} />
-            <div
-              ref={panelRef}
-              data-slot="action-view-card"
-              data-linked-card-id={targetId ?? undefined}
-              className="@container/question-card-dock"
-            >
-              {children}
-            </div>
-          </TaskFileScope>
+          {frame ? <DecisionFrame {...frame}>{content}</DecisionFrame> : content}
         </div>
         {/* Always mounted and sticky inside the scroller: showing or hiding it must not resize the
             scroller or move its content under a pointer. */}

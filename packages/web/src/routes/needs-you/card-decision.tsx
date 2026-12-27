@@ -13,6 +13,7 @@ import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-s
 import { Button } from '@/components/ui/button'
 import { useDecisionDraft } from '@/lib/decision-drafts'
 import { buildDockModel } from '@/lib/card-dock-state'
+import { useLateError } from './late-error'
 import { initialCardValues, submitButtonLabel, submittingButtonLabel } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ActionView } from '@/routes/task-thread/action-view'
@@ -87,11 +88,13 @@ function DecisionRow(props: RowProps) {
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
 
-function useRowControls({ run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>, tower?: ReturnType<typeof useDecisionDraft>) {
+function useRowControls({ card, run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>, tower?: ReturnType<typeof useDecisionDraft>) {
+  const lateError = useLateError(card.title)
   return useCardControls({
     run, projectId, tower, compact: !useIsDesktop(), settleCard: onResolved,
     host: { inlineDecision: true, replyDelivery },
-    onActionError: error => {
+    onActionError: (error, message) => {
+      lateError(message)
       if (error instanceof ApiError && (error.status === 404 || error.code === 'card_already_submitted')) onStale()
     },
   })
@@ -183,7 +186,7 @@ function OpenCard(props: CardProps) {
   return (
     <CardEngineDraftContext.Provider value={engineDraftStore}>
       <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
-        <SingleCardPanel tab={tab} renderCard={renderCard} />
+        <SingleCardPanel framed tab={tab} renderCard={renderCard} />
       </ActionView>
     </CardEngineDraftContext.Provider>
   )
