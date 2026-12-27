@@ -1378,6 +1378,16 @@ describe('reduceThread — parent/worker conversation', () => {
     expect(reduceThread([...events, receipt]).turns[1]!.items[1]).toMatchObject({ deliveredAt: at(4) })
   })
 
+  it('keeps a valid pre-send receipt clock without moving the card', () => {
+    const skewed = { ...ack, deliveredAt: at(-1), ts: at(8) }
+    const entry = reduceThread([queued, ...intervening, skewed]).turns[0]!.items[0]!
+    expect(entry).toMatchObject({ delivery: 'delivered', deliveredAt: at(-1) })
+    expect(entry).not.toHaveProperty('moved')
+    const beforeKinds = reduceThread([queued, ...intervening]).turns.flatMap(turn => kinds(turn.items))
+    const afterKinds = reduceThread([queued, ...intervening, skewed]).turns.flatMap(turn => kinds(turn.items))
+    expect(afterKinds).toEqual(beforeKinds)
+  })
+
   it('does not use a pending timestamp, invalid receipt or recording time to move a card', () => {
     for (const event of [{ ...queued, deliveredAt: at(4) }, { ...ack, deliveredAt: 'bad' }, { ...ack, deliveredAt: undefined },
       { ...queued, delivery: 'not-delivered', message: { ...message, state: 'continuation-required' }, deliveredAt: at(4) }]) {

@@ -440,9 +440,12 @@ function placeConversation(fold: FoldState, entry: ThreadConversationMessage, de
   const draft = source.entries[index]!
   const delivered = Date.parse(deliveredAt)
   const sent = Date.parse(entry.createdAt ?? '')
-  if (!Number.isFinite(delivered) || delivered < sent) return
-  const target = destination(fold, delivered)
+  if (!Number.isFinite(delivered)) return
+  // Keep a valid receipt clock for history and details even when clock skew makes
+  // it earlier than send. The skewed receipt must not change its original position.
   entry.deliveredAt = deliveredAt
+  if (delivered < sent) return
+  const target = destination(fold, delivered)
   source.entries.splice(index, 1)
   const next = target.entries.findIndex(other => {
     const time = placementTime(other)
