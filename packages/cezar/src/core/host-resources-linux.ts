@@ -213,11 +213,9 @@ function deriveCpuLevel(cpuMaxRead: FieldResult, cpusetRead: FieldResult, cpuSta
   const cpuLimit = resolveCpuLimit(cpuMaxRead, cpusetRead, parsed, cpusetCount, cpusetMalformed, topology);
   const capacity = cpuLimit === 'unavailable' || cpuLimit === 'absent'
     ? null
-    : parsed === null
-      ? cpusetCount
-      : cpuLimit === 'unlimited'
-        ? cpusetCount
-        : Math.min(parsed!, cpusetCount ?? topology);
+    : cpuLimit === 'unlimited'
+      ? topology
+      : Math.min(parsed ?? topology, cpusetCount ?? topology);
   return { rawMax, rawSet, cpuUsageUsec: cpuStatRead.state === 'ok' ? parseCpuUsage(cpuStatRead.value) : null, cpuCapacityCores: capacity, cpuLimit };
 }
 function deriveMemoryLevel(memoryMaxRead: FieldResult, memoryCurrentRead: FieldResult): Pick<CgroupLevel, 'memoryCurrent' | 'memoryMax' | 'memoryLimit'> & { rawMax: string } {
@@ -230,8 +228,12 @@ async function readLevelField(path: string, name: string, fs: LinuxFs, signal: A
   catch (error) { return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unavailable' }; }
 }
 function resolveCpuLimit(cpuMax: FieldResult, cpuset: FieldResult, parsed: number | null | undefined, cpusetCount: number | null, cpusetMalformed: boolean, topology: number): CgroupLevel['cpuLimit'] {
-  if (cpuMax.state === 'absent') return 'absent';
-  if (cpuMax.state === 'unavailable' || parsed === undefined || cpusetMalformed || cpusetCount === null && cpuset.state === 'unavailable') return 'unavailable';
+  if (cpuMax.state === 'unavailable' || cpusetMalformed || cpusetCount === null && cpuset.state === 'unavailable') return 'unavailable';
+  if (cpuMax.state === 'absent') {
+    if (cpuset.state !== 'ok' || cpusetCount === null) return cpuset.state === 'absent' ? 'absent' : 'unavailable';
+    return cpusetCount >= topology ? 'unlimited' : 'finite';
+  }
+  if (parsed === undefined) return 'unavailable';
   if (parsed === null) return cpusetCount === null || cpusetCount >= topology ? 'unlimited' : 'finite';
   return 'finite';
 }
@@ -336,12 +338,16 @@ async function measureHostCpu(fs: LinuxFs, baselines: Record<string, CpuBaseline
   return { measurement: { counter: next[identity]!, metric: { kind: 'available', utilization: Math.min(1, busyDelta / totalDelta), capacityCores: topology, source: opaqueSource('host', 'host-cpu') }, identity }, baselines: next };
 }
 
-export type PortableCpuState = { total: number; idle: number; capacity: number; atMs: number };
+export type PortableCpuState = { total: number; idle: number; capacity: number; atMs: number; valid?: boolean };
 export function measurePortable(kind: 'darwin' | 'win32', previous?: PortableCpuState, rows = cpus(), nowMs = Date.now(), memory = { totalBytes: totalmem(), availableBytes: freemem() }): { cpu: CpuResource; memory: MemoryResource; state: PortableCpuState } {
   return { cpu: measurePortableCpu(kind, previous, rows, nowMs), memory: measurePortableMemory(kind, memory), state: portableState(rows, nowMs) };
 }
 function portableState(rows: ReturnType<typeof cpus>, nowMs: number): PortableCpuState {
-  return { total: cpuTotal(rows), idle: cpuIdle(rows), capacity: rows.length, atMs: nowMs };
+  const total = cpuTotal(rows);
+  const idle = cpuIdle(rows);
+  const capacity = rows.length;
+  const valid = capacity > 0 && Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(idle) && idle >= 0 && idle <= total;
+  return { total, idle, capacity, atMs: nowMs, valid };
 }
 function cpuTotal(rows: ReturnType<typeof cpus>): number { return rows.reduce((sum, row) => sum + row.times.user + row.times.nice + row.times.sys + row.times.irq + row.times.idle, 0); }
 function cpuIdle(rows: ReturnType<typeof cpus>): number { return rows.reduce((sum, row) => sum + row.times.idle, 0); }
@@ -350,7 +356,7 @@ function measurePortableCpu(kind: 'darwin' | 'win32', previous: PortableCpuState
   const totalDelta = previous ? current.total - previous.total : 0;
   const idleDelta = previous ? current.idle - previous.idle : 0;
   const busyDelta = totalDelta - idleDelta;
-  if (current.capacity === 0 || !Number.isSafeInteger(current.total) || current.total < 0 || !Number.isSafeInteger(current.idle) || current.idle < 0 || !previous || nowMs - previous.atMs >= 6_000 || current.capacity !== previous.capacity || totalDelta <= 0 || idleDelta < 0 || busyDelta < 0) return { kind: 'unavailable', reason: 'warming' };
+  if (!current.valid || previous?.valid === false || !previous || nowMs - previous.atMs >= 6_000 || current.capacity !== previous.capacity || totalDelta <= 0 || idleDelta < 0 || busyDelta < 0) return { kind: 'unavailable', reason: 'warming' };
   return { kind: 'available', utilization: Math.min(1, busyDelta / totalDelta), capacityCores: current.capacity, source: { kind: 'host', scope: 'host', identity: `${kind}-cpu` } };
 }
 function measurePortableMemory(kind: 'darwin' | 'win32', memory: { totalBytes: number; availableBytes: number }): MemoryResource {

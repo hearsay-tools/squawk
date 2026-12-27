@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { boundedReadForTest, discoverLinuxCgroup, findCgroup2Mount, measureLinux, parseCpuMax, parseCpuSet, parseMemoryInfo, parseProcStatCpu, parseUnifiedCgroup, type CpuBaseline, type LinuxFs } from './host-resources-linux.ts';
+import { boundedReadForTest, discoverLinuxCgroup, findCgroup2Mount, measureLinux, measurePortable, parseCpuMax, parseCpuSet, parseMemoryInfo, parseProcStatCpu, parseUnifiedCgroup, type CpuBaseline, type LinuxFs } from './host-resources-linux.ts';
 
 describe('host Linux resource parsing', () => {
   it('parses host CPU and memory without coercion', () => {
@@ -43,7 +43,6 @@ describe('host Linux measurement oracles', () => {
 
 describe('portable host fixture', () => {
   it('uses portable CPU deltas and host memory estimates', async () => {
-    const { measurePortable } = await import('./host-resources-linux.ts');
     const rows = [{ model: 'fixture', speed: 1, times: { user: 100, nice: 0, sys: 100, idle: 300, irq: 0 } }];
     const first = measurePortable('darwin', undefined, rows, 0);
     const second = measurePortable('darwin', first.state, [{ ...rows[0]!, times: { user: 150, nice: 0, sys: 150, idle: 400, irq: 0 } }], 2000);
@@ -57,6 +56,18 @@ describe('portable host fixture', () => {
     expect(second.memory.kind).toBe('available');
     expect(measurePortable('darwin', undefined, [], 0, { totalBytes: 0, availableBytes: 0 }).cpu).toMatchObject({ kind: 'unavailable' });
     expect(measurePortable('darwin', undefined, rows, 0, { totalBytes: 0, availableBytes: 0 }).memory).toMatchObject({ kind: 'unavailable' });
+  });
+
+  it('does not carry an invalid CPU baseline into a later sample', async () => {
+    const rows = [{ model: 'fixture', speed: 1, times: { user: Number.NaN, nice: 0, sys: 0, idle: 100, irq: 0 } }];
+    const invalid = measurePortable('darwin', undefined, rows, 0);
+    expect(invalid.cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    expect(invalid.state.valid).toBe(false);
+    const valid = measurePortable('darwin', invalid.state, [{ ...rows[0]!, times: { user: 100, nice: 0, sys: 0, idle: 200, irq: 0 } }], 2000);
+    expect(valid.cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    expect(valid.state.valid).toBe(true);
+    const recovered = measurePortable('darwin', valid.state, [{ ...rows[0]!, times: { user: 150, nice: 0, sys: 0, idle: 250, irq: 0 } }], 4000);
+    expect(recovered.cpu).toMatchObject({ kind: 'available', utilization: .5 });
   });
 });
 
@@ -157,6 +168,48 @@ describe('Linux CPU set constraints', () => {
   });
 });
 
+
+describe('Linux CPU set-only constraints', () => {
+  const mount = '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n';
+
+  function fixture(cpuset: string | null, cpusetError?: string): { fs: LinuxFs; files: Record<string, string> } {
+    const files: Record<string, string> = {
+      '/proc/self/cgroup': '0::/work\n', '/proc/self/mountinfo': mount,
+      '/sys/cgroup/work/cpu.stat': 'usage_usec 100\n', '/sys/cgroup/work/memory.max': 'max\n', '/sys/cgroup/work/memory.current': '10\n',
+      '/sys/cgroup/cpu.max': 'max 100000\n', '/sys/cgroup/cpuset.cpus.effective': '0-3\n', '/sys/cgroup/cpu.stat': 'usage_usec 100\n',
+      '/sys/cgroup/memory.max': 'max\n', '/sys/cgroup/memory.current': '10\n',
+    };
+    if (cpuset !== null) files['/sys/cgroup/work/cpuset.cpus.effective'] = cpuset;
+    const fs: LinuxFs = {
+      read: async path => {
+        if (path.endsWith('/cpu.max') && path.startsWith('/sys/cgroup/work')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        if (path.endsWith('/cpuset.cpus.effective') && path.startsWith('/sys/cgroup/work') && cpusetError) throw Object.assign(new Error(cpusetError), { code: cpusetError });
+        const value = files[path];
+        if (value === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return value;
+      },
+      hostMemory: async () => ({ totalBytes: 100, availableBytes: 25 }),
+      cpuTopology: () => 4,
+    };
+    return { fs, files };
+  }
+
+  it('uses a valid cpuset when cpu.max is absent', async () => {
+    const { fs, files } = fixture('0-1');
+    const first = await measureLinux(fs, {}, 0, 0);
+    expect(first.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 1100\n';
+    const second = await measureLinux(fs, first.baselines, 2000, 2000);
+    expect(second.cpu.metric).toMatchObject({ kind: 'available', capacityCores: 2, source: { kind: 'cgroup-v2' } });
+  });
+
+  it('rejects malformed or unreadable cpuset data when cpu.max is absent', async () => {
+    const malformed = await measureLinux(fixture('not-a-set').fs, {}, 0, 0);
+    expect(malformed.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'cgroup cpu constraint unavailable' });
+    const unreadable = await measureLinux(fixture(null, 'EACCES').fs, {}, 0, 0);
+    expect(unreadable.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'cgroup cpu constraint unavailable' });
+  });
+});
 
 describe('Linux subtree mount validity', () => {
   it('does not use host fallback for an unreadable subtree mount root', async () => {
