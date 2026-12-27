@@ -15,6 +15,11 @@ beforeEach(() => {
   vi.setSystemTime(midnight.getTime() - 2000)
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); read.mockReset() })
+function pendingRead() {
+  let resolve!: (value: { count: number }) => void
+  const promise = new Promise<{ count: number }>(done => { resolve = done })
+  return { promise, resolve }
+}
 async function tick(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms - 1) })
   // React commits the enabled query first; QueryClient publishes on the next tick.
@@ -72,7 +77,7 @@ it.each(['unavailable', 'refused'])('hides an %s All projects total', async reas
 })
 
 it('keeps the previous number only during a read of the same scope and day', async () => {
-  const pending = Promise.withResolvers<{ count: number }>()
+  const pending = pendingRead()
   read.mockResolvedValueOnce({ count: 3 }).mockReturnValueOnce(pending.promise)
   const { update, switchScope } = mount()
   await tick(400)
@@ -100,7 +105,7 @@ it('discards yesterday after sleep without a visibility event', async () => {
 })
 
 it('supersedes a first read that started before the first finish', async () => {
-  const first = Promise.withResolvers<{ count: number }>()
+  const first = pendingRead()
   read.mockReturnValueOnce(first.promise).mockResolvedValue({ count: 1 })
   const { update } = mount()
   await tick(400)
