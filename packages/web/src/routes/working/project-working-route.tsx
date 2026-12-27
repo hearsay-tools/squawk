@@ -26,6 +26,7 @@ import {
   PageShellSparseFooter,
   pageShellDensity,
 } from '@/components/page-shell'
+import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
@@ -452,6 +453,7 @@ function deriveProjectWorkingMeta({
   return {
     displayName,
     notice,
+    activityReadFailed: !view.activity.isPending && (!view.project || notice !== undefined),
     showTableFallback,
     hasFilter,
     visibleCount,
@@ -468,6 +470,7 @@ function deriveProjectWorkingMeta({
  * Degrades quietly to a live Working tasks table when `capabilities.activity` is absent.
  */
 export function ProjectWorkingRoute() {
+  const stationContext = React.useContext(StationPageContext)
   const scopeId = queryScope()
   const projectId = useActiveProjectId()
   const availability = useActivityAvailability()
@@ -512,9 +515,11 @@ export function ProjectWorkingRoute() {
       headerSpacing="compact"
       rootProps={{ 'data-activity-paused': meta.pausedAttr }}
       bodyClassName="gap-2 md:gap-3.5"
-      header={activityHeaderProps({
-        title: 'Working',
+      header={activityHeaderProps(stationContext, {
         name: meta.displayName,
+        loadFailed: meta.showTableFallback
+          ? runs.isError && runs.data === undefined
+          : meta.activityReadFailed,
         now: meta.headerNow,
         updatedAt: meta.updatedAt,
         stale: meta.stale,

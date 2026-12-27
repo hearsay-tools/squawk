@@ -3,9 +3,10 @@ import { CenteredState } from '@/components/centered-state'
 import { CockpitLink } from '@/components/cockpit-link'
 import { RelativeTime } from '@/components/data-primitives'
 import { CircleDotIcon, GitPullRequestIcon, RefreshCwIcon } from '@/components/design-icons'
-import { PageShellActionButton, type PageShellHeaderProps } from '@/components/page-shell'
+import { PageShellActionButton, stationPageHeading, type PageShellHeaderProps } from '@/components/page-shell'
 import { usePageActions } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
+import type { StationPageContextValue } from '@/components/shell-contexts'
 import type { GithubView } from './github'
 import { ACTIVE_FILTER_LABEL, type GithubFilter } from './github-sidebar-model'
 
@@ -18,20 +19,16 @@ type GithubPageActionsProps = {
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }: {
-  view: GithubView
+export function githubHeaderProps(context: StationPageContextValue, { activeFilter, isDesktop, gh, actions }: {
   activeFilter: GithubFilter
   isDesktop: boolean
   gh: GithubData
   actions: GithubPageActionsProps
 }): PageShellHeaderProps {
   const syncedAt = gh.sync?.syncedAt ?? gh.syncedAt
-  return {
-    headerSlot: 'gh-masthead',
-    // The list names itself at every width.
-    title: view === 'issues' ? 'Issues' : 'Pull requests',
-    scope: ACTIVE_FILTER_LABEL[activeFilter],
-    scopeSlot: 'gh-title-qualifier',
+  return stationPageHeading(context, {
+    station: 'github',
+    titleScope: ACTIVE_FILTER_LABEL[activeFilter],
     subtitle: gh.repo ? (
       <span className="block min-w-0 truncate">
         {gh.sync?.status === 'refreshing' && 'Updating… · '}
@@ -42,7 +39,7 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }
       </span>
     ) : undefined,
     secondaryActions: <GithubPageActions {...actions} compact={!isDesktop} />,
-  }
+  })
 }
 
 function PageActionLinks({ page }: { page: string }) {

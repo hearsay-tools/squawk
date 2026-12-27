@@ -26,7 +26,7 @@ export interface FinishedSource {
   rows: readonly TaskRowModel[]
   view: ListView
   setView: (view: ListView) => void
-  /** The title's `· scope` suffix. */
+  /** The scope beside the station name. */
   scope: { label: ReactNode; pending: boolean }
   /** Where New task leads; `null` while there is no project to start one in. */
   newTaskTo: To | null

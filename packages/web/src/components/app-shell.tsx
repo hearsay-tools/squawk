@@ -2,7 +2,7 @@ import * as React from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { SessionLayoutOwnerContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, StationPageContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { DesktopBar } from '@/components/desktop-bar'
@@ -197,6 +197,13 @@ export function AppShell(props: AppShellProps) {
   useScrollArrival(mainRef, pathname, desktop, gitRepositoryView)
 
   const switchPanel = { nav: nav.projects, currentProjectId: nav.currentProjectId, ...projectSwitch }
+  const stationContext = React.useMemo(() => ({
+    data: stationData,
+    unread: countsUnread,
+    incomplete: countsUnread || Boolean(nav.projects?.unread?.length && (nav.workspace || nav.projects.unread.includes(nav.currentProjectId ?? ''))),
+    scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null,
+    otherHosts: scopedSignal(nav.projects, { kind: 'otherHosts' }),
+  }), [countsUnread, nav.currentProjectId, nav.project?.name, nav.projects, nav.workspace, stationData])
   const tabBar = showTabBar && navPending !== 'registry' ? (
     <MobileTabBar
       tabs={nav.tabs} activeTo={activeTo} workspace={nav.workspace} data={stationData} unread={countsUnread}
@@ -248,7 +255,11 @@ export function AppShell(props: AppShellProps) {
             <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
                 {/* Global settings lists the workspace pages with their counts. */}
-                <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>{children}</WorkspaceNavCountsContext.Provider>
+                <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
+                  <StationPageContext.Provider value={stationContext}>
+                    {children}
+                  </StationPageContext.Provider>
+                </WorkspaceNavCountsContext.Provider>
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>

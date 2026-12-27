@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
-import { TablePage, pageShellDensity } from '@/components/page-shell'
+import { StationTableLoading } from '../station-table-loading'
+import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { needsYouGroups } from '@/lib/needs-you-model'
@@ -33,23 +34,23 @@ export function ProjectNeedsYouRoute() {
   const config = useWorkspaceConfig()
   const refresh = () => { void runs.refetch(); void registry.refetch(); void config.refetch() }
   if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
-  if (!projectId || !runs.data || !registry.data || !config.data) return <Loading />
+  if (!projectId || !runs.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const project = registry.data.projects.find(item => item.id === projectId)
   const dotLimit = effectiveDotLimit(config.data.resources.maxParallel, project?.maxParallel)
   return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} dotLimit={dotLimit} refresh={refresh} />
 }
 
-function Loading() {
-  return <p role="status" className="p-6 text-sm text-muted-foreground">Loading decisions…</p>
+function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
+  return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
+    <span>{unread ? `Could not read ${unread.length} projects: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
+    <Button variant="outline" onClick={refresh}>Retry</Button>
+  </div>
 }
 
 function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
-  return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
-      <span>{unread ? `Could not read ${unread.length} projects: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
-      <Button variant="outline" onClick={refresh}>Retry</Button>
-    </div>
-  )
+  return <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you', loadFailed: true })}>
+    <ReadErrorNotice refresh={refresh} {...(unread === undefined ? {} : { unread })} />
+  </TablePage>
 }
 
 function decisions({ id, name, runs }: Project): Decision[] {
@@ -77,22 +78,24 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
   const summary = items.length > 0
     ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
     : undefined
+  const header = useStationPageHeading({
+    station: 'needs-you',
+    loadFailed: !complete,
+    scope: workspace ? 'All projects' : undefined,
+    status: summary ? (
+      <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+        {summary}
+      </span>
+    ) : undefined,
+  })
   return (
     <TablePage
       route="needs-you"
       density={pageShellDensity(items.length)}
-      header={{
-        title: 'Needs you',
-        scope: workspace ? 'Workspace' : undefined,
-        status: summary ? (
-          <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
-            {summary}
-          </span>
-        ) : undefined,
-      }}
+      header={header}
     >
       <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
-        {!complete ? <ReadError refresh={refresh} unread={unread} /> : null}
+        {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         {items.length > 0 ? (
           <div
             role="group"
@@ -167,7 +170,7 @@ export function WorkspaceNeedsYouRoute() {
   const config = useWorkspaceConfig()
   const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch() }
   if (index.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
-  if (!index.data || !registry.data || !config.data) return <Loading />
+  if (!index.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
   const byProject = new Map<string, RunSummary[]>()
   for (const run of index.data.runs) {

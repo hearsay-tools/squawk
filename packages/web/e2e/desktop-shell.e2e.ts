@@ -394,7 +394,7 @@ describe('the pictures of the shell', () => {
     const chip = `[data-slot="${phone ? 'mobile-top-bar' : 'station-bar'}"] [data-slot="elsewhere-chip"]`
     const counted = (project: string, count: boolean) => {
       open(pagePath(project, 'working'), width, height)
-      browser.waitForFunction(`document.querySelector('${chip}') !== null && (document.querySelector('${tower} [data-slot="station-count"]') !== null) === ${count} && document.querySelector('[data-slot="main"] h1').textContent.includes('${project}')`)
+      browser.waitForFunction(`document.querySelector('${chip}') !== null && (document.querySelector('${tower} [data-slot="station-count"]') !== null) === ${count} && document.querySelector('[data-slot="main"] [data-slot="page-shell-header-eyebrow"]')?.textContent.includes('${project}')`)
     }
 
     storeTheme(theme)

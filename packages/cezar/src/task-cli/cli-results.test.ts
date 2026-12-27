@@ -276,6 +276,17 @@ describe('cez task', () => {
         error: 'no running cockpit serves /repo',
         hint: 'start the cockpit in /repo with: hsq; HSQ_COCKPIT_URL is ignored outside a task session; pass --url or set HSQ_URL to target a specific cockpit',
       });
+
+      const silentDiscover = async () => {
+        const { TaskCliError } = await import('./http.ts');
+        throw new TaskCliError(2, { code: 'unavailable', error: 'http://127.0.0.1:4321 did not answer within 5 s' });
+      };
+      expect(await runTaskCommand(['list'], { HSQ_COCKPIT_URL: 'http://127.0.0.1:1' }, { ...io(), discover: silentDiscover })).toBe(2);
+      expect(last()).toEqual({
+        code: 'unavailable',
+        error: 'http://127.0.0.1:4321 did not answer within 5 s',
+        hint: 'HSQ_COCKPIT_URL is ignored outside a task session; pass --url or set HSQ_URL to target a specific cockpit',
+      });
     });
 
     // E6 S2 (hearsay-tools/squawk#4806): inside a task, status also binds strictly to the session

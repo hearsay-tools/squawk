@@ -116,6 +116,13 @@
   color: var(--foreground);
 }
 
+/* Hangar keeps New task beside the title even on narrow phones. */
+@media (width < 390px) {
+  :is([data-route='finished'], [data-route='global-finished']) [data-slot='page-shell-header-title'] {
+    font-size: clamp(22px, 13.333vw - 26px, 26px);
+  }
+}
+
 @media (min-width: 768px) {
   [data-slot='page-shell-header-title'] {
     font-size: 28px;

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { activityQueryKey, useActivityLive } from '@/api/activity-live'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { StationPageContext } from '@/components/shell-contexts'
+import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
@@ -140,7 +142,7 @@ function ScopedWorking() {
 
 function renderWorking(
   pathname = '/working',
-  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient() } = {},
+  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false } = {},
 ) {
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const view = render(
@@ -152,6 +154,11 @@ function renderWorking(
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
+    zeroCount ? { wrapper: ({ children }) => (
+      <StationPageContext.Provider value={{ data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }}>
+        {children}
+      </StationPageContext.Provider>
+    ) } : {},
   )
   return { ...view, client }
 }
@@ -182,6 +189,13 @@ describe('Working routes — Activity capability gate & graceful degradation (he
     { name: 'project', entry: '/p/alpha/working' },
     { name: 'workspace', entry: '/working' },
   ] as const
+
+  it.each(VIEWS)('$name: does not give an all-clear when the working list fails', async ({ entry }) => {
+    serve({ status: 500 })
+    renderWorking(entry, { zeroCount: true })
+    expect(await screen.findByText(/Could not load activity:/)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
+  })
 
   it.each(VIEWS)('$name: waits for health without an Activity request or subscription', async ({ entry }) => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => undefined))
@@ -252,7 +266,8 @@ describe('ProjectWorkingRoute', () => {
     })
 
     renderWorking('/p/cezarion/working')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Working · cezarion' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('In flight · cezarion')
     expect(await screen.findByRole('heading', { level: 3, name: 'Implementing worker spawn' })).toBeTruthy()
     expect(chip('Waiting outside')).toBe('1Waiting outside')
     expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
@@ -322,7 +337,8 @@ describe('WorkspaceWorkingRoute', () => {
     serve()
     renderWorking('/working')
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(within(header()).getByRole('heading', { level: 1, name: 'Working · All projects' })).toBeTruthy()
+    expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
+    expect(within(header()).getByText('In flight · All projects')).toBeTruthy()
     await waitFor(() => expect(panelIds()).toEqual(['beta', 'eps']))
 
     const idle = await screen.findByText(/more projects have no active work/)
@@ -342,7 +358,8 @@ describe('WorkspaceWorkingRoute', () => {
     await openOptions(scopeTrigger())
     const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!
     fireEvent.keyDown(within(listbox).getByRole('option', { name: 'alpha' }), { key: 'Enter' })
-    await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'Working · alpha' })).toBeTruthy())
+    await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy())
+    expect(within(header()).getByText('In flight · alpha')).toBeTruthy()
   })
 
   it('narrows workspace live Working rows via search and keeps unread project notices visible', async () => {

@@ -1,5 +1,5 @@
 # Tower: one decision open, the others one row each
-Status: draft
+Status: active
 
 ## Goal
 
@@ -62,7 +62,13 @@ The sentence on Tower depends on what waits:
 | None waits, none in flight | "You get a notification when a task needs you." |
 | A project could not be read | The warning takes the place of the sentence |
 
-The heading "Nothing needs you" also needs a complete read: while a project could not be read and no known decision waits, the heading is "Tower is not complete". The parts of the other pages below the heading do not change.
+- All projects has no Intake. The pages of one issue or one pull request do not change.
+- The heading also shows while the list loads or when it could not be read, with no number that is not known.
+- Nothing that the header shows today is lost. The project name goes beside the station name.
+- On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter.
+- On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
+- While a project could not be read, the heading has no sentence. The notice with Retry stands directly under the heading and takes its place. When no known decision waits, the heading is "Tower is not complete".
+- The parts of the other pages below the heading do not change.
 
 ### 2. The column
 
@@ -73,6 +79,7 @@ The heading "Nothing needs you" also needs a complete read: while a project coul
 - **After an answer** the next decision opens in place. The route and the scroll position do not change.
 - **Typed text stays** with its decision while the user moves to another row and back, until the page closes.
 - **All projects:** the same column; the second line starts with the project name.
+- On All projects the order stays as it is today: project by project.
 
 ### 3. The frame of the open decision
 
@@ -88,6 +95,10 @@ The Needs you tab of a thread uses the same frame. The card dock of a thread doe
 - `J` and `K` open the next and the previous decision. They answer nothing.
 - A click on a choice does what it does today.
 - One muted line under the column names the keys. It is not drawn on a phone.
+- Typed text is kept, so it does not stop `J` and `K` on Tower. In a text field these keys type letters.
+- The arrow keys work only while the focus is in the question or on its frame. They never take the scroll keys of a thread.
+- When the comment field is open, `Enter` on a choice marks it and **Send** sends. `Enter` on **Write another answer…** opens the text field and sends nothing.
+- Read-only and answered questions do not change.
 
 ### 5. Beside the column
 
@@ -95,7 +106,7 @@ From a page width of 1,100 px a second column shows the scope and two lines. Bel
 
 - **The scope** is today's radar: running tasks inside, holding tasks on the outer ring, a dot is a link. It has no stage names before slice 4.
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
-- **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one.
+- **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one. It shows a number only when the data is complete.
 
 ### 6. Calm
 

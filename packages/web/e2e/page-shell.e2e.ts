@@ -1,7 +1,9 @@
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { withFiniteLive } from './finite-live'
 import { waitForSettledSample } from './visual-ready'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -14,6 +16,8 @@ interface ShellSample {
   template: string | null
   density: string | null
   route: string | null
+  headerRight: number | null
+  actionsRight: number | null
   titleLeft: number | null
   /** The section list beside the page, which moves the title by its width. */
   listWidth: number
@@ -58,6 +62,7 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
     browser,
     `(() => {
       const shell = document.querySelector('[data-slot="page-shell"]')
+      if (shell?.matches('[data-route="finished"], [data-route="global-finished"]') && !shell.querySelector('[data-slot="overview-tab"]')) return null
       const title = shell ? shell.querySelector('[data-slot="page-shell-header-title"], h1') : null
       const painted = (el) => {
         if (!el || !el.checkVisibility({ contentVisibilityAuto: true })) return false
@@ -86,6 +91,8 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
         template: shell?.getAttribute('data-template') ?? null,
         density: shell?.getAttribute('data-density') ?? null,
         route: shell?.getAttribute('data-route') ?? null,
+        actionsRight: shell?.querySelector('[data-slot="page-shell-header-actions"]')?.getBoundingClientRect().right ?? null,
+        headerRight: shell?.querySelector('[data-slot="page-shell-header-row"]')?.getBoundingClientRect().right ?? null,
         titleLeft: titleRect ? Math.round(titleRect.left) : null,
         listWidth: Math.round(document.querySelector('[data-slot="section-page-list"]')?.getBoundingClientRect().width ?? 0),
         titleVisible: Boolean(titleRect),
@@ -131,6 +138,11 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} desktop overflow`).toBe(false)
         if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
+        if (entry.path === '/finished') {
+          expect(sample.headerRight).toBeTypeOf('number')
+          expect(sample.actionsRight, entry.name).toBe(sample.headerRight)
+          if (entry.scoped) expect(sample.primaryAction?.right, entry.name).toBe(Math.round(sample.headerRight!))
+        }
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} header button "${button.label}" height`).toBe(36)
           expect(button.right, `${entry.name} header button "${button.label}" inside viewport`).toBeLessThanOrEqual(DESKTOP.width)
@@ -194,4 +206,60 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       browser.screenshot(`${artifactsDir}/page-shell-mobile-${theme}.png`, { viewport: true })
     })
   }
+
+  it.each([DESKTOP, { width: 390, height: 844 }, PHONE])('keeps Hangar tabs fixed when the unread result count changes at $width', async ({ width, height }) => {
+    browser.setViewport(width, height)
+    const run = (id: string) => ({
+      id,
+      projectId: bootProject,
+      title: `Finished ${id}`,
+      task: `Finished ${id}`,
+      workflow: 'default',
+      workflowLabel: 'Default',
+      status: RUN_STATUS.done,
+      createdAt: new Date(0).toISOString(),
+      finishedAt: new Date(60_000).toISOString(),
+      archived: false,
+      tokensUsed: 0,
+      steps: [],
+    })
+    const position = (heading: string) => {
+      browser.goto(routeUrl(ROUTES[0], false))
+      const title = `document.querySelector('[data-slot="page-shell-header-title"]')?.textContent`
+      expect(browser.waitForValue(title, value => value === heading)).toBe(heading)
+      const sample = waitForSettledSample<{ x: number; y: number; lines: number }>(browser, `(() => {
+        const tab = document.querySelector('[data-slot="overview-tab"][data-view="archived"]');
+        if (!tab || ${title} !== ${JSON.stringify(heading)}) return null;
+        const r = tab.getBoundingClientRect();
+        const h1 = document.querySelector('[data-slot="page-shell-header-title"]');
+        const lines = h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight);
+        return { x: r.x, y: r.y, lines };
+      })()`)
+      expect(sample.lines, heading).toBeCloseTo(1, 1)
+      return { x: sample.x, y: sample.y }
+    }
+    const setRuns = (count: number) => {
+      const runs = Array.from({ length: count }, (_, i) => run(String(i + 1)))
+      browser.routeJson('**/api/v1/workspace/runs-index', {
+        runs, perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {},
+        generation: `page-shell-tabs-${count}`, eventSeq: 0,
+      })
+      browser.routeJson('*/run-summaries*', runs)
+    }
+    try {
+      await withFiniteLive(browser, () => {
+        browser.abortRoute('**/api/v1/workspace/runs-index')
+        browser.abortRoute('*/run-summaries*')
+        const unknown = position('Finished')
+        setRuns(1)
+        expect(position('1 unread result')).toEqual(unknown)
+        setRuns(12)
+        expect(position('12 unread results')).toEqual(unknown)
+      })
+    } finally {
+      browser.unroute('*/run-summaries*')
+      browser.unroute('**/api/v1/workspace/runs-index')
+    }
+  })
+
 })

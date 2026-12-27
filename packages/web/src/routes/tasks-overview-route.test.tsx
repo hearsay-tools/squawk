@@ -295,7 +295,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     // Record each header state the tabs ever showed in: a tab painted before the name would move.
     const shown = new Set<string>()
     const observer = new MutationObserver(() => {
-      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent ?? 'no name')
+      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent ?? 'no name')
     })
     observer.observe(document.body, { childList: true, subtree: true, characterData: true })
     try {
@@ -305,10 +305,13 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         </QueryClientProvider>,
       )
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      expect(document.querySelector('[data-slot="tasks-header-status"]')?.getAttribute('aria-busy')).toBe('true')
+      expect(overviewTab('archived')).toBeNull()
       releaseProjects()
       await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
-      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('· Alpha'))
-      expect([...shown]).toEqual(['· Alpha'])
+      await waitFor(() => expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar · Alpha'))
+      expect([...shown]).toEqual(['Hangar · Alpha'])
+      expect(document.querySelector('h1')?.textContent).toBe('Finished')
     } finally { observer.disconnect() }
   })
 
@@ -390,7 +393,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     // bound: a silent registry holds the tabs for the header's 1 s scope wait.
     await waitFor(() => expect(overviewTab('archived')).not.toBeNull(), { timeout: 5_000 })
     expect(overviewTab('active')).not.toBeNull()
-    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
   })
 
   it('keeps tabs that mounted after a failed registry answer in place when the retry brings the name (hearsay-tools/squawk#4433)', async () => {
@@ -413,13 +416,13 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
-    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
     // bound: TanStack's one retry waits 1 s before it asks again.
     await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined(), { timeout: 5_000 })
     await act(async () => undefined)
     expect(overviewTab('archived')).not.toBeNull()
     // A name inserted before mounted tabs would move them under a tap.
-    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
   })
 
   it('adopts persisted workspace choices, updates optimistically, and reloads the server answer', async () => {

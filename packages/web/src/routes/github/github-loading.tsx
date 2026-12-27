@@ -1,7 +1,10 @@
 import { LoaderCircleIcon } from 'lucide-react'
 
+import type { ComponentProps } from 'react'
+import { useParams } from 'react-router'
+
 import { CenteredState } from '@/components/centered-state'
-import { TablePage } from '@/components/page-shell'
+import { TablePage, useStationPageHeading } from '@/components/page-shell'
 
 /**
  * The GitHub tab's loading state, in its own module ON PURPOSE (same rule as ThreadLoading):
@@ -11,13 +14,26 @@ import { TablePage } from '@/components/page-shell'
  */
 export function GithubLoading() {
   return (
-    <TablePage route="github" density="sparse" flushPadding>
-      <CenteredState
-        icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
-        tone="neutral"
-        title="Loading GitHub…"
-        subtitle="Fetching open issues and pull requests."
-      />
+    <GithubPageState
+      titleScope="Loading"
+      density="sparse"
+      icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
+      tone="neutral"
+      title="Loading GitHub…"
+      subtitle="Fetching open issues and pull requests."
+    />
+  )
+}
+
+export function GithubPageState({ titleScope, density = 'empty', ...state }: ComponentProps<typeof CenteredState> & {
+  titleScope: string
+  density?: 'sparse' | 'empty'
+}) {
+  const { n } = useParams()
+  const header = useStationPageHeading({ station: 'github', titleScope })
+  return (
+    <TablePage route="github" density={density} headerSpacing="compact" header={n === undefined ? header : undefined}>
+      <CenteredState {...state} heading={n === undefined ? 'h2' : 'h1'} />
     </TablePage>
   )
 }

@@ -1,22 +1,15 @@
 import { productIdentity } from '../home/identity.ts';
 import { execFileSync } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkoutRoot, discoverCockpit, discoverCockpitOrigin, resolveCockpit, resolveUrlOverride } from './discovery.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkoutRoot, discoverCockpit, discoverCockpitOrigin, resolveCockpit, resolveUrlOverride, runningCockpitPorts } from './discovery.ts';
 import { TaskCliError } from './http.ts';
 
 /** `cez task` discovery (#504): find the cockpit whose registry holds THIS checkout. */
-function health(repoRoot: string) {
-  return {
-    version: '0.0.0-test', repoRoot, repo: null, checks: [], defaultRunner: 'claude', forge: null,
-    capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false, preview: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true },
-    projects: [], bootProject: 'boot',
-  };
-}
 function project(id: string, root: string) {
   return { id, name: id, root, addedAt: '2026-01-01T00:00:00Z', lastOpenedAt: '2026-01-01T00:00:00Z', source: 'local', status: 'ok' };
 }
@@ -31,26 +24,33 @@ describe('discoverCockpit', () => {
     execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init']);
     return dir;
   };
-  /** A fake cockpit serving health + the registry; resolves to its port. */
-  const cockpit = async (
-    projects: Array<ReturnType<typeof project>>,
-    bootProject: string | null = projects[0]?.id ?? 'boot',
-    healthOf: (repoRoot: string | null) => object = (root) => ({ ...health(root ?? '/'), repoRoot: root, bootProject }),
-  ) => {
-    const server = createServer((req, res) => {
-      res.setHeader('content-type', 'application/json');
-      if (req.url === '/api/v1/health') res.end(JSON.stringify(healthOf(bootProject === null ? null : (projects[0]?.root ?? '/'))));
-      else if (req.url === '/api/v1/projects') res.end(JSON.stringify({ projects, bootProject, projectsDir: '/tmp' }));
-      else { res.statusCode = 404; res.end('{"error":"not found"}'); }
-    });
+  const listen = async (handler: RequestListener) => {
+    const server = createServer(handler);
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     return (server.address() as AddressInfo).port;
   };
+  /** A fake cockpit serving the registry; resolves to its port. `hold` runs before each answer. */
+  const cockpit = (
+    projects: Array<ReturnType<typeof project>>,
+    bootProject: string | null = projects[0]?.id ?? 'boot',
+    hold: (url: string) => void | Promise<void> = () => {},
+  ) => listen(async (req, res) => {
+    await hold(req.url ?? '');
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/v1/health') res.end(JSON.stringify({
+      version: '0.0.0-test', repoRoot: '/', repo: null, checks: [], defaultRunner: 'claude', forge: null,
+      capabilities: { localHandoff: true, automations: false, preview: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true },
+      projects: [], bootProject,
+    }));
+    else if (req.url === '/api/v1/projects') res.end(JSON.stringify({ projects, bootProject, projectsDir: '/tmp' }));
+    else { res.statusCode = 404; res.end('{"error":"not found"}'); }
+  });
 
   beforeEach(() => { servers.length = 0; dirs.length = 0; });
   afterEach(async () => {
-    await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+    vi.useRealTimers();
+    await Promise.all(servers.map((server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); })));
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   });
 
@@ -59,19 +59,6 @@ describe('discoverCockpit', () => {
     const port = await cockpit([project('other', '/nowhere'), project('mine', repo)]);
     const found = await discoverCockpit({ repoDir: repo, ports: [port] });
     expect(found).toEqual({ origin: `http://127.0.0.1:${port}`, projectId: 'mine', api: `http://127.0.0.1:${port}/api/v1/p/mine` });
-  });
-
-  // A newer `cez` meets a cockpit still running an older build, whose health lacks capabilities
-  // added since (hearsay-tools/cezarion#2428 added settingsAdmin and remoteSettingsAdmin).
-  it('discovers a cockpit whose health lacks capabilities added after its build', async () => {
-    const repo = gitRepo();
-    const older = (repoRoot: string | null) => {
-      const base = health(repoRoot ?? '/');
-      const { settingsAdmin: _settingsAdmin, remoteSettingsAdmin: _remoteSettingsAdmin, ...capabilities } = base.capabilities;
-      return { ...base, capabilities };
-    };
-    const port = await cockpit([project('mine', repo)], 'mine', older);
-    expect((await discoverCockpit({ repoDir: repo, ports: [port] })).projectId).toBe('mine');
   });
 
   it('skips a cockpit that serves a different repo', async () => {
@@ -123,10 +110,7 @@ describe('discoverCockpit', () => {
 
   it('abandons a probe stuck on a silent port when its signal aborts (hearsay-tools/cezarion#1039)', async () => {
     const repo = gitRepo();
-    const silent = createServer(() => { /* accepts, never answers */ });
-    servers.push(silent);
-    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
-    const port = (silent.address() as AddressInfo).port;
+    const port = await listen(() => { /* accepts, never answers */ });
     const controller = new AbortController();
     const started = Date.now();
     const pending = discoverCockpit({ repoDir: repo, ports: [port], timeoutMs: 60_000, signal: controller.signal }).catch((e: unknown) => e);
@@ -134,7 +118,101 @@ describe('discoverCockpit', () => {
     const error = await pending;
     expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
     expect(Date.now() - started).toBeLessThan(10_000);
-    silent.closeAllConnections();
+  });
+
+  describe('a server that is slow to answer (hearsay-tools/squawk#6000)', () => {
+    const PAST_GRACE_MS = 1_501;
+    const PAST_LIMIT_MS = 5_001;
+    /** Discovery's clock moves only when a server moves it, once discovery waits for that server. */
+    const holdClock = () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); };
+    const pass = (ms: number) => () => { vi.advanceTimersByTime(ms); };
+    const silentPort = (onRequest: () => void = () => {}) => listen(() => { onRequest(); });
+    /** Port 1 refuses, port 2 is a cockpit of no project, port 3 is silent until the limit passes. */
+    const network: typeof fetch = (input, init) => {
+      const { port, pathname } = new URL(String(input));
+      if (port === '1') return Promise.reject(new TypeError('fetch failed'));
+      if (port === '2') return Promise.resolve(Response.json(pathname.endsWith('/projects') ? { projects: [], bootProject: null, projectsDir: '/tmp' } : {}));
+      setImmediate(pass(PAST_LIMIT_MS));
+      return new Promise((_, reject) => { init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))); });
+    };
+    const failure = async (found: Promise<unknown>) => {
+      const error = await found.catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TaskCliError);
+      return error as TaskCliError;
+    };
+
+    it.each(['/api/v1/health', '/api/v1/projects'])('finds a cockpit that answers %s after 1.5 s', async (slow) => {
+      const repo = gitRepo();
+      const port = await cockpit([project('mine', repo)], 'mine', (url) => { if (url === slow) pass(PAST_GRACE_MS)(); });
+      holdClock();
+      expect((await discoverCockpit({ repoDir: repo, ports: [port] })).projectId).toBe('mine');
+    });
+
+    it('returns a match at once past a silent higher port, and after 1.5 s past a silent lower one', async () => {
+      const repo = gitRepo();
+      const mine = await cockpit([project('mine', repo)]);
+      const silent = await silentPort();
+      holdClock();
+      expect((await discoverCockpit({ repoDir: repo, ports: [mine, silent] })).projectId).toBe('mine');
+      const silentThenGrace = await silentPort(pass(PAST_GRACE_MS));
+      expect((await discoverCockpit({ repoDir: repo, ports: [silentThenGrace, mine] })).projectId).toBe('mine');
+    });
+
+    it('lets the lower port win when it answers second', async () => {
+      const repo = gitRepo();
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => { answer = resolve; });
+      const higher = await listen((_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ projects: [project('higher', repo)], bootProject: 'higher', projectsDir: '/tmp' }), () => answer());
+      });
+      const lower = await cockpit([project('lower', repo)], 'lower', () => answered);
+      holdClock();
+      expect((await discoverCockpit({ repoDir: repo, ports: [lower, higher] })).projectId).toBe('lower');
+    });
+
+    it('lists the port of a slow cockpit as running', async () => {
+      const port = await cockpit([], null, pass(PAST_GRACE_MS));
+      holdClock();
+      expect(await runningCockpitPorts([1, port])).toEqual([port]);
+    });
+
+    it('names a port that never answers and does not say that no cockpit runs', async () => {
+      const repo = gitRepo();
+      holdClock();
+      const error = await failure(discoverCockpit({ repoDir: repo, ports: [1, 2, 3], fetch: network }));
+      expect(error.exitCode).toBe(2);
+      expect(error.body).toEqual({
+        code: 'unavailable',
+        error: `cannot tell whether a cockpit serves ${repo}: http://127.0.0.1:3 did not answer within 5 s`,
+      });
+    });
+
+    it('names an explicit URL that never answers', async () => {
+      const origin = `http://127.0.0.1:${await silentPort(pass(PAST_LIMIT_MS))}`;
+      holdClock();
+      const expected = { code: 'unavailable', error: `cannot reach the cockpit (from --url): ${origin} did not answer within 5 s` };
+      expect((await failure(discoverCockpit({ url: origin, urlSource: '--url', repoDir: gitRepo() }))).body).toEqual(expected);
+      expect((await failure(discoverCockpitOrigin({ url: origin, urlSource: '--url' }))).body).toEqual(expected);
+    });
+
+    it('discoverCockpitOrigin waits for the slow cockpit of this checkout, not another one', async () => {
+      const repo = gitRepo();
+      const other = await cockpit([project('stranger', '/nowhere')]);
+      const mine = await cockpit([project('mine', repo)], 'mine', pass(PAST_GRACE_MS));
+      holdClock();
+      expect(await discoverCockpitOrigin({ repoDir: repo, ports: [other, mine] })).toEqual({ origin: `http://127.0.0.1:${mine}` });
+    });
+
+    it('discoverCockpitOrigin falls back to the only cockpit that answers, but not for an explicit --repo', async () => {
+      const repo = gitRepo();
+      holdClock();
+      expect(await discoverCockpitOrigin({ repoDir: repo, ports: [1, 2, 3], fetch: network })).toEqual({ origin: 'http://127.0.0.1:2' });
+      const refused = await failure(discoverCockpitOrigin({ repoDir: repo, explicitRepo: true, ports: [1, 2, 3], fetch: network }));
+      expect(refused.body).toMatchObject({ code: 'unavailable', error: expect.stringContaining(': http://127.0.0.1:3 did not answer') });
+      const alone = await failure(discoverCockpitOrigin({ ports: [1, 3], fetch: network }));
+      expect(alone.body).toMatchObject({ code: 'unavailable', error: expect.stringContaining('cannot tell whether a cockpit is running') });
+    });
   });
 
   it('with --url pointing at nothing, reports the url as unreachable (exit 2)', async () => {

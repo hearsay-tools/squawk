@@ -383,7 +383,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
         };
       })()`)
       expect(facts).toEqual({
-        light: theme === 'light', title: 'Issues · No task yet',
+        light: theme === 'light', title: 'Issues and pull requests · No task yet',
         controls: ['gh-search', 'gh-label-filter', 'gh-clear-filters'], overflow: false,
       })
       browser.screenshot(`${artifactsDir}/github-main-header-${theme}.png`, { viewport: true })
@@ -571,7 +571,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
       };
     })()`)
     expect(header).toEqual({
-      title: 'Issues · No task yet', tabs: 1, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
+      title: 'Issues and pull requests · No task yet', tabs: 1, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
     })
 
     // A resize to desktop and back keeps the filter.

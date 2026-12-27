@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { stationData } from '@/lib/station-data'
+import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
 import { HOLDING_SLOTS, RUNNING_SLOTS } from './clear-skies-radar'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
@@ -66,6 +68,27 @@ it('shows missing project names instead of a false empty state', () => {
   expect(screen.queryByText('Clear skies')).toBeNull()
 })
 
+it.each([
+  [0, 'Tower is not complete'],
+  [2, '2 decisions need you'],
+] as const)('keeps one unread-project notice before %i known decisions', (count, heading) => {
+  const readable = projects.slice(0, count).map(project => ({ ...project, runs: [review] }))
+  const context: StationPageContextValue = {
+    data: stationData(readable.flatMap(project => project.runs)),
+    unread: false, incomplete: true, scopeName: 'All projects', otherHosts: null,
+  }
+  render(<StationPageContext.Provider value={context}><MemoryRouter>
+    <NeedsYouPage projects={readable} workspace unread={['Missing']} refresh={() => undefined} />
+  </MemoryRouter></StationPageContext.Provider>)
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading)
+  expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
+  const notice = screen.getByRole('alert')
+  expect(notice.textContent).toContain('Could not read 1 projects: Missing')
+  expect(within(notice).getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(document.querySelector('[data-slot="needs-you-page"]')?.firstElementChild).toBe(notice)
+  if (count) expect(screen.getByText('Resolve one')).toBeTruthy()
+})
+
 it('links the complete empty workspace and project Needs you pages to Working in the same scope (hearsay-tools/squawk#5453)', () => {
   render(<MemoryRouter initialEntries={['/needs-you']}>
     <NeedsYouPage projects={[]} workspace refresh={() => undefined} />
@@ -90,6 +113,20 @@ const queries = vi.hoisted(() => ({
   useWorkspaceConfig: vi.fn(),
 }))
 vi.mock('@/api/queries', () => queries)
+
+it.each([
+  { runs: [], title: 'Tower is not complete' },
+  { runs: [review], title: '1 decision needs you' },
+])('shows $title without a sentence when Tower configuration fails', ({ runs, title }) => {
+  queries.useRunsIndex.mockReturnValue({ data: { runs } })
+  queries.useProjects.mockReturnValue({ data: { projects } })
+  queries.useWorkspaceConfig.mockReturnValue({ isError: true })
+  const value = { data: stationData([...runs]), unread: false, incomplete: false, scopeName: 'All projects', otherHosts: null }
+  render(<StationPageContext.Provider value={value}><MemoryRouter><WorkspaceNeedsYouRoute /></MemoryRouter></StationPageContext.Provider>)
+  expect(screen.getByRole('alert').textContent).toContain('Could not load decisions.')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title)
+  expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
+})
 
 it('moves from a failed workspace read to partial decisions and retries all sources', () => {
   const registry = vi.fn()

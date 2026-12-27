@@ -557,8 +557,7 @@ export function answeredOnce(query: { isPending: boolean; failureCount: number; 
 }
 
 /**
- * The scope label of a task list header, which PageShell renders as the title's `· scope`
- * suffix, and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
+ * The scope label beside the station name and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
  * mount only once the label is known: a label that landed later would move mounted tabs under a
  * tap (hearsay-tools/squawk#4433). Until then `ready` is false and the header holds a placeholder
  * of the row's height, for at most `SCOPE_WAIT_MS`: a registry that never answers must not hide
@@ -580,26 +579,10 @@ export function useTaskHeaderScope(
   return { scope: mountedWithoutScope ? undefined : scope, ready: true }
 }
 
-/**
- * The header fields every task list shares: the title with its `· scope` suffix (desktop only;
- * the mobile top bar already names the scope), and Tier 1, the page's tabs, behind the
- * scope wait of `useTaskHeaderScope`.
- */
-export function taskListHeader({
-  title,
-  scope,
-  status,
-}: {
-  title: string
-  scope: { scope: ReactNode; ready: boolean }
-  status: ReactNode
-}) {
+/** Build the tabs row, keeping its height fixed until the task scope is ready. */
+export function taskListHeader({ ready, status }: { ready: boolean; status: ReactNode }) {
   return {
-    title,
-    scope: scope.scope,
-    scopeSlot: 'tasks-project-scope',
-    hideScopeOnMobile: true,
-    status: scope.ready ? (
+    headerExtra: ready ? (
       <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {status}
       </div>
