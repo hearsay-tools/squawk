@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { boundedReadForTest, discoverLinuxCgroup, findCgroup2Mount, measureLinux, measurePortable, parseCpuMax, parseCpuSet, parseMemoryInfo, parseProcStatCpu, parseUnifiedCgroup, type CpuBaseline, type LinuxFs } from './host-resources-linux.ts';
 
 describe('host Linux resource parsing', () => {
@@ -336,11 +336,11 @@ describe('visible hierarchy boundaries', () => {
       '/proc/self/mountinfo': `32 23 0:29 ${root} ${mount} rw - cgroup2 cgroup rw\n`,
       '/proc/stat': 'cpu 10 0 0 10\n',
     };
-    for (const dir of [mount, join(mount, 'work')]) {
-      files[join(dir, 'cpu.max')] = 'max 100000';
-      files[join(dir, 'cpu.stat')] = 'usage_usec 0';
-      files[join(dir, 'memory.max')] = 'max';
-      files[join(dir, 'memory.current')] = '110';
+    for (const dir of [mount, posix.join(mount, 'work')]) {
+      files[posix.join(dir, 'cpu.max')] = 'max 100000';
+      files[posix.join(dir, 'cpu.stat')] = 'usage_usec 0';
+      files[posix.join(dir, 'memory.max')] = 'max';
+      files[posix.join(dir, 'memory.current')] = '110';
     }
     const fs: LinuxFs = {
       read: async path => {
