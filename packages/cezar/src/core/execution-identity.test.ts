@@ -166,7 +166,7 @@ describe('pi and omp worker accounts', () => {
     const oldBinding = z.object({ provider: z.literal('pi'), profileId: z.literal('default') }).strict();
     const legacy = { provider: 'pi' as const, profileId: 'default' };
     const execs = { identityPath: (id: string) => join(root, `${id}.identity.json`) };
-    const record = (account: typeof legacy) => ({ kind: 'accepted' as const, account, grants: {},
+    const record = (account: AcceptedWorkerIdentity['account']) => ({ kind: 'accepted' as const, account, grants: {},
       steps: [{ stepId: 'first', account, grants: {} }] });
     updateWorkerIdentity(execs, 'legacy', record(legacy));
     expect(readWorkerIdentity(execs, 'legacy')).toEqual(record(legacy));
