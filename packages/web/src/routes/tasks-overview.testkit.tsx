@@ -84,7 +84,6 @@ export function renderOverview(
   if (typeof window.matchMedia !== 'function') setOverviewDesktop(true)
   const onViewChange = props.onViewChange ?? vi.fn()
   const onArchiveFinished = props.onArchiveFinished ?? vi.fn()
-  const onMarkAllRead = props.onMarkAllRead ?? vi.fn()
   const onRename = props.onRename ?? vi.fn()
   const overview = (
             <TasksOverview
@@ -96,7 +95,6 @@ export function renderOverview(
               {...props}
               onViewChange={onViewChange}
               onArchiveFinished={onArchiveFinished}
-              onMarkAllRead={onMarkAllRead}
               onRename={onRename}
             />
   )
@@ -124,7 +122,7 @@ export function renderOverview(
     </QueryClientProvider>
   )
   if (detailed) { fireEvent.click(screen.getByRole("button", { name: "Columns" })); fireEvent.click(screen.getByRole("button", { name: "Resource columns" })); fireEvent.keyDown(document.activeElement!, { key: "Escape" }) }
-  return { ...utils, onViewChange, onArchiveFinished, onMarkAllRead, onRename }
+  return { ...utils, onViewChange, onArchiveFinished, onRename }
 }
 
 export const location = () => screen.getByTestId('location').textContent

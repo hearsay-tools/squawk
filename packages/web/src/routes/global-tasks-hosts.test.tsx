@@ -41,7 +41,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
         makeHostRunEntry('lab-off', 'shared', 'same-run', { ...done, title: 'Lab Off task' }),
       ],
       holdPaths: { '/api/v1/hosts/lab-a/api/v1/p/shared/github/ref-status?prs=77': new Promise<void>(() => {}) },
-      failPaths: { '/api/v1/hosts/lab-b/api/v1/p/shared/runs/read-all': { status: 503, body: { code: 'host-unreachable', error: 'tunnel dropped' } } },
+      failPaths: { '/api/v1/hosts/lab-b/api/v1/p/shared/runs/unread/read': { status: 503, body: { code: 'host-unreachable', error: 'tunnel dropped' } } },
     })
     await waitFor(() => expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(4))
     const localRow = document.querySelector('[data-slot="global-task-row"]:not([data-host-id])') as HTMLElement
@@ -59,9 +59,9 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     fireEvent.click(screen.getAllByRole('button', { name: /Mark all read/i })[0]!)
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Lab B'))
     expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(0)
-    expect(requests.some((r) => r.url === '/api/v1/p/shared/runs/read-all')).toBe(true)
-    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/read-all')).toBe(true)
-    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-b/api/v1/p/shared/runs/read-all')).toBe(true)
+    expect(requests.some((r) => r.url === '/api/v1/p/shared/runs/unread/read')).toBe(true)
+    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/unread/read')).toBe(true)
+    expect(requests.some((r) => r.url === '/api/v1/hosts/lab-b/api/v1/p/shared/runs/unread/read')).toBe(true)
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/lab-off/'))).toBe(false)
   })
 

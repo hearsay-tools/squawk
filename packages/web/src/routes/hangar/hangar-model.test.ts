@@ -1,45 +1,85 @@
 // @vitest-environment node
 // real-clock: fixed timestamps, no assertions about wall-clock age.
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { projectSignal } from '@open-mercato/cezar-api-client/contract/project-signal'
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { describe, expect, it } from 'vitest'
 
+import { projectRunToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import { summaryOf } from '@/test/run-summary-fixture'
-import { placeFinishedTask, partitionFinishedTasks, resultIdentity } from './hangar-model'
+import { failedStepName, hostIsOffline, resultPlace, unreadResults } from './hangar-model'
 
-const row = (id: string, extra: Record<string, unknown> = {}, openCardCount = 0) => ({
-  runId: id,
-  projectId: 'p',
-  hostId: undefined,
-  openCardCount,
-  run: summaryOf({ id, status: RUN_STATUS.done, createdAt: '2026-12-27T10:00:00.000Z', finishedAt: '2026-12-27T10:00:00.000Z', archived: false, steps: [], ...extra } as never),
-}) as never
+const AT = '2026-12-27T10:00:00.000Z'
+const SEEN = '2026-12-27T11:00:00.000Z'
+const card = { id: 'c', kind: 'manual', title: 'Look', blocking: false, authority: 'supervisor', phase: cardPhaseSchema.enum.open, createdAt: AT, updatedAt: AT }
+const run = (id: string, extra: Record<string, unknown> = {}): RunSummary =>
+  ({ ...summaryOf({ id, title: id, status: RUN_STATUS.done, createdAt: AT, finishedAt: AT, archived: false, steps: [] } as never), ...extra }) as RunSummary
+const row = (id: string, extra: Record<string, unknown> = {}, host: Partial<TaskRowModel> = {}): TaskRowModel =>
+  ({ ...projectRunToTaskModel({ run: run(id, extra) }), projectId: 'p', ...host })
 
-describe('Hangar placement', () => {
+describe('the case table "A result"', () => {
   it.each([
-    ['open card', { openCardCount: 1 }, 'tower'],
-    ['failed unread', { status: RUN_STATUS.failed }, 'unread'],
-    ['done unread', {}, 'unread'],
-    ['read failed', { status: RUN_STATUS.failed, seenAt: '2026-12-28T10:00:00.000Z' }, 'read'],
-    ['cancelled', { status: RUN_STATUS.cancelled }, 'read'],
+    ['failed with an open card', { status: RUN_STATUS.failed, openCards: [card] }, 'tower'],
+    ['done with an open card, also after it was seen', { openCards: [card], seenAt: SEEN }, 'tower'],
+    ['cancelled with an open card', { status: RUN_STATUS.cancelled, openCards: [card] }, 'tower'],
+    ['failed, not seen', { status: RUN_STATUS.failed }, 'unread'],
+    ['done, not seen', {}, 'unread'],
+    ['failed, seen', { status: RUN_STATUS.failed, seenAt: SEEN }, 'read'],
+    ['done, seen', { seenAt: SEEN }, 'read'],
+    ['done, seen before it finished again', { seenAt: AT, finishedAt: SEEN }, 'unread'],
+    ['cancelled, never seen', { status: RUN_STATUS.cancelled }, 'read'],
     ['archived', { archived: true }, 'archive'],
-  ])('%s has one placement', (_name, extra, expected) => {
-    expect(placeFinishedTask(row('r', extra, _name === 'open card' ? 1 : 0))).toBe(expected)
+    ['archived with an open card', { archived: true, openCards: [card] }, 'archive'],
+    ['waiting after a usage limit, with a time to continue', { status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: '2126-12-27T10:00:00.000Z' }, 'other'],
+  ])('%s', (_name, extra, expected) => {
+    expect(resultPlace(run('r', extra))).toBe(expected)
   })
 
-  it('orders failures first and newer finishes first without lifting pins', () => {
+  it('has as many unread results as the bar counts, without the finished workers of a task', () => {
+    const runs = [run('a'), run('b', { status: RUN_STATUS.failed }), run('w', { delegation: { role: 'worker', parentRunId: 'a' } }), run('s', { seenAt: SEEN })]
+    const { failedUnread, finishedUnread } = projectSignal(runs)
+    expect(runs.filter(item => resultPlace(item) === 'unread').map(item => item.id)).toEqual(['a', 'b'])
+    expect(failedUnread + finishedUnread).toBe(2)
+  })
+})
+
+describe('the order of unread results', () => {
+  it('has failed ones first, then the newest finish, and no lift for a pin', () => {
     const old = { finishedAt: '2026-12-01T10:00:00Z', pinned: true }
-    const rows = [row('old', old), row('new'), row('broken', { ...old, status: RUN_STATUS.failed }), row('recent', { status: RUN_STATUS.failed })]
-    expect(partitionFinishedTasks(rows).unread.map(item => item.runId)).toEqual(['recent', 'broken', 'new', 'old'])
+    const rows = [row('old', old), row('new'), row('broken', { ...old, status: RUN_STATUS.failed }), row('recent', { status: RUN_STATUS.failed }), row('seen', { seenAt: SEEN })]
+    expect(unreadResults(rows).map(item => item.runId)).toEqual(['recent', 'broken', 'new', 'old'])
   })
 
-  it('partitions every row once', () => {
-    const rows = [row('a'), row('b', { status: RUN_STATUS.failed }), row('c', { archived: true })]
-    const groups = partitionFinishedTasks(rows)
-    expect(Object.values(groups).flat()).toHaveLength(rows.length)
-    expect(new Set(Object.values(groups).flat().map((item) => item.runId)).size).toBe(rows.length)
+  it('has every result of this host before those of other hosts', () => {
+    const rows = [row('far', { status: RUN_STATUS.failed }, { hostId: 'lab' }), row('near')]
+    expect(unreadResults(rows).map(item => item.runId)).toEqual(['near', 'far'])
   })
 
-  it('includes the host in a result draft identity', () => {
-    expect(resultIdentity({ hostId: 'lab', projectId: 'p', runId: 'same' })).not.toBe(resultIdentity({ hostId: 'other', projectId: 'p', runId: 'same' }))
+  it('tells apart the same task of two hosts and two finishes of one task', () => {
+    const rows = [row('same'), row('same', {}, { hostId: 'lab' }), row('same', { finishedAt: SEEN })]
+    expect(new Set(unreadResults(rows).map(item => item.key)).size).toBe(3)
+  })
+})
+
+it.each([
+  [{}, false],
+  [{ hostId: 'lab', hostState: 'connected', hostStale: false }, false],
+  [{ hostId: 'lab', hostState: 'connected', hostStale: true }, true],
+  [{ hostId: 'lab', hostState: 'unreachable' }, true],
+] as const)('knows when the owning host is offline (%#)', (host, offline) => {
+  expect(hostIsOffline(host)).toBe(offline)
+})
+
+describe('failedStepName', () => {
+  const step = (id: string, name: string, status: string, extra = {}) => ({ id, name, status, ...extra })
+  it.each([
+    ['one step', [step('a', 'Work', STEP_STATUS.failed)], undefined],
+    ['several steps', [step('a', 'Work', STEP_STATUS.done), step('b', 'Verify', STEP_STATUS.failed)], 'Verify'],
+    ['no name in an old run', [step('a', 'Work', STEP_STATUS.done), { id: 'b', status: STEP_STATUS.failed }], undefined],
+    ['no failed step', [step('a', 'Work', STEP_STATUS.done), step('b', 'Verify', STEP_STATUS.done)], undefined],
+    ['a continuation of a step', [step('a', 'Work', STEP_STATUS.done), step('b', 'Verify', STEP_STATUS.done), step('c', 'Continue', STEP_STATUS.failed, { synthetic: 'continuation', continuesStepId: 'b' })], 'Verify'],
+  ])('%s', (_name, steps, expected) => {
+    expect(failedStepName({ status: RUN_STATUS.failed, steps: steps as never })).toBe(expected)
   })
 })

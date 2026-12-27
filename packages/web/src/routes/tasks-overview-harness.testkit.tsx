@@ -23,7 +23,6 @@ export function TasksOverview({
   onViewChange,
   onArchiveFinished,
   archivePending = false,
-  onMarkAllRead,
   onRename,
   onTogglePin,
   onArchiveRun,
@@ -51,7 +50,6 @@ export function TasksOverview({
   onViewChange: (view: ListView) => void
   archivePending?: boolean
   onArchiveFinished: (filter?: string) => void
-  onMarkAllRead: (filter?: string) => void
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
@@ -108,7 +106,6 @@ export function TasksOverview({
     references: { ...useReferenceScope(), requests: [] },
     archiveFinished: onArchiveFinished,
     archivePending,
-    markAllRead: onMarkAllRead,
     rename: onRename,
     actions,
   })

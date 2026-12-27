@@ -21,7 +21,7 @@ import { runAddress } from '@/api/run-address'
 import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { projectRunToTaskModel } from '@/lib/task-model'
 import { UnreadResults } from '../hangar/unread-results'
-import { partitionFinishedTasks } from '../hangar/hangar-model'
+import { unreadResults } from '../hangar/hangar-model'
 import { NeedsYouPage } from './page'
 
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -46,6 +46,11 @@ const card: SupervisorCard = {
 let routes: ReturnType<typeof installApiRoutes>
 afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset() })
 
+function hangarSource(runs: ApiRun[]) {
+  const all = unreadResults(runs.map(run => ({ ...projectRunToTaskModel({ run: toRunSummary(run) }), projectId: 'project' })))
+  return { scope: 'project', all, shown: all, unreadable: [], incomplete: false }
+}
+
 function mount(target: ApiRun) {
   const hangar = target.status === RUN_STATUS.failed
   const other = hangar ? makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.failed, finishedAt: first }) : makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
@@ -56,9 +61,7 @@ function mount(target: ApiRun) {
     ] }) },
     { path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
   const page = (runs: ApiRun[]) => <MemoryRouter><QueryClientProvider client={client}>
-    {hangar ? <UnreadResults now={Date.parse(later)} rows={partitionFinishedTasks(runs.map(run => ({
-      ...projectRunToTaskModel({ run: toRunSummary(run) }), projectId: 'project',
-    }))).unread} /> : <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />}
+    {hangar ? <UnreadResults now={Date.parse(later)} showCost source={hangarSource(runs)} /> : <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />}
   </QueryClientProvider></MemoryRouter>
   const publish = (next: ApiRun) => client.setQueryData(queryKeys.runs.list('project'), [toRunSummary(next), toRunSummary(other)])
   publish(target)
@@ -421,11 +424,11 @@ it.each(['reply', 'next wait', 'manual', 'question', 'standalone', 'empty waits'
   const row = kind === 'next wait' ? 'reply' : standalone ? 'question' : kind
   const page = mount(standalone ? standaloneTarget() : pendingTarget(row))
   if (row !== 'reply') page.open(row)
-  await waitFor(() => expect(document.querySelector('[data-active] fieldset, [data-slot="hangar-result-frame"] [data-slot="failed-triage"]')).toBeTruthy())
+  await waitFor(() => expect(document.querySelector('[data-active] fieldset, [data-slot="hangar-result-frame"] [data-slot="continue-form"]')).toBeTruthy())
   const gone = kind === 'next wait' ? { ...pendingTarget('reply'), replySince: later } : makeRunRecord({ id: 'target', status: RUN_STATUS.done })
   if (kind === 'empty waits') gone.waits = []
   act(() => page.client.setQueryData(queryKeys.runs.detail('target', 'project'), gone))
-  const notice = kind === 'failed' ? /This result changed/ : /This no longer needs you/
+  const notice = kind === 'failed' ? /This result is no longer unread/ : /This no longer needs you/
   await screen.findByText(notice)
   for (const key of ['j', 'k']) {
     fireEvent.keyDown(document.body, { key })
@@ -497,10 +500,13 @@ it.each(['read', 'archive', 'continue', 'fail again'])('keeps one copyable snaps
   expect(text).toHaveProperty('readOnly', true)
   expect(text.matches(':disabled')).toBe(false)
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-  expect(hasUnsentInput()).toBe(false)
+  // The page keeps the last copy of the note, so an update waits, and the text says why.
+  expect(hasUnsentInput()).toBe(true)
+  expect(screen.getByText(/does not reload this page for an update/)).toBeTruthy()
   if (change === 'read') page.replace({ ...run, archived: true })
   expect(screen.getByDisplayValue('Save this')).toBe(text)
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(hasUnsentInput()).toBe(false)
   if (change === 'fail again') page.open('failed')
   expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', '')
   expect(send).not.toHaveBeenCalled()
@@ -518,8 +524,12 @@ it.each([true, false])('waits for retry after a crossing read (accepted: %s)', a
   expect(screen.getByText('Sending…')).toBeTruthy()
   await act(async () => settle(accepted ? undefined : 'Refused'))
   if (accepted) expect(await screen.findByRole('heading', { name: 'Another task' })).toBeTruthy()
-  else expect(await screen.findByDisplayValue('My note')).toHaveProperty('readOnly', true)
-  expect(hasUnsentInput()).toBe(false)
+  else {
+    expect(await screen.findByDisplayValue('My note')).toHaveProperty('readOnly', true)
+    expect(screen.getByRole('alert').textContent).toBe('Refused')
+  }
+  expect(hasUnsentInput()).toBe(!accepted)
+  if (!accepted) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 })
 
 it('keeps the result and text after a refused read and advances after confirmation', async () => {
@@ -555,7 +565,11 @@ it('prunes only the covered host and project after a complete read', async () =>
     await read(HOSTS_RUNS_INDEX_QUERY_KEY, { runs: [], hosts: [state] })
     expect(text()).toEqual(['0', '1'])
   }
+  // The host does not name a project that it could not read.
   await read(HOSTS_RUNS_INDEX_QUERY_KEY, { runs: [], hosts: [host] })
+  expect(text()).toEqual(['0', '1'])
+  const other = { ...toRunSummary(makeRunRecord({ id: 'other' })), projectId: 'project', hostId: 'one' }
+  await read(HOSTS_RUNS_INDEX_QUERY_KEY, { runs: [other], hosts: [host] })
   expect(text()).toEqual(['', '1'])
   await read(hostRunDetailKey('two', 'project', 'target'), { ...pendingTarget('failed'), finishedAt: later })
   expect(text()).toEqual(['', ''])

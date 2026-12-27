@@ -53,13 +53,13 @@ function decisions({ id, name, runs }: Project): Decision[] {
     const since = decisionSince(group.run, row)
     return {
       key: JSON.stringify([id, group.run.id, row.id, row.card ? null : since]),
-      projectId: id, projectName: name, group, row, failed: group.failed, since,
+      projectId: id, projectName: name, group, row, since,
     }
   }))
 }
 
 export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {
-  const items = projects.flatMap(decisions).sort((a, b) => Number(a.failed) - Number(b.failed))
+  const items = projects.flatMap(decisions)
   const complete = unread.length === 0
   const header = useStationPageHeading({
     station: 'needs-you',
@@ -84,15 +84,15 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
 function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete }: {
   items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; dotLimit: number; complete: boolean
 }) {
-  const selection = useSelection(items)
+  const selection = useSelection(items, 'tower')
   const flight = useFlight(projects)
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
-    if (item && !item.failed) setAnswered({ projectId: item.projectId, runId: item.group.run.id })
+    if (item) setAnswered({ projectId: item.projectId, runId: item.group.run.id })
     selection.resolve(key, recurring)
   }
-  const calm = !selection.decisions.length && !selection.stale
+  const calm = !selection.visible.length && !selection.stale
   const end = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })

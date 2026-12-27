@@ -10,7 +10,7 @@ import type {
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, formatApiError, getHostHealth, markAllRunsSeen } from '@/api/client'
+import { archiveFinished, formatApiError, getHostHealth } from '@/api/client'
 import {
   HOSTS_REFRESH_MS,
   mainQueryKeys,
@@ -38,7 +38,6 @@ import {
 } from '@/lib/global-tasks'
 import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import type { ListView } from '@/lib/task-groups'
 import { availableOrigin, matchesOrigin, mergeTaskFilters, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
@@ -166,14 +165,13 @@ export function useGlobalBulkActions({
     const names = new Set<string>()
     for (const task of scopedTasks) {
       if (isLiveBulkTask(task)) continue
-      if (isUnread(task.run) || (!task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status))) {
+      if (!task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status)) {
         names.add(task.hostLabel ?? task.hostId ?? 'Remote host')
       }
     }
     return [...names]
   }, [scopedTasks])
   const bulkRuns = React.useMemo(() => bulkScopeTasks.map((task) => task.run), [bulkScopeTasks])
-  const unread = React.useMemo(() => unreadDoneCount(bulkRuns), [bulkRuns])
   const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
 
   const finishSweep = React.useCallback(
@@ -199,16 +197,6 @@ export function useGlobalBulkActions({
     [queryClient],
   )
 
-  const markAllRead = useMutation({
-    mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
-      runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        markAllRunsSeen(originFilterParam(requestOrigin), projectAddress({ projectId, hostId })),
-      ),
-    onSuccess: (outcome, { targets }) => finishSweep('Mark all read', targets, outcome),
-    onError: (error: Error) => {
-      setBulkError(formatApiError(error))
-    },
-  })
   const archiveAllFinished = useMutation({
     mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
@@ -220,12 +208,6 @@ export function useGlobalBulkActions({
     },
   })
 
-  const onMarkAllRead = React.useCallback(() => {
-    if (markAllRead.isPending) return
-    const targets = uniqueBulkTargets(bulkScopeTasks.filter((task) => isUnread(task.run)))
-    if (targets.length > 0) markAllRead.mutate({ targets, origin })
-  }, [bulkScopeTasks, markAllRead, origin])
-
   const onArchiveFinished = React.useCallback(() => {
     if (archiveAllFinished.isPending) return
     const targets = uniqueBulkTargets(
@@ -235,11 +217,8 @@ export function useGlobalBulkActions({
   }, [bulkScopeTasks, archiveAllFinished, origin])
 
   return {
-    unread,
     finished,
     archivePending: archiveAllFinished.isPending,
-    markReadPending: markAllRead.isPending,
-    onMarkAllRead,
     onArchiveFinished,
     excludedBulkHosts,
     bulkError,

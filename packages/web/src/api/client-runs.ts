@@ -22,7 +22,6 @@ import type {
   FinishResponse,
   GitCommitResponse,
   GitPushResponse,
-  MarkAllReadResponse,
   MessageInput,
   MessageResponse,
   OpenInCliResponse,
@@ -443,21 +442,6 @@ export async function archiveFinished(
       json: { ...(scope ? { scope } : {}), ...(filter !== undefined ? { filter } : {}) },
     }),
     '/runs/archive-finished',
-  )
-}
-
-/** "Mark all read": stamp every currently-unread finished run in one call. */
-export async function markAllRunsSeen(
-  filter?: string,
-  address: { projectId: string; hostId?: string | undefined } = { projectId: queryScope() },
-): Promise<MarkAllReadResponse> {
-  return unwrap(
-    await clientForHost(address.hostId).api.v1.p[':projectId'].runs['read-all'].$post({
-      param: { projectId: address.projectId },
-      // `filter` narrows the sweep to one task-list filter (`direct` or a plugin filter id); absent is all.
-      json: filter !== undefined ? { filter } : {},
-    }),
-    '/runs/read-all',
   )
 }
 

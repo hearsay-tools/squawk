@@ -115,16 +115,11 @@ function startCockpit(list: RunSummary[]) {
     },
     {
       method: 'POST',
-      path: /\/p\/acme\/runs\/(\w+)\/(archive|pin)$/,
+      path: /\/p\/acme\/runs\/(\w+)\/(archive|pin|read)$/,
       respond: ({ body }, match) => {
-        change((run) => run.id === match![1], body as Partial<RunSummary>)
+        change((run) => run.id === match![1], match![2] === 'read' ? { seenAt: '2026-12-17T13:00:00.000Z' } : body as Partial<RunSummary>)
         return jsonResponse(runs.find((run) => run.id === match![1]))
       },
-    },
-    {
-      method: 'POST',
-      path: /\/p\/acme\/runs\/read-all/,
-      respond: () => jsonResponse({ updated: change((run) => run.archived === false, { seenAt: '2026-12-17T13:00:00.000Z' }) }),
     },
     {
       method: 'POST',
@@ -279,11 +274,11 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     open()
     await waitFor(() => expect(rowIds()).toHaveLength(2))
     fireEvent.click(screen.getByRole('button', { name: /^Mark all read/ }))
-    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all']))
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read']))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull())
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 3' }))
-    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all', '/runs/archive-finished']))
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read', '/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
     expect(tab('archived').textContent).toContain('4')
   })

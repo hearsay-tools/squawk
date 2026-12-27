@@ -51,7 +51,7 @@ describe('undoArchive', () => {
       return {}
     })
     api.pinRun.mockImplementation(async ({ runId: id }: RunAddress) => { order.push(`pin ${id}`); return {} })
-    const done = undoArchive('proj', ['a', 'b'], ['b'])
+    const done = undoArchive({ projectId: 'proj' }, ['a', 'b'], ['b'])
     await waitFor(() => expect(order).toEqual(['unarchive a']))
     expect(api.pinRun).not.toHaveBeenCalled()
     releaseB()
@@ -66,7 +66,7 @@ describe('undoArchive', () => {
       if (id === 'a') throw new Error('Run a is gone')
       return {}
     })
-    await undoArchive('proj', ['a', 'b', 'c'], ['a', 'c'])
+    await undoArchive({ projectId: 'proj' }, ['a', 'b', 'c'], ['a', 'c'])
     expect(api.archiveRun).toHaveBeenCalledTimes(3)
     // a failed to unarchive, so its pin is not attempted; c is re-pinned.
     expect(api.pinRun).toHaveBeenCalledTimes(1)
@@ -75,10 +75,14 @@ describe('undoArchive', () => {
     expect(toastMock).toHaveBeenCalledWith('Run a is gone', { tone: 'danger' })
   })
 
-  it('without a project id uses the scope-free calls', async () => {
-    await undoArchive(undefined, ['a'], ['a'])
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('a'), false)
-    expect(api.pinRun).toHaveBeenCalledWith(runAddress('a'), true)
+  it('acts on the host that owns the task, and names the task when that host refuses', async () => {
+    const address = { projectId: 'proj', hostId: 'lab' }
+    expect(await undoArchive(address, ['a'], ['a'], 'Fix the thing')).toBe(true)
+    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('a', address), false)
+    expect(api.pinRun).toHaveBeenCalledWith(runAddress('a', address), true)
+    api.archiveRun.mockRejectedValueOnce(new Error('No connection'))
+    expect(await undoArchive(address, ['a'], [], 'Fix the thing')).toBe(false)
+    expect(toastMock).toHaveBeenCalledWith('Fix the thing: No connection', { tone: 'danger' })
   })
 })
 

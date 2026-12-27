@@ -1581,15 +1581,13 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
   await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy())
   expect(screen.getByRole('button', { name: 'Archive finished 2' })).toBeTruthy()
 
-  // Search text does not narrow bulk action scope.
+  // Search text narrows Mark all read, which marks what the column shows, and not Archive finished.
   fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'endpoint' } })
   await waitFor(() => expect([...unreadMarkers()].map(row => row.getAttribute('data-run-id'))).toEqual(['a1']))
-  expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Mark all read 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all read 1' }))
   await waitFor(() => {
-    const readAllPaths = sent.filter((request) => request.path.endsWith('/runs/read-all')).map((request) => request.path).sort()
-    expect(readAllPaths).toEqual(['/api/v1/p/api/runs/read-all', '/api/v1/p/web/runs/read-all'])
+    expect(sent.filter((request) => request.path.endsWith('/read')).map((request) => request.path)).toEqual(['/api/v1/p/api/runs/a1/read'])
   })
 
   fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))

@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
-import { HOSTS_RUNS_INDEX_QUERY_KEY, runsIndexSync } from '@/api/runs-index-sync'
+import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { EnginePick } from '@/components/engine-pills'
 import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
@@ -53,7 +53,9 @@ function hostsRead(index: HostsRunsIndexResponse): Lookup {
   return (project, id, hostId) => {
     const host = index.hosts.find(item => item.id === hostId)
     if (!host?.loaded || host.stale || host.state !== 'connected' || host.truncated.includes(project)) return undefined
-    return index.runs.find(run => run.hostId === hostId && run.projectId === project && run.id === id) ?? null
+    // The host does not say which project it could not read, so no row at all proves nothing.
+    const runs = index.runs.filter(run => run.hostId === hostId && run.projectId === project)
+    return runs.length === 0 ? undefined : runs.find(run => run.id === id) ?? null
   }
 }
 
@@ -89,6 +91,7 @@ const useStore = pageDraftStore(client => {
     }
   }
   runsIndexSync(client).onSnapshot(index => prune(workspaceRead(index)))
+  hostsRunsIndexSync(client).onSnapshot(index => prune(hostsRead(index)))
   client.getQueryCache().subscribe(event => {
     if (event.type !== 'updated' || event.action.type !== 'success') return
     const { queryKey, state: { data } } = event.query

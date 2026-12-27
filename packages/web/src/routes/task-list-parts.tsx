@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useRef, type ReactNode } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { CheckCheckIcon, MoreHorizontalIcon, XIcon } from 'lucide-react'
+import { MoreHorizontalIcon, XIcon } from 'lucide-react'
 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
@@ -144,20 +144,14 @@ export function BranchChip({ branch }: { branch: string }) {
  */
 export function TaskBulkActions({
   view,
-  unread,
   finished,
   archivePending,
-  markReadPending = false,
-  onMarkAllRead,
   onArchiveFinished,
   surface,
 }: {
   view: ListView
-  unread: number
   finished: number
   archivePending: boolean
-  markReadPending?: boolean
-  onMarkAllRead: () => void
   onArchiveFinished: () => void
   /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
   surface: 'desktop' | 'mobile'
@@ -182,20 +176,6 @@ export function TaskBulkActions({
 
   return (
     <>
-      {showDesktop && unread > 0 ? (
-        <Button
-          type="button"
-          variant="outline"
-          data-slot="mark-all-read"
-          disabled={markReadPending}
-          aria-busy={markReadPending}
-          className="hidden md:inline-flex"
-          onClick={onMarkAllRead}
-        >
-          <CheckCheckIcon className="size-3.5" aria-hidden="true" />
-          Mark all read <Count value={unread} className="text-muted-foreground" />
-        </Button>
-      ) : null}
       {showDesktop && view === 'active' && finished > 0 ? (
         <Button
           type="button"
@@ -210,7 +190,7 @@ export function TaskBulkActions({
           Archive finished <Count value={finished} className="text-muted-foreground" />
         </Button>
       ) : null}
-      {showMobile && view === 'active' && (sweepable || unread > 0) ? (
+      {showMobile && view === 'active' && sweepable ? (
         <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -219,7 +199,7 @@ export function TaskBulkActions({
               size="icon"
               className="md:hidden"
               aria-label="Task actions"
-              aria-busy={archivePending || markReadPending}
+              aria-busy={archivePending}
             >
               <MoreHorizontalIcon aria-hidden="true" />
             </Button>
@@ -235,24 +215,16 @@ export function TaskBulkActions({
               }
             }}
           >
-            {sweepable ? (
-              <DropdownMenuItem
-                disabled={archivePending || finished === 0}
-                onSelect={() => {
-                  archiveSelected.current = true
-                  onArchiveFinished()
-                }}
-              >
-                <ArchiveIcon aria-hidden="true" />
-                {archivePending ? 'Archiving…' : `Archive finished (${finished})`}
-              </DropdownMenuItem>
-            ) : null}
-            {unread > 0 ? (
-              <DropdownMenuItem disabled={markReadPending} onSelect={onMarkAllRead}>
-                <CheckCheckIcon aria-hidden="true" />
-                {`Mark all read (${unread})`}
-              </DropdownMenuItem>
-            ) : null}
+            <DropdownMenuItem
+              disabled={archivePending || finished === 0}
+              onSelect={() => {
+                archiveSelected.current = true
+                onArchiveFinished()
+              }}
+            >
+              <ArchiveIcon aria-hidden="true" />
+              {archivePending ? 'Archiving…' : `Archive finished (${finished})`}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

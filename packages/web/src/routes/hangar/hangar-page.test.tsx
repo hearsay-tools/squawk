@@ -1,0 +1,537 @@
+// real-clock: fixed timestamps, no assertions about wall-clock age.
+import type { ApiRun, HostRunsIndexState, RunSummary } from '@open-mercato/cezar-api-client'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { queryKeys } from '@/api/query-keys'
+import { createQueryClient } from '@/api/query-client'
+import { ReferenceStatusRegistry } from '@/components/reference-status'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
+import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { hasUnsentInput } from '@/lib/version-reload'
+import { installApiRoutes, jsonResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
+import {
+  makeHealthResponse, makeHostProjectsEntry, makeHostRunsIndexState, makeHostsProjectsResponse, makeHostsRunsIndexResponse, makeProject, makeProjectsResponse,
+} from '@/test/multi-host.testkit'
+import { WorkspaceFinishedRoute } from '../global-tasks'
+import { ProjectFinishedRoute } from '../tasks-overview'
+
+/** The unread results of Hangar over a cockpit that keeps the writes it receives. */
+
+const SEEN = '2026-12-27T13:00:00.000Z'
+type Task = ApiRun & { hostId?: string }
+const task = (id: string, title: string, hour: number, extra: Partial<Task> = {}): Task => ({
+  ...makeRunRecord({
+    id, title, createdAt: '2026-12-27T01:00:00.000Z', finishedAt: `2026-12-27T${String(hour).padStart(2, '0')}:00:00.000Z`,
+    steps: [{ ...step('s', 'Work', STEP_STATUS.done), sessionId: `session-${id}` }],
+  }),
+  ...extra,
+})
+const step = (id: string, name: string, status: ApiRun['steps'][number]['status']): ApiRun['steps'][number] =>
+  ({ id, name, kind: STEP_KIND.agent, status, iterations: 1, tokensUsed: 0 })
+const failed = (extra: Partial<Task> = {}) => task('bad', 'Migrate the table', 9, { status: RUN_STATUS.failed, error: 'Type check failed\nin two files', ...extra })
+const three = () => [failed(), task('new', 'Checkout fix', 11), task('old', 'Nightly health', 10)]
+
+let api: InstalledApiRoutes
+const clients: QueryClient[] = []
+let tasks: Task[] = []
+let host: HostRunsIndexState | undefined
+let unreadProjects: string[] = []
+let eventSeq = 1
+/** Answers a write, or lets the cockpit do it. */
+let gate: ((url: string) => Response | Promise<Response> | undefined) | undefined
+let readList: (() => Response | Promise<Response>) | undefined
+
+const summary = (item: Task): RunSummary => toRunSummary(item)
+const find = (id: string, hostId?: string) => tasks.find(item => item.id === id && item.hostId === hostId)
+function patch(id: string, hostId: string | undefined, change: Partial<Task>) {
+  tasks = tasks.map(item => item.id === id && item.hostId === hostId ? { ...item, ...change } : item)
+  return jsonResponse(find(id, hostId))
+}
+const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
+  read: () => ({ seenAt: SEEN }),
+  archive: body => ({ archived: body.archived === true, pinned: false }),
+  pin: body => ({ pinned: body.pinned === true }),
+  continue: () => ({ status: RUN_STATUS.running, finishedAt: undefined }),
+}
+
+function startCockpit(list: Task[]) {
+  tasks = list
+  api = installApiRoutes([
+    { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|archive|pin|continue)$/, respond: ({ url, body }, match) => {
+      const answer = gate?.(url)
+      const act = () => {
+        const result = patch(match![2]!, match![1], NEXT[match![3]!]!((body ?? {}) as Record<string, unknown>))
+        return match![3] === 'continue' ? jsonResponse({ continued: true }) : result
+      }
+      if (answer === undefined) return act()
+      return Promise.resolve(answer).then(response => response.ok ? act() : response)
+    } },
+    { method: 'GET', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)$/, respond: (_request, match) => jsonResponse(find(match![2]!, match![1])) },
+    { path: /\/p\/acme\/run-summaries(\?|$)/, respond: () => readList?.() ?? jsonResponse(tasks.filter(item => !item.hostId).map(summary)) },
+    { path: /\/workspace\/runs-index(\?|$)/, respond: () => readList?.() ?? jsonResponse({
+      runs: tasks.filter(item => !item.hostId).map(item => ({ ...summary(item), projectId: 'acme' })),
+      referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread: unreadProjects, generation: 'g1', eventSeq: 1,
+    }) },
+    { path: /\/hosts\/projects$/, respond: () => jsonResponse(makeHostsProjectsResponse({
+      localProjects: [makeProject('acme', 'Acme')], hosts: host ? [makeHostProjectsEntry(host.id, host.state, [makeProject('acme', 'Acme')], host.label)] : [],
+    })) },
+    { path: /\/hosts\/runs-index(\?|$)/, respond: () => jsonResponse(makeHostsRunsIndexResponse({
+      hosts: host ? [host] : [], runs: tasks.flatMap(item => item.hostId ? [{ ...summary(item), projectId: 'acme', hostId: item.hostId }] : []), eventSeq: ++eventSeq,
+    })) },
+    { path: /\/health$/, respond: () => jsonResponse(makeHealthResponse('acme')) },
+    { path: /\/api\/v1\/projects$/, respond: () => jsonResponse(makeProjectsResponse([makeProject('acme', 'Acme')])) },
+    { path: /\/providers/, respond: () => jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] }) },
+    { path: /\/runners$/, respond: () => jsonResponse({ runners: [] }) },
+    { path: /./, respond: () => jsonResponse({ runs: [], nextCursor: null, truncated: [] }) },
+  ])
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+})
+afterEach(async () => {
+  cleanup()
+  // Drafts outlive a page. A read without the tasks lets each store drop its own.
+  for (const client of clients.splice(0)) {
+    await client.fetchQuery({ queryKey: queryKeys.runs.list('acme'), queryFn: () => [], staleTime: 0 })
+  }
+  act(() => resetToasts())
+  api.restore()
+  host = undefined
+  gate = undefined
+  readList = undefined
+  unreadProjects = []
+  vi.unstubAllGlobals()
+})
+
+const PAGES = {
+  project: { path: '/p/acme/finished', content: <ProjectScopeProvider projectId="acme"><ProjectFinishedRoute /></ProjectScopeProvider> },
+  workspace: { path: '/finished', content: <WorkspaceFinishedRoute /> },
+}
+function open(name: keyof typeof PAGES = 'project') {
+  const client = createQueryClient()
+  clients.push(client)
+  const { path, content } = PAGES[name]
+  const page = (shown: boolean) => <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[path]}><SidebarOriginProvider>
+    {shown ? content : null}<Toaster />
+  </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>
+  const view = render(page(true))
+  return { client, leave: () => view.rerender(page(false)), refresh: () => act(async () => { await client.invalidateQueries() }) }
+}
+
+const frame = () => document.querySelector<HTMLElement>('[data-slot="hangar-result-frame"]')
+const openId = () => frame()?.dataset.runId
+const closedRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="hangar-result-row"]')]
+const row = (id: string) => closedRows().find(item => item.dataset.runId === id)!
+const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="task-summary-row"][data-run-id="${id}"], [data-slot="global-task-row"][data-run-id="${id}"]`).length
+const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url.replace(/^.*?\/api\/v1/, ''))
+const details = () => api.requests.filter(({ method, url }) => method === 'GET' && /\/p\/acme\/runs\/\w+$/.test(url)).map(({ url }) => url.split('/').at(-1))
+const press = (key: string, extra = {}) => fireEvent.keyDown(document.body, { key, ...extra })
+const button = (name: string) => within(frame()!).getByRole('button', { name })
+const focused = () => document.activeElement?.getAttribute('data-slot')
+const note = () => screen.findByLabelText<HTMLTextAreaElement>('Retry instruction (optional)')
+
+/** Holds the answer to the matching writes until the test gives it. */
+function hold(pattern: RegExp) {
+  let answer!: (response: Response) => void
+  const held = new Promise<Response>(resolve => { answer = resolve })
+  gate = url => pattern.test(url) ? held : undefined
+  return (response = jsonResponse({})) => act(async () => answer(response))
+}
+
+describe.each(['project', 'workspace'] as const)('the unread results of the %s', (name) => {
+  it('opens the first failed result in place and has a row for each other one', async () => {
+    startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    open(name)
+    await waitFor(() => expect(openId()).toBe('bad'))
+    expect(closedRows().map(item => item.dataset.runId)).toEqual(['new', 'old'])
+    expect(['bad', 'new', 'old', 'seen'].map(places)).toEqual([1, 1, 1, 1])
+    expect(row('seen')).toBeUndefined()
+    expect(document.querySelector('[data-slot="result-error"]')?.textContent).toBe('Type check failed\nin two files')
+  })
+
+  it('sends no write for a click, J or K, and asks for the detail of the open result once', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    press('j')
+    expect(openId()).toBe('new')
+    await waitFor(() => expect(details()).toEqual(['bad', 'new']))
+    // A held key moves one result, so the results that it would pass send nothing.
+    press('j', { repeat: true })
+    press('j', { repeat: true })
+    expect(openId()).toBe('new')
+    press('k')
+    fireEvent.click(row('old'))
+    await waitFor(() => expect(openId()).toBe('old'))
+    expect(focused()).toBe('hangar-focus')
+    await waitFor(() => expect(details()).toEqual(['bad', 'new', 'bad', 'old']))
+    expect(posts()).toEqual([])
+  })
+
+  it.each([
+    ['Mark read', '/p/acme/runs/bad/read'], ['Archive', '/p/acme/runs/bad/archive'], ['Retry', '/p/acme/runs/bad/continue'],
+  ])('%s takes the open result away, opens the next one and gives it the focus', async (action, path) => {
+    startCockpit(three())
+    open(name)
+    await note()
+    const control = button(action)
+    await waitFor(() => expect(control.matches(':disabled')).toBe(false))
+    control.focus()
+    fireEvent.click(control)
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(posts()).toEqual([path])
+    await waitFor(() => expect(focused()).toBe('hangar-focus'))
+    await waitFor(() => expect(closedRows().map(item => item.dataset.runId)).toEqual(['old']))
+    expect(places('bad')).toBe(action === 'Mark read' ? 1 : 0)
+  })
+
+  it('has the result in exactly one place until the list says that it is read', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    const counts = new Set<number>()
+    const watch = new MutationObserver(() => counts.add(places('bad')))
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    const answer = hold(/bad\/read$/)
+    fireEvent.click(button('Mark read'))
+    expect(openId()).toBe('bad')
+    await answer()
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    await waitFor(() => expect(places('bad')).toBe(1))
+    watch.disconnect()
+    expect([...counts]).toEqual([1])
+  })
+
+  it('keeps the result, its text and the reason when the server refuses', async () => {
+    startCockpit(three())
+    open(name)
+    fireEvent.change(await note(), { target: { value: 'Try the other table' } })
+    gate = () => jsonResponse({ error: 'Not now' }, 409)
+    for (const action of ['Mark read', 'Archive', 'Retry']) {
+      await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+      fireEvent.click(button(action))
+      expect((await within(frame()!).findByRole('alert')).textContent).toContain('Not now')
+    }
+    expect(openId()).toBe('bad')
+    expect((await note()).value).toBe('Try the other table')
+  })
+
+  it('archives with E, once, and Undo brings back the result, its pin and its text', async () => {
+    startCockpit([failed({ pinned: true }), ...three().slice(1)])
+    open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this' } })
+    press('e')
+    press('e', { repeat: true })
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(await screen.findByText('Archived "Migrate the table"')).toBeTruthy()
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    expect(hasUnsentInput()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(row('bad')).toBeTruthy())
+    expect(posts()).toEqual(['archive', 'archive', 'pin'].map(action => `/p/acme/runs/bad/${action}`))
+    expect(find('bad')).toMatchObject({ archived: false, pinned: true })
+    expect(openId()).toBe('new')
+    fireEvent.click(row('bad'))
+    expect((await note()).value).toBe('Keep this')
+  })
+
+  it('takes E in the note as a letter', async () => {
+    startCockpit(three())
+    open(name)
+    fireEvent.keyDown(await note(), { key: 'e' })
+    expect(posts()).toEqual([])
+  })
+
+  it('names the task when Undo is refused after the user left the page', async () => {
+    startCockpit(three())
+    const page = open(name)
+    await note()
+    press('e')
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    page.leave()
+    gate = () => jsonResponse({ error: 'Not now' }, 409)
+    fireEvent.click(undo)
+    expect(await screen.findByText(/Migrate the table: .*Not now/)).toBeTruthy()
+  })
+
+  it('keeps typed text with its result over a move, the archive and a reopened page', async () => {
+    startCockpit(three())
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'For this one' } })
+    press('j')
+    const other = await screen.findByLabelText<HTMLTextAreaElement>('Message to continue the task')
+    expect(other.value).toBe('')
+    expect(button('Send').matches(':disabled')).toBe(true)
+    press('k')
+    expect((await note()).value).toBe('For this one')
+    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="archived"]')!)
+    await waitFor(() => expect(frame()).toBeNull())
+    expect(screen.queryByRole('button', { name: /Mark all read/ })).toBeNull()
+    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="active"]')!)
+    expect((await note()).value).toBe('For this one')
+    page.leave()
+    expect(hasUnsentInput()).toBe(true)
+  })
+
+  it('gives the focus to the empty column after the last action', async () => {
+    startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    open(name)
+    await note()
+    button('Mark read').focus()
+    fireEvent.click(button('Mark read'))
+    const region = await screen.findByRole('region', { name: 'No unread results' })
+    await waitFor(() => expect(document.activeElement).toBe(region))
+    expect(region.textContent).toBe('New results appear here.')
+  })
+
+  it('leaves the focus in the search field when an action ends after the user went there', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    const answer = hold(/bad\/archive$/)
+    fireEvent.click(button('Archive'))
+    const search = screen.getByRole('textbox', { name: /^Search/ })
+    search.focus()
+    await answer()
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('narrows the results with the search, without a notice, a lost note or a moved focus', async () => {
+    startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    open(name)
+    fireEvent.change(await note(), { target: { value: 'Still here' } })
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: /^Search/ })
+    const type = (value: string) => { search.focus(); fireEvent.change(search, { target: { value } }) }
+    type('checkout')
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(closedRows()).toEqual([])
+    expect(screen.queryByText(/no longer unread/)).toBeNull()
+    expect(document.activeElement).toBe(search)
+    expect(screen.getByRole('button', { name: 'Mark all read 1' })).toBeTruthy()
+    type('nothing like this')
+    expect(await screen.findByText('No unread result matches the search and the filters.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
+    expect(document.activeElement).toBe(search)
+    type('')
+    await waitFor(() => expect(openId()).toBe('bad'))
+    expect((await note()).value).toBe('Still here')
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('asks before Mark all read takes a failed result, and marks exactly the results in view', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Mark 3 results as read?' })
+    expect(dialog.textContent).toContain('1 of them failed.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(posts()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    // A result that finishes while the question is open is not in the answer.
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Mark all read' }))
+    tasks = [...tasks, task('late', 'Just finished', 12)]
+    await waitFor(() => expect(openId()).toBe('late'))
+    expect(posts().sort()).toEqual(['bad', 'new', 'old'].map(id => `/p/acme/runs/${id}/read`))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+    await screen.findByRole('region', { name: 'No unread results' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('keeps a note of a result that was read elsewhere until the user goes on', async () => {
+    startCockpit(three())
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Not sent yet' } })
+    patch('bad', undefined, { seenAt: SEEN })
+    await page.refresh()
+    expect(await screen.findByText('This result is no longer unread.')).toBeTruthy()
+    expect(screen.getByLabelText('Unsent note')).toHaveProperty('value', 'Not sent yet')
+    expect(screen.getByText(/does not reload this page for an update before that/)).toBeTruthy()
+    expect(hasUnsentInput()).toBe(true)
+    press('e')
+    expect(posts()).toEqual([])
+    fireEvent.click(button('Next'))
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('shows a second failure as a new result with an empty note', async () => {
+    startCockpit([failed()])
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'First try' } })
+    await waitFor(() => expect(button('Retry').matches(':disabled')).toBe(false))
+    fireEvent.click(button('Retry'))
+    await screen.findByRole('region', { name: 'No unread results' })
+    patch('bad', undefined, { status: RUN_STATUS.failed, finishedAt: '2026-12-27T12:00:00.000Z' })
+    await page.refresh()
+    await waitFor(() => expect(openId()).toBe('bad'))
+    expect((await note()).value).toBe('')
+  })
+
+  it('names a project that could not be read and never says that nothing is unread', async () => {
+    startCockpit([task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    const page = open(name)
+    await screen.findByRole('region', { name: 'No unread results' })
+    page.client.setDefaultOptions({ queries: { ...page.client.getDefaultOptions().queries, retry: false } })
+    if (name === 'workspace') unreadProjects = ['acme']
+    else readList = () => jsonResponse({ error: 'Down' }, 500)
+    await page.refresh()
+    expect(await screen.findByText('Could not read 1 project: Acme')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('No unread results')
+    expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
+    expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
+  })
+})
+
+describe('a list that cannot be read after an accepted action', () => {
+  it('is named on the row, which takes no second action', async () => {
+    startCockpit(three())
+    const { client } = open()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    await note()
+    readList = () => jsonResponse({ error: 'Down' }, 500)
+    fireEvent.click(button('Mark read'))
+    await waitFor(() => expect(openId()).toBe('new'))
+    const again = await within(row('bad')).findByRole('button', { name: 'Read again' })
+    expect(row('bad').tagName).toBe('DIV')
+    fireEvent.click(row('bad'))
+    press('k')
+    expect(openId()).toBe('new')
+    readList = undefined
+    fireEvent.click(again)
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    expect(posts()).toEqual(['/p/acme/runs/bad/read'])
+  })
+
+  it('is named on the row of another host too', async () => {
+    host = makeHostRunsIndexState('lab', { label: 'Lab' })
+    startCockpit([failed({ id: 'far', hostId: 'lab' }), task('far2', 'Second', 8, { hostId: 'lab' })])
+    open('workspace')
+    await note()
+    let down = true
+    api.prepend({ path: /\/hosts\/runs-index\?hostId=lab$/, respond: () => down ? jsonResponse({ error: 'Down' }, 503) : undefined })
+    fireEvent.click(button('Mark read'))
+    await waitFor(() => expect(openId()).toBe('far2'))
+    const again = await within(row('far')).findByRole('button', { name: 'Read again' })
+    down = false
+    fireEvent.click(again)
+    await waitFor(() => expect(row('far')).toBeUndefined())
+    expect(posts()).toHaveLength(1)
+  })
+})
+
+describe('the open frame', () => {
+  it.each([
+    ['its report', { report: { headline: 'Shipped the fix', state: 'All **green**' } }, 'Shipped the fixAll green'],
+    ['its closing summary', { doneAccepted: { summary: 'Closed the last gap', at: SEEN } }, 'Closed the last gap'],
+    ['no words', {}, 'No summary.'],
+  ])('shows a finished task with %s', async (_name, extra, text) => {
+    startCockpit([task('new', 'Checkout fix', 11, extra as Partial<Task>)])
+    open()
+    await screen.findByLabelText('Message to continue the task')
+    const shown = document.querySelector('[data-slot="result-summary"]') ?? screen.getByText('No summary.')
+    expect(shown.textContent?.replaceAll('\n', '')).toBe(text)
+  })
+
+  it('names the failed step of a workflow with several steps only', async () => {
+    startCockpit([failed({ steps: [step('a', 'Work', STEP_STATUS.done), { ...step('b', 'Verify', STEP_STATUS.failed), sessionId: 'b' }] }), failed({ id: 'one', finishedAt: '2026-12-27T08:00:00.000Z' })])
+    open()
+    expect(await screen.findByText('Failed in Verify')).toBeTruthy()
+    press('j')
+    await note()
+    expect(within(frame()!).getByText('Failed')).toBeTruthy()
+  })
+
+  it('has no field for a task that cannot be continued, says why and keeps the other actions', async () => {
+    startCockpit([failed({ steps: [{ ...step('s', 'Work', STEP_STATUS.failed), startedAt: SEEN }] })])
+    open()
+    expect(await screen.findByText('This task cannot be continued, because it has no saved session.')).toBeTruthy()
+    expect(within(frame()!).queryByRole('textbox')).toBeNull()
+    expect(within(frame()!).queryByRole('button', { name: 'Retry' })).toBeNull()
+    fireEvent.click(button('Mark read'))
+    await waitFor(() => expect(posts()).toEqual(['/p/acme/runs/bad/read']))
+  })
+
+  it('can still archive when the detail does not load, and loads it on request', async () => {
+    startCockpit(three())
+    let down = true
+    api.prepend({ method: 'GET', path: /\/runs\/bad$/, respond: () => down ? jsonResponse({ error: 'Down' }, 404) : undefined })
+    open()
+    const reload = await screen.findByRole('button', { name: 'Reload details' }, { timeout: 5000 })
+    expect(button('Archive').matches(':disabled')).toBe(false)
+    down = false
+    fireEvent.click(reload)
+    expect(await note()).toBeTruthy()
+  })
+})
+
+describe('the results of another host', () => {
+  const lab = (extra: Partial<HostRunsIndexState> = {}) => makeHostRunsIndexState('lab', { label: 'Lab', ...extra })
+  const remote = () => failed({ id: 'far', title: 'Far away', hostId: 'lab' })
+
+  it('stand under their own heading and take every action on that host', async () => {
+    host = lab()
+    startCockpit([task('new', 'Checkout fix', 11), remote(), { ...remote(), id: 'far2', title: 'Second far one' }, { ...remote(), id: 'far3', title: 'Third far one' }])
+    open('workspace')
+    await waitFor(() => expect(closedRows()).toHaveLength(3))
+    expect(openId()).toBe('new')
+    const heading = screen.getByRole('heading', { name: 'On other hosts' })
+    expect(heading.compareDocumentPosition(frame()!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(heading.compareDocumentPosition(row('far')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(row('far'))
+    for (const [id, action, path] of [['far', 'Mark read', 'read'], ['far2', 'Archive', 'archive'], ['far3', 'Retry', 'continue']] as const) {
+      await waitFor(() => expect(openId()).toBe(id))
+      await note()
+      fireEvent.click(button(action))
+      await waitFor(() => expect(api.requests.filter(({ method }) => method === 'POST').at(-1)?.url).toContain(`/hosts/lab/api/v1/p/acme/runs/${id}/${path}`))
+      await waitFor(() => expect(row(id)).toBeUndefined())
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(find('far2', 'lab')?.archived).toBe(false))
+    expect(api.requests.filter(({ method }) => method === 'POST').every(({ url }) => url.includes('/hosts/lab/'))).toBe(true)
+  })
+
+  it('has its actions off and says so while that host is offline, and sends it no request', async () => {
+    host = lab({ state: 'unreachable', stale: true })
+    startCockpit([remote()])
+    open('workspace')
+    await waitFor(() => expect(openId()).toBe('far'))
+    expect(document.querySelector('[data-slot="result-details"]')?.textContent).toContain('host is offline')
+    expect(within(frame()!).getByText('Lab is offline. You can act on this result when it is connected.')).toBeTruthy()
+    for (const action of ['Open task', 'Mark read', 'Archive']) expect(button(action).matches(':disabled')).toBe(true)
+    press('e')
+    expect(posts()).toEqual([])
+    expect(details()).toEqual([])
+    expect(screen.queryByRole('button', { name: /Mark all read/ })).toBeNull()
+  })
+
+  it('names the host that refuses Mark all read and keeps its results', async () => {
+    host = lab()
+    startCockpit([task('new', 'Checkout fix', 11), { ...task('far', 'Far away', 9), hostId: 'lab' }])
+    open('workspace')
+    await waitFor(() => expect(closedRows()).toHaveLength(1))
+    gate = url => url.includes('/hosts/lab/') ? jsonResponse({ error: 'Tunnel dropped' }, 503) : undefined
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 2' }))
+    await waitFor(() => expect(screen.getAllByRole('alert').map(item => item.textContent).join()).toMatch(/failed on Lab \(.*Tunnel dropped.*\)\. The other results are read\./))
+    await waitFor(() => expect(places('far')).toBe(1))
+    expect(find('new')?.seenAt).toBe(SEEN)
+  })
+
+  it('does not say that nothing is unread before every host has answered', async () => {
+    host = lab({ loaded: false })
+    startCockpit([task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    open('workspace')
+    expect(await screen.findByText('Not all results could be read yet.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
+  })
+})

@@ -1,64 +1,67 @@
 import { useState } from 'react'
 import { useBareKeys } from '@/lib/bare-keys'
 
-type Item = { key: string; failed?: boolean }
-type Cursor<T> = { selected?: T | undefined; expired?: T; advance?: string; focus?: boolean }
+type Item = { key: string }
+/** `move`: the user chose this item. `advance`: it follows an item that was settled. */
+type Focus = 'move' | 'advance'
+type Cursor<T> = { selected?: T | undefined; expired?: T; advance?: string; focus?: Focus }
 
-function successor<T extends Item>(visible: T[], order: string[], key: string) {
+function successor<T extends Item>(visible: readonly T[], order: string[], key: string) {
   const remaining = visible.filter(item => item.key !== key)
   const index = order.indexOf(key)
   return remaining.find(item => order.indexOf(item.key) > index) ?? remaining[0]
 }
 
-/** Shared cursor state for Tower and Hangar. It keeps the last visible order while a write or
- * live update removes the selected item, and ignores late settles from an older selection. */
-export function useSelectionCursorState<T extends Item>(
-  items: readonly T[],
-  selectable: (item: T) => boolean = () => true,
-  scope: 'tower' | 'hangar',
-) {
-  const eligible = items.filter(selectable)
-  const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: eligible[0] }))
+/** The open item of a list that changes under the user: the decisions of Tower, the unread results
+ *  of Hangar. It keeps the last visible order while a write or live update removes the open item,
+ *  and ignores late settles from an older selection.
+ *
+ *  `all` has the items that a filter hides too. An open item that is only hidden gives its place to
+ *  the first item, without the focus. One that is not in `all` is `stale`. */
+export function useSelection<T extends Item>(items: readonly T[], scope: 'tower' | 'hangar', all: readonly T[] = items) {
+  const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: items[0] }))
   const [detailStale, setDetailStale] = useState(false)
-  const [removed, setRemoved] = useState<string[]>([])
-  const [order, setOrder] = useState(() => eligible.map(item => item.key))
-  const visible = items.filter(item => !removed.includes(item.key))
-  const decisions = visible.filter(selectable)
+  const [settled, setSettled] = useState<string[]>([])
+  const [order, setOrder] = useState(() => items.map(item => item.key))
+  const visible = items.filter(item => !settled.includes(item.key))
   const open = visible.find(item => item.key === cursor.selected?.key)
-  const stale = cursor.expired ?? (open ? undefined : cursor.selected)
-  if (removed.some(key => !items.some(item => item.key === key))) {
-    setRemoved(removed.filter(key => items.some(item => item.key === key)))
+  const hidden = !cursor.expired && !open && all.some(item => item.key === cursor.selected?.key && !settled.includes(item.key))
+  const stale = cursor.expired ?? (open || hidden ? undefined : cursor.selected)
+  if (settled.some(key => !all.some(item => item.key === key))) {
+    setSettled(settled.filter(key => all.some(item => item.key === key)))
   }
   // Choose from this render's queue, not the snapshot held by an async handler.
   if (cursor.advance !== undefined) {
-    setCursor({ selected: successor(decisions, order, cursor.advance), focus: true })
-  } else if (!stale && (order.length !== decisions.length || decisions.some((item, i) => order[i] !== item.key))) {
-    if (!order.length && decisions.length && !open) setCursor({ selected: decisions[0] })
-    setOrder(decisions.map(item => item.key))
+    setCursor({ selected: successor(visible, order, cursor.advance), focus: 'advance' })
+  } else if (hidden) {
+    setCursor({ selected: visible[0] })
+  } else if (!stale && (order.length !== visible.length || visible.some((item, i) => order[i] !== item.key))) {
+    if (!order.length && !open) setCursor({ selected: visible[0] })
+    setOrder(visible.map(item => item.key))
   }
-  const position = decisions.findIndex(item => item.key === open?.key)
-  const move = (item: T | undefined) => !stale && !detailStale && item ? () => setCursor({ selected: item, focus: true }) : undefined
+  const position = visible.findIndex(item => item.key === open?.key)
+  const move = (item: T | undefined) => !stale && !detailStale && item ? () => setCursor({ selected: item, focus: 'move' }) : undefined
   useBareKeys({
-    'next-item': move(decisions[position + 1]),
-    'previous-item': move(decisions[position - 1]),
+    'next-item': move(visible[position + 1]),
+    'previous-item': move(visible[position - 1]),
   }, scope)
   function select(key: string) {
-    setCursor({ selected: visible.find(item => item.key === key), focus: true })
+    setCursor({ selected: visible.find(item => item.key === key), focus: 'move' })
   }
   // Each selection, including a collapse, owns a new cursor. A late response
   // can still remove its row, but must not move a newer selection.
   function settle(key: string, recurring: boolean, next: Cursor<T>) {
-    if (!recurring) setRemoved(previous => [...previous, key])
+    if (!recurring) setSettled(previous => [...previous, key])
     setCursor(current => current === cursor ? next : current)
   }
   return {
-    open, stale, setDetailStale, select, visible, decisions, position, focus: cursor.focus,
+    open, stale, setDetailStale, select, visible, position, focus: cursor.focus,
+    /** The place in `items` of the open item, or the place that a stale one left. */
+    at: stale ? items.filter(item => order.indexOf(item.key) < order.indexOf(stale.key)).length : items.findIndex(item => item.key === open?.key),
+    isSettled: (key: string) => settled.includes(key),
     resolve: (key: string, recurring = false) => settle(key, recurring, { advance: key }),
     expire: (item: T, recurring = false) => settle(item.key, recurring, { expired: item }),
+    /** The write is undone, or a later read still has the item. */
+    restore: (key: string) => setSettled(previous => previous.filter(item => item !== key)),
   }
-}
-
-/** Tower selection: failed rows without an open card are not decisions. */
-export function useSelection<T extends Item>(items: T[]) {
-  return useSelectionCursorState(items, item => !item.failed, 'tower')
 }

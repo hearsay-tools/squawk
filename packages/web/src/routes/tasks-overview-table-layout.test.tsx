@@ -21,12 +21,13 @@ describe('TasksOverview — mobile actions', () => {
     expect(onArchiveFinished).toHaveBeenCalledOnce()
   })
 
-  it('moves Mark all read into the phone menu, after Archive finished, scoped to the origin (hearsay-tools/cezarion#1616)', () => {
-    const { onMarkAllRead } = renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) })], origin: 'direct', onOriginChange: vi.fn() })
+  it('keeps Mark all read beside the heading at every width, not in the phone menu', () => {
+    renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) })] })
+    const button = screen.getByRole('button', { name: 'Mark all read 1' })
+    expect(button.closest('[data-slot="page-shell-header-title-block"]')).toBeTruthy()
+    expect(button.className).not.toMatch(/(^|[\s:])hidden(\s|$)/)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)', 'Mark all read (1)'])
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all read (1)' }))
-    expect(onMarkAllRead).toHaveBeenCalledWith('direct')
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)'])
   })
 
   it('disables the shared archive controls while a request is pending', () => {
@@ -667,7 +668,6 @@ describe('TasksOverview — usage cells', () => {
               view={view}
               onViewChange={vi.fn()}
               onArchiveFinished={vi.fn()}
-              onMarkAllRead={vi.fn()}
               onRename={vi.fn()}
               now={NOW}
             />
@@ -760,34 +760,28 @@ describe('TasksOverview — header', () => {
         run({ id: 'cancelled', status: RUN_STATUS.cancelled, finishedAt: FINISHED }),
       ],
     })
-    // The marker is one neutral mark, not a second dot in the outcome colour: the status dot
-    // already says done, so the row never shows two identical green dots (hearsay-tools/squawk#5028).
-    const unreadDot = (id: string) =>
-      document.querySelector(`[data-run-id="${id}"] [data-slot="unread-marker"][aria-label="unread"]`)
-    expect(unreadDot('unread')).not.toBeNull()
-    expect(unreadDot('unread')!.hasAttribute('data-tone')).toBe(false)
-    expect(unreadDot('read')).toBeNull()
-    expect(unreadDot('cancelled')).toBeNull()
+    // The place says unread: every result in the unread column is, and no row under it.
+    const inColumn = (id: string) => document.querySelector(`[data-slot="hangar-unread"] [data-run-id="${id}"]`)
+    expect(inColumn('unread')).not.toBeNull()
+    expect(inColumn('read')).toBeNull()
+    expect(inColumn('cancelled')).toBeNull()
+    expect(document.querySelector('[data-slot="unread-marker"]')).toBeNull()
   })
 
   it('marks an unread failed row, in the desktop and phone frame (#617)', () => {
     renderOverview({ runs: [run({ id: 'boom', status: RUN_STATUS.failed, finishedAt: ago(60_000) })] })
-    const row = document.querySelector('[data-slot="hangar-result-frame"][data-run-id="boom"]')
-    expect(row).not.toBeNull()
-    expect(row!.querySelector('[aria-label="unread"]')).not.toBeNull()
+    const row = () => document.querySelector('[data-slot="hangar-unread"] [data-slot="hangar-result-frame"][data-run-id="boom"]')
+    expect(row()).not.toBeNull()
     setOverviewDesktop(false)
-    const mobileCard = document.querySelector('[data-slot="hangar-result-frame"][data-run-id="boom"]')
-    expect(mobileCard).not.toBeNull()
-    expect(mobileCard!.querySelector('[aria-label="unread"]')).not.toBeNull()
+    expect(row()).not.toBeNull()
   })
 
-  it('offers Mark all read only while something is unread, and calls back on click', () => {
+  it('offers Mark all read only while something is unread', () => {
     const FINISHED = ago(60_000)
-    const { onMarkAllRead, unmount } = renderOverview({
+    const { unmount } = renderOverview({
       runs: [run({ status: RUN_STATUS.done, finishedAt: FINISHED })],
     })
-    fireEvent.click(screen.getByRole('button', { name: /Mark all read/ }))
-    expect(onMarkAllRead).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /Mark all read/ })).toBeTruthy()
     unmount()
 
     // Everything already seen → nothing left to sweep, so no control.

@@ -119,6 +119,8 @@ export interface HostsRunsIndexSync {
   /** One remote host project's live usage tick (`host-usage`). */
   usage(hostId: string, project: string, usage: Readonly<Record<string, ProcessUsage>>): void
   setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
+  /** The read of one host uses the same manual cache setter as an optimistic edit. */
+  onSnapshot(listener: (index: HostsRunsIndexResponse) => void): void
   /** Read and fence a full `GET /api/v1/hosts/runs-index` snapshot through the single-reader lane. */
   fetchFull(signal?: AbortSignal): Promise<HostsRunsIndexResponse>
   /** Fence a full `GET /api/v1/hosts/runs-index` snapshot before it enters the cache. */
@@ -469,6 +471,7 @@ export function createHostsRunsIndexSync(
   let awaitingReady = false
   let reconciledSinceDetach = false
   let projectsRefreshPending = false
+  let onSnapshot: ((index: HostsRunsIndexResponse) => void) | undefined
   let sliceHold: ReturnType<typeof setTimeout> | undefined
   let activeSlice: Promise<void> | undefined
   let activeFull: Promise<void> | undefined
@@ -596,6 +599,7 @@ export function createHostsRunsIndexSync(
     // `slice.eventSeq` must still raise a gap. Only full reads advance the global fence.
     const nextIndex = reuseHostsSnapshotIdentity(current, merged.index)
     if (nextIndex !== current) write(nextIndex)
+    onSnapshot?.(nextIndex)
     if (merged.reconcileHosts.length > 0) {
       void reconcileHosts(merged.reconcileHosts, { hold: true })
     }
@@ -866,6 +870,7 @@ export function createHostsRunsIndexSync(
       queue.push({ type: 'usage', hostId, project, usage, generation: overlay.stream })
       scheduler.schedule()
     },
+    onSnapshot(listener) { onSnapshot = listener },
     setUnknownGenerationHandler(handler) {
       unknownHandler = handler
     },

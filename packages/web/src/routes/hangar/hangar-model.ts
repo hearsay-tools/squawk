@@ -1,46 +1,60 @@
-import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
-
-import { isUnread } from '@/lib/read-state'
+import type { ApiRun, RunSummary } from '@open-mercato/cezar-api-client'
+import { projectAddress, type ProjectAddress } from '@/api/run-address'
+import { runSignalCategory } from '@/lib/project-signal'
+import { isDoneItem } from '@/lib/read-state'
 import type { TaskRowModel } from '@/lib/task-model'
 
-export type HangarPlacement = 'tower' | 'unread' | 'read' | 'archive' | 'other'
+type ResultPlace = 'tower' | 'unread' | 'read' | 'archive' | 'other'
 
 /**
- * The single placement rule for finished results. A row is assigned exactly once, in priority
- * order, so optimistic cache updates cannot render the same result in both the unread column and
- * the table.
+ * The one place of a task in the case table "A result" of the Hangar spec. The unread rule is the
+ * rule of the count in the bar, so the page and the bar cannot disagree. The unread column and the
+ * table both ask here: a task cannot be on the page twice, also while a write is on its way.
  */
-export function placeFinishedTask(run: Pick<TaskRowModel, 'run' | 'openCardCount'>): HangarPlacement {
-  const task = run.run
-  if (task.archived) return 'archive'
-  if (isUsageLimitHold(task)) return 'other'
-  if (run.openCardCount > 0) return 'tower'
-  if (isUnread(task)) return 'unread'
-  if (task.status === 'done' || task.status === 'failed' || task.status === 'cancelled') return 'read'
-  return 'other'
+export function resultPlace(run: RunSummary): ResultPlace {
+  if (run.archived) return 'archive'
+  const category = runSignalCategory(run)
+  if (category === 'needsYou') return 'tower'
+  if (category === 'failedUnread' || category === 'finishedUnread') return 'unread'
+  return isDoneItem(run.status) ? 'read' : 'other'
 }
 
-export interface HangarPartition {
-  tower: TaskRowModel[]
-  unread: TaskRowModel[]
-  read: TaskRowModel[]
-  archive: TaskRowModel[]
-  other: TaskRowModel[]
+/** One finish of one task: a second finish is another result. */
+export interface Result extends TaskRowModel {
+  address: ProjectAddress
+  /** The finish that the user saw. */
+  version: string
+  identity: string[]
 }
 
-export function partitionFinishedTasks(rows: readonly TaskRowModel[]): HangarPartition {
-  const partition: HangarPartition = { tower: [], unread: [], read: [], archive: [], other: [] }
-  for (const row of rows) partition[placeFinishedTask(row)].push(row)
-  partition.unread.sort((a, b) => Number(b.run.status === 'failed') - Number(a.run.status === 'failed')
-    || Date.parse(resultFinishedAt(b.run)) - Date.parse(resultFinishedAt(a.run)))
-  return partition
+function toResult(row: TaskRowModel, version: string): Result {
+  const address = projectAddress(row)
+  const identity = [address.hostId ?? '', address.projectId, row.runId, version]
+  return { ...row, address, version, identity, key: JSON.stringify(identity) }
 }
 
-export function resultIdentity(row: Pick<TaskRowModel, 'runId' | 'projectId' | 'hostId'>): string {
-  return JSON.stringify([row.hostId ?? null, row.projectId ?? null, row.runId])
+/** The unread results in the order of the page: this host first, in each part failed results
+ *  first, then the newest finish. A pin does not lift one. */
+export function unreadResults(rows: readonly TaskRowModel[]): Result[] {
+  return rows
+    .flatMap((row) => resultPlace(row.run) === 'unread' && row.run.finishedAt ? [toResult(row, row.run.finishedAt)] : [])
+    .sort((a, b) => Number(a.hostId !== undefined) - Number(b.hostId !== undefined)
+      || Number(b.run.status === 'failed') - Number(a.run.status === 'failed')
+      || Date.parse(b.version) - Date.parse(a.version))
 }
 
-export function resultFinishedAt(run: Pick<RunSummary, 'finishedAt' | 'createdAt'>): string {
-  return run.finishedAt ?? run.createdAt
+/** The owning host cannot take an action now. */
+export function hostIsOffline({ hostId, hostState, hostStale }: Pick<TaskRowModel, 'hostId' | 'hostState' | 'hostStale'>): boolean {
+  return hostId !== undefined && (hostStale === true || hostState !== 'connected')
+}
+
+/** The name of the workflow step that failed last. A task of one step does not name it. */
+export function failedStepName({ status, steps }: Pick<ApiRun, 'status' | 'steps'>): string | undefined {
+  const workflow = steps.filter((step) => step.synthetic === undefined)
+  if (status !== 'failed' || workflow.length < 2) return undefined
+  const failed = steps
+    .filter((step) => step.status === 'failed')
+    .reduce<(typeof steps)[number] | undefined>((latest, step) => (step.startedAt ?? '') >= (latest?.startedAt ?? '') ? step : latest, undefined)
+  if (failed?.synthetic === undefined) return failed?.name
+  return workflow.find((step) => step.id === failed.continuesStepId)?.name
 }

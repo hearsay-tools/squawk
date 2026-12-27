@@ -11,8 +11,6 @@ import { PermissionDecisionRow } from './session'
 import { StateDecision } from './state-decision'
 
 export interface Decision {
-  /** Section membership, not the appearance of an individual row. */
-  failed: boolean
   since: string | undefined
   key: string
   projectId: string
@@ -53,8 +51,8 @@ function DecisionRow({ item, selection, refresh, workspace }: Controls & { item:
     <div data-slot="needs-you-row" data-kind={row.kind} data-active={active || undefined} data-required={row.required || undefined}>
       {active ? (
       <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={item.since}
-        runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.decisions.length}
-        tower={{ projectId, focus: selection.focus, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
+        runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.visible.length}
+        tower={{ projectId, focus: selection.focus !== undefined, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
         {row.kind === 'review_threads' ? <p className="text-sm text-muted-foreground">{row.card?.preview}</p> : null}
         <ExpandedBody selection={selection} item={item} cardProps={cardProps} />
       </DecisionFrame>
@@ -79,19 +77,17 @@ export function DecisionList({ selection, workspace, refresh }: Controls & { wor
           <Button size="sm" variant="outline" onClick={() => selection.select('')}>Dismiss</Button>
         </div>
       ) : null}
-      {entries.map((items, i) => {
+      {entries.map((items) => {
         const first = items[0]!
-        const previous = entries[i - 1]?.[0]
         return (
           <section key={JSON.stringify([first.projectId, first.group.run.id])} className="min-w-0 space-y-3">
-            {first.group.failed && !previous?.group.failed ? <h2 className="text-sm font-semibold">Failed</h2> : null}
             <div data-slot="needs-you-group" data-run-id={first.group.run.id} className="min-w-0 space-y-3">
               {items.map(item => <DecisionRow key={item.key} item={item} selection={selection} refresh={refresh} workspace={workspace} />)}
             </div>
           </section>
         )
       })}
-      {selection.decisions.length ? <p className="hidden text-xs text-muted-foreground md:block">
+      {selection.visible.length ? <p className="hidden text-xs text-muted-foreground md:block">
         J / K next or previous decision · ↑ / ↓ move in an answer list · Enter choose
       </p> : null}
     </>

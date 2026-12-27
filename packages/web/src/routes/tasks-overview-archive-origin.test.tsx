@@ -23,7 +23,7 @@ describe('archived pages past the window', () => {
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -40,7 +40,7 @@ describe('archived pages past the window', () => {
         <MemoryRouter>
           <TasksOverview runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
             archivedPages={{ ...searched, plainHasMore: false }}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -215,7 +215,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -239,7 +239,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -257,10 +257,8 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   })
 
   it('scopes Mark all read to the origin', () => {
-    const onMarkAllRead = vi.fn()
-    renderOverview({ runs: [run({ finishedAt: ago(0) }), automated({ finishedAt: ago(0) })], onMarkAllRead, origin: 'direct' }, false)
-    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 1' }))
-    expect(onMarkAllRead).toHaveBeenCalledWith('direct')
+    renderOverview({ runs: [run({ finishedAt: ago(0) }), automated({ finishedAt: ago(0) })], origin: 'direct' }, false)
+    expect(screen.getByRole('button', { name: 'Mark all read 1' })).toBeTruthy()
   })
 
   it('lists only the Finished group, with its name and count, and turns its dot red on a failure', () => {

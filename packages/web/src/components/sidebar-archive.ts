@@ -29,23 +29,28 @@ export function archivedToastMessage(input: { title: string } | { count: number 
  * Undo: unarchive every id, then re-pin each one that was pinned. The pin has to come after the
  * unarchive because the server refuses to pin an archived run. Ids run in parallel, the two calls
  * per id in sequence, and every call settles; failures show ONE danger toast with the server's
- * own message. `projectId` is the one captured when the archive happened — the user may be
- * standing in another project by the time they press Undo.
+ * own message, after the `title` when it is for one named task. `address` is the one captured when
+ * the archive happened: the user may be in another project by the time they press Undo.
+ * Resolves whether every task is back.
  */
 export async function undoArchive(
-  projectId: string | undefined,
+  address: ProjectAddress,
   ids: readonly string[],
   pinnedIds: readonly string[],
-): Promise<void> {
+  title?: string,
+): Promise<boolean> {
   const pinned = new Set(pinnedIds)
   const results = await Promise.allSettled(
     ids.map(async (id) => {
-      await archiveRun(runAddress(id, { projectId }), false)
-      if (pinned.has(id)) await pinRun(runAddress(id, { projectId }), true)
+      await archiveRun(runAddress(id, address), false)
+      if (pinned.has(id)) await pinRun(runAddress(id, address), true)
     }),
   )
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-  if (failed) toast(failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.', { tone: 'danger' })
+  if (!failed) return true
+  const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
+  toast(title === undefined ? reason : `${title}: ${reason}`, { tone: 'danger' })
+  return false
 }
 
 /** True when focus has nowhere useful to be: nothing, <body>, or a node that left the page. */
@@ -110,7 +115,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
     toast(message, {
       action: {
         label: 'Undo',
-        onAction: () => void undoArchive(projectId, ids, pinnedIds).finally(() => void refresh(scope)),
+        onAction: () => void undoArchive(projectAddress({ projectId: scope }), ids, pinnedIds).finally(() => void refresh(scope)),
       },
     })
 

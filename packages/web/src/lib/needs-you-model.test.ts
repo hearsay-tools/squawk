@@ -53,7 +53,7 @@ describe('needsYouGroups', () => {
     expect(groups.map(group => group.run.id)).toEqual([
       'permission', 'question', 'new reply', 'review', 'operator', 'optional',
     ])
-    expect(groups.filter(group => !group.failed)).toHaveLength(listCounts(runs).waiting)
+    expect(groups).toHaveLength(listCounts(runs).waiting)
     expect(groups.some(group => group.run.id === 'failure')).toBe(false)
   })
 
@@ -116,7 +116,7 @@ describe('needsYouGroups', () => {
   it('keeps failure with an open card in the main list', () => {
     const failed = run('failed', { status: RUN_STATUS.failed, finishedAt: late, error: 'Stopped', openCards: [manual] })
     expect(needsYouGroups([failed])).toMatchObject([{
-      run: failed, failed: false, since: late,
+      run: failed, since: late,
       rows: [{ kind: 'failed', title: 'Stopped', required: false }, { card: manual }],
     }])
   })

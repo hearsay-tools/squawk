@@ -1,13 +1,12 @@
 import './task-lists.css'
 
 import * as React from 'react'
-import { ListChecksIcon, SearchXIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { CenteredState } from '@/components/centered-state'
 import { Count } from '@/components/data-primitives'
-import { ArchiveIcon, LayersIcon, PlusIcon } from '@/components/design-icons'
+import { LayersIcon, PlusIcon } from '@/components/design-icons'
 import { PageShellActionButton, PageShellSparseFooter, TablePage, pageShellDensity, stationPageHeading } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
@@ -21,8 +20,11 @@ import type { TaskRowModel } from '@/lib/task-model'
 import { groupTaskRows, type TaskStatusGroup } from '@/lib/task-origin'
 import { TaskTitleEditorProvider } from '@/lib/task-title-editor'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { MarkAllReadButton, useMarkAllRead } from './hangar/mark-all-read'
 import { UnreadResults } from './hangar/unread-results'
-import type { FinishedEmpty, FinishedLoad, FinishedSource } from './finished-source'
+import { BulkActionErrorAlert } from './global-tasks-states'
+import { EmptyList } from './finished-empty'
+import type { FinishedLoad, FinishedSource } from './finished-source'
 import {
   ListCount,
   TaskBulkActions,
@@ -36,6 +38,7 @@ import {
 
 const SUMMARY_COLUMNS = unifiedTableColumns()
 const NO_GROUPS: TaskStatusGroup<TaskRowModel>[] = []
+const NO_RESULTS: FinishedSource['unread']['shown'] = []
 const NO_RUNS: readonly RunSummary[] = []
 const noRename = () => undefined
 
@@ -79,15 +82,16 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
   const groups = React.useMemo(() => (sections ? NO_GROUPS : groupTaskRows(rows, view)), [sections, rows, view])
   const list: FinishedList = { desktop, resources, groups, showReferences: referencesVisible(source, groups) }
   const ready = load.state === 'ready'
+  const markAll = useMarkAllRead(ready && view === 'active' ? source.unread.shown : NO_RESULTS)
 
   return (
     <TablePage
       route={fixed.route}
-      density={ready ? pageShellDensity(rows.length) : 'full'}
+      density={ready ? pageShellDensity(rows.length + source.unread.shown.length) : 'full'}
       headerSpacing="compact"
       rootProps={rootProps(source, resources)}
       bodyClassName="gap-3"
-      header={finishedHeader(context, source, useTaskHeaderScope(source.scope.label, source.scope.pending))}
+      header={finishedHeader(context, source, useTaskHeaderScope(source.scope.label, source.scope.pending), markAll)}
       sparseFooter={ready && rows.length > 0 ? <FinishedFooter source={source} /> : undefined}
     >
       <TaskListFocusBoundary
@@ -96,10 +100,12 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
         visibilityRevision={JSON.stringify([BUCKET_ORDER.map(folds.isCollapsed), view, columns.expanded])}
         className="flex min-w-0 flex-1 flex-col gap-3"
       >
+        <BulkActionErrorAlert message={markAll.error} onDismiss={markAll.dismissError} />
+        {source.notices}
+        {ready && view === 'active' ? <UnreadResults key={source.unread.scope} marked={markAll.accepted} source={source.unread} now={source.now} showCost={source.metrics.cost} /> : null}
         <FinishedControls source={source} list={list} onToggleResources={() => setResources((shown) => !shown)} />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           {source.facets?.bar}
-          {source.notices}
           <FinishedResults source={source} list={list} />
           {source.afterList}
         </div>
@@ -114,7 +120,7 @@ function referencesVisible({ folds, sections }: FinishedSource, groups: Finished
   return shown.some(({ rows }) => rows.some((row) => row.references.length > 0))
 }
 
-function finishedHeader(context: React.ContextType<typeof StationPageContext>, source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>) {
+function finishedHeader(context: React.ContextType<typeof StationPageContext>, source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>, markAll: ReturnType<typeof useMarkAllRead>) {
   const { bulk, count, fixed, newTaskTo, setView, tabCounts, view } = source
   const tabs = (
     <TaskViewTabs
@@ -127,11 +133,14 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   )
   const heading = stationPageHeading(context, {
     station: 'finished',
-    loadFailed: source.load.state === 'failed' || source.unread?.incomplete === true,
+    loadFailed: source.load.state === 'failed' || source.unread.unreadable.length > 0,
     scope: scope.scope ?? false,
   })
   return {
     ...heading,
+    subtitle: heading.subtitle || markAll.rows.length > 0
+      ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{heading.subtitle}<MarkAllReadButton all={markAll} /></span>
+      : undefined,
     ...taskListHeader({ ready: scope.ready, status: tabs }),
     secondaryActions: <TaskBulkActions surface="desktop" view={view} {...bulk} />,
     primaryAction:
@@ -208,10 +217,12 @@ function FinishedResults({ source, list }: { source: FinishedSource; list: Finis
       ? <TasksLoading error={load.message} onRetry={load.retry} />
       : <TasksLoading label={fixed.loadingLabel} />
   }
-  const unreadColumn = source.unread ? <UnreadResults {...source.unread} now={source.now} /> : null
-  if (rows.length === 0) return <>{unreadColumn}{!source.unread?.rows.length && empty ? <EmptyList source={source} empty={empty} /> : null}</>
-  if (sections) return <>{unreadColumn}<SectionedRows source={source} list={list} sections={sections} /></>
-  return <>{unreadColumn}{list.groups.map((group) => (
+  if (rows.length === 0) {
+    if (view === 'active' && source.unread.shown.length > 0) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results yet.'}</p>
+    return empty ? <EmptyList source={source} empty={empty} /> : null
+  }
+  if (sections) return <SectionedRows source={source} list={list} sections={sections} />
+  return list.groups.map((group) => (
     <StatusGroupSection
       key={group.label}
       id={`${fixed.groupIdPrefix}-${view}-${group.label.replaceAll(' ', '-')}`}
@@ -226,7 +237,7 @@ function FinishedResults({ source, list }: { source: FinishedSource; list: Finis
       <FinishedRows source={source} list={list} rows={group.rows} />
     </StatusGroupSection>
   ))
-}</>}
+}
 
 /** The rows under a reader's own grouping: pins first in each, and one visible table head. */
 function SectionedRows({
@@ -306,42 +317,6 @@ function FinishedRows({
       {...fixed.table}
       {...table}
     />
-  )
-}
-
-const EMPTY_ICON: Record<FinishedEmpty['kind'], React.ReactNode> = {
-  'search-miss': <SearchXIcon />,
-  archive: <ArchiveIcon />,
-  'no-tasks': <ListChecksIcon />,
-}
-
-function EmptyList({ source: { newTaskTo }, empty }: { source: FinishedSource; empty: FinishedEmpty }) {
-  const invite = empty.inviteTask === true
-  return (
-    <div data-slot="tasks-empty" data-empty-kind={empty.kind} className="flex flex-1 flex-col">
-      <CenteredState
-        heading="h2"
-        icon={EMPTY_ICON[empty.kind]}
-        tone={invite ? 'primary' : 'neutral'}
-        backdrop={invite}
-        title={empty.title}
-        subtitle={empty.subtitle}
-        actions={
-          empty.onShowAll ? (
-            <Button variant="outline" data-action="clear-task-filters" onClick={empty.onShowAll}>
-              Show all tasks
-            </Button>
-          ) : invite && newTaskTo !== null ? (
-            <Button asChild>
-              <Link to={newTaskTo}>
-                <PlusIcon aria-hidden="true" />
-                New task
-              </Link>
-            </Button>
-          ) : undefined
-        }
-      />
-    </div>
   )
 }
 

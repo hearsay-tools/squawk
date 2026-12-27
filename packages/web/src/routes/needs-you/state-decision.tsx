@@ -1,19 +1,23 @@
 import { useEffect, useLayoutEffect } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { archiveRun } from '@/api/client'
 import { onLiveReconcile } from '@/api/live-coordinator'
 import { queryKeys, useProjectRun } from '@/api/queries'
+import { runAddress } from '@/api/run-address'
 import { dropFinishVerdict } from '@/api/run-detail-refresh'
+import { ArchiveIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { toast } from '@/components/ui/toaster'
 import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
 import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
 import { useDecisionDraft } from '@/lib/decision-drafts'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
 import { runTitle } from '@/lib/task-groups'
-import { Failure } from '@/routes/hangar/failure'
+import { ContinueForm } from '@/routes/hangar/continue-form'
 import { useDecisionDelivery } from './decision-delivery'
 import { stateVersion } from '@/lib/decision-drafts'
 
@@ -81,6 +85,43 @@ function Reply({
   )
 }
 
+/** A failed task that is on Tower because it has an open card. */
+function Failure({ run, projectId, title, version, onResolved }: {
+  run: ApiRun
+  projectId: string
+  /** What the row says already. */
+  title: string
+  version: string
+  onResolved: () => void
+}) {
+  const queryClient = useQueryClient()
+  const mutate = useDecisionMutation()
+  const store = useDecisionDraft(projectId, run.id, 'failed', version)
+  const done = (words: string) => {
+    store.clear()
+    toast(words)
+    onResolved()
+  }
+  const archive = useMutation({
+    mutationFn: () => archiveRun(runAddress(run.id, { projectId }), true),
+    onSuccess: () => {
+      done('Failed task archived.')
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
+    },
+  })
+  return <div data-slot="failed-triage" className="flex flex-col gap-3">
+    {run.error && run.error !== title ? <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
+      <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
+      <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{run.error}</pre>
+    </div> : null}
+    <ContinueForm run={run} address={{ projectId }} draft={store} action="Retry task" onSent={() => done('Task resumed.')}>
+      <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, undefined)}>
+        <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
+      </Button>
+    </ContinueForm>
+  </div>
+}
+
 type DetailNotice = { setDetailStale: (shown: boolean) => void; dismiss: () => void }
 
 // Keep observing both reads: a later matching wait must become answerable without a reload.
@@ -116,7 +157,7 @@ export function StateDecision({ projectId, runId, row, version, onResolved, setD
   if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
   return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, row.kind, version]}>
     {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
-      : row.kind === 'failed' ? <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
+      : row.kind === 'failed' ? <Failure projectId={projectId} title={row.title} run={run} version={version} onResolved={onResolved} />
       : <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />}
   </DecisionWrite>
 }

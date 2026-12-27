@@ -83,7 +83,7 @@ export interface TowerDecision {
 /** The decisions of one scope. Their number is the Tower count (`needsYouDecisionCount`). */
 export function towerDecisions(runs: readonly (RunSummary & { projectId?: string })[]): TowerDecision[] {
   const projects = new Map(runs.map((run) => [run, run.projectId]))
-  return needsYouGroups(runs).flatMap(({ failed, run, rows, since }) => failed ? [] : rows.map((row) => ({
+  return needsYouGroups(runs).flatMap(({ run, rows, since }) => rows.map((row) => ({
     key: JSON.stringify([projects.get(run) ?? null, run.id, row.id]),
     title: runTitle(run),
     kind: cardKindLabel(row.kind),

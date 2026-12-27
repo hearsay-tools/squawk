@@ -717,7 +717,7 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
       const list = useRuns()
       return <MemoryRouter><Profiler id="overview" onRender={() => { overviewCommits++ }}>
         <TasksOverview runs={list.data} view="active" onViewChange={() => undefined}
-          onArchiveFinished={() => undefined} onMarkAllRead={() => undefined}
+          onArchiveFinished={() => undefined}
           onRename={() => undefined} />
       </Profiler></MemoryRouter>
     }
