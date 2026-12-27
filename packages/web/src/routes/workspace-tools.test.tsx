@@ -57,13 +57,19 @@ describe('Workspace tools', () => {
     expect(screen.getByRole('link', { name: 'Browse plugins' })).toBeTruthy()
   })
 
-  it('says that the server reported no tools after an empty recheck, and keeps the rows in place', async () => {
+  it('stops checking after an empty recheck, keeps the rows in place, and drops the message when the tools arrive', async () => {
     mocks.answer = 'empty'
     mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [] } })
-    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    const { container, rerender } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
     await waitFor(() => expect(container.querySelector('[data-slot="recheck-status"]')?.textContent).toMatch(/ — the server has not reported any tools yet\.$/))
-    expect(container.querySelector('[data-slot="tool-row-pending"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="tool-row-pending"] [data-slot="skeleton"]')?.className).toContain('animate-none')
+    expect(screen.queryByText('Checking installed tools…')).toBeNull()
+
+    mocks.answer = 'checks'
+    rerender(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(container.querySelector('[data-slot="tool-row"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="recheck-status"]')).toBeNull()
   })
 
   it('shows the error, and no pending rows, when the checks could not be read', () => {

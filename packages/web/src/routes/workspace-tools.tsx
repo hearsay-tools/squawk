@@ -53,13 +53,13 @@ function ToolName({ name, runners, tone, shape }: { name: string; runners: Runne
 
 /** The rows before the probes answer: the same tools at the height of an installed row, so only
  *  the hint of a missing tool still moves the sections below. */
-function PendingToolRows({ runners }: { runners: RunnersResponse | undefined }) {
+function PendingToolRows({ runners, checking }: { runners: RunnersResponse | undefined; checking: boolean }) {
   return (
     <dl aria-hidden="true" className={TOOL_ROWS_CLASS}>
       {probedToolNames(runners).map((name) => (
         <div key={name} data-slot="tool-row-pending" data-tool={name} className={TOOL_ROW_CLASS}>
           <ToolName name={name} runners={runners} tone="neutral" shape="ring" />
-          <dd className="flex h-lh items-center"><Skeleton className="h-3 w-24" /></dd>
+          <dd className="flex h-lh items-center"><Skeleton className={checking ? 'h-3 w-24' : 'h-3 w-24 animate-none'} /></dd>
         </div>
       ))}
     </dl>
@@ -174,8 +174,8 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
       </div>
       {health.isError ? <p role="alert" className="text-sm text-semantic-red">Could not refresh tool diagnostics. Recheck to retry.</p> : null}
       {!checks && !health.isError ? <>
-        <p role="status" className="sr-only">Checking installed tools…</p>
-        <PendingToolRows runners={runners} />
+        {recheckStatus ? null : <p role="status" className="sr-only">Checking installed tools…</p>}
+        <PendingToolRows runners={runners} checking={!recheckStatus} />
       </> : null}
       {checks ? <dl className={TOOL_ROWS_CLASS}>
         {checks.map((check) => {
@@ -266,13 +266,13 @@ export function WorkspaceToolsRoute() {
   const runners = registered.data
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
   const [copying, setCopying] = useState(false)
-  const [recheckStatus, setRecheckStatus] = useState<string | null>(null)
+  const [recheck, setRecheck] = useState<{ checks: ReadonlyArray<{ available: boolean }>; at: Date } | null>(null)
   const recheckTools = async () => {
-    setRecheckStatus(null)
+    setRecheck(null)
     const result = await health.refetch()
     // A failed recheck keeps the section's error alert and says nothing here.
     if (result.isError || !result.data) return
-    setRecheckStatus(recheckSummary(result.data.checks, new Date()))
+    setRecheck({ checks: result.data.checks, at: new Date() })
   }
   const copyDiagnostics = async () => {
     if (!health.data || copying) return
@@ -292,6 +292,8 @@ export function WorkspaceToolsRoute() {
   }
 
   const checks = reportedChecks(health)
+  // An empty recheck is old news once the server pushes its tools.
+  const recheckStatus = recheck && (recheck.checks.length > 0 || !checks) ? recheckSummary(recheck.checks, recheck.at) : null
   return (
     <FormPage
       route="workspace-tools"
