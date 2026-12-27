@@ -286,6 +286,31 @@ describe('message answer interrupted before card close', () => {
     expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
   });
 
+  it('repairs a submitted message before failed recovery cancels its last wait', async () => {
+    const { id, askSeq, wire } = await ask();
+    const append = store.eventLog.appendEvent.bind(store.eventLog);
+    const stop = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+      if (event.type === 'card.submitted') throw new Error('before projection');
+      return append(runId, event);
+    });
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('before projection');
+    stop.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    store.persistence.flush();
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    disk[0].status = RUN_STATUS.failed;
+    await restart(false, disk, eventCheckpoint());
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
+      expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
+      expect(store.eventLog.readEvents(id).filter(e => e.type === 'card.submitted')).toHaveLength(1);
+      expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toMatchObject([{ askSeq, answer }]);
+      expect(manager.isActive(id)).toBe(false);
+      expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    }
+  });
+
   it('retains a committed long answer on a failed run without waking it', async () => {
     const { id, askSeq, wire } = await ask();
     const text = answer.repeat(100);
