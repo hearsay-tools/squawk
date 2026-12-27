@@ -2,13 +2,19 @@
 import { resetTestProvider, TEST_PROVIDER, testProvider } from '../core/execution-policy.testkit.ts';
 import { onRemovalRelease } from '../runs/removal-release-probe.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
+import type { AgentRunSpec, AgentSession, SessionOptions } from '../core/agent-runner.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import '../runners/claude/claude-runner.testkit.ts';
+import { onlyRunner, useRunners } from '../core/runners-under-test.testkit.ts';
+import { AUTOSAVE_SUBJECT_PREFIX } from '../autosave-commit.ts';
+import { FIXTURE_BIN_ENV } from '../runners/fixture/data.testkit.ts';
+import { fixtureRunner } from '../runners/fixture/definition.testkit.ts';
+import { FixtureAdapter } from '../runners/fixture/fixture-adapter.testkit.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { pidExists, processStartToken } from '../core/process-stat.ts';
@@ -21,9 +27,8 @@ import { reclaimWorktree, reclaimWorktrees, rematerializeReclaimedWorktree } fro
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
-import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-claude.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { openExecutionWorktree } from '../workflows/run/run-workspace.ts';
-import { waitForProduct } from '../workflows/run-fixture.testkit.ts';
 import type { WorkflowDef } from '../workflows/types.ts';
 import {
   foreignControl,
@@ -38,7 +43,17 @@ import { createOwnedWorkspace, verifyOwnedWorkspace } from './workspace.ts';
 import { liveGitDir } from './workspace-git.ts';
 import { readIdentityFile, readReceipt, receiptLocation } from './workspace-record.ts';
 import { WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
-sealTestRunners();
+
+/** Each session leaves one line of work in its checkout, so a settled task holds an autosave commit. */
+class WorkingFixtureAdapter extends FixtureAdapter {
+  override startSession(spec: AgentRunSpec, onEvent?: Parameters<FixtureAdapter['startSession']>[1], opts?: SessionOptions): AgentSession {
+    appendFileSync(join(spec.cwd, 'notes.md'), 'session work\n');
+    return super.startSession(spec, onEvent, opts);
+  }
+}
+useRunners(onlyRunner(fixtureRunner, () => new WorkingFixtureAdapter()));
+sealTestRunners(fixtureRunner);
+const FIXTURE_MOCK_BIN = fileURLToPath(new URL('../../scripts/mock-fixture-runner.mjs', import.meta.url));
 
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
@@ -48,6 +63,12 @@ function git(cwd: string, ...args: string[]): string {
 
 function branchExists(root: string, branch: string): boolean {
   try { execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: root }); return true; } catch { return false; }
+}
+
+/** The autosave commits of `branch` since `main`, and the session lines its tip holds. */
+function autosavedWork(root: string, branch: string): { commits: number; sessions: number } {
+  const subjects = git(root, 'log', '--format=%s', `main..${branch}`).split('\n').filter(subject => subject.startsWith(AUTOSAVE_SUBJECT_PREFIX));
+  return { commits: subjects.length, sessions: git(root, 'show', `${branch}:notes.md`).split('\n').length };
 }
 
 function isPidAlive(pid: number): boolean {
@@ -744,6 +765,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     beforeEach(() => {
       vi.stubEnv('HSQ_DRY_RUN', '1');
       vi.stubEnv('HSQ_AUTONAME', '0');
+      vi.stubEnv(FIXTURE_BIN_ENV, FIXTURE_MOCK_BIN);
     });
 
     afterEach(async () => {
@@ -780,7 +802,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const manager = createFixtureManager(store, root);
 
       // 1. Create -> reclaim -> Continue (rematerialize) -> DELETE.
-      const started = manager.startRun(workflow, { task: 'mock:cezar-done plain owned task' });
+      const started = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done plain owned task' });
       expect(started.workspace).toMatchObject({ kind: 'owned', branch: `cez/${started.id.slice(0, 8)}` });
       const run = await waitUntilSettled(manager, store, started.id);
       expect(run.status).toBe('done');
@@ -798,10 +820,12 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         `${run.id}.scope.json`,
       ]);
 
+      expect(autosavedWork(root, owned.branch)).toEqual({ commits: 1, sessions: 1 });
+
       // Reclaim directory -> branch & receipt kept, reclaimedAt stamped.
       expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toEqual(expect.any(String));
       expect(existsSync(owned.path)).toBe(false);
-      expect(branchExists(root, owned.branch)).toBe(true);
+      expect(autosavedWork(root, owned.branch)).toEqual({ commits: 1, sessions: 1 });
       expect((await readReceipt(loc))?.reclaimedAt).toEqual(expect.any(String));
 
       // Continue rematerializes, writes marker, updates receipt.gitDir atomically, and succeeds.
@@ -815,6 +839,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(store.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
 
       // DELETE removes worktree, branch, run, and all S5 sidecars cleanly after rematerialization.
+      expect(autosavedWork(root, owned.branch)).toEqual({ commits: 2, sessions: 2 });
       const deleted = await removeTaskWorkspace(root, store, run.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
       expect(deleted).toMatchObject({ state: 'complete', remaining: [] });
       expect(store.retention.deleteRun(run.id)).toBe(true);
@@ -825,10 +850,11 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(sidecarsFor(projectPaths(root).write, run.id)).toEqual([]);
 
       // 2. Create -> remove-worktree removes worktree & branch cleanly while keeping the run record.
-      const forRm = manager.startRun(workflow, { task: 'mock:cezar-done remove wt' });
+      const forRm = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done remove wt' });
       const rmRun = await waitUntilSettled(manager, store, forRm.id);
       const rmPath = rmRun.worktreePath!;
       const rmBranch = rmRun.branch!;
+      expect(autosavedWork(root, rmBranch)).toEqual({ commits: 1, sessions: 1 });
       const rmRes = await removeTaskWorkspace(root, store, forRm.id, removeOpts({ captureResult: true, recordSurvives: true }));
       expect(rmRes).toMatchObject({ state: 'complete', remaining: [] });
       expect(existsSync(rmPath)).toBe(false);
@@ -839,7 +865,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     it('sets project workspace for --no-worktree and non-Git tasks without receipts, writes S5 sidecars, and deletes cleanly', async () => {
       const baseSha = git(root, 'rev-parse', 'HEAD');
       const manager = createFixtureManager(store, root);
-      const noWt = manager.startRun(workflow, { task: 'mock:cezar-done no worktree', worktree: false });
+      const noWt = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done no worktree', worktree: false });
       expect(noWt.workspace).toEqual({ kind: 'project' });
       const settledNoWt = await waitUntilSettled(manager, store, noWt.id);
       expect(settledNoWt.workspace).toEqual({ kind: 'project', path: realpathSync(root), baselineSha: baseSha });
@@ -860,7 +886,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const nonGitStore = RunStore.open(projectPaths(nonGit).write);
       try {
         const nonGitMgr = createFixtureManager(nonGitStore, nonGit);
-        const plain = nonGitMgr.startRun(workflow, { task: 'mock:cezar-done non git' });
+        const plain = nonGitMgr.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done non git' });
         expect(plain.workspace?.kind).toBe('owned');
         const settledNonGit = await waitUntilSettled(nonGitMgr, nonGitStore, plain.id);
         expect(settledNonGit.workspace).toEqual({ kind: 'project', path: realpathSync(nonGit) });
@@ -882,7 +908,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     it('fails closed on Continue for tampered/symlinked receipt or marker and keeps pre-E4 Continue receipt-free', async () => {
       const manager = createFixtureManager(store, root);
       const checkTamper = async (mode: 'tamper-receipt' | 'symlink-receipt' | 'symlink-marker') => {
-        const started = manager.startRun(workflow, { task: `mock:cezar-done ${mode}` });
+        const started = manager.startRun(workflow, { runner: 'fixture', task: `mock:cezar-done ${mode}` });
         const run = await waitUntilSettled(manager, store, started.id);
         const owned = await verifyOwnedWorkspace(root, run);
         const loc = await receiptLocation(root, owned);
@@ -924,9 +950,9 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const legacyStore = RunStore.open(projectPaths(legacyRepo).write);
       try {
         const legacyMgr = createFixtureManager(legacyStore, legacyRepo);
-        const rec = legacyStore.createRun({ title: 'pre-e4', workflow: 's4-plain', task: 'work', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
+        const rec = legacyStore.createRun({ title: 'pre-e4', workflow: 's4-plain', runner: 'fixture', task: 'work', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
         const wt = await createWorktree(legacyRepo, rec.id, 'main');
-        legacyStore.updateStep(rec.id, 'task', { status: STEP_STATUS.done, sessionId: 'sess-legacy', backend: 'claude' });
+        legacyStore.updateStep(rec.id, 'task', { status: STEP_STATUS.done, sessionId: 'sess-legacy', backend: 'fixture' });
         setRunStatus(legacyStore, rec.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined });
         expect(legacyMgr.continueRun(rec.id, { text: 'mock:cezar-done pre-e4 continue' })).toMatchObject({ ok: true });
         const legacyDone = await waitUntilSettled(legacyMgr, legacyStore, rec.id, 2);
@@ -950,7 +976,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         git(root, 'branch', `cez/${created.id.slice(0, 8)}`, 'main');
         return created;
       });
-      const branchCollide = manager.startRun(workflow, { task: 'mock:cezar-done branch collision' });
+      const branchCollide = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done branch collision' });
       const failedBranch = await waitUntilSettled(manager, store, branchCollide.id);
       expect(failedBranch.status).toBe('failed');
       expect(failedBranch.error).toContain('worktree creation failed');
@@ -966,7 +992,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         writeFileSync(collidingFile, 'preserve me\n');
         return created;
       });
-      const pathCollide = manager.startRun(workflow, { task: 'mock:cezar-done path collision' });
+      const pathCollide = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done path collision' });
       const failedPath = await waitUntilSettled(manager, store, pathCollide.id);
       expect(failedPath.status).toBe('failed');
       expect(failedPath.error).toContain('worktree creation failed');
@@ -989,13 +1015,14 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         const noReflogStore = RunStore.open(projectPaths(noReflogRepo).write);
         try {
           const mgr = createFixtureManager(noReflogStore, noReflogRepo);
-          const started = mgr.startRun(workflow, { task: 'mock:cezar-done no reflog' });
+          const started = mgr.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done no reflog' });
           const settled = await waitUntilSettled(mgr, noReflogStore, started.id);
           expect(settled.status).toBe('done');
           expect(settled.worktreePath).toBeTruthy();
           expect(settled.workspace).toBeUndefined();
           expect(existsSync(join(noReflogRepo, '.git', 'cezar-owned-workspaces'))).toBe(false);
           expect(warn).toHaveBeenCalledWith(expect.stringContaining('core.logAllRefUpdates is disabled'));
+          expect(autosavedWork(noReflogRepo, settled.branch!)).toEqual({ commits: 1, sessions: 1 });
           const removed = await removeTaskWorkspace(noReflogRepo, noReflogStore, settled.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
           expect(removed).toMatchObject({ state: 'complete', remaining: [] });
           expect(existsSync(settled.worktreePath!)).toBe(false);
@@ -1073,7 +1100,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
 
       // B3 & B4 & C1: Continue refuses a manually recreated checkout on the retained branch (no rematerializing proof),
       // recovers a genuine crash right after rematerializing intent + git worktree add, and clears stale worktreeReclaimedAt.
-      const started = manager.startRun(workflow, { task: 'mock:cezar-done b3 b4 c' });
+      const started = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done b3 b4 c' });
       const run = await waitUntilSettled(manager, store, started.id);
       const owned = await verifyOwnedWorkspace(root, run);
       const loc = await receiptLocation(root, owned);
@@ -1110,6 +1137,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(afterB4.worktreeReclaimedAt).toBeUndefined();
 
       // C: Continue after a successful Remove worktree fails closed with the removal-specific message.
+      expect(autosavedWork(root, owned.branch)).toEqual({ commits: 3, sessions: 3 });
       const rmRes = await removeTaskWorkspace(root, store, run.id, removeOpts({ captureResult: true, recordSurvives: true }));
       expect(rmRes).toMatchObject({ state: 'complete', remaining: [] });
       expect(manager.continueRun(run.id, { text: 'mock:cezar-done after remove' })).toMatchObject({ ok: true });
@@ -1123,9 +1151,10 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const trackedRunIds: string[] = [];
       try {
         // 1. Live daemon in plain owned scope: reclaim skips while populated, then remove-worktree stops it.
-        const rmTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope remove' });
+        const rmTarget = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done plain scope remove' });
         trackedRunIds.push(rmTarget.id);
         const rmRun = await waitUntilSettled(manager, store, rmTarget.id);
+        expect(autosavedWork(root, rmRun.branch!)).toEqual({ commits: 1, sessions: 1 });
         const rmDaemon = spawnHoldProcess();
         liveChildren.push(rmDaemon);
         const rmScope = store.taskExecutions.spawnScope(rmRun.id);
@@ -1146,9 +1175,10 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         expect(branchExists(root, rmRun.branch!)).toBe(false);
 
         // 2. Live daemon in plain owned scope on DELETE: stops daemon, deletes worktree, branch, run, and sidecars.
-        const delTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope delete' });
+        const delTarget = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done plain scope delete' });
         trackedRunIds.push(delTarget.id);
         const delRun = await waitUntilSettled(manager, store, delTarget.id);
+        expect(autosavedWork(root, delRun.branch!)).toEqual({ commits: 1, sessions: 1 });
         const delDaemon = spawnHoldProcess();
         liveChildren.push(delDaemon);
         store.taskExecutions.spawnScope(delRun.id)!.started(delDaemon.pid!);
@@ -1164,9 +1194,10 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         expect(sidecarsFor(projectPaths(root).write, delRun.id)).toEqual([]);
 
         // 3. Reclaim succeeds once the plain task's populated scope clears.
-        const recTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope reclaim' });
+        const recTarget = manager.startRun(workflow, { runner: 'fixture', task: 'mock:cezar-done plain scope reclaim' });
         trackedRunIds.push(recTarget.id);
         const recRun = await waitUntilSettled(manager, store, recTarget.id);
+        expect(autosavedWork(root, recRun.branch!)).toEqual({ commits: 1, sessions: 1 });
         const recDaemon = spawnHoldProcess();
         liveChildren.push(recDaemon);
         store.taskExecutions.spawnScope(recRun.id)!.started(recDaemon.pid!);
