@@ -371,7 +371,7 @@ export interface InputDeliveryPeers {
   readonly workerQuestions: WorkerQuestions;
   readonly questionSettlement: Pick<QuestionSettlement, 'answered' | 'accepted'>;
   readonly waitEngine: WaitEngine;
-  readonly questionCards: Pick<QuestionCards, 'answerQuestionCard'>;
+  readonly questionCards: Pick<QuestionCards, 'answerQuestionCard' | 'reconcileAnswerTarget'>;
   readonly recoveryGate: RecoveryGate;
   readonly subagentWaits: Pick<SubagentWaits, 'endParkHold'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'settleTurn' | 'boundaryTurn'>;
@@ -845,6 +845,7 @@ export class InputDelivery {
    *  checked when given), delivers via live wire or scheduler continuation, records
    *  `human-input-delivered`, resolves `HumanWaitEntry`, and retires any unread supervisor notice. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    if (opts.source === 'user' && opts.askSeq !== undefined) this.peers.questionCards.reconcileAnswerTarget(taskId, opts.askSeq);
     const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
     if (target) return this.answerQuestionCardTarget(taskId, target, opts);
     return this.executeAnswerPendingQuestion(taskId, opts);

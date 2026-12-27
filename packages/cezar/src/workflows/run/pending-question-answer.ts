@@ -275,7 +275,7 @@ function currentMessageCard(run: RunRecord | undefined, attempt: CardMessageAtte
 export function canHandOffMessage(store: RunStore, attempt: CardMessageAttempt): boolean {
   if (store.unavailable || store.claims.writeRefusal(attempt.runId)) return false;
   const run = store.getRun(attempt.runId);
-  return !!run && !run.stopping && !run.archived && ['queued', 'running', 'waiting'].includes(run.status)
+  return !!run && !run.stopping && ['queued', 'running', 'waiting'].includes(run.status)
     && !!currentMessageCard(run, attempt);
 }
 

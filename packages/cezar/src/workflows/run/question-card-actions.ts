@@ -24,8 +24,8 @@ import {
   openCardBarrierWait,
 } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
-import { messageBinding, whileSendingMessage, type CardMessageAttempt } from './pending-question-answer.ts';
-import { canReconcileMessage } from './question-card-bridge.ts';
+import { messageBinding, sendingMessage, whileSendingMessage, type CardMessageAttempt } from './pending-question-answer.ts';
+import { canReconcileMessage, recoverMessage } from './question-card-bridge.ts';
 import { reopenedCard } from './card-helpers.ts';
 import {
   askCardKey,
@@ -33,6 +33,7 @@ import {
   closeQuestionCard,
   isAgentQuestionCard,
   openQuestionCards,
+  questionCardOfAsk,
   type QuestionCardClose,
 } from './question-cards.ts';
 import type { QuestionSettlement } from './question-settlement.ts';
@@ -259,6 +260,22 @@ export class QuestionCards {
     return card;
   }
 
+  /** Archive does not cancel a blocking question, but archived rows skip startup recovery.
+   * Reconcile just the explicitly addressed attempt, even if the user has since restored it. */
+  reconcileAnswerTarget(runId: string, askSeq: number): void {
+    const store = this.context.store;
+    if (this.context.disposed() || store.unavailable) return;
+    const run = store.getRun(runId);
+    const card = questionCardOfAsk(run, askSeq);
+    if (!run || card?.phase !== 'submitting' || !card.submittedValues?.messageBinding || !card.submitToken) return;
+    if (sendingMessage(card.submitToken) || !canReconcileMessage(run) || !this.claimFamily(run)) return;
+    if (card.submittedValues.acceptedMessage === undefined) {
+      this.reopenUnproven({ runId, cardId: card.id, token: card.submitToken, askSeq });
+    } else {
+      recoverMessage(store, this.host.waitEngine, runId, card);
+    }
+  }
+
   /**
    * Answer one open question card with text (spec R3, R4): `task_send {askSeq}`, `worker answer
    * --ask N`, an operator message bound to its `askSeq`, or the plain message that answers the one
@@ -358,7 +375,7 @@ export class QuestionCards {
   }
 
   /** A throw can follow a committed receipt. Re-read under the claim before allowing manual retry. */
-  private reopenUnproven(attempt: CardMessageAttempt): void {
+  private reopenUnproven(attempt: Omit<CardMessageAttempt, 'text'>): void {
     const store = this.context.store;
     if (store.unavailable || store.claims.writeRefusal(attempt.runId)) return;
     const run = store.getRun(attempt.runId);

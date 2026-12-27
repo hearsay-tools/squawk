@@ -116,7 +116,7 @@ function recoveredQuestionOutcome(
 /** Failed runs can Continue beside an unanswered card. Restoring the card does not
  * admit an answer until the run is live again. Never undo Stop or retirement. */
 export function canReconcileMessage(run: RunRecord): boolean {
-  return !run.stopping && !run.archived && !(run.delegation?.role === 'worker' && run.delegation.destroy)
+  return !run.stopping && !(run.delegation?.role === 'worker' && run.delegation.destroy)
     && (LIVE_STATUSES.has(run.status) || run.status === 'failed');
 }
 
@@ -131,14 +131,14 @@ function hasMessageReceipt(runId: string, card: SupervisorCard): boolean {
     && values?.messageBinding === messageBinding({ runId, cardId: card.id, askSeq, token });
 }
 
-function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard): boolean {
+export function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard): boolean {
   if (!hasMessageReceipt(runId, card)) return false;
   const run = store.getRun(runId);
   const answer = card.submittedValues?.messageAnswer;
   closeQuestionCard(store, waitEngine, runId, card.id, {
     phase: 'submitted', from: 'submitting', resolvedBy: 'operator', barrier: 'detach',
     answer: typeof answer === 'string' ? answer : undefined,
-    queueWake: run?.status !== 'failed' && (card.submittedValues?.acceptedMessage !== 'continue' || !atContinue.checkpoint(run)),
+    queueWake: !run?.archived && run?.status !== 'failed' && (card.submittedValues?.acceptedMessage !== 'continue' || !atContinue.checkpoint(run)),
   });
   return true;
 }

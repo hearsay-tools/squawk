@@ -47,6 +47,74 @@ async function reload() {
 describe('message answer interrupted before card close', () => {
   useWorkerWaitFixture({});
 
+  it.each(['before', 'during'])('delivers an image when archived %s submission', async timing => {
+    const { id, wire, askSeq } = await ask();
+    if (timing === 'before') store.archive.setArchived(id, true);
+    const append = store.eventLog.appendEvent.bind(store.eventLog);
+    const preparation = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+      const saved = append(runId, event);
+      if (timing === 'during' && event.type === 'user-message') store.archive.setArchived(id, true);
+      return saved;
+    });
+    expect(manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toMatchObject({ ok: true, state: 'delivered' });
+    preparation.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    expect(store.getRun(id)).toMatchObject({ archived: true, cards: [{ phase: 'submitted' }] });
+    store.archive.setArchived(id, false);
+    expect(manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq }).ok).toBe(false);
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+  });
+
+  it('keeps archive on refusal and restores only on accepted picked Continue', async () => {
+    const { id, askSeq, card } = await ask();
+    await reload();
+    store.archive.setArchived(id, true);
+    const input = { source: 'user' as const, text: answer, askSeq, continueWith: { runner: 'claude' as const, effort: 'high' as const } };
+    vi.spyOn(manager, 'continueRun').mockReturnValueOnce({ ok: false, error: 'refused' });
+    expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
+    expect(store.getRun(id)?.archived).toBe(true);
+    expect(store.getRun(id)?.cards?.[0]?.id).toBe(card.id);
+    expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
+    vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+    expect(manager.answerPendingQuestion(id, input).ok).toBe(true);
+    expect(store.getRun(id)).toMatchObject({ archived: false, effort: 'high', cards: [{ phase: 'submitted' }] });
+  });
+
+  it.each([true, false])('reconciles an archived attempt on explicit access (receipt: %s)', async accepted => {
+    const { id, askSeq, wire, card } = await ask();
+    store.archive.setArchived(id, true);
+    const input = { source: 'user' as const, text: answer, images, askSeq };
+    let disk: readonly unknown[] = [];
+    const update = store.updateRun.bind(store);
+    const stop = vi.spyOn(store, 'updateRun').mockImplementation((runId, patch) => {
+      const saved = update(runId, patch);
+      const scratch = patch.cards?.[0]?.submittedValues;
+      if (scratch?.messageBinding && Boolean(scratch.acceptedMessage) === accepted) {
+        store.persistence.flush();
+        disk = readPersistedRuns(join(root, '.ai/squawk'));
+        throw new Error('archive interruption');
+      }
+      return saved;
+    });
+    expect(() => manager.answerPendingQuestion(id, input)).toThrow('archive interruption');
+    stop.mockRestore();
+    if (accepted) await until(() => wire.inputs().includes('human-answer'));
+    await restart(false, disk, eventCheckpoint());
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      const resume = vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: false, error: 'refused' });
+      expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
+      expect(resume).toHaveBeenCalledTimes(accepted ? 0 : 1);
+      resume.mockRestore();
+      expect(store.getRun(id)).toMatchObject({ archived: true, cards: [{ id: card.id, phase: accepted ? 'submitted' : 'open' }] });
+      expect(manager.isActive(id)).toBe(false);
+      expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toHaveLength(accepted ? 1 : 0);
+    }
+    store.archive.setArchived(id, false);
+    expect(manager.answerPendingQuestion(id, { ...input, images: [] }).ok).toBe(!accepted);
+    expect(wire.inputs().match(/human-answer/g) ?? []).toHaveLength(accepted ? 1 : 0);
+  });
+
   it('detaches an accepted live image without a second send on either restart', async () => {
     const { id, wire, askSeq } = await ask();
     const stop = stopBeforeClose();
