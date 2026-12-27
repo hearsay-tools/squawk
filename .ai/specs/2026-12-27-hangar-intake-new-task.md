@@ -28,7 +28,7 @@ Read on `main` at `ec614cf37`.
 
 - **Finished today** is one table (`packages/web/src/routes/finished-page.tsx`). The code stands before the title. Order: pinned, unread, done, failed, cancelled. Within each, the task created last is first (`packages/web/src/lib/task-groups.ts`).
 - **Unread:** a done or failed task that is not archived and was not seen since it finished (`isUnread`, `packages/contract/src/run-predicates.ts`). A cancelled task is never unread. Opening the thread marks it read.
-- **Bulk archive** takes every finished task with no open card, unread ones too (`isSweepable`, same file). It has no "read only" scope.
+- **Bulk archive** takes every finished task, unread ones too, except one with an open card or with a card answer that is not delivered yet (`isSweepable`, same file). It has no "read only" scope.
 - **Retry with a note** exists only on Tower (`Failure`, `packages/web/src/routes/needs-you/state-decision.tsx`). It continues the last session, as the message field of a thread does. No action retries from one step.
 - **A summary has** the title, code, finish time, cost, diff, runner, pull request number, error, and a report headline if the task sent a report. It has the id of the current step. **It has not** the name of the failed step or the closing summary of a finished task; both are in the task detail.
 - **GitHub page:** issues and pull requests are two tabs with their own address, filters and paging. A row shows the newest live task of an issue. An open pull request row shows no review state, although a batched read for it exists (`ref-status`).
@@ -55,10 +55,10 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 ### 3. Hangar: read results
 
 - Newest finish first, pinned ones on top. Failed results keep the red cross. Cancelled tasks are here too, with their own glyph.
-- A row is a link to the task. Its menu has Pin, Mark unread and Archive. A read failed task is retried in its thread.
+- A row is a link to the task. Its menu has Pin, Mark unread and Archive. A cancelled task has no Mark unread, because it is never unread. A read failed task is retried in its thread.
 - From a page width of 1,100 px the list is a second column. Below that it follows the unread results.
 - **Search and Filter** stand over the list and also narrow the unread results. The filters are those of today: origin in a project; origin, host, project, tag, status and workflow on All projects. A filter never changes the heading or the count in the bar.
-- **Archive read results** archives what the list shows as read, never an unread result, and offers Undo.
+- **Archive read results** archives what the list shows as read, never an unread result, and offers Undo. As today, a task with a card answer that is not delivered yet stays in the list.
 - **Archive** opens the archived tasks in today's table, with its grouping, columns and paging.
 
 ### 4. Hangar: all projects and other hosts
@@ -79,7 +79,7 @@ A failed or finished task with an open card stays on Tower, because the card is 
 | Task that names the issue | State | Action |
 | --- | --- | --- |
 | None, or only archived ones | None | **Start task** |
-| Running, holding or waiting for the user | That state, in the words of the task lists | **Open task** |
+| Queued, running, holding or waiting for the user | That state, in the words of the task lists | **Open task** |
 | Finished, failed or cancelled | That state | **Open task**; **Start task** is in the row menu |
 
 - **A pull request row:** number, title; then author, draft, and the state in one word group ("Checks failing", "Review required", "Ready to merge"); one action. The action is **Open task** when a task that is not finished names that pull request, **Start task** when checks fail or it has conflicts, else **Review**, which opens its page. When a finished task names it, **Open task** is in the row menu. A row never merges.
