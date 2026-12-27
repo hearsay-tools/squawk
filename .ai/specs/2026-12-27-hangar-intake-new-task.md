@@ -101,7 +101,8 @@ A failed or finished task with an open card stays on Tower, because the card is 
 
 - **Start task** opens the same panel, filled with the reference of the item, in the wording that links the task to it. It never starts a task by itself.
 - **One draft for each item, and one general draft for each project.** Text for an issue never replaces other text. The panel names its item at the top, with a way back to the general draft.
-- **This replaces the "Hand to agent" form** on the issue page, the pull request page and the GitHub tab of a task. Those places get the button. Its drafts and its last chosen skills and workflow move to the panel. **Run agent on this PR**, which the merge box shows for a conflict, opens the panel too.
+- **This replaces the "Hand to agent" form** on the issue page, the pull request page and the GitHub tab of a task. Those places get the button. Its drafts move to the panel. **Run agent on this PR**, which the merge box shows for a conflict, opens the panel too.
+- **The panel takes one skill or one workflow**, as `/new` does. The last chosen workflow of the old form moves to the panel; with none, the skill when only one was chosen. Several skills in one start go: a workflow does that.
 - From a row, the panel opens on the list page. From the page of an issue, the issue stays beside it.
 - When the open panel makes the page too narrow for two columns, the tab of the row that opened it shows.
 
@@ -176,6 +177,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | [Needs you spec](2026-12-15-needs-you-page.md) D6, §4 "Which tasks" and the case row "Failed, with no open card": failed tasks on the page | Replaced by §5. |
 | [Shell spec](2026-12-18-four-stations-shell.md) §5 and its structural check of page sections: `/github` has a section list as the first column from about 900 px | Replaced by the chips of §6, for `/github` only. |
 | Shell spec §1: **New task** is a link to `/new` | Replaced by §7. |
+| [Cockpit redesign spec](2026-07-14-cockpit-ui-redesign.md), GitHub: "Hand to agent" has separate pickers for a workflow and for skills | Replaced by §8 and S7: one skill or one workflow. |
 | Shell spec, Plan row 3: "automations as sources" | Replaced by the link of §6. |
 
 ## Decisions
@@ -190,3 +192,4 @@ The owner approved these, and the table of differences from the drawing, on 2026
 | S4 | After a start from the panel | The page stays; a notice links to the task |
 | S5 | Automations on Intake | A link, no new plugin place |
 | S6 | The table of Finished | Kept for the archive only |
+| S7 | Several skills in one start | Removed; a workflow does that |
