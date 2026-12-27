@@ -32,6 +32,8 @@ export interface HangarPartition {
 export function partitionFinishedTasks(rows: readonly TaskRowModel[]): HangarPartition {
   const partition: HangarPartition = { tower: [], unread: [], read: [], archive: [], other: [] }
   for (const row of rows) partition[placeFinishedTask(row)].push(row)
+  partition.unread.sort((a, b) => Number(b.run.status === 'failed') - Number(a.run.status === 'failed')
+    || Date.parse(resultFinishedAt(b.run)) - Date.parse(resultFinishedAt(a.run)))
   return partition
 }
 

@@ -275,12 +275,15 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
   })
 
   it('marks every task read, then archives every finished one', async () => {
-    startCockpit(RUNS)
+    startCockpit(RUNS.map(run => run.id === 'new' ? { ...run, seenAt: undefined } : run))
     open()
-    await waitFor(() => expect(rowIds()).toHaveLength(3))
-    expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull()
+    await waitFor(() => expect(rowIds()).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: /^Mark all read/ }))
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all']))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull())
+
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 3' }))
-    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/archive-finished']))
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/read-all', '/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
     expect(tab('archived').textContent).toContain('4')
   })

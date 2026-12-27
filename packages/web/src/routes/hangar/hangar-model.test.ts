@@ -26,6 +26,12 @@ describe('Hangar placement', () => {
     expect(placeFinishedTask(row('r', extra, _name === 'open card' ? 1 : 0))).toBe(expected)
   })
 
+  it('orders failures first and newer finishes first without lifting pins', () => {
+    const old = { finishedAt: '2026-12-01T10:00:00Z', pinned: true }
+    const rows = [row('old', old), row('new'), row('broken', { ...old, status: RUN_STATUS.failed }), row('recent', { status: RUN_STATUS.failed })]
+    expect(partitionFinishedTasks(rows).unread.map(item => item.runId)).toEqual(['recent', 'broken', 'new', 'old'])
+  })
+
   it('partitions every row once', () => {
     const rows = [row('a'), row('b', { status: RUN_STATUS.failed }), row('c', { archived: true })]
     const groups = partitionFinishedTasks(rows)

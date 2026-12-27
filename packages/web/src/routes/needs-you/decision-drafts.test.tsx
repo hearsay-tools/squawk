@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
-import { stateVersion } from '@/lib/decision-drafts'
+import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 import { useBareKeys } from '@/lib/bare-keys'
 import { runIndexEntrySchema, runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -15,10 +15,13 @@ import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetReviewNotesDrafts } from '@/routes/task-thread/review-notes-drafts'
 import { openQuestionWait } from '@/test/run-summary-fixture'
-import { mergeRunsIndexRead, runsIndexSync } from '@/api/runs-index-sync'
+import { HOSTS_RUNS_INDEX_QUERY_KEY, mergeRunsIndexRead, runsIndexSync } from '@/api/runs-index-sync'
 import { createRunCacheWriter } from '@/api/run-cache'
 import { runAddress } from '@/api/run-address'
-import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
+import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from '@/api/query-keys'
+import { projectRunToTaskModel } from '@/lib/task-model'
+import { UnreadResults } from '../hangar/unread-results'
+import { partitionFinishedTasks } from '../hangar/hangar-model'
 import { NeedsYouPage } from './page'
 
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -44,7 +47,8 @@ let routes: ReturnType<typeof installApiRoutes>
 afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset() })
 
 function mount(target: ApiRun) {
-  const other = makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
+  const hangar = target.status === RUN_STATUS.failed
+  const other = hangar ? makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.failed, finishedAt: first }) : makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
   const client = createQueryClient()
   routes = installApiRoutes([
     { path: /\/history-context$/, respond: () => jsonResponse({ asOfSeq: 1, contextEvents: target.waits?.length ? [{ type: 'ask.requested', ts: first, seq: 2, requestId: 'legacy', questions }] : [
@@ -52,12 +56,19 @@ function mount(target: ApiRun) {
     ] }) },
     { path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
   const page = (runs: ApiRun[]) => <MemoryRouter><QueryClientProvider client={client}>
-    <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />
+    {hangar ? <UnreadResults now={Date.parse(later)} rows={partitionFinishedTasks(runs.map(run => ({
+      ...projectRunToTaskModel({ run: toRunSummary(run) }), projectId: 'project',
+    }))).unread} /> : <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />}
   </QueryClientProvider></MemoryRouter>
   const publish = (next: ApiRun) => client.setQueryData(queryKeys.runs.list('project'), [toRunSummary(next), toRunSummary(other)])
   publish(target)
   const view = render(page([target, other]))
   const open = (kind: string) => {
+    if (hangar) {
+      const button = document.querySelector<HTMLButtonElement>(`[data-slot="hangar-result-row"][data-run-id="${kind === 'failed' ? 'target' : 'other'}"]`)
+      if (button) fireEvent.click(button)
+      return
+    }
     const button = document.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]:not([data-active]) button[aria-expanded="false"]`)
     if (button) fireEvent.click(button)
   }
@@ -67,8 +78,14 @@ function mount(target: ApiRun) {
       <SupervisorCardStack run={target} projectId="project" />
     </QueryClientProvider></MemoryRouter>),
     back: () => view.rerender(page([target, other])),
-    settle: () => publish(makeRunRecord({ id: 'target', status: RUN_STATUS.done })),
-    replace: (next: ApiRun) => { target = next; act(() => { publish(next); client.setQueryData(queryKeys.runs.detail(next.id, 'project'), next) }); view.rerender(page([target, other])) },
+    settle: () => {
+      const done = makeRunRecord({ id: 'target', status: RUN_STATUS.done })
+      publish(done)
+      if (hangar) runsIndexSync(client).merge({ runs: [], perProjectLimit: 2, referenceStatuses: {}, truncated: [], generation: 'g1', eventSeq: 1 })
+    },
+    replace: (next: ApiRun) => { target = next; act(() => {
+      if (hangar) runsIndexSync(client).merge({ runs: [{ ...toRunSummary(next), projectId: 'project' }], perProjectLimit: 2, referenceStatuses: {}, truncated: [], generation: 'g1', eventSeq: 1 })
+      publish(next); client.setQueryData(queryKeys.runs.detail(next.id, 'project'), next) }); view.rerender(page([target, other])) },
   }
 }
 
@@ -116,7 +133,7 @@ it.each(['reply', 'failed'])('keeps the %s text only for this wait or failure', 
   const label = kind === 'reply' ? 'Reply to task' : 'Retry instruction (optional)'
   fireEvent.change(await screen.findByLabelText(label), { target: { value: 'Use UTC' } })
   page.open('reply')
-  expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', '')
   page.leave()
   page.back()
   if (kind === 'failed') page.open(kind)
@@ -237,7 +254,7 @@ it.each(['reply', 'failed'])('locks a pending %s across row switches and unlocks
   const page = mount(makeRunRecord({ id: 'target', status: kind === 'reply' ? RUN_STATUS.waiting : RUN_STATUS.failed,
     replySince: first, finishedAt: first }))
   if (kind === 'failed') page.open(kind)
-  const name = kind === 'reply' ? 'Send reply' : 'Retry task'
+  const name = kind === 'reply' ? 'Send reply' : 'Retry'
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Only once' } })
   fireEvent.click(await screen.findByRole('button', { name }))
   fireEvent.keyDown(document.body, { key: 'j' })
@@ -328,7 +345,7 @@ it.each([
   ['permission', 'Allow once'], ['review', 'Accept'], ['review', 'Send back'], ['review', 'Draft PR'],
   ['reply', 'Finish task'], ['failed', 'Archive'], ['manual', 'Dismiss Release'], ['manual', 'Done: Release'],
   ['merge_pr', 'Merge: Release'], ['question', 'West'], ['question', 'Write a reply'],
-  ['standalone', 'West'], ['standalone', 'Write a reply'], ['failed', 'Retry task'], ['reply', 'Send reply'],
+  ['standalone', 'West'], ['standalone', 'Write a reply'], ['failed', 'Retry'], ['reply', 'Send reply'],
 ] as const)('reports exactly one late refusal for %s via %s and keeps focus', async (kind, name) => {
   const page = mount(kind === 'standalone' ? standaloneTarget() : pendingTarget(kind))
   render(<Toaster />)
@@ -347,7 +364,7 @@ it.each([
   }
   await waitFor(() => expect(writes.mock.calls.length + send.mock.calls.length).toBe(1))
   page.open('reply')
-  const focus = (await screen.findByRole('heading', { name: 'Another task' })).closest('[data-slot="decision-frame"]')
+  const focus = (await screen.findByRole('heading', { name: 'Another task' })).closest('[data-slot="decision-frame"], [data-slot="hangar-focus"]')
   expect(document.activeElement).toBe(focus)
   await act(async () => refuse('Refused'))
   await screen.findByText(/Target: .*Refused/)
@@ -404,14 +421,15 @@ it.each(['reply', 'next wait', 'manual', 'question', 'standalone', 'empty waits'
   const row = kind === 'next wait' ? 'reply' : standalone ? 'question' : kind
   const page = mount(standalone ? standaloneTarget() : pendingTarget(row))
   if (row !== 'reply') page.open(row)
-  await waitFor(() => expect(document.querySelector('[data-active] fieldset')).toBeTruthy())
+  await waitFor(() => expect(document.querySelector('[data-active] fieldset, [data-slot="hangar-result-frame"] [data-slot="failed-triage"]')).toBeTruthy())
   const gone = kind === 'next wait' ? { ...pendingTarget('reply'), replySince: later } : makeRunRecord({ id: 'target', status: RUN_STATUS.done })
   if (kind === 'empty waits') gone.waits = []
   act(() => page.client.setQueryData(queryKeys.runs.detail('target', 'project'), gone))
-  await screen.findByText(/This no longer needs you/)
+  const notice = kind === 'failed' ? /This result changed/ : /This no longer needs you/
+  await screen.findByText(notice)
   for (const key of ['j', 'k']) {
     fireEvent.keyDown(document.body, { key })
-    expect(screen.getByText(/This no longer needs you/)).toBeTruthy()
+    expect(screen.getByText(notice)).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Another task' })).toBeNull()
   }
 })
@@ -466,4 +484,79 @@ it('shows a refused Finish once inline and never under the next wait', async () 
   page.open('reply')
   await screen.findByRole('button', { name: 'Finish task' })
   expect(screen.queryByText(/Refused/)).toBeNull()
+})
+
+
+it.each(['read', 'archive', 'continue', 'fail again'])('keeps one copyable snapshot after %s elsewhere until Next', async change => {
+  const run = pendingTarget('failed')
+  const page = mount(run)
+  fireEvent.change(await screen.findByLabelText('Retry instruction (optional)'), { target: { value: 'Save this' } })
+  const updates = { read: { seenAt: later }, archive: { archived: true }, continue: { status: RUN_STATUS.running }, 'fail again': { finishedAt: later } }
+  page.replace({ ...run, ...updates[change as keyof typeof updates] })
+  const text = await screen.findByDisplayValue('Save this')
+  expect(text).toHaveProperty('readOnly', true)
+  expect(text.matches(':disabled')).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(hasUnsentInput()).toBe(false)
+  if (change === 'read') page.replace({ ...run, archived: true })
+  expect(screen.getByDisplayValue('Save this')).toBe(text)
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  if (change === 'fail again') page.open('failed')
+  expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', '')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('waits for retry after a crossing read (accepted: %s)', async accepted => {
+  let settle!: (error?: string) => void
+  send.mockReturnValue(new Promise<string | undefined>(resolve => { settle = resolve }))
+  const run = pendingTarget('failed')
+  const page = mount(run)
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'My note' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  page.replace({ ...run, seenAt: later })
+  expect(screen.queryByText(/not sent/)).toBeNull()
+  expect(screen.getByText('Sending…')).toBeTruthy()
+  await act(async () => settle(accepted ? undefined : 'Refused'))
+  if (accepted) expect(await screen.findByRole('heading', { name: 'Another task' })).toBeTruthy()
+  else expect(await screen.findByDisplayValue('My note')).toHaveProperty('readOnly', true)
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it('keeps the result and text after a refused read and advances after confirmation', async () => {
+  const page = mount(pendingTarget('failed'))
+  let accept = false
+  routes.prepend({ method: 'POST', path: /\/runs\/target\/read$/, respond: () => accept ? jsonResponse(pendingTarget('failed')) : jsonResponse({ error: 'Refused' }, 409) })
+  const read = () => fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Here' } })
+  read()
+  await screen.findByText(/Refused/)
+  expect(screen.getByDisplayValue('Here').matches(':disabled')).toBe(false)
+  accept = true
+  read()
+  expect(await screen.findByRole('heading', { name: 'Another task' })).toBeTruthy()
+  expect(hasUnsentInput()).toBe(false)
+  page.leave()
+})
+
+it('prunes only the covered host and project after a complete read', async () => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => [useDecisionDraft("project", "target", "result", first, "one"), useDecisionDraft("project", "target", "result", first, "two")], { wrapper })
+  act(() => result.current.forEach((value, i) => value.update(previous => ({ ...previous, text: String(i) }))))
+  const text = () => result.current.map(value => value.draft.text)
+  const read = async (queryKey: readonly string[], data: unknown) => {
+    await act(async () => { await client.fetchQuery({ queryKey, queryFn: () => data, staleTime: 0 }) })
+  }
+  await read(queryKeys.runs.list('project'), [])
+  await read(workspaceQueryKeys.runsIndex, { runs: [], truncated: [] })
+  expect(text()).toEqual(['0', '1'])
+  const host = { id: 'one', state: 'connected', loaded: true, stale: false, truncated: [] }
+  for (const state of [{ ...host, stale: true }, { ...host, truncated: ['project'] }, { ...host, loaded: false }]) {
+    await read(HOSTS_RUNS_INDEX_QUERY_KEY, { runs: [], hosts: [state] })
+    expect(text()).toEqual(['0', '1'])
+  }
+  await read(HOSTS_RUNS_INDEX_QUERY_KEY, { runs: [], hosts: [host] })
+  expect(text()).toEqual(['', '1'])
+  await read(hostRunDetailKey('two', 'project', 'target'), { ...pendingTarget('failed'), finishedAt: later })
+  expect(text()).toEqual(['', ''])
 })

@@ -76,6 +76,11 @@ function stationCount(station: StationId, context: StationPageContextValue): num
 
 function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, now: number): ReactNode {
   if (station === 'github') return existing
+  const counts = context.data?.counts
+  if (station === 'finished' && !context.unread && counts?.failedUnread && counts.finishedUnread > 0) {
+    const n = counts.finishedUnread
+    return withOtherHostSubtitle(station, context, `${n} finished ${n === 1 ? 'result is' : 'results are'} unread too.`)
+  }
   if (context.incomplete) {
     if (station === 'needs-you') return undefined
     return withOtherHostSubtitle(station, context, existing)

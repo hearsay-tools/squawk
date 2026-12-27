@@ -53,7 +53,7 @@ it('ignores a saved kind filter, separates matching IDs by project and advances 
   render(<MemoryRouter initialEntries={['/needs-you?kind=review']}>
     <NeedsYouPage projects={projects} workspace refresh={() => undefined} />
   </MemoryRouter>)
-  expect(screen.getByText('broken')).toBeTruthy()
+  expect(screen.queryByText('broken')).toBeNull()
   expect(screen.queryByRole('group', { name: 'Filter decisions' })).toBeNull()
   fireEvent.click(screen.getByText('Resolve one'))
   expect(screen.getByText('Resolve two')).toBeTruthy()
@@ -65,7 +65,7 @@ it('leaves an unknown filter and other parameters alone', async () => {
     <NeedsYouPage projects={projects} workspace refresh={() => undefined} />
   </MemoryRouter>)
   expect(await screen.findByText('?kind=bogus&keep=1')).toBeTruthy()
-  expect(screen.getByText('broken')).toBeTruthy()
+  expect(screen.queryByText('broken')).toBeNull()
 })
 
 it('shows missing project names instead of a false empty state', () => {
@@ -157,7 +157,7 @@ it('moves from a failed workspace read to partial decisions and retries all sour
   view.rerender(route())
   expect(screen.getByRole('alert').textContent).toContain('Second')
   expect(screen.getByText('Resolve one')).toBeTruthy()
-  expect(screen.getByText('broken')).toBeTruthy()
+  expect(screen.queryByText('broken')).toBeNull()
   expect(screen.getByText('new')).toBeTruthy()
 })
 
@@ -278,7 +278,7 @@ describe('Tower scope', () => {
     })
   }
 
-  it('puts the return link and three holds before Failed, soonest timers then oldest first', () => {
+  it('puts the return link and three holds without a Failed section, soonest timers then oldest first', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
     const timer = (minute: string) => waitingTask(Number(minute), { waitingOn: {
@@ -301,7 +301,7 @@ describe('Tower scope', () => {
     expect(next()).toBe('Task 15, in 3m')
     act(() => vi.advanceTimersByTime(3 * 60_000))
     expect(next()).toBeUndefined()
-    expect(holds.compareDocumentPosition(screen.getByText('Failed', { selector: 'h2' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
   })
 
   it('updates usage-limit waits and removes the entire Next line at zero on a quiet page', () => {
@@ -683,29 +683,20 @@ describe.each([false, true])('state times in Tower (workspace: %s)', workspace =
     expect(screen.getByText(/This no longer needs you/)).toBeTruthy()
   })
 
-  it('uses the creation time in the Failed section without finish or start times', () => {
+  it('shows calm Tower when only cardless failures remain', () => {
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [failure] }]} workspace={workspace} refresh={vi.fn()} /></MemoryRouter>)
-    const age = () => document.querySelector('[data-kind="failed"] time')?.getAttribute('datetime')
-    expect(age()).toBe(failure.createdAt)
-    fireEvent.click(screen.getByText('broken'))
-    expect(age()).toBe(failure.createdAt)
+    expect(screen.getByRole('region', { name: 'No remaining decisions' })).toBeTruthy()
+    expect(screen.queryByText('broken')).toBeNull()
   })
 })
 
-it('omits the position for a failure outside the two counted decisions', () => {
-  render(<MemoryRouter><NeedsYouPage projects={projects} workspace refresh={vi.fn()} /></MemoryRouter>)
-  expect(screen.getByText('1 of 2')).toBeTruthy()
-  fireEvent.click(screen.getByText('broken'))
-  expect(document.querySelector('[data-kind="failed"][data-active]')).toBeTruthy()
-  expect(screen.queryByText(/\d+ of \d+/)).toBeNull()
-})
-
-it('opens and focuses only decisions, then shows the radar and one Failed section across projects', () => {
+it('counts and focuses only decisions, then shows the radar without a Failed section', () => {
   const both = projects.map(project => ({ ...project, runs: [failure, review] }))
   render(<MemoryRouter><NeedsYouPage projects={both} workspace refresh={vi.fn()} /></MemoryRouter>)
   const rows = () => [...document.querySelectorAll('[data-slot="needs-you-row"]')]
-  expect(rows().map(row => row.getAttribute('data-kind'))).toEqual(['review', 'review', 'failed', 'failed'])
-  expect(screen.getAllByRole('heading', { name: 'Failed' })).toHaveLength(1)
+  expect(rows().map(row => row.getAttribute('data-kind'))).toEqual(['review', 'review'])
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
   expect(document.activeElement).not.toBe(rows()[0])
   fireEvent.keyDown(document.body, { key: 'j' })
   expect(document.activeElement).toBe(rows()[1]?.querySelector('[data-slot="decision-frame"]'))
@@ -716,7 +707,7 @@ it('opens and focuses only decisions, then shows the radar and one Failed sectio
   fireEvent.click(screen.getByText('Resolve two'))
   expect(screen.getByRole('link', { name: "See what's in flight" })).toBeTruthy()
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'No remaining decisions' }))
-  expect(rows()).toHaveLength(2)
+  expect(rows()).toHaveLength(0)
   expect(document.querySelector('[data-slot="needs-you-row"][data-active]')).toBeNull()
 })
 

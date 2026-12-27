@@ -1,10 +1,11 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import type { ApiRun, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
-import { runsIndexSync } from '@/api/runs-index-sync'
+import { HOSTS_RUNS_INDEX_QUERY_KEY, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { EnginePick } from '@/components/engine-pills'
 import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
+import { ARCHIVED_WINDOW } from './task-groups'
 import { isUnread } from './read-state'
 import type { CardFieldEdit } from './supervisor-cards'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
@@ -34,50 +35,66 @@ export function decisionSince(run: RunSummary, row: NeedsYouRow) {
 }
 
 function stillOpen(run: RunSummary, decision: string, version: string | null) {
+  if (decision === 'result') return isUnread(run) && run.finishedAt === version
   const row = needsYouGroups([run])[0]?.rows.find(item => item.id === decision)
-  if (row) return row.card !== undefined || stateVersion(run, row.kind) === version
-  // Cardless failures live in Hangar, not Tower. Keep their retry note while this exact
-  // finished result is unread and unarchived; a later finishedAt creates a new identity.
-  return decision === 'failed' && run.status === 'failed' && !run.archived && isUnread(run) && stateVersion(run, decision) === version
+  return row && (row.card !== undefined || stateVersion(run, row.kind) === version)
+}
+
+type Lookup = (project: string, runId: string, hostId?: string) => RunSummary | null | undefined
+
+function workspaceRead(index: RunsIndexResponse): Lookup {
+  return (project, id, host) => {
+    if (host !== undefined || index.unread?.includes(project) || index.truncated.includes(project)) return undefined
+    return index.runs.find(run => run.projectId === project && run.id === id) ?? null
+  }
+}
+
+function hostsRead(index: HostsRunsIndexResponse): Lookup {
+  return (project, id, hostId) => {
+    const host = index.hosts.find(item => item.id === hostId)
+    if (!host?.loaded || host.stale || host.state !== 'connected' || host.truncated.includes(project)) return undefined
+    return index.runs.find(run => run.hostId === hostId && run.projectId === project && run.id === id) ?? null
+  }
+}
+
+function queryRead(key: readonly unknown[], data: unknown): Lookup | undefined {
+  const [scope, resource, action, id] = key
+  if (resource === 'runs' && action === 'list' && Array.isArray(data)) {
+    const truncated = data.filter(run => run.archived).length >= ARCHIVED_WINDOW
+    return (project, runId, host) => !host && scope === project && !truncated ? data.find(run => run.id === runId) ?? null : undefined
+  }
+  if (resource === 'runs' && action === 'detail') {
+    return (project, runId, host) => !host && scope === project && id === runId ? toRunSummary(data as ApiRun) : undefined
+  }
+  if (scope === 'host' && id === 'runs' && key[4] === 'detail') {
+    return (project, runId, host) => host === resource && project === action && runId === key[5] ? toRunSummary(data as ApiRun) : undefined
+  }
+  if (workspaceQueryKeys.runsIndex.every((part, i) => part === key[i])) return workspaceRead(data as RunsIndexResponse)
+  if (HOSTS_RUNS_INDEX_QUERY_KEY.every((part, i) => part === key[i])) return hostsRead(data as HostsRunsIndexResponse)
+  return undefined
 }
 
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
-  const prune = (lookup: (project: string, runId: string, hostId?: string) => RunSummary | null | undefined) => {
+  const prune = (lookup: Lookup, manual = false) => {
     for (const key of store.keys('tower')) {
       const [project, runId, decision, version, hostId] = JSON.parse(key) as [string, string, string, string | null, string | undefined]
+      // A receipt or archive in a manual patch can still roll back. Only an accepted
+      // snapshot or a successful request can retire the result's text.
+      if (manual && decision === 'result') continue
       const run = lookup(project, runId, hostId)
+      if (manual && run?.archived) continue
       if (run === null || (run && !stillOpen(run, decision, version))) store.drop('tower', key)
     }
   }
-  // TanStack may structurally share a manual write with cached data. A confirmed archive
-  // must be read before that write, from the accepted snapshot, not inferred from identity.
-  runsIndexSync(client).onSnapshot(index => prune((project, runId, hostId) => {
-    if (index.unread?.includes(project)) return undefined
-    return index.runs.find(run => run.projectId === project && run.id === runId && (run as { hostId?: string }).hostId === hostId && run.archived)
-  }))
+  runsIndexSync(client).onSnapshot(index => prune(workspaceRead(index)))
   client.getQueryCache().subscribe(event => {
     if (event.type !== 'updated' || event.action.type !== 'success') return
     const { queryKey, state: { data } } = event.query
-    const [scope, resource, action, id] = queryKey
-    if (resource === 'runs' && action === 'list' && Array.isArray(data)) {
-      prune((project, runId) => scope === project ? data.find(run => run.id === runId) ?? null : undefined)
-    } else if (resource === 'runs' && action === 'detail' && data) {
-      prune((project, runId) => scope === project && id === runId ? toRunSummary(data as ApiRun) : undefined)
-    } else if (scope === workspaceQueryKeys.runsIndex[0] && resource === workspaceQueryKeys.runsIndex[1]) {
-      const index = data as RunsIndexResponse
-      const manual = event.action.manual
-      prune((project, runId, hostId) => {
-        if (index.unread?.includes(project)) return undefined
-        const run = index.runs.find(item => item.projectId === project && item.id === runId && (item as { hostId?: string }).hostId === hostId)
-        if (!run) return index.truncated.includes(project) ? undefined : null
-        // patchIndex can archive optimistically. Only a server read confirms that flag;
-        // live index changes for unarchived rows still retire answered decisions.
-        if (manual && run.archived) return undefined
-        return run
-      })
-    }
+    if (!data) return
+    const lookup = queryRead(queryKey, data)
+    if (lookup) prune(lookup, event.action.manual)
   })
   return store
 })

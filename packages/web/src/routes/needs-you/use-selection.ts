@@ -29,6 +29,7 @@ export function useSelectionCursorState<T extends Item>(
   if (removed.some(key => !items.some(item => item.key === key))) {
     setRemoved(removed.filter(key => items.some(item => item.key === key)))
   }
+  // Choose from this render's queue, not the snapshot held by an async handler.
   if (cursor.advance !== undefined) {
     setCursor({ selected: successor(decisions, order, cursor.advance), focus: true })
   } else if (!stale && (order.length !== decisions.length || decisions.some((item, i) => order[i] !== item.key))) {
@@ -44,6 +45,8 @@ export function useSelectionCursorState<T extends Item>(
   function select(key: string) {
     setCursor({ selected: visible.find(item => item.key === key), focus: true })
   }
+  // Each selection, including a collapse, owns a new cursor. A late response
+  // can still remove its row, but must not move a newer selection.
   function settle(key: string, recurring: boolean, next: Cursor<T>) {
     if (!recurring) setRemoved(previous => [...previous, key])
     setCursor(current => current === cursor ? next : current)
@@ -58,16 +61,4 @@ export function useSelectionCursorState<T extends Item>(
 /** Tower selection: failed rows without an open card are not decisions. */
 export function useSelection<T extends Item>(items: T[]) {
   return useSelectionCursorState(items, item => !item.failed, 'tower')
-}
-
-/** Hangar selection uses the same cursor and late-settle rules as Tower. */
-export function useSelectionCursor<T extends Item>(items: readonly T[], scope: 'hangar') {
-  const cursor = useSelectionCursorState(items, () => true, scope)
-  return {
-    ...cursor,
-    move: (offset: number) => {
-      const item = cursor.decisions[cursor.position + offset]
-      if (item) cursor.select(item.key)
-    },
-  }
 }

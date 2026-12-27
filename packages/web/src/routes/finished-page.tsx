@@ -127,11 +127,8 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   )
   const heading = stationPageHeading(context, {
     station: 'finished',
-    loadFailed: source.load.state === 'failed',
+    loadFailed: source.load.state === 'failed' || source.unread?.incomplete === true,
     scope: scope.scope ?? false,
-    subtitle: source.unread && source.unread.failedUnread > 0 && source.unread.finishedUnread > 0
-      ? `${source.unread.finishedUnread} finished ${source.unread.finishedUnread === 1 ? 'result is' : 'results are'} unread too.`
-      : undefined,
   })
   return {
     ...heading,
@@ -211,9 +208,8 @@ function FinishedResults({ source, list }: { source: FinishedSource; list: Finis
       ? <TasksLoading error={load.message} onRetry={load.retry} />
       : <TasksLoading label={fixed.loadingLabel} />
   }
-  const unread = source.unread?.rows ?? []
-  const unreadColumn = unread.length > 0 ? <UnreadResults rows={unread} actions={source.actions} now={source.now} /> : null
-  if (rows.length === 0) return unreadColumn ?? (empty ? <EmptyList source={source} empty={empty} /> : null)
+  const unreadColumn = source.unread ? <UnreadResults {...source.unread} now={source.now} /> : null
+  if (rows.length === 0) return <>{unreadColumn}{!source.unread?.rows.length && empty ? <EmptyList source={source} empty={empty} /> : null}</>
   if (sections) return <>{unreadColumn}<SectionedRows source={source} list={list} sections={sections} /></>
   return <>{unreadColumn}{list.groups.map((group) => (
     <StatusGroupSection

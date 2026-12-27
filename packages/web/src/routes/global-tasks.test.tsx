@@ -80,7 +80,6 @@ const RUNS: RunIndexEntry[] = [
     title: 'Add checkout endpoint',
     status: RUN_STATUS.done,
     createdAt: '2026-07-14T09:00:00Z',
-    seenAt: '2026-07-14T12:00:00Z',
     archived: false,
     workflow: 'quick-task',
     workflowLabel: 'quick-task',
@@ -379,7 +378,7 @@ function SharedViewProbe() {
 /** Set by the receipt test: what the index answers as `seenAt` on its NEXT read. */
 let seenAt: string | undefined
 
-const unreadMarkers = () => [...document.querySelectorAll('[data-slot="hangar-unread"]')]
+const unreadMarkers = () => document.querySelectorAll('[data-slot="hangar-result-frame"][data-run-id], [data-slot="hangar-result-row"][data-run-id]')
 
 const rowIds = () =>
   [...document.querySelectorAll('[data-slot="global-task-row"]')].map(
@@ -664,6 +663,12 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       fireEvent.click(screen.getByRole('button', { name: /^Clear/ }))
       await waitFor(() => expect(search()).toBe(''))
       expect(rowIds()).toEqual(['w1', 'a1', 'i1'])
+    })
+
+    it('keeps archived rows grouped by project', async () => {
+      stubFetch({ runs: RUNS.map(run => ({ ...run, archived: true })) })
+      renderPage(createQueryClient(), '/finished?archived=1&group=project')
+      await waitFor(() => expect(rowIds().sort()).toEqual(RUNS.map(run => run.id).sort()))
     })
 
     it('adds and removes the archived flag, leaving active as the bare default', async () => {
@@ -1111,7 +1116,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       stubFetch({ runs: unreadRun() })
       renderPage()
       await screen.findByText('Bump the runner')
-      expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(1)
+      expect(unreadMarkers()).toHaveLength(1)
 
       fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
 
@@ -1120,7 +1125,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
           '/api/v1/p/infra/runs/i1/read',
         ),
       )
-      await waitFor(() => expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(0))
+      await waitFor(() => expect(unreadMarkers()).toHaveLength(0))
     })
 
     it('takes the receipt back again', async () => {
@@ -1129,7 +1134,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       })
       renderPage()
       await screen.findByText('Bump the runner')
-      expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(0)
+      expect(unreadMarkers()).toHaveLength(0)
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
       fireEvent.click(screen.getByRole('button', { name: /Mark Bump the runner unread/ }))
@@ -1139,7 +1144,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
           '/api/v1/p/infra/runs/i1/unread',
         ),
       )
-      await waitFor(() => expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(1))
+      await waitFor(() => expect(unreadMarkers()).toHaveLength(1))
     })
 
     it('is absent where there is no read state to change', async () => {
@@ -1256,7 +1261,6 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     await waitFor(() => expect(unreadMarkers()).toHaveLength(0))
   })
 
-  // real-clock: the fixture dates are fixed so project grouping does not depend on today.
   it('offers a project filter and keeps project names linked to their own page', async () => {
     stubFetch()
     renderPage()
@@ -1401,7 +1405,6 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     vi.unstubAllGlobals()
   })
 
-  // real-clock: fixed fixture date keeps this origin row deterministic.
   const automated: RunIndexEntry = {
     ...RUNS[2]!,
     projectId: 'web',
@@ -1542,11 +1545,10 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
 
 it('supports pinning, column selection, and scoped bulk actions on Global Tasks', async () => {
   localStorage.clear()
-  // real-clock: fixed finishedAt values keep the result ordering deterministic.
   const runs: RunIndexEntry[] = [
-    { ...RUNS[0]!, status: RUN_STATUS.done, finishedAt: RUNS[0]!.createdAt, seenAt: '2026-07-14T12:00:00Z' },
-    { ...RUNS[1]!, status: RUN_STATUS.done, finishedAt: RUNS[1]!.createdAt, seenAt: '2026-07-14T12:00:00Z' },
-    { ...RUNS[2]!, status: RUN_STATUS.done, finishedAt: RUNS[2]!.createdAt, seenAt: '2026-07-14T12:00:00Z' },
+    { ...RUNS[0]!, status: RUN_STATUS.done, finishedAt: RUNS[0]!.createdAt, seenAt: RUNS[1]!.createdAt },
+    { ...RUNS[1]!, status: RUN_STATUS.done, finishedAt: RUNS[1]!.createdAt, seenAt: RUNS[1]!.createdAt },
+    { ...RUNS[2]!, status: RUN_STATUS.done, finishedAt: RUNS[2]!.createdAt, seenAt: RUNS[1]!.createdAt },
   ]
   stubFetch({
     runs,
@@ -1567,15 +1569,28 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
   fireEvent.click(screen.getByRole('checkbox', { name: 'Branch' }))
   await waitFor(() => expect(screen.getByText('feat/checkout')).toBeTruthy())
 
+  cleanup()
+  stubFetch({
+    runs: runs.map(run => ({ ...run, seenAt: undefined })),
+    projects: [PROJECTS[0]!, { ...PROJECTS[1]!, tags: ['Storefront'] }, PROJECTS[2]!],
+  })
+  renderPage()
+  await screen.findByText('Add checkout endpoint')
   // Filter to the storefront tag (api + web, excluding infra); bulk actions scope to storefront only.
   fireEvent.click(screen.getByRole('button', { name: /storefront/ }))
-  expect(screen.queryByRole('button', { name: 'Mark all read 2' })).toBeNull()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy())
   expect(screen.getByRole('button', { name: 'Archive finished 2' })).toBeTruthy()
 
   // Search text does not narrow bulk action scope.
   fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'endpoint' } })
-  await waitFor(() => expect(rowIds()).toEqual(['a1']))
-  expect(screen.queryByRole('button', { name: 'Mark all read 2' })).toBeNull()
+  await waitFor(() => expect([...unreadMarkers()].map(row => row.getAttribute('data-run-id'))).toEqual(['a1']))
+  expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all read 2' }))
+  await waitFor(() => {
+    const readAllPaths = sent.filter((request) => request.path.endsWith('/runs/read-all')).map((request) => request.path).sort()
+    expect(readAllPaths).toEqual(['/api/v1/p/api/runs/read-all', '/api/v1/p/web/runs/read-all'])
+  })
 
   fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
   await waitFor(() => {

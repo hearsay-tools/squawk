@@ -20,7 +20,6 @@ import {
 import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { isFinishedOrArchived, type ListView } from '@/lib/task-groups'
-import type { TaskRowModel } from '@/lib/task-model'
 import { globalTaskToTaskModel, startOfLocalDay } from '@/lib/task-model'
 import { originCounts } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
@@ -95,7 +94,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     load,
     now,
     rows,
-    unread: unreadSummary(unreadRows),
+    unread: view === 'active' ? { rows: unreadRows, incomplete: unreadProjects.length > 0 } : undefined,
     view,
     setView: data.setView,
     scope: {
@@ -173,11 +172,6 @@ function useWorkspaceFinishedSource(): FinishedSource {
       </>
     ),
   }
-}
-
-function unreadSummary(rows: readonly TaskRowModel[]) {
-  const failedUnread = rows.filter((row) => row.run.status === 'failed').length
-  return { rows, failedUnread, finishedUnread: rows.length - failedUnread }
 }
 
 function retryWorkspace({ index, projects }: WorkspaceData) {

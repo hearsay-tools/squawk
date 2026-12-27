@@ -20,7 +20,6 @@ import { toast } from '@/components/ui/toaster'
 import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useProjectPath } from '@/lib/project-router'
 import { unreadDoneCount } from '@/lib/read-state'
-import type { TaskRowModel } from '@/lib/task-model'
 import { taskColumnsForCapabilities } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, isFinishedOrArchived, listCounts, withArchivedPages, type ListView } from '@/lib/task-groups'
 import { projectRunToTaskModel, startOfLocalDay } from '@/lib/task-model'
@@ -226,7 +225,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     load: projectLoad(data),
     now: data.now,
     rows: view === 'active' ? partition.read : partition.archive,
-    unread: view === 'active' ? unreadSummary(partition.unread) : undefined,
+    unread: view === 'active' ? { rows: partition.unread } : undefined,
     view,
     setView: url.setView,
     scope: data.scope,
@@ -260,11 +259,6 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     resourceTable: { columns: resourceColumns, Table: TaskResourceTable },
     afterList: view === 'archived' && pages ? <ArchivedOlder pages={pages} /> : null,
   }
-}
-
-function unreadSummary(rows: readonly TaskRowModel[]) {
-  const failedUnread = rows.filter((row) => row.run.status === 'failed').length
-  return { rows, failedUnread, finishedUnread: rows.length - failedUnread }
 }
 
 function projectLoad({ runs, error, retry }: ProjectFinishedData): FinishedLoad {

@@ -134,3 +134,15 @@ describe('station page headings', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
   })
 })
+
+it('separates local finished receipts from remote results below a failed heading', () => {
+  const otherHosts = { workspace: true, inFlight: 0, needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 1 }
+  render(<Fixture value={{ ...data({ counts: { failedUnread: 1, finishedUnread: 3 } }), otherHosts }} station="finished" />)
+  expect(screen.getByText('3 finished results are unread too.')).toBeTruthy()
+  expect(screen.getByText('2 more unread results on other hosts.')).toBeTruthy()
+})
+
+it('does not claim zero unread when a project could not be read', () => {
+  render(<Fixture value={{ ...data(), incomplete: true }} station="finished" />)
+  expect(screen.queryByText('No unread results')).toBeNull()
+})

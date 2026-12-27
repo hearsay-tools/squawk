@@ -763,20 +763,20 @@ describe('TasksOverview — header', () => {
     // The marker is one neutral mark, not a second dot in the outcome colour: the status dot
     // already says done, so the row never shows two identical green dots (hearsay-tools/squawk#5028).
     const unreadDot = (id: string) =>
-      tableRow(id)?.querySelector('[data-slot="unread-marker"][aria-label="unread"]')
+      document.querySelector(`[data-run-id="${id}"] [data-slot="unread-marker"][aria-label="unread"]`)
     expect(unreadDot('unread')).not.toBeNull()
     expect(unreadDot('unread')!.hasAttribute('data-tone')).toBe(false)
     expect(unreadDot('read')).toBeNull()
     expect(unreadDot('cancelled')).toBeNull()
   })
 
-  it('marks an unread failed row, on the table and on the mobile card (#617)', () => {
+  it('marks an unread failed row, in the desktop and phone frame (#617)', () => {
     renderOverview({ runs: [run({ id: 'boom', status: RUN_STATUS.failed, finishedAt: ago(60_000) })] })
-    const row = tableRow('boom')
+    const row = document.querySelector('[data-slot="hangar-result-frame"][data-run-id="boom"]')
     expect(row).not.toBeNull()
     expect(row!.querySelector('[aria-label="unread"]')).not.toBeNull()
     setOverviewDesktop(false)
-    const mobileCard = card('boom')
+    const mobileCard = document.querySelector('[data-slot="hangar-result-frame"][data-run-id="boom"]')
     expect(mobileCard).not.toBeNull()
     expect(mobileCard!.querySelector('[aria-label="unread"]')).not.toBeNull()
   })
@@ -912,6 +912,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
           costUsd: 0.31,
           pullRequestUrl: 'https://github.com/o/r/pull/402',
           createdAt: ago(40 * 60_000),
+          seenAt: ago(60_000),
           finishedAt: ago(12 * 60_000),
         }),
       ],
