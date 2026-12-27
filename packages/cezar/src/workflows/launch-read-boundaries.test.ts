@@ -779,6 +779,24 @@ it('requeues a Continue when pressure rises during a lease wait without losing i
   expect(resumed.userPrompt).toContain('retain this message');
 });
 
+it('queues direct human Continue under the default count cap and launches its payload once', async () => {
+  const target = await heldHead();
+  await finishInitial(target);
+  const blocker = manager.startRun(acceptedWorkflow, { task: 'blocker', worktree: false });
+  await waitForOpen(blocker.id, 2);
+  expect(semaphore.admission().mode).toBe('disabled');
+  const images = [pastedImage('queued direct Continue')];
+  expect(manager.continueRun(target, { text: 'keep this input', images })).toEqual({ ok: true });
+  expect(manager.queueReason(target)).toBe('count-cap');
+  expect(opened).toHaveLength(2);
+  manager.cancel(blocker.id);
+  const resumed = await waitForOpen(target, 3);
+  expect(resumed.images).toEqual(images);
+  expect(resumed.userPrompt).toContain('keep this input');
+  await semaphore.release();
+  expect(opened.filter(spec => spec.userPrompt.includes('keep this input'))).toHaveLength(1);
+});
+
 it('retains a human Continue and gives it the first slot after host pressure clears', async () => {
   manager.dispose();
   const host = hostFeed(sample(.2, .2));
