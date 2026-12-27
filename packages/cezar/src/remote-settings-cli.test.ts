@@ -1,11 +1,13 @@
 import { Home } from './home/home.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enableRemoteSettings, readRemoteSettings } from './remote-settings.ts';
-import { REMOTE_SETTINGS_WARNING, runRemoteSettingsCommand, type CockpitHealth } from './remote-settings-cli.ts';
+import { REMOTE_SETTINGS_WARNING, runRemoteSettingsCommand, scanCockpits, type CockpitHealth } from './remote-settings-cli.ts';
 
 let home: string;
 let env: NodeJS.ProcessEnv;
@@ -106,4 +108,22 @@ describe('cez remote-settings', () => {
       expect(ports()).toEqual([]);
     },
   );
+
+  it('lists a cockpit whose health answers slowly (hearsay-tools/squawk#6000)', async () => {
+    const server = createServer((_req, res) => {
+      vi.advanceTimersByTime(1_501);
+      res.setHeader('content-type', 'application/json');
+      res.end('{"capabilities":{"localHandoff":false,"settingsAdmin":true}}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      expect(await scanCockpits({ HSQ_URL: url })).toEqual([{ url, localHandoff: false, settingsAdmin: true }]);
+    } finally {
+      vi.useRealTimers();
+      server.close();
+      server.closeAllConnections();
+    }
+  });
 });

@@ -11,7 +11,7 @@ import {
   McpTokenRevokeError,
   revokeMcpToken,
 } from '../../mcp-tokens.ts';
-import { COCKPIT_PORTS } from '../../task-cli/discovery.ts';
+import { runningCockpitPorts } from '../../task-cli/discovery.ts';
 
 export const MCP_TOKEN_USAGE = `hsq mcp token — manage per-port bearer tokens for POST /api/v1/mcp.
 One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
@@ -25,8 +25,6 @@ One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
                          or revoke all tokens for --port <n> with --all.
 
 Takes effect on the next request; no restart. Run on the host as the cockpit user.`;
-
-const PROBE_TIMEOUT_MS = 800; // bound: one loopback health check per port; a silent port is not a cockpit
 
 export interface McpTokenCliIo {
   stdout(line: string): void;
@@ -45,25 +43,6 @@ class TokenCliRefusal extends Error {
   }
 }
 
-async function probeLoopbackCockpit(port: number): Promise<number | null> {
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const data = await res.json() as { version?: unknown };
-    return typeof data?.version === 'string' ? port : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function scanRunningCockpitPorts(): Promise<number[]> {
-  const found = await Promise.all(COCKPIT_PORTS.map(probeLoopbackCockpit));
-  return found.filter((port): port is number => port !== null).sort((a, b) => a - b);
-}
-
 function parsePort(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 65_535) {
@@ -79,7 +58,7 @@ function parsePort(value: string | undefined): number | undefined {
 
 async function resolveCreatePort(port: number | undefined, io: McpTokenCliIo): Promise<number> {
   if (port !== undefined) return port;
-  const ports = await (io.runningPorts ?? scanRunningCockpitPorts)();
+  const ports = await (io.runningPorts ?? runningCockpitPorts)();
   if (ports.length === 1) return ports[0]!;
   const error = ports.length === 0
     ? 'no cockpit answers on 127.0.0.1 ports 4321–4370; pass --port <n> with its listen port'
