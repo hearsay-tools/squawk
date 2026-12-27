@@ -1,3 +1,4 @@
+import { stateVersion } from '@/lib/decision-drafts'
 import { DecisionFrame } from '@/components/decision-frame'
 import { Button } from '@/components/ui/button'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
@@ -12,7 +13,7 @@ import { StateDecision } from './state-decision'
 export interface Decision {
   /** Section membership, not the appearance of an individual row. */
   failed: boolean
-  since: string
+  since: string | undefined
   key: string
   projectId: string
   projectName: string
@@ -33,7 +34,7 @@ function ExpandedBody({ item, cardProps, selection }: {
     <div className="min-w-0">
       {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
-        : <StateDecision {...cardProps} setDetailStale={selection.setDetailStale} dismiss={() => selection.select('')} row={row} version={item.since} />}
+        : <StateDecision {...cardProps} setDetailStale={selection.setDetailStale} dismiss={() => selection.select('')} row={row} version={stateVersion(item.group.run, row.kind)} />}
     </div>
   )
 }

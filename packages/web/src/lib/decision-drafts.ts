@@ -26,7 +26,7 @@ export function stateVersion(run: RunSummary, kind: string) {
 /** Group time orders tasks. Only the row's own time can identify a wait beside another card. */
 export function decisionSince(run: RunSummary, row: NeedsYouRow) {
   const fallback = run.startedAt ?? run.createdAt
-  if (row.card) return row.card.createdAt ?? fallback
+  if (row.card) return row.card.createdAt
   if (row.kind === 'permission') return run.permissionSince ?? fallback
   if (row.kind === 'question') return run.humanWaitSince ?? fallback
   return stateVersion(run, row.kind)

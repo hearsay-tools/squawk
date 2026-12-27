@@ -747,3 +747,27 @@ it('excludes the last answer and opens a later decision without moving focus', (
   expect(screen.getByText('Resolve one')).toBeTruthy()
   expect(document.activeElement).toBe(control)
 })
+
+it('omits the age of an undated card in the row and frame without replacing its selection', () => {
+  const card = { kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', phase: cardOpenPhaseSchema.enum.open } as const
+  const page = (startedAt: string) => {
+    const run = makeHostRunSummary('release', { startedAt, openCards: [
+      { ...card, id: 'one', title: 'Review', createdAt: '2026-12-10T11:00:00Z' },
+      { ...card, id: 'two', title: 'Publish' },
+    ] })
+    return <MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [run] }]} refresh={vi.fn()} /></MemoryRouter>
+  }
+  const view = render(page('2026-12-10T09:00:00Z'))
+  const rows = document.querySelectorAll('[data-slot="needs-you-row"]')
+  const undated = rows[1]!
+  expect(undated.textContent).toContain('Publish')
+  expect(undated.querySelector('time')).toBeNull()
+  expect(undated.textContent).not.toContain('waiting')
+  fireEvent.click(undated.querySelector('[data-action="open-decision"]')!)
+  const frame = undated.querySelector('[data-slot="decision-frame"]')!
+  expect(frame.querySelector('time')).toBeNull()
+  expect(frame.textContent).not.toContain('waiting')
+  view.rerender(page('2026-12-10T10:00:00Z'))
+  expect(document.querySelector('[data-slot="decision-frame"]')).toBe(frame)
+  expect(rows[0]?.querySelector('time')?.dateTime).toBe('2026-12-10T11:00:00Z')
+})

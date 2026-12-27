@@ -31,7 +31,7 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
             <span className="flex min-w-0 grow basis-[22rem] items-center gap-x-1">
               <span data-slot="decision-kind" className="max-w-full shrink-0 wrap-anywhere">{cardKindLabel(row.kind)}</span>
               {row.card ? <span className="min-w-0 truncate">· {row.title}</span> : null}
-              <span className="shrink-0">· <DecisionTime compactRow since={item.since} failed={failed} /></span>
+              {item.since ? <span className="shrink-0">· <DecisionTime compactRow since={item.since} failed={failed} /></span> : null}
               <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} />
             </span>
           </span>
