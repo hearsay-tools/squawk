@@ -1,20 +1,17 @@
 import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
-import { EyeIcon, XIcon } from 'lucide-react'
+import { EyeIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
-import { getActiveHostId } from '@/lib/host-context'
 
 import { useProjectScope } from '@/api/project-scope-context'
 import { useConfig, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { AttachmentInput, ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
-import { toast } from '@/components/ui/toaster'
-import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { FormPage } from '@/components/page-shell'
 import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
 import { PromptTemplateMenu } from '@/components/prompt-template-menu'
@@ -56,8 +53,7 @@ import {
   useSourceSelection,
 } from './new-task-controller'
 import { composerRunModeNote, draftStored, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
-import { QUICK_TASK, startedRunPath, type DraftTaskSource as TaskSource } from './new-task-form'
-import type { PendingPlan } from './new-task-plan'
+import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
 import { parseNewTaskParams } from './new-task-params'
 import {
   AgentOptions,
@@ -66,7 +62,6 @@ import {
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
-import { readNewTaskPanel, readNewTaskPanelAttachments, subscribeNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
 import './new-task.css'
 
 const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
@@ -97,12 +92,8 @@ const COMPOSER_MODE = {
  *
  * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx.
  */
-// The route intentionally keeps the existing form composition; the panel reuses this single instance.
-// eslint-disable-next-line complexity
-export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: string; onClose?: () => void } = {}) {
-  const navigate = useNavigate()
-  const [routeSearch] = useSearchParams()
-  const search = panelProjectId ? new URLSearchParams() : routeSearch
+export function NewTaskRoute() {
+  const [search] = useSearchParams()
   const agentOptionsRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const draftPanelRef = useRef<HTMLDivElement>(null)
@@ -113,13 +104,8 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   //  - `scope.projectId` is the API/cache scope — the real project id for every routed project
   //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
   //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
-  const { projectId: routeProjectId } = useParams()
-  const projectScope = useProjectScope().projectId
-  const draftProjectId = scopedDraftProject(projectScope, panelProjectId)
-  const urlProjectId = resolveUrlProjectId(routeProjectId, panelProjectId)
-  const panelScope = panelScopeOf(panelProjectId)
-  const { attachmentCount, panelAttachments, setPageAttachmentCount, setAttachments } = useNewTaskAttachments(panelScope)
-  const panelError = useSyncExternalStore(subscribeNewTaskPanel, () => panelScope ? readNewTaskPanel(panelScope).error : null, () => null)
+  const { projectId: urlProjectId } = useParams()
+  const draftProjectId = useProjectScope().projectId
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -151,11 +137,12 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
+  const [attachmentCount, setAttachmentCount] = useState(0)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
-  const composer = useComposerOptions(urlProjectId, draft.planFirst, panelScope)
+  const composer = useComposerOptions(urlProjectId, draft.planFirst)
   const runOn = useRunOnHost({
     draftProjectId,
     urlProjectId,
@@ -173,18 +160,6 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
-  const onPanelStarted = (created: Parameters<typeof startedRunPath>[0], sentImages: AttachmentInput[]) => {
-    if (panelScope) {
-      const remaining = [...readNewTaskPanel(panelScope).attachments]
-      for (const sent of sentImages) {
-        const index = remaining.findIndex((attachment) => attachment.data === sent.data && attachment.mediaType === sent.mediaType)
-        if (index >= 0) remaining.splice(index, 1)
-      }
-      updateNewTaskPanel(panelScope, { attachments: remaining, plan: null, error: null })
-    }
-    if (onClose) onClose()
-    toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(startedRunPath(created)) } })
-  }
   const { plan, setPlan, planning, starting, submit, startPlanned } = useNewTaskSubmit({
     draft,
     draftProjectId,
@@ -198,16 +173,14 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
     uiState,
     mounted,
     clearStarted,
-    panelScope,
-    onPanelStarted,
   })
   useNewTaskDeepLink({ deepLink, search, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
 
   const { providers, providersReady } = engine
-  const mode = composerMode(draft.planFirst)
+  const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
-  const unavailableReason = unavailableReasonOf(providers)
+  const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
   const runModeNote = composerRunModeNote({ worktree: runMode.worktree, hasGit })
   const view = newTaskViewState({
     starting,
@@ -215,12 +188,15 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
     submittingDraft,
     arrivalError,
     moveError: runOn.moveError,
-    panelError,
   })
 
   return (
     <FormPage
-      {...surfaceProps(onClose, plan)}
+      route="new"
+      density="full"
+      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
+      className="relative isolate overflow-x-clip pb-16"
+      header={newTaskHeader(plan !== null)}
     >
       <OptionReview {...composer.review} />
       <div
@@ -250,8 +226,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
           externalError={view.externalError}
-          onAttachmentsChange={panelScope ? () => {} : setPageAttachmentCount}
-          {...panelAttachmentProps(onClose, panelAttachments, setAttachments)}
+          onAttachmentsChange={setAttachmentCount}
           clearOnSuccess={mode.clearOnSuccess}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
           value={draft.text}
@@ -388,100 +363,21 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
   )
 }
 
-function composerMode(planFirst: boolean) {
-  return planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
-}
-
-function unavailableReasonOf(providers: ReturnType<typeof useEngineSelection>['providers']): string {
-  return providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
-}
-
-function surfaceProps(onClose: (() => void) | undefined, plan: PendingPlan | null) {
-  const surface = newTaskSurface(onClose)
-  return { route: surface.route, density: 'full' as const, rootProps: surface.rootProps(plan), className: surface.className, header: surface.header(plan !== null, onClose) }
-}
-
-function resolveUrlProjectId(routeProjectId: string | undefined, panelProjectId: string | undefined): string | undefined {
-  return routeProjectId || panelProjectId
-}
-
-function scopedDraftProject(scopeProject: string | null, panelProjectId: string | undefined): string | null {
-  return scopeProject ?? panelProjectId ?? null
-}
-
-function panelScopeOf(projectId: string | undefined): NewTaskPanelScope | null {
-  return projectId === undefined ? null : { hostId: getActiveHostId(), projectId }
-}
-
-const EMPTY_ATTACHMENTS: PendingAttachment[] = []
-
-function storePanelAttachments(scope: NewTaskPanelScope | null, attachments: PendingAttachment[]): void {
-  if (scope !== null) updateNewTaskPanel(scope, { attachments })
-}
-
-function panelAttachmentProps(
-  panel: (() => void) | undefined,
-  attachments: PendingAttachment[],
-  onChange: (attachments: PendingAttachment[]) => void,
-): { attachments?: PendingAttachment[]; onAttachmentsValueChange?: (attachments: PendingAttachment[]) => void } {
-  return panel === undefined ? {} : { attachments, onAttachmentsValueChange: onChange }
-}
-
-
-function useNewTaskAttachments(scope: NewTaskPanelScope | null) {
-  const [pageAttachmentCount, setPageAttachmentCount] = useState(0)
-  const panelAttachments = useSyncExternalStore(
-    subscribeNewTaskPanel,
-    () => scope ? readNewTaskPanelAttachments(scope) : EMPTY_ATTACHMENTS,
-    () => EMPTY_ATTACHMENTS,
-  )
-  return {
-    attachmentCount: scope ? panelAttachments.length : pageAttachmentCount,
-    panelAttachments,
-    setPageAttachmentCount,
-    setAttachments: (attachments: PendingAttachment[]) => storePanelAttachments(scope, attachments),
-  }
-}
-
-function newTaskSurface(onClose: (() => void) | undefined) {
-  const panel = onClose !== undefined
-  return {
-    route: panel ? 'new-task-panel' : 'new',
-    rootProps: (plan: PendingPlan | null) => ({ 'data-plan-review': plan !== null ? 'true' : undefined, 'data-new-task-surface': panel ? 'panel' : 'page' }),
-    className: cn('relative isolate overflow-x-clip pb-16', panel && 'new-task-panel-form'),
-    header: (plan: boolean, close: (() => void) | undefined) => panel && close ? panelHeader(plan, close) : newTaskHeader(plan),
-  } as const
-}
-
 function newTaskViewState(input: {
   starting: boolean
   planning: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
-  panelError?: string | null
 }) {
   return {
     submitting: input.starting || input.planning || input.submittingDraft,
-    externalError: input.arrivalError ?? input.moveError ?? input.panelError ?? null,
+    externalError: input.arrivalError ?? input.moveError,
   }
 }
 
 function clearOnPending(pending: boolean, clearMoveError: () => void) {
   if (pending) clearMoveError()
-}
-
-function panelHeader(reviewingPlan: boolean, onClose: () => void) {
-  const header = newTaskHeader(reviewingPlan)
-  return {
-    ...header,
-    headerSlot: 'new-task-panel-header',
-    headerExtra: (
-      <Button type="button" variant="ghost" size="icon" aria-label="Close new task panel" onClick={onClose}>
-        <XIcon aria-hidden="true" className="size-4" />
-      </Button>
-    ),
-  }
 }
 
 function newTaskHeader(reviewingPlan: boolean) {

@@ -30,10 +30,9 @@ import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
-import { NewTaskPanelLink } from '@/components/new-task-panel-link'
 import { toast } from '@/components/ui/toaster'
 import { useActivityAvailability, useCockpitTaskFilters } from '@/lib/capabilities'
-import { useActiveProjectId } from '@/lib/project-router'
+import { Link, useActiveProjectId } from '@/lib/project-router'
 import { unifiedTableColumns } from '@/lib/task-columns'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { queuePositions, sortRuns } from '@/lib/task-groups'
@@ -78,10 +77,10 @@ const EMPTY_TASK_FILTERS: readonly CockpitTaskFilterItem[] = []
 function NewTaskButton() {
   return (
     <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-      <NewTaskPanelLink>
+      <Link to="/new">
         <PlusIcon aria-hidden="true" />
         New task
-      </NewTaskPanelLink>
+      </Link>
     </PageShellActionButton>
   )
 }

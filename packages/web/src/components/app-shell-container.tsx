@@ -37,7 +37,6 @@ import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
-import { NewTaskPanelHost } from '@/components/new-task-panel-host'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 
@@ -341,7 +340,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           stationData={stationData}
           countsUnread={countsUnread}
           projectSwitch={{ projectTarget: projectSwitch.target, onSwitchProject: (id) => void projectSwitch.go(id), onReorder: workspace?.canReorder ? workspace.onReorder : undefined }}
-          newTaskPanel={<NewTaskPanelHost projectId={projectId} registry={registry} />}
         >
           {children}
         </AppShell>

@@ -26,7 +26,7 @@ export type BareKeyAction = (typeof BARE_KEYS)[number]['action']
 
 /** An overlay on its way out (`data-state="closed"`) no longer holds the keys. A listbox counts
  *  only as an open popup: some forms draw one in the page. */
-export const OPEN_OVERLAY = [
+const OPEN_OVERLAY = [
   ...['dialog', 'alertdialog', 'menu'].map((role) => `[role="${role}"]:not([data-state="closed"])`),
   '[role="listbox"][data-state="open"]',
 ].join(', ')

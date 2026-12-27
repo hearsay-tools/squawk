@@ -147,39 +147,3 @@
   /* A read-only Model pill is not a button, so the touch floor does not reach it. */
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { min-height: var(--spacing-tap); }
 }
-
-/* The shell panel has its own root so the /new route rules do not depend on the route address. */
-[data-new-task-surface='panel'] { min-width: 0; }
-[data-new-task-surface='panel'] .new-task-composer { grid-template-columns: minmax(0, 1fr); }
-[data-new-task-surface='panel'] .new-task-editor textarea { min-block-size: 140px; }
-@media (min-width: 768px) {
-  [data-new-task-surface='panel'] .new-task-editor { padding: 22px; }
-}
-
-.new-task-panel-shell {
-  position: relative;
-  z-index: 20;
-  flex: 0 0 640px;
-  min-width: 0;
-  overflow: hidden auto;
-  border-inline-start: 1px solid var(--border);
-  background: var(--background);
-}
-@media (max-width: 1279px) {
-  .new-task-panel-shell {
-    position: fixed;
-    inset: 0 0 0 auto;
-    width: min(640px, 100vw);
-    box-shadow: var(--shadow-modal);
-  }
-  .new-task-panel-shell::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: rgb(0 0 0 / 50%);
-  }
-}
-@media (max-width: 767px) {
-  .new-task-panel-shell { width: 100vw; border-inline-start: 0; }
-}

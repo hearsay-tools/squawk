@@ -1,6 +1,6 @@
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 
 import { createRun, postPlan, putUiState } from '@/api/client'
 import { useRunnerAvailability } from '@/api/agent-accounts'
@@ -19,8 +19,6 @@ import {
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { toast } from '@/components/ui/toaster'
-import { openNewTaskPanel } from '@/lib/new-task-panel-events'
-import { claimPanelStart, finishPanelStart, readNewTaskPanel, subscribeNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope, type PanelPluginChoice } from '@/lib/new-task-panel-state'
 import {
   autoApplyText,
   normalizePromptTemplates,
@@ -536,7 +534,10 @@ export function routeRunMode(input: {
 }
 
 type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
-type Choice = PanelPluginChoice
+type Choice = { label: string } & (
+  | { state: 'chosen'; description: OptionDescription; on: boolean }
+  | { state: 'absent' | 'review'; on: false }
+)
 
 /** A changed description revokes the previous choice until the user acts, even if it reverts. */
 function reconcileChoices(values: Map<string, Choice>, options: OptionDescription[]) {
@@ -553,17 +554,13 @@ function reconcileChoices(values: Map<string, Choice>, options: OptionDescriptio
 }
 
 /** Choices belong to one composer, never the saved draft, a different host or another project. */
-export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean, panelScope?: NewTaskPanelScope | null) {
+export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
   // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
   // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
   const projects = useProjects({ retryOnMount: false })
   const discovery = useNewTaskOptions(urlProjectId)
   const { hostId, projectId, options, ready, errored, failed, retry } = discovery
-  const [selection, setSelection] = useState(() => {
-    const storedOptions = panelScope ? readNewTaskPanel(panelScope).pluginOptions : {}
-    const values = new Map<string, Choice>(Object.entries(storedOptions).map(([id, choice]) => [id, choice]))
-    return { hostId, projectId, values }
-  })
+  const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
   const current = selection.hostId === hostId && selection.projectId === projectId
   const scoped = current ? selection.values : new Map<string, Choice>()
   const values = ready ? reconcileChoices(scoped, options) : scoped
@@ -572,9 +569,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     const choice: Choice = description
       ? { state: 'chosen', label: description.label, description, on }
       : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
-    const nextValues = new Map(values).set(id, choice)
-    setSelection({ hostId, projectId, values: nextValues })
-    if (panelScope) updateNewTaskPanel(panelScope, { pluginOptions: Object.fromEntries(nextValues) })
+    setSelection({ hostId, projectId, values: new Map(values).set(id, choice) })
   }
   const changes = errored ? [] : [...values].filter(([, choice]) => choice.state === 'review')
     .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) }))
@@ -714,23 +709,10 @@ export function useNewTaskSubmit(input: {
   uiState: UiStateQuery
   mounted: MountedRef
   clearStarted: (revision: number) => void
-  panelScope?: NewTaskPanelScope | null
-  onPanelStarted?: (created: Parameters<typeof startedRunPath>[0], images: AttachmentInput[]) => void
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [localPlan, setLocalPlan] = useState<PendingPlan | null>(null)
-  const plan = useSyncExternalStore(
-    subscribeNewTaskPanel,
-    () => input.panelScope ? readNewTaskPanel(input.panelScope).plan : localPlan,
-    () => null,
-  )
-  const setPlan = (next: PendingPlan | null | ((current: PendingPlan | null) => PendingPlan | null)) => {
-    const current = input.panelScope ? readNewTaskPanel(input.panelScope).plan : localPlan
-    const resolved = typeof next === 'function' ? next(current) : next
-    if (input.panelScope) updateNewTaskPanel(input.panelScope, { plan: resolved })
-    else setLocalPlan(resolved)
-  }
+  const [plan, setPlan] = useState<PendingPlan | null>(null)
   const [planning, setPlanning] = useState(false)
   const [starting, setStarting] = useState(false)
   const { draft, draftProjectId, engine, mounted } = input
@@ -743,104 +725,79 @@ export function useNewTaskSubmit(input: {
     wakeLimit: draft.wakeLimit,
   }
 
-  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, images: AttachmentInput[]) => {
+  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number) => {
     input.clearStarted(submittedRevision)
     void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-    if (input.panelScope) input.onPanelStarted?.(created, images)
-    else if (mounted.current) void navigate(startedRunPath(created))
-  }
-
-  const withPanelStart = async <T,>(operation: () => Promise<T>): Promise<T> => {
-    if (!input.panelScope) return operation()
-    if (!claimPanelStart(input.panelScope)) throw new Error('A task start is already in progress for this project.')
-    updateNewTaskPanel(input.panelScope, { error: null })
-    try {
-      return await operation()
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      updateNewTaskPanel(input.panelScope, { error: message })
-      if (!input.mounted.current) {
-        toast(`Task “${input.draft.text.trim() || 'untitled'}” could not start: ${message}`, {
-          tone: 'danger',
-          action: { label: 'Open New task', onAction: () => { openNewTaskPanel(input.panelScope ? { projectId: input.panelScope.projectId } : {}) } },
-        })
-      }
-      throw error
-    } finally {
-      finishPanelStart(input.panelScope)
-    }
+    if (mounted.current) void navigate(startedRunPath(created))
   }
 
   const submit = async (text: string, images: AttachmentInput[]) => {
     const submittedRevision = draftRevision(draftProjectId)
-    await withPanelStart(async () => {
-      if (!providersReady || runner === null) throw new Error(providerUnavailableReason(providers))
-      if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
-      if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
-      if (draft.planFirst) {
-        // Keep the original draft while planning so Discard returns to it unchanged.
-        setPlanning(true)
-        try {
-          const planned = await postPlan(text, engine.planAccount)
-          setPlan(pendingPlanOf(text, images, planned))
-        } finally {
-          setPlanning(false)
-        }
-        return
+    if (!providersReady || runner === null) throw new Error(providerUnavailableReason(providers))
+    // Rejection restores the draft — nothing typed is lost to a race with the pickers.
+    if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
+    if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
+    if (draft.planFirst) {
+      // Keep the original draft while planning so Discard returns to it unchanged.
+      setPlanning(true)
+      try {
+        const planned = await postPlan(text, engine.planAccount)
+        if (mounted.current) setPlan(pendingPlanOf(text, images, planned))
+      } finally {
+        setPlanning(false)
       }
-      // Rejection restores the draft — nothing typed is lost to a race with the pickers.
-      const created = await createRun(withPluginOptions(
-        buildCreateRunBody({
-          task: text,
-          source: input.source,
-          model: engine.model,
-          modelsLocked: engine.modelsLocked,
-          effort: engine.effort,
-          runner,
-          runnerExplicit: draft.runner !== null,
-          agentProfile: input.agentProfile,
-          defaultRunner: engine.defaultRunner,
-          images,
-          worktree: input.runMode.worktree,
-          autonomous: input.runMode.autonomous,
-          ...accessOptions,
-        }),
-        input.pluginOptions(),
-      ))
-      recordStartedSource(input.source, input.uiState, queryClient)
-      started(created, submittedRevision, images)
-    })
+      return
+    }
+    const created = await createRun(withPluginOptions(
+      buildCreateRunBody({
+        task: text,
+        source: input.source,
+        model: engine.model,
+        modelsLocked: engine.modelsLocked,
+        effort: engine.effort,
+        runner,
+        runnerExplicit: draft.runner !== null,
+        agentProfile: input.agentProfile,
+        defaultRunner: engine.defaultRunner,
+        images,
+        worktree: input.runMode.worktree,
+        autonomous: input.runMode.autonomous,
+        ...accessOptions,
+      }),
+      input.pluginOptions(),
+    ))
+    recordStartedSource(input.source, input.uiState, queryClient)
+    started(created, submittedRevision)
   }
 
-  /** Start the reviewed plan. The same claim wrapper prevents duplicate starts. */
+  /** ▶ Start on the reviewed plan: the (possibly edited) steps go INLINE, with the composer's
+   *  current picker choices — legacy `startPlannedRun` semantics on the new surface. */
   const startPlanned = async () => {
     if (plan === null || plan.steps.length === 0 || starting || !providersReady || runner === null) return
     if (draft.agentProfile && !input.accountsSettled) return
     const submittedRevision = draftRevision(draftProjectId)
     setStarting(true)
     try {
-      await withPanelStart(async () => {
-        const created = await createRun(withPluginOptions(
-          buildPlannedRunBody({
-            task: plan.task,
-            steps: plan.steps,
-            agentProfile: input.agentProfile,
-            model: engine.model,
-            modelsLocked: engine.modelsLocked,
-            effort: engine.effort,
-            runner,
-            runnerExplicit: draft.runner !== null,
-            defaultRunner: engine.defaultRunner,
-            images: plan.images,
-            ...accessOptions,
-          }),
-          input.pluginOptions(),
-        ))
-        setPlan(null)
-        started(created, submittedRevision, plan.images)
-      })
+      const created = await createRun(withPluginOptions(
+        buildPlannedRunBody({
+          task: plan.task,
+          steps: plan.steps,
+          agentProfile: input.agentProfile,
+          model: engine.model,
+          modelsLocked: engine.modelsLocked,
+          effort: engine.effort,
+          runner,
+          runnerExplicit: draft.runner !== null,
+          defaultRunner: engine.defaultRunner,
+          images: plan.images,
+          ...accessOptions,
+        }),
+        input.pluginOptions(),
+      ))
+      setPlan(null)
+      started(created, submittedRevision)
     } catch (error) {
-      if (input.mounted.current) toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
+      toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
     } finally {
       setStarting(false)
     }

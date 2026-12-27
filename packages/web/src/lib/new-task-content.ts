@@ -1,0 +1,94 @@
+import type { AttachmentInput } from '@open-mercato/cezar-api-client'
+import type { CockpitNewTaskOption } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
+import { getActiveHostId } from '@/lib/host-context'
+import type { PendingPlan } from '@/routes/new-task-plan'
+
+/**
+ * What the New task form holds beside its saved draft, for each host and project. It lives until the
+ * browser page is closed or loaded again: the panel and `/new` show the same content, and closing
+ * either loses nothing (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
+ */
+export interface NewTaskContent {
+  attachments: PendingAttachment[]
+  plan: PendingPlan | null
+  options: ReadonlyMap<string, OptionChoice>
+  /** Why the last start was refused. Also shown in a form that opens after the refusal. */
+  error: StartError | null
+  /** The request on its way. One at a time: the form is locked until it ends. */
+  running: 'start' | 'plan' | null
+}
+
+export type OptionChoice = { label: string } & (
+  | { state: 'chosen'; description: CockpitNewTaskOption; on: boolean }
+  | { state: 'absent' | 'review'; on: false }
+)
+
+export interface StartError {
+  message: string
+  /** The host did not answer. The error goes when the host is back. */
+  connection: boolean
+}
+
+const EMPTY: NewTaskContent = { attachments: [], plan: null, options: new Map(), error: null, running: null }
+
+const contents = new Map<string, NewTaskContent>()
+const listeners = new Set<() => void>()
+
+/** The key of a form. Null is a form without a project, in the test of one page. */
+export function newTaskContentKey(projectId: string | null): string {
+  return JSON.stringify([getActiveHostId(), projectId])
+}
+
+export function readNewTaskContent(key: string): NewTaskContent {
+  return contents.get(key) ?? EMPTY
+}
+
+export function updateNewTaskContent(key: string, patch: Partial<NewTaskContent>): void {
+  contents.set(key, { ...readNewTaskContent(key), ...patch })
+  for (const listener of listeners) listener()
+}
+
+export function subscribeNewTaskContent(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+/** Take away the files that a start has sent. A file added since stays. */
+export function clearSentAttachments(key: string, sent: readonly AttachmentInput[]): void {
+  const attachments = [...readNewTaskContent(key).attachments]
+  for (const file of sent) {
+    const at = attachments.findIndex(({ data, mediaType }) => data === file.data && mediaType === file.mediaType)
+    if (at >= 0) attachments.splice(at, 1)
+  }
+  updateNewTaskContent(key, { attachments })
+}
+
+/** Would a reload of the page lose something that a form holds, open or closed? */
+export function holdsNewTaskContent(): boolean {
+  return [...contents.values()].some(({ attachments, plan, running }) => attachments.length > 0 || plan !== null || running !== null)
+}
+
+/** The form on the page. There is never more than one. */
+let shown: { key: string; focus: () => void } | null = null
+
+export function showNewTaskForm(key: string, focus: () => void): () => void {
+  const form = shown = { key, focus }
+  return () => { if (shown === form) shown = null }
+}
+
+export function isNewTaskFormShown(key: string): boolean {
+  return shown?.key === key
+}
+
+export function focusNewTaskPrompt(): void {
+  shown?.focus()
+}
+
+/** Test isolation: a page that was just loaded. */
+export function resetNewTaskContent(): void {
+  contents.clear()
+  shown = null
+  for (const listener of listeners) listener()
+}
