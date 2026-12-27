@@ -193,7 +193,7 @@ describe('Working routes — Activity capability gate & graceful degradation (he
   it.each(VIEWS)('$name: does not give an all-clear when the working list fails', async ({ entry }) => {
     serve({ status: 500 })
     renderWorking(entry, { zeroCount: true })
-    expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(await screen.findByText(/Could not load activity:/)).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
   })
 
