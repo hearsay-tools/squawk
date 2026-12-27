@@ -12,7 +12,6 @@ import { deriveAttention } from '@/lib/attention'
 import { metaStateWord } from '@/lib/run-row-meta'
 import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
 import { useNow } from '@/lib/use-now'
-import { useIsDesktop } from '@/lib/use-desktop'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RUNNING_SLOTS, type RadarTask } from './clear-skies-radar'
 import { DecisionList, kindLabel, type Decision } from './decision-list'
@@ -55,7 +54,7 @@ function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[]
 
 function decisions({ id, name, runs }: Project): Decision[] {
   return needsYouGroups(runs).flatMap(group => group.rows.map(row => ({
-    key: JSON.stringify([id, group.run.id, row.id, row.card ? null : group.since]), projectId: id, projectName: name, group, row,
+    key: JSON.stringify([id, group.run.id, row.id, row.card ? null : group.since]), projectId: id, projectName: name, group, row, failed: group.failed,
   })))
 }
 
@@ -66,7 +65,7 @@ function matches(item: Decision, kind: string | null) {
 
 export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {
   const [params, write] = useSearchParamsWriter()
-  const items = projects.flatMap(decisions)
+  const items = projects.flatMap(decisions).sort((a, b) => Number(a.failed) - Number(b.failed))
   const requested = params.get('kind')
   const kind = requested && items.some(item => matches(item, requested)) ? requested : null
   const complete = unread.length === 0
@@ -115,7 +114,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
           </div>
         ) : null}
         <DecisionQueue key={kind ?? ''} items={items.filter(item => matches(item, kind))} workspace={workspace} refresh={refresh}
-          empty={complete && !items.length ? <ClearSkies projects={projects} dotLimit={dotLimit} /> : null} />
+          empty={complete ? <ClearSkies projects={projects} dotLimit={dotLimit} /> : null} />
       </div>
     </TablePage>
   )
@@ -124,9 +123,11 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
 function DecisionQueue({ items, workspace, refresh, empty }: {
   items: Decision[]; workspace: boolean; refresh: () => void; empty: React.ReactNode
 }) {
-  const selection = useSelection(items, useIsDesktop())
-  if (!selection.visible.length && !selection.stale) return empty
-  return <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
+  const selection = useSelection(items)
+  return <>
+    {!selection.decisions.length && !selection.stale ? empty : null}
+    <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
+  </>
 }
 
 const WORKING_TO = '../working'

@@ -129,3 +129,19 @@ describe('isOverlayOpen', () => {
     expect(isOverlayOpen()).toBe(open)
   })
 })
+
+it('only Tower keeps drafts on J and K, and each press reaches just one list', () => {
+  const tower = vi.fn()
+  const task = vi.fn()
+  const station = vi.fn()
+  renderHook(() => {
+    useUnsentDraft(true)
+    useBareKeys({ 'next-item': tower, 'previous-item': tower, 'station-1': station, 'new-task': station }, 'tower')
+    useBareKeys({ 'next-item': task, 'previous-item': task })
+  })
+  for (const key of ['j', 'k', '1', 'c']) fireEvent.keyDown(document.body, { key })
+  expect(tower).toHaveBeenCalledTimes(2)
+  expect(station).not.toHaveBeenCalled()
+  expect(task).not.toHaveBeenCalled()
+  act(resetToasts)
+})

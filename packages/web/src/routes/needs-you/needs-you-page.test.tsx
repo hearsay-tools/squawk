@@ -569,3 +569,22 @@ describe('Clear skies radar', () => {
     }
   })
 })
+
+it('opens and focuses only decisions, then shows the radar and one Failed section across projects', () => {
+  const both = projects.map(project => ({ ...project, runs: [failure, review] }))
+  render(<MemoryRouter><NeedsYouPage projects={both} workspace refresh={vi.fn()} /></MemoryRouter>)
+  const rows = () => [...document.querySelectorAll('[data-slot="needs-you-row"]')]
+  expect(rows().map(row => row.getAttribute('data-kind'))).toEqual(['review', 'review', 'failed', 'failed'])
+  expect(screen.getAllByRole('heading', { name: 'Failed' })).toHaveLength(1)
+  expect(document.activeElement).not.toBe(rows()[0])
+  fireEvent.keyDown(document.body, { key: 'j' })
+  expect(document.activeElement).toBe(rows()[1])
+  fireEvent.keyDown(document.body, { key: 'k' })
+  expect(document.activeElement).toBe(rows()[0])
+  fireEvent.click(screen.getByText('Resolve one'))
+  expect(document.activeElement).toBe(rows()[0])
+  fireEvent.click(screen.getByText('Resolve two'))
+  expect(screen.getByRole('link', { name: "See what's in flight" })).toBeTruthy()
+  expect(rows()).toHaveLength(2)
+  expect(document.querySelector('[data-slot="needs-you-row"][data-active]')).toBeNull()
+})

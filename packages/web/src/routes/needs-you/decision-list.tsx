@@ -1,5 +1,5 @@
 import { CodedTitle } from '@/components/squawk-code'
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { Count, RelativeTime } from '@/components/data-primitives'
@@ -20,6 +20,7 @@ import { PeekSession, PermissionDecisionRow } from './session'
 import { StateDecision } from './state-decision'
 
 export interface Decision {
+  failed: boolean
   key: string
   projectId: string
   projectName: string
@@ -151,15 +152,16 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
   const headline = isQuestionPreview ? row.card!.preview! : row.title
   const subPreview = !isQuestionPreview && !active ? row.card?.preview : undefined
   const timestamp = row.card?.createdAt ?? group.since
-  const toggleRef = useRef<HTMLButtonElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (active && selection.focus) frame.current?.focus({ preventScroll: true })
+  }, [active, selection.focus])
   const toggle = () => selection.select(active ? '' : item.key)
-  // The button that opened the card leaves with the closed row, so focus moves to the row's own toggle.
-  const review = () => {
-    toggleRef.current?.focus()
-    selection.select(item.key)
-  }
+  const review = () => selection.select(item.key)
   return (
     <div
+      ref={frame}
+      tabIndex={active ? -1 : undefined}
       data-slot="needs-you-row"
       data-kind={row.kind}
       data-required={row.required ? 'true' : undefined}
@@ -173,7 +175,6 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
         )}
       >
         <button
-          ref={toggleRef}
           type="button"
           aria-expanded={active}
           onClick={toggle}
@@ -230,7 +231,7 @@ export function DecisionList({ selection, workspace, refresh }: Controls & { wor
         return (
           <section key={JSON.stringify([first.projectId, first.group.run.id])} className="min-w-0 space-y-3">
             {workspace && start ? <h2 className="text-base font-semibold wrap-anywhere">{first.projectName}</h2> : null}
-            {first.group.failed && (start || !previous?.group.failed) ? <h2 className="text-sm font-semibold">Failed</h2> : null}
+            {first.group.failed && !previous?.group.failed ? <h2 className="text-sm font-semibold">Failed</h2> : null}
             <div data-slot="needs-you-group" className="min-w-0 overflow-clip rounded-xl border border-border bg-card">
               <TaskHeading item={first} count={items.length} />
               {items.map(item => <DecisionRow key={item.key} item={item} selection={selection} refresh={refresh} />)}

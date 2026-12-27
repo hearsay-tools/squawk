@@ -44,7 +44,7 @@ function bareKey(event: KeyboardEvent): BareKeyEntry | null {
 
 /** Handle some of the bare keys for the component's lifetime. A key that has nowhere to go now gets
  *  no handler: it stays silent, also while the page has unsaved input. */
-export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }): void {
+export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }, scope?: 'tower'): void {
   const current = React.useRef(handlers)
   React.useLayoutEffect(() => {
     current.current = handlers
@@ -56,9 +56,10 @@ export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void)
       if (!entry || !handler) return
       // The handler may move focus into a field, which would then receive this character.
       event.preventDefault()
-      if (!entry.leaves || !unsavedInputBlocksKey()) handler()
+      const keepsDraft = scope === 'tower' && (entry.action === 'next-item' || entry.action === 'previous-item')
+      if (!entry.leaves || keepsDraft || !unsavedInputBlocksKey()) handler()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [scope])
 }

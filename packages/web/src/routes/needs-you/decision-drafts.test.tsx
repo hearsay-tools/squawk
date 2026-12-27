@@ -1,12 +1,13 @@
 // real-clock: fixed timestamps distinguish successive requests, not their age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
 import { stateVersion } from '@/lib/decision-drafts'
+import { useBareKeys } from '@/lib/bare-keys'
 import { runIndexEntrySchema, runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
@@ -161,4 +162,22 @@ it('allows a new wait of the open task as soon as both reads agree', async () =>
   page.open('reply')
   expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
   expect(hasUnsentInput()).toBe(false)
+})
+
+it('moves from a typed reply with J, restores it with K and lets a station key leave the other row', async () => {
+  const page = mount(makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, replySince: first }))
+  const station = vi.fn()
+  renderHook(() => useBareKeys({ 'station-2': station }))
+  const field = await screen.findByLabelText('Reply to task')
+  fireEvent.change(field, { target: { value: 'Keep' } })
+  fireEvent.keyDown(field, { key: 'j' })
+  expect(screen.getByDisplayValue('Keep')).toBe(field)
+  fireEvent.keyDown(document.body, { key: 'j' })
+  expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
+  fireEvent.keyDown(document.body, { key: '2' })
+  expect(station).toHaveBeenCalledOnce()
+  fireEvent.keyDown(document.body, { key: 'k' })
+  expect(await screen.findByDisplayValue('Keep')).toBeTruthy()
+  page.leave()
+  page.settle()
 })
