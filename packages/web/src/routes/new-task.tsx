@@ -1,6 +1,6 @@
 import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
-import { EyeIcon } from 'lucide-react'
+import { EyeIcon, XIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
@@ -92,7 +92,9 @@ const COMPOSER_MODE = {
  *
  * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx.
  */
-export function NewTaskRoute() {
+// The route intentionally keeps the existing form composition; the panel reuses this single instance.
+// eslint-disable-next-line complexity
+export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: string; onClose?: () => void } = {}) {
   const [search] = useSearchParams()
   const agentOptionsRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
@@ -104,8 +106,9 @@ export function NewTaskRoute() {
   //  - `scope.projectId` is the API/cache scope — the real project id for every routed project
   //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
   //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
-  const { projectId: urlProjectId } = useParams()
-  const draftProjectId = useProjectScope().projectId
+  const { projectId: routeProjectId } = useParams()
+  const draftProjectId = useProjectScope().projectId ?? panelProjectId ?? null
+  const urlProjectId = routeProjectId ?? panelProjectId
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -194,9 +197,9 @@ export function NewTaskRoute() {
     <FormPage
       route="new"
       density="full"
-      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
-      className="relative isolate overflow-x-clip pb-16"
-      header={newTaskHeader(plan !== null)}
+      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined, 'data-new-task-surface': onClose ? 'panel' : 'page' }}
+      className={cn('relative isolate overflow-x-clip pb-16', onClose && 'new-task-panel-form')}
+      header={onClose ? panelHeader(plan !== null, onClose) : newTaskHeader(plan !== null)}
     >
       <OptionReview {...composer.review} />
       <div
@@ -378,6 +381,19 @@ function newTaskViewState(input: {
 
 function clearOnPending(pending: boolean, clearMoveError: () => void) {
   if (pending) clearMoveError()
+}
+
+function panelHeader(reviewingPlan: boolean, onClose: () => void) {
+  const header = newTaskHeader(reviewingPlan)
+  return {
+    ...header,
+    headerSlot: 'new-task-panel-header',
+    headerExtra: (
+      <Button type="button" variant="ghost" size="icon" aria-label="Close new task panel" onClick={onClose}>
+        <XIcon aria-hidden="true" className="size-4" />
+      </Button>
+    ),
+  }
 }
 
 function newTaskHeader(reviewingPlan: boolean) {

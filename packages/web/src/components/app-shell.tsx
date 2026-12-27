@@ -63,6 +63,8 @@ export type AppShellProps = {
   workspaceCounts?: NavCounts | undefined
   /** `'false'` while viewing an offline remote host (marks held data as not live). */
   hostLive?: 'false' | undefined
+  /** The new-task composer panel. It is rendered beside the page, not inside the route scroller. */
+  newTaskPanel?: ReactNode
   /** What the stations show of the routed scope. Undefined until the tasks load. */
   stationData?: StationData | undefined
   /** The tasks of the routed scope could not be read: its counts are unknown, not zero. */
@@ -175,7 +177,7 @@ function useScrollArrival(mainRef: React.RefObject<HTMLElement | null>, pathname
 export function AppShell(props: AppShellProps) {
   const {
     children, taskList, taskStation = null, navPending, banner, hasProjects = true,
-    hostLive, stationData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH,
+    hostLive, stationData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH, newTaskPanel,
   } = props
   const { pathname, search } = useLocation()
   // The keyboard is up when the visual viewport shrank below the layout viewport — the same
@@ -266,6 +268,7 @@ export function AppShell(props: AppShellProps) {
 
           <ShellComposerRow tabBar={tabBar} />
         </div>
+        {newTaskPanel ? <div data-slot="new-task-panel-shell" className="new-task-panel-shell">{newTaskPanel}</div> : null}
       </div>
       <MobileSheets
         openPanel={openPanel} onOpenPanel={onOpenPanel} opener={panels.opener}

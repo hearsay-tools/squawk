@@ -35,6 +35,7 @@ import {
 import { deriveAttention } from '@/lib/attention'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/lib/command-palette-events'
+import { openNewTaskPanel } from '@/lib/new-task-panel-events'
 import { orderProjects as orderRegistry } from '@/lib/project-order'
 import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
@@ -349,7 +350,7 @@ export function CommandPalette({
   const newTask = React.useCallback(() => {
     if (!canCreateTask) return
     setOpen(false)
-    navigate('/new')
+    if (!openNewTaskPanel()) navigate('/new')
   }, [canCreateTask, navigate])
   // Most browsers reserve ⌘N (new window), so the page rarely sees it. `c`-to-create
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
@@ -740,7 +741,7 @@ function paletteResults({ search, answeredSearch, searching, recentlyFinished, g
             value="new task"
             data-slot="palette-view"
             data-nav-to="/new"
-            onSelect={() => go('/new')}
+            onSelect={() => { if (!openNewTaskPanel()) go('/new'); close() }}
           >
             <PlusIcon aria-hidden="true" />
             New task

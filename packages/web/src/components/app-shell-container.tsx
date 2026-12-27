@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
@@ -37,6 +37,10 @@ import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
+import { OPEN_NEW_TASK_PANEL_EVENT, type NewTaskPanelRequest } from '@/lib/new-task-panel-events'
+import { getActiveHostId } from '@/lib/host-context'
+import { defaultNewTaskProject } from '@/routes/global-tasks-states'
+import { NewTaskRoute } from '@/routes/new-task'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 
@@ -252,6 +256,55 @@ function useOpenTask(projectId: string | null, taskId: string | null, listsProje
  * The last good health payload protects the shell through a failed reconciliation; the root
  * health subscription remains the live source, with reconnect/visibility HTTP reconciliation.
  */
+function NewTaskPanelHost({ projectId, registry }: { projectId: string | null; registry: ProjectsResponse | undefined }) {
+  const fallbackProject = defaultNewTaskProject(registry)
+  const [panelProject, setPanelProject] = useState<string | null>(null)
+  const [panelHost, setPanelHost] = useState<string | null>(null)
+  const currentHost = getActiveHostId()
+  const currentProject = projectId ?? fallbackProject ?? null
+  const close = useCallback(() => {
+    const state = window.history.state as { __newTaskPanel?: boolean } | null
+    if (state?.__newTaskPanel) window.history.back()
+    else setPanelProject(null)
+  }, [])
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const request = (event as CustomEvent<NewTaskPanelRequest>).detail ?? {}
+      const nextProject = request.projectId ?? currentProject
+      if (!nextProject || window.location.pathname.endsWith('/new')) return
+      event.preventDefault()
+      if (panelProject !== null) return
+      window.history.pushState({ __newTaskPanel: true, newTaskPanelProject: nextProject, newTaskPanelHost: currentHost }, '', window.location.href)
+      setPanelHost(currentHost)
+      setPanelProject(nextProject)
+    }
+    const onPopState = () => {
+      const state = window.history.state as { __newTaskPanel?: boolean; newTaskPanelProject?: string; newTaskPanelHost?: string | null } | null
+      if (state?.__newTaskPanel && state.newTaskPanelProject) {
+        setPanelProject(state.newTaskPanelProject)
+        setPanelHost(state.newTaskPanelHost ?? null)
+      } else setPanelProject(null)
+    }
+    window.addEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
+    window.addEventListener('popstate', onPopState)
+    return () => {
+      window.removeEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
+      window.removeEventListener('popstate', onPopState)
+    }
+  }, [currentHost, currentProject, panelProject])
+  useEffect(() => {
+    if (panelProject === null) return
+    if (window.location.pathname.endsWith('/new') || panelProject !== currentProject || panelHost !== currentHost) setPanelProject(null)
+  }, [currentHost, currentProject, panelHost, panelProject])
+  if (panelProject === null) return null
+  const scope = { projectId: panelProject, apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(panelProject)}` }
+  return (
+    <ProjectScopeContext.Provider value={scope}>
+      <NewTaskRoute panelProjectId={panelProject} onClose={close} />
+    </ProjectScopeContext.Provider>
+  )
+}
+
 export function AppShellContainer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const projectId = useActiveProjectId()
@@ -340,6 +393,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           stationData={stationData}
           countsUnread={countsUnread}
           projectSwitch={{ projectTarget: projectSwitch.target, onSwitchProject: (id) => void projectSwitch.go(id), onReorder: workspace?.canReorder ? workspace.onReorder : undefined }}
+          newTaskPanel={<NewTaskPanelHost projectId={projectId} registry={registry} />}
         >
           {children}
         </AppShell>

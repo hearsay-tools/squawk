@@ -6,6 +6,7 @@ import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { openCommandPalette } from '@/lib/command-palette-events'
+import { openNewTaskPanel } from '@/lib/new-task-panel-events'
 import { Link } from '@/lib/project-router'
 import { projectInitials } from '@/lib/project-signal'
 import { elsewhereWords, type ElsewhereSignal } from '@/lib/station-model'
@@ -93,7 +94,17 @@ export function SearchField() {
 export function NewTaskLink({ current }: { current: boolean }) {
   return (
     <Button asChild variant="outline" size="sm" className={CURRENT_BUTTON}>
-      <Link to="/new" aria-label="New task" title="New task (C)" aria-current={current ? 'page' : undefined} data-bar-item="new-task">
+      <Link
+        to="/new"
+        aria-label="New task"
+        title="New task (C)"
+        aria-current={current ? 'page' : undefined}
+        data-bar-item="new-task"
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+          if (!openNewTaskPanel()) event.preventDefault()
+        }}
+      >
         <PlusIcon aria-hidden="true" />
         <span className="group-data-[drop~=new-task]/bar:hidden">New task</span>
       </Link>
