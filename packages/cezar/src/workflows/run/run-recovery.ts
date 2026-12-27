@@ -561,7 +561,7 @@ export class RunRecovery {
    * Leave it owed, but never suppress a different wait, message or routed answer. */
   private queueRecoveredWait(run: RunRecord): void {
     if (run.archived) {
-      const held = archivedMessageResults(run);
+      const held = archivedMessageResults(this.context.store, run);
       if (held.size && this.peers.wakeAdmission.owedWakeInputIds(run).every(id => held.has(id))) return;
     }
     this.peers.wakeAdmission.queueWaitWake(run.id);

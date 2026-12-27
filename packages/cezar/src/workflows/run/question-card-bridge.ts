@@ -9,6 +9,7 @@ import {
   questionCardSubmitSchema,
   resolveQuestionCardOutcome,
 } from '../../core/question-card.ts';
+import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import { LIVE_STATUSES } from './card-helpers.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -139,13 +140,13 @@ function queueRecoveredWake(run: RunRecord | undefined, via: unknown): boolean {
 
 export function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard): boolean {
   if (!hasMessageReceipt(runId, card)) return false;
-  const run = store.getRun(runId);
   const answer = card.submittedValues?.messageAnswer;
-  closeQuestionCard(store, waitEngine, runId, card.id, {
+  // Finish the barrier below, after the same validation as an already submitted retry.
+  const closed = closeQuestionCard(store, undefined, runId, card.id, {
     phase: 'submitted', from: 'submitting', resolvedBy: 'operator', barrier: 'detach',
     answer: typeof answer === 'string' ? answer : undefined,
-    queueWake: queueRecoveredWake(run, card.submittedValues?.acceptedMessage),
   });
+  if (closed && waitEngine) detachRecoveredMessage(store, waitEngine, runId, closed.card);
   return true;
 }
 
@@ -163,20 +164,31 @@ function submittedMessage(card: SupervisorCard) {
   return data;
 }
 
-/** A detached card loses its waitId. Remember only the barrier this archived
- * repair is about to resolve, not a future outcome of a still-open sibling. */
-function rememberArchivedResult(store: RunStore, run: RunRecord, cardId: string): void {
-  const barrier = openCardBarrierWait(run);
-  if (!run.cards || !barrier?.outcomes?.length || barrier.cardIds.length !== 1 || barrier.cardIds[0] !== cardId) return;
-  store.updateRun(run.id, { cards: run.cards.map(card => card.id === cardId
-    ? { ...card, outcomeData: { ...card.outcomeData, archivedResultWaitId: barrier.id } } : card) });
+/** A detached card may be pruned. Bind the hold to the archive and the exact
+ * owed results: if detach is interrupted, later outcomes must still wake. */
+function heldResultId(run: RunRecord, barrier: CardWaitEntry): string {
+  const outcomes = barrier.outcomes?.map(outcome => [outcome.cardId, outcome.resolvedAt]);
+  return `archived-card-result:${uuidFrom(JSON.stringify([run.id, run.archivedAt, barrier.id, outcomes]))}`;
 }
 
-export function archivedMessageResults(run: RunRecord): Set<string> {
+function detachRecoveredMessage(store: RunStore, waitEngine: WaitEngine, runId: string, card: SupervisorCard): void {
+  const data = submittedMessage(card);
+  const run = store.getRun(runId);
+  const barrier = openCardBarrierWait(run);
+  if (!data || !run || !barrier?.cardIds.includes(card.id)) return;
+  if (run.archived && barrier.cardIds.length === 1 && barrier.outcomes?.length) {
+    const projectionId = heldResultId(run, barrier);
+    if (!store.eventLog.hasProjection(runId, projectionId)) {
+      store.eventLog.appendEvent(runId, { type: 'question-answer-barrier-held', projectionId, waitId: barrier.id });
+    }
+  }
+  detachBlockingCardFromBarrier(store, waitEngine, runId, card.id, { queueWake: queueRecoveredWake(run, data.acceptedMessage) });
+}
+
+export function archivedMessageResults(store: RunStore, run: RunRecord): Set<string> {
   const held = new Set<string>();
-  for (const card of run.cards ?? []) {
-    const id = submittedMessage(card)?.archivedResultWaitId;
-    if (typeof id === 'string' && run.waits?.some(wait => WAIT_KINDS.card.is(wait) && wait.phase === 'resolved' && wait.id === id)) held.add(id);
+  for (const wait of WAIT_KINDS.card.select(run.waits ?? [])) {
+    if (wait.phase === 'resolved' && wait.outcomes?.length && store.eventLog.hasProjection(run.id, heldResultId(run, wait))) held.add(wait.id);
   }
   return held;
 }
@@ -194,10 +206,7 @@ export function repairMessageAnswer(store: RunStore, runId: string, card: Superv
   recordQuestionAnswer(store, runId, card, false);
   // Startup reconciles the whole barrier separately. An explicit retry must finish
   // the interrupted detach itself, even when the answer events already exist.
-  if (!waitEngine) return;
-  const run = store.getRun(runId);
-  if (run?.archived) rememberArchivedResult(store, run, card.id);
-  detachBlockingCardFromBarrier(store, waitEngine, runId, card.id, { queueWake: queueRecoveredWake(run, data.acceptedMessage) });
+  if (waitEngine) detachRecoveredMessage(store, waitEngine, runId, card);
 }
 
 /** A legacy native or saved ask can also have a queued parent answer. */

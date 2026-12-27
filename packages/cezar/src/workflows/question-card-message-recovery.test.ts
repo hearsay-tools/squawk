@@ -1,4 +1,5 @@
 import '../server/start-task-card.testkit.ts';
+import { CARD_CLOSED_RETENTION_LIMIT, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeTimerWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunManager } from './run.ts';
 import { recovered } from './question-settlement-crash.testkit.ts';
 import { toPastedContent } from './pasted-content.ts';
-import { openCardBarrierWait } from './run/card-barrier.ts';
+import { barrierReferencedCardIds, openCardBarrierWait } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { controlledWire, eventCheckpoint, manager, parent, restart, root, semaphore, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
@@ -192,7 +193,7 @@ describe('message answer interrupted before card close', () => {
   });
 
   it.each([
-    ['none', 'restore'], ['open', 'restore'], ['owed', 'restore'], ['owed', 'independent timer'], ['owed', 'missing receipt'],
+    ['none', 'restore'], ['open', 'restore'], ['owed', 'restore'], ['owed', 'independent timer'], ['owed', 'open timer'], ['owed', 'new outcome'],
   ])('repairs and detaches the archived answer on explicit retry (sibling: %s, then %s)', async (sibling, next) => {
     const { id, askSeq, card, wire } = await ask();
     const siblingId = sibling === 'none' ? undefined : await addSibling(id, sibling === 'owed');
@@ -234,11 +235,42 @@ describe('message answer interrupted before card close', () => {
       controlledWire({ replay: true });
       const saved = readPersistedRuns(join(root, '.ai/squawk'));
       if (next === 'independent timer') saved[0].waits.push(makeTimerWait({ phase: WAIT_PHASE.resolved }));
-      if (next === 'missing receipt') delete saved[0].cards[0].outcomeData.messageBinding;
+      if (next === 'open timer') saved[0].waits.push(makeTimerWait({ deadline: new Date(0).toISOString() }));
+      if (next === 'new outcome') saved[0].waits[0].outcomes.push({ ...saved[0].waits[0].outcomes[0], cardId: randomUUID(), title: 'Later approval' });
       await restart(false, saved, eventCheckpoint());
-      expect(resume).toHaveBeenCalledTimes(1);
       await until(() => store.getRun(id)?.agentInputs?.some(input => input.text.includes('Approve schema') && !!input.deliveredAt) === true);
+      expect(resume).toHaveBeenCalledTimes(1);
       expect(store.getRun(id)?.agentInputs?.filter(input => input.text.includes('Approve schema'))).toHaveLength(1);
+      expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    }
+  });
+
+  it.each(['submitting', 'submitted'])('holds the archived result after %s repair and card eviction', async phase => {
+    const { id, askSeq, wire, card } = await ask();
+    const siblingId = await addSibling(id, true);
+    store.archive.setArchived(id, true);
+    const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId: randomUUID() };
+    const stop = phase === 'submitting' ? stopBeforeClose() : stopBeforeProjection();
+    expect(() => manager.answerPendingQuestion(id, input)).toThrow(phase === 'submitting' ? 'stop before close' : 'card saved');
+    stop.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    await reload();
+    const resume = vi.spyOn(RunManager.prototype, 'continueRun');
+    expect(manager.answerPendingQuestion(id, input)).toMatchObject({ ok: true, state: 'delivered' });
+    for (let pass = 0; pass < 2; pass++) {
+      const saved = readPersistedRuns(join(root, '.ai/squawk'));
+      if (pass) {
+        const run = store.getRun(id)!;
+        const resolvedAt = new Date(Date.parse(run.cards![0]!.resolvedAt!) + 1).toISOString();
+        const newer = Array.from({ length: CARD_CLOSED_RETENTION_LIMIT }, () => ({ ...run.cards![1]!, id: randomUUID(), resolvedAt }));
+        saved[0].cards = pruneClosedCards([...run.cards!, ...newer], barrierReferencedCardIds(run));
+        expect(saved[0].cards).not.toContainEqual(expect.objectContaining({ id: card.id }));
+      }
+      await restart(false, saved, eventCheckpoint());
+      expect(store.getRun(id)).toMatchObject({ archived: true, waits: [{ phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }] });
+      expect(store.eventLog.readEvents(id).filter(e => e.type === 'question-answer-barrier-held')).toHaveLength(1);
+      expect(resume).not.toHaveBeenCalled();
+      expect(manager.isActive(id)).toBe(false);
       expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
     }
   });
