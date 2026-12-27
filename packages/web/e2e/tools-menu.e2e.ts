@@ -70,13 +70,18 @@ const HOLD_HEALTH = `
     return fetchNow(input, init)
   }`
 
+const SECTION_BUTTONS = {
+  newProject: `${PAGE} [data-action="new-project"]`,
+  browsePlugins: `${PAGE} [data-slot="tools-plugins"]`,
+}
+
 type ToolsLayout = { tools: string[]; tops: number[] }
 
 /** The tools listed, and where the buttons below them are; null until those buttons are drawn. */
 const TOOLS_LAYOUT = `(() => {
   const tools = [...document.querySelectorAll('${PAGE} [data-tool]')].map(row => row.dataset.tool)
   const checkout = document.querySelector('${PAGE} [data-slot="projects-checkout"] [data-slot="path"]')
-  const buttons = ['[data-action="new-project"]', '[data-slot="tools-plugins"]'].map(selector => document.querySelector('${PAGE} ' + selector))
+  const buttons = ${JSON.stringify(Object.values(SECTION_BUTTONS))}.map(selector => document.querySelector(selector))
   return checkout && buttons.every(Boolean) ? { tools, tops: buttons.map(button => button.getBoundingClientRect().top) } : null
 })()`
 
@@ -176,10 +181,12 @@ describe('tools', () => {
         await withFiniteLive(browser, () => {
           browser.goto(`${baseUrl}/tools`)
           const pending = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
+          browser.recordLayout('pending', SECTION_BUTTONS)
           browser.screenshot(`${artifactsDir}/tools-page-pending-${width}.png`)
           browser.evaluate('window.answerHealth()')
           browser.waitForFunction(`document.querySelector('${PAGE} [data-slot="tool-row"]') !== null`)
           const answered = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
+          browser.recordLayout('answered', SECTION_BUTTONS)
           expect(answered.tops).toEqual(pending.tops)
           expect(answered.tools).toEqual(pending.tools)
           browser.screenshot(`${artifactsDir}/tools-page-answered-${width}.png`)
