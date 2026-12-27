@@ -111,7 +111,7 @@ From a page width of 1,100 px a second column shows the scope and two lines. Bel
 
 **How Today is read.** A separate optional read (`GET /workspace/finished-since`) on the selected host does not delay the page. Count main tasks of the shown projects with status `done` and `finishedAt` at or after local midnight, including archived tasks outside the index window. A task in review, failed or cancelled does not count. Add each counted task’s own cost and that of every descendant once, whatever its age or state. A reported zero is a value.
 
-The browser sends local calendar midnight in UTC. The server accepts times up to 48 hours old or five minutes ahead for clock differences. Read again when the local day changes or a task finishes or continues. Combine nearby changes into one read. Keep the last number during a refresh only for the same day and projects. Show no line on the first load, an incomplete scope, or a refused, failed or unavailable read.
+The browser sends local calendar midnight in UTC. The server accepts times up to 48 hours old or five minutes ahead for clock differences. Read again when the local day changes or a task finishes or continues. Combine nearby changes into one read. Keep the last number during a refresh only for the same day and projects. Show no line on the first load, an incomplete scope, or a refused, failed or unavailable read. While that answer is missing after a failure or an unavailable response, retry on a visible page about once a minute and when the browser or host reconnects.
 
 ### 6. Calm
 

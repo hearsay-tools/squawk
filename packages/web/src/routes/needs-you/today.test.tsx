@@ -115,3 +115,34 @@ it('supersedes a first read that started before the first finish', async () => {
   await tick(50)
   expect(screen.getByText('1 task finished')).toBeTruthy()
 })
+
+it.each(['failed', 'unavailable'])('recovers a %s read on the visible clock, then stops', async reason => {
+  vi.setSystemTime(new Date(2026, 11, 3, 10))
+  if (reason === 'failed') read.mockRejectedValueOnce(new Error('400'))
+  else read.mockResolvedValueOnce({ unavailable: true })
+  read.mockResolvedValue({ count: 6 })
+  mount()
+  await tick(500)
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  try {
+    await tick(90_000)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Today')).toBeNull()
+  } finally { hidden.mockRestore() }
+  await tick(30_000)
+  await tick(50)
+  expect(screen.getByText('6 tasks finished')).toBeTruthy()
+  await tick(180_000)
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it('retries on browser recovery only while a total is missing', async () => {
+  read.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ count: 1 })
+  mount()
+  await tick(400)
+  act(() => { window.dispatchEvent(new Event('online')) })
+  await tick(50)
+  expect(screen.getByText('1 task finished')).toBeTruthy()
+  act(() => { window.dispatchEvent(new Event('online')) })
+  expect(read).toHaveBeenCalledTimes(2)
+})

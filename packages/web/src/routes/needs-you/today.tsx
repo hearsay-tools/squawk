@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOnHostRecover } from '@/api/host-connection'
 import { getFinishedSince } from '@/api/client'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { useNow } from '@/lib/use-now'
@@ -22,8 +23,25 @@ function finishSignal(projects: Project[], day: string) {
   })]))
 }
 
+// Two ticks of the existing page clock, allowing for the initial debounce and request.
+function useRecovery(now: number, failedAt: number | undefined, refetch: (options: { cancelRefetch: boolean }) => Promise<unknown>) {
+  const retry = useCallback(() => {
+    if (failedAt !== undefined && !document.hidden) void refetch({ cancelRefetch: false })
+  }, [failedAt, refetch])
+  useOnHostRecover(retry)
+  useEffect(() => {
+    if (failedAt === undefined) return
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [failedAt, retry])
+  useEffect(() => {
+    if (failedAt !== undefined && now - failedAt >= 55_000) retry()
+  }, [failedAt, now, retry])
+}
+
 export function Today({ projects, workspace }: { projects: Project[]; workspace: boolean }) {
-  const day = localDay(useNow(30_000))
+  const now = useNow(30_000)
+  const day = localDay(now)
   const projectId = workspace ? undefined : projects[0]?.id
   const signal = finishSignal(projects, day)
   const scope = JSON.stringify(projects.map(project => project.id).sort())
@@ -46,6 +64,9 @@ export function Today({ projects, workspace }: { projects: Project[]; workspace:
       void client.cancelQueries({ queryKey, exact: true })
     }
   }, [client, queryKey, projectId, refetch, signal, workspace])
+  const failedAt = result.isError ? result.errorUpdatedAt
+    : result.data && 'unavailable' in result.data ? result.dataUpdatedAt : undefined
+  useRecovery(now, failedAt, refetch)
   if (!result.isSuccess || 'unavailable' in result.data) return null
   const { count, costUsd } = result.data
   return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{costUsd === undefined ? null : ` · $${costUsd.toFixed(2)}`}</dd></div>
