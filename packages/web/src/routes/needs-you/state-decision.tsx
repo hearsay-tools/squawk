@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcwIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { archiveRun } from '@/api/client'
@@ -16,6 +16,7 @@ import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
+import { useDecisionDraft } from './decision-drafts'
 
 function Reply({
   run,
@@ -30,13 +31,14 @@ function Reply({
 }) {
   const delivery = useAskAnswer(run, projectId)
   const finish = useFinishRun(run.id, { projectId, onSuccess: onResolved })
-  const [text, setText] = useState('')
+  const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', run.createdAt)
+  const text = draft.replyText
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const error = await delivery.send(trimmed)
     if (error === undefined) {
-      setText('')
+      clear()
       onResolved()
     }
   }
@@ -49,7 +51,7 @@ function Reply({
         rows={3}
         value={text}
         disabled={delivery.isPending || delivery.blockedBy !== undefined}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => update(previous => ({ ...previous, replyText: event.target.value }))}
         className="bg-background text-base md:text-[13px]"
       />
       {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -91,7 +93,8 @@ function Failure({
 }) {
   const queryClient = useQueryClient()
   const delivery = useAskAnswer(run, record.projectId)
-  const [retryNote, setRetryNote] = useState('')
+  const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', run.createdAt)
+  const retryNote = draft.retryNote
   const archive = useMutation({
     mutationFn: () => archiveRun(runAddress(record.runId, { projectId: record.projectId }), true),
     onSuccess: () => {
@@ -106,6 +109,7 @@ function Failure({
     const error = await delivery.send(prompt)
     if (error === undefined) {
       toast('Task resumed.')
+      clear()
       onResolved()
     }
   }
@@ -129,7 +133,7 @@ function Failure({
             placeholder="Leave blank to continue and resolve the failure…"
             value={retryNote}
             disabled={delivery.isPending || delivery.blockedBy !== undefined}
-            onChange={(event) => setRetryNote(event.target.value)}
+            onChange={(event) => update(previous => ({ ...previous, retryNote: event.target.value }))}
             className="bg-card text-base md:text-[13px]"
           />
           {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
