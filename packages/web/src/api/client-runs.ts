@@ -56,6 +56,7 @@ import {
   runHistoryContextSchema,
   runHistoryPageSchema,
 } from '@open-mercato/cezar-api-client/contract/events'
+import { queueStatusSchema } from '@open-mercato/cezar-api-client/contract/workspace'
 import { reportChangesSchema, type ReportChanges } from '@open-mercato/cezar-api-client/contract/task-report'
 import { cockpitTaskItemsSchema, type CockpitTaskItems } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/delegation'
@@ -66,7 +67,6 @@ import {
   squawkLookupResponseSchema,
   type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
-import { queueStatusSchema } from '@open-mercato/cezar-api-client/contract/workspace'
 import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import {
   dismissCardResponseSchema,
