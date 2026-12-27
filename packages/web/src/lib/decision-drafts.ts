@@ -48,6 +48,12 @@ const useStore = pageDraftStore(client => {
       if (run === null || (run && !stillOpen(run, decision, version))) store.drop('tower', key)
     }
   }
+  // TanStack may structurally share a manual write with cached data. A confirmed archive
+  // must be read before that write, from the accepted snapshot, not inferred from identity.
+  runsIndexSync(client).onSnapshot(index => prune((project, runId) => {
+    if (index.unread?.includes(project)) return undefined
+    return index.runs.find(run => run.projectId === project && run.id === runId && run.archived)
+  }))
   client.getQueryCache().subscribe(event => {
     if (event.type !== 'updated' || event.action.type !== 'success') return
     const { queryKey, state: { data } } = event.query
@@ -58,14 +64,14 @@ const useStore = pageDraftStore(client => {
       prune((project, runId) => scope === project && id === runId ? toRunSummary(data as ApiRun) : undefined)
     } else if (scope === workspaceQueryKeys.runsIndex[0] && resource === workspaceQueryKeys.runsIndex[1]) {
       const index = data as RunsIndexResponse
-      const unconfirmed = event.action.manual && !runsIndexSync(client).isSnapshot(index)
+      const manual = event.action.manual
       prune((project, runId) => {
         if (index.unread?.includes(project)) return undefined
         const run = index.runs.find(item => item.projectId === project && item.id === runId)
         if (!run) return index.truncated.includes(project) ? undefined : null
         // patchIndex can archive optimistically. Only a server read confirms that flag;
         // live index changes for unarchived rows still retire answered decisions.
-        if (unconfirmed && run.archived) return undefined
+        if (manual && run.archived) return undefined
         return run
       })
     }
