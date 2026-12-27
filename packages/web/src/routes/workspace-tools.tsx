@@ -161,6 +161,8 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
 }) {
   const forgeAbsence = health.data ? forgeNote(health.data) : null
   const checks = reportedChecks(health)
+  // Failed probes leave the list empty too: a finished recheck ends the wait.
+  const recheckedEmpty = !checks && recheckStatus !== null
   return (
     <section className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4" aria-labelledby="tools-heading">
       <div className="flex items-start justify-between gap-3">
@@ -173,7 +175,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
         </Button>
       </div>
       {health.isError ? <p role="alert" className="text-sm text-semantic-red">Could not refresh tool diagnostics. Recheck to retry.</p> : null}
-      {!checks && !health.isError ? <>
+      {!checks && !health.isError && !recheckedEmpty ? <>
         <p role="status" className="sr-only">Checking installed tools…</p>
         <PendingToolRows runners={runners} />
       </> : null}
@@ -193,6 +195,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
           </div>
         })}
       </dl> : null}
+      {recheckedEmpty ? <p className="text-sm text-muted-foreground">No tool diagnostics reported by this server.</p> : null}
       {forgeAbsence ? <p data-slot="forge-note" className="text-xs leading-relaxed text-muted-foreground">{forgeAbsence}</p> : null}
       <div className="flex flex-wrap items-center gap-2.5">
         <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>

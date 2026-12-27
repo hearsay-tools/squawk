@@ -57,6 +57,16 @@ describe('Workspace tools', () => {
     expect(screen.getByRole('link', { name: 'Browse plugins' })).toBeTruthy()
   })
 
+  it('stops waiting for the first checks when a recheck finds none', async () => {
+    mocks.answer = 'empty'
+    mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [] } })
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(screen.queryByText('No tool diagnostics reported by this server.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
+    expect(await screen.findByText('No tool diagnostics reported by this server.')).toBeTruthy()
+    expect(container.querySelector('[data-slot="tool-row-pending"]')).toBeNull()
+  })
+
   it('shows the error, and no pending rows, when the checks could not be read', () => {
     mocks.answer = 'error'
     const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
