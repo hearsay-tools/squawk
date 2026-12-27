@@ -453,6 +453,7 @@ function deriveProjectWorkingMeta({
   return {
     displayName,
     notice,
+    activityReadFailed: !view.activity.isPending && (!view.project || notice !== undefined),
     showTableFallback,
     hasFilter,
     visibleCount,
@@ -516,6 +517,9 @@ export function ProjectWorkingRoute() {
       bodyClassName="gap-2 md:gap-3.5"
       header={activityHeaderProps(stationContext, {
         name: meta.displayName,
+        loadFailed: meta.showTableFallback
+          ? runs.isError && runs.data === undefined
+          : meta.activityReadFailed,
         now: meta.headerNow,
         updatedAt: meta.updatedAt,
         stale: meta.stale,

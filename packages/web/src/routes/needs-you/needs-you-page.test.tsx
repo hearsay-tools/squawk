@@ -83,6 +83,7 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading)
   expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
   const notice = screen.getByRole('alert')
+  expect(notice.textContent).toContain('Could not read 1 projects: Missing')
   expect(within(notice).getByRole('button', { name: 'Retry' })).toBeTruthy()
   expect(document.querySelector('[data-slot="needs-you-page"]')?.firstElementChild).toBe(notice)
   if (count) expect(screen.getByText('Resolve one')).toBeTruthy()
@@ -112,6 +113,20 @@ const queries = vi.hoisted(() => ({
   useWorkspaceConfig: vi.fn(),
 }))
 vi.mock('@/api/queries', () => queries)
+
+it.each([
+  { runs: [], title: 'Tower is not complete' },
+  { runs: [review], title: '1 decision needs you' },
+])('shows $title without a sentence when Tower configuration fails', ({ runs, title }) => {
+  queries.useRunsIndex.mockReturnValue({ data: { runs } })
+  queries.useProjects.mockReturnValue({ data: { projects } })
+  queries.useWorkspaceConfig.mockReturnValue({ isError: true })
+  const value = { data: stationData([...runs]), unread: false, incomplete: false, scopeName: 'All projects', otherHosts: null }
+  render(<StationPageContext.Provider value={value}><MemoryRouter><WorkspaceNeedsYouRoute /></MemoryRouter></StationPageContext.Provider>)
+  expect(screen.getByRole('alert').textContent).toContain('Could not load decisions.')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title)
+  expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
+})
 
 it('moves from a failed workspace read to partial decisions and retries all sources', () => {
   const registry = vi.fn()

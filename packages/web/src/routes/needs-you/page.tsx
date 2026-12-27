@@ -48,7 +48,7 @@ function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: st
 }
 
 function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
-  return <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you' })}>
+  return <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you', loadFailed: true })}>
     <ReadErrorNotice refresh={refresh} {...(unread === undefined ? {} : { unread })} />
   </TablePage>
 }
@@ -80,6 +80,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
     : undefined
   const header = useStationPageHeading({
     station: 'needs-you',
+    loadFailed: !complete,
     scope: workspace ? 'All projects' : undefined,
     status: summary ? (
       <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">

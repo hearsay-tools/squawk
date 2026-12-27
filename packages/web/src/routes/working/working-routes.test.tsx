@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { activityQueryKey, useActivityLive } from '@/api/activity-live'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { StationPageContext } from '@/components/shell-contexts'
+import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
@@ -140,7 +142,7 @@ function ScopedWorking() {
 
 function renderWorking(
   pathname = '/working',
-  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient() } = {},
+  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false } = {},
 ) {
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const view = render(
@@ -152,6 +154,11 @@ function renderWorking(
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
+    zeroCount ? { wrapper: ({ children }) => (
+      <StationPageContext.Provider value={{ data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }}>
+        {children}
+      </StationPageContext.Provider>
+    ) } : {},
   )
   return { ...view, client }
 }
@@ -182,6 +189,13 @@ describe('Working routes — Activity capability gate & graceful degradation (he
     { name: 'project', entry: '/p/alpha/working' },
     { name: 'workspace', entry: '/working' },
   ] as const
+
+  it.each(VIEWS)('$name: does not give an all-clear when the working list fails', async ({ entry }) => {
+    serve({ status: 500 })
+    renderWorking(entry, { zeroCount: true })
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
+  })
 
   it.each(VIEWS)('$name: waits for health without an Activity request or subscription', async ({ entry }) => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => undefined))

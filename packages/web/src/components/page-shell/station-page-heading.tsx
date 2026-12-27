@@ -9,6 +9,8 @@ import type { StationPageContextValue } from '@/components/shell-contexts'
 
 export interface StationPageHeadingOptions {
   station: StationId
+  /** The page read can fail independently of the shell counts. */
+  loadFailed?: boolean
   scope?: ReactNode
   subtitle?: ReactNode
   titleScope?: ReactNode
@@ -20,7 +22,8 @@ export interface StationPageHeadingOptions {
 }
 
 /** Build the common heading used by all station pages from the shell's bar counts. */
-export function stationPageHeading(context: StationPageContextValue, { station, scope, subtitle, titleScope, ...actions }: StationPageHeadingOptions, now = Date.now()): PageShellHeaderProps {
+export function stationPageHeading(source: StationPageContextValue, { station, loadFailed, scope, subtitle, titleScope, ...actions }: StationPageHeadingOptions, now = Date.now()): PageShellHeaderProps {
+  const context = loadFailed ? { ...source, incomplete: true } : source
   const title = stationTitle(station, context)
   const line = stationSubtitle(station, context, subtitle, now)
   const scopeName = scope ?? context.scopeName

@@ -8,6 +8,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { StationPageContext } from '@/components/shell-contexts'
+import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
@@ -162,13 +164,13 @@ afterEach(() => {
 })
 
 describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, searchLabel, rowSlot }) => {
-  const open = (at = path) =>
+  const open = (at = path, content = page) =>
     render(
       <QueryClientProvider client={createQueryClient()}>
         <ReferenceStatusRegistry>
           <MemoryRouter initialEntries={[at]}>
             <SidebarOriginProvider>
-              {page}
+              {content}
               <Toaster />
             </SidebarOriginProvider>
           </MemoryRouter>
@@ -361,6 +363,15 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(emptyKind()).toBeUndefined()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     await act(async () => { answer(jsonResponse({ error: LOAD_ERROR }, 500)) })
+  })
+
+  it('does not give an all-clear when Hangar fails with a zero shell count', async () => {
+    startCockpit([])
+    api!.prepend({ path: listPath, respond: () => jsonResponse({ error: LOAD_ERROR }, 500) })
+    const value = { data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }
+    open(path, <StationPageContext.Provider value={value}>{page}</StationPageContext.Provider>)
+    expect(await screen.findByText(LOAD_ERROR)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   })
 
   it('says why the list did not load, and loads it on Retry', async () => {

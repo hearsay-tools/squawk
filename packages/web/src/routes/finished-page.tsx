@@ -126,6 +126,7 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   )
   const heading = stationPageHeading(context, {
     station: 'finished',
+    loadFailed: source.load.state === 'failed',
     scope: scope.scope ?? false,
   })
   return {
@@ -357,7 +358,7 @@ function FailedPage({
       rootProps={rootProps(source)}
       className="pb-[calc(90px+env(safe-area-inset-bottom))]"
       bodyClassName="gap-[22px]"
-      header={stationPageHeading(context, { station: 'finished', scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
+      header={stationPageHeading(context, { station: 'finished', loadFailed: true, scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
     >
       <CenteredState
         heading="h2"

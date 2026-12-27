@@ -67,7 +67,7 @@ describe('station page headings', () => {
   it('keeps a known Tower count when another project is unread', () => {
     render(<Fixture value={{ ...data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since: '1970-01-01T00:00:00.000Z', askedAt: '1970-01-01T00:00:00.000Z' }] }), incomplete: true }} station="needs-you" />)
     expect(screen.getByRole('heading', { level: 1, name: '1 decision needs you' })).toBeTruthy()
-    expect(screen.queryByText('Could not read all projects.')).toBeNull()
+    expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
   })
 
   it('keeps the live line when In flight is incomplete but its count is known', () => {

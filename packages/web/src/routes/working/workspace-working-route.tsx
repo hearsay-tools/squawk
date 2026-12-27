@@ -381,6 +381,7 @@ export function WorkspaceWorkingRoute() {
       bodyClassName="gap-2 md:gap-3.5"
       header={activityHeaderProps(stationContext, {
         name: 'All projects',
+        loadFailed: meta.useTableForAll ? index.isError : activity.isError && !meta.snapshot,
         now: meta.headerNow,
         updatedAt: meta.updatedAt,
         stale: meta.stale,

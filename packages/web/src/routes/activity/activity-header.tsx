@@ -158,6 +158,7 @@ export function activityHeaderProps(context: StationPageContextValue, {
   now,
   updatedAt,
   stale = false,
+  loadFailed = false,
   scopeSwitch,
   primaryAction,
 }: {
@@ -166,11 +167,13 @@ export function activityHeaderProps(context: StationPageContextValue, {
   /** When the server built the snapshot on screen. */
   updatedAt?: string | undefined
   stale?: boolean
+  loadFailed?: boolean
   scopeSwitch: ReactNode
   primaryAction?: ReactNode
 }): PageShellHeaderProps {
   return stationPageHeading(context, {
     station: 'working',
+    loadFailed,
     scope: name,
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
