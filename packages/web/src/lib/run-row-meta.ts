@@ -29,6 +29,11 @@ const STATE_WORD: Record<AttentionRung, 'none' | 'label' | 'queue-position' | 'r
   unseen: 'none',
 }
 
+/** Tower shows the countdown beside this label instead of appending the clock. */
+export function nextCheckLabel(label: string) {
+  return `${label}, next check`
+}
+
 /** The wait word of a row (hearsay-tools/cezarion#617): the attention label for the states the glyph alone cannot
  *  say, with the queue position (`queued #2`), the resume (`usage limit, resumes in 12m`), the
  *  timer's next check or the command's deadline where the rung has one. */
@@ -51,7 +56,7 @@ export function metaStateWord(attention: Attention, queuePosition: number | null
       // The same detail for a timer: `Monitoring, next check 15:05` (phase 4b, hearsay-tools/cezarion#1236).
       const waitingOn = resolveWaitingOn(run)
       const at = waitingOn?.kind === 'timer' ? new Date(waitingOn.at) : undefined
-      return at && Number.isFinite(at.getTime()) ? `${label}, next check ${checkTimeText(at, new Date(now))}` : label
+      return at && Number.isFinite(at.getTime()) ? `${nextCheckLabel(label)} ${checkTimeText(at, new Date(now))}` : label
     }
     case 'until': {
       // And for a process wait: `Waiting for command, until 15:40` (hearsay-tools/cezarion#1446).

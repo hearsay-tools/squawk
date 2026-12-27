@@ -94,7 +94,7 @@ export interface RunsIndexSync {
    */
   setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
   /** Fence a snapshot. Every index snapshot passes here before it reaches the cache. */
-  merge(snapshot: RunsIndexResponse): RunsIndexResponse
+  merge(snapshot: RunsIndexResponse, readAt?: number): RunsIndexResponse
   /**
    * Ask for a full snapshot. At most one runs at a time, plus one trailing request for triggers
    * that arrive while it runs. `hold` waits `RUNS_INDEX_RECONCILE_HOLD_MS` first, to coalesce a
@@ -394,7 +394,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     restoreProject(project) {
       removed.delete(project)
     },
-    merge(snapshot) {
+    merge(snapshot, readAt) {
       const current = cached()
       const registry = registryOf(queryClient)
       const result = mergeIndexSnapshot(overlay, snapshot, registry)
@@ -402,7 +402,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
       const newer = newerCached(current, snapshot, overlay.stream)
-      if (!newer) pruneIndexThreads(result.index, registry)
+      if (!newer) pruneIndexThreads(result.index, registry, readAt)
       const next = newer ?? reuseSnapshotIdentity(current, result.index)
       refreshLocalProjectLists(queryClient, current, next)
       return next

@@ -1,7 +1,7 @@
 // real-clock: fixed card timestamps, no assertions about age.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
@@ -11,9 +11,10 @@ import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
-import { HOLDING_SLOTS, RUNNING_SLOTS } from './clear-skies-radar'
+import { HOLDING_SLOTS, RUNNING_SLOTS } from './tower-scope'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
+vi.mock('./today', () => ({ Today: () => null }))
 const quickActionCalls = vi.hoisted(() => vi.fn())
 vi.mock('@/components/peek-session', () => ({ PeekSession: () => null }))
 vi.mock('./session', () => ({ PermissionDecisionRow: () => null }))
@@ -146,13 +147,13 @@ it('moves from a failed workspace read to partial decisions and retries all sour
   const route = () => <MemoryRouter><WorkspaceNeedsYouRoute /></MemoryRouter>
   const view = render(route())
   expect(screen.getByText('Loading decisions…')).toBeTruthy()
-  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+  expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
   view.rerender(route())
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(registry).toHaveBeenCalledOnce()
   expect(index).toHaveBeenCalledOnce()
   expect(config).toHaveBeenCalledOnce()
-  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+  expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
   view.rerender(route())
   expect(screen.getByRole('alert').textContent).toContain('Second')
   expect(screen.getByText('Resolve one')).toBeTruthy()
@@ -251,10 +252,10 @@ it('omits a redundant position and summary for one decision', () => {
   )
   expect(document.querySelector('[data-slot="needs-you-summary"]')).toBeNull()
   expect(screen.queryByText('1 of 1')).toBeNull()
-  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+  expect(document.querySelector('[data-slot="tower-scope"]')?.closest('[data-calm="false"]')).toBeTruthy()
 })
 
-describe('Clear skies radar', () => {
+describe('Tower scope', () => {
   function runningTask(index: number, overrides: Partial<ReturnType<typeof makeHostRunSummary>> = {}) {
     const code = String(1000 + index).padStart(4, '0')
     const minute = String(index).padStart(2, '0')
@@ -293,11 +294,22 @@ describe('Clear skies radar', () => {
     expect(within(holds).getAllByRole('link').map(link => link.textContent)).toEqual([
       expect.stringMatching(/Task 12.*in 12m/), expect.stringMatching(/Task 15.*in 15m/), expect.stringMatching(/Task 1.*workers/i),
     ])
+    expect(holds.textContent).toContain('Monitoring, next checkin 12m')
+    const next = () => screen.queryByText('Next')?.nextElementSibling?.textContent
+    expect(next()).toBe('Task 12, in 12m')
+    act(() => vi.advanceTimersByTime(12 * 60_000))
+    expect(next()).toBe('Task 15, in 3m')
+    act(() => vi.advanceTimersByTime(3 * 60_000))
+    expect(next()).toBeUndefined()
     expect(holds.compareDocumentPosition(screen.getByText('Failed', { selector: 'h2' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  const inFlight = (text: string) => `${text} You get a notification when one needs you.`
-  const dotsOf = (state: 'running' | 'holding') => document.querySelectorAll(`[data-slot="clear-skies-radar-dot"][data-state="${state}"]`)
+  function expectInFlight(running: number, holding: number) {
+    const legend = document.querySelector('[data-slot="tower-scope-legend"]')!
+    expect([...legend.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
+      .toEqual([['Running', String(running)], ['Holding', String(holding)]])
+  }
+  const dotsOf = (state: 'running' | 'holding') => document.querySelectorAll(`[data-slot="tower-scope-dot"][data-state="${state}"]`)
 
   function renderProjectRoute(projectId = 'one') {
     return render(
@@ -331,19 +343,19 @@ describe('Clear skies radar', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'Tasks in flight' })).toBeTruthy()
-    expect(screen.getByText(inFlight('4 tasks in flight: 2 running, 2 holding.'))).toBeTruthy()
+    expectInFlight(2, 2)
     expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/working')
 
-    const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]')
+    const dial = document.querySelector('[data-slot="tower-scope-dial"]')
     expect(dial?.getAttribute('aria-hidden')).toBe('true')
-    expect(dial?.querySelector('[data-slot="clear-skies-radar-ring-holding"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="clear-skies-radar-ring-outer"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="clear-skies-radar-ring-inner"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="clear-skies-radar-sweep"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="clear-skies-radar-center"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="tower-scope-ring-holding"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="tower-scope-ring-outer"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="tower-scope-ring-inner"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="tower-scope-sweep"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="tower-scope-center"]')).toBeTruthy()
 
     expect(screen.getByRole('list', { name: 'Tasks in flight' })).toBeTruthy()
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(4)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(4)
     expect(dotsOf('running')).toHaveLength(2)
     expect(dotsOf('holding')).toHaveLength(2)
 
@@ -379,8 +391,8 @@ describe('Clear skies radar', () => {
 
     renderProjectRoute('one')
 
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(4)
-    expect(screen.getByText(inFlight('6 tasks in flight: 6 running, 0 holding.'))).toBeTruthy()
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(4)
+    expectInFlight(6, 0)
     expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running6')
   })
 
@@ -391,7 +403,7 @@ describe('Clear skies radar', () => {
     queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First', maxParallel: 2 }] }, isError: false, refetch: vi.fn() })
 
     const view = renderProjectRoute('one')
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
 
     queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] }, isError: false, refetch: vi.fn() })
     view.rerender(
@@ -401,7 +413,7 @@ describe('Clear skies radar', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(5)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(5)
   })
 
   it('caps workspace dots at workspace maxParallel and scopes each dot link to its own project', () => {
@@ -420,11 +432,11 @@ describe('Clear skies radar', () => {
 
     render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
 
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
     expect(screen.getByRole('link', { name: '2001 Alpha job' }).getAttribute('href')).toBe('/p/alpha/tasks/run-1')
     expect(screen.getByRole('link', { name: '2002 Beta job' }).getAttribute('href')).toBe('/p/beta/tasks/run-2')
     expect(screen.queryByRole('link', { name: '2003 Overflow job' })).toBeNull()
-    expect(screen.getByText(inFlight('3 tasks in flight: 3 running, 0 holding.'))).toBeTruthy()
+    expectInFlight(3, 0)
   })
 
   it('never renders the radar while loading or when runs, projects, or workspace config fails', () => {
@@ -438,7 +450,7 @@ describe('Clear skies radar', () => {
     queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: false, refetch: refetchConfig })
     const view = renderProjectRoute('one')
     expect(screen.getByText('Loading decisions…')).toBeTruthy()
-    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
 
     // Workspace config errored on project page
@@ -451,7 +463,7 @@ describe('Clear skies radar', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(refetchRuns).toHaveBeenCalledOnce()
     expect(refetchProjects).toHaveBeenCalledOnce()
@@ -468,7 +480,7 @@ describe('Clear skies radar', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
 
     // Workspace config errored on workspace page
     cleanup()
@@ -477,7 +489,7 @@ describe('Clear skies radar', () => {
     queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: true, refetch: vi.fn() })
     render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
   })
 
@@ -491,30 +503,30 @@ describe('Clear skies radar', () => {
     )
 
     const view = render(renderWith([first]))
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(1)
     const firstBefore = screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')
 
     view.rerender(renderWith([first, second]))
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
     expect(screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')).toBe(firstBefore)
     expect(screen.getByRole('link', { name: '3002 Second running' })).toBeTruthy()
-    expect(screen.getByText(inFlight('2 tasks in flight: 2 running, 0 holding.'))).toBeTruthy()
+    expectInFlight(2, 0)
 
     view.rerender(renderWith([first, { ...second, status: RUN_STATUS.waiting, waitingOn: { kind: 'workers', count: 1 } }]))
     expect(dotsOf('running')).toHaveLength(1)
     expect(screen.getByRole('link', { name: '3002 Waiting for 1 worker Second running' }).getAttribute('data-state')).toBe('holding')
-    expect(screen.getByText(inFlight('2 tasks in flight: 1 running, 1 holding.'))).toBeTruthy()
+    expectInFlight(1, 1)
 
     view.rerender(renderWith([first, { ...second, status: RUN_STATUS.done }]))
-    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(1)
     expect(screen.queryByRole('link', { name: /3002/ })).toBeNull()
-    expect(screen.getByText(inFlight('1 task in flight: 1 running, 0 holding.'))).toBeTruthy()
+    expectInFlight(1, 0)
   })
 
   it('says so when nothing is in flight', () => {
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [] }]} refresh={() => undefined} /></MemoryRouter>)
-    expect(screen.getByText(inFlight('No tasks in flight.'))).toBeTruthy()
-    expect(document.querySelector('[data-slot="clear-skies-radar-dots"]')).toBeNull()
+    expectInFlight(0, 0)
+    expect(document.querySelector('[data-slot="tower-scope-dots"]')).toBeNull()
     expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running0')
     expect(screen.getByText('Holding').closest('div')?.textContent).toBe('Holding0')
   })
@@ -536,7 +548,7 @@ describe('Clear skies radar', () => {
 
     expect(dotsOf('running')).toHaveLength(2)
     expect(dotsOf('holding')).toHaveLength(12)
-    expect(screen.getByText(inFlight('17 tasks in flight: 3 running, 14 holding.'))).toBeTruthy()
+    expectInFlight(3, 14)
     expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running3')
     const holdingEntry = screen.getByText('Holding').closest('div')!
     expect(holdingEntry.textContent).toBe('Holding14+2')
@@ -556,13 +568,13 @@ describe('Clear skies radar', () => {
       </MemoryRouter>,
     )
     expect(dotsOf('holding')).toHaveLength(12)
-    expect(document.querySelector('[data-slot="clear-skies-radar-more"]')).toBeNull()
+    expect(document.querySelector('[data-slot="tower-scope-more"]')).toBeNull()
   })
 
   it('keeps sweep rotation gated on prefers-reduced-motion: no-preference and stopped on reduce', () => {
-    const css = readFileSync(resolve(import.meta.dirname, './clear-skies-radar.css'), 'utf8')
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[^}]*\.clear-skies-radar-sweep\s*\{[^}]*animation:/s)
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.clear-skies-radar-sweep\s*\{[^}]*animation:\s*none/s)
+    const css = readFileSync(resolve(import.meta.dirname, './tower-scope.css'), 'utf8')
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[^}]*\.tower-scope-sweep\s*\{[^}]*animation:/s)
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.tower-scope-sweep\s*\{[^}]*animation:\s*none/s)
   })
 
   it('places 16 running and 12 holding label boxes without overlap, inside the dial', () => {

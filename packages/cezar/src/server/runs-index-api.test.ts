@@ -163,8 +163,9 @@ describe('workspace runs index API', () => {
       expect(await read(boot.id)).toEqual({ count: 0 });
     });
 
-    it('refuses local, future and unbounded dates', async () => {
+    it('accepts five minutes of clock skew but refuses local, later and unbounded dates', async () => {
       const app = makeApp();
+      expect((await apiRequest(app, path + '2026-12-01T01:05:00Z')).status).toBe(200);
       for (const date of [since.slice(0, -1), '2026-12-01T02:00:00Z', '2020-01-01T00:00:00Z']) {
         expect((await apiRequest(app, path + date)).status).toBe(400);
       }

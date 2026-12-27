@@ -1,7 +1,8 @@
 // @vitest-environment jsdom -- uses localStorage
 import { afterEach, expect, it, vi } from 'vitest'
+import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import { initHostContext } from './host-context'
-import { lastThread, rememberThread, returnTask, pruneThreads } from './last-thread'
+import { lastThread, rememberThread, returnTask, pruneIndexThreads, pruneThreads } from './last-thread'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
 
 const run = makeHostRunSummary('first')
@@ -71,4 +72,17 @@ it('ignores malformed and inaccessible storage', () => {
   rememberThread(one.id, run)
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
   expect(returnTask([one])).toBeUndefined()
+})
+
+it('does not drop a thread opened during an index request or on an undated shared absence', () => {
+  const index = runsIndexResponseSchema.parse({ runs: [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g', eventSeq: 1 })
+  const ids = new Set([one.id])
+  rememberThread(one.id, run)
+  const opened = lastThread([one.id])!.opened
+  pruneIndexThreads(index, ids, opened - 1)
+  pruneIndexThreads(index, ids)
+  pruneIndexThreads({ ...index, unread: [one.id] }, ids, opened + 1)
+  expect(returnTask([one])?.run).toBe(run)
+  pruneIndexThreads(index, ids, opened + 1)
+  expect(lastThread([one.id])).toBeUndefined()
 })

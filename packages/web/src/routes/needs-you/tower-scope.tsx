@@ -1,5 +1,5 @@
-import './clear-skies-radar.css'
-import type { CSSProperties, ReactNode } from 'react'
+import './tower-scope.css'
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { scopeTo } from '@/lib/project-router'
@@ -105,24 +105,24 @@ function RadarDots({ kind, tasks, slots }: { kind: RadarKind; tasks: readonly Ra
       '--label-dy': `${roundPx(slot.ly - slot.dy)}px`,
     } as CSSProperties
     return (
-      <li key={`${task.projectId}:${task.run.id}`} className="clear-skies-radar-item" style={style}>
+      <li key={`${task.projectId}:${task.run.id}`} className="tower-scope-item" style={style}>
         <Link
           to={to}
-          data-slot="clear-skies-radar-dot"
+          data-slot="tower-scope-dot"
           data-state={kind}
           aria-label={label.join(' ')}
           title={label.join(' · ')}
-          className="clear-skies-radar-dot"
+          className="tower-scope-dot"
         >
-          <span className="clear-skies-radar-point" aria-hidden="true" />
-          <span data-slot="clear-skies-dot-label" className="clear-skies-dot-label">{code}</span>
+          <span className="tower-scope-point" aria-hidden="true" />
+          <span data-slot="tower-dot-label" className="tower-dot-label">{code}</span>
         </Link>
       </li>
     )
   })
 }
 
-export interface ClearSkiesRadarProps {
+export interface TowerScopeProps {
   /** Every running root task. The radar plots the oldest ones, up to `limit` and the running slots. */
   running: readonly RadarTask[]
   /** Every other working root task. The radar plots the oldest ones, up to the holding slots. */
@@ -132,47 +132,47 @@ export interface ClearSkiesRadarProps {
   workingTo: string
 }
 
-export function ClearSkiesRadar({ running, holding, limit, workingTo }: ClearSkiesRadarProps) {
+export function TowerScope({ running, holding, limit, workingTo }: TowerScopeProps) {
   const plottedRunning = selectRadarTasks(running, limit, RUNNING_SLOTS.length)
   const plottedHolding = selectRadarTasks(holding, HOLDING_SLOTS.length, HOLDING_SLOTS.length)
   const hiddenHolding = holding.length - plottedHolding.length
   return (
-    <div className="clear-skies-radar-figure">
+    <div className="tower-scope-figure">
       <div
-        data-slot="clear-skies-radar"
+        data-slot="tower-scope"
         data-has-dots={plottedRunning.length + plottedHolding.length > 0 ? 'true' : 'false'}
-        className="clear-skies-radar"
+        className="tower-scope"
       >
-        <div data-slot="clear-skies-radar-dial" className="clear-skies-radar-dial" aria-hidden="true">
-          <span data-slot="clear-skies-radar-ring-holding" className="clear-skies-radar-ring clear-skies-radar-ring--holding" />
-          <span data-slot="clear-skies-radar-ring-outer" className="clear-skies-radar-ring clear-skies-radar-ring--outer" />
-          <span data-slot="clear-skies-radar-ring-inner" className="clear-skies-radar-ring clear-skies-radar-ring--inner" />
-          <span data-slot="clear-skies-radar-sweep" className="clear-skies-radar-sweep" />
-          <span data-slot="clear-skies-radar-center" className="clear-skies-radar-center" />
+        <div data-slot="tower-scope-dial" className="tower-scope-dial" aria-hidden="true">
+          <span data-slot="tower-scope-ring-holding" className="tower-scope-ring tower-scope-ring--holding" />
+          <span data-slot="tower-scope-ring-outer" className="tower-scope-ring tower-scope-ring--outer" />
+          <span data-slot="tower-scope-ring-inner" className="tower-scope-ring tower-scope-ring--inner" />
+          <span data-slot="tower-scope-sweep" className="tower-scope-sweep" />
+          <span data-slot="tower-scope-center" className="tower-scope-center" />
         </div>
         {plottedRunning.length + plottedHolding.length > 0 ? (
-          <ul data-slot="clear-skies-radar-dots" className="clear-skies-radar-dots" aria-label="Tasks in flight">
+          <ul data-slot="tower-scope-dots" className="tower-scope-dots" aria-label="Tasks in flight">
             <RadarDots kind="running" tasks={plottedRunning} slots={RUNNING_SLOTS} />
             <RadarDots kind="holding" tasks={plottedHolding} slots={HOLDING_SLOTS} />
           </ul>
         ) : null}
       </div>
-      <dl data-slot="clear-skies-radar-legend" className="clear-skies-radar-legend">
-        <div className="clear-skies-radar-legend-entry" data-state="running">
-          <dt><span className="clear-skies-radar-legend-point" aria-hidden="true" />Running</dt>
+      <dl data-slot="tower-scope-legend" className="tower-scope-legend">
+        <div className="tower-scope-legend-entry" data-state="running">
+          <dt><span className="tower-scope-legend-point" aria-hidden="true" />Running</dt>
           <dd>{running.length}</dd>
         </div>
-        <div className="clear-skies-radar-legend-entry" data-state="holding">
-          <dt><span className="clear-skies-radar-legend-point" aria-hidden="true" />Holding</dt>
+        <div className="tower-scope-legend-entry" data-state="holding">
+          <dt><span className="tower-scope-legend-point" aria-hidden="true" />Holding</dt>
           <dd>{holding.length}</dd>
           {hiddenHolding > 0 ? (
             <dd>
               <Link
                 to={workingTo}
                 relative="path"
-                data-slot="clear-skies-radar-more"
+                data-slot="tower-scope-more"
                 aria-label={`${hiddenHolding} more holding ${hiddenHolding === 1 ? 'task' : 'tasks'}`}
-                className="clear-skies-radar-more"
+                className="tower-scope-more"
               >
                 +{hiddenHolding}
               </Link>
@@ -181,26 +181,5 @@ export function ClearSkiesRadar({ running, holding, limit, workingTo }: ClearSki
         </div>
       </dl>
     </div>
-  )
-}
-
-export function ClearSkiesEmptyState({
-  radar,
-  title,
-  description,
-  actions,
-}: {
-  radar: ReactNode
-  title: string
-  description: ReactNode
-  actions?: ReactNode
-}) {
-  return (
-    <section data-slot="clear-skies-empty" aria-label={title} className="clear-skies-empty">
-      {radar}
-      <h2 className="clear-skies-title">{title}</h2>
-      <p className="clear-skies-description">{description}</p>
-      {actions ? <div className="clear-skies-actions">{actions}</div> : null}
-    </section>
   )
 }

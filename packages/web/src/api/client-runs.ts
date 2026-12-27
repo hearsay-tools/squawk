@@ -66,7 +66,7 @@ import {
   squawkLookupResponseSchema,
   type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
-import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
+import { finishedSinceResponseSchema, runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import {
   dismissCardResponseSchema,
   submitCardResponseSchema,
@@ -127,6 +127,15 @@ export async function getRunsIndex(opts?: ReadOptions): Promise<RunsIndexRespons
     await cez.api.v1.workspace['runs-index'].$get({}, init(opts)),
     '/workspace/runs-index',
     runsIndexResponseSchema,
+  )
+}
+
+export async function getFinishedSince(since: string, projectId: string | undefined, opts?: ReadOptions) {
+  const query = projectId ? { since, projectId } : { since }
+  return unwrapValidated(
+    await cez.api.v1.workspace['finished-since'].$get({ query }, init(opts)),
+    '/workspace/finished-since',
+    finishedSinceResponseSchema,
   )
 }
 

@@ -172,6 +172,7 @@ function bootProjectPath(bootProject: string) {
 export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
   const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 2 }[mode])
+  if (mode === 'capture') records.push(radarTaskRecord(1))
   if (mode === 'wide') records.push({ ...threadsTask(), status: RUN_STATUS.running })
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
@@ -235,6 +236,7 @@ export interface RadarFixtureOptions {
   waitingCount?: number
   /** Root tasks waiting in the queue: they hold on the radar's outer orbit. */
   queuedCount?: number
+  failed?: boolean
   configError?: boolean
   live?: boolean
 }
@@ -264,6 +266,7 @@ export function radarTaskRecord(index: number, extra: Partial<ApiRun> = {}): Api
 
 export function radarApi(bootProject: string, options: RadarFixtureOptions) {
   const records: ApiRun[] = Array.from({ length: options.runningCount }, (_, i) => radarTaskRecord(i + 1))
+  if (options.failed) records.push(radarTaskRecord(80, { status: RUN_STATUS.failed, finishedAt: ago(5) }))
   if (options.includeWorker && records[0]) {
     records.push(radarTaskRecord(90, {
       squawkCode: '0801.1',

@@ -258,9 +258,9 @@ describe('activity view', () => {
     expect(after.worker?.lines).toEqual([`Waiting for a reply from ${titles.parent}`])
     expect(after.openChip).toBe('1')
 
-    // With the only Needs-you item now cancelled, the project root redirects to Clear skies
+    // With the only Needs-you item now cancelled, the project root redirects to calm Tower
     // and its "in flight" link opens Working. Keep this right after the cancel so
-    // --sequence.shuffle never checks Clear skies while `recipientId` is still waiting on the user.
+    // --sequence.shuffle never checks calm Tower while `recipientId` is still waiting on the user.
     browser.goto(`${base}/p/${project}/`)
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="needs-you"]') ? location.pathname : null`))
       .toBe(`/p/${project}/needs-you`)

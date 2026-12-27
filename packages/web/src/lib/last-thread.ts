@@ -58,11 +58,11 @@ export function pruneThreads(projects: readonly Project[], readAt = Date.now()) 
 }
 
 /** A shared snapshot is authoritative too, unlike an optimistic cache write. */
-export function pruneIndexThreads(index: RunsIndexResponse, registry: ReadonlySet<string> | undefined) {
+export function pruneIndexThreads(index: RunsIndexResponse, registry: ReadonlySet<string> | undefined, readAt?: number) {
   const projects = read().flatMap(({ projectId: id }) => {
     if (index.unread?.includes(id)) return []
     const runs = index.runs.filter(run => run.projectId === id)
-    return [{ id, runs, truncated: !registry?.has(id) || index.truncated.includes(id) }]
+    return [{ id, runs, truncated: readAt === undefined || !registry?.has(id) || index.truncated.includes(id) }]
   })
-  if (projects.length) pruneThreads(projects)
+  if (projects.length) pruneThreads(projects, readAt)
 }

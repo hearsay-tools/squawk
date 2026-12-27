@@ -95,7 +95,7 @@ export const finishedSinceQuerySchema = z.object({
   projectId: z.string().min(1).optional(),
   since: z.iso.datetime().refine(value => {
     const age = Date.now() - Date.parse(value);
-    return age >= 0 && age <= 48 * 3600_000;
+    return age >= -5 * 60_000 && age <= 48 * 3600_000;
   }),
 });
 export const finishedSinceResponseSchema = z.union([

@@ -7,7 +7,9 @@ import { TablePage, pageShellDensity, useStationPageHeading } from '@/components
 import { Button } from '@/components/ui/button'
 import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
-import { effectiveDotLimit, RUNNING_SLOTS } from './clear-skies-radar'
+import { effectiveDotLimit, RUNNING_SLOTS } from './tower-scope'
+import { useFlight } from './flight'
+import { TowerSide } from './tower-side'
 import { Calm, type Project } from './calm'
 import { DecisionList, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
@@ -65,17 +67,17 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
     scope: workspace ? 'All projects' : undefined,
   })
   return (
-    <TablePage
+    <div className="tower-page"><TablePage
       route="needs-you"
       density={pageShellDensity(items.length)}
       header={header}
     >
-      <div data-slot="needs-you-page" className="flex w-full max-w-[var(--measure)] flex-1 flex-col gap-3">
+      <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <DecisionQueue items={items} workspace={workspace} refresh={refresh}
           projects={projects} dotLimit={dotLimit} complete={complete} />
       </div>
-    </TablePage>
+    </TablePage></div>
   )
 }
 
@@ -83,6 +85,7 @@ function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete
   items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; dotLimit: number; complete: boolean
 }) {
   const selection = useSelection(items)
+  const flight = useFlight(projects)
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
@@ -94,12 +97,15 @@ function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete
   useLayoutEffect(() => {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
   }, [calm, selection.focus, selection.open])
-  return <>
-    {calm && complete ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">
-      <Calm projects={projects} dotLimit={dotLimit} answered={answered} />
-    </div> : null}
-    <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
-  </>
+  return <div className="tower-columns" data-calm={calm}>
+    <div className="flex min-w-0 flex-col gap-3">
+      {calm && complete ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">
+        <Calm projects={projects} flight={flight} answered={answered} />
+      </div> : null}
+      <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
+    </div>
+    {complete ? <TowerSide calm={calm} projects={projects} workspace={workspace} flight={flight} dotLimit={dotLimit} /> : null}
+  </div>
 }
 
 export function WorkspaceNeedsYouRoute() {

@@ -136,7 +136,11 @@ export function useRunsIndex<T = RunsIndexResponse>(enabled = true, refetchInter
   useLiveRead('/api/v1/workspace/runs-index', workspaceQueryKeys.runsIndex, liveRefetchInterval(enabled ? refetchIntervalMs : false), mergeRunsIndexRead)
   return useQuery<RunsIndexResponse, Error, T>({
     queryKey: workspaceQueryKeys.runsIndex,
-    queryFn: ({ signal }) => getRunsIndex({ signal }).then(sync.merge),
+    queryFn: async ({ signal }) => {
+      const readAt = Date.now()
+      const snapshot = await getRunsIndex({ signal })
+      return sync.merge(snapshot, readAt)
+    },
     enabled,
     ...(select ? { select } : {}),
     // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
