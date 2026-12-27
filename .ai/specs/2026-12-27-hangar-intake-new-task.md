@@ -50,7 +50,8 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 - **Actions:** **Open task**, **Mark read** and **Archive** on each. The message field continues the task. On a failed task it is optional and its button is **Retry**. A task that cannot be continued has no field and says why.
 - **When a result becomes read:** when the user opens its thread, continues or retries it, archives it, or presses **Mark read**. Opening the frame alone does not, so reading a frame never changes the count in the bar.
 - After an action the next unread result opens. Focus goes to its frame. Typed text stays with its result, as on Tower.
-- **Mark all read** stands beside the heading and asks first when a failed result is among them.
+- **Mark all read** stands beside the heading and asks first when a failed result is among them. It marks the results in view, so a search or a filter narrows it.
+- **Workers of a task** that finished stay among the read results with their unread mark, because the count in the bar leaves them out.
 
 ### 3. Hangar: read results
 

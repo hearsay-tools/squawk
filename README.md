@@ -256,7 +256,7 @@ One bar has the project switch, the pages of your tasks, search, **New task** an
 | **Intake** | GitHub, for a project on GitHub | `4` |
 | **Ground** | Every other page: Git, Skills, Workflows, Tools, Settings and the pages of plugins. The theme and the version are there too. | `Esc` leaves the page |
 
-`P` opens the project switch and `C` starts a task. Beside a thread, `[` opens and closes the task list, and `J` and `K` open the next and the previous task.
+`P` opens the project switch and `C` starts a task. Beside a thread, `[` opens and closes the task list, and `J` and `K` open the next and the previous task. On Hangar, `J` and `K` open the next and the previous unread result, and `E` archives it.
 
 | View | What you do there |
 |---|---|

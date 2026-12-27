@@ -48,7 +48,7 @@ The tab bar has the pages of your tasks, with one count at most on each tab:
 | --- | --- | --- |
 | **Tower** | Needs you | The decisions that wait for you |
 | **In flight** | Working | The tasks that run or hold |
-| **Hangar** | Finished | The failed results you have not opened, or the finished ones when none failed |
+| **Hangar** | Finished | The unread failed results, or the unread finished ones when none failed |
 | **Intake** | GitHub, for a project on GitHub | None |
 | **Ground** | Opens a sheet with every other page: Git, Skills, Workflows, Settings, Tools and the pages of plugins. The theme and the version are there too. | None |
 

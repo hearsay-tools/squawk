@@ -128,7 +128,7 @@ Drop a record only on a confirmed archive or proof that the task is gone. Absenc
 
 ### 7. Failed tasks
 
-A failed task with no open card stays on Tower in a last section, **Failed**, until slice 3 gives Hangar the same actions. It is not a decision, so it does not count and does not stop the calm state. It never opens automatically. All projects has one Failed section after all decisions.
+A failed task with no open card is not on Tower. It is an unread result of Hangar ([Hangar spec](2026-12-27-hangar-intake-new-task.md) §2). A failed task with an open card stays a decision.
 
 ### 8. What goes
 
@@ -152,7 +152,7 @@ The filter row and its `?kind=` parameter, the task heading over a group, the wo
 | --- | --- | --- |
 | a | The page heading on the four stations (§1) | Slice 1 in use |
 | b | Answers as a list (§4), in every place a question is drawn | Slice 1 in use |
-| c | The column, the frame, `J` and `K`, kept text, the Failed section, the removals (§2, §3, §7, §8) | a, b |
+| c | The column, the frame, `J` and `K`, kept text, the removals (§2, §3, §7, §8) | a, b |
 | d | The scope, the two lines, calm, and the return link (§5, §6) | c |
 
 Parts a and b run in parallel. `main` is usable after each part. Parts c and d change the look of a page, so both need the owner's QA.
@@ -175,9 +175,9 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 
 | Decisions | Failed, no card | Unread project | Page |
 | --- | --- | --- | --- |
-| Some | Any | No | The column; Failed last |
+| Some | Any | No | The column |
 | None | None | No | Calm |
-| None | Some | No | Calm, then Failed |
+| None | Some | No | Calm |
 | Any | Any | Yes | The warning with Retry, then what is known; never "Nothing needs you" |
 
 ## Removed rule text
@@ -189,7 +189,7 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 | Summary line “3 cards · 3 tasks” | Dropped because it repeats the heading (§8). |
 | Needs you spec §4 "Filters" | Dropped because of §8. |
 | Needs you spec §4 "Empty state" and D9 "Clear skies" | Dropped because of §6 and the naming rule of the shell spec. |
-| Needs you spec D6: failed tasks on the page, not counted | Kept until slice 3 (§7). |
+| Needs you spec D6: failed tasks on the page, not counted | Dropped because of §7. |
 
 ## Decisions
 
@@ -198,7 +198,7 @@ The owner approved these, and the table of differences from the drawing, on 2026
 | # | Decision | Choice |
 | --- | --- | --- |
 | T1 | The unit of the heading | Decisions, as in the bar |
-| T2 | Failed tasks | Stay on Tower until slice 3 |
+| T2 | Failed tasks | On Hangar, since slice 3 |
 | T3 | Filters | Removed |
 | T4 | Arrival | No answer is marked; the first answer takes `↓` and `Enter` |
 | T5 | Facts with no data | Not shown, and not estimated |

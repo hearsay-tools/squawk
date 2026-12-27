@@ -24,13 +24,15 @@ function PullRequestFact({ row, reference }: { row: Result; reference: TaskRefer
   return <>PR #{reference.number}{state ? ` ${state.toLowerCase()}` : ''}</>
 }
 
-/** The facts that exist, one after the other. A long one is cut, a line never breaks inside one. */
+/** The facts that exist, one after the other. A long one is cut, a line never breaks inside one.
+ *  The dot stands before its fact, and the edge of the line cuts it off the first one. */
 function Facts({ items, className, ...props }: { items: readonly (ReactNode | false | undefined | '')[]; className?: string; 'data-slot': string }) {
-  const shown = items.filter(Boolean)
-  return <span {...props} className={cn('flex min-w-0 flex-wrap gap-x-1.5 text-xs text-muted-foreground', className)}>
-    {shown.map((item, index) => <span key={index} className="flex max-w-full min-w-0 gap-x-1.5">
-      <span className="min-w-0 truncate">{item}</span>{index < shown.length - 1 ? <span aria-hidden="true">·</span> : null}
-    </span>)}
+  return <span {...props} className={cn('block min-w-0 overflow-hidden text-xs text-muted-foreground', className)}>
+    <span className="-ms-4 flex flex-wrap">
+      {items.filter(Boolean).map((item, index) => <span key={index} className="flex max-w-full min-w-0">
+        <span aria-hidden="true" className="w-4 shrink-0 text-center">·</span><span className="min-w-0 truncate">{item}</span>
+      </span>)}
+    </span>
   </span>
 }
 
@@ -55,7 +57,7 @@ export function RowFacts({ row, showCost }: { row: Result; showCost: boolean }) 
 export function FrameFacts({ row, showCost }: { row: Result; showCost: boolean }) {
   const { diffStat } = row
   return <Facts data-slot="result-details" className="mt-3" items={[
-    row.projectName, row.hostLabel, offlineFact(row), diffStat && <DiffStat stat={diffStat} />,
+    row.projectName, row.hostLabel, diffStat && <DiffStat stat={diffStat} />,
     pullRequestFact(row), row.runnerModel, row.branch, showCost && formatCost(row.run.costUsd), codeFact(row),
   ]} />
 }

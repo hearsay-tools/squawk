@@ -138,9 +138,8 @@ export function BranchChip({ branch }: { branch: string }) {
 }
 
 /**
- * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Finished
- * pages. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
- * header stays compact above the first row.
+ * `Archive finished`, the bulk action of both Finished pages. On mobile it is in the `Task
+ * actions` overflow menu, so the header stays compact above the first row.
  */
 export function TaskBulkActions({
   view,

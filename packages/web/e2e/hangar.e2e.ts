@@ -1,0 +1,229 @@
+import { type ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+
+import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import recordJson from './fixtures/thread-run.record.json'
+import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
+import { waitForStatus } from './poll'
+import { recordedRun, seedRuns } from './seed-runs'
+import { settleVisual, waitForSettledSample } from './visual-ready'
+// fixture-server starts: 2
+// real-clock: the server reads the seeded records with its own clock
+
+// The unread results of Hangar over a real server: a failed task is retried with a note in one
+// project and on All projects, and the results of another host stand under their own heading.
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/hangar')
+const column = '[data-slot="hangar-unread"]'
+const frame = `${column} [data-slot="hangar-result-frame"]`
+const row = `${column} [data-slot="hangar-result-row"]`
+const VERIFY = 'aaaaaaaa-1111-4222-8333-000000000001'
+const CHECKOUT = 'aaaaaaaa-1111-4222-8333-000000000002'
+const EXPORT = 'aaaaaaaa-1111-4222-8333-000000000003'
+const DOCS = 'aaaaaaaa-1111-4222-8333-000000000004'
+const READ = 'aaaaaaaa-1111-4222-8333-000000000005'
+const REMOTE = 'aaaaaaaa-1111-4222-8333-000000000006'
+const LONG = 'Split the invoice export into one file for each currency and keep the totals of the original document'
+const ERROR = 'Verify failed: npm test exited with code 1\n  invoices/totals.test.ts > keeps the currency of each invoice'
+
+const minutes = (count: number) => new Date(Date.now() - count * 60_000).toISOString()
+const base = { ...recordedRun(recordJson), pullRequestUrl: undefined, titleSummary: undefined, branch: undefined }
+function result(id: string, title: string, age: number, extra: Partial<RunRecord> = {}): Partial<RunRecord> & { id: string } {
+  return { ...base, id, title, task: title, worktreePath: undefined, steps: [base.steps[0]!], createdAt: minutes(age + 40), finishedAt: minutes(age), ...extra }
+}
+const report = (headline: string, state: string): RunRecord['report'] =>
+  ({ headline, state, updatedAt: minutes(20), fingerprint: { pullRequests: [], workers: [] } })
+const seeds = () => [
+  result(VERIFY, 'Keep the currency of each invoice in the export', 38, {
+    status: RUN_STATUS.failed, error: ERROR, costUsd: 3.72, diffStat: { files: 9, adds: 412, dels: 96 }, branch: 'cez/invoice-currency',
+    steps: [{ ...base.steps[0]!, name: 'Work' }, { ...base.steps[0]!, id: 'verify', name: 'Verify', status: STEP_STATUS.failed }],
+  }),
+  result(CHECKOUT, 'Show the delivery date in the checkout', 12, {
+    pullRequestUrl: 'https://github.com/acme/shop/pull/412', costUsd: 1.18, diffStat: { files: 4, adds: 88, dels: 12 },
+    report: report('The checkout shows the delivery date', 'The date is under the address on **every** step. The two old dates in the summary are gone.'),
+  }),
+  result(EXPORT, LONG, 95, { costUsd: 0.41 }),
+  result(DOCS, 'Correct the setup guide', 130, { costUsd: 0.09, doneAccepted: undefined }),
+  result(READ, 'Remove the unused feature flag', 400, { seenAt: minutes(300) }),
+]
+
+let root: string
+let mainServer: ChildProcess
+let remoteServer: ChildProcess
+let origin: string
+let project: string
+let downFile: string
+let browser: AgentBrowser
+
+beforeAll(async () => {
+  mkdirSync(artifacts, { recursive: true })
+  root = mkdtempSync(join(tmpdir(), 'cez-hangar-e2e-'))
+  const mainRepo = join(root, 'main', 'shop')
+  const remoteRepo = join(root, 'remote', 'billing')
+  downFile = join(root, 'tunnel-down')
+  for (const [repo, name] of [[mainRepo, 'Shop'], [remoteRepo, 'Billing']] as const) {
+    mkdirSync(repo, { recursive: true })
+    initFixtureGitRepo(repo, name)
+  }
+  seedRuns(mainRepo, seeds())
+  seedRuns(remoteRepo, [result(REMOTE, 'Send the monthly statement twice a year', 50, { status: RUN_STATUS.failed, error: 'The mail server refused the login' })])
+
+  remoteServer = spawnFixtureServer([squawkCli, 'serve', '--repo', remoteRepo, '--port', '0', '--no-open'],
+    { env: fixtureServeEnv(remoteRepo, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' }), stdio: 'ignore' })
+  const remoteOrigin = await waitForFixtureServer(remoteServer)
+  const identity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
+  const remotePort = Number(new URL(remoteOrigin).port)
+  writeFileSync(join(root, 'fake-ssh.json'), JSON.stringify({
+    remotePort, remotePid: remoteServer.pid ?? process.pid, remoteInstallId: identity.installId, remoteVersion: identity.version, remoteHome: join(root, 'remote-home'), downFile,
+  }))
+  writeFakeSshBinary(join(root, 'fake-bin'), join(root, 'fake-ssh.json'))
+
+  const env = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
+  env.PATH = `${join(root, 'fake-bin')}:${env.PATH ?? ''}`
+  mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
+  origin = await waitForFixtureServer(mainServer)
+  project = await bootProjectId(origin)
+  browser = AgentBrowser.open(`e2e-hangar-${process.pid}`)
+  browser.setViewport(1440, 900)
+}, 120_000)
+
+afterAll(async () => {
+  browser?.close()
+  await stopFixtureServer(mainServer)
+  await stopFixtureServer(remoteServer)
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+const openIs = (id: string) => browser.waitForFunction(`document.querySelector('${frame}')?.dataset.runId === '${id}'`)
+const focusInFrame = () => browser.waitForFunction(`document.activeElement === document.querySelector('${column} [data-slot="hangar-focus"]')`)
+const seen = async (id: string) => (await getJson<RunRecord>(`${origin}/api/v1/p/${project}/runs/${id}`)).seenAt
+
+const heading = () => browser.text('[data-slot="page-shell-header-title"]')
+
+/** Sends the open result with its note. */
+const retry = () => browser.click(`${frame} [data-slot="continue-form"] button[data-variant="primary"]:enabled`)
+
+/** No element is wider than the page, at each width that the layout changes at. */
+function expectNoOverflow() {
+  expect(waitForSettledSample(browser, `document.documentElement.scrollWidth - document.documentElement.clientWidth`)).toBe(0)
+}
+
+function pictures(name: string) {
+  for (const theme of ['light', 'dark'] as const) {
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+    for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]] as const) {
+      browser.setViewport(width, height)
+      browser.goto(browser.url())
+      browser.waitForFunction(`document.querySelector('${column}') !== null && document.querySelector('${column} [role="status"]') === null`)
+      settleVisual(browser, column)
+      expectNoOverflow()
+      browser.screenshot(join(artifacts, `${name}-${width}-${theme}.png`))
+    }
+  }
+  browser.setViewport(1440, 900)
+  browser.goto(browser.url())
+}
+
+it('shows one failed and three finished results, and a move between them marks nothing', async () => {
+  browser.goto(`${origin}/p/${project}/finished`)
+  openIs(VERIFY)
+  browser.waitForFunction(`document.querySelector('${frame}').innerText.toLowerCase().includes('failed in verify')`)
+  expect(heading()).toBe('1 failed result to read')
+  expect(browser.count(row)).toBe(3)
+  pictures('unread')
+  openIs(VERIFY)
+  browser.waitForFunction(`document.querySelector('${frame} textarea') !== null`)
+  browser.press('j')
+  openIs(CHECKOUT)
+  focusInFrame()
+  browser.press('j')
+  openIs(EXPORT)
+  browser.press('k')
+  openIs(CHECKOUT)
+  for (const id of [VERIFY, CHECKOUT, EXPORT]) expect(await seen(id)).toBeUndefined()
+  expect(heading()).toBe('1 failed result to read')
+}, 120_000)
+
+it('leaves Tower calm while the only task that needs a look has failed', () => {
+  browser.goto(`${origin}/p/${project}/needs-you`)
+  browser.waitForFunction(`document.querySelector('[aria-label="No remaining decisions"]') !== null`)
+  expect(browser.count(`[data-run-id="${VERIFY}"]`)).toBe(0)
+  settleVisual(browser, 'main')
+  browser.screenshot(join(artifacts, 'tower-calm-1440.png'))
+})
+
+it('retries a failed task with a note in its project, and a second failure is a new result', async () => {
+  // Each test starts on a blank page.
+  browser.goto(`${origin}/p/${project}/finished`)
+  openIs(VERIFY)
+  browser.fill(`${frame} textarea`, 'mock:crash-stderr')
+  retry()
+  openIs(CHECKOUT)
+  focusInFrame()
+  await waitForStatus(origin, VERIFY, ['failed'], { timeoutMs: 30_000 })
+  browser.waitForFunction(`document.querySelector('${row}[data-run-id="${VERIFY}"]') !== null`)
+  expect(browser.count(`[data-run-id="${VERIFY}"]:is(${row}, ${frame}, [data-slot="task-summary-row"])`)).toBe(1)
+  browser.click(`${row}[data-run-id="${VERIFY}"]`)
+  openIs(VERIFY)
+  browser.waitForFunction(`document.querySelector('${frame} textarea')?.value === ''`)
+}, 60_000)
+
+it('retries a failed task with a note on All projects, and archives with E and Undo', async () => {
+  browser.goto(`${origin}/finished`)
+  openIs(VERIFY)
+  browser.fill(`${frame} textarea`, 'mock:cezar-done')
+  retry()
+  openIs(CHECKOUT)
+  await waitForStatus(origin, VERIFY, ['done', 'review'], { timeoutMs: 30_000 })
+  browser.press('e')
+  openIs(EXPORT)
+  focusInFrame()
+  browser.waitForFunction(`document.querySelector('[data-run-id="${CHECKOUT}"]') === null`)
+  browser.click('[data-slot="toast"] button[data-action="toast-action"], [data-slot="toast-action"]')
+  browser.waitForFunction(`document.querySelector('${row}[data-run-id="${CHECKOUT}"]') !== null`)
+}, 60_000)
+
+it('puts the results of another host under their own heading, and turns their actions off while it is offline', async () => {
+  const added = await fetch(`${origin}/api/v1/hosts`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'remote-b', label: 'Build server', sshAlias: 'remote-b-ssh', port: 1 }),
+  })
+  expect(added.status).toBe(201)
+  await waitForHostState(origin, 'remote-b', 'connected')
+  browser.goto(`${origin}/finished`)
+  browser.waitForFunction(`document.querySelector('${row}[data-run-id="${REMOTE}"]') !== null`)
+  browser.click(`${row}[data-run-id="${REMOTE}"]`)
+  openIs(REMOTE)
+  browser.waitForFunction(`document.querySelector('${frame} textarea') !== null`)
+  writeFileSync(downFile, '')
+  browser.waitForFunction(`document.querySelector('${frame}').innerText.includes('Build server is offline.')`)
+  expect(browser.evaluate(`[...document.querySelectorAll('${frame} [data-slot="result-actions"] button')].every(el => el.disabled)`)).toBe(true)
+  for (const theme of ['light', 'dark'] as const) {
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      browser.setViewport(width, height)
+      browser.goto(`${origin}/finished`)
+      browser.waitForFunction(`document.querySelector('${row}[data-run-id="${REMOTE}"]') !== null`)
+      browser.click(`${row}[data-run-id="${REMOTE}"]`)
+      openIs(REMOTE)
+      settleVisual(browser, column)
+      expectNoOverflow()
+      browser.screenshot(join(artifacts, `offline-${width}-${theme}.png`))
+    }
+  }
+}, 120_000)
+
+it('says that nothing is unread after the last action', async () => {
+  browser.setViewport(1440, 900)
+  browser.goto(`${origin}/p/${project}/finished`)
+  browser.click('[data-slot="mark-all-read"]')
+  browser.waitForFunction(`document.querySelector('${column} [role="region"][aria-label="No unread results"]') !== null`)
+  expect(heading()).toBe('No unread results')
+  expect(await seen(EXPORT)).toBeDefined()
+  pictures('none-unread')
+}, 90_000)

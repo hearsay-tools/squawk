@@ -263,22 +263,6 @@ function stubFetch({
     },
     {
       method: 'POST',
-      path: /^\/api\/v1\/p\/([^/]+)\/runs\/read-all$/,
-      respond: (_request, match) => {
-        const [, projectId] = match!
-        let marked = 0
-        index.rows = index.rows.map((run) => {
-          if (run.projectId === projectId && !run.seenAt && run.finishedAt && !run.archived) {
-            marked += 1
-            return { ...run, seenAt: run.createdAt }
-          }
-          return run
-        })
-        return jsonResponse({ marked })
-      },
-    },
-    {
-      method: 'POST',
       path: /^\/api\/v1\/p\/([^/]+)\/runs\/archive-finished$/,
       respond: (_request, match) => {
         const [, projectId] = match!

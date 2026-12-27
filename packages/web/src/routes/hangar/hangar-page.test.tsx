@@ -3,16 +3,19 @@ import type { ApiRun, HostRunsIndexState, RunSummary } from '@open-mercato/cezar
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import { queryKeys } from '@/api/query-keys'
+import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
+import { StationPageContext } from '@/components/shell-contexts'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { stationData } from '@/lib/station-data'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { installApiRoutes, jsonResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import {
@@ -116,12 +119,19 @@ const PAGES = {
   project: { path: '/p/acme/finished', content: <ProjectScopeProvider projectId="acme"><ProjectFinishedRoute /></ProjectScopeProvider> },
   workspace: { path: '/finished', content: <WorkspaceFinishedRoute /> },
 }
+/** The counts of the bar over the same list read, as the shell gives them to the heading. */
+function Shell({ name, client, children }: { name: keyof typeof PAGES; client: QueryClient; children: ReactNode }) {
+  const read = () => name === 'project'
+    ? client.getQueryData<RunSummary[]>(queryKeys.runs.list('acme')) : client.getQueryData<{ runs: RunSummary[] }>(workspaceQueryKeys.runsIndex)?.runs
+  const runs = useSyncExternalStore(change => client.getQueryCache().subscribe(change), read)
+  return <StationPageContext.Provider value={{ data: runs && stationData(runs), unread: !runs, incomplete: false, scopeName: null, otherHosts: null }}>{children}</StationPageContext.Provider>
+}
 function open(name: keyof typeof PAGES = 'project') {
   const client = createQueryClient()
   clients.push(client)
   const { path, content } = PAGES[name]
   const page = (shown: boolean) => <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[path]}><SidebarOriginProvider>
-    {shown ? content : null}<Toaster />
+    {shown ? <Shell name={name} client={client}>{content}</Shell> : null}<Toaster />
   </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>
   const view = render(page(true))
   return { client, leave: () => view.rerender(page(false)), refresh: () => act(async () => { await client.invalidateQueries() }) }
@@ -282,6 +292,26 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(hasUnsentInput()).toBe(true)
   })
 
+  it('has the number of the bar in the heading after each action', async () => {
+    startCockpit([...three(), failed({ id: 'worse', finishedAt: '2026-12-27T08:00:00.000Z' })])
+    open(name)
+    const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+    await note()
+    expect(heading()).toBe('2 failed results to read')
+    const act = async (action: string, next: string, title: string) => {
+      const control = button(action)
+      await waitFor(() => expect(control.matches(':disabled')).toBe(false))
+      fireEvent.click(control)
+      await waitFor(() => expect(openId()).toBe(next))
+      await waitFor(() => expect(heading()).toBe(title))
+    }
+    await act('Retry', 'worse', '1 failed result to read')
+    await act('Mark read', 'new', '2 unread results')
+    await act('Archive', 'old', '1 unread result')
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+    await waitFor(() => expect(heading()).toBe('No unread results'))
+  })
+
   it('gives the focus to the empty column after the last action', async () => {
     startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
     open(name)
@@ -439,8 +469,9 @@ describe('the open frame', () => {
     startCockpit([task('new', 'Checkout fix', 11, extra as Partial<Task>)])
     open()
     await screen.findByLabelText('Message to continue the task')
-    const shown = document.querySelector('[data-slot="result-summary"]') ?? screen.getByText('No summary.')
-    expect(shown.textContent?.replaceAll('\n', '')).toBe(text)
+    const shown = () => document.querySelector('[data-slot="result-summary"]') ?? screen.getByText('No summary.')
+    // The headline is there first, from the list. The rest comes with the detail.
+    await waitFor(() => expect(shown().textContent?.replaceAll('\n', '')).toBe(text))
   })
 
   it('names the failed step of a workflow with several steps only', async () => {
@@ -503,10 +534,10 @@ describe('the results of another host', () => {
 
   it('has its actions off and says so while that host is offline, and sends it no request', async () => {
     host = lab({ state: 'unreachable', stale: true })
-    startCockpit([remote()])
+    startCockpit([remote(), task('far2', 'Second task', 8, { hostId: 'lab' })])
     open('workspace')
     await waitFor(() => expect(openId()).toBe('far'))
-    expect(document.querySelector('[data-slot="result-details"]')?.textContent).toContain('host is offline')
+    expect(row('far2').textContent).toContain('host is offline')
     expect(within(frame()!).getByText('Lab is offline. You can act on this result when it is connected.')).toBeTruthy()
     for (const action of ['Open task', 'Mark read', 'Archive']) expect(button(action).matches(':disabled')).toBe(true)
     press('e')

@@ -82,7 +82,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 
 ### 4. The Needs you page
 
-- **Which tasks:** unarchived root tasks for which `needsYou` is true. This is the sidebar's Needs you group, so the two always agree. Failed root tasks with no open card follow in a last section, **Failed**; they do not count in the navigation item (D6). A failed task with an open card is in the main list and counts, as in the sidebar.
+- **Which tasks:** unarchived root tasks for which `needsYou` is true. This is the sidebar's Needs you group, so the two always agree. A failed root task with no open card is not on the page (D6). A failed task with an open card is in the main list and counts, as in the sidebar.
 - **Data:** the run list for the project page and the runs index for the workspace page. The page does not need the Activity feature. The row model moves out of `routes/activity/activity-queue-model.ts` into `lib/needs-you-model.ts` and reads `RunSummary`.
 - **Rows:** one row per decision. Decisions of one task stay together:
   - one for each open card;
@@ -114,7 +114,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - The summary's **Needs you** cell stays and links to the Needs you page.
 - A task whose state asks for the user (permission, a question, a review, a reply, a blocking card) is not listed on Activity.
 - One case is on both pages: a task that is in the Needs you group only because of an open non-blocking card. Its agent still runs, waits outside or is done, so it stays in Activity's working rows with its "N actions" badge, and the badge links to the Needs you page.
-- A failed task is not listed on Activity; it is on the Needs you page (§4).
+- A failed task is not listed on Activity; it is on Hangar (§4).
 
 ## Plan
 
@@ -158,7 +158,7 @@ Four slices. Each keeps `main` green and usable.
 | Running, with one non-blocking card | The card row only. The task is also in Activity's working rows (§7). | Yes |
 | Done, with one non-blocking card | The card row only. | Yes |
 | Failed, with one open card | In the main list: the failure row and the card row. | Yes |
-| Failed, with no open card | In the **Failed** section: the failure row. | No |
+| Failed, with no open card | Not on the page; an unread result of Hangar. | No |
 
 ### State restore cases: the open decision
 
@@ -184,6 +184,6 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 | D3 | The page as a mode | Every decision is settled on the page, in place, without opening a task. The next one opens after a settle. A sheet for the decision and a list with a detail column were not chosen. |
 | D4 | Peek | A read-only session sheet is part of the first build. |
 | D5 | The card is not pinned | One scroller: the context, then the card. The owner asked for it on 2026-12-15. The "Go to the answer" row of §2 is the author's proposal and is open for review. |
-| D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Approved on 2026-12-16. |
+| D6 | Failed tasks | A failed task with no open card is an unread result of Hangar, not listed here; with an open card it is in the main list and counted, as in the sidebar. Changed on 2026-12-27 by the [Hangar spec](2026-12-27-hangar-intake-new-task.md) §5. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
 | D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. Replaced by D3 of [the four stations spec](2026-12-18-four-stations-shell.md), which removes the sidebar. |

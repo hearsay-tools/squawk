@@ -38,17 +38,18 @@ function ResultRow({ row, now, showCost, onOpen, settled, notRead, onReadAgain }
   const content = <>
     <ResultGlyph failed={row.run.status === 'failed'} className="mt-0.5" />
     <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span data-slot="result-title" className="truncate text-sm leading-snug font-semibold">{row.title}</span>
+      <span data-slot="result-title" className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{row.title}</span>
       <RowFacts row={row} showCost={showCost} />
     </span>
     <RelativeTime iso={row.version} now={now} ago className="mt-0.5 shrink-0 text-xs text-muted-foreground" />
   </>
   const line = 'flex min-h-tap w-full min-w-0 items-start gap-3 px-3 py-3 text-start md:px-4'
+  const divided = '[[data-slot=hangar-result-row]+&]:border-t border-border'
   if (!settled) {
     return <button type="button" data-slot="hangar-result-row" data-run-id={row.runId} aria-expanded={false} onClick={onOpen}
-      className={cn(line, 'rounded-lg pointer-hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}>{content}</button>
+      className={cn(line, divided, 'pointer-hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}>{content}</button>
   }
-  return <div data-slot="hangar-result-row" data-run-id={row.runId} data-settled className="text-muted-foreground">
+  return <div data-slot="hangar-result-row" data-run-id={row.runId} data-settled className={cn(divided, 'text-muted-foreground')}>
     <div className={line}>{content}</div>
     {notRead ? <p role="alert" className="flex flex-wrap items-center gap-2 px-3 pb-3 text-xs md:px-4">
       Your action was done, but the list could not be read again. <Button size="sm" variant="outline" onClick={onReadAgain}>Read again</Button>
