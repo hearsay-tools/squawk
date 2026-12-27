@@ -84,6 +84,10 @@ describe('Toaster', () => {
         toast('Long details\n'.repeat(30), { action: { label: 'Undo', onAction: vi.fn() } })
         toast('Archived', { action: { label: 'Restore', onAction: vi.fn() } })
       })
+      expect(stack.style.maxHeight).not.toBe('')
+      expect(stack.className).toContain('max-md:overflow-y-auto')
+      expect(screen.getByRole('region').className).toContain('--toast-room')
+      expect(screen.getByRole('region').className).toContain('max-md:overscroll-auto')
       expect(screen.getAllByRole('button')).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()
