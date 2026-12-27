@@ -511,7 +511,7 @@ describe('Supervisor Cards S1b', () => {
     browser.click(tab)
     const view = '[data-route="task-needs-you"] [data-slot="action-view"]'
     settleVisual(browser, `${view} [data-slot="action-view-card"] [data-slot="execution-options"]`, { idle: true })
-    expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('does not block the task')
+    expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('Optional')
   })
 
   it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {
