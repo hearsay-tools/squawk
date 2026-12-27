@@ -379,7 +379,7 @@ function SharedViewProbe() {
 /** Set by the receipt test: what the index answers as `seenAt` on its NEXT read. */
 let seenAt: string | undefined
 
-const unreadMarkers = () => [...document.querySelectorAll('[aria-label="unread"]')]
+const unreadMarkers = () => [...document.querySelectorAll('[data-slot="hangar-unread"]')]
 
 const rowIds = () =>
   [...document.querySelectorAll('[data-slot="global-task-row"]')].map(
@@ -1111,7 +1111,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       stubFetch({ runs: unreadRun() })
       renderPage()
       await screen.findByText('Bump the runner')
-      expect(document.querySelectorAll('[aria-label="unread"]')).toHaveLength(1)
+      expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(1)
 
       fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
 
@@ -1120,7 +1120,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
           '/api/v1/p/infra/runs/i1/read',
         ),
       )
-      await waitFor(() => expect(document.querySelectorAll('[aria-label="unread"]')).toHaveLength(0))
+      await waitFor(() => expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(0))
     })
 
     it('takes the receipt back again', async () => {
@@ -1129,7 +1129,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       })
       renderPage()
       await screen.findByText('Bump the runner')
-      expect(document.querySelectorAll('[aria-label="unread"]')).toHaveLength(0)
+      expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(0)
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
       fireEvent.click(screen.getByRole('button', { name: /Mark Bump the runner unread/ }))
@@ -1139,7 +1139,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
           '/api/v1/p/infra/runs/i1/unread',
         ),
       )
-      await waitFor(() => expect(document.querySelectorAll('[aria-label="unread"]')).toHaveLength(1))
+      await waitFor(() => expect(document.querySelectorAll('[data-slot="hangar-unread"]')).toHaveLength(1))
     })
 
     it('is absent where there is no read state to change', async () => {

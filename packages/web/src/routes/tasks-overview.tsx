@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
+import { archiveFinished, markAllRunsSeen, patchRun, setRunRead } from '@/api/client'
 import {
   queryKeys,
   useHealth,
@@ -12,7 +12,7 @@ import {
   useReferenceProjectId,
   useRuns,
 } from '@/api/queries'
-import { projectAddress } from '@/api/run-address'
+import { projectAddress, runAddress } from '@/api/run-address'
 import { useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
@@ -20,6 +20,7 @@ import { toast } from '@/components/ui/toaster'
 import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useProjectPath } from '@/lib/project-router'
 import { unreadDoneCount } from '@/lib/read-state'
+import type { TaskRowModel } from '@/lib/task-model'
 import { taskColumnsForCapabilities } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, isFinishedOrArchived, listCounts, withArchivedPages, type ListView } from '@/lib/task-groups'
 import { projectRunToTaskModel, startOfLocalDay } from '@/lib/task-model'
@@ -155,6 +156,11 @@ function useProjectWrites(): Pick<
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
+  const markRead = useMutation({
+    mutationFn: ({ id, read }: { id: string; read: boolean }) => setRunRead(runAddress(id, { projectId: projectAddress().projectId }), read),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
+    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+  })
   const { mutate: renameRun } = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => patchRun(id, { title }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
@@ -166,9 +172,10 @@ function useProjectWrites(): Pick<
     () => ({
       archive: (row) => archiveOne(row.run),
       togglePin: (row, pinned) => pinRun({ id: row.runId, pinned }),
-      busy: false,
+      setRead: (row, read) => markRead.mutate({ id: row.runId, read }),
+      busy: markRead.isPending,
     }),
-    [archiveOne, pinRun],
+    [archiveOne, markRead, pinRun],
   )
   return {
     actions,
@@ -219,7 +226,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     load: projectLoad(data),
     now: data.now,
     rows: view === 'active' ? partition.read : partition.archive,
-    unread: view === 'active' ? { rows: partition.unread } : undefined,
+    unread: view === 'active' ? unreadSummary(partition.unread) : undefined,
     view,
     setView: url.setView,
     scope: data.scope,
@@ -253,6 +260,11 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     resourceTable: { columns: resourceColumns, Table: TaskResourceTable },
     afterList: view === 'archived' && pages ? <ArchivedOlder pages={pages} /> : null,
   }
+}
+
+function unreadSummary(rows: readonly TaskRowModel[]) {
+  const failedUnread = rows.filter((row) => row.run.status === 'failed').length
+  return { rows, failedUnread, finishedUnread: rows.length - failedUnread }
 }
 
 function projectLoad({ runs, error, retry }: ProjectFinishedData): FinishedLoad {

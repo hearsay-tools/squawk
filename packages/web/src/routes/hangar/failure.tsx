@@ -21,12 +21,13 @@ export interface FailureRecord {
   hostId?: string | undefined
 }
 
-export function Failure({ record, run, onResolved, version, retryLabel = 'Retry task' }: {
+export function Failure({ record, run, onResolved, version, retryLabel = 'Retry task', stale = false }: {
   version: string
   record: FailureRecord
   run: ApiRun
   onResolved: () => void
   retryLabel?: string
+  stale?: boolean
 }) {
   const queryClient = useQueryClient()
   const mutate = useDecisionMutation()
@@ -54,6 +55,7 @@ export function Failure({ record, run, onResolved, version, retryLabel = 'Retry 
   const errorMessage = run.error !== record.blockingReason ? run.error : undefined
   return (
     <div data-slot="failed-triage" className="flex flex-col gap-3">
+      {stale ? <p role="status" className="text-xs text-muted-foreground">This result changed in another window. Your note is kept, but it cannot be sent.</p> : null}
       {errorMessage ? <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
         <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
         <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{errorMessage}</pre>
@@ -61,7 +63,7 @@ export function Failure({ record, run, onResolved, version, retryLabel = 'Retry 
       {delivery.mode !== 'unavailable' ? <div className="flex flex-col gap-2">
         <label htmlFor="retry-note" className="text-xs font-medium text-foreground">Retry instruction (optional)</label>
         <Textarea id="retry-note" rows={2} placeholder="Leave blank to continue and resolve the failure…" value={retryNote}
-          disabled={delivery.isPending || delivery.blockedBy !== undefined}
+          disabled={stale || delivery.isPending || delivery.blockedBy !== undefined}
           onChange={(event) => update(previous => ({ ...previous, text: event.target.value }))}
           className="bg-card text-base md:text-[13px]" />
         {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -69,10 +71,10 @@ export function Failure({ record, run, onResolved, version, retryLabel = 'Retry 
       </div> : null}
       <div className="flex flex-wrap items-center gap-2">
         {delivery.mode !== 'unavailable' ? <Button type="button" size="sm" variant="primary"
-          disabled={delivery.isPending || delivery.blockedBy !== undefined} onClick={() => void retry()}>
+          disabled={stale || delivery.isPending || delivery.blockedBy !== undefined} onClick={() => void retry()}>
           <RotateCcwIcon aria-hidden="true" className="size-3.5" /> {retryLabel}
         </Button> : null}
-        <Button type="button" size="sm" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, undefined)}>
+        <Button type="button" size="sm" variant="outline" disabled={stale || archive.isPending} onClick={() => mutate(archive, undefined)}>
           <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
         </Button>
       </div>

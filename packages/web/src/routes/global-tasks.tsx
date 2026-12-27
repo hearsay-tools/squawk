@@ -20,6 +20,7 @@ import {
 import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { isFinishedOrArchived, type ListView } from '@/lib/task-groups'
+import type { TaskRowModel } from '@/lib/task-model'
 import { globalTaskToTaskModel, startOfLocalDay } from '@/lib/task-model'
 import { originCounts } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
@@ -94,7 +95,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     load,
     now,
     rows,
-    unread: { rows: unreadRows },
+    unread: unreadSummary(unreadRows),
     view,
     setView: data.setView,
     scope: {
@@ -174,6 +175,11 @@ function useWorkspaceFinishedSource(): FinishedSource {
   }
 }
 
+function unreadSummary(rows: readonly TaskRowModel[]) {
+  const failedUnread = rows.filter((row) => row.run.status === 'failed').length
+  return { rows, failedUnread, finishedUnread: rows.length - failedUnread }
+}
+
 function retryWorkspace({ index, projects }: WorkspaceData) {
   void index.refetch()
   void projects.refetch()
@@ -216,22 +222,23 @@ function useWorkspaceRows(
   )
   const rows = React.useMemo(() => visible.map(toRow), [visible, toRow])
   const partition = React.useMemo(() => partitionFinishedTasks(rows), [rows])
-  const readKeys = React.useMemo(() => new Set(partition.read.map((row) => row.key)), [partition.read])
+  const tableRows = view === 'active' ? partition.read : partition.archive
+  const tableKeys = React.useMemo(() => new Set(tableRows.map((row) => row.key)), [tableRows])
   const sections = React.useMemo<FinishedSource['sections']>(
     () =>
       groupBy === 'none'
         ? undefined
         : {
             by: groupBy,
-            items: groupGlobalTasks(visible.filter((task) => readKeys.has(toRow(task).key)), groupBy).map((group) => ({
+            items: groupGlobalTasks(visible.filter((task) => tableKeys.has(toRow(task).key)), groupBy).map((group) => ({
               key: group.key,
               heading: <SectionHeading group={group} by={groupBy} />,
-              rows: group.tasks.map(toRow).filter((row) => readKeys.has(row.key)),
+              rows: group.tasks.map(toRow).filter((row) => tableKeys.has(row.key)),
             })),
           },
-    [groupBy, visible, readKeys, toRow],
+    [groupBy, visible, tableKeys, toRow],
   )
-  return { tasks, visible, rows: view === 'active' ? partition.read : partition.archive, unreadRows: view === 'active' ? partition.unread : [], sections }
+  return { tasks, visible, rows: tableRows, unreadRows: view === 'active' ? partition.unread : [], sections }
 }
 
 function useWorkspaceCounts(

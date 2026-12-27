@@ -10,20 +10,25 @@ function successor<T extends Item>(visible: T[], order: string[], key: string) {
   return remaining.find(item => order.indexOf(item.key) > index) ?? remaining[0]
 }
 
-/** Keep the last visible order: a live removal can arrive before the submit response. */
-export function useSelection<T extends Item>(items: T[]) {
-  const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: items.find(item => !item.failed) }))
+/** Shared cursor state for Tower and Hangar. It keeps the last visible order while a write or
+ * live update removes the selected item, and ignores late settles from an older selection. */
+export function useSelectionCursorState<T extends Item>(
+  items: readonly T[],
+  selectable: (item: T) => boolean = () => true,
+  scope: 'tower' | 'hangar',
+) {
+  const eligible = items.filter(selectable)
+  const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: eligible[0] }))
   const [detailStale, setDetailStale] = useState(false)
   const [removed, setRemoved] = useState<string[]>([])
+  const [order, setOrder] = useState(() => eligible.map(item => item.key))
   const visible = items.filter(item => !removed.includes(item.key))
-  const decisions = visible.filter(item => !item.failed)
-  const [order, setOrder] = useState(() => decisions.map(item => item.key))
+  const decisions = visible.filter(selectable)
   const open = visible.find(item => item.key === cursor.selected?.key)
   const stale = cursor.expired ?? (open ? undefined : cursor.selected)
   if (removed.some(key => !items.some(item => item.key === key))) {
     setRemoved(removed.filter(key => items.some(item => item.key === key)))
   }
-  // Choose from this render's queue, not the snapshot held by an async handler.
   if (cursor.advance !== undefined) {
     setCursor({ selected: successor(decisions, order, cursor.advance), focus: true })
   } else if (!stale && (order.length !== decisions.length || decisions.some((item, i) => order[i] !== item.key))) {
@@ -35,12 +40,10 @@ export function useSelection<T extends Item>(items: T[]) {
   useBareKeys({
     'next-item': move(decisions[position + 1]),
     'previous-item': move(decisions[position - 1]),
-  }, 'tower')
+  }, scope)
   function select(key: string) {
     setCursor({ selected: visible.find(item => item.key === key), focus: true })
   }
-  // Each selection, including a collapse, owns a new cursor. A late response
-  // can still remove its row, but must not move a newer selection.
   function settle(key: string, recurring: boolean, next: Cursor<T>) {
     if (!recurring) setRemoved(previous => [...previous, key])
     setCursor(current => current === cursor ? next : current)
@@ -52,22 +55,19 @@ export function useSelection<T extends Item>(items: T[]) {
   }
 }
 
-/** Shared cursor for result lists that keep one open frame while the backing query changes. */
-export function useSelectionCursor<T extends { key: string }>(items: readonly T[], scope: 'hangar') {
-  const [selectedKey, setSelectedKey] = useState<string | undefined>(() => items[0]?.key)
-  const [focus, setFocus] = useState(false)
-  const current = items.find(item => item.key === selectedKey)
-  const position = current ? items.indexOf(current) : -1
-  const select = (key: string) => {
-    if (!items.some(item => item.key === key)) return
-    setSelectedKey(key)
-    setFocus(true)
+/** Tower selection: failed rows without an open card are not decisions. */
+export function useSelection<T extends Item>(items: T[]) {
+  return useSelectionCursorState(items, item => !item.failed, 'tower')
+}
+
+/** Hangar selection uses the same cursor and late-settle rules as Tower. */
+export function useSelectionCursor<T extends Item>(items: readonly T[], scope: 'hangar') {
+  const cursor = useSelectionCursorState(items, () => true, scope)
+  return {
+    ...cursor,
+    move: (offset: number) => {
+      const item = cursor.decisions[cursor.position + offset]
+      if (item) cursor.select(item.key)
+    },
   }
-  const move = (offset: number) => {
-    if (position < 0) return
-    const item = items[position + offset]
-    if (item) select(item.key)
-  }
-  useBareKeys({ 'next-item': () => move(1), 'previous-item': () => move(-1) }, scope)
-  return { open: current, position, focus, select, move }
 }

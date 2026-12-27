@@ -102,6 +102,8 @@ export type FinishedLoad =
 
 export interface UnreadResults {
   rows: readonly TaskRowModel[]
+  failedUnread: number
+  finishedUnread: number
   otherHosts?: boolean
   incomplete?: boolean
 }

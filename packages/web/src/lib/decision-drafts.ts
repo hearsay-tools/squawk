@@ -5,6 +5,7 @@ import { runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { EnginePick } from '@/components/engine-pills'
 import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
+import { isUnread } from './read-state'
 import type { CardFieldEdit } from './supervisor-cards'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
 
@@ -34,25 +35,27 @@ export function decisionSince(run: RunSummary, row: NeedsYouRow) {
 
 function stillOpen(run: RunSummary, decision: string, version: string | null) {
   const row = needsYouGroups([run])[0]?.rows.find(item => item.id === decision)
-  if (!row) return false
-  return row.card !== undefined || stateVersion(run, row.kind) === version
+  if (row) return row.card !== undefined || stateVersion(run, row.kind) === version
+  // Cardless failures live in Hangar, not Tower. Keep their retry note while this exact
+  // finished result is unread and unarchived; a later finishedAt creates a new identity.
+  return decision === 'failed' && run.status === 'failed' && !run.archived && isUnread(run) && stateVersion(run, decision) === version
 }
 
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
-  const prune = (lookup: (project: string, runId: string) => RunSummary | null | undefined) => {
+  const prune = (lookup: (project: string, runId: string, hostId?: string) => RunSummary | null | undefined) => {
     for (const key of store.keys('tower')) {
-      const [project, runId, decision, version] = JSON.parse(key) as [string, string, string, string | null]
-      const run = lookup(project, runId)
+      const [project, runId, decision, version, hostId] = JSON.parse(key) as [string, string, string, string | null, string | undefined]
+      const run = lookup(project, runId, hostId)
       if (run === null || (run && !stillOpen(run, decision, version))) store.drop('tower', key)
     }
   }
   // TanStack may structurally share a manual write with cached data. A confirmed archive
   // must be read before that write, from the accepted snapshot, not inferred from identity.
-  runsIndexSync(client).onSnapshot(index => prune((project, runId) => {
+  runsIndexSync(client).onSnapshot(index => prune((project, runId, hostId) => {
     if (index.unread?.includes(project)) return undefined
-    return index.runs.find(run => run.projectId === project && run.id === runId && run.archived)
+    return index.runs.find(run => run.projectId === project && run.id === runId && (run as { hostId?: string }).hostId === hostId && run.archived)
   }))
   client.getQueryCache().subscribe(event => {
     if (event.type !== 'updated' || event.action.type !== 'success') return
@@ -65,9 +68,9 @@ const useStore = pageDraftStore(client => {
     } else if (scope === workspaceQueryKeys.runsIndex[0] && resource === workspaceQueryKeys.runsIndex[1]) {
       const index = data as RunsIndexResponse
       const manual = event.action.manual
-      prune((project, runId) => {
+      prune((project, runId, hostId) => {
         if (index.unread?.includes(project)) return undefined
-        const run = index.runs.find(item => item.projectId === project && item.id === runId)
+        const run = index.runs.find(item => item.projectId === project && item.id === runId && (item as { hostId?: string }).hostId === hostId)
         if (!run) return index.truncated.includes(project) ? undefined : null
         // patchIndex can archive optimistically. Only a server read confirms that flag;
         // live index changes for unarchived rows still retire answered decisions.

@@ -129,8 +129,8 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
     station: 'finished',
     loadFailed: source.load.state === 'failed',
     scope: scope.scope ?? false,
-    subtitle: source.unread && source.unread.rows.length > 0
-      ? `${source.unread.rows.length} finished ${source.unread.rows.length === 1 ? 'result is' : 'results are'} unread too.`
+    subtitle: source.unread && source.unread.failedUnread > 0 && source.unread.finishedUnread > 0
+      ? `${source.unread.finishedUnread} finished ${source.unread.finishedUnread === 1 ? 'result is' : 'results are'} unread too.`
       : undefined,
   })
   return {
