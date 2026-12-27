@@ -292,8 +292,9 @@ export function WorkspaceToolsRoute() {
   }
 
   const checks = reportedChecks(health)
-  // An empty recheck is old news once the server pushes its tools.
-  const recheckStatus = recheck && (recheck.checks.length > 0 || !checks) ? recheckSummary(recheck.checks, recheck.at) : null
+  // The server can push its tools after an empty recheck, or start over with none after a full one:
+  // the recheck is then old news.
+  const recheckStatus = recheck && recheck.checks.length > 0 === Boolean(checks) ? recheckSummary(recheck.checks, recheck.at) : null
   return (
     <FormPage
       route="workspace-tools"
