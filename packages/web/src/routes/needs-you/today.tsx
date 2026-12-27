@@ -1,29 +1,14 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getFinishedSince } from '@/api/client'
 import { isOwnedWorker } from '@/lib/task-groups'
+import { useNow } from '@/lib/use-now'
 import type { Project } from './calm'
 
-function localDay() {
-  const date = new Date()
+function localDay(now: number) {
+  const date = new Date(now)
   date.setHours(0, 0, 0, 0)
   return date.toISOString()
-}
-
-function useDay() {
-  const [day, setDay] = useState(localDay)
-  useEffect(() => {
-    const next = new Date(day)
-    next.setDate(next.getDate() + 1)
-    const update = () => setDay(localDay())
-    const timeout = setTimeout(update, next.getTime() - Date.now())
-    document.addEventListener('visibilitychange', update)
-    return () => {
-      clearTimeout(timeout)
-      document.removeEventListener('visibilitychange', update)
-    }
-  }, [day])
-  return day
 }
 
 // A change of membership is a signal to read, never the source of the total. An old
@@ -38,24 +23,30 @@ function finishSignal(projects: Project[], day: string) {
 }
 
 export function Today({ projects, workspace }: { projects: Project[]; workspace: boolean }) {
-  const day = useDay()
+  const day = localDay(useNow(30_000))
   const projectId = workspace ? undefined : projects[0]?.id
   const signal = finishSignal(projects, day)
-  const [settled, setSettled] = useState<string>()
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(signal), 250)
-    return () => clearTimeout(timer)
-  }, [signal])
-  const ready = settled === signal && (workspace || !!projectId)
+  const scope = JSON.stringify(projects.map(project => project.id).sort())
+  const client = useQueryClient()
+  const queryKey = useMemo(() => ['workspace', 'finished-since', projectId, scope, day], [projectId, scope, day])
   const result = useQuery({
-    queryKey: ['workspace', 'finished-since', projectId, day, signal],
+    queryKey,
     queryFn: ({ signal }) => getFinishedSince(day, projectId, { signal }),
-    enabled: ready,
+    enabled: false,
     gcTime: 0,
     retry: false,
-    refetchOnWindowFocus: false,
   })
-  if (!ready || !result.isSuccess || result.isFetching || 'unavailable' in result.data) return null
+  const { refetch } = result
+  useEffect(() => {
+    if (!workspace && !projectId) return
+    const timer = setTimeout(() => { void refetch() }, 250)
+    return () => {
+      clearTimeout(timer)
+      // A refetch during the first read would otherwise share its pre-completion answer.
+      void client.cancelQueries({ queryKey, exact: true })
+    }
+  }, [client, queryKey, projectId, refetch, signal, workspace])
+  if (!result.isSuccess || 'unavailable' in result.data) return null
   const { count, costUsd } = result.data
   return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{costUsd === undefined ? null : ` · $${costUsd.toFixed(2)}`}</dd></div>
 }

@@ -1,4 +1,3 @@
-import { useEffect, useReducer } from 'react'
 import { compactDuration } from '@/lib/format'
 import { useNow } from '@/lib/use-now'
 import { deriveAttention } from '@/lib/attention'
@@ -31,28 +30,35 @@ function deadline({ run }: RadarTask, now: number) {
   return at > now ? at : Infinity
 }
 
-export function TimeLeft({ at }: { at: number }) {
-  const slow = useNow(30_000)
-  return at - slow <= 60_000 ? <Seconds at={at} /> : <>in {compactDuration(Math.ceil((at - slow) / 1000))}</>
+type Countdown = { at: number; title?: string }
+
+function countdown({ at, title }: Countdown, now: number) {
+  const seconds = Math.ceil((at - now) / 1000)
+  if (!(seconds > 0)) return null
+  const left = `in ${seconds < 60 ? `${seconds}s` : compactDuration(seconds)}`
+  if (title === undefined) return left
+  return <div>
+    <dt>Next</dt>
+    <dd className="flex min-w-0"><span className="truncate">{title}</span><span className="shrink-0">, {left}</span></dd>
+  </div>
 }
 
-function Seconds({ at }: { at: number }) {
-  const seconds = Math.ceil((at - useNow(1000)) / 1000)
-  return seconds > 0 ? <>in {seconds}s</> : null
+export function TimeLeft(props: Countdown) {
+  const now = useNow(30_000)
+  if (props.at <= now) return null
+  return props.at - now <= 60_000 ? <Seconds {...props} /> : countdown(props, now)
 }
 
-/** Only deadline crossings change the order. The countdown itself ticks in the label. */
+function Seconds(props: Countdown) {
+  return countdown(props, useNow(1000))
+}
+
+/** Keep relative wait words current. Only the last minute of a countdown ticks each second. */
 export function useFlight(projects: Project[]) {
-  const [, redraw] = useReducer(value => value + 1, 0)
-  const now = Date.now()
+  const now = useNow(30_000)
   const { running, holding } = radarTasks(projects, now)
   const first = [...holding].sort((a, b) => deadline(a, now) - deadline(b, now)
     || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt)).slice(0, 3)
   const at = first[0] ? deadline(first[0], now) : Infinity
-  useEffect(() => {
-    if (!Number.isFinite(at)) return
-    const timer = setTimeout(redraw, Math.min(2_147_483_647, Math.max(0, at - Date.now())))
-    return () => clearTimeout(timer)
-  }, [at])
   return { running, holding, first, at }
 }

@@ -22,16 +22,19 @@ async function tick(ms: number) {
 }
 function mount(workspace = false) {
   const client = new QueryClient()
-  const page = (runs: typeof active[]) => <QueryClientProvider client={client}>
-    <dl><Today projects={[{ id: 'one', name: 'First', runs }]} workspace={workspace} /></dl>
+  const page = (runs: typeof active[], id = 'one') => <QueryClientProvider client={client}>
+    <dl><Today projects={[{ id, name: 'First', runs }]} workspace={workspace} /></dl>
   </QueryClientProvider>
   const view = render(page([active]))
-  return (...runs: typeof active[]) => view.rerender(page(runs))
+  return {
+    update: (...runs: typeof active[]) => view.rerender(page(runs)),
+    switchScope: () => view.rerender(page([active], 'two')),
+  }
 }
 
 it('coalesces completions, ignores progress and refreshes on continue and local midnight', async () => {
   read.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 2, costUsd: 18.4 }).mockResolvedValueOnce({ count: 1, costUsd: 0 }).mockResolvedValue({ count: 0 })
-  const update = mount()
+  const { update } = mount()
   expect(screen.queryByText('Today')).toBeNull()
   await tick(500)
   expect(screen.getByText('0 tasks finished')).toBeTruthy()
@@ -40,6 +43,7 @@ it('coalesces completions, ignores progress and refreshes on continue and local 
   expect(read).toHaveBeenCalledTimes(1)
   update(done)
   await tick(100)
+  expect(screen.getByText('0 tasks finished')).toBeTruthy()
   const other = { ...done, id: 'two' }
   update(done, other)
   await tick(300)
@@ -47,7 +51,7 @@ it('coalesces completions, ignores progress and refreshes on continue and local 
   update(active, other)
   await tick(300)
   expect(screen.getByText('1 task finished · $0.00')).toBeTruthy()
-  await tick(500)
+  await tick(30_000)
   expect(screen.queryByText(/1 task finished/)).toBeNull()
   await tick(300)
   expect(read).toHaveBeenCalledTimes(4)
@@ -55,10 +59,54 @@ it('coalesces completions, ignores progress and refreshes on continue and local 
 })
 
 it.each(['unavailable', 'refused'])('hides an %s All projects total', async reason => {
+  read.mockResolvedValueOnce({ count: 11 })
   if (reason === 'refused') read.mockRejectedValue(new Error('400'))
   else read.mockResolvedValue({ unavailable: true })
-  mount(true)
+  const { update } = mount(true)
+  await tick(400)
+  expect(screen.getByText('11 tasks finished')).toBeTruthy()
+  update(done)
   await tick(400)
   expect(read).toHaveBeenCalledWith(expect.any(String), undefined, expect.anything())
   expect(document.body.textContent).toBe('')
+})
+
+it('keeps the previous number only during a read of the same scope and day', async () => {
+  const pending = Promise.withResolvers<{ count: number }>()
+  read.mockResolvedValueOnce({ count: 3 }).mockReturnValueOnce(pending.promise)
+  const { update, switchScope } = mount()
+  await tick(400)
+  update(done)
+  await tick(400)
+  expect(screen.getByText('3 tasks finished')).toBeTruthy()
+  switchScope()
+  expect(screen.queryByText('Today')).toBeNull()
+  pending.resolve({ count: 4 })
+  await tick(50)
+  expect(screen.queryByText('Today')).toBeNull()
+})
+
+it('discards yesterday after sleep without a visibility event', async () => {
+  vi.setSystemTime(midnight.getTime() - 600_000)
+  read.mockResolvedValue({ count: 5 })
+  mount()
+  await tick(400)
+  expect(screen.getByText('5 tasks finished')).toBeTruthy()
+  vi.setSystemTime(new Date(2026, 11, 3, 8))
+  await tick(30_000)
+  expect(screen.queryByText('Today')).toBeNull()
+  await tick(400)
+  expect(read).toHaveBeenLastCalledWith(midnight.toISOString(), 'one', expect.anything())
+})
+
+it('supersedes a first read that started before the first finish', async () => {
+  const first = Promise.withResolvers<{ count: number }>()
+  read.mockReturnValueOnce(first.promise).mockResolvedValue({ count: 1 })
+  const { update } = mount()
+  await tick(400)
+  update(done)
+  await tick(400)
+  first.resolve({ count: 0 })
+  await tick(50)
+  expect(screen.getByText('1 task finished')).toBeTruthy()
 })

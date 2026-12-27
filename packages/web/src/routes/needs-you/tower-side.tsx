@@ -16,10 +16,7 @@ export function TowerSide({ projects, workspace, flight, dotLimit, calm }: {
     <TowerScope running={running} holding={holding} limit={dotLimit} workingTo="../working" />
     {calm ? <Button asChild variant="outline"><Link to="../working" relative="path">See what's in flight</Link></Button> : null}
     <dl className="tower-facts">
-      {next && Number.isFinite(at) ? <div>
-        <dt>Next</dt>
-        <dd className="flex min-w-0"><span className="truncate">{runTitle(next.run)}</span><span className="shrink-0">, <TimeLeft at={at} /></span></dd>
-      </div> : null}
+      {next && Number.isFinite(at) ? <TimeLeft at={at} title={runTitle(next.run)} /> : null}
       <Today projects={projects} workspace={workspace} />
     </dl>
   </aside>

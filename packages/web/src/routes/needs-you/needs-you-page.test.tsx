@@ -304,6 +304,23 @@ describe('Tower scope', () => {
     expect(holds.compareDocumentPosition(screen.getByText('Failed', { selector: 'h2' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
+  it('updates usage-limit waits and removes the entire Next line at zero on a quiet page', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
+    const runs = [
+      runningTask(1, { status: RUN_STATUS.waiting, autoResumeAt: '2026-12-17T10:12:00Z' }),
+      waitingTask(2, { waitingOn: { kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:00:03Z' } }),
+    ]
+    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
+    expect(screen.getByText('Usage limit, resumes in 12m')).toBeTruthy()
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 2, in 3s')
+    act(() => vi.advanceTimersByTime(3000))
+    expect(screen.queryByText('Next')).toBeNull()
+    act(() => vi.advanceTimersByTime(57_000))
+    expect(screen.getByText('Usage limit, resumes in 11m')).toBeTruthy()
+    expect(screen.getByTitle(/Usage limit, resumes in 11m/)).toBeTruthy()
+  })
+
   function expectInFlight(running: number, holding: number) {
     const legend = document.querySelector('[data-slot="tower-scope-legend"]')!
     expect([...legend.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
