@@ -125,7 +125,7 @@ A failed task with no open card stays on Tower in a last section, **Failed**, un
 
 ### 8. What goes
 
-The filter row and its `?kind=` parameter, the task heading over a group, the words "Clear skies", and the tag **Required**. An address with `?kind=` opens the page with every decision.
+The filter row and its `?kind=` parameter, the task heading over a group, the words "Clear skies", and the tag **Required**. The line “3 cards · 3 tasks” goes too because it repeats the heading. An address with `?kind=` opens the page with every decision.
 
 ## Differences from the drawing
 
@@ -179,6 +179,7 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 | --- | --- |
 | [Needs you spec](2026-12-15-needs-you-page.md) §4 "Rows": one group for each task with a header | Dropped because of §2. The title leads each row. |
 | Needs you spec §4 "One open row": none is open on a phone | Dropped because of §2. |
+| Summary line “3 cards · 3 tasks” | Dropped because it repeats the heading (§8). |
 | Needs you spec §4 "Filters" | Dropped because of §8. |
 | Needs you spec §4 "Empty state" and D9 "Clear skies" | Dropped because of §6 and the naming rule of the shell spec. |
 | Needs you spec D6: failed tasks on the page, not counted | Kept until slice 3 (§7). |
