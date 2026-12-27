@@ -40,9 +40,19 @@ export function npmPack(cwd: string, destination: string): PackRecord {
   return record;
 }
 
+/**
+ * `env` in which npm resolves only versions that were public one day before the commit under test, so
+ * a commit gets the same dependencies in each run. pnpm prefers versions of that age for its lockfile.
+ * If only a newer version satisfies a dependency, npm fails and names this date.
+ */
+export function fixedReleases(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const committed = execFileSync('git', ['log', '-1', '--format=%cI'], { ...LIMITS, cwd: repo }).trim();
+  return { ...env, npm_config_before: new Date(Date.parse(committed) - 24 * 60 * 60 * 1000).toISOString() };
+}
+
 /** Install the dependencies of `cwd`'s package.json and `specs`, with no lifecycle script. */
 export async function npmInstall(cwd: string, specs: readonly string[] = [], env?: NodeJS.ProcessEnv): Promise<void> {
-  await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', ...specs], cwd, env);
+  await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', ...specs], cwd, fixedReleases(env));
 }
 
 /** Install pinned dependencies from `cwd`'s `pnpm-lock.yaml`, with no lifecycle script. */

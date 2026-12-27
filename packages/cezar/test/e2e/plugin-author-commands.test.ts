@@ -8,7 +8,7 @@ import { PLUGIN_SOURCES, SCREEN_SOURCES } from '../../src/plugin/plugin-project.
 import { RELEASE_MANIFEST_DIRS } from '../../src/release/manifests.ts';
 import { cleanChildEnv } from './copy-out.ts';
 import { hsq, type Host } from './installed-host.ts';
-import { npmInstall, npmPack, packRelease, readManifest, repo, runNode, together } from './npm.ts';
+import { fixedReleases, npmInstall, npmPack, packRelease, readManifest, repo, runNode, together } from './npm.ts';
 
 const PACKAGE = '@hearsay-tools/squawk';
 const TOOLS = ['typescript', 'esbuild', 'tailwindcss'];
@@ -63,7 +63,7 @@ test('a plugin author builds, checks and tests a plugin with the packed Squawk, 
     const [author, user] = [join(root, 'author'), join(root, 'user')];
     await together([plugin(author, { ...squawk, ...tools }), plugin(user, squawk)]);
     const host = (cwd: string): Host => ({ cli: join(cwd, 'node_modules', PACKAGE, 'dist/hsq.js'), cwd, home: join(cwd, 'home') });
-    const command = (cwd: string, ...args: string[]) => runNode([host(cwd).cli, 'plugins', ...args], cwd, cleanChildEnv(host(cwd).home));
+    const command = (cwd: string, ...args: string[]) => runNode([host(cwd).cli, 'plugins', ...args], cwd, fixedReleases(cleanChildEnv(host(cwd).home)));
 
     // A user of Squawk has none of the tools, and the error names the one to install.
     assert.deepEqual(TOOLS.filter(name => existsSync(join(user, 'node_modules', name))), []);

@@ -13,6 +13,7 @@ import { withPublicationPackage } from '../../src/release/publication.ts';
 import { BINARY_NAMES, productIdentity } from '../../src/home/identity.ts';
 import { shellQuote } from '../../src/core/shell-env.ts';
 import { posixLauncher, windowsLauncher } from '../../src/managed-install/launcher.ts';
+import { npmInstall } from './npm.ts';
 
 const execFile = promisify(execFileCallback);
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -70,7 +71,7 @@ test('packed, linked and managed installs expose hsq without notices', { timeout
     await mkdir(consumer);
     await writeFile(join(consumer, 'package.json'), '{"private":true}');
     const tarball = await pack(join(repo, 'packages/cezar'), root);
-    await execFile(npm, ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', tarball], { cwd: consumer, shell: process.platform === 'win32', maxBuffer: 10 * 1024 * 1024 });
+    await npmInstall(consumer, [tarball]);
     const scoped = join(consumer, 'node_modules/@hearsay-tools/squawk');
     const scopedManifest = JSON.parse(await readFile(join(scoped, 'package.json'), 'utf8')) as { bin: Record<string, string> };
     const prefix = join(root, 'prefix');
