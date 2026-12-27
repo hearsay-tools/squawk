@@ -9,7 +9,8 @@ import {
   readRemoteSettings,
   type RemoteSettingsState,
 } from './remote-settings.ts';
-import { COCKPIT_PORTS } from './task-cli/discovery.ts';
+import { loopbackOrigins, scanOrigins } from './task-cli/discovery.ts';
+import { fetchJson } from './task-cli/http.ts';
 
 /**
  * `hsq remote-settings enable | status | disable` (hearsay-tools/cezarion#2428): the host operator's
@@ -45,25 +46,17 @@ const healthSchema = z.object({
   capabilities: z.object({ localHandoff: z.boolean(), settingsAdmin: z.boolean().optional() }),
 });
 
-const PROBE_TIMEOUT_MS = 800; // bound: one loopback health read per port; a silent port is not a cockpit
-
-async function probe(url: string): Promise<CockpitHealth | null> {
-  try {
-    const res = await fetch(`${url}/api/v1/health`, { redirect: 'error', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-    if (!res.ok) return null;
-    const parsed = healthSchema.safeParse(await res.json());
-    if (!parsed.success) return null;
-    return { url, ...parsed.data.capabilities };
-  } catch {
-    return null;
-  }
+async function readHealth(url: string, signal: AbortSignal): Promise<CockpitHealth | undefined> {
+  const { status, data } = await fetchJson(`${url}/api/v1/health`, { signal });
+  const parsed = healthSchema.safeParse(data);
+  return status === 200 && parsed.success ? { url, ...parsed.data.capabilities } : undefined;
 }
 
 /** `HSQ_URL` when set, otherwise every cockpit answering on the loopback ports. */
 export async function scanCockpits(env: NodeJS.ProcessEnv): Promise<CockpitHealth[]> {
   const url = productEnv('URL', env);
-  const urls = url ? [url.replace(/\/+$/, '')] : COCKPIT_PORTS.map((port) => `http://127.0.0.1:${port}`);
-  return (await Promise.all(urls.map(probe))).filter((found): found is CockpitHealth => found !== null);
+  const urls = url ? [url.replace(/\/+$/, '')] : loopbackOrigins();
+  return (await scanOrigins(urls, readHealth)).live;
 }
 
 /** The listen port of a cockpit found on a loopback address; any other address names no grant. */
