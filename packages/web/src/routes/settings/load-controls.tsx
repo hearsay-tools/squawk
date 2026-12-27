@@ -37,9 +37,11 @@ const percentage = new Intl.NumberFormat('en-US', { style: 'percent', maximumSig
 const percent = (value: number) => percentage.format(value).slice(0, -1)
 const parsePercent = (text: string) => /^(?:\d+|\d*\.\d+)$/.test(text) ? Number(`${text}e-2`) : NaN
 
+const samePercent = (a: string, b: string) => parsePercent(a) === parsePercent(b)
+
 function usePair(saved: { high: number; low: number }) {
-  const [high, setHigh] = useSavedDraft(percent(saved.high))
-  const [low, setLow] = useSavedDraft(percent(saved.low))
+  const [high, setHigh] = useSavedDraft(percent(saved.high), samePercent)
+  const [low, setLow] = useSavedDraft(percent(saved.low), samePercent)
   const pair = { high: parsePercent(high), low: parsePercent(low) }
   return {
     high, low, setHigh, setLow, pair,

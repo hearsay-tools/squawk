@@ -622,6 +622,35 @@ describe('host load limits', () => {
     } })
   })
 
+  it('follows new saved percentages after formatting-only edits but keeps real and invalid drafts', async () => {
+    const state = serve()
+    renderResources()
+    const stop = await screen.findByLabelText<HTMLInputElement>('CPU stop (%)')
+    const resume = screen.getByLabelText<HTMLInputElement>('CPU resume (%)')
+    const memory = screen.getByLabelText<HTMLInputElement>('Memory stop (%)')
+    const invalid = screen.getByLabelText<HTMLInputElement>('Memory resume (%)')
+    fireEvent.change(stop, { target: { value: '85.00' } })
+    fireEvent.change(resume, { target: { value: '65.0' } })
+    fireEvent.change(memory, { target: { value: '88' } })
+    fireEvent.change(invalid, { target: { value: '7.' } })
+
+    // Another client saved new limits. The next instant save returns that merged config.
+    state.resources.cpuWatermarks = { high: .9, low: .6 }
+    state.resources.memoryWatermarks = { high: .92, low: .72 }
+    fireEvent.click(screen.getByRole('switch', { name: 'Host load limits' }))
+    await waitFor(() => expect(stop.value).toBe('90'))
+    expect(resume.value).toBe('60')
+    expect(memory.value).toBe('88')
+    expect(invalid.value).toBe('7.')
+    expect(barSave()?.disabled).toBe(true)
+    fireEvent.change(invalid, { target: { value: '73' } })
+    await waitFor(() => expect(barSave()?.disabled).toBe(false))
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()[1]?.body).toEqual({ resources: {
+      cpuWatermarks: { high: .9, low: .6 }, memoryWatermarks: { high: .88, low: .73 },
+    } }))
+  })
+
   it('rejects malformed or unordered thresholds and discards to the saved zero', async () => {
     serve({ memoryWatermarks: { low: 0, high: .85 } })
     renderResources()
