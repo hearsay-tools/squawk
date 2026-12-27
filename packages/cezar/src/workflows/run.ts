@@ -417,7 +417,8 @@ export class RunManager {
   }
 
   /** Current admission blocker; never written to a run record. */
-  queueReason(runId: string) { return this.#modules.line.queueReason(runId); }
+  queueReason(runId: string) { return this.queueStatus(runId).reason ?? undefined; }
+  queueStatus(runId: string) { return this.#modules.line.queueStatus(runId); }
 
   /** Accept only the store's already-durable owned creation, never caller-supplied paths/workflows. */
   enqueueOwnedRun(runId: string): void { this.#modules.runControl.enqueueOwnedRun(runId); }

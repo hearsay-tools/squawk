@@ -441,7 +441,9 @@ export function createApp(deps: ServerDeps): AppType {
     if (raw === undefined && !servesProjectRoute(c)) return next();
     let project: ProjectContext;
     try {
-      project = await workspaceProjects.resolveProject(raw);
+      // A status poll must not build a cold manager and launch recovery.
+      const cachedOnly = matchedRoutes(c).some(route => route.path.endsWith('/runs/:id/queue-reason'));
+      project = await workspaceProjects.resolveProject(raw, cachedOnly);
     } catch (err) {
       const failure = workspaceProjects.projectFailure(err, raw ?? 'default');
       return c.json({ error: failure.error, ...(failure.code ? { code: failure.code } : {}) }, failure.status);

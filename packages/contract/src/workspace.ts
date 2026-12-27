@@ -6,6 +6,24 @@ import { type Runner, runnerSchema } from './runner.ts';
 import { wakeLimitSchema } from './task-options.ts';
 import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from './resource-limits.ts';
 
+const loadReason = z.enum(['host-cpu', 'host-memory']);
+const freshForMs = z.number().positive().max(6000);
+const readings = { cpuPct: z.number().min(0).max(100), memoryPct: z.number().min(0).max(100), freshForMs };
+export const queueStatusSchema = z.union([
+  z.object({ reason: z.enum(['count-cap', 'project-cap', 'account-hold', 'root-lease']).nullable() }),
+  z.object({ reason: loadReason, freshForMs }),
+]);
+export type QueueStatus = z.infer<typeof queueStatusSchema>;
+export type QueueReason = NonNullable<QueueStatus['reason']>;
+
+export const workspaceResourceStatusSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('disabled') }),
+  z.object({ state: z.literal('unavailable') }),
+  z.object({ state: z.literal('normal'), ...readings }),
+  z.object({ state: z.literal('held'), reason: loadReason, ...readings }),
+]);
+export type WorkspaceResourceStatus = z.infer<typeof workspaceResourceStatusSchema>;
+
 /**
  * The workspace + settings families: `~/.cezar/config.json`'s settings slice, both GUI-pref bags
  * (per-repo and workspace), the per-repo agent knobs, provider auth status, the host model

@@ -1,3 +1,6 @@
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { fakeRunManager } from './fake-run-manager.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
@@ -9,6 +12,7 @@ import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expandTilde, workspaceConfigPath, workspaceUiStatePath } from '../paths.ts';
+import { hostFeed, sample } from '../workspace/admission.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
@@ -39,6 +43,7 @@ describe('the workspace settings API (step 2.7)', () => {
   let repoRoot: string;
   let store: RunStore;
   let semaphore: WorkspaceSemaphore;
+  let host: ReturnType<typeof hostFeed>;
   let app: Hono;
 
   beforeEach(() => {
@@ -53,12 +58,13 @@ describe('the workspace settings API (step 2.7)', () => {
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // The REAL semaphore with its production loader (which reads the HSQ_HOME
     // config), so the PUT → refresh() → cached-limits chain is observed end to
-    // end. The routes never touch the manager — an empty stub is honest.
-    semaphore = new WorkspaceSemaphore({ home: testHome() });
+    // end. The manager only supplies a running folder wait.
+    host = hostFeed(sample(0, 0, 6000));
+    semaphore = new WorkspaceSemaphore({ home: testHome(), host });
     app = createApp({ home: testHome(),
       repoRoot,
       store,
-      manager: {} as RunManager,
+      manager: Object.assign(fakeRunManager(store, repoRoot), { queueStatus: () => ({ reason: 'root-lease' as const }) }),
       version: '0.0.0-test',
       semaphore,
     });
@@ -88,6 +94,25 @@ describe('the workspace settings API (step 2.7)', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
+
+  it('reads effective admission separately from saved settings', async () => {
+    const read = async () => (await apiRequest(app, '/api/v1/workspace/resources')).json();
+    expect(await read()).toEqual({ state: 'disabled' });
+    host.publish(sample(.8, .9, 400));
+    expect((await putConfig({ resources: { loadAware: true } })).status).toBe(200);
+    expect(await read()).toEqual({ state: 'held', reason: 'host-memory', cpuPct: 80, memoryPct: 90, freshForMs: 5600 });
+    expect((await apiRequest(app, '/api/v1/p/default/workspace/resources')).status).toBe(404);
+  });
+
+  it('scopes queue reads and drops the running folder reason on cancellation', async () => {
+    const run = store.createRun({ title: 'folder', task: 'wait', workflow: 'quick-task', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const read = (scope: string) => apiRequest(app, `/api/v1/p/${scope}/runs/${run.id}/queue-reason`);
+    expect(await (await read('default')).json()).toEqual({ reason: 'root-lease' });
+    expect((await read('other')).status).toBe(404);
+    setRunStatus(store, run.id, RUN_STATUS.cancelled);
+    expect(await (await read('default')).json()).toEqual({ reason: null });
+  });
 
   // ---- GET/PUT /api/v1/workspace/config ---------------------------------------
 

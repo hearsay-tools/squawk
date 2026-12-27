@@ -3,6 +3,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import { atTaskHead } from './launch-read-resolver.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { getRepoInfo } from '../../core/git.ts';
+import type { QueueStatus } from '@open-mercato/cezar-contract/workspace';
 import type { AccountHolds, PreparedQueue, QueueOffer, QueueReason } from '../../workspace/semaphore.ts';
 import { nextLineEntry } from '../line-order.ts';
 import { executionBlockedByRootFinish, historyDeletionPending } from './run-guards.ts';
@@ -225,14 +226,18 @@ export class RunLine {
       atTaskHead.heldAccount(run, runner, () => semaphore.accountHolds(), this.context);
   }
 
-  queueReason(id: string): QueueReason | undefined {
-    if (this.rootWaiters.has(id)) return 'root-lease';
-    if (!this.hasQueued(id)) return;
+  queueStatus(id: string): QueueStatus {
+    if (this.rootWaiters.has(id)) return { reason: 'root-lease' };
+    if (!this.hasQueued(id)) return { reason: null };
     const run = this.context.store.getRun(id);
-    if (!run) return;
+    if (!run) return { reason: null };
     const holds = this.context.semaphore.accountHolds();
-    if (atTaskHead.heldFor(this.host.withExecutionAccount(run), holds, this.configuredDefaultRunner ?? DEFAULT_RUNNER_ID, this.context)) return 'account-hold';
-    return this.poolWakeQueued(id) ? this.context.semaphore.admission().reason : this.capacityReason();
+    if (atTaskHead.heldFor(this.host.withExecutionAccount(run), holds, this.configuredDefaultRunner ?? DEFAULT_RUNNER_ID, this.context)) return { reason: 'account-hold' };
+    const semaphore = this.context.semaphore;
+    const count = this.poolWakeQueued(id) ? undefined : semaphore.countReason(this.busySlots(), this.projectLimit());
+    if (count) return { reason: count };
+    const status = semaphore.resourceStatus();
+    return status.state === 'held' ? { reason: status.reason, freshForMs: status.freshForMs } : { reason: null };
   }
 
   parkRoot(id: string): void { this.rootWaiters.add(id); this.park(id); }

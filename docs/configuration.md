@@ -370,3 +370,28 @@ run ends.
 `HSQ_AGENT_TMPDIR=0` reverts the whole mechanism to the host `TMPDIR`.
 
 ---
+
+## Host load limits
+
+Settings → Resources can hold new task starts when host CPU or memory reaches a
+configured high watermark. The defaults are 85% high and 65% low for CPU, and
+85% high and 70% low for memory. Values may be fractional percentages. The
+resume value must be lower than the stop value. The setting is off by default.
+
+Starts resume only when both readings are at or below their resume levels.
+The parallel task limit (default 2, range 1–1024) and project limits still apply.
+Monitoring capacity and the per-task memory limit are separate. Load checks do
+not pause running tasks.
+
+Linux uses host and applicable cgroup v2 measurements. macOS and Windows use
+OS readings. Other platforms have no load readings.
+
+The cockpit reads cached values only while visible. A missing, partial or
+six-second-old sample leaves count limits in effect without a load check.
+If the connection fails or the server lacks this API, the cockpit cannot tell
+which limits are active. It shows an unavailable status, not zero.
+
+A task detail view may show why a task is waiting: host CPU, host memory,
+workspace slots, project slots, account access, or the working-folder lease.
+This reason is live, is not persisted, and clears when the task is no longer
+blocked or the server cannot provide reliable data.

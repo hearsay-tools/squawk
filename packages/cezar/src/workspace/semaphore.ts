@@ -1,4 +1,5 @@
 import { currentHostResources, HOST_STALE_AFTER_MS, onHostResources, type HostResourcesSnapshot } from '../core/host-resources.ts';
+import type { QueueReason, WorkspaceResourceStatus } from '@open-mercato/cezar-contract/workspace';
 import { DEFAULT_CPU_WATERMARKS, DEFAULT_MEMORY_WATERMARKS } from '@open-mercato/cezar-contract/resource-limits';
 import { MANAGED_WORKTREE } from '../project-paths.ts';
 import type { Home } from '../home/home.ts';
@@ -77,7 +78,7 @@ export interface AccountHolds {
 
 type Watermarks = { low: number; high: number };
 type HostReason = 'host-cpu' | 'host-memory';
-export type QueueReason = HostReason | 'count-cap' | 'project-cap' | 'account-hold' | 'root-lease';
+export type { QueueReason };
 type Admission = {
   mode: 'disabled' | 'count-only' | 'load-aware-normal' | 'load-aware-held';
   reason?: HostReason;
@@ -230,28 +231,45 @@ export class WorkspaceSemaphore {
     this.lastSampleHeld = this.admission().mode === 'load-aware-held';
   }
 
-  admission(): Admission {
-    if (!this.limits.loadAware) return { mode: 'disabled' };
-    const pair = freshPair(this.host.current());
-    if (!pair) {
-      this.held = false;
-      return { mode: 'count-only' };
-    }
+  /** Read the sampler cache for UI status. This never starts a sample or changes admission. */
+  resourceStatus(): WorkspaceResourceStatus {
+    if (!this.limits.loadAware) return { state: 'disabled' };
+    const snapshot = this.host.current();
+    const pair = freshPair(snapshot);
+    if (!pair || snapshot.ageMs === null) return { state: 'unavailable' };
+    const readings = { cpuPct: pair.cpu * 100, memoryPct: pair.memory * 100, freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
+    const reason = this.loadReason(pair);
+    return reason ? { state: 'held', reason, ...readings } : { state: 'normal', ...readings };
+  }
+
+  private loadReason(pair: { cpu: number; memory: number }): HostReason | undefined {
     const cpu = this.limits.cpuWatermarks ?? DEFAULT_CPU_WATERMARKS;
     const memory = this.limits.memoryWatermarks ?? DEFAULT_MEMORY_WATERMARKS;
     const highCpu = pair.cpu >= cpu.high;
     const highMemory = pair.memory >= memory.high;
-    this.held = highCpu || highMemory || (this.held && (pair.cpu > cpu.low || pair.memory > memory.low));
-    if (!this.held) return { mode: 'load-aware-normal', ...pair };
-    const reason = highCpu || (!highMemory && pair.cpu > cpu.low) ? 'host-cpu' : 'host-memory';
+    const held = highCpu || highMemory || (this.held && (pair.cpu > cpu.low || pair.memory > memory.low));
+    if (!held) return;
+    return highCpu || (!highMemory && pair.cpu > cpu.low) ? 'host-cpu' : 'host-memory';
+  }
+
+  admission(): Admission {
+    if (!this.limits.loadAware) return { mode: 'disabled' };
+    const pair = freshPair(this.host.current());
+    const reason = pair && this.loadReason(pair);
+    this.held = !!reason;
+    if (!pair) return { mode: 'count-only' };
+    if (!reason) return { mode: 'load-aware-normal', ...pair };
     return { mode: 'load-aware-held', reason, ...pair };
   }
 
   capacityReason(projectBusy: number, projectMax: number, alreadyCounted = false): QueueReason | undefined {
+    return this.countReason(projectBusy, projectMax, alreadyCounted) ?? this.admission().reason;
+  }
+
+  countReason(projectBusy: number, projectMax: number, alreadyCounted = false): 'count-cap' | 'project-cap' | undefined {
     const own = alreadyCounted ? 1 : 0;
     if (this.busy() - own >= this.maxParallel()) return 'count-cap';
     if (projectBusy - own >= projectMax) return 'project-cap';
-    return this.admission().reason;
   }
 
   hasQueuedWake(): boolean {

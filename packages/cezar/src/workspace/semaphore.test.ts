@@ -276,6 +276,21 @@ describe('WorkspaceSemaphore', () => {
 });
 
 describe('host admission', () => {
+  it('reads one cached sample without subscribing or changing hysteresis', () => {
+    const host = hostFeed(sample(.95, .4, 5999));
+    const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });
+    expect(sem.resourceStatus()).toEqual({ state: 'held', reason: 'host-cpu', cpuPct: 95, memoryPct: 40, freshForMs: 1 });
+    host.publish(sample(.75, .4));
+    expect(sem.admission().mode).toBe('load-aware-normal');
+    host.publish(sample(.9, .4));
+    sem.admission();
+    host.publish(sample(.3, .4, 6000));
+    expect(sem.resourceStatus()).toEqual({ state: 'unavailable' });
+    host.publish(sample(.5, .75));
+    expect(sem.resourceStatus()).toMatchObject({ state: 'held', reason: 'host-memory' });
+    expect(host.listeners.size).toBe(0);
+  });
+
   it('subscribes only on demand and releases on both lows, invalid data or disable', async () => {
     const host = hostFeed(sample(.85, .85));
     let loadAware = false;

@@ -185,6 +185,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       return 'error' in page ? c.json({ error: page.error }, 400) : c.json(page);
     })
     .route('/', createCockpitItemsRoutes(deps.servesCockpitLink))
+    .get('/runs/:id/queue-reason', paramZodValidator(runIdParamSchema), queryZodValidator(workerEmptyRequestSchema), (c) => {
+      const { store, manager } = c.get('project');
+      const run = store.getRun(c.req.valid('param').id);
+      if (!run) return c.json({ error: 'not found' }, 404);
+      if (!['running', 'waiting', 'queued'].includes(run.status)) return c.json({ reason: null });
+      return c.json(manager.queueStatus(run.id));
+    })
     .get('/runs/:id/relationships', paramZodValidator(runIdParamSchema), queryZodValidator(workerEmptyRequestSchema), (c) => {
       const { store } = c.get('project');
       const run = store.getRun(c.req.valid('param').id);

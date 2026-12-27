@@ -97,6 +97,10 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
   return new Hono<ProjectApiEnv>()
     .get('/workspace/config', async (c) => c.json(workspaceConfigBody(await loadWorkspaceConfig(home.workspaceConfig))))
 
+    .get('/workspace/resources', (c) => deps.semaphore
+      ? c.json(deps.semaphore.resourceStatus())
+      : c.json({ error: 'scheduler unavailable' }, 503))
+
     .put('/workspace/config', jsonZodValidator(() => workspaceConfigUpdateSchema, { runners: { ids: ['agentDefaults.runner'], keys: ['agentDefaults.models'] } }), async (c) => {
       const parsed = { data: c.req.valid('json') };
       const { browseRoot, projectsDir, archiveOnMerge, resources } = parsed.data;
