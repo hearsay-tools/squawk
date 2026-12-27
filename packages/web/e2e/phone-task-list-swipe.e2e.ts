@@ -41,9 +41,9 @@ const FIXTURE = [
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
     status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
   }),
-  // 12 finished tasks leave 8 unarchived cards even when all 4 archiving tests run before the
+  // 13 finished tasks leave 8 unarchived cards even when all 5 archiving tests run before the
   // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
-  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
+  ...Array.from({ length: 13 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
 ]
 
 const CARD = '[data-task-row="true"]'
@@ -190,17 +190,16 @@ describe('swipe to archive on the phone task lists', () => {
       Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
       visualViewport.dispatchEvent(new Event('resize'))
     })()`)
-    // Read the rendered cap directly. The toast's enter animation can keep the full-body
-    // visual sample moving until the short-lived toast expires, but the computed cap must still
-    // reach the measured 241px room before the screenshot.
-    const room = browser.waitForValue<number>(
-      `(() => {
-        const toaster = document.querySelector('[data-slot="toaster"]')
-        return toaster ? parseFloat(getComputedStyle(toaster).maxHeight) : null
-      })()`,
-      value => value === 241,
-    )
-    expect(room).toBe(241)
+    const toast = '[data-slot="toast"]'
+    const sample = waitForSettledSample<{ room: string; top: number; bottom: number; height: number }>(browser, `(() => {
+      const box = document.querySelector('${toast}').getBoundingClientRect()
+      const room = getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight
+      return { room, top: box.top, bottom: box.bottom, height: box.height }
+    })()`, value => value !== null, toast)
+    expect(sample.room).toBe('241px')
+    expect(sample.height).toBeGreaterThan(0)
+    expect(sample.top).toBeGreaterThanOrEqual(75 + 12)
+    expect(sample.bottom).toBeLessThanOrEqual(340 - 12)
     browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') === null`)
     browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))

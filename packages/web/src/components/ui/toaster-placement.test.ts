@@ -80,10 +80,7 @@ describe('measurePhoneToastPlacement', () => {
 
     const style = measurePhoneToastPlacement(doc, win)
     expect(style.bottom).toContain('516px')
-    const topGap = 75 + 12
-    const bottomGap = win.innerHeight - 340 + 12
-    expect(win.innerHeight - topGap - bottomGap).toBe(241)
-    expect(style['--toast-room']).toContain('844px - max(87px, var(--toast-safe-top)) - max(516px, var(--toast-safe-bottom))')
+    expect(style.maxHeight).toBe('var(--toast-room)')
   })
 
   it('clears the visible Settings actions until they hide or unmount', () => {
@@ -169,7 +166,18 @@ describe('fitSheetBelowToast', () => {
     expect(sheet.style.maxBlockSize).toBe('')
     expect(sheet.style.maxHeight).toBe('240px')
     fitSheetBelowToast(sheet, stack)
+    sheet.dataset.state = 'closed'
+    sheet.getAnimations = () => [{ animationName: 'exit', playState: 'running' }] as unknown as CSSAnimation[]
+    fitSheetBelowToast(sheet, null)
+    sheet.dataset.state = 'open'
+    sheet.getAnimations = () => []
+    fitSheetBelowToast(sheet, stack)
+    sheet.dispatchEvent(new Event('animationcancel'))
+    expect(sheet.style.maxBlockSize).toBe('120px')
     sheet.style.maxBlockSize = '80px'
+    stack.getBoundingClientRect = () => box(103, 190, 66)
+    fitSheetBelowToast(sheet, stack)
+    expect(sheet.style.maxBlockSize).toBe('80px')
     fitSheetBelowToast(sheet, null)
     expect(sheet.style.maxBlockSize).toBe('80px')
   })

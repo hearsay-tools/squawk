@@ -113,7 +113,6 @@ describe('Toaster', () => {
     }
   })
 
-
   it.each(['animationend', 'animationcancel'] as const)('releases a retained cap on %s after Toaster unmounts', (eventName) => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     vi.stubGlobal('innerHeight', 300)
@@ -136,6 +135,9 @@ describe('Toaster', () => {
       unmount()
       expect(sheet.style.maxBlockSize).not.toBe('')
       sheet.getAnimations = () => []
+      const child = sheet.appendChild(document.createElement('span'))
+      child.dispatchEvent(new Event(eventName, { bubbles: true }))
+      expect(sheet.style.maxBlockSize).not.toBe('')
       sheet.dispatchEvent(new Event(eventName))
       expect(sheet.style.maxBlockSize).toBe('')
     } finally {

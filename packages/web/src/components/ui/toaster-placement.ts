@@ -54,14 +54,14 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePla
 
 // A sheet can outlive the stack (including when the last toast expires mid-swipe).
 // Track only our override. The caller still owns maxHeight and its swipe transform.
-type SheetCap = { limit: string; previous: string; maxHeight: string; classes: string; release?: (() => void) | undefined }
+type SheetCap = { limit: string; previous: string; maxHeight: string; classes: string; release?: (event: Event) => void }
 const caps = new WeakMap<HTMLElement, SheetCap>()
 
 function detachRelease(sheet: HTMLElement, old: SheetCap | undefined) {
   if (!old?.release) return
   sheet.removeEventListener('animationend', old.release)
   sheet.removeEventListener('animationcancel', old.release)
-  old.release = undefined
+  delete old.release
 }
 
 function clearCap(sheet: HTMLElement, old: SheetCap | undefined) {
@@ -73,18 +73,16 @@ function clearCap(sheet: HTMLElement, old: SheetCap | undefined) {
 
 function unchangedCap(
   sheet: HTMLElement,
-  old: { limit: string; previous: string; maxHeight: string; classes: string } | undefined,
-  edge: number,
+  old: SheetCap | undefined,
   limit: string,
 ) {
-  return Boolean(old && edge && old.limit === limit && old.maxHeight === sheet.style.maxHeight && old.classes === sheet.className)
+  return Boolean(old && old.limit === limit && old.maxHeight === sheet.style.maxHeight && old.classes === sheet.className)
 }
 
 function watchClosingRelease(sheet: HTMLElement, cap: SheetCap) {
   if (cap.release) return
-  const release = () => {
-    const current = caps.get(sheet)
-    if (current !== cap || closingWithMotion(sheet)) return
+  const release = (event: Event) => {
+    if (event.target !== sheet || caps.get(sheet)?.release !== release || closingWithMotion(sheet)) return
     fitSheetBelowToast(sheet, null)
   }
   cap.release = release
@@ -96,25 +94,25 @@ function watchClosingRelease(sheet: HTMLElement, cap: SheetCap) {
  *  natural limit only when inputs change, never in response to our own ResizeObserver echo. */
 export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null) {
   if (sheet.dataset.swipePhase !== 'idle') return
-  const closing = closingWithMotion(sheet)
-  if (stack && !occupiesTopBand(sheet)) stack = null
   const { style, className } = sheet
   const old = caps.get(sheet)
   // Keep the measured cap through a visible CSS exit. Reduced motion has no running
   // animation, so it reaches the cleanup path immediately.
-  if (!stack?.style.top && old && closing) {
-    watchClosingRelease(sheet, old)
+  if (!stack?.style.top || !occupiesTopBand(sheet)) {
+    if (old && visible(sheet) && closingWithMotion(sheet)) watchClosingRelease(sheet, old)
+    else clearCap(sheet, old)
     return
   }
-  if (stack?.style.top) detachRelease(sheet, old)
-  if (!old && !stack?.style.top) return
+  detachRelease(sheet, old)
+  // An external override owns the limit until cleanup.
+  if (old && old.limit !== style.maxBlockSize) return
   const bottom = parseFloat(getComputedStyle(sheet).bottom) || 0
-  const edge = stack?.style.top ? stack.getBoundingClientRect().bottom + GAP : 0
+  const edge = stack.getBoundingClientRect().bottom + GAP
   const room = Math.max(0, Math.floor(window.innerHeight - bottom - edge))
   const limit = `${room}px`
-  if (unchangedCap(sheet, old, edge, limit)) return
+  if (unchangedCap(sheet, old, limit)) return
   clearCap(sheet, old)
-  if (!edge || sheet.offsetHeight <= room) return
+  if (sheet.offsetHeight <= room) return
   caps.set(sheet, { limit, previous: style.maxBlockSize, maxHeight: style.maxHeight, classes: className })
   style.maxBlockSize = limit
 }
