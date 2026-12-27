@@ -51,7 +51,7 @@ import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
 import { sendingMessage } from './pending-question-answer.ts';
-import { hasMessageReceipt, reconcileSubmittingAskQuestionCard, repairMessageAnswers } from './question-card-bridge.ts';
+import { canReconcileMessage, reconcileSubmittingAskQuestionCard, repairMessageAnswers } from './question-card-bridge.ts';
 import { cardAttachmentRefusal } from './card-attachments.ts';
 import {
   attachBlockingCardToBarrier,
@@ -769,8 +769,7 @@ export class CardController {
   private holdsSubmit(run: RunRecord, card: SupervisorCard): boolean {
     if (this.isSubmitActiveInProcess(run.id, card.id)) return true;
     if (!card.submittedValues?.messageBinding) return false;
-    if (sendingMessage(card.submitToken) || run.stopping) return true;
-    return !LIVE_STATUSES.has(run.status) && !(run.status === 'failed' && hasMessageReceipt(run.id, card));
+    return sendingMessage(card.submitToken) || !canReconcileMessage(run);
   }
 
   private reconcileStaleSubmittingSync(runId: string): void {

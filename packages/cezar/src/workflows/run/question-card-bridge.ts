@@ -10,7 +10,8 @@ import {
   resolveQuestionCardOutcome,
 } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import type { RunStore } from '../../runs/store.ts';
+import { LIVE_STATUSES } from './card-helpers.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { closeQuestionCard, recordQuestionAnswer } from './question-cards.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -112,9 +113,16 @@ function recoveredQuestionOutcome(
   return { outcomeSummary: 'Answered', outcomeData: { askSeq } };
 }
 
+/** Failed runs can Continue beside an unanswered card. Restoring the card does not
+ * admit an answer until the run is live again. Never undo Stop or retirement. */
+export function canReconcileMessage(run: RunRecord): boolean {
+  return !run.stopping && !run.archived && !(run.delegation?.role === 'worker' && run.delegation.destroy)
+    && (LIVE_STATUSES.has(run.status) || run.status === 'failed');
+}
+
 /** Only a receipt stamped on this exact submit counts. In particular a human checkpoint
  * with the same step name, a transcript message and a prior attempt are not receipts. */
-export function hasMessageReceipt(runId: string, card: SupervisorCard): boolean {
+function hasMessageReceipt(runId: string, card: SupervisorCard): boolean {
   const askSeq = questionCardAskSeq(card);
   const token = card.submitToken;
   const values = card.submittedValues;

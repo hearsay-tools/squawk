@@ -7,7 +7,7 @@ import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { submitAsShown } from './run/submit-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { recovered } from './question-settlement-crash.testkit.ts';
 import { toPastedContent } from './pasted-content.ts';
 import { openCardBarrierWait } from './run/card-barrier.ts';
@@ -149,6 +149,37 @@ describe('message answer interrupted before card close', () => {
     await until(() => wire.inputs().includes('human-answer'));
     expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
     expect(manager.answerPendingQuestion(id, { source: 'user', text: 'manual retry', askSeq }).ok).toBe(true);
+  });
+
+  it('restores a refused attempt on failure but only accepts a retry after explicit Continue', async () => {
+    const { id, askSeq, wire, card } = await ask();
+    await reload();
+    let interrupted: readonly unknown[] = [];
+    vi.spyOn(manager, 'continueRun').mockImplementationOnce(() => {
+      setRunStatus(store, id, RUN_STATUS.failed);
+      store.persistence.flush();
+      interrupted = readPersistedRuns(join(root, '.ai/squawk'));
+      return { ok: false, error: 'launch refused' };
+    });
+    const input = { source: 'user' as const, text: answer, images, askSeq };
+    expect(manager.answerPendingQuestion(id, { ...input, continueWith: { runner: 'claude' } }).ok).toBe(false);
+    expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
+    await restart(false, interrupted, eventCheckpoint());
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
+      expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
+      expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual([card.id]);
+      expect(manager.isActive(id)).toBe(false);
+    }
+    expect(manager.answerPendingQuestion(id, input).ok).toBe(false);
+    expect(manager.continueRun(id, {})).toMatchObject({ ok: false, error: 'pending blocking card' });
+    expect(wire.inputs()).not.toContain('human-answer');
+    expect(manager.continueRun(id, { text: 'Resume beside the question' }).ok).toBe(true);
+    await until(() => wire.inputs().includes('Resume beside the question'));
+    expect(manager.answerPendingQuestion(id, input).ok).toBe(true);
+    await until(() => wire.inputs().includes('human-answer'));
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
   });
 
   it('retains a committed long answer on a failed run without waking it', async () => {

@@ -25,7 +25,8 @@ import {
 } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { messageBinding, whileSendingMessage, type CardMessageAttempt } from './pending-question-answer.ts';
-import { LIVE_STATUSES, reopenedCard } from './card-helpers.ts';
+import { canReconcileMessage } from './question-card-bridge.ts';
+import { reopenedCard } from './card-helpers.ts';
 import {
   askCardKey,
   buildQuestionCard,
@@ -361,7 +362,7 @@ export class QuestionCards {
     const store = this.context.store;
     if (store.unavailable || store.claims.writeRefusal(attempt.runId)) return;
     const run = store.getRun(attempt.runId);
-    if (!run?.cards || run.stopping || run.archived || !LIVE_STATUSES.has(run.status)) return;
+    if (!run?.cards || !canReconcileMessage(run)) return;
     const card = run.cards.find(entry => entry.id === attempt.cardId);
     if (card?.phase !== 'submitting' || card.submitToken !== attempt.token || card.submittedValues?.acceptedMessage !== undefined
       || card.submittedValues?.messageBinding !== messageBinding(attempt)) return;
