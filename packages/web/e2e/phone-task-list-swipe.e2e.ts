@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { openGroundSheet } from './phone-sheets.testkit'
+import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
@@ -180,6 +181,7 @@ describe('swipe to archive on the phone task lists', () => {
     browser.waitForFunction(`document.querySelector('${surfaceSel('ph-7')}')?.dataset.phase === 'open'`)
     browser.click(`${actionSel('ph-7')} button`)
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    expect((await stored('ph-7')).archived).toBe(true)
     // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
     box('ph-0')
     browser.click(cardSel('ph-0'))
@@ -205,7 +207,12 @@ describe('swipe to archive on the phone task lists', () => {
     expect(sample.top).toBeGreaterThanOrEqual(sample.header + 12)
     expect(sample.bottom).toBeLessThanOrEqual(340 - 12)
     browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
-    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') === null`)
+    browser.click(`${toast} [data-slot="toast-action"]`)
+    browser.waitForFunction(`document.querySelector('${toast}') === null`)
+    await pollFor(
+      async () => (await stored('ph-7')).archived === false || undefined,
+      () => 'Undo did not restore ph-7',
+    )
     browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))
   })
 
