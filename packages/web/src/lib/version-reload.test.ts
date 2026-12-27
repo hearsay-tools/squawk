@@ -155,3 +155,12 @@ describe('hasUnsentInput', () => {
     expect(hasUnsentInput()).toBe(false)
   })
 })
+
+describe('new task panel stored input', () => {
+  it('blocks reload but not page-leaving keys for panel content', async () => {
+    const { updateNewTaskPanel } = await import('./new-task-panel-state')
+    updateNewTaskPanel({ hostId: 'h', projectId: 'p' }, { attachments: [{ mediaType: 'text/plain', data: 'x', name: 'x.txt', isImage: false }] })
+    expect(hasUnsentInput()).toBe(true)
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
+})

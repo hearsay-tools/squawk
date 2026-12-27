@@ -13,6 +13,7 @@ import { useConfig, useRepo, useUiState, useWorkspaceConfig } from '@/api/querie
 import { useRunners } from '@/api/runners'
 import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
+import { toast } from '@/components/ui/toaster'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { FormPage } from '@/components/page-shell'
 import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
@@ -55,7 +56,7 @@ import {
   useSourceSelection,
 } from './new-task-controller'
 import { composerRunModeNote, draftStored, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
-import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
+import { QUICK_TASK, startedRunPath, type DraftTaskSource as TaskSource } from './new-task-form'
 import type { PendingPlan } from './new-task-plan'
 import { parseNewTaskParams } from './new-task-params'
 import {
@@ -99,7 +100,9 @@ const COMPOSER_MODE = {
 // The route intentionally keeps the existing form composition; the panel reuses this single instance.
 // eslint-disable-next-line complexity
 export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: string; onClose?: () => void } = {}) {
-  const [search] = useSearchParams()
+  const navigate = useNavigate()
+  const [routeSearch] = useSearchParams()
+  const search = panelProjectId ? new URLSearchParams() : routeSearch
   const agentOptionsRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const draftPanelRef = useRef<HTMLDivElement>(null)
@@ -111,7 +114,8 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
   //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const { projectId: routeProjectId } = useParams()
-  const draftProjectId = scopedDraftProject(useProjectScope().projectId, panelProjectId)
+  const projectScope = useProjectScope().projectId
+  const draftProjectId = scopedDraftProject(projectScope, panelProjectId)
   const urlProjectId = resolveUrlProjectId(routeProjectId, panelProjectId)
   const panelScope = panelScopeOf(panelProjectId)
   const [panelAttachments, setPanelAttachments] = useState<PendingAttachment[]>(() => initialPanelAttachments(panelScope))
@@ -155,7 +159,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
-  const composer = useComposerOptions(urlProjectId, draft.planFirst)
+  const composer = useComposerOptions(urlProjectId, draft.planFirst, panelScope)
   const runOn = useRunOnHost({
     draftProjectId,
     urlProjectId,
@@ -173,6 +177,11 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
+  const onPanelStarted = (created: Parameters<typeof startedRunPath>[0]) => {
+    if (panelScope) updateNewTaskPanel(panelScope, { attachments: [], plan: null, error: null })
+    if (onClose) onClose()
+    toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(startedRunPath(created)) } })
+  }
   const { plan, setPlan, planning, starting, submit, startPlanned } = useNewTaskSubmit({
     draft,
     draftProjectId,
@@ -186,14 +195,16 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
     uiState,
     mounted,
     clearStarted,
+    panelScope,
+    onPanelStarted,
   })
   useNewTaskDeepLink({ deepLink, search, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
 
   const { providers, providersReady } = engine
-  const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
+  const mode = composerMode(draft.planFirst)
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
-  const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
+  const unavailableReason = unavailableReasonOf(providers)
   const runModeNote = composerRunModeNote({ worktree: runMode.worktree, hasGit })
   const view = newTaskViewState({
     starting,
@@ -205,11 +216,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
 
   return (
     <FormPage
-      route={newTaskSurface(onClose).route}
-      density="full"
-      rootProps={newTaskSurface(onClose).rootProps(plan)}
-      className={newTaskSurface(onClose).className}
-      header={newTaskSurface(onClose).header(plan !== null, onClose)}
+      {...surfaceProps(onClose, plan)}
     >
       <OptionReview {...composer.review} />
       <div
@@ -375,6 +382,19 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
       ))}
     </div>
   )
+}
+
+function composerMode(planFirst: boolean) {
+  return planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
+}
+
+function unavailableReasonOf(providers: ReturnType<typeof useEngineSelection>['providers']): string {
+  return providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
+}
+
+function surfaceProps(onClose: (() => void) | undefined, plan: PendingPlan | null) {
+  const surface = newTaskSurface(onClose)
+  return { route: surface.route, density: 'full' as const, rootProps: surface.rootProps(plan), className: surface.className, header: surface.header(plan !== null, onClose) }
 }
 
 function resolveUrlProjectId(routeProjectId: string | undefined, panelProjectId: string | undefined): string | undefined {

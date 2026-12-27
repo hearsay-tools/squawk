@@ -8,6 +8,7 @@ import { StatusDot } from '@/components/status-dot'
 import { stationPageHeading, type PageShellHeaderProps } from '@/components/page-shell'
 import { type StationPageContextValue } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
+import { NewTaskPanelLink } from '@/components/new-task-panel-link'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -187,7 +188,7 @@ export function ActivityQuickLinks({ primary = false }: { primary?: boolean }) {
   return (
     <>
       <Button variant={primary ? 'primary' : 'outline'} size="sm" asChild className="py-1.5">
-        <Link to="/new">New task</Link>
+        <NewTaskPanelLink>New task</NewTaskPanelLink>
       </Button>
       <Button variant="outline" size="sm" asChild className="py-1.5">
         <Link to="/finished">View finished</Link>

@@ -8,6 +8,7 @@ type PanelEntry = {
   attachments: PendingAttachment[]
   plan: PendingPlan | null
   error: string | null
+  pluginOptions: Record<string, boolean>
 }
 
 const entries = new Map<string, PanelEntry>()
@@ -22,7 +23,7 @@ export function readNewTaskPanel(scope: NewTaskPanelScope): PanelEntry {
   const key = newTaskPanelKey(scope)
   const current = entries.get(key)
   if (current) return { ...current, attachments: [...current.attachments] }
-  return { attachments: [], plan: null, error: null }
+  return { attachments: [], plan: null, error: null, pluginOptions: {} }
 }
 
 function write(scope: NewTaskPanelScope, next: PanelEntry): void {
@@ -48,15 +49,15 @@ export function panelStartKey(scope: NewTaskPanelScope, revision: number): strin
   return `${newTaskPanelKey(scope)}:${revision}`
 }
 
-export function claimPanelStart(scope: NewTaskPanelScope, revision: number): boolean {
-  const key = panelStartKey(scope, revision)
+export function claimPanelStart(scope: NewTaskPanelScope, _revision: number): boolean {
+  const key = newTaskPanelKey(scope)
   if (starts.has(key)) return false
   starts.add(key)
   return true
 }
 
-export function finishPanelStart(scope: NewTaskPanelScope, revision: number): void {
-  starts.delete(panelStartKey(scope, revision))
+export function finishPanelStart(scope: NewTaskPanelScope, _revision: number): void {
+  starts.delete(newTaskPanelKey(scope))
 }
 
 export function hasPanelUnsentInput(): boolean {

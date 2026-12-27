@@ -292,6 +292,14 @@ function NewTaskPanelHost({ projectId, registry }: { projectId: string | null; r
     return () => window.removeEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
   }, [currentHost, currentProject, location.hash, location.pathname, location.search, navigate, panelProject, route.newTask])
   useEffect(() => {
+    if (panelProject !== null && !panelState?.__newTaskPanel && !route.newTask && (currentProject === null || currentProject === panelProject)) {
+      void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
+        replace: true,
+        state: { __newTaskPanel: true, newTaskPanelProject: panelProject, newTaskPanelHost: panelHost },
+      })
+    }
+  }, [currentProject, location.hash, location.pathname, location.search, navigate, panelHost, panelProject, panelState?.__newTaskPanel, route.newTask])
+  useEffect(() => {
     if (panelState?.__newTaskPanel && panelState.newTaskPanelProject) {
       setPanelProject(panelState.newTaskPanelProject)
       setPanelHost(panelState.newTaskPanelHost ?? null)
@@ -337,7 +345,15 @@ function NewTaskPanelHost({ projectId, registry }: { projectId: string | null; r
   if (panelProject === null) return null
   const scope = { projectId: panelProject, apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(panelProject)}` }
   return (
-    <section role={window.innerWidth >= 1280 ? 'region' : 'dialog'} aria-label="New task" data-new-task-panel>
+    <section
+      role={window.innerWidth >= 1280 ? 'region' : 'dialog'}
+      aria-label="New task"
+      aria-modal={window.innerWidth < 1280 ? true : undefined}
+      data-new-task-panel
+      onMouseDown={(event) => {
+        if (window.innerWidth < 1280 && event.target === event.currentTarget) close()
+      }}
+    >
       <ProjectScopeContext.Provider value={scope}>
         <NewTaskRoute panelProjectId={panelProject} onClose={close} />
       </ProjectScopeContext.Provider>
