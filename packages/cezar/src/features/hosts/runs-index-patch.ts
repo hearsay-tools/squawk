@@ -183,13 +183,7 @@ export class HostIndexStore {
   replaceFromPrepared(prepared: PreparedHostSnapshot): boolean {
     const changed = this.differsFromPrepared(prepared);
 
-    this.rowsByKey.clear();
-    this.keysByProject.clear();
-    this.archivedCountByProject.clear();
-    this.liveUsageKeysByProject.clear();
-    this.inFlightByProject.clear();
-    this.signalsByProject.clear();
-    this.truncatedSet.clear();
+    this.clear();
 
     for (const projectId of prepared.truncated) {
       this.truncatedSet.add(projectId);
