@@ -566,6 +566,31 @@ describe('Clear skies radar', () => {
   })
 })
 
+it.each([false, true])('keeps failure time and tone separate from an open card in both row states (workspace: %s)', workspace => {
+  const finishedAt = '2026-12-10T11:00:00.000Z'
+  const createdAt = '2026-12-10T10:00:00.000Z'
+  const run = { ...failure, finishedAt, openCards: [{
+    id: '00000000-0000-4000-8000-000000000014', kind: 'manual', title: 'Verify release', preview: 'Check the logs',
+    authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase: cardOpenPhaseSchema.enum.open, createdAt,
+  }] }
+  render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [run] }]} workspace={workspace} refresh={vi.fn()} /></MemoryRouter>)
+  const rows = [...document.querySelectorAll('[data-slot="needs-you-row"]')]
+  expect(rows.map(row => row.getAttribute('data-kind'))).toEqual(['failed', 'manual'])
+  expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
+  const checkRows = (active: number) => {
+    expect(rows[active]?.hasAttribute('data-active')).toBe(true)
+    expect(rows.map(row => row.querySelector('[data-slot="decision-diamond"]')?.getAttribute('data-tone'))).toEqual(['danger', 'pending'])
+    expect(rows.map(row => row.querySelector('time')?.dateTime)).toEqual([finishedAt, createdAt])
+    expect(rows[0]?.querySelector('time')?.textContent).toMatch(/ ago$/)
+    expect(rows[0]?.textContent).not.toContain('waiting')
+    expect(rows[1]?.textContent).toContain('waiting')
+  }
+  checkRows(0)
+  fireEvent.click(rows[1]!.querySelector('[data-action="open-decision"]')!)
+  checkRows(1)
+  expect(screen.getByText('2 of 2')).toBeTruthy()
+})
+
 it('opens and focuses only decisions, then shows the radar and one Failed section across projects', () => {
   const both = projects.map(project => ({ ...project, runs: [failure, review] }))
   render(<MemoryRouter><NeedsYouPage projects={both} workspace refresh={vi.fn()} /></MemoryRouter>)

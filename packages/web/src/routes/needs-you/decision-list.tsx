@@ -11,7 +11,9 @@ import { PermissionDecisionRow } from './session'
 import { StateDecision } from './state-decision'
 
 export interface Decision {
+  /** Section membership, not the appearance of an individual row. */
   failed: boolean
+  since: string | undefined
   key: string
   projectId: string
   projectName: string
@@ -50,9 +52,9 @@ function DecisionRow({ item, selection, refresh, workspace }: Controls & { item:
   return (
     <div data-slot="needs-you-row" data-kind={row.kind} data-active={active || undefined} data-required={row.required || undefined}>
       {active ? (
-      <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={row.card?.createdAt ?? group.since}
+      <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={item.since}
         runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.decisions.length}
-        tower={{ projectId, focus: selection.focus, failed: group.failed, project: workspace ? item.projectName : undefined }}>
+        tower={{ projectId, focus: selection.focus, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
         {row.kind === 'review_threads' ? <p className="text-sm text-muted-foreground">{row.card?.preview}</p> : null}
         <ExpandedBody selection={selection} item={item} cardProps={cardProps} />
       </DecisionFrame>

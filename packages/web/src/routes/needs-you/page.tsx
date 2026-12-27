@@ -51,7 +51,9 @@ function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[]
 
 function decisions({ id, name, runs }: Project): Decision[] {
   return needsYouGroups(runs).flatMap(group => group.rows.map(row => ({
-    key: JSON.stringify([id, group.run.id, row.id, row.card ? null : group.since]), projectId: id, projectName: name, group, row, failed: group.failed,
+    key: JSON.stringify([id, group.run.id, row.id, row.card ? null : group.since]),
+    projectId: id, projectName: name, group, row, failed: group.failed,
+    since: row.kind === 'failed' ? group.run.finishedAt : row.card?.createdAt ?? group.since,
   })))
 }
 

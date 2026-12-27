@@ -15,6 +15,7 @@ import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetReviewNotesDrafts } from '@/routes/task-thread/review-notes-drafts'
 import { openQuestionWait } from '@/test/run-summary-fixture'
+import { runsIndexSync } from '@/api/runs-index-sync'
 import { createRunCacheWriter } from '@/api/run-cache'
 import { runAddress } from '@/api/run-address'
 import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
@@ -354,6 +355,28 @@ it.each([
   expect(document.activeElement).toBe(focus)
   page.leave()
   page.settle()
+})
+
+it('retires the draft after a confirmed read of an archive from another window', async () => {
+  const target = pendingTarget('reply')
+  const page = mount(target)
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep until confirmed' } })
+  page.leave()
+  const key = workspaceQueryKeys.runsIndex
+  const sync = runsIndexSync(page.client)
+  const summary = toRunSummary(target)
+  const snapshot = (eventSeq: number, archived: boolean) => ({
+    runs: [{ ...summary, projectId: 'project', archived }], perProjectLimit: 2, referenceStatuses: {}, truncated: [], generation: 'g1', eventSeq,
+  })
+  try {
+    sync.ready('g1', 10)
+    page.client.setQueryData(key, snapshot(10, false))
+    sync.run('project', { type: 'run-summary', summary: { ...summary, archived: true }, seq: 11, relationships: 'd' })
+    await waitFor(() => expect(page.client.getQueryData(key)).toMatchObject({ runs: [{ archived: true }] }))
+    expect(hasUnsentInput()).toBe(true)
+    await page.client.fetchQuery({ queryKey: key, queryFn: () => sync.merge(snapshot(11, true)), staleTime: 0 })
+    expect(hasUnsentInput()).toBe(false)
+  } finally { sync.stop() }
 })
 
 it('keeps a draft during an optimistic archive and rollback, then drops it on confirmation', async () => {

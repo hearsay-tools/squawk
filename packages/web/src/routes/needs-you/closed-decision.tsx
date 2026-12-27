@@ -14,7 +14,8 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
   open: () => void
   cardProps: Omit<CardDecisionProps, 'cardId'>
 }) {
-  const { group, row, failed } = item
+  const { group, row } = item
+  const failed = row.kind === 'failed'
   const title = runTitle(group.run)
   const quick = row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
   const label = row.kind === 'permission' || row.kind === 'review' ? 'Review' : 'Open'
@@ -30,7 +31,7 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
             <span className="flex min-w-0 grow basis-[22rem] items-center gap-x-1">
               <span data-slot="decision-kind" className="max-w-full shrink-0 wrap-anywhere">{cardKindLabel(row.kind)}</span>
               {row.card ? <span className="min-w-0 truncate">· {row.title}</span> : null}
-              <span className="shrink-0">· <DecisionTime compactRow since={row.card?.createdAt ?? group.since} failed={failed} /></span>
+              <span className="shrink-0">· <DecisionTime compactRow since={item.since} failed={failed} /></span>
               <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} />
             </span>
           </span>
