@@ -32,6 +32,7 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
   let physicalInFlight = false;
   let pendingStart = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let deadline: ReturnType<typeof setTimeout> | null = null;
   let source: HostResourceSource | null = null;
   const listeners = new Map<number, (snapshot: HostResourcesSnapshot) => void>();
   let nextListener = 1;
@@ -59,23 +60,26 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
       timedOut = true;
       mySource.cancel?.();
       (timeout as NodeJS.Timeout).unref?.();
+    deadline = timeout;
       if (myGeneration === generation && source === mySource && listeners.size) {
         snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable('observation timeout'), memory: unavailable('observation timeout'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
         notify();
       }
     }, observationBudgetMs);
     (timeout as NodeJS.Timeout).unref?.();
+    deadline = timeout;
     void mySource.observe().then(result => {
       if (timedOut || myGeneration !== generation || source !== mySource || !listeners.size) return;
       observedAtMonotonic = clocks.monotonicMs();
       snapshot = freezeSnapshot({ ...buildSnapshot(result, clocks.wallMs()), ageMs: 0 });
       notify();
-    }, error => {
+    }, _error => {
       if (timedOut || myGeneration !== generation || source !== mySource || !listeners.size) return;
-      snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable(error instanceof Error ? error.message : 'observation failed'), memory: unavailable(error instanceof Error ? error.message : 'observation failed'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
+      snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable('observation failed'), memory: unavailable('observation failed'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
       notify();
     }).finally(() => {
       timers.clearTimeout(timeout);
+      if (deadline === timeout) deadline = null;
       physicalInFlight = false;
       if (pendingStart && listeners.size) startObservation(generation);
     });
@@ -106,6 +110,8 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
         if (timer) timers.clearInterval(timer);
         timer = null;
         source?.cancel?.();
+        if (deadline) timers.clearTimeout(deadline);
+        deadline = null;
         source = null;
         pendingStart = false;
         snapshot = unknownSnapshot;
@@ -125,7 +131,7 @@ function buildSnapshot(observation: Observation, sampledAtMs: number): HostResou
   return freezeSnapshot({ availability: cpuOk && memoryOk ? 'available' : cpuOk || memoryOk ? 'partial' : 'unknown', sampledAtMs, cpu: observation.cpu, memory: observation.memory, source: { cpu: observation.cpu.kind === 'available' ? observation.cpu.source : null, memory: observation.memory.kind === 'available' ? observation.memory.source : null }, ageMs: 0 });
 }
 function unavailable(reason: string): MetricUnavailable { return { kind: 'unavailable', reason }; }
-function freezeSnapshot(snapshot: HostResourcesSnapshot): HostResourcesSnapshot { Object.freeze(snapshot.cpu); Object.freeze(snapshot.memory); if (snapshot.source.cpu) Object.freeze(snapshot.source.cpu); if (snapshot.source.memory) Object.freeze(snapshot.source.memory); Object.freeze(snapshot.source); return Object.freeze(snapshot); }
+function freezeSnapshot(snapshot: HostResourcesSnapshot): HostResourcesSnapshot { Object.freeze(snapshot.cpu); Object.freeze(snapshot.memory); if (snapshot.memory.kind === 'available' && snapshot.memory.headroomSource) Object.freeze(snapshot.memory.headroomSource); if (snapshot.source.cpu) Object.freeze(snapshot.source.cpu); if (snapshot.source.memory) Object.freeze(snapshot.source.memory); Object.freeze(snapshot.source); return Object.freeze(snapshot); }
 
 function createProductionSource(): HostResourceSource {
   if (process.platform === 'linux') return createLinuxSource();
@@ -137,7 +143,7 @@ function createLinuxSource(): HostResourceSource {
   let lastAt = 0;
   let controller: AbortController | null = null;
   return {
-    observe: async () => { controller = new AbortController(); const now = Number(process.hrtime.bigint() / 1_000_000n); const result = await measureLinux(realLinuxFs, baselines, now, lastAt === 0 ? 0 : now - lastAt, controller.signal); lastAt = now; baselines = result.baselines; controller = null; return { cpu: result.cpu.metric, memory: result.memory.metric }; },
+    observe: async () => { controller = new AbortController(); const now = Number(process.hrtime.bigint() / 1_000_000n); const elapsed = lastAt === 0 ? 0 : now - lastAt; const result = await measureLinux(realLinuxFs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, controller.signal); lastAt = now; baselines = result.baselines; controller = null; return { cpu: result.cpu.metric, memory: result.memory.metric }; },
     cancel: () => controller?.abort(),
   };
 }
