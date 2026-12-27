@@ -96,14 +96,11 @@ export function registerRuntimeSecret(value: string): void {
   secretRegistryVersion++;
 }
 
-/** Register a selected provider credential for transcript redaction without consuming MCP slots. */
+/** Keep distinct provider values until controller exit. Concurrent sessions and delayed writes
+ * can still emit earlier values after rotation. The bounded MCP registry stays independent. */
 export function registerProviderSecret(value: string): void {
   const trimmed = value.trim();
   if (trimmed.length < MIN_SECRET_LEN || providerRuntimeSecrets.has(trimmed)) return;
-  if (providerRuntimeSecrets.size >= MAX_RUNTIME_SECRETS) {
-    const oldest = providerRuntimeSecrets.values().next().value;
-    if (oldest !== undefined) providerRuntimeSecrets.delete(oldest);
-  }
   providerRuntimeSecrets.add(trimmed);
   secretRegistryVersion++;
 }
