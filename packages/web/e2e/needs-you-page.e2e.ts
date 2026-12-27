@@ -292,12 +292,13 @@ it('peeks at a pending permission read-only and restores focus without answering
   const readOnly = '[role="dialog"] [data-slot="permission-card"][data-state="read-only"]'
   browser.waitForFunction(`document.querySelector('${readOnly}')?.innerText.includes('Read the staging deployment log?')`)
   expect(browser.count(`${readOnly} button`)).toBe(0)
-  browser.hover(`[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`)
-  expect(browser.evaluate(`localStorage.getItem('cez-last-threads')`)).toBe(previous)
-  expect(browser.count(`[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`)).toBe(1)
+  const link = `[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`
+  expect(browser.count(link)).toBe(1)
+  browser.hover(link)
   dismissWithEscape(browser, { content: '[role="dialog"]', focus: `${kind('permission')} :focus` })
   expectOpen('permission')
   browser.waitForFunction(`document.querySelector('${permission}') !== null`)
+  expect(browser.evaluate(`localStorage.getItem('cez-last-threads')`)).toBe(previous)
   expect(browser.evaluate('window.writes')).toEqual([])
   expect(browser.url()).toBe(url)
 })
