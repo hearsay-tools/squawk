@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
@@ -14,10 +14,9 @@ import {
   type CardViewDefinition,
   type CardViewHost,
   type CardViewProps,
-  type CardValueAuthor,
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
-import type { EnginePick } from '@/components/engine-pills'
+import { useCardForm } from './use-card-form'
 import { StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
@@ -32,7 +31,6 @@ import {
 } from '@/lib/card-dock-state'
 import {
   barrierCounterLabel,
-  cardFormValues,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
@@ -41,13 +39,12 @@ import {
   isCardChangedError,
   submitButtonLabel,
   submittingButtonLabel,
-  type CardFieldEdit,
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
+import type { useDecisionDraft } from '@/lib/decision-drafts'
 import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
-import { decisionDraftKey, EMPTY_DECISION_DRAFT, useDecisionDraftStore } from '@/routes/needs-you/decision-drafts'
 import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
@@ -226,43 +223,21 @@ function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard
 
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
-  run, projectId, hostId, compact, host, settleCard, onActionError,
+  run, projectId, hostId, compact, host, settleCard, onActionError, tower,
 }: SupervisorCardStackProps & {
   compact: boolean
   settleCard: (cardId: string) => void
+  tower?: ReturnType<typeof useDecisionDraft> | undefined
   onActionError?: (error: unknown) => void
 }) {
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
-  const decisionDraftStore = useDecisionDraftStore()
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [changed, setChanged] = useState<Record<string, true>>({})
-  const [edits, setEdits] = useState<Record<string, Record<string, CardFieldEdit>>>(() => {
-    const next: Record<string, Record<string, CardFieldEdit>> = {}
-    for (const card of run.cards ?? []) {
-      const draft = decisionDraftStore.read(run.id, decisionDraftKey(projectId, run.id, card.id, card.updatedAt))
-      if (Object.keys(draft.edits).length) next[card.id] = { ...draft.edits }
-    }
-    return next
-  })
-  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>(() => {
-    const next: Record<string, EnginePick> = {}
-    for (const card of run.cards ?? []) {
-      const draft = decisionDraftStore.read(run.id, decisionDraftKey(projectId, run.id, card.id, card.updatedAt))
-      Object.assign(next, draft.enginePicks)
-    }
-    return next
-  })
   const [notices, setNotices] = useState<RefusalNotice[]>([])
   const activeRunIdRef = useRef(run.id)
   activeRunIdRef.current = run.id
-
-  const draftKey = (card: SupervisorCard) => decisionDraftKey(projectId, run.id, card.id, card.updatedAt)
-  const writeDraft = (card: SupervisorCard, update: (previous: import('@/routes/needs-you/decision-drafts').DecisionDraft) => import('@/routes/needs-you/decision-drafts').DecisionDraft) => {
-    decisionDraftStore.write(run.id, draftKey(card), update)
-  }
-  const clearDraft = (card: SupervisorCard) => decisionDraftStore.drop(run.id, draftKey(card))
 
   useEffect(() => {
     setInFlight({})
@@ -274,30 +249,7 @@ export function useCardControls({
   const noteChanged = useCallback((cardId: string) => setChanged((prev) => ({ ...prev, [cardId]: true })), [])
   const clearChanged = useCallback((cardId: string) => setChanged((prev) => withoutKey(prev, cardId)), [])
 
-  const setEnginePick = useCallback((key: string, next: EnginePick) => {
-    const cardId = key.slice(0, key.indexOf(':'))
-    const card = run.cards?.find(item => item.id === cardId)
-    if (!card) return
-    clearChanged(cardId)
-    setEnginePicks((prev) => ({ ...prev, [key]: next }))
-    writeDraft(card, previous => ({ ...previous, enginePicks: { ...previous.enginePicks, [key]: next } }))
-  }, [clearChanged, run.cards])
-  const engineDraftStore = useMemo(
-    () => ({ picks: enginePicks, setPick: setEnginePick }),
-    [enginePicks, setEnginePick],
-  )
-
-  const getValues = (card: SupervisorCard, fields: readonly CardField[]) => cardFormValues(fields, edits[card.id])
-  const setFieldValue = (card: SupervisorCard, field: CardField, value: unknown, by: CardValueAuthor = 'person') => {
-    // An engine field also reports what its pills resolved to; the person's own pick is `setEnginePick`.
-    if (by === 'person' && field.type !== 'engine') clearChanged(card.id)
-    const edit = { field, value }
-    setEdits((prev) => ({
-      ...prev,
-      [card.id]: { ...prev[card.id], [field.id]: edit },
-    }))
-    writeDraft(card, previous => ({ ...previous, edits: { ...previous.edits, [field.id]: edit } }))
-  }
+  const { engineDraftStore, getValues, setFieldValue } = useCardForm(run.id, clearChanged, tower)
 
   const clearInFlight = (cardId: string) => setInFlight((prev) => withoutKey(prev, cardId))
   const clearError = (cardId: string) => setErrors((prev) => withoutKey(prev, cardId))
@@ -324,8 +276,8 @@ export function useCardControls({
     const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, updatedAt: readUpdatedAt, ...(values !== undefined ? { values } : {}) })
+      tower?.clear()
       if (activeRunIdRef.current !== originRunId) return undefined
-      clearDraft(card)
       settleCard(card.id)
       toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
       if (!response.resumed && response.resumeRefusal) {
@@ -353,8 +305,8 @@ export function useCardControls({
     const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
+      tower?.clear()
       if (activeRunIdRef.current !== originRunId) return
-      clearDraft(card)
       settleCard(card.id)
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return

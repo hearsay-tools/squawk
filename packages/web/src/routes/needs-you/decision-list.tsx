@@ -7,6 +7,7 @@ import { ArrowUpRightIcon, ChevronDownIcon, ChevronRightIcon } from '@/component
 import { ReferenceChip } from '@/components/reference-chip'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
+import { stateVersion } from '@/lib/decision-drafts'
 import { deriveAttention } from '@/lib/attention'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
 import { scopeTo } from '@/lib/project-router'
@@ -94,7 +95,7 @@ function ExpandedBody({ item, cardProps }: {
     <div className="min-w-0 px-3 pb-4 md:px-4">
       {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
-        : <StateDecision {...cardProps} row={row} />}
+        : <StateDecision {...cardProps} row={row} version={stateVersion(group.run, row.kind)} />}
       <div className="mt-3"><PeekSession projectId={projectId} runId={group.run.id} /></div>
     </div>
   )

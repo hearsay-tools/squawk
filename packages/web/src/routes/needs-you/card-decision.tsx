@@ -11,6 +11,7 @@ import { CardChangedNotice, useCardContentChange } from '@/components/card-views
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
+import { useDecisionDraft } from '@/lib/decision-drafts'
 import { buildDockModel } from '@/lib/card-dock-state'
 import { initialCardValues, submitButtonLabel, submittingButtonLabel } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -86,9 +87,9 @@ function DecisionRow(props: RowProps) {
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
 
-function useRowControls({ run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>) {
+function useRowControls({ run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>, tower?: ReturnType<typeof useDecisionDraft>) {
   return useCardControls({
-    run, projectId, compact: !useIsDesktop(), settleCard: onResolved,
+    run, projectId, tower, compact: !useIsDesktop(), settleCard: onResolved,
     host: { inlineDecision: true, replyDelivery },
     onActionError: error => {
       if (error instanceof ApiError && (error.status === 404 || error.code === 'card_already_submitted')) onStale()
@@ -170,7 +171,8 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
 function OpenCard(props: CardProps) {
   const { run, projectId, card } = props
   const delivery = useAskAnswer(run, projectId)
-  const { renderCard, engineDraftStore } = useRowControls(props, delivery)
+  const tower = useDecisionDraft(projectId, run.id, card.id, card.updatedAt)
+  const { renderCard, engineDraftStore } = useRowControls(props, delivery, tower)
   const ui = run.cardUis?.[card.id]
   // A checklist entry is its own decision here, not a tab containing every manual item.
   const resolved = cardViewFor(card, ui)

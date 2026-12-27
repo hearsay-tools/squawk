@@ -1,0 +1,131 @@
+// real-clock: fixed timestamps distinguish successive requests, not their age.
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { createQueryClient } from '@/api/query-client'
+import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
+import { SupervisorCardStack } from '@/components/supervisor-card-stack'
+import { queryKeys } from '@/api/query-keys'
+import { NeedsYouPage } from './page'
+
+vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live' }) }))
+vi.mock('@/components/engine-pills', async importOriginal => ({
+  ...await importOriginal<typeof import('@/components/engine-pills')>(),
+  useResolvedEngine: () => ({ runner: 'claude', canRun: true }),
+  engineRunBody: () => ({}),
+  EnginePills: ({ pick, onChange }: { pick: { runner: string }; onChange: (value: object) => void }) =>
+    <button onClick={() => onChange({ ...pick, runner: 'codex' })}>Runner: {pick.runner}</button>,
+}))
+const first = '2026-12-10T10:00:00.000Z'
+const later = '2026-12-10T11:00:00.000Z'
+const card: SupervisorCard = {
+  id: '00000000-0000-4000-8000-000000000001', kind: 'manual', title: 'Release', payload: {},
+  blocking: true, authority: 'supervisor', phase: cardPhaseSchema.enum.open, notify: 'while-open', createdAt: first, updatedAt: first, createdByRunId: 'target',
+}
+
+let routes: ReturnType<typeof installApiRoutes>
+afterEach(() => { cleanup(); routes.restore() })
+
+function mount(target: ApiRun) {
+  const other = makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
+  const client = createQueryClient()
+  routes = installApiRoutes([{ path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
+  const page = (runs: ApiRun[]) => <MemoryRouter><QueryClientProvider client={client}>
+    <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />
+  </QueryClientProvider></MemoryRouter>
+  const publish = (next: ApiRun) => client.setQueryData(queryKeys.runs.list('project'), [toRunSummary(next), toRunSummary(other)])
+  publish(target)
+  const view = render(page([target, other]))
+  const open = (kind: string) => {
+    const button = document.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]:not([data-active]) button[aria-expanded="false"]`)
+    if (button) fireEvent.click(button)
+  }
+  return {
+    open,
+    leave: () => view.rerender(<MemoryRouter><QueryClientProvider client={client}>
+      <SupervisorCardStack run={target} projectId="project" />
+    </QueryClientProvider></MemoryRouter>),
+    back: () => view.rerender(page([target, other])),
+    settle: () => publish(makeRunRecord({ id: 'target', status: RUN_STATUS.done })),
+    replace: (next: ApiRun) => { target = next; publish(next); view.rerender(page([target, other])) },
+  }
+}
+
+it('keeps human fields and engine picks only for the open card version, not resolved engine defaults', async () => {
+  const run = { ...makeRunRecord({ id: 'target', status: RUN_STATUS.running, cards: [card] }),
+    cardUis: { [card.id]: { fields: [
+      { type: 'text', id: 'note', label: 'Note' }, { type: 'engine', id: 'engine', label: 'Agent' },
+    ] } } } satisfies ApiRun
+  const page = mount(run)
+  page.open('manual')
+  const note = await screen.findByRole('textbox', { name: /Note/ })
+  expect(hasUnsentInput()).toBe(false)
+  fireEvent.change(note, { target: { value: 'Ship' } })
+  fireEvent.click(screen.getByText('Runner:'))
+  page.open('reply')
+  expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
+  expect(hasUnsavedPageInput()).toBe(false)
+  expect(hasUnsentInput()).toBe(true)
+  page.leave()
+  expect(screen.queryByDisplayValue('Ship')).toBeNull()
+  page.back()
+  page.open('manual')
+  expect(await screen.findByDisplayValue('Ship')).toBeTruthy()
+  expect(screen.getByText('Runner: codex')).toBeTruthy()
+  page.open('reply')
+  page.replace({ ...run, cards: [{ ...card, updatedAt: later }] })
+  expect(hasUnsentInput()).toBe(false)
+  page.open('manual')
+  expect(await screen.findByRole('textbox', { name: /Note/ })).toHaveProperty('value', '')
+})
+
+it.each(['reply', 'failed'])('keeps the %s text only for this wait or failure', async kind => {
+  const run = (time: string) => makeRunRecord({ id: 'target', status: kind === 'reply' ? RUN_STATUS.waiting : RUN_STATUS.failed,
+    ...(kind === 'reply' ? { replySince: time } : { finishedAt: time }) })
+  const page = mount(run(first))
+  if (kind === 'failed') page.open(kind)
+  const label = kind === 'reply' ? 'Reply to task' : 'Retry instruction (optional)'
+  fireEvent.change(await screen.findByLabelText(label), { target: { value: 'Use UTC' } })
+  page.open('reply')
+  expect(await screen.findByLabelText('Reply to task')).toHaveProperty('value', '')
+  page.leave()
+  page.back()
+  if (kind === 'failed') page.open(kind)
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', 'Use UTC')
+  page.open('reply')
+  page.replace(run(later))
+  page.open(kind)
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', '')
+  fireEvent.change(screen.getByLabelText(label), { target: { value: 'New' } })
+  page.leave()
+  page.settle()
+  expect(hasUnsavedPageInput()).toBe(false)
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it('keeps a free-text answer and comment across rows and releases both when settled elsewhere', async () => {
+  const question = { ...card, kind: 'question', payload: { askSeq: 2, questions: [{ header: 'Plan', question: 'Where?', options: [{ label: 'West' }, { label: 'East' }] }] } }
+  const page = mount({ ...makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, cards: [question] }),
+    cardUis: { [card.id]: { fields: [], view: { id: 'question' } } } })
+  page.open('question')
+  fireEvent.click(await screen.findByRole('option', { name: 'Write another answer…' }))
+  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'North' } })
+  fireEvent.click(screen.getByText('+ Add comment'))
+  fireEvent.change(screen.getByLabelText('Additional comments (optional)'), { target: { value: 'Before noon' } })
+  page.open('reply')
+  await screen.findByLabelText('Reply to task')
+  page.open('question')
+  expect(await screen.findByDisplayValue('North')).toBeTruthy()
+  expect(screen.getByDisplayValue('Before noon')).toBeTruthy()
+  page.leave()
+  expect(await screen.findByDisplayValue('North')).toBeTruthy()
+  expect(screen.getByDisplayValue('Before noon')).toBeTruthy()
+  page.settle()
+  await waitFor(() => expect(hasUnsentInput()).toBe(false))
+})

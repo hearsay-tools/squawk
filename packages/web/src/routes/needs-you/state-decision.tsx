@@ -16,23 +16,25 @@ import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
-import { useDecisionDraft } from './decision-drafts'
+import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 
 function Reply({
   run,
   projectId,
   prompt,
   onResolved,
+  version,
 }: {
   run: ApiRun
   projectId: string
   prompt: string
+  version: string
   onResolved: () => void
 }) {
   const delivery = useAskAnswer(run, projectId)
-  const finish = useFinishRun(run.id, { projectId, onSuccess: onResolved })
-  const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', run.createdAt)
-  const text = draft.replyText
+  const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
+  const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
+  const text = draft.text
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -51,7 +53,7 @@ function Reply({
         rows={3}
         value={text}
         disabled={delivery.isPending || delivery.blockedBy !== undefined}
-        onChange={(event) => update(previous => ({ ...previous, replyText: event.target.value }))}
+        onChange={(event) => update(previous => ({ ...previous, text: event.target.value }))}
         className="bg-background text-base md:text-[13px]"
       />
       {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -86,18 +88,21 @@ function Failure({
   record,
   run,
   onResolved,
+  version,
 }: {
+  version: string
   record: { projectId: string; runId: string; blockingReason: string }
   run: ApiRun
   onResolved: () => void
 }) {
   const queryClient = useQueryClient()
   const delivery = useAskAnswer(run, record.projectId)
-  const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', run.createdAt)
-  const retryNote = draft.retryNote
+  const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', version)
+  const retryNote = draft.text
   const archive = useMutation({
     mutationFn: () => archiveRun(runAddress(record.runId, { projectId: record.projectId }), true),
     onSuccess: () => {
+      clear()
       toast('Failed task archived.')
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(record.projectId) })
       onResolved()
@@ -133,7 +138,7 @@ function Failure({
             placeholder="Leave blank to continue and resolve the failure…"
             value={retryNote}
             disabled={delivery.isPending || delivery.blockedBy !== undefined}
-            onChange={(event) => update(previous => ({ ...previous, retryNote: event.target.value }))}
+            onChange={(event) => update(previous => ({ ...previous, text: event.target.value }))}
             className="bg-card text-base md:text-[13px]"
           />
           {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -168,10 +173,11 @@ function Failure({
   )
 }
 
-export function StateDecision({ projectId, runId, row, onResolved }: {
+export function StateDecision({ projectId, runId, row, version, onResolved }: {
   projectId: string
   runId: string
   row: NeedsYouRow
+  version: string
   onResolved: () => void
 }) {
   const client = useQueryClient()
@@ -186,11 +192,12 @@ export function StateDecision({ projectId, runId, row, onResolved }: {
   }
   const run = detail.data
   if (!run || !detail.isFetchedAfterMount) return <p role="status">Loading task details…</p>
-  const current = needsYouGroups([toRunSummary(run)])[0]?.rows.some(item => item.id === row.id)
-  if (!current) return <p role="status">This no longer needs you</p>
+  const summary = toRunSummary(run)
+  const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
+  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <p role="status">This no longer needs you</p>
   if (row.kind === 'review') return <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
   if (row.kind === 'failed') {
-    return <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} onResolved={onResolved} />
+    return <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
   }
-  return <Reply run={run} projectId={projectId} prompt={row.title} onResolved={onResolved} />
+  return <Reply run={run} projectId={projectId} prompt={row.title} version={version} onResolved={onResolved} />
 }
