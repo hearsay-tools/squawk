@@ -370,3 +370,59 @@ describe('host admission', () => {
     expect(sem.capacityReason(0, 1)).toBe('host-memory');
   });
 });
+
+it('prepares again before a fresh claim when a wake arrives in an already prepared manager', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  const started: string[] = [];
+  let wake = false;
+  let resume!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const preparing = new Promise<void>(resolve => { entered = resolve; });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump: async () => {
+    if (!wake) return;
+    return () => wake ? { at: 1, order: 2, wake: true, claim() { wake = false; started.push('wake'); } } : undefined;
+  } });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump: async () => {
+    entered();
+    await gate;
+    return () => started.includes('fresh') ? undefined : { at: 1, order: 1, wake: false, claim() { started.push('fresh'); } };
+  } });
+  const release = sem.release();
+  await preparing;
+  wake = true;
+  await sem.release();
+  resume();
+  await release;
+  expect(started).toEqual(['wake', 'fresh']);
+});
+
+it('still claims another project after a rejected preparation', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  let started = false;
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => 0, pump: async () => { throw new Error('offline'); } });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => 1, pump: async () => () => started ? undefined : {
+    at: 1, order: 1, wake: false, claim() { started = true; },
+  } });
+  await sem.release();
+  expect(started).toBe(true);
+});
+
+it('takes tied wakes before fresh entries and preserves workspace FIFO within each class', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  const claimed: string[] = [];
+  function manager() {
+    const entries: Array<{ order: number; wake: boolean; name: string }> = [];
+    sem.register({ busySlots: () => 0, oldestQueuedAt: () => 10, pump: async () => () => {
+      const head = entries.find(entry => entry.wake) ?? entries[0];
+      if (!head) return;
+      return { ...head, at: 10, claim() { entries.splice(entries.indexOf(head), 1); claimed.push(head.name); } };
+    } });
+    return (name: string, wake = false) => entries.push({ name, wake, order: sem.nextArrival() });
+  }
+  const a = manager();
+  const b = manager();
+  a('first'); b('second'); b('wake1', true); a('last'); a('wake2', true);
+  await sem.release();
+  expect(claimed).toEqual(['wake1', 'wake2', 'first', 'second', 'last']);
+});

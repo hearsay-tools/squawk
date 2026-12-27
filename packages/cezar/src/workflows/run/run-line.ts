@@ -68,6 +68,7 @@ export class RunLine {
   /** The configured default runner as `pump()` last read it, so the sync `oldestWakeAt()` resolves
    *  a runnerless record's account the same way (hearsay-tools/cezarion#1236). */
   private configuredDefaultRunner: string | undefined;
+  private readonly arrivals = new Map<string, number>();
   private readonly continuationArrival = new Map<string, number>();
   private readonly rootWaiters = new Set<string>();
   /** The scheduler only needs repo presence. Cache the promise (including null) so every sweep
@@ -244,10 +245,13 @@ export class RunLine {
   private async prepareWork(): Promise<PreparedQueue | undefined> {
     if (this.context.disposed() || this.host.recovering()) return;
     this.host.reconcileAutoResumes();
-    const repo = await (this.pumpRepoInfo ??= getRepoInfo(this.context.repoRoot));
+    const repo = await (this.pumpRepoInfo ??= getRepoInfo(this.context.repoRoot).catch(error => {
+      this.pumpRepoInfo = undefined;
+      throw error;
+    }));
     this.repoMissing = repo === null;
     if (this.context.disposed() || !this.entries().length) return;
-    const forced = this.takeForced();
+    const forced = this.forceNextPump;
     const holds = this.context.semaphore.accountHolds();
     if (!forced && (holds.deadline.size || holds.inFlight.size)) {
       this.configuredDefaultRunner = atTaskHead.defaultRunner(await atTaskHead.config(this.context.repoRoot, this.context.home));
@@ -255,6 +259,7 @@ export class RunLine {
     let deferred = false;
     return () => {
       if (deferred || this.context.disposed() || this.host.recovering() || !this.entries().length) return;
+      if (forced) this.takeForced();
       return this.offer(forced, () => { deferred = true; });
     };
   }
@@ -273,14 +278,16 @@ export class RunLine {
     const at = wake ?? Date.parse(this.context.store.getRun(candidate)?.createdAt ?? '');
     return {
       wake: wake !== undefined,
+      order: this.arrivals.get(candidate)!,
       at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
       claim: () => {
         if (this.host.workerExecutionStopped(candidate)) { if (!this.host.cancel(candidate)) defer(); return; }
         if (!this.checkpointQueuedWorker(candidate, next)) return;
-        const runId = this.takeAt(next);
+        const runId = this.queue.splice(next, 1)[0];
         if (!runId) return;
         const result = this.host.admitQueuedWaitWake(runId);
         if (result === 'deferred') defer();
+        if (result === 'handled') this.arrivals.delete(runId);
         if (result === 'none') this.launchQueuedRun(runId, forced);
       },
     };
@@ -397,38 +404,50 @@ export class RunLine {
   hasContinuation(id: string): boolean { return this.pendingContinuations.has(id); }
   continuation(id: string): PendingContinuation | undefined { return this.pendingContinuations.get(id); }
 
-  enqueueJob(id: string, job: PendingJob): void { this.pendingJobs.set(id, job); this.queue.push(id); }
-  /** A failed late check returns the original job, not a fresh arrival. */
-  restoreJob(id: string, job: PendingJob): void {
-    this.pendingJobs.set(id, job);
-    const created = this.context.store.getRun(id)?.createdAt;
-    const later = this.queue.findIndex(other => (this.context.store.getRun(other)?.createdAt ?? '') > (created ?? ''));
+  /** A failed late check returns the original entry, not a fresh arrival. */
+  private append(id: string): void {
+    const order = this.arrivals.get(id);
+    if (order === undefined) {
+      this.arrivals.set(id, this.context?.semaphore.nextArrival() ?? 0);
+      this.queue.push(id);
+      return;
+    }
+    const later = this.queue.findIndex(other => this.arrivals.get(other)! > order);
     this.queue.splice(later < 0 ? this.queue.length : later, 0, id);
   }
+  enqueueJob(id: string, job: PendingJob): void { this.pendingJobs.set(id, job); this.append(id); }
   enqueueContinuation(id: string, continuation: PendingContinuation, onlyIfAbsent = false): void {
     const original = this.continuationArrival.get(id);
     if (original !== undefined) continuation.lineJoinedAt = original;
     this.pendingContinuations.set(id, continuation);
-    if (!onlyIfAbsent || !this.queue.includes(id)) this.queue.push(id);
+    if (!onlyIfAbsent || !this.queue.includes(id)) this.append(id);
   }
   enqueueWake(id: string, at: number, onlyIfAbsent = true): void {
+    if (onlyIfAbsent && !this.hasQueued(id)) this.arrivals.delete(id);
     this.waitWakeQueuedAt.set(id, at);
-    if (!onlyIfAbsent || !this.queue.includes(id)) this.queue.push(id);
+    if (!onlyIfAbsent || !this.queue.includes(id)) this.append(id);
   }
   markWake(id: string, at: number): void { this.waitWakeQueuedAt.set(id, at); }
   removeWake(id: string, removeEntry = true): boolean {
     const removed = this.waitWakeQueuedAt.delete(id);
-    if (removed && removeEntry) { const index = this.queue.indexOf(id); if (index >= 0) this.queue.splice(index, 1); }
+    if (removed && removeEntry) { const index = this.queue.indexOf(id); if (index >= 0) this.takeAt(index); }
     return removed;
   }
-  takeAt(index: number): string | undefined { return this.queue.splice(index, 1)[0]; }
+  takeAt(index: number): string | undefined {
+    const id = this.queue.splice(index, 1)[0];
+    if (id) this.arrivals.delete(id);
+    return id;
+  }
   takePending(id: string): { job: PendingJob | undefined; continuation: PendingContinuation | undefined } {
     const job = this.pendingJobs.get(id); const continuation = this.pendingContinuations.get(id);
     this.pendingJobs.delete(id); this.pendingContinuations.delete(id);
     return { job, continuation };
   }
   markStarting(id: string): void { this.starting.add(id); }
-  unmarkStarting(id: string): void { this.starting.delete(id); }
+  unmarkStarting(id: string): void {
+    this.starting.delete(id);
+    if (!this.host.activeHas(id) && !this.hasQueued(id)) this.arrivals.delete(id);
+  }
   park(id: string): void { this.waiting.add(id); }
   unpark(id: string): void { this.waiting.delete(id); }
   joinPool(id: string): void { this.monitoring.add(id); }
@@ -440,10 +459,12 @@ export class RunLine {
   markForced(id: string): void { this.memory.write(id, 'forceStarted', true); }
   isForced(id: string): boolean { return this.memory.read(id, 'forceStarted') === true; }
   forget(id: string): void {
+    if (!this.hasQueued(id)) this.arrivals.delete(id);
     this.continuationArrival.delete(id);
     this.waiting.delete(id); this.monitoring.delete(id); this.waitWakeAdmitted.delete(id); this.removeWake(id);
   }
   dispose(): void {
+    this.arrivals.clear();
     this.continuationArrival.clear();
     this.rootWaiters.clear(); this.waiting.clear(); this.starting.clear(); this.queue.length = 0;
     this.pendingJobs.clear(); this.pendingContinuations.clear();

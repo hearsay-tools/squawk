@@ -755,6 +755,30 @@ it('requeues a root lease waiter on late pressure and releases its provisional c
   await waitForOpen(target.id, 2);
 });
 
+it('requeues a Continue when pressure rises during a lease wait without losing its attachments or lease', async () => {
+  initGit();
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 2, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const target = await heldHead();
+  await finishInitial(target);
+  const blocker = manager.startRun(acceptedWorkflow, { task: 'blocker', worktree: false });
+  await waitForOpen(blocker.id, 2);
+  const images = [pastedImage('preserved')];
+  expect(manager.continueRun(target, { text: 'retain this message', images })).toEqual({ ok: true });
+  // bound: wait until the resume actually waits on the root lease.
+  await waitForProduct(manager, store, () => manager.queueReason(target) === 'root-lease');
+  host.publish(sample(.4, .9));
+  manager.cancel(blocker.id);
+  // bound: check the stable line state after relinquishing the provisional slot.
+  await waitForProduct(manager, store, () => manager.queueReason(target) === 'host-memory' && semaphore.busy() === 0);
+  host.publish(sample(.2, .2));
+  const resumed = await waitForOpen(target, 3);
+  expect(resumed.images).toEqual(images);
+  expect(resumed.userPrompt).toContain('retain this message');
+});
+
 it('retains a human Continue and gives it the first slot after host pressure clears', async () => {
   manager.dispose();
   const host = hostFeed(sample(.2, .2));

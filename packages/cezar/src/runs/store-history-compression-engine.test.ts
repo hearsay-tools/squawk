@@ -67,7 +67,7 @@ describe('RunStore history compression', () => {
     roots.push(root);
     const store = RunStore.open(join(root, '.ai/squawk'));
     stores.push(store);
-    const manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
+    const manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
     managers.push(manager);
     const run = store.createRun({
       title: 'task', task: 'task', workflow: 'original', worktree: false,

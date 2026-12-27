@@ -94,8 +94,13 @@ function freshPair(snapshot: HostResourcesSnapshot) {
 }
 
 /** A prepared manager offers its next eligible entry. Claim synchronously, then compare again. */
-export type QueueOffer = { wake: boolean; at: number; claim(): void };
+export type QueueOffer = { wake: boolean; at: number; order: number; claim(): void };
 export type PreparedQueue = () => QueueOffer | undefined;
+
+function precedes(a: QueueOffer, b: QueueOffer): boolean {
+  if (a.wake !== b.wake) return a.wake;
+  return a.at === b.at ? a.order < b.order : a.at < b.at;
+}
 
 /** One manager's seam into the shared counter. */
 export interface SemaphoreParticipant {
@@ -183,6 +188,10 @@ export class WorkspaceSemaphore {
   private limits: WorkspaceResourceLimits;
   /** A `release()` sweep is in flight — see `pendingRelease`. */
   private broadcasting = false;
+  private arrival = 0;
+
+  /** Break equal epoch milliseconds in actual enqueue order across every manager. */
+  nextArrival(): number { return ++this.arrival; }
   /** A slot freed DURING a sweep. The in-flight sweep may already have pumped
    *  the manager that should get it, so re-run rather than drop the wakeup. */
   private pendingRelease = false;
@@ -337,8 +346,12 @@ export class WorkspaceSemaphore {
         const queues = new Map<SemaphoreParticipant, PreparedQueue>();
         for (const { participant } of ordered) {
           if (!this.participants.has(participant)) continue;
-          const queue = await participant.pump();
-          if (queue) queues.set(participant, queue);
+          try {
+            const queue = await participant.pump();
+            if (queue) queues.set(participant, queue);
+          } catch (error) {
+            console.warn('[hsq] project queue preparation failed', error);
+          }
         }
         this.drain(queues);
       } while (this.pendingRelease);
@@ -348,13 +361,15 @@ export class WorkspaceSemaphore {
   }
 
   private drain(queues: ReadonlyMap<SemaphoreParticipant, PreparedQueue>): void {
-    for (;;) {
+    // A manager may have been empty when prepared. Rebuild before claiming anything if a
+    // wake arrived during a later await, or synchronously as a consequence of a claim.
+    while (!this.pendingRelease) {
       let best: QueueOffer | undefined;
       for (const [participant, peek] of queues) {
         if (!this.participants.has(participant)) continue;
         const offer = peek();
         if (!offer) continue;
-        if (!best || (offer.wake !== best.wake ? offer.wake : offer.at < best.at)) best = offer;
+        if (!best || precedes(offer, best)) best = offer;
       }
       if (!best) return;
       best.claim();

@@ -141,9 +141,12 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     const a = project('cez-load-a-', semaphore);
     const b = project('cez-load-b-', semaphore);
     const holder = slotHolder(roots);
+    vi.useFakeTimers({ toFake: ['Date'] });
     const first = a.manager.startRun(holder.workflow, { task: 'first' });
     const second = b.manager.startRun(holder.workflow, { task: 'second' });
     const last = a.manager.startRun(INSTANT, { task: 'last' });
+    vi.useRealTimers();
+    expect([first.createdAt, second.createdAt]).toEqual([last.createdAt, last.createdAt]);
     const cancelled = b.manager.startRun(INSTANT, { task: 'cancel' });
     await pumpsSettled(a.manager, b.manager);
     expect(semaphore.busy()).toBe(0);
@@ -167,6 +170,29 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     host.publish(sample(.65, .70));
     await waitFor(() => a.store.getRun(last.id)?.status === 'done', 'low-watermark release');
     expect(a.manager.queueReason(last.id)).toBeUndefined();
+  });
+
+  it('rebuilds the queued job on restart and waits for a new low sample', async () => {
+    const host = hostFeed(sample(.9, .8));
+    const options = { home: testHome(), host, initial: { loadAware: true } };
+    const original = project('cez-load-restart-', new WorkspaceSemaphore(options));
+    const job = original.manager.startRun(INSTANT, { task: 'queued across restart' });
+    await pumpsSettled(original.manager);
+    expect(original.manager.queueReason(job.id)).toBe('host-cpu');
+    original.manager.dispose();
+    original.store.close();
+    stores.pop();
+    const store = RunStore.open(join(original.root, '.ai/squawk'), { keepLive: true });
+    stores.push(store);
+    const semaphore = new WorkspaceSemaphore(options);
+    const manager = createFixtureManager(store, original.root, { home: testHome(), semaphore });
+    managers.push(manager);
+    await manager.recover();
+    await pumpsSettled(manager);
+    expect(manager.queueReason(job.id)).toBe('host-cpu');
+    expect(semaphore.busy()).toBe(0);
+    host.publish(sample(.6, .7));
+    await waitFor(() => store.getRun(job.id)?.status === 'done', 'recovered job to finish');
   });
 
   it('exempts only the configured number of durable monitoring sessions', async () => {

@@ -36,11 +36,11 @@ async function sessionsStarted(count: number): Promise<void> {
 const workflow = { name: 'original', source: 'built-in' as const, steps: [{ id: 'work', prompt: '{{task}}', allowedTools: ['Read'] }] };
 const roots: string[] = [];
 const managers: RunManager[] = [];
-function fixture() {
+function fixture(maxParallel = 0) {
   const root = mkdtempSync(join(tmpdir(), 'cez-stopped-')); roots.push(root);
   const data = join(root, '.ai/squawk');
   const store = RunStore.open(data);
-  const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } });
+  const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel } });
   const manager = createFixtureManager(store, root, { home: testHome(), semaphore }); managers.push(manager);
   return { root, data, store, manager };
 }
@@ -126,7 +126,7 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]), GUARD_MS);
   });
   it('honors Stop during continuation startup and refuses buffered Send or a duplicate Continue', async () => {
-    const { store, manager } = fixture();
+    const { store, manager } = fixture(1);
     const run = store.createRun({ title: 'task', task: 'task', workflow: 'original', steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }] });
     store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: 'old-session' });
     setRunStatus(store, run.id, RUN_STATUS.done);

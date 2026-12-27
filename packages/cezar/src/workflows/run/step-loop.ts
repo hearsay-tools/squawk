@@ -264,7 +264,7 @@ export class StepLoop {
       !atTaskHead.heldAccount(run, runner, () => this.context.semaphore.accountHolds(), this.context))) return false;
     state?.liveSession.releaseRepoRoot?.();
     if (state) { state.liveSession.clearRepoRootRelease(); clearAutosaveTimer(state); }
-    this.peers.line.restoreJob(runId, atTaskHead.requeueJob(workflow, input, startAt));
+    this.peers.line.enqueueJob(runId, atTaskHead.requeueJob(workflow, input, startAt));
     this.context.store.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'note',
