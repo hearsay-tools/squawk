@@ -24,6 +24,7 @@ import {
   openCardBarrierWait,
 } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
+import { messageBinding, whileSendingMessage, type CardMessageAttempt } from './pending-question-answer.ts';
 import { reopenedCard } from './card-helpers.ts';
 import {
   askCardKey,
@@ -81,7 +82,7 @@ export type QuestionCardAnswer =
 
 /** Delivers the person's message that answers a question card as itself (it carries images, or a
  *  Continue's runner, model or effort pick). */
-export type QuestionCardMessageDelivery = () => { ok: true; state: 'delivered' | 'queued' } | { ok: false; error: string };
+export type QuestionCardMessageDelivery = (attempt: CardMessageAttempt) => { ok: true; state: 'delivered' | 'queued' } | { ok: false; error: string };
 
 export type QuestionWithdrawal = { cleared: true } | { cleared: false; code: 'blocking_card' } | undefined;
 
@@ -271,6 +272,7 @@ export class QuestionCards {
     actor: QuestionAnswerActor,
     message?: QuestionCardMessageDelivery,
     images?: readonly string[],
+    retryId?: string,
   ): QuestionCardAnswer {
     const run = this.context.store.getRun(runId);
     if (!run || !this.claimFamily(run)) return { ok: false, code: 'incompatible_state', error: RUN_IN_USE_ELSEWHERE };
@@ -278,7 +280,7 @@ export class QuestionCards {
     if (card?.phase !== 'open') return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
     const nativeAnswer = this.tryAnswerLiveNativeCard(run, card, text, actor, images);
     if (nativeAnswer) return nativeAnswer;
-    const delivered = message ? this.deliverAnswerMessage(runId, cardId, message) : undefined;
+    const delivered = message ? this.deliverAnswerMessage(runId, card, message, retryId) : undefined;
     if (delivered && !delivered.ok) return { ok: false, code: 'incompatible_state', error: delivered.error };
     const barrierRefusal = !delivered ? this.ensureAnswerBarrier(runId, card) : undefined;
     if (barrierRefusal) return barrierRefusal;
@@ -333,23 +335,26 @@ export class QuestionCards {
   /** The message that answers a card goes while that card is `submitting`, so the open-waits
    *  footer the message or a launch carries leaves the card out. A refused or failed delivery
    *  leaves the card open. */
-  private deliverAnswerMessage(runId: string, cardId: string, message: QuestionCardMessageDelivery): ReturnType<QuestionCardMessageDelivery> {
-    this.moveCardPhase(runId, cardId, 'open', 'submitting');
-    let delivered: ReturnType<QuestionCardMessageDelivery> | undefined;
-    try {
-      delivered = message();
-      return delivered;
-    } finally {
-      if (!delivered?.ok) this.moveCardPhase(runId, cardId, 'submitting', 'open');
-    }
-  }
-
-  private moveCardPhase(runId: string, cardId: string, from: 'open' | 'submitting', to: 'open' | 'submitting'): void {
-    const cards = this.context.store.getRun(runId)?.cards;
-    if (!cards?.some((card) => card.id === cardId && card.phase === from)) return;
-    this.context.store.updateRun(runId, {
-      cards: cards.map((card) => (card.id === cardId ? supervisorCardSchema.parse(to === 'open' ? reopenedCard(card) : { ...card, phase: to }) : card)),
+  private deliverAnswerMessage(runId: string, card: SupervisorCard, message: QuestionCardMessageDelivery, retryId?: string): ReturnType<QuestionCardMessageDelivery> {
+    const store = this.context.store;
+    const cards = store.getRun(runId)?.cards;
+    const askSeq = questionCardAskSeq(card);
+    if (!cards || askSeq === undefined) return { ok: false, error: 'Question is no longer open' };
+    const attempt = { runId, cardId: card.id, askSeq, token: randomUUID() };
+    const submittedValues = { messageBinding: messageBinding(attempt), ...(retryId ? { retryId } : {}) };
+    const delivered = whileSendingMessage(attempt.token, () => {
+      store.updateRun(runId, { cards: cards.map(entry => entry.id === card.id
+        ? supervisorCardSchema.parse({ ...entry, phase: 'submitting', submitToken: attempt.token, submittedValues }) : entry) });
+      return message(attempt);
     });
+    // A thrown send or checkpoint leaves recovery to classify the durable state. Only a known
+    // refusal can reopen immediately, and never over a different submit or a terminal card.
+    if (!delivered.ok) {
+      const current = store.getRun(runId)?.cards;
+      if (current) store.updateRun(runId, { cards: current.map(entry => entry.submitToken === attempt.token
+        && entry.phase === 'submitting' && !entry.submittedValues?.acceptedMessage ? reopenedCard(entry) : entry) });
+    }
+    return delivered;
   }
 
   /** `squawk_cancel_wait` on a question (spec R2): its card id, or the barrier wait while that

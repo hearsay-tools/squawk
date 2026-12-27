@@ -12,6 +12,7 @@ import {
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
+import { bindAnswerInputId } from './pending-question-answer.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
@@ -180,14 +181,30 @@ export function recordQuestionAnswer(
     const savedImages = images ? [...images] : [];
     store.eventLog.appendEvent(runId, { type: 'user-message', ...(stepId ? { stepId } : {}), text: answer ?? '', askSeq, imageCount: savedImages.length, images: savedImages });
   }
-  store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
+  const projectionId = messageProjection(store, runId, card, askSeq);
+  if (projectionId && store.eventLog.hasProjection(runId, projectionId)) return;
+  store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(projectionId ? { projectionId } : {}), ...(source ? { source } : {}), ...(answer ? { answer } : {}) });
+}
+
+function messageProjection(store: RunStore, runId: string, card: SupervisorCard, askSeq: number): string | undefined {
+  const binding = card.outcomeData?.messageBinding;
+  const projectionId = typeof binding === 'string' ? `card-message-delivered:${binding}` : undefined;
+  const retryId = card.outcomeData?.retryId;
+  if (projectionId && typeof retryId === 'string') bindAnswerInputId(store, runId, retryId, askSeq);
+  return projectionId;
 }
 
 function closedCardOutcome(
   target: SupervisorCard,
   close: QuestionCardClose,
 ): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | Record<string, never> {
-  if (close.phase === 'submitted') return answerOutcome(target, close.answer ?? '');
+  if (close.phase === 'submitted') {
+    const outcome = answerOutcome(target, close.answer ?? '');
+    const scratch = target.submittedValues;
+    if (close.barrier !== 'detach' || !scratch?.acceptedMessage) return outcome;
+    return { ...outcome, outcomeData: { ...outcome.outcomeData, messageBinding: scratch.messageBinding, acceptedMessage: scratch.acceptedMessage,
+      ...(scratch.retryId ? { retryId: scratch.retryId } : {}) } };
+  }
   return close.outcomeSummary !== undefined
     ? { outcomeSummary: close.outcomeSummary }
     : {};

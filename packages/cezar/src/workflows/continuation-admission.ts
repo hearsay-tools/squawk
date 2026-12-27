@@ -1,4 +1,5 @@
 import { latestSessionStep, sessionRunner } from '@open-mercato/cezar-contract/run-predicates';
+import type { CardMessageAttempt } from './run/pending-question-answer.ts';
 import type { Home } from '../home/home.ts';
 
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
@@ -34,6 +35,8 @@ export type ContinueRunOptions = {
   effort?: string | undefined;
   /** The parent reply this continuation delivers as the answer to a routed question. */
   answerInputId?: string;
+  /** Internal binding of a human message answer, independent of the parent input. */
+  cardMessage?: CardMessageAttempt;
   /** A provider-error retry of a run that never recorded a session starts a fresh one
    *  (hearsay-tools/squawk#3337). */
   freshSession?: true;

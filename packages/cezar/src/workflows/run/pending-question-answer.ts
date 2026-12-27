@@ -248,3 +248,40 @@ export type AnswerPendingQuestionResult =
  *  Continue carries a pick, and a Continue needs the session closed. Stop is no way there: it
  *  cancels the task and clears its question cards. The idle close ends the session and keeps them. */
 export const LIVE_SESSION_PICK_REFUSAL = 'The session is live: answer without a runner, model or effort pick. Change them with Continue after the session idle-closes.';
+
+/** A message answer uses a fresh submit token, never the caller's retry ID. The binding lives
+ * on the card, so reopening strips it and replacing a checkpoint cannot erase its receipt. */
+export interface CardMessageAttempt {
+  readonly token: string;
+  readonly cardId: string;
+  readonly askSeq: number;
+  readonly runId: string;
+}
+
+export function messageBinding(attempt: CardMessageAttempt): string {
+  return uuidFrom(`card-message:${attempt.runId}:${attempt.cardId}:${attempt.askSeq}:${attempt.token}`);
+}
+
+export function messageReceiptPatch(run: RunRecord | undefined, attempt: CardMessageAttempt, via: 'live' | 'continue') {
+  const card = run?.cards?.find(entry => entry.id === attempt.cardId);
+  if (!run?.cards || run.id !== attempt.runId || card?.phase !== 'submitting' || card.submitToken !== attempt.token
+    || card.submittedValues?.messageBinding !== messageBinding(attempt) || card.payload.askSeq !== attempt.askSeq) {
+    throw new Error('Question message attempt is no longer current');
+  }
+  return { cards: run.cards.map(entry => entry === card ? {
+    ...card, submittedValues: { ...card.submittedValues, acceptedMessage: via },
+  } : entry) };
+}
+
+/** Only the synchronous send stack owns these tokens. A store notification can re-enter
+ * card reconciliation before the wire returns or before its receipt has committed. */
+const sendingMessages = new Set<string>();
+
+export function whileSendingMessage<T>(token: string, send: () => T): T {
+  sendingMessages.add(token);
+  try { return send(); } finally { sendingMessages.delete(token); }
+}
+
+export function sendingMessage(token: string | undefined): boolean {
+  return token !== undefined && sendingMessages.has(token);
+}

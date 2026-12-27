@@ -3,6 +3,7 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import {
+  isNativeQuestionCard,
   questionCardAskSeq,
   questionCardInputSchema,
   questionCardSubmitSchema,
@@ -10,12 +11,14 @@ import {
 } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunStore } from '../../runs/store.ts';
+import { closeQuestionCard, recordQuestionAnswer } from './question-cards.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import {
   boundAskSeqOfId,
   boundAskSeqOfInput,
   isAskClosed,
+  messageBinding,
   type AskCloseEvent,
 } from './pending-question-answer.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -109,8 +112,37 @@ function recoveredQuestionOutcome(
   return { outcomeSummary: 'Answered', outcomeData: { askSeq } };
 }
 
-/** Reconcile a crashed `submitting` ask-linked `question` card: returns `true` if answer delivery
- *  intent was already persisted (finalizing the card to `submitted`), or `false` to revert to `open`. */
+/** Only a receipt stamped on this exact submit counts. In particular a human checkpoint
+ * with the same step name, a transcript message and a prior attempt are not receipts. */
+function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard, askSeq: number): boolean {
+  const token = card.submitToken;
+  const values = card.submittedValues;
+  const via = values?.acceptedMessage;
+  if (!token || (via !== 'live' && via !== 'continue')
+    || values?.messageBinding !== messageBinding({ runId, cardId: card.id, askSeq, token })) return false;
+  closeQuestionCard(store, waitEngine, runId, card.id, {
+    phase: 'submitted', from: 'submitting', resolvedBy: 'operator', barrier: 'detach',
+    queueWake: via !== 'continue' || !atContinue.checkpoint(store.getRun(runId)),
+  });
+  return true;
+}
+
+/** A crash between the card write and the answer event leaves a submitted card. Repair
+ * its transcript before any barrier can resolve, without writing another user message. */
+export function repairMessageAnswers(store: RunStore, runId: string): void {
+  for (const card of store.getRun(runId)?.cards ?? []) {
+    const binding = card.outcomeData?.messageBinding;
+    if (card.phase !== 'submitted' || card.kind !== 'question' || typeof binding !== 'string') continue;
+    const projectionId = `card-message-submitted:${binding}`;
+    if (!store.eventLog.hasProjection(runId, projectionId)) {
+      store.eventLog.appendEvent(runId, { type: 'card.submitted', projectionId, cardId: card.id, kind: card.kind,
+        resolvedBy: card.resolvedBy, outcomeSummary: card.outcomeSummary });
+    }
+    recordQuestionAnswer(store, runId, card, false);
+  }
+}
+
+/** A legacy native or saved ask can also have a queued parent answer. */
 export function reconcileSubmittingAskQuestionCard(
   store: RunStore,
   waitEngine: WaitEngine | undefined,
@@ -120,6 +152,9 @@ export function reconcileSubmittingAskQuestionCard(
   const askSeq = questionCardAskSeq(card);
   const run = store.getRun(runId);
   if (askSeq === undefined || !run?.cards?.length || card.phase !== 'submitting') return false;
+  if (store.unavailable || store.claims.writeRefusal(runId)) return true;
+  if (card.submittedValues?.messageBinding !== undefined) return recoverMessage(store, waitEngine, runId, card, askSeq);
+  if (!isNativeQuestionCard(card) && card.key !== questionCardKeyForAsk(askSeq)) return false;
   const facts = store.transcriptFacts.transcriptFacts(runId);
   const checkpoint = atContinue.checkpoint(run);
   const continuationBound = checkpoint?.origin === 'human'

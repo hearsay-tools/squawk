@@ -50,7 +50,8 @@ import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
-import { reconcileSubmittingAskQuestionCard } from './question-card-bridge.ts';
+import { sendingMessage } from './pending-question-answer.ts';
+import { reconcileSubmittingAskQuestionCard, repairMessageAnswers } from './question-card-bridge.ts';
 import { cardAttachmentRefusal } from './card-attachments.ts';
 import {
   attachBlockingCardToBarrier,
@@ -734,11 +735,12 @@ export class CardController {
   async reconcileRunCards(runId: string): Promise<void> {
     const run = this.context.store.getRun(runId);
     if (!run || run.archived) return;
-    if (!run.cards?.length && !openCardBarrierWait(run)) return;
+    if (this.context.store.unavailable || (!run.cards?.length && !openCardBarrierWait(run))) return;
     if (!this.claimFamily(run)) return;
 
+    repairMessageAnswers(this.context.store, runId);
     const staleSubmitting = (run.cards ?? []).filter(
-      (card) => card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id),
+      (card) => card.phase === 'submitting' && !this.holdsSubmit(run, card),
     );
     for (const card of staleSubmitting) {
       await this.reconcileOneSubmittingCard(runId, card);
@@ -750,6 +752,11 @@ export class CardController {
       restoreUnsavedAskCards(this.context.store, runId);
       reconcileCardBarrier(this.context.store, this.host.waitEngine, runId);
     }
+    this.restoreCardNotices(runId);
+    this.reconcilePendingDeliveries(runId);
+  }
+
+  private restoreCardNotices(runId: string): void {
     const fresh = this.context.store.getRun(runId);
     if (fresh && !fresh.archived && supervisorIdOf(fresh)) {
       for (const card of fresh.cards ?? []) {
@@ -757,14 +764,21 @@ export class CardController {
       }
       this.host.routeWorkerQuestion?.(runId);
     }
-    this.reconcilePendingDeliveries(runId);
+  }
+
+  private holdsSubmit(run: RunRecord, card: SupervisorCard): boolean {
+    if (this.isSubmitActiveInProcess(run.id, card.id)) return true;
+    if (!card.submittedValues?.messageBinding) return false;
+    return sendingMessage(card.submitToken) || !LIVE_STATUSES.has(run.status) || Boolean(run.stopping);
   }
 
   private reconcileStaleSubmittingSync(runId: string): void {
     const initial = this.context.store.getRun(runId);
     if (!initial?.cards?.length) return;
+    if (this.context.store.unavailable) return;
+    repairMessageAnswers(this.context.store, runId);
     for (const card of initial.cards) {
-      if (card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id) && isNativeQuestionCard(card)) {
+      if (card.phase === 'submitting' && !this.holdsSubmit(initial, card) && questionCardAskSeq(card) !== undefined) {
         reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, card);
       }
     }
@@ -772,7 +786,7 @@ export class CardController {
     if (!run || !run.cards?.length) return;
     let changed = false;
     const nextCards = run.cards.map((card) => {
-      if (card.phase !== 'submitting' || this.isSubmitActiveInProcess(runId, card.id)) return card;
+      if (card.phase !== 'submitting' || this.holdsSubmit(run, card)) return card;
       const def = cardKind(card.kind);
       if (def?.reconcileSubmitting) return card;
       changed = true;
@@ -788,7 +802,7 @@ export class CardController {
     }
     const kindDef = cardKind(current.kind);
     if (!kindDef?.reconcileSubmitting) {
-      if (isNativeQuestionCard(current)
+      if (questionCardAskSeq(current) !== undefined
         && reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, current)) {
         return;
       }

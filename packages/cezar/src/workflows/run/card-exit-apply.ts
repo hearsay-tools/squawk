@@ -15,7 +15,10 @@ export function writeCardExits(store: RunStore, runId: string, exits: readonly C
   const { cards, closed, events } = closeCards(run, exits, new Date().toISOString());
   if (closed.length === 0) return [];
   const saved = store.updateRun(runId, { cards: cards?.map((card) => (before.has(card) ? card : supervisorCardSchema.parse(card))) });
-  for (const event of events) store.eventLog.appendEvent(runId, event);
+  for (const event of events) {
+    const binding = closed.find(card => card.id === event.cardId)?.outcomeData?.messageBinding;
+    store.eventLog.appendEvent(runId, typeof binding === 'string' ? { ...event, projectionId: `card-message-submitted:${binding}` } : event);
+  }
   return closed.map((card) => saved?.cards?.find((entry) => entry.id === card.id) ?? card);
 }
 
@@ -47,7 +50,10 @@ export function applyCardExit(
   exit: CardExit,
   options?: { readonly queueWake?: boolean | undefined; readonly beforeBarrier?: (card: SupervisorCard) => void },
 ): { card: SupervisorCard; barrierResolved: boolean } | undefined {
-  const [card] = writeCardExits(store, runId, [exit]);
+  // Persist the detach decision with the card: the wait still names it until a later write.
+  const closing = exit.exit === 'question-answer-delivered'
+    ? { ...exit, outcomeData: { ...exit.outcomeData, deliveredAsMessage: true } } : exit;
+  const [card] = writeCardExits(store, runId, [closing]);
   if (!card) return undefined;
   options?.beforeBarrier?.(card);
   const inBarrier = openCardBarrierWait(store.getRun(runId))?.cardIds.includes(card.id) === true;

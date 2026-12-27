@@ -25,7 +25,7 @@ import { historyDeletionPending } from './run-guards.ts';
 import { admissionRefusal } from '../../runs/worker-execution.ts';
 import * as workflowPosition from './workflow-position.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { recordQuestionAnswerBinding } from './pending-question-answer.ts';
+import { messageReceiptPatch, recordQuestionAnswerBinding } from './pending-question-answer.ts';
 
 interface WorkerIdentityOverride {
   previous: AcceptedWorkerIdentity;
@@ -165,7 +165,7 @@ export class ContinuationAcceptance {
     }
     const content = continuation.content(opts);
     const message = content.length ? this.queuedInput.toQueuedMessage(runId, content) : undefined;
-    const refusal = this.commitUntouchedContinuation(runId, current, message, conversation, workerOverride, identityStaged);
+    const refusal = this.commitUntouchedContinuation(runId, current, message, conversation, workerOverride, identityStaged, opts.cardMessage);
     if (refusal) return refusal;
     if (supersedes) this.workerQuestions.supersedeWorkerFallback(runId);
     this.autoResumeScheduler.clearAutoResume(runId);
@@ -189,8 +189,12 @@ export class ContinuationAcceptance {
     conversation: continuation.ContinuationConversation,
     workerOverride: WorkerIdentityOverride | undefined,
     identityStaged: boolean,
+    attempt: ContinueRunOptions['cardMessage'],
   ): continuation.ContinuationRefusal | undefined {
-    const queuedPatch = message ? { queuedMessages: [...(atLiveInput.queuedMessages(current) ?? []), message] } : {};
+    const queuedPatch = message ? {
+      queuedMessages: [...(atLiveInput.queuedMessages(current) ?? []), message],
+      ...(attempt ? messageReceiptPatch(current, attempt, 'continue') : {}),
+    } : {};
     const clearPendingFinish = current.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
     if (current.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, 'continue-line', {
@@ -268,7 +272,10 @@ export class ContinuationAcceptance {
     // A first interrupted turn has no checkpoint to carry the cut-off work (hearsay-tools/squawk#3909).
     const resumeContext = opened.resumeContext && withCutOff(this.context.store, runId, opened.resumeContext);
     // The recoverable status and original input must commit before startup can await anything.
+    // Stamp the card in the same row as the accepted prompt. A later recovered Continue can
+    // replace its step ID without losing proof, and a refused checkpoint leaves only intent.
     const acceptedPatch = {
+      ...(opts.cardMessage ? messageReceiptPatch(this.context.store.getRun(runId), opts.cardMessage, 'continue') : {}),
       ...(workerOverride ? workerOverride.runPatch : {}),
       continuationMessage: continuation.acceptedMessage(message, stepId, prompt, resumeContext, recovered, conversation, opts, deferForCapacity, run.task),
       ...(!opts.providerRetry && run.autoResumeReason !== undefined ? { autoResumeReason: undefined } : {}),
@@ -297,6 +304,7 @@ export class ContinuationAcceptance {
     opts: ContinueRunOptions,
     conversation: continuation.ContinuationConversation,
   ): void {
+    if (opts.cardMessage) return;
     if (supersedes) {
       this.workerQuestions.supersedeWorkerFallback(runId);
       return;
