@@ -95,13 +95,18 @@ async function open(path: string, theme: 'light' | 'dark', reducedMotion = false
   browser.waitForFunction(`document.querySelector('${SWIPE} > ${CARD}') !== null && window.__cezIdle === true`)
 }
 
-/** Keep the real Undo toast alive through viewport changes. Ground takes focus last. */
-function checkUndoPlacement() {
-  const toast = '[data-slot="toast"]:has([data-slot="toast-action"])'
+function focusUndo(toast: string) {
   const undo = `${toast} [data-slot="toast-action"]`
   browser.waitForFunction(`document.querySelector('${undo}') !== null`)
   browser.evaluate(`document.querySelector('${undo}').focus()`)
   browser.waitForFunction(`document.activeElement?.matches('${undo}') === true`)
+  return undo
+}
+
+/** Keep the real Undo toast alive through viewport changes. Ground takes focus last. */
+function checkUndoPlacement() {
+  const toast = '[data-slot="toast"]:has([data-slot="toast-action"])'
+  focusUndo(toast)
   const geometry = () => waitForSettledSample<{
     top: number; bottom: number; right: number; tabs: number; header: number; sheet: number; room: number
   }>(browser, `(() => {
@@ -189,6 +194,8 @@ describe('swipe to archive on the phone task lists', () => {
     box('ph-0')
     browser.click(cardSel('ph-0'))
     browser.waitForFunction(`document.querySelector('[data-slot="mobile-run-title"] h1')?.textContent === '${longTitle}'`)
+    const toast = '[data-slot="toast"]'
+    const undo = focusUndo(toast)
     browser.evaluate(`(() => {
       const dock = document.createElement('footer')
       dock.dataset.slot = 'thread-dock'
@@ -197,7 +204,6 @@ describe('swipe to archive on the phone task lists', () => {
       Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
       visualViewport.dispatchEvent(new Event('resize'))
     })()`)
-    const toast = '[data-slot="toast"]'
     const sample = waitForSettledSample<{ header: number; room: string; top: number; bottom: number; height: number }>(browser, `(() => {
       const box = document.querySelector('${toast}').getBoundingClientRect()
       const room = getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight
@@ -210,7 +216,7 @@ describe('swipe to archive on the phone task lists', () => {
     expect(sample.top).toBeGreaterThanOrEqual(sample.header + 12)
     expect(sample.bottom).toBeLessThanOrEqual(340 - 12)
     browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
-    browser.click(`${toast} [data-slot="toast-action"]`)
+    browser.click(undo)
     browser.waitForFunction(`document.querySelector('${toast}') === null`)
     await pollFor(
       async signal => (await stored('ph-7', signal)).archived === false || undefined,
