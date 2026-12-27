@@ -13,7 +13,7 @@ import { uuidFrom } from '../../core/uuid-from.ts';
 import { LIVE_STATUSES } from './card-helpers.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { closeQuestionCard, recordQuestionAnswer } from './question-cards.ts';
-import { detachBlockingCardFromBarrier } from './card-barrier.ts';
+import { detachBlockingCardFromBarrier, openCardBarrierWait } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import {
@@ -23,6 +23,7 @@ import {
   messageBinding,
   type AskCloseEvent,
 } from './pending-question-answer.ts';
+import { WAIT_KINDS } from './wait-kinds.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
 /**
@@ -154,13 +155,37 @@ export function repairMessageAnswers(store: RunStore, runId: string): void {
   for (const card of store.getRun(runId)?.cards ?? []) repairMessageAnswer(store, runId, card);
 }
 
-/** A submitted card has shed its submit token. Only its saved outcome supplies the
- * delivery and retry identities; never use the incoming retry to fill in either. */
-export function repairMessageAnswer(store: RunStore, runId: string, card: SupervisorCard, waitEngine?: WaitEngine): void {
+function submittedMessage(card: SupervisorCard) {
   const data = card.outcomeData;
   if (card.phase !== 'submitted' || card.kind !== 'question' || typeof data?.messageBinding !== 'string' || !data.messageBinding) return;
   if (data.acceptedMessage !== 'live' && data.acceptedMessage !== 'continue') return;
   if (data.askSeq === undefined || data.askSeq !== questionCardAskSeq(card)) return;
+  return data;
+}
+
+/** A detached card loses its waitId. Remember only the barrier this archived
+ * repair is about to resolve, not a future outcome of a still-open sibling. */
+function rememberArchivedResult(store: RunStore, run: RunRecord, cardId: string): void {
+  const barrier = openCardBarrierWait(run);
+  if (!run.cards || !barrier?.outcomes?.length || barrier.cardIds.length !== 1 || barrier.cardIds[0] !== cardId) return;
+  store.updateRun(run.id, { cards: run.cards.map(card => card.id === cardId
+    ? { ...card, outcomeData: { ...card.outcomeData, archivedResultWaitId: barrier.id } } : card) });
+}
+
+export function archivedMessageResults(run: RunRecord): Set<string> {
+  const held = new Set<string>();
+  for (const card of run.cards ?? []) {
+    const id = submittedMessage(card)?.archivedResultWaitId;
+    if (typeof id === 'string' && run.waits?.some(wait => WAIT_KINDS.card.is(wait) && wait.phase === 'resolved' && wait.id === id)) held.add(id);
+  }
+  return held;
+}
+
+/** A submitted card has shed its submit token. Only its saved outcome supplies the
+ * delivery and retry identities; never use the incoming retry to fill in either. */
+export function repairMessageAnswer(store: RunStore, runId: string, card: SupervisorCard, waitEngine?: WaitEngine): void {
+  const data = submittedMessage(card);
+  if (!data) return;
   const projectionId = `card-message-submitted:${data.messageBinding}`;
   if (!store.eventLog.hasProjection(runId, projectionId)) {
     store.eventLog.appendEvent(runId, { type: 'card.submitted', projectionId, cardId: card.id, kind: card.kind,
@@ -169,9 +194,10 @@ export function repairMessageAnswer(store: RunStore, runId: string, card: Superv
   recordQuestionAnswer(store, runId, card, false);
   // Startup reconciles the whole barrier separately. An explicit retry must finish
   // the interrupted detach itself, even when the answer events already exist.
-  if (waitEngine) detachBlockingCardFromBarrier(store, waitEngine, runId, card.id, {
-    queueWake: queueRecoveredWake(store.getRun(runId), data.acceptedMessage),
-  });
+  if (!waitEngine) return;
+  const run = store.getRun(runId);
+  if (run?.archived) rememberArchivedResult(store, run, card.id);
+  detachBlockingCardFromBarrier(store, waitEngine, runId, card.id, { queueWake: queueRecoveredWake(run, data.acceptedMessage) });
 }
 
 /** A legacy native or saved ask can also have a queued parent answer. */

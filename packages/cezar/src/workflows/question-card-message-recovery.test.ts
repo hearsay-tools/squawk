@@ -1,6 +1,6 @@
 import '../server/start-task-card.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeTimerWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { submitAsShown } from './run/submit-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
+import { RunManager } from './run.ts';
 import { recovered } from './question-settlement-crash.testkit.ts';
 import { toPastedContent } from './pasted-content.ts';
 import { openCardBarrierWait } from './run/card-barrier.ts';
@@ -190,7 +191,9 @@ describe('message answer interrupted before card close', () => {
     expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
   });
 
-  it.each(['none', 'open', 'owed'])('repairs and detaches the archived answer on explicit retry (sibling: %s)', async sibling => {
+  it.each([
+    ['none', 'restore'], ['open', 'restore'], ['owed', 'restore'], ['owed', 'independent timer'], ['owed', 'missing receipt'],
+  ])('repairs and detaches the archived answer on explicit retry (sibling: %s, then %s)', async (sibling, next) => {
     const { id, askSeq, card, wire } = await ask();
     const siblingId = sibling === 'none' ? undefined : await addSibling(id, sibling === 'owed');
     store.archive.setArchived(id, true);
@@ -203,11 +206,12 @@ describe('message answer interrupted before card close', () => {
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
     expect(disk[0].cards[0]).toMatchObject({ phase: 'submitted', outcomeData: { retryId: input.answerInputId } });
     await until(() => wire.inputs().includes('human-answer'));
+    const resume = vi.spyOn(RunManager.prototype, 'continueRun');
     await restart(false, disk, events);
     const barrier = openCardBarrierWait(store.getRun(id));
     expect(barrier?.cardIds).toContain(card.id);
     expect(store.eventLog.readEvents(id).filter(e => (e.type === 'card.submitted' && e.cardId === card.id) || e.type === 'supervisor-question-answer-bound')).toEqual([]);
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       if (pass) await reload();
       expect(manager.answerPendingQuestion(id, mismatch)).toMatchObject({ ok: false, code: 'stale_question' });
       expect(manager.answerPendingQuestion(id, input)).toEqual({ ok: true, askSeq, state: 'delivered' });
@@ -221,10 +225,22 @@ describe('message answer interrupted before card close', () => {
       expect(log.filter(e => e.type === 'human-input-delivered')).toMatchObject([{ askSeq, answer }]);
       expect(store.getRun(id)?.archived).toBe(true);
       expect(manager.isActive(id)).toBe(false);
+      expect(resume).not.toHaveBeenCalled();
       expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
     }
-    store.archive.setArchived(id, false);
+    if (next === 'restore') store.archive.setArchived(id, false);
     expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual(sibling === 'open' ? [siblingId] : undefined);
+    if (sibling === 'owed') {
+      controlledWire({ replay: true });
+      const saved = readPersistedRuns(join(root, '.ai/squawk'));
+      if (next === 'independent timer') saved[0].waits.push(makeTimerWait({ phase: WAIT_PHASE.resolved }));
+      if (next === 'missing receipt') delete saved[0].cards[0].outcomeData.messageBinding;
+      await restart(false, saved, eventCheckpoint());
+      expect(resume).toHaveBeenCalledTimes(1);
+      await until(() => store.getRun(id)?.agentInputs?.some(input => input.text.includes('Approve schema') && !!input.deliveredAt) === true);
+      expect(store.getRun(id)?.agentInputs?.filter(input => input.text.includes('Approve schema'))).toHaveLength(1);
+      expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    }
   });
 
   it('repairs missing answer bookkeeping and preserves the other open card and retry ID', async () => {

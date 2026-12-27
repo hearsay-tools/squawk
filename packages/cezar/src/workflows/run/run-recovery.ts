@@ -18,7 +18,7 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
-import { canReconcileMessage, repairMessageAnswers } from './question-card-bridge.ts';
+import { archivedMessageResults, canReconcileMessage, repairMessageAnswers } from './question-card-bridge.ts';
 import { claimRunFamily, familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { QuestionSettlement } from './question-settlement.ts';
@@ -108,7 +108,7 @@ export interface RunRecoveryPeers {
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
   readonly runControl: Pick<RunControl, 'reviveQueuedRun' | 'requeueInterruptedRun' | 'checkpointRestartContext'>;
   readonly inputDelivery: Pick<InputDelivery, 'answerRoutedQuestion'>;
-  readonly wakeAdmission: Pick<WakeAdmission, 'queueWaitWake' | 'owesWake'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds'>;
   readonly runFinish: Pick<RunFinish, 'settleRequestedRootFinish' | 'settleSuccess'>;
   readonly cardController?: Pick<CardController, 'reconcileAll'> | undefined;
   readonly line: Pick<RunLine, 'pump'>;
@@ -557,6 +557,16 @@ export class RunRecovery {
     }
   }
 
+  /** Archive repair can resolve a sibling result without authorizing a Continue.
+   * Leave it owed, but never suppress a different wait, message or routed answer. */
+  private queueRecoveredWait(run: RunRecord): void {
+    if (run.archived) {
+      const held = archivedMessageResults(run);
+      if (held.size && this.peers.wakeAdmission.owedWakeInputIds(run).every(id => held.has(id))) return;
+    }
+    this.peers.wakeAdmission.queueWaitWake(run.id);
+  }
+
   /** Re-arms each live run's waits, or queues the wake it owes. */
   private rearmRecoveredWakes(): void {
     for (const run of this.context.store.queries.listRuns()) {
@@ -564,7 +574,7 @@ export class RunRecovery {
       // that owes results keeps them for a human, and its open waits still resolve without a wake.
       if (run.waits?.length && holdsOwedResults(run)) this.peers.waitEngine.rearm(run);
       else if (run.waits?.length && !['running', 'waiting', 'queued'].includes(run.status)) this.peers.waitEngine.cancelAll(run.id);
-      else if (run.waits?.length) this.peers.wakeAdmission.queueWaitWake(run.id);
+      else if (run.waits?.length) this.queueRecoveredWait(run);
       // A message the recovery window held back is a wake of its own (hearsay-tools/cezarion#1235).
       else if (['running', 'waiting', 'queued'].includes(run.status) && this.peers.wakeAdmission.owesWake(run)) this.peers.wakeAdmission.queueWaitWake(run.id);
       // The wake above may carry the answer that closed a question: the wait it needed goes now.
