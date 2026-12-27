@@ -279,14 +279,25 @@ describe('Linux delegated controller absence', () => {
 describe('Linux read cancellation', () => {
   it('passes the observation signal to host CPU and memory reads', async () => {
     const signal = new AbortController().signal;
+    let statMode: string | undefined;
     let statSignal: AbortSignal | undefined;
     let memorySignal: AbortSignal | undefined;
     const fs: LinuxFs = {
-      read: async (path, _max, received) => { if (path === '/proc/stat') statSignal = received; if (path === '/proc/self/cgroup') return '0::/\n'; if (path === '/proc/self/mountinfo') return '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n'; if (path === '/proc/stat') return 'cpu 100 0 100 300\n'; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
+      read: async (path, _max, received, mode) => {
+        if (path === '/proc/self/cgroup') return '0::/\n';
+        if (path === '/proc/self/mountinfo') return '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n';
+        if (path === '/proc/stat') {
+          statMode = mode;
+          statSignal = received;
+          return 'cpu 100 0 100 300';
+        }
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      },
       hostMemory: async received => { memorySignal = received; return { totalBytes: 100, availableBytes: 25 }; },
       cpuTopology: () => 4,
     };
     await measureLinux(fs, {}, 0, 0, signal);
+    expect(statMode).toBe('line');
     expect(statSignal).toBe(signal);
     expect(memorySignal).toBe(signal);
   });
@@ -315,5 +326,80 @@ describe('Linux source validity boundaries', () => {
     expect(accepted?.reachedMountRoot).toBe(true);
     let calls = 0; const changed: LinuxFs = { ...fs, read: async path => { if (path === '/proc/self/cgroup') { calls += 1; return `0::/a${calls > 1 ? '/changed' : ''}\n`; } return fs.read(path, 65536); } };
     expect(await discoverLinuxCgroup(changed)).toBeNull();
+  });
+});
+
+describe('visible hierarchy boundaries', () => {
+  function hierarchy(root: string, mount: string) {
+    const files: Record<string, string> = {
+      '/proc/self/cgroup': `0::${root === '/' ? '' : root}/work\n`,
+      '/proc/self/mountinfo': `32 23 0:29 ${root} ${mount} rw - cgroup2 cgroup rw\n`,
+      '/proc/stat': 'cpu 10 0 0 10\n',
+    };
+    for (const dir of [mount, join(mount, 'work')]) {
+      files[join(dir, 'cpu.max')] = 'max 100000';
+      files[join(dir, 'cpu.stat')] = 'usage_usec 0';
+      files[join(dir, 'memory.max')] = 'max';
+      files[join(dir, 'memory.current')] = '110';
+    }
+    const fs: LinuxFs = {
+      read: async path => {
+        if (!(path in files)) throw Object.assign(new Error(), { code: 'ENOENT' });
+        return files[path]!;
+      },
+      hostMemory: async () => ({ totalBytes: 1000, availableBytes: 900 }),
+      cpuTopology: () => 4,
+    };
+    return { files, fs };
+  }
+
+  it('accepts a process below a cgroup mount at slash', async () => {
+    const { fs } = hierarchy('/', '/');
+    const result = await measureLinux(fs);
+    expect(result.memory.metric).toMatchObject({ kind: 'available', source: { kind: 'host' } });
+    expect(result.cpu.metric).toMatchObject({ reason: 'warming' });
+  });
+
+  it('does not infer host capacity from max in a subtree, independently by metric', async () => {
+    const { files, fs } = hierarchy('/slice', '/cg');
+    const hidden = await measureLinux(fs);
+    expect(hidden.cpu.metric).toMatchObject({ reason: 'cgroup cpu hierarchy unavailable' });
+    expect(hidden.memory.metric.kind).toBe('unavailable');
+    files['/cg/work/memory.max'] = '200';
+    const memory = await measureLinux(fs);
+    expect(memory.cpu.metric).toMatchObject({ reason: 'cgroup cpu hierarchy unavailable' });
+    expect(memory.memory.metric).toMatchObject({ headroomBytes: 90, source: { scope: 'visible-subtree' }, headroomSource: { scope: 'visible-subtree' } });
+    files['/cg/work/memory.max'] = 'max';
+    files['/cg/work/cpu.max'] = '100000 100000';
+    const first = await measureLinux(fs);
+    files['/cg/work/cpu.stat'] = 'usage_usec 1000000';
+    const cpu = await measureLinux(fs, first.baselines, 2000, 2000);
+    expect(cpu.memory.metric.kind).toBe('unavailable');
+    expect(cpu.cpu.metric).toMatchObject({ utilization: .5, source: { scope: 'visible-subtree' } });
+  });
+
+  it('selects the highest raw pressure before clamping utilization', async () => {
+    const { files, fs } = hierarchy('/', '/cg');
+    files['/cg/work/cpu.max'] = '100000 100000';
+    files['/cg/cpu.max'] = '200000 100000';
+    const first = await measureLinux(fs);
+    files['/cg/work/cpu.stat'] = 'usage_usec 2200000';
+    files['/cg/cpu.stat'] = 'usage_usec 4100000';
+    const next = await measureLinux(fs, first.baselines, 2000, 2000);
+    expect(next.cpu.metric).toMatchObject({ kind: 'available', utilization: 1, capacityCores: 1 });
+  });
+
+  it('reads only a complete bounded aggregate line and honors cancellation', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'squawk-stat-'));
+    const path = join(dir, 'stat');
+    const line = 'cpu 10 0 0 10';
+    try {
+      await writeFile(path, `${line}\n${'x'.repeat(70000)}`);
+      await expect(boundedReadForTest(path, 64, undefined, 'line')).resolves.toBe(line);
+      await expect(boundedReadForTest(path, 4, undefined, 'line')).rejects.toThrow();
+      await expect(boundedReadForTest(path, 64, AbortSignal.abort(), 'line')).rejects.toThrow('aborted');
+      await writeFile(path, line);
+      await expect(boundedReadForTest(path, 64, undefined, 'line')).rejects.toThrow();
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
