@@ -91,7 +91,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
     if (decision.settled) settle()
   }
   return (
-    <DecisionWrite identity={[projectId, runId, 'permission', permission.requestId]}>
+    <DecisionWrite ownStatus identity={[projectId, runId, 'permission', permission.requestId]}>
       <PermissionCard
         key={`${projectId}/${runId}/${permission.requestId}`}
         permission={permission}

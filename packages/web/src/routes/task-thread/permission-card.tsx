@@ -1,4 +1,4 @@
-import { useStartDecisionWrite } from '@/lib/decision-write'
+import { useDecisionBusy, useStartDecisionWrite } from '@/lib/decision-write'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
 import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
@@ -41,6 +41,7 @@ export function PermissionCard({ permission, runId, sessionOpen = false, readOnl
 
 function PendingPermission({ permission, runId, projectId, onSendingChange, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
   const start = useStartDecisionWrite()
+  const busy = useDecisionBusy()
   const decision = usePermissionDecision(runId, projectId)
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => false)
   const sending = useRef(false)
@@ -82,7 +83,7 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
     }
     onResolved?.()
   }
-  return <PermissionChoices permission={{ ...permission, ...(optionId === undefined ? {} : { optionId }) }} state={state} offline={!online} error={error} onSelect={id => { void select(id) }} />
+  return <PermissionChoices permission={{ ...permission, ...(optionId === undefined ? {} : { optionId }) }} state={busy && state === 'pending' ? 'sending' : state} offline={!online} error={error} onSelect={id => { void select(id) }} />
 }
 
 function PermissionChoices({ permission, state, offline = false, error, onSelect }: {

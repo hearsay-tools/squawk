@@ -215,6 +215,25 @@ it('opens the first decision on a phone and cannot allow permission from a close
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.permission}/permissions`, body: { requestId: 'native-17', optionId: 'deny-17' } }])
 })
 
+it('keeps keyboard focus in the permission frame after a refusal', async () => {
+  await open('capture')
+  const allow = `${permission} button:first-child`
+  tabTo(allow)
+  browser.evaluate(`(() => {
+    const previous = window.fetch;
+    window.fetch = (input, init) => String(input).endsWith('/permissions') && init?.method === 'POST'
+      ? new Promise(resolve => { window.refuse = () => resolve(Response.json({error: 'Refused'}, {status: 400})) })
+      : previous(input, init);
+  })()`)
+  browser.press('Enter')
+  browser.waitForFunction(`typeof window.refuse === 'function' && document.querySelector('${kind('permission')} fieldset:disabled') !== null`)
+  browser.evaluate('window.refuse()')
+  browser.waitForFunction(`document.querySelector('${permission} [role="alert"]') !== null`)
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${allow}')`)).toBe(true)
+  browser.press('Tab')
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${permission} button:last-child')`)).toBe(true)
+})
+
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
   const url = await open('capture')
   browser.waitForFunction(`document.querySelector('${permission}') !== null`)

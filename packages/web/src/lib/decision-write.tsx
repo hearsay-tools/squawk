@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
 
 // A send is not a draft: successful run reads may prune the draft before its POST settles.
@@ -6,20 +6,47 @@ const useWrites = pageDraftStore(() => createRunDraftStore(false, () => false))
 type Start = () => (() => void) | undefined
 const WriteContext = createContext<{ start: Start; busy: boolean } | null>(null)
 
+/** Remember the sender before disabling the fieldset. Never take focus from a later action. */
+function useWriteFocus(key: string, busy: boolean) {
+  const fieldset = useRef<HTMLFieldSetElement>(null)
+  const sender = useRef<{ control: HTMLElement; key: string } | null>(null)
+  useLayoutEffect(() => {
+    if (busy) {
+      const moved = () => { sender.current = null }
+      document.addEventListener('focusin', moved)
+      return () => document.removeEventListener('focusin', moved)
+    }
+    const previous = sender.current
+    sender.current = null
+    if (previous?.key !== key || document.activeElement !== document.body) return
+    const { control } = previous
+    const target = control.isConnected && !control.matches(':disabled')
+      ? control : fieldset.current?.closest<HTMLElement>('[data-slot="decision-frame"]')
+    target?.focus({ preventScroll: true })
+  }, [busy, key])
+  function remember() {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && fieldset.current?.contains(active)) sender.current = { control: active, key }
+  }
+  return { fieldset, remember }
+}
+
 /** Only Tower provides this boundary. Closed quick actions and open forms use the same key. */
-export function DecisionWrite({ identity, children }: { identity: string[]; children: ReactNode }) {
+export function DecisionWrite({ identity, children, ownStatus }: { identity: string[]; ownStatus?: boolean; children: ReactNode }) {
   const writes = useWrites()
   const key = JSON.stringify(identity)
   const pending = () => writes.read('tower', key)
   const busy = useSyncExternalStore(writes.subscribe, pending, pending)
+  const { fieldset, remember } = useWriteFocus(key, busy)
   const start = () => {
     if (pending()) return undefined
+    remember()
     writes.write('tower', key, () => true)
     return () => writes.drop('tower', key)
   }
   return <WriteContext.Provider value={{ start, busy }}>
-    <fieldset className="min-w-0 empty:hidden" disabled={busy} aria-busy={busy}>
-      {busy ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
+    <fieldset ref={fieldset} className="min-w-0 empty:hidden" disabled={busy} aria-busy={busy}>
+      {busy && !ownStatus ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
       {children}
     </fieldset>
   </WriteContext.Provider>
