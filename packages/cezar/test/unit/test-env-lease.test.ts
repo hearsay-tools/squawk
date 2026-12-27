@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { parse } from 'yaml';
 import { acquireTestEnvLease } from '../../../../.ai/scripts/test-env-lease.mjs';
 import * as leaseDiagnostics from '../../../../.ai/scripts/test-env-lease.mjs';
 import { processStartToken } from '../../src/detached-process.ts';
@@ -14,22 +15,23 @@ import { readPid, requirePid } from '../../src/pid-file.testkit.ts';
 import { ownerGuardShell } from '../../src/stubborn-child.testkit.ts';
 import { checkZombieGroupChurn } from './test-env-lease-churn.testkit.mjs';
 
-test('native Windows lease proof keeps its production helper inputs and CI entry point', () => {
-  const workflow = readFileSync(resolve(import.meta.dirname, '../../../../.github/workflows/test-env-windows.yml'), 'utf8');
-  const native = readFileSync(resolve(import.meta.dirname, '../../../../.github/scripts/test-env-windows.test.mjs'), 'utf8');
-  const helper = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.cs'), 'utf8');
-  const churn = readFileSync(resolve(import.meta.dirname, './test-env-lease-churn-process.testkit.mjs'), 'utf8');
-  assert.match(workflow, /runs-on: windows-2025/);
-  assert.match(workflow, /Verify production lease on native Windows\s+shell: pwsh\s+run: node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
-  for (const path of ['src/core/os-win-job.ts', 'scripts/windows-worker-job.cs', 'scripts/windows-worker-job.ps1']) {
-    assert.ok(native.includes(`packages/cezar/${path}`), `native lease fixture must copy ${path}`);
-    assert.ok(churn.includes(`packages/cezar/${path}`), `isolated churn fixture must copy ${path}`);
-  }
-  const entry = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.ps1'), 'utf8');
-  for (const method of ['KeepProcess', 'Run', 'Query', 'Terminate']) {
-    assert.ok(entry.includes(`[SquawkWorkerJob]::${method}(`), `PowerShell must dispatch ${method}`);
-    assert.match(helper, new RegExp(`public static \\w+ ${method}\\(`));
-  }
+// The native suite runs the copied launcher and checks job membership and cleanup.
+// The Linux churn test below imports the lease from its own disposable checkout.
+test('Windows CI runs the current lease suite, not just historical regression proofs', () => {
+  type Step = { run?: string; env?: Record<string, string>; 'continue-on-error'?: boolean };
+  type Job = { 'runs-on': string | string[]; steps?: Step[] };
+  const path = resolve(import.meta.dirname, '../../../../.github/workflows/test-env-windows.yml');
+  const workflow: { jobs: Record<string, Job> } = parse(readFileSync(path, 'utf8'));
+  const runsSuite = (step: Step) => {
+    if (!step.run || step.env?.TEST_ENV_PROOF_BASE || step['continue-on-error']) return false;
+    const [command, ...args] = step.run.trim().split(/\s+/);
+    return command === 'node' && args.includes('--test')
+      && args.some(arg => resolve(arg) === resolve('.github/scripts/test-env-windows.test.mjs'));
+  };
+  const windowsJobs = Object.values(workflow.jobs).filter(job =>
+    [job['runs-on']].flat().some(label => /^windows(?:-|$)/i.test(label)));
+  assert.ok(windowsJobs.some(job => job.steps?.some(runsSuite)),
+    'a Windows job must run the production lease suite and propagate failures');
 });
 
 // A temporary checkout cannot join the daemon caller's lease in another checkout.
