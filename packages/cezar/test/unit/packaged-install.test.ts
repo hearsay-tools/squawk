@@ -10,7 +10,7 @@ import { fixedReleases, npmInstall, npmPack, readManifest, runNpm } from '../e2e
 
 const DEPENDENCY = '@fixture/dependency';
 
-/** A registry that lists an old 1.0.0 and a new 1.0.1, and serves the archives of `served`. */
+/** A registry that lists 1.0.0 and 1.0.1, older and newer than any commit, and serves the archives of `served`. */
 async function setup(t: TestContext, range: string, served: readonly string[]) {
   const root = mkdtempSync(join(tmpdir(), 'packaged-install-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -30,7 +30,7 @@ async function setup(t: TestContext, range: string, served: readonly string[]) {
       return void response.end(JSON.stringify({
         name: DEPENDENCY, 'dist-tags': { latest: '1.0.1' },
         versions: { '1.0.0': listed('1.0.0'), '1.0.1': listed('1.0.1') },
-        time: { '1.0.0': new Date(0).toISOString(), '1.0.1': new Date().toISOString() },
+        time: { '1.0.0': new Date(0).toISOString(), '1.0.1': new Date(8.64e15).toISOString() },
       }));
     }
     const archive = archives.get(request.url ?? '');
