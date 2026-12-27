@@ -31,6 +31,8 @@ const finishedRun = (id: string, title: string, minutesAgo: number, extra: Parti
   status: RUN_STATUS.done,
   createdAt: ago((minutesAgo + 5) * 60_000),
   finishedAt: ago(minutesAgo * 60_000),
+  // Read, so its card is in the list and not among the unread results.
+  seenAt: ago(minutesAgo * 60_000),
   tokensUsed: 1_000,
   archived: false,
   steps: [],
@@ -41,7 +43,7 @@ const longTitle = 'Keep unsaved edits when switching between task editors'
 const FIXTURE = [
   // Not finished: it waits out a usage limit, so it has no swipe.
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
-    status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
+    status: RUN_STATUS.waiting, finishedAt: undefined, seenAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
   }),
   // 13 finished tasks leave 8 unarchived cards even when all 5 archiving tests run before the
   // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.

@@ -139,7 +139,7 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   return {
     ...heading,
     subtitle: heading.subtitle || markAll.rows.length > 0
-      ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1">{heading.subtitle}<MarkAllReadButton all={markAll} /></span>
+      ? <span className="mb-2 flex flex-wrap items-center gap-x-3">{heading.subtitle}<MarkAllReadButton all={markAll} /></span>
       : undefined,
     ...taskListHeader({ ready: scope.ready, status: tabs }),
     secondaryActions: <TaskBulkActions surface="desktop" view={view} {...bulk} />,

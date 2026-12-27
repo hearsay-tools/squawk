@@ -20,7 +20,8 @@ let sharedProjectId: string
 let downFile: string
 let browser: AgentBrowser
 
-async function createFinishedRun(origin: string, projectId: string, task: string): Promise<string> {
+/** A finished task that the user has read, so its row is in the table. */
+async function createReadRun(origin: string, projectId: string, task: string): Promise<string> {
   const res = await fetch(`${origin}/api/v1/p/${projectId}/runs`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, workflow: 'quick-task' }),
   })
@@ -31,6 +32,10 @@ async function createFinishedRun(origin: string, projectId: string, task: string
     const run = await pollJson<{ status: string }>(`${origin}/api/v1/p/${projectId}/runs/${id}`, signal)
     return ['done', 'review', 'failed', 'cancelled'].includes(run.status) ? true : undefined
   }, () => `run ${id} on ${origin} did not finish`, { timeoutMs: 30_000 })
+  const read = await fetch(`${origin}/api/v1/p/${projectId}/runs/${id}/read`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ read: true }),
+  })
+  expect(read.status).toBe(200)
   return id
 }
 
@@ -89,8 +94,8 @@ afterAll(async () => {
 
 describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
   it('merges local and remote tasks sharing projectId, isolates bulk actions by host, and reflects stale/live transitions', async () => {
-    const localRunId = await createFinishedRun(mainOrigin, sharedProjectId, 'mock:cezar-done Local shared task')
-    const remoteRunId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')
+    const localRunId = await createReadRun(mainOrigin, sharedProjectId, 'mock:cezar-done Local shared task')
+    const remoteRunId = await createReadRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')
 
     browser.goto(`${mainOrigin}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
@@ -125,7 +130,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     )
 
     // Create a fresh live remote run, drop tunnel -> row becomes stale without reload, then recovers.
-    const liveRemoteId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote live recovery')
+    const liveRemoteId = await createReadRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote live recovery')
     browser.goto(`${mainOrigin}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
     writeFileSync(downFile, 'down', 'utf8')

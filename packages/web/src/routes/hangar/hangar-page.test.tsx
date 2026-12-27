@@ -40,6 +40,8 @@ const step = (id: string, name: string, status: ApiRun['steps'][number]['status'
 const failed = (extra: Partial<Task> = {}) => task('bad', 'Migrate the table', 9, { status: RUN_STATUS.failed, error: 'Type check failed\nin two files', ...extra })
 const three = () => [failed(), task('new', 'Checkout fix', 11), task('old', 'Nightly health', 10)]
 
+const ACME = makeProject('acme', 'Acme', { repoUrl: 'https://github.com/acme/app' })
+
 let api: InstalledApiRoutes
 const clients: QueryClient[] = []
 let tasks: Task[] = []
@@ -82,13 +84,13 @@ function startCockpit(list: Task[]) {
       referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread: unreadProjects, generation: 'g1', eventSeq: 1,
     }) },
     { path: /\/hosts\/projects$/, respond: () => jsonResponse(makeHostsProjectsResponse({
-      localProjects: [makeProject('acme', 'Acme')], hosts: host ? [makeHostProjectsEntry(host.id, host.state, [makeProject('acme', 'Acme')], host.label)] : [],
+      localProjects: [ACME], hosts: host ? [makeHostProjectsEntry(host.id, host.state, [ACME], host.label)] : [],
     })) },
     { path: /\/hosts\/runs-index(\?|$)/, respond: () => jsonResponse(makeHostsRunsIndexResponse({
       hosts: host ? [host] : [], runs: tasks.flatMap(item => item.hostId ? [{ ...summary(item), projectId: 'acme', hostId: item.hostId }] : []), eventSeq: ++eventSeq,
     })) },
     { path: /\/health$/, respond: () => jsonResponse(makeHealthResponse('acme')) },
-    { path: /\/api\/v1\/projects$/, respond: () => jsonResponse(makeProjectsResponse([makeProject('acme', 'Acme')])) },
+    { path: /\/api\/v1\/projects$/, respond: () => jsonResponse(makeProjectsResponse([ACME])) },
     { path: /\/providers/, respond: () => jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] }) },
     { path: /\/runners$/, respond: () => jsonResponse({ runners: [] }) },
     { path: /./, respond: () => jsonResponse({ runs: [], nextCursor: null, truncated: [] }) },
@@ -378,6 +380,38 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
+  it('sends at most four read marks at a time and marks every result', async () => {
+    startCockpit(Array.from({ length: 11 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
+    open(name)
+    await waitFor(() => expect(closedRows()).toHaveLength(10))
+    const waiting: (() => void)[] = []
+    let most = 0
+    gate = () => new Promise(resolve => {
+      waiting.push(() => resolve(jsonResponse({})))
+      most = Math.max(most, waiting.length)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 11' }))
+    await waitFor(() => expect(waiting).toHaveLength(4))
+    while (posts().length < 11 || waiting.length > 0) {
+      const sent = posts().length
+      await act(async () => waiting.shift()?.())
+      if (sent < 11) await waitFor(() => expect(posts()).toHaveLength(sent + 1))
+    }
+    expect(most).toBe(4)
+    expect(new Set(posts()).size).toBe(11)
+    await waitFor(() => expect(frame()).toBeNull())
+    expect(tasks.every(item => item.seenAt === SEEN)).toBe(true)
+  })
+
+  it('shows the state of a pull request on the row and in the open frame', async () => {
+    startCockpit([failed(), task('new', 'Checkout fix', 11, { pullRequestUrl: 'https://github.com/acme/app/pull/412' })])
+    api.prepend({ path: /\/p\/acme\/github\/ref-status/, respond: () => jsonResponse({ available: true, prs: { 412: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: null }) })
+    open(name)
+    await waitFor(() => expect(row('new').textContent).toContain('PR #412 ready to merge'))
+    fireEvent.click(row('new'))
+    expect(document.querySelector('[data-slot="result-details"]')?.textContent).toContain('PR #412 ready to merge')
+  })
+
   it('keeps a note of a result that was read elsewhere until the user goes on', async () => {
     startCockpit(three())
     const page = open(name)
@@ -530,6 +564,14 @@ describe('the results of another host', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(find('far2', 'lab')?.archived).toBe(false))
     expect(api.requests.filter(({ method }) => method === 'POST').every(({ url }) => url.includes('/hosts/lab/'))).toBe(true)
+  })
+
+  it('show the state of a pull request that their host knows', async () => {
+    host = lab()
+    startCockpit([task('far', 'Far away', 11, { hostId: 'lab', pullRequestUrl: 'https://github.com/acme/app/pull/7' }), failed({ hostId: 'lab' })])
+    api.prepend({ path: /\/hosts\/lab\/api\/v1\/p\/acme\/github\/ref-status/, respond: () => jsonResponse({ available: true, prs: { 7: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null }) })
+    open('workspace')
+    await waitFor(() => expect(row('far').textContent).toContain('PR #7 merged'))
   })
 
   it('has its actions off and says so while that host is offline, and sends it no request', async () => {

@@ -24,6 +24,23 @@ function refusal(rows: readonly Result[], answers: readonly PromiseSettledResult
   return `Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.${rest}`
 }
 
+const PARALLEL_WRITES = 4
+
+/** Runs one write for each row, a few at a time, so the other requests of the page still get
+ *  through. The answers are in the order of the rows. */
+async function settleAll(rows: readonly Result[], write: (row: Result) => Promise<unknown>) {
+  const answers: PromiseSettledResult<unknown>[] = []
+  const queue = rows.entries()
+  const work = async () => {
+    for (const [index, row] of queue) {
+      const [answer] = await Promise.allSettled([write(row)])
+      answers[index] = answer
+    }
+  }
+  await Promise.all(Array.from({ length: PARALLEL_WRITES }, work))
+  return answers
+}
+
 /** Marks exactly the results in view, one request each: a result that finishes meanwhile stays
  *  unread. A host that is offline takes no part. */
 export function useMarkAllRead(shown: readonly Result[]) {
@@ -36,7 +53,7 @@ export function useMarkAllRead(shown: readonly Result[]) {
     if (pending || rows.length === 0) return
     setPending(true)
     setError(null)
-    const answers = await Promise.allSettled(rows.map(row => setRunRead(runAddress(row.runId, row.address), true)))
+    const answers = await settleAll(rows, row => setRunRead(runAddress(row.runId, row.address), true))
     setAccepted(rows.flatMap((row, index) => answers[index]?.status === 'fulfilled' ? [row.key] : []))
     const refused = refusal(rows, answers)
     setError(refused)
@@ -54,9 +71,9 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
   if (rows.length === 0) return null
   const failed = rows.filter(row => row.run.status === 'failed').length
   return <>
-    <Button type="button" variant="outline" size="sm" data-slot="mark-all-read" disabled={pending} aria-busy={pending}
+    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-mx-1 px-1" disabled={pending} aria-busy={pending}
       onClick={() => { if (failed > 0) setAsking(true); else mark() }}>
-      Mark all read <Count value={rows.length} className="text-muted-foreground" />
+      <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>
     <AlertDialog open={asking} onOpenChange={setAsking}>
       <AlertDialogContent data-slot="mark-all-read-dialog">

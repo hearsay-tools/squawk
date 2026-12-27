@@ -58,7 +58,7 @@ export function DecisionWrite({ identity, title, children, ownStatus }: { title:
     <fieldset key={key} ref={fieldset} className="min-w-0 empty:hidden" disabled={busy} aria-busy={busy}>
       {busy && !ownStatus ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
       {children}
-      {error?.key === key ? <p role="alert" className="text-xs text-semantic-red">{error.message}</p> : null}
+      {error?.key === key ? <p role="alert" className="mt-2 text-xs text-semantic-red">{error.message}</p> : null}
     </fieldset>
   </WriteContext.Provider>
 }

@@ -1,4 +1,4 @@
-import { type ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -70,6 +70,7 @@ beforeAll(async () => {
     mkdirSync(repo, { recursive: true })
     initFixtureGitRepo(repo, name)
   }
+  execFileSync('git', ['-C', mainRepo, 'remote', 'add', 'origin', 'https://github.com/acme/shop.git'])
   seedRuns(mainRepo, seeds())
   seedRuns(remoteRepo, [result(REMOTE, 'Send the monthly statement twice a year', 50, { status: RUN_STATUS.failed, error: 'The mail server refused the login' })])
 
@@ -90,6 +91,8 @@ beforeAll(async () => {
   project = await bootProjectId(origin)
   browser = AgentBrowser.open(`e2e-hangar-${process.pid}`)
   browser.setViewport(1440, 900)
+  browser.goto(origin)
+  browser.routeJson('**/github/ref-status?*', { available: true, prs: { 412: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: null })
 }, 120_000)
 
 afterAll(async () => {
@@ -135,6 +138,7 @@ it('shows one failed and three finished results, and a move between them marks n
   browser.waitForFunction(`document.querySelector('${frame}').innerText.toLowerCase().includes('failed in verify')`)
   expect(heading()).toBe('1 failed result to read')
   expect(browser.count(row)).toBe(3)
+  browser.waitForFunction(`document.querySelector('${row}[data-run-id="${CHECKOUT}"]').innerText.includes('PR #412 ready to merge')`)
   pictures('unread')
   openIs(VERIFY)
   browser.waitForFunction(`document.querySelector('${frame} textarea') !== null`)
