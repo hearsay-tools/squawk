@@ -13,6 +13,7 @@ import { uuidFrom } from '../../core/uuid-from.ts';
 import { LIVE_STATUSES } from './card-helpers.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { closeQuestionCard, recordQuestionAnswer } from './question-cards.ts';
+import { detachBlockingCardFromBarrier } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import {
@@ -131,6 +132,10 @@ function hasMessageReceipt(runId: string, card: SupervisorCard): boolean {
     && values?.messageBinding === messageBinding({ runId, cardId: card.id, askSeq, token });
 }
 
+function queueRecoveredWake(run: RunRecord | undefined, via: unknown): boolean {
+  return !run?.archived && run?.status !== 'failed' && (via !== 'continue' || !atContinue.checkpoint(run));
+}
+
 export function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefined, runId: string, card: SupervisorCard): boolean {
   if (!hasMessageReceipt(runId, card)) return false;
   const run = store.getRun(runId);
@@ -138,7 +143,7 @@ export function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefin
   closeQuestionCard(store, waitEngine, runId, card.id, {
     phase: 'submitted', from: 'submitting', resolvedBy: 'operator', barrier: 'detach',
     answer: typeof answer === 'string' ? answer : undefined,
-    queueWake: !run?.archived && run?.status !== 'failed' && (card.submittedValues?.acceptedMessage !== 'continue' || !atContinue.checkpoint(run)),
+    queueWake: queueRecoveredWake(run, card.submittedValues?.acceptedMessage),
   });
   return true;
 }
@@ -151,7 +156,7 @@ export function repairMessageAnswers(store: RunStore, runId: string): void {
 
 /** A submitted card has shed its submit token. Only its saved outcome supplies the
  * delivery and retry identities; never use the incoming retry to fill in either. */
-export function repairMessageAnswer(store: RunStore, runId: string, card: SupervisorCard): void {
+export function repairMessageAnswer(store: RunStore, runId: string, card: SupervisorCard, waitEngine?: WaitEngine): void {
   const data = card.outcomeData;
   if (card.phase !== 'submitted' || card.kind !== 'question' || typeof data?.messageBinding !== 'string' || !data.messageBinding) return;
   if (data.acceptedMessage !== 'live' && data.acceptedMessage !== 'continue') return;
@@ -162,6 +167,11 @@ export function repairMessageAnswer(store: RunStore, runId: string, card: Superv
       resolvedBy: card.resolvedBy, outcomeSummary: card.outcomeSummary });
   }
   recordQuestionAnswer(store, runId, card, false);
+  // Startup reconciles the whole barrier separately. An explicit retry must finish
+  // the interrupted detach itself, even when the answer events already exist.
+  if (waitEngine) detachBlockingCardFromBarrier(store, waitEngine, runId, card.id, {
+    queueWake: queueRecoveredWake(store.getRun(runId), data.acceptedMessage),
+  });
 }
 
 /** A legacy native or saved ask can also have a queued parent answer. */

@@ -269,7 +269,7 @@ export class QuestionCards {
     const card = questionCardOfAsk(run, askSeq);
     if (!run || !card || !canReconcileMessage(run) || sendingMessage(card.submitToken)) return;
     if (card.phase === 'submitted') {
-      if (card.outcomeData?.messageBinding && this.claimFamily(run)) repairMessageAnswer(store, runId, card);
+      if (card.outcomeData?.messageBinding && this.claimFamily(run)) repairMessageAnswer(store, runId, card, this.host.waitEngine);
       return;
     }
     if (card.phase !== 'submitting' || !card.submittedValues?.messageBinding || !card.submitToken || !this.claimFamily(run)) return;

@@ -1,5 +1,6 @@
 import '../server/start-task-card.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +30,15 @@ async function ask() {
   }, new AbortController().signal);
   const card = store.getRun(id)!.cards![0]!;
   return { id, wire, card, askSeq: questionCardAskSeq(card)! };
+}
+
+async function addSibling(id: string, owed: boolean) {
+  const sibling = await manager.handleCardAction(id, {
+    action: 'set', kind: 'manual', title: 'Approve schema', blocking: true, notify: 'while-open',
+  }, toolGenerationOf(id));
+  if (!sibling.ok) throw new Error(sibling.message);
+  if (owed) await submitAsShown(manager, store, id, sibling.card.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
+  return sibling.card.id;
 }
 
 function stopBeforeClose() {
@@ -163,11 +173,7 @@ describe('message answer interrupted before card close', () => {
 
   it('delivers an owed sibling outcome once without replaying the image answer', async () => {
     const { id, wire, askSeq } = await ask();
-    const sibling = await manager.handleCardAction(id, {
-      action: 'set', kind: 'manual', title: 'Approve schema', blocking: true, notify: 'while-open',
-    }, toolGenerationOf(id));
-    if (!sibling.ok) throw new Error(sibling.message);
-    await submitAsShown(manager, store, id, sibling.card.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
+    await addSibling(id, true);
     expect(openCardBarrierWait(store.getRun(id))?.outcomes).toHaveLength(1);
     const stop = stopBeforeClose();
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('stop before close');
@@ -184,8 +190,9 @@ describe('message answer interrupted before card close', () => {
     expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
   });
 
-  it('repairs only the saved answer and retry ID on explicit archived access after card commit', async () => {
+  it.each(['none', 'open', 'owed'])('repairs and detaches the archived answer on explicit retry (sibling: %s)', async sibling => {
     const { id, askSeq, card, wire } = await ask();
+    const siblingId = sibling === 'none' ? undefined : await addSibling(id, sibling === 'owed');
     store.archive.setArchived(id, true);
     const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId: randomUUID() };
     const mismatch = { ...input, text: 'not the saved answer', answerInputId: randomUUID() };
@@ -197,19 +204,27 @@ describe('message answer interrupted before card close', () => {
     expect(disk[0].cards[0]).toMatchObject({ phase: 'submitted', outcomeData: { retryId: input.answerInputId } });
     await until(() => wire.inputs().includes('human-answer'));
     await restart(false, disk, events);
-    expect(store.eventLog.readEvents(id).filter(e => e.type === 'card.submitted' || e.type === 'supervisor-question-answer-bound')).toEqual([]);
+    const barrier = openCardBarrierWait(store.getRun(id));
+    expect(barrier?.cardIds).toContain(card.id);
+    expect(store.eventLog.readEvents(id).filter(e => (e.type === 'card.submitted' && e.cardId === card.id) || e.type === 'supervisor-question-answer-bound')).toEqual([]);
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       expect(manager.answerPendingQuestion(id, mismatch)).toMatchObject({ ok: false, code: 'stale_question' });
       expect(manager.answerPendingQuestion(id, input)).toEqual({ ok: true, askSeq, state: 'delivered' });
       const log = store.eventLog.readEvents(id);
-      expect(log.filter(e => e.type === 'card.submitted')).toMatchObject([{ cardId: card.id }]);
+      expect(log.filter(e => e.type === 'card.submitted' && e.cardId === card.id)).toHaveLength(1);
+      expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual(sibling === 'open' ? [siblingId] : undefined);
+      if (sibling === 'owed') expect(store.getRun(id)?.waits?.find(wait => wait.id === barrier?.id)).toMatchObject({
+        phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }],
+      });
       expect(log.filter(e => e.type === 'supervisor-question-answer-bound')).toMatchObject([{ askSeq, answerInputId: input.answerInputId }]);
       expect(log.filter(e => e.type === 'human-input-delivered')).toMatchObject([{ askSeq, answer }]);
       expect(store.getRun(id)?.archived).toBe(true);
       expect(manager.isActive(id)).toBe(false);
       expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
     }
+    store.archive.setArchived(id, false);
+    expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual(sibling === 'open' ? [siblingId] : undefined);
   });
 
   it('repairs missing answer bookkeeping and preserves the other open card and retry ID', async () => {
