@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { SessionHeaderContext, useSessionHeaderSlots } from './session-header'
 import { clearThreadScrollCaches, readThreadScroll, saveThreadScroll, saveThreadMeasurements } from './thread-scroll'
 import { ThreadRows, useThreadScroll, type ReaderScrollEvent, type ThreadRow } from './thread-scroller'
 
@@ -82,8 +83,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       const controls = useThreadScroll('r1')
       return (
         <main data-slot="main">
+          <header data-slot="run-header" />
           <section data-route="task-thread">
-            <header data-slot="run-header" />
             <div data-slot="thread-rows" ref={controls.attachContent} />
             <footer data-slot="thread-dock" />
           </section>
@@ -95,9 +96,80 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
 
     expect(observed.map((element) => element.getAttribute('data-slot'))).toEqual([
       'thread-rows',
-      'run-header',
       'thread-dock',
+      'run-header',
     ])
+  })
+
+  it('follows a header above the route that mounts late and then grows, but never moves a reader', () => {
+    const observers = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: () => void) {}
+      observe(element: Element) { observers.set(element, this.callback) }
+      disconnect() { for (const [element, callback] of observers) if (callback === this.callback) observers.delete(element) }
+    })
+    const Transcript = () => {
+      const controls = useThreadScroll('late-header')
+      return (
+        <section data-route="task-thread">
+          <div data-slot="thread-transcript"><div data-slot="thread-rows" ref={controls.attachContent} /></div>
+        </section>
+      )
+    }
+    const Layout = ({ header }: { header: boolean }) => {
+      const slots = useSessionHeaderSlots()
+      return (
+        <main data-slot="main">
+          <SessionHeaderContext.Provider value={slots.value}>
+            {header && <header data-slot="run-header"><span ref={slots.register.mobile} /></header>}
+            <Transcript />
+          </SessionHeaderContext.Provider>
+        </main>
+      )
+    }
+    const { rerender } = render(<Layout header={false} />)
+    const scroller = document.querySelector<HTMLElement>('[data-slot="thread-transcript"]')!
+    let height = 500
+    Object.defineProperties(scroller, { clientHeight: { get: () => height }, scrollHeight: { value: 2000 } })
+    const resize = (slot: string) => {
+      const notify = observers.get(document.querySelector(`[data-slot="${slot}"]`)!)
+      expect(notify).toBeDefined()
+      act(() => notify!())
+    }
+    resize('thread-rows')
+    expect(scroller.scrollTop).toBe(1500)
+
+    // The header takes its height from the transcript, whose rows keep their size.
+    rerender(<Layout header />)
+    height = 456
+    resize('run-header')
+    expect(scroller.scrollTop).toBe(1544)
+
+    fireEvent.wheel(scroller, { deltaY: -500 })
+    scroller.scrollTop = 1000
+    fireEvent.scroll(scroller)
+    height = 412
+    resize('run-header')
+    expect(scroller.scrollTop).toBe(1000)
+  })
+
+  it('does not follow the task header from a panel transcript', () => {
+    const observed: Element[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      observe(element: Element) { observed.push(element) }
+      disconnect() {}
+    })
+    const Harness = () => {
+      const controls = useThreadScroll('panel', { surface: 'panel' })
+      return (
+        <main data-slot="main">
+          <header data-slot="run-header" />
+          <div data-slot="transcript-viewport"><div data-slot="thread-rows" ref={controls.attachContent} /></div>
+        </main>
+      )
+    }
+    render(<Harness />)
+    expect(observed.map((element) => element.getAttribute('data-slot'))).toEqual(['thread-rows'])
   })
 
   it('observes footer content instead of the jump row when the review dock grows', () => {

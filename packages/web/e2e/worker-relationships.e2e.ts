@@ -226,6 +226,8 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     browser.waitForFunction(`document.body.textContent.includes('Pass 40:')`)
     const link = '[data-slot="mobile-parent-task-link"]'
     browser.waitForFunction(`document.querySelector('${link}') !== null`)
+    // The chip's count comes from the workspace run index, after the bar itself.
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="others-waiting"]') !== null`)
     browser.evaluate(`(() => { const transcript = document.querySelector('[data-slot="thread-transcript"]'); transcript.scrollTop = transcript.scrollHeight; })()`)
     const facts = waitForSettledSample(browser, `(() => {
       const main = document.querySelector('[data-slot="main"]'), transcript = document.querySelector('[data-slot="thread-transcript"]'), link = document.querySelector('${link}');
@@ -275,6 +277,42 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     expect(browser.count(link)).toBe(0)
   }, 120_000)
 }
+
+it('keeps a long worker transcript at the bottom when its parent record adds a header row late', () => {
+  browser.setViewport(320, 800)
+  // A full load drops any cached parent record; the hold then covers the first read of it.
+  browser.goto(`${base}${route(emptyId)}`)
+  browser.waitForFunction(`document.querySelector('[data-route="task-thread"][data-run-id="${emptyId}"]') !== null`)
+  browser.evaluate(`(() => { const original = window.fetch.bind(window)
+    const hold = { held: 0, release: null }; const released = new Promise(resolve => { hold.release = resolve })
+    window.__parentHold = hold
+    window.fetch = async (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (url.pathname.endsWith('/runs/${parentId}')) { hold.held++; await released }
+      return original(input, options)
+    }; return true })()`)
+  browser.evaluate(`history.pushState({}, '', '${route(longWorkerId)}'); window.dispatchEvent(new PopStateEvent('popstate')); true`)
+  browser.waitForFunction(`document.body.textContent.includes('Pass 40:') && window.__parentHold.held > 0`)
+  const sample = `(() => {
+    const transcript = document.querySelector('[data-slot="thread-transcript"]')
+    return { bottomGap: transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight, viewport: transcript.clientHeight,
+      switchers: document.querySelectorAll('[data-slot="sibling-worker-switcher"]').length }
+  })()`
+  type Sample = { bottomGap: number; viewport: number; switchers: number }
+  browser.evaluate(`(() => { const transcript = document.querySelector('[data-slot="thread-transcript"]'); transcript.scrollTop = transcript.scrollHeight; })()`)
+  const before = waitForSettledSample(browser, sample) as Sample
+  expect(before.switchers).toBe(0)
+  expect(before.bottomGap).toBeLessThanOrEqual(1)
+  browser.screenshot(join(artifacts, 'worker-late-header-before.png'), { viewport: true })
+  browser.evaluate(`window.__parentHold.release(); true`)
+  browser.waitForFunction(`document.querySelector('[data-slot="sibling-worker-switcher"]') !== null`)
+  const after = waitForSettledSample(browser, sample) as Sample
+  browser.screenshot(join(artifacts, 'worker-late-header-after.png'), { viewport: true })
+  observations.push({ case: 'late parent record', before, after })
+  // The row must take room from the transcript, or this case proves nothing.
+  expect(after.viewport).toBeLessThan(before.viewport)
+  expect(after.bottomGap).toBeLessThanOrEqual(1)
+}, 120_000)
 
 it('shows unavailable parent with retry, successful empty state, worker wait and preserved human ask attribution', () => {
   browser.setViewport(1440, 900)

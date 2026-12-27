@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,6 +10,7 @@ import type { VirtualizerHandle } from 'virtua'
 import { flushSync } from 'react-dom'
 
 import { isCockpitE2e } from '@/lib/e2e-mode'
+import { SessionHeaderContext } from './session-header'
 import { dockedHeaderHeight } from './session-viewport'
 import {
   NEAR_BOTTOM_SLACK_PX,
@@ -595,6 +597,23 @@ export function useThreadScroll(
     applyArrival()
   }, [contentEl, applyArrival])
 
+  /** Content, header or footer changed size: re-apply the pending restore or the stick. */
+  const onLayoutResize = useCallback(() => {
+    const scroller = scrollElRef.current
+    if (!scroller) return
+    const pending = pendingRestoreRef.current
+    if (pending !== null) {
+      const maxTop = scroller.scrollHeight - scroller.clientHeight
+      setOffset(Math.min(pending, maxTop))
+      if (maxTop >= pending) pendingRestoreRef.current = null // reached — restore done
+    } else if (flatAnchorSettleRef.current) {
+      alignFlatHistoryAnchor(scroller)
+    } else if (stuckRef.current) {
+      toBottom()
+    }
+    setPillVisible(!isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX))
+  }, [alignFlatHistoryAnchor, setOffset, toBottom])
+
   useEffect(() => {
     const scroller = scrollElRef.current
     const content = contentEl
@@ -840,27 +859,13 @@ export function useThreadScroll(
     // arrival-only behavior there, which is exactly what component tests exercise.
     let observer: ResizeObserver | undefined
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        const pending = pendingRestoreRef.current
-        if (pending !== null) {
-          const maxTop = scroller.scrollHeight - scroller.clientHeight
-          setOffset(Math.min(pending, maxTop))
-          if (maxTop >= pending) pendingRestoreRef.current = null // reached — restore done
-        } else if (flatAnchorSettleRef.current) {
-          alignFlatHistoryAnchor(scroller)
-        } else if (stuckRef.current) {
-          toBottom()
-        }
-        setPillVisible(!isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX))
-      })
+      observer = new ResizeObserver(onLayoutResize)
       observer.observe(content)
       const route = content.closest<HTMLElement>('[data-route="task-thread"]')
-      const header = route?.querySelector<HTMLElement>('[data-slot="run-header"]')
       // The jump row changes dock height when a programmatic scroll reveals it.
       // Observing that row would re-pin Ctrl+F, focus, and scrollIntoView to the tail.
       const footer = route?.querySelector<HTMLElement>('[data-slot="thread-footer-content"]')
         ?? route?.querySelector<HTMLElement>('[data-slot="thread-dock"]')
-      if (header) observer.observe(header)
       if (footer) observer.observe(footer)
     }
 
@@ -877,7 +882,20 @@ export function useThreadScroll(
       scroller.removeEventListener('keydown', onKey)
       observer?.disconnect()
     }
-  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, alignFlatHistoryAnchor, clearFlatAnchorSettle, setOffset, toBottom, ownsMeasurementRestore, bumpFocus, emitReaderScroll])
+  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, clearFlatAnchorSettle, ownsMeasurementRestore, bumpFocus, emitReaderScroll, onLayoutResize])
+
+  // The task layout renders the run header above this route, and it can mount after the rows.
+  // Its height takes room from the transcript, so a late header row must keep the tail in view.
+  const headerSlots = useContext(SessionHeaderContext)
+  const headerShown = headerSlots.desktop ?? headerSlots.mobile
+  useEffect(() => {
+    if (surface !== 'document' || !contentEl || typeof ResizeObserver === 'undefined') return
+    const header = contentEl.closest('[data-slot="main"]')?.querySelector('[data-slot="run-header"]')
+    if (!header) return
+    const observer = new ResizeObserver(onLayoutResize)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [surface, contentEl, headerShown, onLayoutResize])
 
   return { attachContent, scrollElRef, virtualizerRef, restoreMeasurements, ownsMeasurementRestore, pillVisible, jumpToLatest, jumpToRow, loadOlder, restickIfStuck, subscribeReaderScroll }
 }
