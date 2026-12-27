@@ -29,9 +29,10 @@ export type CgroupLevel = {
   identity: string;
   memoryCurrent: number | null;
   memoryMax: number | null | undefined;
+  memoryLimit: 'finite' | 'unlimited' | 'absent' | 'unavailable';
   cpuUsageUsec: number | null;
   cpuCapacityCores: number | null;
-  cpuLimit: 'finite' | 'unlimited' | 'unavailable';
+  cpuLimit: 'finite' | 'unlimited' | 'absent' | 'unavailable';
 };
 
 export type LinuxDiscovery = {
@@ -106,7 +107,8 @@ export function parseCpuMax(text: string, _fallbackCores: number): number | null
   if (!quotaText || !periodText) return undefined;
   const quota = quotaText === 'max' ? null : parseInteger(quotaText);
   const period = parseInteger(periodText);
-  if (quota === undefined || period === null || period <= 0) return undefined;
+  if (quotaText !== 'max' && quota === null) return undefined;
+  if (period === null || period <= 0) return undefined;
   if (quota === null) return null;
   return quota > 0 ? quota / period : undefined;
 }
@@ -182,37 +184,57 @@ export async function discoverLinuxCgroup(fs: LinuxFs = realLinuxFs, signal?: Ab
   const levels: CgroupLevel[] = [];
   let path = scope;
   for (let depth = 0; depth < MAX_LEVELS && isWithin(path, mount.mountPoint); depth += 1) {
-    levels.push(await readLevel(path, fs, signal));
+    levels.push(await readLevel(path, fs, signal, path === mount.mountPoint));
     if (path === mount.mountPoint) break;
     path = posix.dirname(path);
   }
   let membershipAfter: string; let mountsAfter: string;
   try { membershipAfter = await fs.read('/proc/self/cgroup', MAX_TEXT_BYTES, signal); mountsAfter = await fs.read('/proc/self/mountinfo', MAX_TEXT_BYTES, signal); } catch { return null; }
   if (membershipAfter !== membership || mountsAfter !== mounts) return null;
-  return { mountPoint: mount.mountPoint, scope, levels, reachedMountRoot: path === mount.mountPoint };
+  return { mountPoint: mount.mountPoint, scope, levels, reachedMountRoot: levels.at(-1)?.path === mount.mountPoint };
 }
 
-async function readLevel(path: string, fs: LinuxFs, signal?: AbortSignal): Promise<CgroupLevel> {
-  const read = async (name: string): Promise<string | null> => { try { return await fs.read(join(path, name), MAX_TEXT_BYTES, signal); } catch { return null; } };
-  const cpuMax = await read('cpu.max');
-  const cpuset = await read('cpuset.cpus.effective');
-  const cpusetCount = cpuset === null ? null : parseCpuSet(cpuset);
-  const parsedCpuMax = cpuMax === null ? undefined : parseCpuMax(cpuMax, cpusetCount ?? fs.cpuTopology());
-  const cpuLimit = cpuMax === null || parsedCpuMax === undefined ? 'unavailable' : parsedCpuMax === null ? 'unlimited' : 'finite';
-  const capacity = cpuLimit === 'unavailable' ? null : cpuLimit === 'unlimited' && cpusetCount === null ? null : cpuLimit === 'unlimited' ? cpusetCount : Math.min(parsedCpuMax!, cpusetCount ?? parsedCpuMax!);
-  const memoryMaxText = await read('memory.max');
-  return {
-    path,
-    identity: `${path}|${cpuMax ?? 'missing'}|${cpuset ?? 'missing'}|${memoryMaxText ?? 'missing'}`,
-    memoryCurrent: parseRequired(await read('memory.current')),
-    memoryMax: memoryMaxText === null ? undefined : parseCgroupMax(memoryMaxText),
-    cpuUsageUsec: parseCpuUsage(await read('cpu.stat')),
-    cpuCapacityCores: capacity,
-    cpuLimit,
-  };
+type FieldResult = { state: 'ok'; value: string } | { state: 'absent' | 'unavailable' };
+async function readLevel(path: string, fs: LinuxFs, signal?: AbortSignal, isRoot = false): Promise<CgroupLevel> {
+  const read = (name: string) => readLevelField(path, name, fs, signal, isRoot);
+  const [cpuMaxRead, cpusetRead, cpuStatRead, memoryMaxRead, memoryCurrentRead] = await Promise.all([read('cpu.max'), read('cpuset.cpus.effective'), read('cpu.stat'), read('memory.max'), read('memory.current')]);
+  const cpu = deriveCpuLevel(cpuMaxRead, cpusetRead, cpuStatRead, fs);
+  const memory = deriveMemoryLevel(memoryMaxRead, memoryCurrentRead);
+  return { path, identity: `${path}|${cpu.rawMax}|${cpu.rawSet}|${memory.rawMax}`, ...cpu, ...memory };
+}
+function deriveCpuLevel(cpuMaxRead: FieldResult, cpusetRead: FieldResult, cpuStatRead: FieldResult, fs: LinuxFs): Pick<CgroupLevel, 'cpuUsageUsec' | 'cpuCapacityCores' | 'cpuLimit'> & { rawMax: string; rawSet: string } {
+  const rawMax = cpuMaxRead.state === 'ok' ? cpuMaxRead.value : 'missing';
+  const rawSet = cpusetRead.state === 'ok' ? cpusetRead.value : 'missing';
+  const cpusetCount = cpusetRead.state === 'ok' ? parseCpuSet(cpusetRead.value) : null;
+  const cpusetMalformed = cpusetRead.state === 'ok' && cpusetCount === null;
+  const topology = fs.cpuTopology();
+  const parsed = cpuMaxRead.state === 'ok' ? parseCpuMax(cpuMaxRead.value, cpusetCount ?? topology) : undefined;
+  const cpuLimit = resolveCpuLimit(cpuMaxRead, cpusetRead, parsed, cpusetCount, cpusetMalformed, topology);
+  const capacity = cpuLimit === 'unavailable' || cpuLimit === 'absent'
+    ? null
+    : parsed === null
+      ? cpusetCount
+      : cpuLimit === 'unlimited'
+        ? cpusetCount
+        : Math.min(parsed!, cpusetCount ?? parsed!);
+  return { rawMax, rawSet, cpuUsageUsec: cpuStatRead.state === 'ok' ? parseCpuUsage(cpuStatRead.value) : null, cpuCapacityCores: capacity, cpuLimit };
+}
+function deriveMemoryLevel(memoryMaxRead: FieldResult, memoryCurrentRead: FieldResult): Pick<CgroupLevel, 'memoryCurrent' | 'memoryMax' | 'memoryLimit'> & { rawMax: string } {
+  const rawMax = memoryMaxRead.state === 'ok' ? memoryMaxRead.value : 'missing'; const parsed = memoryMaxRead.state === 'ok' ? parseCgroupMax(memoryMaxRead.value) : undefined;
+  const memoryLimit = memoryMaxRead.state === 'absent' ? 'absent' : memoryMaxRead.state === 'unavailable' || parsed === undefined ? 'unavailable' : parsed === null ? 'unlimited' : 'finite';
+  return { rawMax, memoryCurrent: memoryCurrentRead.state === 'ok' ? parseInteger(memoryCurrentRead.value) : null, memoryMax: memoryLimit === 'finite' ? parsed! : memoryLimit === 'unlimited' ? null : undefined, memoryLimit };
+}
+async function readLevelField(path: string, name: string, fs: LinuxFs, signal: AbortSignal | undefined, isRoot: boolean): Promise<FieldResult> {
+  try { return { state: 'ok', value: await fs.read(join(path, name), MAX_TEXT_BYTES, signal) }; }
+  catch (error) { return { state: isRoot && (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unavailable' }; }
+}
+function resolveCpuLimit(cpuMax: FieldResult, cpuset: FieldResult, parsed: number | null | undefined, cpusetCount: number | null, cpusetMalformed: boolean, topology: number): CgroupLevel['cpuLimit'] {
+  if (cpuMax.state === 'absent') return 'absent';
+  if (cpuMax.state === 'unavailable' || parsed === undefined || cpusetMalformed || cpusetCount === null && cpuset.state === 'unavailable') return 'unavailable';
+  if (parsed === null) return cpusetCount === null || cpusetCount >= topology ? 'unlimited' : 'finite';
+  return 'finite';
 }
 
-function parseRequired(text: string | null): number | null { return text === null ? null : parseInteger(text); }
 function parseCpuUsage(text: string | null): number | null {
   if (text === null) return null;
   const line = text.split('\n').find(value => /^usage_usec\s+/.test(value));
@@ -239,9 +261,9 @@ function unknownLinuxMeasurement(): LinuxMeasurement {
 }
 
 async function measureMemory(fs: LinuxFs, discovery: LinuxDiscovery | null): Promise<LinuxMemoryMeasurement> {
-  const unreadable = discovery?.levels.some(level => level.memoryMax === undefined && level.path !== discovery.mountPoint) ?? false;
+  const unreadable = discovery?.levels.some(level => level.memoryLimit === 'unavailable') ?? false;
   if (unreadable) return { metric: { kind: 'unavailable', reason: 'constrained memory limit unavailable' } };
-  const constrained = discovery?.levels.filter(level => level.memoryMax !== null) ?? [];
+  const constrained = discovery?.levels.filter(level => level.memoryLimit === 'finite') ?? [];
   if (constrained.length > 0) {
     const valid = constrained.filter(level => level.memoryMax !== null && level.memoryMax !== undefined && level.memoryMax > 0 && level.memoryCurrent !== null);
     if (valid.length !== constrained.length) return { metric: { kind: 'unavailable', reason: 'constrained counters unavailable' } };
@@ -272,35 +294,52 @@ async function measureCpu(fs: LinuxFs, discovery: LinuxDiscovery | null, baselin
   return measureHostCpu(fs, baselines, elapsedMs);
 }
 function hasInvalidCpuScope(discovery: LinuxDiscovery | null): boolean {
-  return discovery?.levels.some(level => level.path !== discovery.mountPoint && (level.cpuLimit === 'unavailable' || level.cpuLimit === 'finite' && level.cpuUsageUsec === null)) ?? false;
+  return discovery?.levels.some(level => level.cpuLimit === 'unavailable'
+    || level.cpuLimit === 'finite' && level.cpuUsageUsec === null
+    || level.path !== discovery.mountPoint && level.cpuLimit === 'absent') ?? false;
 }
 function unavailableCpu(reason: string): { measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> } {
   return { measurement: { counter: null, metric: { kind: 'unavailable', reason }, identity: null }, baselines: {} };
 }
 function measureConstrainedCpu(levels: CgroupLevel[], baselines: Record<string, CpuBaseline>, elapsedMs: number): { measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> } {
-  let best: { level: CgroupLevel; utilization: number } | null = null; const next: Record<string, CpuBaseline> = {};
+  let best: { level: CgroupLevel; utilization: number } | null = null;
+  let warming = false;
+  const next: Record<string, CpuBaseline> = {};
   for (const level of levels) {
-    const counter = level.cpuUsageUsec!; const prior = baselines[level.identity]; next[level.identity] = { primary: counter };
-    if (!prior || counter < prior.primary || elapsedMs <= 0 || level.cpuCapacityCores! <= 0) continue;
+    const counter = level.cpuUsageUsec!;
+    const prior = baselines[level.identity];
+    next[level.identity] = { primary: counter };
+    if (!prior || counter < prior.primary || elapsedMs <= 0 || level.cpuCapacityCores! <= 0) {
+      warming = true;
+      continue;
+    }
     const utilization = (counter - prior.primary) / (elapsedMs * 1000 * level.cpuCapacityCores!);
-    if (Number.isFinite(utilization) && utilization >= 0 && (!best || utilization > best.utilization)) best = { level, utilization: Math.min(1, utilization) };
+    if (!Number.isFinite(utilization) || utilization < 0) {
+      warming = true;
+      continue;
+    }
+    if (!best || utilization > best.utilization) best = { level, utilization: Math.min(1, utilization) };
   }
-  if (!best) return { measurement: { counter: null, metric: { kind: 'unavailable', reason: 'warming' }, identity: null }, baselines: next };
+  if (warming || !best) return { measurement: { counter: null, metric: { kind: 'unavailable', reason: 'warming' }, identity: null }, baselines: next };
   return { measurement: { counter: next[best.level.identity]!, metric: { kind: 'available', utilization: best.utilization, capacityCores: best.level.cpuCapacityCores!, source: opaqueSource('cgroup-v2', best.level.identity) }, identity: best.level.identity }, baselines: next };
 }
 async function measureHostCpu(fs: LinuxFs, baselines: Record<string, CpuBaseline>, elapsedMs: number): Promise<{ measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> }> {
   let stat: CpuCounter | null; try { stat = parseProcStatCpu(await fs.read('/proc/stat', MAX_TEXT_BYTES)); } catch { stat = null; }
   if (!stat) return unavailableCpu('host cpu unavailable');
-  const identity = `host-cpu:${fs.cpuTopology()}`; const prior = baselines[identity]; const next = { [identity]: { primary: stat.total, secondary: stat.idle } };
+  const topology = fs.cpuTopology();
+  const identity = `host-cpu:${topology}`; const prior = baselines[identity]; const next = { [identity]: { primary: stat.total, secondary: stat.idle } };
   if (!prior || stat.total < prior.primary || stat.idle < (prior.secondary ?? prior.primary) || elapsedMs <= 0) return { measurement: { counter: next[identity]!, metric: { kind: 'unavailable', reason: 'warming' }, identity }, baselines: next };
-  const totalDelta = stat.total - prior.primary; const busyDelta = totalDelta - (stat.idle - (prior.secondary ?? prior.primary));
-  if (totalDelta <= 0 || busyDelta < 0) return { measurement: { counter: next[identity]!, metric: { kind: 'unavailable', reason: 'cpu interval invalid' }, identity }, baselines: next };
-  return { measurement: { counter: next[identity]!, metric: { kind: 'available', utilization: Math.min(1, busyDelta / totalDelta), capacityCores: fs.cpuTopology(), source: opaqueSource('host', 'host-cpu') }, identity }, baselines: next };
+  const totalDelta = stat.total - prior.primary; const idleDelta = stat.idle - (prior.secondary ?? prior.primary); const busyDelta = totalDelta - idleDelta;
+  if (totalDelta <= 0 || idleDelta < 0 || busyDelta < 0) return { measurement: { counter: next[identity]!, metric: { kind: 'unavailable', reason: 'cpu interval invalid' }, identity }, baselines: next };
+  return { measurement: { counter: next[identity]!, metric: { kind: 'available', utilization: Math.min(1, busyDelta / totalDelta), capacityCores: topology, source: opaqueSource('host', 'host-cpu') }, identity }, baselines: next };
 }
 
-export type PortableCpuState = { total: number; idle: number };
-export function measurePortable(kind: 'darwin' | 'win32', previous?: PortableCpuState, rows = cpus()): { cpu: CpuResource; memory: MemoryResource; state: PortableCpuState } { const total = rows.reduce((sum, row) => sum + row.times.user + row.times.nice + row.times.sys + row.times.irq + row.times.idle, 0); const idle = rows.reduce((sum, row) => sum + row.times.idle, 0); const state = { total, idle };
-  const cpu = !previous || total <= previous.total || idle < previous.idle ? { kind: 'unavailable' as const, reason: 'warming' } : { kind: 'available' as const, utilization: Math.min(1, (total - previous.total - (idle - previous.idle)) / (total - previous.total)), capacityCores: Math.max(1, rows.length), source: { kind: 'host' as const, scope: 'host', identity: `${kind}-cpu` } };
+export type PortableCpuState = { total: number; idle: number; capacity: number; atMs: number };
+export function measurePortable(kind: 'darwin' | 'win32', previous?: PortableCpuState, rows = cpus(), nowMs = Date.now()): { cpu: CpuResource; memory: MemoryResource; state: PortableCpuState } { const total = rows.reduce((sum, row) => sum + row.times.user + row.times.nice + row.times.sys + row.times.irq + row.times.idle, 0); const idle = rows.reduce((sum, row) => sum + row.times.idle, 0); const capacity = Math.max(1, rows.length); const state = { total, idle, capacity, atMs: nowMs };
+  const totalDelta = previous ? total - previous.total : 0; const idleDelta = previous ? idle - previous.idle : 0; const busyDelta = totalDelta - idleDelta;
+  const cpu = !previous || nowMs - previous.atMs >= 6_000 || capacity !== previous.capacity || totalDelta <= 0 || idleDelta < 0 || busyDelta < 0
+    ? { kind: 'unavailable' as const, reason: 'warming' }
+    : { kind: 'available' as const, utilization: Math.min(1, busyDelta / totalDelta), capacityCores: capacity, source: { kind: 'host' as const, scope: 'host', identity: `${kind}-cpu` } };
   const totalBytes = totalmem(); const availableBytes = Math.min(totalBytes, freemem()); const usedBytes = totalBytes - availableBytes;
   return { cpu, memory: { kind: 'available', usedBytes, totalBytes, availableBytes, utilization: usedBytes / totalBytes, headroomBytes: availableBytes, source: { kind: 'host', scope: 'host', identity: `${kind}-memory` } }, state };
 }
@@ -308,6 +347,28 @@ export function measurePortable(kind: 'darwin' | 'win32', previous?: PortableCpu
 async function boundedAsyncRead(path: string, maxBytes: number, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw new Error('aborted');
   const handle = await open(path, 'r');
-  try { const buffer = Buffer.allocUnsafe(maxBytes); const result = await handle.read(buffer, 0, maxBytes, 0); if (signal?.aborted) throw new Error('aborted'); return buffer.subarray(0, result.bytesRead).toString('utf8'); }
-  finally { await handle.close(); }
+  let closePromise: Promise<void> | null = null;
+  const close = () => {
+    if (!closePromise) closePromise = handle.close().then(() => undefined, () => undefined);
+    return closePromise;
+  };
+  const abort = () => { void close(); };
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      if (signal?.aborted) throw new Error('aborted');
+      const result = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (result.bytesRead === 0) break;
+      offset += result.bytesRead;
+    }
+    if (signal?.aborted) throw new Error('aborted');
+    if (offset > maxBytes) throw new Error('bounded read exceeded');
+    return buffer.subarray(0, offset).toString('utf8');
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    await close();
+  }
 }
+export const boundedReadForTest = boundedAsyncRead;

@@ -51,7 +51,11 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
     }
   };
   const startObservation = (myGeneration: number) => {
-    if (physicalInFlight || myGeneration !== generation || !listeners.size || !source) return;
+    if (physicalInFlight) {
+      if (myGeneration === generation && listeners.size) pendingStart = true;
+      return;
+    }
+    if (myGeneration !== generation || !listeners.size || !source) return;
     physicalInFlight = true;
     pendingStart = false;
     const mySource = source;
@@ -143,12 +147,26 @@ function createLinuxSource(): HostResourceSource {
   let lastAt = 0;
   let controller: AbortController | null = null;
   return {
-    observe: async () => { controller = new AbortController(); const now = Number(process.hrtime.bigint() / 1_000_000n); const elapsed = lastAt === 0 ? 0 : now - lastAt; const result = await measureLinux(realLinuxFs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, controller.signal); lastAt = now; baselines = result.baselines; controller = null; return { cpu: result.cpu.metric, memory: result.memory.metric }; },
+    observe: async () => {
+      const runController = new AbortController();
+      controller = runController;
+      try {
+        const now = Number(process.hrtime.bigint() / 1_000_000n);
+        const elapsed = lastAt === 0 ? 0 : now - lastAt;
+        const result = await measureLinux(realLinuxFs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, runController.signal);
+        if (runController.signal.aborted) throw new Error('aborted');
+        lastAt = now;
+        baselines = result.baselines;
+        return { cpu: result.cpu.metric, memory: result.memory.metric };
+      } finally {
+        if (controller === runController) controller = null;
+      }
+    },
     cancel: () => controller?.abort(),
   };
 }
 function createPortableSource(kind: 'darwin' | 'win32'): HostResourceSource {
   let state: PortableCpuState | undefined;
-  return { observe: async () => { const result = measurePortable(kind, state); state = result.state; return { cpu: result.cpu, memory: result.memory }; } };
+  return { observe: async () => { const now = Date.now(); const result = measurePortable(kind, state, undefined, now); state = result.state; return { cpu: result.cpu, memory: result.memory }; } };
 }
 const singleton = createHostResourceSampler();

@@ -113,7 +113,8 @@ describe('Linux constrained CPU validity', () => {
     files['/sys/cgroup/work/cpu.max'] = '50000 100000\n';
     delete files['/sys/cgroup/work/cpu.stat'];
     const missingCounter = await measureLinux(fs, {}, 0, 0);
-    expect(missingCounter.cpu.metric).toMatchObject({ kind: 'unavailable' });
+    expect(missingCounter.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'cgroup cpu constraint unavailable' });
+    expect(Object.keys(missingCounter.baselines)).toHaveLength(0);
     expect(missingCounter.memory.metric).toMatchObject({ kind: 'available', utilization: .75 });
   });
 });
@@ -133,6 +134,18 @@ describe('Linux CPU set constraints', () => {
     const discovery = await discoverLinuxCgroup(fs);
     expect(discovery?.levels[0]).toMatchObject({ cpuLimit: 'finite', cpuCapacityCores: 2 });
     expect(discovery?.levels[1]).toMatchObject({ cpuLimit: 'unlimited', cpuCapacityCores: 4 });
+    files['/sys/cgroup/work/cpuset.cpus.effective'] = '0-3\n';
+    files['/proc/stat'] = 'cpu 100 0 100 300\n';
+    const fullFirst = await measureLinux(fs, {}, 0, 0);
+    files['/proc/stat'] = 'cpu 150 0 150 400\n';
+    const fullSecond = await measureLinux(fs, fullFirst.baselines, 2000, 2000);
+    expect(fullSecond.cpu.metric).toMatchObject({ kind: 'available', capacityCores: 4, source: { kind: 'host' } });
+    files['/sys/cgroup/work/cpuset.cpus.effective'] = '0-1\n';
+    files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 100\n';
+    const limitedFirst = await measureLinux(fs, {}, 0, 0);
+    files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 110\n';
+    const limitedSecond = await measureLinux(fs, limitedFirst.baselines, 2000, 2000);
+    expect(limitedSecond.cpu.metric).toMatchObject({ kind: 'available', capacityCores: 2, source: { kind: 'cgroup-v2' } });
   });
 });
 
