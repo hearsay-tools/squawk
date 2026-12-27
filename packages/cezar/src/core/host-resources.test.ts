@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as linux from './host-resources-linux.ts';
 import { createLinuxSource, createHostResourceSampler, type Observation } from './host-resources.ts';
 
 const available: Observation = {
@@ -79,6 +80,26 @@ describe('host resource sampler lifecycle', () => {
 });
 
 describe('production Linux source', () => {
+  it('passes the real Linux filesystem and monotonic milliseconds by default', async () => {
+    const failure = new Error('probe stopped');
+    const measure = vi.spyOn(linux, 'measureLinux').mockRejectedValue(failure);
+    try {
+      const source = createLinuxSource();
+      const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(12_345_678_901n);
+      let observation: Promise<Observation>;
+      try {
+        observation = source.observe();
+      } finally {
+        clock.mockRestore();
+      }
+      await expect(observation).rejects.toBe(failure);
+      expect(measure.mock.calls[0]?.[0]).toBe(linux.realLinuxFs);
+      expect(measure.mock.calls[0]?.[2]).toBe(12_345);
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
   it('resets continuity after a stale gap, cancellation and a rejected observation', async () => {
     let now = 0;
     let fail = false;
