@@ -173,6 +173,23 @@ describe('RunManager agent-profile resolution', () => {
     expect(resolved.accountHome).toBeUndefined();
   });
 
+  it('treats a Windows case-only account path change as a changed selection', async () => {
+    if (process.platform !== 'win32') return;
+    const physical = join(home, 'codex-case-sensitive');
+    mkdirSync(physical, { recursive: true });
+    writeFileSync(join(physical, 'settings.json'), '{}', 'utf8');
+    const caseTwin = physical.replace(/[a-z]/, character => character.toUpperCase());
+    expect(caseTwin).not.toBe(physical);
+    await mergeWriteAgentAccounts(state => {
+      state.accounts.push({ id: 'case-twin', provider: 'codex', configDir: caseTwin, label: 'case-twin', addedAt: '' });
+    }, testHome());
+    await selectAccount('codex', 'case-twin');
+    const resolved = await resolveStepEnv(newRun().id, 'codex');
+    expect(resolved.profileId).toBe('case-twin');
+    expect(resolved.env.CODEX_HOME).toBe(caseTwin);
+    expect(resolved.accountHome).toBeUndefined();
+  });
+
   it('does not restore the default trusted home for an invalid named selection', async () => {
     await selectAccount('codex', 'missing');
     const resolved = await resolveStepEnv(newRun().id, 'codex');
