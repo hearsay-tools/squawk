@@ -1,7 +1,7 @@
 import { type Stats, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { RunnerEnv } from './runner-definition.ts';
-import { parseConfigContent } from '../agent-config/model-settings/shared.ts';
+import { parseConfigContent } from './config-content.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
