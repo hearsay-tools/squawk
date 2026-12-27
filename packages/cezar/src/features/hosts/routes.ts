@@ -304,8 +304,8 @@ function readSingleLocalProjectSignal(
     : projects.peek(project.id);
   try {
     const result = owned
-      ? owned.store.queries.listRunSummaries({ archivedWindow: 0, roots: true })
-      : readRunIndexFromDisk(dataDir, { archivedWindow: 0, roots: true });
+      ? owned.store.queries.listRunSummaries({ archivedWindow: 0 })
+      : readRunIndexFromDisk(dataDir, { archivedWindow: 0 });
     if ('unreadable' in result && result.unreadable) return { status: 'unreadable' };
     const signal = projectSignal(result.runs);
     return { status: 'ok', inFlight: workingRoots(result.runs).length, signal: isZeroProjectSignal(signal) ? undefined : signal };

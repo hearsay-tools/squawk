@@ -450,8 +450,9 @@ export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
 export const projectSignalsRecordSchema = z.record(z.string(), projectSignalSchema);
 export type ProjectSignalsRecord = z.infer<typeof projectSignalsRecordSchema>;
 
-/** Indexed roots in flight. A finished parent with only an open worker is absent from both this
- * count and the other-host list because the index omits workers. Older servers omit the count. */
+/** The main server counts roots with their open workers. Other connected hosts index only roots,
+ * so a finished parent with only an open worker is absent from both their count and their list.
+ * Older servers omit the count. */
 const inFlightCount = z.number().int().nonnegative().optional();
 
 /**
