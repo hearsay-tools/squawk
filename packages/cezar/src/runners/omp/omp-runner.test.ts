@@ -329,6 +329,16 @@ describe('OmpRunner session over the mock', () => {
     ]);
   });
 
+  it('never sends a prompt when OMP reports ready without the Squawk extension', async () => {
+    const session = new OmpRunner({ bin: MOCK }).startSession(spec('opening', {
+      squawkTools: ciServer, env: { HSQ_MOCK_OMP_EXTENSION_FAILED: '1' },
+    }), undefined, { autoEndAfterFirstTurn: true });
+    expect(session.sendMessage([{ type: 'text', text: 'queued' }])).toBe(true);
+    await expect(session.result).rejects.toThrow('Squawk extension missing required tools: squawk_wait, squawk_ask, squawk_done');
+    expect(lines('commands.ndjson')[0]).toMatchObject({ type: 'get_state', dumpTools: true });
+    expect(lines('commands.ndjson').filter(command => command.type === 'prompt')).toEqual([]);
+  });
+
   it('streams text, tools and one turn-end for the baseline turn', async () => {
     const { events, ui, result } = await runSession(spec('inspect the working tree'));
     expect(events.filter(event => event.type !== 'token-usage' && event.type !== 'cost')).toEqual([

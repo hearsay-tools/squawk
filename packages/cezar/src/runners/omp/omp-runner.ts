@@ -143,6 +143,11 @@ export function buildOmpArgs(
   return args;
 }
 
+function missingLifecycleTools(dump: unknown): string[] {
+  const names = new Set(Array.isArray(dump) ? dump.filter(isRecord).map(tool => tool.name) : []);
+  return ['squawk_wait', 'squawk_ask', 'squawk_done'].filter(name => !names.has(name));
+}
+
 export interface OmpRunnerOptions {
   /** Override the binary name/path; defaults to `omp` on PATH (`HSQ_OMP_BIN`). */
   bin?: string;
@@ -395,9 +400,11 @@ export class OmpRunner implements AgentRunner {
       onEvent?.({ type: 'note', message: `omp: dropped tools with no OMP equivalent: ${dropped.join(', ')}` });
     }
     const rpcStartup = new PiRpcStartup(spec, (id) => { sessionId = id; }, sendMessage, onEvent, opts.onAgentInputReady);
+    // OMP can emit ready even when the extension failed. Hold all prompts until get_state confirms it.
+    if (spec.squawkTools) rpcStartup.pending = true;
     const startup = (): void => {
       // Spec § Session lifecycle: OMP queues these until it is ready.
-      write({ id: 'cezar-state', type: 'get_state' });
+      write({ id: 'cezar-state', type: 'get_state', ...(spec.squawkTools ? { dumpTools: true } : {}) });
       // #551 parity: OMP defaults steeringMode to one-at-a-time, and sendAgentMessage requires
       // every accepted steer at the next model call.
       write({ id: 'cezar-steering', type: 'set_steering_mode', mode: 'all' });
@@ -445,6 +452,10 @@ export class OmpRunner implements AgentRunner {
       if (usageReport.costUsd !== undefined) onEvent?.({ type: 'cost', usd: usageReport.costUsd });
     };
     const adoptState = (value: Record<string, unknown>, data: Record<string, unknown>): void => {
+      if (spec.squawkTools && rpcStartup.pending && (value.id === 'cezar-state' || value.id === undefined)) {
+        const missing = missingLifecycleTools(data.dumpTools);
+        if (missing.length) return failInput(child, new Error(`Squawk extension missing required tools: ${missing.join(', ')}`));
+      }
       rpcStartup.adopt(value, data);
       // OMP v18.6.1 still has no fresh persistent-session flag. Its autoResume
       // setting can restore history without --resume (hearsay-tools/cezarion#832).
@@ -497,7 +508,6 @@ export class OmpRunner implements AgentRunner {
       }
       rpcInput.readyAfterAck();
     };
-    // A failed get_state has no branch of its own: it is reported like any other failed command.
     const handleResponse = (value: Record<string, unknown>, endsTurn: boolean): void => {
       if (rpcStartup.rejectUnknown(value, error => failInput(child, error))) return;
       if (value.command === 'get_state' && value.success === true && isRecord(value.data)) {
