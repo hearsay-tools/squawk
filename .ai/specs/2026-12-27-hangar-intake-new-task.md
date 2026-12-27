@@ -24,17 +24,17 @@ Visual target: `hangar` and `intake` in [`docs/mockups/cockpit-concepts/fable-ea
 
 ## Evidence
 
-Read on `main` at `08d4912e9`.
+Read on `main` at `ec614cf37`.
 
-- **Finished today** is one table (`packages/web/src/routes/finished-page.tsx`). The code stands before the title. Order: pinned, unread, done, failed, cancelled, then start of the task (`packages/web/src/lib/task-groups.ts`).
+- **Finished today** is one table (`packages/web/src/routes/finished-page.tsx`). The code stands before the title. Order: pinned, unread, done, failed, cancelled. Within each, the task created last is first (`packages/web/src/lib/task-groups.ts`).
 - **Unread:** a done or failed task that is not archived and was not seen since it finished (`isUnread`, `packages/contract/src/run-predicates.ts`). A cancelled task is never unread. Opening the thread marks it read.
-- **Bulk archive** takes every finished task, unread ones too (`isSweepable`, same file). It has no "read only" scope.
-- **Retry with a note** exists only on Tower (`Failure`, `packages/web/src/routes/needs-you/state-decision.tsx`). It continues the last session. No action retries from one step.
-- **A summary has** the title, code, finish time, cost, diff, runner, pull request number, error, and a report headline if the task sent a report. **It has not** the name of the failed step or the closing summary; both are in the task detail.
+- **Bulk archive** takes every finished task with no open card, unread ones too (`isSweepable`, same file). It has no "read only" scope.
+- **Retry with a note** exists only on Tower (`Failure`, `packages/web/src/routes/needs-you/state-decision.tsx`). It continues the last session, as the message field of a thread does. No action retries from one step.
+- **A summary has** the title, code, finish time, cost, diff, runner, pull request number, error, and a report headline if the task sent a report. It has the id of the current step. **It has not** the name of the failed step or the closing summary of a finished task; both are in the task detail.
 - **GitHub page:** issues and pull requests are two tabs with their own address, filters and paging. A row shows the newest live task of an issue. An open pull request row shows no review state, although a batched read for it exists (`ref-status`).
-- **Two composers:** `/new`, with every setting, and the "Hand to agent" form on an issue, with fewer settings, its own draft and its own pickers. After a start, the first opens the thread; the second stays on the page.
+- **Two composers:** `/new`, with every setting, and the "Hand to agent" form on an issue, with fewer settings, its own draft and its own pickers. The first takes one skill or workflow; the second takes a workflow and several skills. After a start, the first opens the thread; the second stays on the page.
 - **A link with a reference replaces** the saved draft text (`applyDeepLinkOverlay`, `packages/web/src/routes/new-task-controller.ts`). Attachments are not saved.
-- **Automations** is a bundled plugin. Core pages may not read or name it (ADR 0084). It can add a page action; today that is "Set up automations" on the GitHub page.
+- **Automations** is a bundled plugin. Core pages may not read or name it (ADR 0084). It can add a page action; today that is "Set up automations" on the GitHub page. A phone does not draw it.
 
 ## Design
 
@@ -47,8 +47,8 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 - **Order:** failed first, then finished. In each group the newest finish is first. A pin does not lift an unread result.
 - **The first result is open in place**, on a phone too. The others are one row each. A click, or `J` and `K`, opens another one.
 - **The open frame** shows the state, the finish time, the title, the text of the result, one line of facts, a message field and the actions. The text is the error of a failed task, or the report or closing summary of a finished one. With none, the frame says "No summary." A failed task of a workflow with several steps names the step: "Failed in Verify".
-- **Actions:** **Open task**, **Mark read** and **Archive** on each. The message field continues the task. On a failed task it is optional and its button is **Retry**. A failed task that cannot be continued has no field and says why.
-- **When a result becomes read:** when the user opens its thread, continues or retries it, archives it, or presses **Mark read**. Opening the frame alone does not, so the count in the bar never changes without an action by the user.
+- **Actions:** **Open task**, **Mark read** and **Archive** on each. The message field continues the task. On a failed task it is optional and its button is **Retry**. A task that cannot be continued has no field and says why.
+- **When a result becomes read:** when the user opens its thread, continues or retries it, archives it, or presses **Mark read**. Opening the frame alone does not, so reading a frame never changes the count in the bar.
 - After an action the next unread result opens. Focus goes to its frame. Typed text stays with its result, as on Tower.
 - **Mark all read** stands beside the heading and asks first when a failed result is among them.
 
@@ -57,7 +57,7 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 - Newest finish first, pinned ones on top. Failed results keep the red cross. Cancelled tasks are here too, with their own glyph.
 - A row is a link to the task. Its menu has Pin, Mark unread and Archive. A read failed task is retried in its thread.
 - From a page width of 1,100 px the list is a second column. Below that it follows the unread results.
-- **Search and Filter** stand over the list and also narrow the unread results. The filters are those of today: origin in a project; host, project, tag, status and workflow on All projects. A filter never changes the heading or the count in the bar.
+- **Search and Filter** stand over the list and also narrow the unread results. The filters are those of today: origin in a project; origin, host, project, tag, status and workflow on All projects. A filter never changes the heading or the count in the bar.
 - **Archive read results** archives what the list shows as read, never an unread result, and offers Undo.
 - **Archive** opens the archived tasks in today's table, with its grouping, columns and paging.
 
@@ -67,7 +67,7 @@ The page is the same. Results of other connected hosts come after those of this 
 
 ### 5. Tower loses its Failed section
 
-A failed task with an open card stays on Tower, because the card is a decision. Every other failed task is on Hangar only. A retry note typed on Tower before the update moves with its task.
+A failed or finished task with an open card stays on Tower, because the card is a decision. Every other failed task is on Hangar only. A retry note typed on Tower stays in the open page, which does not reload itself for the update while it holds one. A manual reload loses it, as today.
 
 ### 6. Intake
 
@@ -80,9 +80,9 @@ A failed task with an open card stays on Tower, because the card is a decision. 
 | --- | --- | --- |
 | None, or only archived ones | None | **Start task** |
 | Running, holding or waiting for the user | That state, in the words of the task lists | **Open task** |
-| Finished or failed | That state | **Open task**; **Start task** is in the row menu |
+| Finished, failed or cancelled | That state | **Open task**; **Start task** is in the row menu |
 
-- **A pull request row:** number, title; then author, draft, and the state in one word group ("Checks failing", "Review required", "Ready to merge"); one action. The action is **Open task** when a live task names that pull request, **Start task** when checks fail or it has conflicts, else **Review**, which opens its page. A row never merges.
+- **A pull request row:** number, title; then author, draft, and the state in one word group ("Checks failing", "Review required", "Ready to merge"); one action. The action is **Open task** when a task that is not finished names that pull request, **Start task** when checks fail or it has conflicts, else **Review**, which opens its page. When a finished task names it, **Open task** is in the row menu. A row never merges.
 - A click on a row opens the page of that item. The summary that opens inside the list goes, because the page and the panel do its work.
 - **Automations:** the page action of the plugin stays as a link under the pull requests. With the feature off there is no link.
 - A project with no login or no forge behaves as today.
@@ -91,17 +91,19 @@ A failed task with an open card stays on Tower, because the card is a decision. 
 
 - **New task**, ⌘N and `c` open a panel at the right of the page. It holds the whole form of `/new`, in one column.
 - **From a window width of 1,280 px the panel is 640 px wide and the page beside it becomes narrower.** The page is not dimmed and stays in use: the user can scroll the issue, select text and open another issue. From 768 to 1,279 px the panel lies over the page with a dimmed background. On a phone it fills the screen.
-- **Closing:** Close, Back, or Escape while the focus is in the panel. Closing loses nothing. Text stays as today; attachments stay until the browser page is closed or loaded again.
+- **Closing:** Close, Back, or Escape while the focus is in the panel. Closing loses nothing. Text stays as today; attachments, a proposed plan and plugin options stay until the browser page is closed or loaded again.
 - Bare keys work while the focus is on the page beside the panel, and type letters inside it. They do not count the panel as unsaved input, because a closed panel keeps its content.
-- The panel stays open while the user goes to another page of the same project. Another project or host closes it.
+- The panel stays open while the user goes to another page of the same project. Another project or host closes it. The project picker and **Run on** in the form open the full page `/new` of that project or host, as today.
+- On All projects the panel opens for the project that **New task** uses today and names it. It stays open while the user goes between All projects and that project.
 - `/new` remains a full page for a direct link, a link from another host and a reload. There is never more than one composer: on `/new`, **New task** puts the focus in the form.
 
 ### 8. Start from an issue or a pull request
 
 - **Start task** opens the same panel, filled with the reference of the item, in the wording that links the task to it. It never starts a task by itself.
 - **One draft for each item, and one general draft for each project.** Text for an issue never replaces other text. The panel names its item at the top, with a way back to the general draft.
-- **This replaces the "Hand to agent" form** on the issue page, the pull request page and the GitHub tab of a task. Those places get the button. Its drafts and its last chosen skills and workflow move to the panel. **Fix conflicts** on a pull request opens the panel too.
-- From a row, the panel opens over the list. From the page of an issue, the issue stays beside it.
+- **This replaces the "Hand to agent" form** on the issue page, the pull request page and the GitHub tab of a task. Those places get the button. Its drafts and its last chosen skills and workflow move to the panel. **Run agent on this PR**, which the merge box shows for a conflict, opens the panel too.
+- From a row, the panel opens on the list page. From the page of an issue, the issue stays beside it.
+- When the open panel makes the page too narrow for two columns, the tab of the row that opened it shows.
 
 ### 9. After the start
 
@@ -122,7 +124,7 @@ The panel closes, the page stays, and a notice says "Task started" with **Open t
 | "checks 9/9 · approved" | One state | The list read has one merged state. |
 | "3 diff images", "report attached", "retried as a new task" | Not shown | No list data says it. |
 | "12 issues are ready for a task", chip "Ready" | "Issues and pull requests", chip "No task yet" | No data says that an issue is ready. |
-| "Blocked by #430" | Not shown | Squawk does not read it. |
+| "Blocked", with the number of the other issue | Not shown | Squawk does not read it. |
 | **Merge** on a pull request row | **Review** | The merge box checks more than a row can show. |
 | "2 on, 1 paused" for Automations | A link | A core page may not read a plugin's data. |
 | A dimmed page behind a 760 px panel | A page in use beside a 640 px panel | An issue under a dimmed layer cannot be scrolled. |
@@ -145,12 +147,12 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 
 | Status | Open card | Seen since it finished | Archived | Place |
 | --- | --- | --- | --- | --- |
-| Failed | Yes | Any | No | Tower |
+| Failed, done or cancelled | Yes | Any | No | Tower |
 | Failed | No | No | No | Hangar, unread, first |
 | Done | No | No | No | Hangar, unread |
 | Failed or done | No | Yes | No | Hangar, read |
 | Cancelled | No | Any | No | Hangar, read |
-| Failed after a usage limit, with a time to continue | Any | Any | No | As today: In flight or Tower, never Hangar |
+| Waiting after a usage limit, with a time to continue | Any | Any | No | As today: In flight or Tower, never Hangar |
 | Any | Any | Any | Yes | The archive |
 
 ### The panel
@@ -170,8 +172,10 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 
 | Paragraph | Disposition |
 | --- | --- |
-| [Tower spec](2026-12-25-tower-page.md) §7 and T2: failed tasks stay on Tower | Replaced by §5. |
-| [Needs you spec](2026-12-15-needs-you-page.md) D6: failed tasks on the page | Replaced by §5. |
+| [Tower spec](2026-12-25-tower-page.md) §7, T2 and the rows with failed tasks of its "Page state" table: failed tasks stay on Tower | Replaced by §5. |
+| [Needs you spec](2026-12-15-needs-you-page.md) D6, §4 "Which tasks" and the case row "Failed, with no open card": failed tasks on the page | Replaced by §5. |
+| [Shell spec](2026-12-18-four-stations-shell.md) §5 and its structural check of page sections: `/github` has a section list as the first column from about 900 px | Replaced by the chips of §6, for `/github` only. |
+| Shell spec §1: **New task** is a link to `/new` | Replaced by §7. |
 | Shell spec, Plan row 3: "automations as sources" | Replaced by the link of §6. |
 
 ## Decisions
