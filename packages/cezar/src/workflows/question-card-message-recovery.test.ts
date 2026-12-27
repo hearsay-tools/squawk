@@ -180,7 +180,8 @@ describe('message answer interrupted before card close', () => {
     expect(manager.continueRun(id, {})).toMatchObject({ ok: false, error: 'pending blocking card' });
     expect(wire.inputs()).not.toContain('human-answer');
     expect(manager.continueRun(id, { text: 'Resume beside the question' }).ok).toBe(true);
-    await until(() => wire.inputs().includes('Resume beside the question'));
+    // The open-question footer can push the prompt out of the wire log's 80-character preview.
+    await until(() => wire.inputs().split('\n').filter(line => line.includes(`task=${id} line`)).length === 2, wire.inputs);
     expect(manager.answerPendingQuestion(id, input).ok).toBe(true);
     await until(() => wire.inputs().includes('human-answer'));
     expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
