@@ -57,14 +57,13 @@ describe('Workspace tools', () => {
     expect(screen.getByRole('link', { name: 'Browse plugins' })).toBeTruthy()
   })
 
-  it('stops waiting for the first checks when a recheck finds none', async () => {
+  it('says that the server reported no tools after an empty recheck, and keeps the rows in place', async () => {
     mocks.answer = 'empty'
     mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [] } })
     const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
-    expect(screen.queryByText('No tool diagnostics reported by this server.')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
-    expect(await screen.findByText('No tool diagnostics reported by this server.')).toBeTruthy()
-    expect(container.querySelector('[data-slot="tool-row-pending"]')).toBeNull()
+    await waitFor(() => expect(container.querySelector('[data-slot="recheck-status"]')?.textContent).toMatch(/ — the server has not reported any tools yet\.$/))
+    expect(container.querySelector('[data-slot="tool-row-pending"]')).not.toBeNull()
   })
 
   it('shows the error, and no pending rows, when the checks could not be read', () => {
