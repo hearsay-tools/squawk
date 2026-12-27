@@ -1,7 +1,6 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, win32 } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
-import { parse as parseYaml } from 'yaml';
+import { type Stats, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import type { RunnerEnv } from './runner-definition.ts';
 import { parseConfigContent } from '../agent-config/model-settings/shared.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
 
@@ -17,54 +16,54 @@ function objectAt(value: unknown, path: readonly string[]): ConfigValue | undefi
   }
   return current && typeof current === 'object' && !Array.isArray(current) ? current as ConfigValue : undefined;
 }
-function parse(content: string, format: 'jsonc' | 'toml' | 'yaml'): unknown {
-  if (format === 'jsonc') return parseConfigContent(content, 'jsonc');
-  if (format === 'toml') return parseToml(content);
-  return parseYaml(content);
+type Declaration = NonNullable<RunnerEnv['providerKeyFiles']>[number];
+
+function unchanged(before: Stats, after: Stats): boolean {
+  return after.isFile() && after.nlink === 1 && before.dev === after.dev && before.ino === after.ino
+    && before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
 }
-function read(path: string, format: 'jsonc' | 'toml' | 'yaml', collections: readonly string[], fields: readonly string[], pattern: string | undefined): string[] {
+
+function stableContent(path: string): string | undefined {
+  const before = lstatSync(path);
+  if (!before.isFile() || before.size > MAX_BYTES || before.nlink !== 1 || realpathSync(path) !== path) return;
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
   try {
-    const before = lstatSync(path);
-    if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_BYTES) return [];
-    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    try {
-      const first = fstatSync(fd);
-      if (first.dev !== before.dev || first.ino !== before.ino || first.size !== before.size || first.mtimeMs !== before.mtimeMs) return [];
-      const buffer = Buffer.allocUnsafe(MAX_BYTES + 1);
-      const count = readSync(fd, buffer, 0, buffer.length, 0);
-      if (count > MAX_BYTES) return [];
-      const content = buffer.subarray(0, count).toString('utf8');
-      const second = fstatSync(fd);
-      if (first.dev !== second.dev || first.ino !== second.ino || first.size !== second.size || first.mtimeMs !== second.mtimeMs || Buffer.byteLength(content) !== first.size) return [];
-      const collection = objectAt(parse(content, format), collections);
+    if (!unchanged(before, fstatSync(fd))) return;
+    const buffer = Buffer.allocUnsafe(before.size + 1);
+    const count = readSync(fd, buffer, 0, buffer.length, 0);
+    if (count !== before.size || !unchanged(before, fstatSync(fd)) || !unchanged(before, lstatSync(path))) return;
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, count));
+  } finally { closeSync(fd); }
+}
+
+function read(home: string, file: Declaration): string[] {
+  try {
+    if (!/^[\w.-]+$/.test(file.path)) return [];
+    const content = stableContent(join(home, file.path));
+    if (!content) return [];
+    const collection = objectAt(parseConfigContent(content, file.format), file.collection);
     if (!collection) return [];
-    const matcher = pattern === undefined ? undefined : new RegExp(pattern);
-    return Object.values(collection).flatMap(provider => {
-      if (!provider || typeof provider !== 'object' || Array.isArray(provider)) return [];
-      return fields.flatMap(field => {
-        const value = field.split('.').reduce<unknown>((current, segment) => current && typeof current === 'object' && !Array.isArray(current) ? (current as ConfigValue)[segment] : undefined, provider);
-        if (typeof value !== 'string') return [];
-        const match = matcher?.exec(value);
-        if (matcher && !match) return [];
-        const name = match?.[1] ?? value.trim();
-        return ENV_NAME.test(name) ? [name] : [];
-      });
-      });
-    } finally { closeSync(fd); }
+    const matcher = file.pattern === undefined ? undefined : new RegExp(file.pattern);
+    const names: string[] = [];
+    for (const provider of Object.values(collection)) {
+      for (const field of file.fields) {
+        const path = field.split('.');
+        const key = path.pop()!;
+        const value = objectAt(provider, path)?.[key];
+        if (typeof value !== 'string') continue;
+        const name = matcher ? matcher.exec(value)?.[1] : value;
+        if (name && ENV_NAME.test(name)) names.push(name);
+      }
+    }
+    return names;
   } catch { return []; }
 }
 
 export function discoverProviderKeyNames(runner: string, accountHome: string): readonly string[] {
   const files = runnerDefinition(resolveRunnerId(runner)).env.providerKeyFiles;
-  if (!files || (!isAbsolute(accountHome) && !win32.isAbsolute(accountHome))) return [];
-  const homeStat = (() => {
-    try {
-      const stat = lstatSync(accountHome);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
-      const real = realpathSync(accountHome);
-      return process.platform === 'win32' ? real.toLowerCase() === accountHome.toLowerCase() : real === accountHome;
-    } catch { return false; }
-  })();
-  if (!homeStat) return [];
-  return [...new Set(files.flatMap(file => read(join(accountHome, file.path), file.format, file.collection, file.fields, file.pattern)))];
+  if (!files || !isAbsolute(accountHome)) return [];
+  try {
+    if (!lstatSync(accountHome).isDirectory() || realpathSync(accountHome) !== accountHome) return [];
+    return [...new Set(files.flatMap(file => read(accountHome, file)))];
+  } catch { return []; }
 }

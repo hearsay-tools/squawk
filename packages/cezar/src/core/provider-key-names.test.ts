@@ -56,6 +56,12 @@ describe('discoverProviderKeyNames', () => {
     expect(discoverProviderKeyNames('codex', account)).toEqual([]);
   });
 
+  it('rejects a valid declaration in an oversized file', () => {
+    const root = home();
+    writeFileSync(join(root, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_VAR"\n#' + 'x'.repeat(1024 * 1024));
+    expect(discoverProviderKeyNames('codex', root)).toEqual([]);
+  });
+
   it('returns no names for malformed or pattern-mismatched files', () => {
     const root = home();
     writeFileSync(join(root, 'opencode.json'), '{ not json');

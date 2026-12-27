@@ -17,14 +17,14 @@ export interface PiRunnerOptions {
   timeoutMs?: number;
 }
 
+export function buildPiRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'pi', extraEnv }); }
+
 /**
  * Persistent subprocess adapter for pi's documented RPC mode.
  *
  * Contract: https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/rpc.md
  * Pi has its own command/event vocabulary; it is not Claude stream-json.
  */
-export function buildPiRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'pi', extraEnv }); }
-
 export class PiRunner implements AgentRunner {
   readonly backend = 'pi' as const;
   readonly specSupport = PI_SPEC_SUPPORT;

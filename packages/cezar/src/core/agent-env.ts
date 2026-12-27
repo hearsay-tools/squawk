@@ -318,21 +318,23 @@ export function withoutHomeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
   // A legacy id (`claude-cli`) and an unknown value resolve to the default runner, as the
   // `BACKEND_ALLOW_PREFIXES[backend] ?? BACKEND_ALLOW_PREFIXES.claude` lookup did.
-  return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
-    backendPrefixes: runnerDefinition(resolveRunnerId(opts.backend)).env.allowPrefixes,
-    providerNames: selectedProviderNames(resolveRunnerId(opts.backend), opts.extraEnv ?? {}),
+  const backend = resolveRunnerId(opts.backend);
+  const providerNames = selectedProviderNames(backend, opts.extraEnv ?? {});
+  const env = curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
+    backendPrefixes: runnerDefinition(backend).env.allowPrefixes,
+    providerNames,
     gh: true,
     secretProduct: true,
   });
+  // Register only final values, including overrides and full inheritance, never removed entries.
+  if (providerNames.length) {
+    for (const [name, value] of Object.entries(env)) {
+      if (value && providerNameMatches(name, providerNames)) registerProviderSecret(value);
+    }
+  }
+  return env;
 }
 
-/**
- * The curated env for a host command no backend runs: a dev server the owner approved in the
- * live preview (#781). It is `buildChildEnv` with no backend: the base allowlist, the non-secret `HSQ_*`,
- * `HSQ_ENV_PASSTHROUGH` and the `HSQ_AGENT_ENV_FULL` escape hatch, but no backend auth, no Bedrock
- * or Vertex credentials and no `gh` token. The command is model-written (`npm run dev` runs
- * whatever the agent put in package.json) and runs outside any backend sandbox.
- */
 function selectedProviderNames(backend: string, extra: Record<string, string>): readonly string[] {
   const binding = TRUSTED_ACCOUNT_HOMES.get(extra) ?? (extra as Record<PropertyKey, unknown>)[TRUSTED_ACCOUNT_ENV] as { backend: string; accountHome: string } | undefined;
   if (!binding || binding.backend !== resolveRunnerId(backend)) return [];
@@ -345,6 +347,13 @@ function providerNameMatches(name: string, discovered: readonly string[]): boole
     : candidate === name);
 }
 
+/**
+ * The curated env for a host command no backend runs: a dev server the owner approved in the
+ * live preview (#781). It is `buildChildEnv` with no backend: the base allowlist, the non-secret `HSQ_*`,
+ * `HSQ_ENV_PASSTHROUGH` and the `HSQ_AGENT_ENV_FULL` escape hatch, but no backend auth, no Bedrock
+ * or Vertex credentials and no `gh` token. The command is model-written (`npm run dev` runs
+ * whatever the agent put in package.json) and runs outside any backend sandbox.
+ */
 export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; source?: NodeJS.ProcessEnv } = {}): NodeJS.ProcessEnv {
   return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, { backendPrefixes: [], gh: false, secretProduct: false });
 }
@@ -425,12 +434,10 @@ function curateEnv(
   for (const [name, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (overridden.has(name.toUpperCase())) continue; // the per-run value replaces it, whatever the spelling
-    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerProviderSecret(value);
     if (allow(name)) out[name] = value;
   }
   // Per-run env last — it is Squawk's own, never a host secret, and must win.
   for (const [name, value] of Object.entries(extra)) {
-    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerProviderSecret(value);
     out[name] = value;
   }
   return withoutUnset(withoutHomeEnv(out), extra);

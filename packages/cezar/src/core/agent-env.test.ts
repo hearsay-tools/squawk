@@ -562,6 +562,19 @@ describe('selected provider credentials and certificate paths', () => {
     }
   });
 
+  it.each(['0', '1'])('redacts final provider values with HSQ_AGENT_ENV_FULL=%s', full => {
+    const home = mkdtempSync(join(tmpdir(), 'cez-provider-redact-')); roots.push(home);
+    writeFileSync(join(home, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_PROVIDER_VAR"\n');
+    const source = { HSQ_AGENT_ENV_FULL: full, CUSTOM_PROVIDER_VAR: 'synthetic-host-value' };
+    const overlay = {};
+    registerTrustedAccountEnv(overlay, 'codex', home);
+    for (const extraEnv of [overlay, { ...overlay, CUSTOM_PROVIDER_VAR: 'synthetic-overlay-value' }]) {
+      const env = buildChildEnv({ backend: 'codex', source, extraEnv });
+      expect(redactSecrets(env.CUSTOM_PROVIDER_VAR!, collectSecretValues({}))).toBe(REDACTED);
+      expect(Object.getOwnPropertySymbols(env)).toEqual([]);
+    }
+  });
+
   it('discovers only the selected account provider key names and never project config', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
     const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_PROVIDER_VAR"\n');

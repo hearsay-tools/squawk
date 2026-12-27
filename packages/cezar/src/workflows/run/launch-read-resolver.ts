@@ -8,7 +8,6 @@ import type { SpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import { readAgentModelProvider, readAgentModelSettings } from '../../agent-config/models.ts';
 import { loadConfig, type CezConfig } from '../../config.ts';
 import { buildChildEnv } from '../../core/agent-env.ts';
-import { isTrustedAccountHome } from '../../workspace/agent-profiles.ts';
 import type { AgentRunner, ContentBlock, RunnerFactory } from '../../core/agent-runner.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
 import { readProjectTaskGrantsSync } from '../../core/task-grants-config.ts';
@@ -468,22 +467,28 @@ async function agentEnvForStep(
   if (step) {
     if (backend !== step.account.provider) throw new WorkerIdentityError('Accepted worker provider identity cannot change');
     const env = baseEnv(runId);
-    const accountHome = step.account.homePath && isTrustedAccountHome(step.account.homePath, repoRoot)
-      ? step.account.homePath
-      : undefined;
+    // A native default can bind no home. A pinned path can be the target of an untrusted
+    // symlink. Neither fact proves authority: require the original selection and recheck it.
+    const { providerDiscoveryHome, profileId, homePath } = step.account;
+    const selected = providerDiscoveryHome && await resolveProfileEnvForRoot(repoRoot, backend, profileId, process.env, home);
+    const accountHome = selected && selected.profile.id === profileId && selected.accountHome === providerDiscoveryHome
+      && (homePath === undefined || homePath === providerDiscoveryHome) ? providerDiscoveryHome : undefined;
     return { env: { ...env, ...boundWorkerAccountEnv(step.account, buildChildEnv({ backend, extraEnv: env })) },
       profileId: step.account.profileId, ...(accountHome ? { accountHome } : {}), accountBinding: step.account };
   }
   const run = store.getRun(runId);
-  const profileId = options.recordedProfileId
-    ?? (backend === (run?.runner ?? DEFAULT_RUNNER_ID) ? run?.agentProfile : undefined);
+  const requested = backend === (run?.runner ?? DEFAULT_RUNNER_ID) ? run?.agentProfile : undefined;
+  const profileId = options.recordedProfileId ?? requested;
   const resolved = await resolveProfileEnvForRoot(repoRoot, backend, profileId, process.env, home);
   const env = { ...baseEnv(runId), ...resolved.env };
+  // A recorded fallback must not turn a missing named account into a trusted default.
+  const accountHome = resolved.profile.isDefault && requested !== undefined && requested !== DEFAULT_AGENT_ACCOUNT_ID
+    ? undefined : resolved.accountHome;
   return {
     env,
     profileId: resolved.profile.id,
-    ...(resolved.accountHome ? { accountHome: resolved.accountHome } : {}),
-    accountBinding: captureWorkerAccount(resolved.profile, buildChildEnv({ backend, extraEnv: env })),
+    ...(accountHome ? { accountHome } : {}),
+    accountBinding: captureWorkerAccount(resolved.profile, buildChildEnv({ backend, extraEnv: env }), accountHome),
   };
 }
 
@@ -952,7 +957,7 @@ function accountFor(...args: Parameters<typeof executionAccount>): ReturnType<ty
 
 /** The native list reads the account and working folder selected for this process. */
 function runSkillQuery(state: ActiveRun, runner: string, profile: StepProfile) {
-  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountHome ?? profile.accountBinding?.homePath };
+  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountBinding?.homePath };
 }
 
 function skillAccount(profile: StepProfile): string { return profile.profileId; }

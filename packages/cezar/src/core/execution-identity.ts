@@ -23,6 +23,8 @@ export const workerAccountBindingSchema = z.object({
   provider: registeredRunnerIdSchema(),
   profileId: z.string().min(1).max(64),
   homePath: absolutePathSchema.optional(),
+  // Only an explicitly verified selection can grant discovery. Legacy records never infer it.
+  providerDiscoveryHome: absolutePathSchema.optional(),
   // Identical config directories can have different state/login files depending on invocation.
   claudeLayout: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('native'), statePath: absolutePathSchema }).strict(),
@@ -116,9 +118,11 @@ export function readWorkerIdentity(executions: Pick<TaskExecutions, 'identityPat
 }
 
 export function writeWorkerIdentity(executions: Pick<TaskExecutions, 'identityPath'>, id: string, identity: WorkerExecutionIdentity): void {
+  const content = JSON.stringify(identity);
+  if (Buffer.byteLength(content) > WORKER_IDENTITY_MAX_BYTES) throw new WorkerIdentityError('Worker execution identity exceeds maximum size');
   // Immutable acceptance evidence. An orphan from failed index publication cannot be adopted.
   const fd = openSync(executions.identityPath(id, true), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-  try { writeFileSync(fd, JSON.stringify(identity)); fsyncSync(fd); } finally { closeSync(fd); }
+  try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
 }
 
 /** Atomically replace an existing worker identity after a same-runner model/effort override. */
@@ -215,10 +219,12 @@ export function patchWorkerIdentity(
   return { identity: validated, pending, runPatch };
 }
 
-export function captureWorkerAccount(profile: ResolvedAgentProfile, env: NodeJS.ProcessEnv = process.env): WorkerAccountBinding | undefined {
+export function captureWorkerAccount(profile: ResolvedAgentProfile, env: NodeJS.ProcessEnv = process.env, trustedHome?: string): WorkerAccountBinding | undefined {
   const layout = accountLayout(profile.provider);
+  const provenance = trustedHome === profile.path && absolutePathSchema.safeParse(trustedHome).success
+    ? { providerDiscoveryHome: trustedHome } : {};
   if (!supportsProfiles(profile.provider) || (profile.isDefault && !layout.defaultBindsHome)) {
-    return { provider: profile.provider, profileId: 'default' };
+    return { provider: profile.provider, profileId: 'default', ...provenance };
   }
   // A home whose state file sits beside it binds the home the child env resolves, and records that
   // layout. Bind an existing symlink to its actual home. A native first-run home may not exist yet.
@@ -230,7 +236,7 @@ export function captureWorkerAccount(profile: ResolvedAgentProfile, env: NodeJS.
   const claudeLayout = layout.stateFile !== 'beside-home' ? undefined
     : env.CLAUDE_CONFIG_DIR?.trim() ? { kind: 'relocated' as const }
     : { kind: 'native' as const, statePath: claudeStateFilePath(childHome, env) };
-  const parsed = workerAccountBindingSchema.safeParse({ provider: profile.provider, profileId: profile.id, homePath,
+  const parsed = workerAccountBindingSchema.safeParse({ provider: profile.provider, profileId: profile.id, homePath, ...provenance,
     ...(claudeLayout === undefined ? {} : { claudeLayout }) });
   return parsed.success ? parsed.data : undefined;
 }

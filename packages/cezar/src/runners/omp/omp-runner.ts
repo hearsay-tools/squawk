@@ -162,6 +162,8 @@ export interface OmpRunnerOptions {
   killGraceMs?: number;
 }
 
+export function buildOmpRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'omp', extraEnv }); }
+
 /**
  * Persistent subprocess adapter for OMP's RPC mode (#595), one `omp --mode rpc` child per
  * session. Structure follows `pi-runner.ts` step for step (Pi stays untouched); what OMP changes
@@ -173,8 +175,6 @@ export interface OmpRunnerOptions {
  * Contract: oh-my-pi v18.4.11 `docs/rpc.md`, `packages/coding-agent/src/modes/rpc/rpc-mode.ts`.
  * Design record and the implementation-time rulings: `.ai/specs/2026-10-02-omp-runner.md`.
  */
-export function buildOmpRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'omp', extraEnv }); }
-
 export class OmpRunner implements AgentRunner {
   readonly backend = 'omp' as const;
   readonly specSupport = OMP_SPEC_SUPPORT;
