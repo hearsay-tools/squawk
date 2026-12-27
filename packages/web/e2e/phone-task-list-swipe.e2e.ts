@@ -175,8 +175,9 @@ describe('swipe to archive on the phone task lists', () => {
 
   it('uses the rendered 241px phone room and clears the short viewport after dismissal', async () => {
     await open(`/p/${project}/finished`, 'dark')
-    await leftSwipe(box('ph-1'), 60)
-    browser.click(`${actionSel('ph-1')} button`)
+    await leftSwipe(box('ph-7'), 60)
+    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-7')}')?.dataset.phase === 'open'`)
+    browser.click(`${actionSel('ph-7')} button`)
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
     browser.evaluate(`(() => {
       const rect = (top, height) => ({ top, bottom: top + height, left: 0, right: 390, width: 390, height, x: 0, y: top, toJSON: () => ({}) })
@@ -189,7 +190,16 @@ describe('swipe to archive on the phone task lists', () => {
       Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
       visualViewport.dispatchEvent(new Event('resize'))
     })()`)
-    const room = waitForSettledSample<number>(browser, `parseFloat(getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight)`)
+    // Read the rendered cap directly. The toast's enter animation can keep the full-body
+    // visual sample moving until the short-lived toast expires, but the computed cap must still
+    // reach the measured 241px room before the screenshot.
+    const room = browser.waitForValue<number>(
+      `(() => {
+        const toaster = document.querySelector('[data-slot="toaster"]')
+        return toaster ? parseFloat(getComputedStyle(toaster).maxHeight) : null
+      })()`,
+      value => value === 241,
+    )
     expect(room).toBe(241)
     browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') === null`)
