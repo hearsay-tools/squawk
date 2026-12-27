@@ -1,4 +1,4 @@
-import { measureLinux, realLinuxFs, measurePortable, type PortableCpuState } from './host-resources-linux.ts';
+import { measureLinux, realLinuxFs, measurePortable, type CpuBaseline, type PortableCpuState } from './host-resources-linux.ts';
 
 export const HOST_SAMPLE_INTERVAL_MS = 2_000;
 export const HOST_STALE_AFTER_MS = 6_000;
@@ -50,6 +50,24 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
       try { listener(value); } catch { /* isolate listeners */ }
     }
   };
+  let expiry: ReturnType<typeof setTimeout> | null = null;
+  const clearExpiry = () => {
+    if (expiry !== null) timers.clearTimeout(expiry);
+    expiry = null;
+  };
+  const scheduleExpiry = (owner: number, sampledAt: number) => {
+    clearExpiry();
+    const remaining = () => staleAfterMs - (clocks.monotonicMs() - sampledAt);
+    const handle = timers.setTimeout(() => {
+      if (owner !== generation || expiry !== handle || observedAtMonotonic !== sampledAt) return;
+      expiry = null;
+      if (remaining() > 0) return scheduleExpiry(owner, sampledAt);
+      snapshot = current();
+      notify();
+    }, Math.max(1, remaining()));
+    expiry = handle;
+    handle.unref?.();
+  };
   const startObservation = (myGeneration: number) => {
     if (physicalInFlight) {
       if (myGeneration === generation && listeners.size) pendingStart = true;
@@ -63,8 +81,6 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
     const timeout = timers.setTimeout(() => {
       timedOut = true;
       mySource.cancel?.();
-      (timeout as NodeJS.Timeout).unref?.();
-    deadline = timeout;
       if (myGeneration === generation && source === mySource && listeners.size) {
         snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable('observation timeout'), memory: unavailable('observation timeout'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
         notify();
@@ -75,6 +91,7 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
     void mySource.observe().then(result => {
       if (timedOut || myGeneration !== generation || source !== mySource || !listeners.size) return;
       observedAtMonotonic = clocks.monotonicMs();
+      scheduleExpiry(myGeneration, observedAtMonotonic);
       snapshot = freezeSnapshot({ ...buildSnapshot(result, clocks.wallMs()), ageMs: 0 });
       notify();
     }, _error => {
@@ -96,11 +113,8 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
       source = sourceFactory();
       snapshot = unknownSnapshot;
       observedAtMonotonic = null;
-      timer = timers.setInterval(() => {
-        const value = current();
-        if (value.availability === 'stale' && snapshot.availability !== 'stale') { snapshot = freezeSnapshot({ ...value, availability: 'stale' }); notify(); }
-        startObservation(generation);
-      }, intervalMs);
+      const owner = generation;
+      timer = timers.setInterval(() => startObservation(owner), intervalMs);
       (timer as NodeJS.Timeout).unref?.();
       if (physicalInFlight) pendingStart = true; else startObservation(generation);
     }
@@ -113,6 +127,7 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
         generation += 1;
         if (timer) timers.clearInterval(timer);
         timer = null;
+        clearExpiry();
         source?.cancel?.();
         if (deadline) timers.clearTimeout(deadline);
         deadline = null;
@@ -146,7 +161,7 @@ export function createLinuxSource(
   fs = realLinuxFs,
   monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n),
 ): HostResourceSource {
-  let baselines: Record<string, { primary: number; secondary?: number }> = {};
+  let baselines: Record<string, CpuBaseline> = {};
   let lastAt: number | null = null;
   let controller: AbortController | null = null;
   return {
@@ -156,7 +171,7 @@ export function createLinuxSource(
       try {
         const now = monotonicMs();
         const elapsed = lastAt === null ? 0 : now - lastAt;
-        const result = await measureLinux(fs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, runController.signal);
+        const result = await measureLinux(fs, elapsed >= HOST_STALE_AFTER_MS ? {} : baselines, now, elapsed, runController.signal, monotonicMs);
         if (runController.signal.aborted) throw new Error('aborted');
         lastAt = now;
         baselines = result.baselines;

@@ -23,7 +23,7 @@ function harness(results: Array<Observation | Error>) {
     clearTimeout: ((id: string | number | NodeJS.Timeout | undefined) => { if (id !== undefined) deadlines.delete(Number(id)); }) as typeof clearTimeout,
   };
   const sampler = createHostResourceSampler({ sourceFactory: () => source, clocks: { monotonicMs: () => mono, wallMs: () => wall }, timers });
-  return { sampler, pending, tick: (ms: number) => { mono += ms; wall += ms; }, resolve: (value: Observation = available) => pending.shift()?.(value), fireInterval: () => interval?.(), fireDeadline: () => deadlines.values().next().value && deadlines.get(deadlines.keys().next().value!)?.(), source };
+  return { sampler, pending, deadlines, tick: (ms: number) => { mono += ms; wall += ms; }, resolve: (value: Observation = available) => pending.shift()?.(value), fireInterval: () => interval?.(), fireDeadline: () => deadlines.values().next().value && deadlines.get(deadlines.keys().next().value!)?.(), source };
 }
 
 describe('host resource sampler lifecycle', () => {
@@ -54,10 +54,38 @@ describe('host resource sampler lifecycle', () => {
     h.tick(5999); expect(h.sampler.current().availability).toBe('available');
     h.tick(1); expect(h.sampler.current().availability).toBe('stale');
   });
-  it('delivers stale transitions from the cadence and retains physical ownership', async () => {
-    const h = harness([available, available]); const listener = vi.fn(); const stop = h.sampler.subscribe(listener); h.resolve(); await Promise.resolve(); await Promise.resolve();
-    h.tick(6000); h.fireInterval(); expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ availability: 'stale' }));
-    h.resolve(); await Promise.resolve(); stop();
+  it('expires a sample once between cadence ticks, even after a timeout', async () => {
+    const h = harness([available]);
+    const listener = vi.fn();
+    const stop = h.sampler.subscribe(listener);
+    h.tick(350); h.resolve(); await Promise.resolve(); await Promise.resolve();
+    const expiry = [...h.deadlines.values()][0]!;
+    h.tick(1650); h.fireInterval(); h.tick(1000);
+    [...h.deadlines.values()].at(-1)!();
+    expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ availability: 'unknown' }));
+    h.tick(3350); expiry();
+    expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ availability: 'stale', ageMs: 6000 }));
+    h.fireInterval();
+    expect(listener).toHaveBeenCalledTimes(3);
+    stop();
+  });
+  it('shares one expiry and ignores callbacks after replacement or teardown', async () => {
+    const h = harness([available]);
+    const listener = vi.fn();
+    const stop = h.sampler.subscribe(listener);
+    const other = h.sampler.subscribe(vi.fn());
+    h.resolve(); await Promise.resolve(); await Promise.resolve();
+    const old = [...h.deadlines.values()][0]!;
+    h.tick(2000); h.fireInterval(); h.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(h.deadlines.size).toBe(1);
+    const latest = [...h.deadlines.values()][0]!;
+    h.tick(6000); old();
+    expect(listener).toHaveBeenCalledTimes(2);
+    other(); expect(h.deadlines.size).toBe(1);
+    stop(); expect(h.deadlines.size).toBe(0);
+    const restart = h.sampler.subscribe(listener);
+    latest(); expect(listener).toHaveBeenCalledTimes(2);
+    restart();
   });
   it('times out a hung probe, suppresses its late result, and recovers after cleanup', async () => {
     const h = harness([available, available]); const listener = vi.fn(); h.sampler.subscribe(listener); h.fireDeadline();

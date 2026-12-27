@@ -353,6 +353,39 @@ describe('visible hierarchy boundaries', () => {
     return { files, fs };
   }
 
+  it('keeps the membership path distinct from a sibling without trailing space', async () => {
+    const { fs, files } = hierarchy('/', '/cg');
+    files['/proc/self/cgroup'] = '0::/work \n';
+    files['/cg/work /memory.max'] = '200';
+    files['/cg/work /memory.current'] = '150';
+    expect((await measureLinux(fs)).memory.metric).toMatchObject({ totalBytes: 200, utilization: .75 });
+  });
+
+  it('times each cpu.stat independently of other scopes and slower sibling files', async () => {
+    const { fs, files } = hierarchy('/', '/cg');
+    files['/cg/work/cpu.max'] = files['/cg/cpu.max'] = '100000 100000';
+    const first = await measureLinux(fs);
+    files['/cg/work/cpu.stat'] = 'usage_usec 1450000';
+    files['/cg/cpu.stat'] = 'usage_usec 1200000';
+    const read = fs.read;
+    let now = 2000;
+    fs.read = async path => {
+      if (path === '/cg/work/cpu.stat') now = 2900;
+      if (path === '/cg/work/memory.current') {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        now = 2950;
+      }
+      return read(path, 65536);
+    };
+    const next = await measureLinux(fs, first.baselines, 2000, 2000, undefined, () => now);
+    expect(next.cpu.metric).toMatchObject({ kind: 'available', utilization: .5 });
+    expect(Object.values(next.baselines).map(row => row.readAtMs)).toEqual([2900, 2950]);
+    for (const at of [2900, 8900]) {
+      const gap = await measureLinux(fs, next.baselines, 4000, 2000, undefined, () => at);
+      expect(gap.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    }
+  });
+
   it('accepts a process below a cgroup mount at slash', async () => {
     const { fs } = hierarchy('/', '/');
     const result = await measureLinux(fs);

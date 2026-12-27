@@ -32,6 +32,7 @@ export type CgroupLevel = {
   memoryMax: number | null | undefined;
   memoryLimit: 'finite' | 'unlimited' | 'absent' | 'unavailable';
   cpuUsageUsec: number | null;
+  cpuReadAtMs: number;
   cpuCapacityCores: number | null;
   cpuLimit: 'finite' | 'unlimited' | 'absent' | 'unavailable';
 };
@@ -131,7 +132,7 @@ export function parseCpuSet(text: string): number | null {
 export function parseUnifiedCgroup(text: string): string | null {
   const line = text.split('\n').find(value => value.startsWith('0::'));
   if (!line) return null;
-  const path = line.slice(3).trim();
+  const path = line.slice(3);
   if (!path.startsWith('/') || path.split('/').some(part => part === '..')) return null;
   return normalize(path);
 }
@@ -173,7 +174,7 @@ function parseMountLine(line: string): { mountPoint: string; root: string } | nu
   return mountPoint?.startsWith('/') && root?.startsWith('/') ? { mountPoint, root } : null;
 }
 
-export async function discoverLinuxCgroup(fs: LinuxFs = realLinuxFs, signal?: AbortSignal): Promise<LinuxDiscovery | null> {
+export async function discoverLinuxCgroup(fs: LinuxFs = realLinuxFs, signal?: AbortSignal, monotonicMs = () => 0): Promise<LinuxDiscovery | null> {
   let membership: string;
   let mounts: string;
   try { membership = await fs.read('/proc/self/cgroup', MAX_TEXT_BYTES, signal); mounts = await fs.read('/proc/self/mountinfo', MAX_TEXT_BYTES, signal); } catch { return null; }
@@ -186,7 +187,7 @@ export async function discoverLinuxCgroup(fs: LinuxFs = realLinuxFs, signal?: Ab
   const levels: CgroupLevel[] = [];
   let path = scope;
   for (let depth = 0; depth < MAX_LEVELS && isWithin(path, mount.mountPoint); depth += 1) {
-    levels.push(await readLevel(path, fs, signal));
+    levels.push(await readLevel(path, fs, monotonicMs, signal));
     if (path === mount.mountPoint) break;
     path = posix.dirname(path);
   }
@@ -197,14 +198,15 @@ export async function discoverLinuxCgroup(fs: LinuxFs = realLinuxFs, signal?: Ab
 }
 
 type FieldResult = { state: 'ok'; value: string } | { state: 'absent' | 'unavailable' };
-async function readLevel(path: string, fs: LinuxFs, signal?: AbortSignal): Promise<CgroupLevel> {
+async function readLevel(path: string, fs: LinuxFs, monotonicMs: () => number, signal?: AbortSignal): Promise<CgroupLevel> {
   const read = (name: string) => readLevelField(path, name, fs, signal);
-  const [cpuMaxRead, cpusetRead, cpuStatRead, memoryMaxRead, memoryCurrentRead] = await Promise.all([read('cpu.max'), read('cpuset.cpus.effective'), read('cpu.stat'), read('memory.max'), read('memory.current')]);
+  const counter = read('cpu.stat').then(field => ({ field, readAtMs: monotonicMs() }));
+  const [cpuMaxRead, cpusetRead, stat, memoryMaxRead, memoryCurrentRead] = await Promise.all([read('cpu.max'), read('cpuset.cpus.effective'), counter, read('memory.max'), read('memory.current')]);
   const topology = fs.cpuTopology();
-  const cpu = deriveCpuLevel(cpuMaxRead, cpusetRead, cpuStatRead, topology);
+  const cpu = deriveCpuLevel(cpuMaxRead, cpusetRead, stat.field, topology);
   const memory = deriveMemoryLevel(memoryMaxRead, memoryCurrentRead);
   const cpuIdentity = JSON.stringify([path, topology, cpu.cpuCapacityCores, cpu.rawMax, cpu.rawSet]);
-  return { path, identity: `${path}|${memory.rawMax}`, cpuIdentity, ...cpu, ...memory };
+  return { path, identity: `${path}|${memory.rawMax}`, cpuIdentity, cpuReadAtMs: stat.readAtMs, ...cpu, ...memory };
 }
 function deriveCpuLevel(cpuMaxRead: FieldResult, cpusetRead: FieldResult, cpuStatRead: FieldResult, topology: number): Pick<CgroupLevel, 'cpuUsageUsec' | 'cpuCapacityCores' | 'cpuLimit'> & { rawMax: string; rawSet: string } {
   const rawMax = cpuMaxRead.state === 'ok' ? cpuMaxRead.value : 'missing';
@@ -247,14 +249,14 @@ function parseCpuUsage(text: string | null): number | null {
 }
 function isWithin(path: string, root: string): boolean { return path === root || path.startsWith(root === '/' ? '/' : `${root}/`); }
 
-export type CpuBaseline = { primary: number; secondary?: number };
+export type CpuBaseline = { primary: number; secondary?: number; readAtMs?: number };
 export type LinuxMeasurement = { cpu: LinuxCpuMeasurement; memory: LinuxMemoryMeasurement; baselines: Record<string, CpuBaseline> };
 
-export async function measureLinux(fs: LinuxFs = realLinuxFs, baselines: Record<string, CpuBaseline> = {}, nowMs = 0, elapsedMs = 0, signal?: AbortSignal): Promise<LinuxMeasurement> {
+export async function measureLinux(fs: LinuxFs = realLinuxFs, baselines: Record<string, CpuBaseline> = {}, nowMs = 0, elapsedMs = 0, signal?: AbortSignal, monotonicMs = () => nowMs): Promise<LinuxMeasurement> {
   let membership: string;
   try { membership = await fs.read('/proc/self/cgroup', MAX_TEXT_BYTES, signal); } catch { return unknownLinuxMeasurement(); }
   if (!parseUnifiedCgroup(membership)) return unknownLinuxMeasurement();
-  const discovery = await discoverLinuxCgroup(fs, signal);
+  const discovery = await discoverLinuxCgroup(fs, signal, monotonicMs);
   if (!discovery || !discovery.reachedMountRoot) return unknownLinuxMeasurement();
   const memory = await measureMemory(fs, discovery, signal);
   const cpu = await measureCpu(fs, discovery, elapsedMs >= 6_000 ? {} : baselines, elapsedMs, signal);
@@ -300,7 +302,7 @@ function stableHash(value: string): string { let hash = 2166136261; for (const c
 async function measureCpu(fs: LinuxFs, discovery: LinuxDiscovery, baselines: Record<string, CpuBaseline>, elapsedMs: number, signal?: AbortSignal): Promise<{ measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> }> {
   if (hasInvalidCpuScope(discovery)) return unavailableCpu('cgroup cpu constraint unavailable');
   const constrained = discovery.levels.filter(level => level.cpuCapacityCores !== null && level.cpuLimit === 'finite');
-  if (constrained.length > 0) return measureConstrainedCpu(constrained, baselines, elapsedMs, discovery.mountRoot);
+  if (constrained.length > 0) return measureConstrainedCpu(constrained, baselines, discovery.mountRoot);
   if (discovery.mountRoot !== '/') return unavailableCpu('cgroup cpu hierarchy unavailable');
   return measureHostCpu(fs, baselines, elapsedMs, signal);
 }
@@ -311,15 +313,16 @@ function hasInvalidCpuScope(discovery: LinuxDiscovery): boolean {
 function unavailableCpu(reason: string): { measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> } {
   return { measurement: { counter: null, metric: { kind: 'unavailable', reason }, identity: null }, baselines: {} };
 }
-function measureConstrainedCpu(levels: CgroupLevel[], baselines: Record<string, CpuBaseline>, elapsedMs: number, mountRoot: string): { measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> } {
+function measureConstrainedCpu(levels: CgroupLevel[], baselines: Record<string, CpuBaseline>, mountRoot: string): { measurement: LinuxCpuMeasurement; baselines: Record<string, CpuBaseline> } {
   let best: { level: CgroupLevel; utilization: number } | null = null;
   let warming = false;
   const next: Record<string, CpuBaseline> = {};
   for (const level of levels) {
     const counter = level.cpuUsageUsec!;
     const prior = baselines[level.cpuIdentity];
-    next[level.cpuIdentity] = { primary: counter };
-    if (!prior || !validCounter(prior.primary) || counter < prior.primary || elapsedMs <= 0 || level.cpuCapacityCores! <= 0) {
+    const elapsedMs = level.cpuReadAtMs - (prior?.readAtMs ?? NaN);
+    next[level.cpuIdentity] = { primary: counter, readAtMs: level.cpuReadAtMs };
+    if (!prior || !validCounter(prior.primary) || counter < prior.primary || !(elapsedMs > 0 && elapsedMs < 6000)) {
       warming = true;
       continue;
     }
