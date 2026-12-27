@@ -85,6 +85,18 @@ const TOOLS_LAYOUT = `(() => {
   return checkout && buttons.every(Boolean) ? { tools, tops: buttons.map(button => button.getBoundingClientRect().top) } : null
 })()`
 
+/** Reads the layout on every frame and keeps each new set of button positions in `window.toolsFrames`. */
+const RECORD_FRAMES = `(() => {
+  const recorded = window.toolsFrames = { count: 0, tops: [] }
+  const read = () => {
+    const tops = ${TOOLS_LAYOUT}?.tops ?? null
+    if (JSON.stringify(tops) !== JSON.stringify(recorded.tops.at(-1))) recorded.tops.push(tops)
+    recorded.count += 1
+    requestAnimationFrame(read)
+  }
+  requestAnimationFrame(read)
+})()`
+
 beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
   health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as Health
@@ -183,11 +195,13 @@ describe('tools', () => {
           const pending = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
           browser.recordLayout('pending', SECTION_BUTTONS)
           browser.screenshot(`${artifactsDir}/tools-page-pending-${width}.png`)
+          browser.evaluate(RECORD_FRAMES)
+          browser.waitForFunction('window.toolsFrames.count > 1')
           browser.evaluate('window.answerHealth()')
           browser.waitForFunction(`document.querySelector('${PAGE} [data-slot="tool-row"]') !== null`)
           const answered = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
           browser.recordLayout('answered', SECTION_BUTTONS)
-          expect(answered.tops).toEqual(pending.tops)
+          expect(browser.evaluate('window.toolsFrames.tops')).toEqual([pending.tops])
           expect(answered.tools).toEqual(pending.tools)
           browser.screenshot(`${artifactsDir}/tools-page-answered-${width}.png`)
         }, HOLD_HEALTH)
