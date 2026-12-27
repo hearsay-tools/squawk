@@ -15,7 +15,7 @@ import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetReviewNotesDrafts } from '@/routes/task-thread/review-notes-drafts'
 import { openQuestionWait } from '@/test/run-summary-fixture'
-import { runsIndexSync } from '@/api/runs-index-sync'
+import { mergeRunsIndexRead, runsIndexSync } from '@/api/runs-index-sync'
 import { createRunCacheWriter } from '@/api/run-cache'
 import { runAddress } from '@/api/run-address'
 import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
@@ -357,7 +357,7 @@ it.each([
   page.settle()
 })
 
-it('retires the draft after a confirmed read of an archive from another window', async () => {
+it.each(['fetch', 'shared'])('retires the draft after a confirmed %s read of an archive from another window', async source => {
   const target = pendingTarget('reply')
   const page = mount(target)
   fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep until confirmed' } })
@@ -374,9 +374,10 @@ it('retires the draft after a confirmed read of an archive from another window',
     sync.run('project', { type: 'run-summary', summary: { ...summary, archived: true }, seq: 11, relationships: 'd' })
     await waitFor(() => expect(page.client.getQueryData(key)).toMatchObject({ runs: [{ archived: true }] }))
     expect(hasUnsentInput()).toBe(true)
-    await page.client.fetchQuery({ queryKey: key, queryFn: () => sync.merge(snapshot(11, true)), staleTime: 0 })
+    if (source === 'shared') page.client.setQueryData(key, mergeRunsIndexRead(snapshot(11, true), page.client))
+    else await page.client.fetchQuery({ queryKey: key, queryFn: () => sync.merge(snapshot(11, true)), staleTime: 0 })
     expect(hasUnsentInput()).toBe(false)
-  } finally { sync.stop() }
+  } finally { sync.stop(); page.settle() }
 })
 
 it('keeps a draft during an optimistic archive and rollback, then drops it on confirmation', async () => {

@@ -93,6 +93,8 @@ export interface RunsIndexSync {
    * false, the sync asks for one fenced reconciliation at once.
    */
   setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
+  /** A shared read uses the same manual cache setter as an optimistic edit. */
+  isSnapshot(index: RunsIndexResponse): boolean
   /** Fence a snapshot. Every index snapshot passes here before it reaches the cache. */
   merge(snapshot: RunsIndexResponse, readAt?: number): RunsIndexResponse
   /**
@@ -304,6 +306,7 @@ function invalidateIndexQuery(queryClient: QueryClient, queryKey: readonly unkno
 }
 
 export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
+  const snapshots = new WeakSet<RunsIndexResponse>()
   const overlay: IndexOverlay<IndexChange> = createIndexOverlay()
   let queue: QueuedPatch[] = []
   const removed = new Set<string>()
@@ -394,6 +397,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     restoreProject(project) {
       removed.delete(project)
     },
+    isSnapshot: index => snapshots.has(index),
     merge(snapshot, readAt) {
       const current = cached()
       const registry = registryOf(queryClient)
@@ -404,6 +408,8 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
       const newer = newerCached(current, snapshot, overlay.stream)
       if (!newer) pruneIndexThreads(result.index, registry, readAt)
       const next = newer ?? reuseSnapshotIdentity(current, result.index)
+      // A late answer may return the optimistic cache object. It proves nothing about it.
+      if (!newer) snapshots.add(next)
       refreshLocalProjectLists(queryClient, current, next)
       return next
     },

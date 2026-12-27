@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ApiRun, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { EnginePick } from '@/components/engine-pills'
 import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
@@ -57,14 +58,14 @@ const useStore = pageDraftStore(client => {
       prune((project, runId) => scope === project && id === runId ? toRunSummary(data as ApiRun) : undefined)
     } else if (scope === workspaceQueryKeys.runsIndex[0] && resource === workspaceQueryKeys.runsIndex[1]) {
       const index = data as RunsIndexResponse
-      const manual = event.action.manual
+      const unconfirmed = event.action.manual && !runsIndexSync(client).isSnapshot(index)
       prune((project, runId) => {
         if (index.unread?.includes(project)) return undefined
         const run = index.runs.find(item => item.projectId === project && item.id === runId)
         if (!run) return index.truncated.includes(project) ? undefined : null
         // patchIndex can archive optimistically. Only a server read confirms that flag;
         // live index changes for unarchived rows still retire answered decisions.
-        if (manual && run.archived) return undefined
+        if (unconfirmed && run.archived) return undefined
         return run
       })
     }
