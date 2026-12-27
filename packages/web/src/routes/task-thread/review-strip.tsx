@@ -1,3 +1,4 @@
+import { useDecisionMutation } from '@/lib/decision-write'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { runAddress } from '@/api/run-address'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -85,6 +86,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   onResolved?: (() => void) | undefined
   reviewLink?: boolean
 }) {
+  const mutate = useDecisionMutation()
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
   const notesRef = useRef<HTMLTextAreaElement>(null)
@@ -163,7 +165,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       return
     }
     setNotesError(null)
-    sendBack.mutate(text)
+    mutate(sendBack, text)
   }
 
   return (
@@ -216,7 +218,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           <CornerUpLeftIcon aria-hidden="true" />
           {notesOpen ? 'Send back with notes' : 'Send back'}
         </Button>
-        <DraftPrControl run={run} pending={draftPr.isPending} reason={draftPrReason} onDraft={() => draftPr.mutate()} />
+        <DraftPrControl run={run} pending={draftPr.isPending} reason={draftPrReason} onDraft={() => mutate(draftPr, undefined)} />
         {run.finishBlocked === null ? <Button
           data-slot="review-accept"
           variant="primary"
@@ -224,7 +226,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           className="[margin-inline-start:auto]"
           title={finishTitle('review')}
           disabled={finish.isPending}
-          onClick={() => finish.mutate()}
+          onClick={() => mutate(finish, undefined)}
         >
           <CheckIcon aria-hidden="true" />
           Accept

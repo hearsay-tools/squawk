@@ -73,9 +73,9 @@ function keyboardAction(name: string, label: string) {
     expect(browser.evaluate(`document.activeElement === document.querySelector('${frame}')`)).toBe(true)
     expect(browser.count(`${frame} [data-marked="true"]`)).toBe(0)
     browser.press('Enter')
-    expect(browser.waitForStable('window.writes.length === 1', { holdMs: 200 })).toBe(true)
     browser.press('ArrowDown')
     browser.waitForFunction(`document.querySelector('${frame} [data-marked="true"]')?.innerText.includes('${label}')`)
+    expect(browser.evaluate('window.writes.length')).toBe(1)
   } else tabTo(`${kind(name)} button`, label)
   browser.press('Enter')
 }
@@ -208,7 +208,11 @@ it('opens the first decision on a phone and cannot allow permission from a close
   browser.waitForFunction(`document.querySelector('${kind('permission')} [data-slot="permission-card"]') === null`)
   browser.click(`${kind('permission')} [data-action="open-decision"]`)
   expectOpen('permission')
-  expect(browser.waitForStable('window.writes.length === 0', { holdMs: 200 })).toBe(true)
+  browser.waitForFunction(`document.querySelector('${permission} button:enabled') !== null`)
+  expect(browser.evaluate('window.writes')).toEqual([])
+  clickAction('permission', 'Decline')
+  browser.waitForFunction(`document.querySelector('${kind('permission')}') === null`)
+  expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.permission}/permissions`, body: { requestId: 'native-17', optionId: 'deny-17' } }])
 })
 
 it('peeks at a pending permission read-only and restores focus without answering', async () => {

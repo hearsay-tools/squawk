@@ -1,3 +1,4 @@
+import { useStartDecisionWrite } from '@/lib/decision-write'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
 import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
@@ -39,6 +40,7 @@ export function PermissionCard({ permission, runId, sessionOpen = false, readOnl
 }
 
 function PendingPermission({ permission, runId, projectId, onSendingChange, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
+  const start = useStartDecisionWrite()
   const decision = usePermissionDecision(runId, projectId)
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => false)
   const sending = useRef(false)
@@ -51,6 +53,8 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
   })
   const select = async (id: string) => {
     if (sending.current || !online || state !== 'pending') return
+    const release = start()
+    if (!release) return
     sending.current = true
     onSendingChange?.(true)
     setState('sending')
@@ -72,6 +76,7 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
       }
       return
     } finally {
+      release()
       sending.current = false
       onSendingChange?.(false)
     }

@@ -12,12 +12,13 @@ import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
 import { useDecisionDraft } from '@/lib/decision-drafts'
-import { buildDockModel } from '@/lib/card-dock-state'
+import { buildDockModel, type DockStandaloneAskTab } from '@/lib/card-dock-state'
 import { useLateError } from './late-error'
 import { initialCardValues, submitButtonLabel, submittingButtonLabel } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ActionView } from '@/routes/task-thread/action-view'
-import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { DecisionWrite } from '@/lib/decision-write'
+import { useDecisionDelivery } from './decision-delivery'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 export interface CardDecisionProps {
@@ -83,12 +84,14 @@ function DecisionRow(props: RowProps) {
   const card = run.cards?.find(item => item.id === cardId && isOpenCardPhase(item.phase))
   if (!card) return <Stale onStale={onStale} />
   const item = { ...props, run, card, onResolved: settle, onStale: stale }
-  return props.quick ? <QuickAction {...item} {...props.quick} /> : <OpenCard {...item} />
+  return <DecisionWrite identity={[projectId, runId, card.id]}>
+    {props.quick ? <QuickAction {...item} {...props.quick} /> : <OpenCard {...item} />}
+  </DecisionWrite>
 }
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
 
-function useRowControls({ card, run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>, tower?: ReturnType<typeof useDecisionDraft>) {
+function useRowControls({ card, run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useDecisionDelivery>, tower?: ReturnType<typeof useDecisionDraft>) {
   const lateError = useLateError(card.title)
   return useCardControls({
     run, projectId, tower, compact: !useIsDesktop(), settleCard: onResolved,
@@ -173,7 +176,7 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
 
 function OpenCard(props: CardProps) {
   const { run, projectId, card } = props
-  const delivery = useAskAnswer(run, projectId)
+  const delivery = useDecisionDelivery(run, projectId)
   const tower = useDecisionDraft(projectId, run.id, card.id)
   const { renderCard, engineDraftStore } = useRowControls(props, delivery, tower)
   const ui = run.cardUis?.[card.id]
@@ -201,8 +204,6 @@ function standaloneAsk(events: RunEvent[]): ThreadAsk | undefined {
 }
 
 function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisionProps & { run: ApiRun }) {
-  const compact = !useIsDesktop()
-  const replyDelivery = useAskAnswer(run, projectId)
   const sequences = run.waits?.flatMap(wait => wait.kind === 'human' && questionWaits({ waits: [wait] }) ? [wait.askSeq] : [])
   const history = useQuery({
     queryKey: [projectId, 'runs', 'standalone-ask', run.id, sequences],
@@ -212,9 +213,19 @@ function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisio
   if (history.isError) return <ReadError retry={() => void history.refetch()} />
   if (!history.data || !history.isFetchedAfterMount) return <span role="status">Loading question…</span>
   const ask = standaloneAsk(history.data.contextEvents as RunEvent[])
-  const host = { ask, inlineDecision: true, replyDelivery }
+  const host = { ask, inlineDecision: true }
   const tab = buildDockModel(run, host).tabs.find(item => item.kind === 'standalone-ask')
   if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
+  return <DecisionWrite identity={[projectId, run.id, 'question', tab.ask.id]}>
+    <StandaloneBody run={run} projectId={projectId} tab={tab} onResolved={onResolved} />
+  </DecisionWrite>
+}
+
+function StandaloneBody({ run, projectId, tab, onResolved }: {
+  run: ApiRun; projectId: string; tab: DockStandaloneAskTab; onResolved: () => void
+}) {
+  const compact = !useIsDesktop()
+  const host = { ask: tab.ask, inlineDecision: true, replyDelivery: useDecisionDelivery(run, projectId) }
   return (
     <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
       <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} compact={compact} onAnswered={onResolved} />

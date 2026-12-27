@@ -1,3 +1,4 @@
+import { useStartDecisionWrite } from '@/lib/decision-write'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -229,6 +230,7 @@ export function useCardControls({
   tower?: ReturnType<typeof useDecisionDraft> | undefined
   onActionError?: (error: unknown, message: string) => void
 }) {
+  const start = useStartDecisionWrite()
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
@@ -263,6 +265,8 @@ export function useCardControls({
     if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
       return 'This item is already being submitted.'
     }
+    const release = start()
+    if (!release) return 'This item is already being submitted.'
     clearError(card.id)
     clearChanged(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
@@ -293,12 +297,15 @@ export function useCardControls({
       else setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
+      release()
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
   const handleDismiss = async (card: SupervisorCard) => {
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
+    const release = start()
+    if (!release) return
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
     const originRunId = run.id
@@ -313,6 +320,7 @@ export function useCardControls({
       onActionError?.(error, message)
       setErrors((prev) => ({ ...prev, [card.id]: message }))
     } finally {
+      release()
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }

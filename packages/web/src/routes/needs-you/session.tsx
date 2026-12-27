@@ -1,3 +1,4 @@
+import { DecisionWrite } from '@/lib/decision-write'
 import { useEffect, useRef, useState } from 'react'
 import { subscribeLive, onLiveReconcile } from '@/api/live-coordinator'
 import { useQuery } from '@tanstack/react-query'
@@ -90,18 +91,20 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
     if (decision.settled) settle()
   }
   return (
-    <PermissionCard
-      key={`${projectId}/${runId}/${permission.requestId}`}
-      permission={permission}
-      runId={runId}
-      projectId={projectId}
-      sessionOpen
-      onSendingChange={active => {
-        if (active) setSending(permission.requestId)
-        else setSending(current => current === permission.requestId ? undefined : current)
-      }}
-      onResolved={() => void finish(onResolved)}
-      onStale={() => void finish(onStale)}
-    />
+    <DecisionWrite identity={[projectId, runId, 'permission', permission.requestId]}>
+      <PermissionCard
+        key={`${projectId}/${runId}/${permission.requestId}`}
+        permission={permission}
+        runId={runId}
+        projectId={projectId}
+        sessionOpen
+        onSendingChange={active => {
+          if (active) setSending(permission.requestId)
+          else setSending(current => current === permission.requestId ? undefined : current)
+        }}
+        onResolved={() => void finish(onResolved)}
+        onStale={() => void finish(onStale)}
+      />
+    </DecisionWrite>
   )
 }

@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
-import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
+import { useDecisionDelivery } from './decision-delivery'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
 import { useLateError } from './late-error'
@@ -31,7 +32,8 @@ function Reply({
   version: string
   onResolved: () => void
 }) {
-  const delivery = useAskAnswer(run, projectId)
+  const mutate = useDecisionMutation()
+  const delivery = useDecisionDelivery(run, projectId)
   const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
   const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
   const lateError = useLateError(runTitle(run))
@@ -75,7 +77,7 @@ function Reply({
             size="sm"
             variant="outline"
             disabled={finish.isPending}
-            onClick={() => finish.mutate()}
+            onClick={() => mutate(finish, undefined)}
           >
             Finish task
           </Button>
@@ -97,7 +99,8 @@ function Failure({
   onResolved: () => void
 }) {
   const queryClient = useQueryClient()
-  const delivery = useAskAnswer(run, record.projectId)
+  const mutate = useDecisionMutation()
+  const delivery = useDecisionDelivery(run, record.projectId)
   const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', version)
   const lateError = useLateError(runTitle(run))
   const retryNote = draft.text
@@ -166,7 +169,7 @@ function Failure({
           size="sm"
           variant="outline"
           disabled={archive.isPending}
-          onClick={() => archive.mutate()}
+          onClick={() => mutate(archive, undefined)}
         >
           <ArchiveIcon aria-hidden="true" className="size-3.5" />
           Archive
@@ -198,9 +201,9 @@ export function StateDecision({ projectId, runId, row, version, onResolved }: {
   const summary = toRunSummary(run)
   const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
   if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <p role="status">This no longer needs you</p>
-  if (row.kind === 'review') return <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
-  if (row.kind === 'failed') {
-    return <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
-  }
-  return <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />
+  return <DecisionWrite identity={[projectId, runId, row.kind, version]}>
+    {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
+      : row.kind === 'failed' ? <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
+      : <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />}
+  </DecisionWrite>
 }

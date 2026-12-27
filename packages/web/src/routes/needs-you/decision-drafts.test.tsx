@@ -40,7 +40,11 @@ afterEach(() => { cleanup(); routes?.restore(); resetToasts(); send.mockReset() 
 function mount(target: ApiRun) {
   const other = makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
   const client = createQueryClient()
-  routes = installApiRoutes([{ path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
+  routes = installApiRoutes([
+    { path: /\/history-context$/, respond: () => jsonResponse({ asOfSeq: 1, contextEvents: [
+      { type: 'permission.requested', requestId: 'native', seq: 1, ts: first, title: 'Read?', options: [{ id: 'allow', label: 'Allow once', kind: 'allow_once' }] },
+    ] }) },
+    { path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
   const page = (runs: ApiRun[]) => <MemoryRouter><QueryClientProvider client={client}>
     <NeedsYouPage projects={[{ id: 'project', name: 'Project', runs: runs.map(run => toRunSummary(run)) }]} refresh={vi.fn()} />
   </QueryClientProvider></MemoryRouter>
@@ -218,5 +222,93 @@ it('shows a stale notice and sends nothing after another window settles the open
   fireEvent.keyDown(document.body, { key: 'Enter' })
   expect(screen.queryByRole('button', { name: 'Send reply' })).toBeNull()
   expect(send).not.toHaveBeenCalled()
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it.each(['reply', 'failed'])('locks a pending %s across row switches and unlocks its text on failure', async kind => {
+  let refuse!: (message: string) => void
+  send.mockReturnValue(new Promise<string>(resolve => { refuse = resolve }))
+  const page = mount(makeRunRecord({ id: 'target', status: kind === 'reply' ? RUN_STATUS.waiting : RUN_STATUS.failed,
+    replySince: first, finishedAt: first }))
+  if (kind === 'failed') page.open(kind)
+  const name = kind === 'reply' ? 'Send reply' : 'Retry task'
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Only once' } })
+  fireEvent.click(await screen.findByRole('button', { name }))
+  fireEvent.keyDown(document.body, { key: 'j' })
+  await screen.findByRole('heading', { name: 'Another task' })
+  if (kind === 'reply') fireEvent.keyDown(document.body, { key: 'k' })
+  else page.open(kind)
+  const text = await screen.findByDisplayValue('Only once')
+  const button = screen.getByRole('button', { name })
+  fireEvent.keyDown(button, { key: 'Enter' })
+  fireEvent.click(button)
+  expect(send).toHaveBeenCalledOnce()
+  expect(text.closest('[aria-busy="true"]')).toBeTruthy()
+  await act(async () => refuse('Refused'))
+  expect(text).toHaveProperty('value', 'Only once')
+  expect(text.matches(':disabled')).toBe(false)
+  page.leave()
+  page.settle()
+})
+
+function pendingTarget(kind: string): ApiRun {
+  const base = { id: 'target', title: 'Target', finishBlocked: null }
+  if (kind === 'permission') return makeRunRecord({ ...base, status: RUN_STATUS.waiting, hasPendingPermission: true })
+  if (kind === 'review') return makeRunRecord({ ...base, status: RUN_STATUS.review, finishedAt: first })
+  if (kind === 'failed') return makeRunRecord({ ...base, status: RUN_STATUS.failed, finishedAt: first })
+  if (kind === 'reply') return makeRunRecord({ ...base, status: RUN_STATUS.waiting, replySince: first })
+  const question = kind === 'question'
+  const payload = question ? { askSeq: 2, questions: [{ header: 'Plan', question: 'Where?', options: [{ label: 'West' }, { label: 'East' }] }] }
+    : { brief: { summary: 'Release', verified: [{ how: 'Unit tests' }] } }
+  const target = { ...card, kind, payload, blocking: question }
+  return {
+    ...makeRunRecord({ ...base, status: question ? RUN_STATUS.waiting : RUN_STATUS.running, cards: [target] }),
+    cardUis: { [card.id]: question ? { fields: [], view: { id: 'question' } } : { fields: [], submitLabel: kind === 'manual' ? 'Done' : 'Merge' } },
+  }
+}
+
+it.each([
+  ['permission', 'Allow once', false], ['review', 'Accept', false], ['reply', 'Finish task', false], ['failed', 'Archive', false],
+  ['manual', 'Dismiss Release', false], ['manual', 'Done: Release', true], ['merge_pr', 'Merge: Release', true], ['question', 'West', false],
+] as const)('blocks a duplicate %s write via %s after reopening', async (kind, name, quick) => {
+  const page = mount(pendingTarget(kind))
+  let refuse!: () => void
+  const held = new Promise<void>(resolve => { refuse = resolve })
+  const writes = vi.fn(async () => { await held; return jsonResponse({ error: 'Refused' }, 400) })
+  routes.prepend({ method: 'POST', path: /\/runs\/target\//, respond: writes })
+  if (quick) page.open('reply')
+  else if (kind !== 'reply') page.open(kind)
+  const control = () => screen.findByRole(kind === 'question' ? 'option' : 'button', { name })
+  fireEvent.click(await control())
+  await waitFor(() => expect(writes).toHaveBeenCalledOnce())
+  if (!quick) page.open('reply')
+  await screen.findByRole('heading', { name: 'Another task' })
+  page.open(kind)
+  const button = await control()
+  expect(button.closest('[aria-busy="true"]')).toBeTruthy()
+  const target = button.closest('[role="listbox"]') ?? button
+  fireEvent.keyDown(target, { key: 'ArrowDown' })
+  fireEvent.keyDown(target, { key: 'Enter' })
+  fireEvent.click(button)
+  await act(async () => refuse())
+  await waitFor(() => expect(button.closest('[aria-busy="true"]')).toBeNull())
+  expect(writes).toHaveBeenCalledOnce()
+})
+
+it('removes a successful reply after a return without moving a newer selection', async () => {
+  let accept!: () => void
+  send.mockReturnValue(new Promise<void>(resolve => { accept = resolve }))
+  const page = mount(pendingTarget('reply'))
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Ship' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+  fireEvent.keyDown(document.body, { key: 'j' })
+  fireEvent.keyDown(document.body, { key: 'k' })
+  expect((await screen.findByDisplayValue('Ship')).matches(':disabled')).toBe(true)
+  fireEvent.keyDown(document.body, { key: 'j' })
+  const current = await screen.findByLabelText('Reply to task')
+  await act(async () => accept())
+  expect(screen.getByLabelText('Reply to task')).toBe(current)
+  expect(screen.queryByText('Target')).toBeNull()
+  page.leave()
   expect(hasUnsentInput()).toBe(false)
 })
