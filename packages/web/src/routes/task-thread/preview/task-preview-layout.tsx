@@ -7,6 +7,7 @@ import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contrac
 import { findMatchingArtifactTab, useCockpitTaskTabs } from '@/api/cockpit-task-tabs'
 import { useHealth, useRun } from '@/api/queries'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
+import { rememberThread } from '@/lib/last-thread'
 import { previewAvailable } from '@/lib/capabilities'
 import { useNavigate } from '@/lib/project-router'
 
@@ -92,7 +93,7 @@ type RevealRef = { current: ((path: string) => boolean) | null }
  * a worktree file; the accept celebration plays on every tab.
  */
 export function TaskPreviewLayout() {
-  const { id } = useParams<{ id: string }>()
+  const { id, projectId } = useParams()
   const run = useRun(id)
   const health = useHealth()
   const location = useLocation()
@@ -105,6 +106,7 @@ export function TaskPreviewLayout() {
   const route = taskRouteTab(location.pathname)
   const report = taskTabs.hasArtifact
   const page = deriveTaskPage({ route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
+  useRememberThread(run, page, projectId, id)
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
   const pane = usePreviewPaneState(id, page.preview)
@@ -143,6 +145,16 @@ export function TaskPreviewLayout() {
     </TaskHistoryProvider>
     {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
     </NeedsYouPaneContext.Provider>
+}
+
+/** Record the loaded thread once, not every refresh of its details or a redirecting layout. */
+function useRememberThread(run: ReturnType<typeof useRun>, page: TaskPage, projectId?: string, id?: string) {
+  const worker = run.data?.delegation?.role
+  const loaded = run.isSuccess && run.data.id === id && !page.redirect && page.route !== 'reader'
+  useEffect(() => {
+    if (!loaded || !projectId || !id) return
+    rememberThread(projectId, { id, delegation: worker ? { role: worker } : undefined })
+  }, [projectId, id, loaded, worker])
 }
 
 /** The page is bounded to the main's height with its own scroller: Session, a whole-page
