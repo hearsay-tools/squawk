@@ -87,9 +87,9 @@ export const DEFAULT_MONITORING_WAKE_MINUTES = 5;
 
 const resourcesSchema = z
   .object({
-    loadAware: z.boolean().catch(false),
-    cpuWatermarks: watermarksSchema.catch(() => ({ ...DEFAULT_CPU_WATERMARKS })),
-    memoryWatermarks: watermarksSchema.catch(() => ({ ...DEFAULT_MEMORY_WATERMARKS })),
+    loadAware: z.boolean().default(false).catch(false),
+    cpuWatermarks: watermarksSchema.default(() => ({ ...DEFAULT_CPU_WATERMARKS })).catch(() => ({ ...DEFAULT_CPU_WATERMARKS })),
+    memoryWatermarks: watermarksSchema.default(() => ({ ...DEFAULT_MEMORY_WATERMARKS })).catch(() => ({ ...DEFAULT_MEMORY_WATERMARKS })),
     /** Workspace-wide parallel-task cap (moved from per-repo config.json). */
     maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).default(2).catch(2),
     /** Extra durable monitoring sessions exempt from the active-task cap. */

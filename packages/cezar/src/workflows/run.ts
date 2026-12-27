@@ -724,7 +724,7 @@ export class RunManager {
     // for retention again — otherwise it keeps a dir on disk while staying
     // invisible to the enforcer forever. Ordinary runs retain their best-effort
     // repoRoot fallback; owned workers must never adopt/recreate an unverified resource.
-    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); this.#modules.line.releaseSlot(); return; }
+    if (this.#stoppedBeforeActivation(runId)) return;
     if (this.#modules.runFinish.holdContinuationForRootFinish(runId, { stepId, sessionId, backend, prompt, images, lineJoinedAt: Date.now() })) return;
     atContinue.verifyIdentity(this.#store, this.#repoRoot, runId, this.#context.home);
     const record = this.#store.getRun(runId);
@@ -746,8 +746,15 @@ export class RunManager {
 
   // ---- execution -----------------------------------------------------------
 
+  #stoppedBeforeActivation(runId: string): boolean {
+    if (!workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) return false;
+    this.#modules.line.unmarkStarting(runId);
+    this.#modules.line.releaseSlot();
+    return true;
+  }
+
   async #execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt = 0): Promise<void> {
-    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); this.#modules.line.releaseSlot(); return; }
+    if (this.#stoppedBeforeActivation(runId)) return;
     // A task saved on a runner Squawk no longer ships starts only once a Continue names a live
     // runner, which clears the mark; every other start would run the project default, which no one
     // chose for it (hearsay-tools/squawk#3715).
