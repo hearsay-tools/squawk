@@ -81,7 +81,12 @@ export function LoadControls({ resources, save }: Props) {
     dirty: cpu.dirty || memory.dirty,
     invalid,
     busy: save.isPending,
-    save: () => save.mutateAsync({ resources: { cpuWatermarks: cpu.pair, memoryWatermarks: memory.pair } }),
+    save: () => save.mutateAsync({
+      resources: {
+        ...(cpu.dirty && { cpuWatermarks: cpu.pair }),
+        ...(memory.dirty && { memoryWatermarks: memory.pair }),
+      },
+    }),
     discard() { cpu.discard(); memory.discard() },
   })
   return (

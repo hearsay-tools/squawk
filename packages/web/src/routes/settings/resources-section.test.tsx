@@ -85,9 +85,9 @@ function gateSeededClient() {
   return client
 }
 
-function renderResources() {
+function renderResources(client = gateSeededClient()) {
   render(
-    <QueryClientProvider client={gateSeededClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/settings/global/resources']}>
         <AppRoutes />
         <Toaster />
@@ -604,6 +604,38 @@ describe('Global settings → Resources', () => {
 })
 
 describe('host load limits', () => {
+  it('omits an untouched memory pair when another client saved it before a CPU edit', async () => {
+    const state = serve()
+    renderResources()
+    const stop = await screen.findByLabelText('CPU stop (%)')
+    state.resources.memoryWatermarks = { high: .92, low: .72 }
+    fireEvent.change(stop, { target: { value: '81' } })
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(state.resources.memoryWatermarks).toEqual({ high: .92, low: .72 })
+    expect(puts()[0]?.body).toEqual({ resources: { cpuWatermarks: { high: .81, low: .65 } } })
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Memory stop (%)').value).toBe('92'))
+  })
+
+  it('keeps cached drafts after a failed refetch and omits formatting-only CPU edits', async () => {
+    const state = serve()
+    const client = gateSeededClient()
+    renderResources(client)
+    const stop = await screen.findByLabelText('CPU stop (%)')
+    fireEvent.change(stop, { target: { value: '85.00' } })
+    fireEvent.change(screen.getByLabelText('Memory resume (%)'), { target: { value: '68' } })
+    state.resources.cpuWatermarks = { high: .9, low: .6 }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 400 }))
+    await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.config }))
+    expect(client.getQueryState(workspaceQueryKeys.config)?.status).toBe('error')
+    expect(screen.getByLabelText<HTMLInputElement>('Memory resume (%)').value).toBe('68')
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0]?.body).toEqual({ resources: { memoryWatermarks: { high: .85, low: .68 } } })
+    expect(state.resources.cpuWatermarks).toEqual({ high: .9, low: .6 })
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('CPU stop (%)').value).toBe('90'))
+  })
+
   it('saves fractional pairs together and keeps typed thresholds across instant saves', async () => {
     const state = serve({ cpuWatermarks: { low: .291, high: .853 } })
     renderResources()
@@ -615,10 +647,11 @@ describe('host load limits', () => {
     await waitFor(() => expect(state.resources.loadAware).toBe(true))
     await waitFor(() => expect(barSave()?.disabled).toBe(false))
     expect(cpu.value).toBe('63.8')
+    fireEvent.change(screen.getByLabelText('Memory resume (%)'), { target: { value: '71' } })
     fireEvent.click(barSave()!)
     await waitFor(() => expect(puts()).toHaveLength(2))
     expect(puts()[1]?.body).toEqual({ resources: {
-      cpuWatermarks: { low: .638, high: .853 }, memoryWatermarks: { low: .7, high: .85 },
+      cpuWatermarks: { low: .638, high: .853 }, memoryWatermarks: { low: .71, high: .85 },
     } })
   })
 
@@ -647,8 +680,9 @@ describe('host load limits', () => {
     await waitFor(() => expect(barSave()?.disabled).toBe(false))
     fireEvent.click(barSave()!)
     await waitFor(() => expect(puts()[1]?.body).toEqual({ resources: {
-      cpuWatermarks: { high: .9, low: .6 }, memoryWatermarks: { high: .88, low: .73 },
+      memoryWatermarks: { high: .88, low: .73 },
     } }))
+    expect(state.resources.cpuWatermarks).toEqual({ high: .9, low: .6 })
   })
 
   it('rejects malformed or unordered thresholds and discards to the saved zero', async () => {

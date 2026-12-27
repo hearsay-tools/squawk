@@ -378,6 +378,10 @@ configured high watermark. The defaults are 85% high and 65% low for CPU, and
 85% high and 70% low for memory. Values may be fractional percentages. The
 resume value must be lower than the stop value. The setting is off by default.
 
+Save sends only changed pairs in one request. A CPU-only edit leaves memory
+limits unchanged, and vice versa. If two clients edit the same pair, the last
+save replaces both the stop and resume values for that resource.
+
 Starts resume only when both readings are at or below their resume levels.
 The parallel task limit (default 2, range 1–1024) and project limits still apply.
 Monitoring capacity and the per-task memory limit are separate. Load checks do

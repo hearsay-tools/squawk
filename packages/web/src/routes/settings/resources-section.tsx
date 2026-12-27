@@ -50,7 +50,7 @@ export function ResourcesSection() {
       </p>
     )
   }
-  if (config.isError) {
+  if (config.isLoadingError) {
     return (
       <CenteredState
         icon={<GaugeIcon />}
