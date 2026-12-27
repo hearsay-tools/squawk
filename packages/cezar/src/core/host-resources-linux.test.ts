@@ -7,6 +7,7 @@ import { boundedReadForTest, discoverLinuxCgroup, findCgroup2Mount, measureLinux
 describe('host Linux resource parsing', () => {
   it('parses host CPU and memory without coercion', () => {
     expect(parseProcStatCpu('cpu 100 0 100 300\ncpu0 1 0 1 3')).toEqual({ total: 500, idle: 300 });
+    expect(parseProcStatCpu('cpu 160 0 0 300 0 0 0 0 60 0')).toEqual({ total: 460, idle: 300 });
     expect(parseMemoryInfo('MemTotal:       1048576 kB\nMemAvailable:    262144 kB\n')).toEqual({ totalBytes: 1073741824, availableBytes: 268435456 });
     expect(parseMemoryInfo('MemTotal: 1 kB')).toBeNull();
   });
@@ -54,6 +55,8 @@ describe('portable host fixture', () => {
     expect(at6000.cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
     expect(measurePortable('darwin', first.state, [{ ...rows[0]!, model: 'new', times: rows[0]!.times }, { ...rows[0]!, model: 'second' }], 2000).cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
     expect(second.memory.kind).toBe('available');
+    expect(measurePortable('darwin', undefined, [], 0, { totalBytes: 0, availableBytes: 0 }).cpu).toMatchObject({ kind: 'unavailable' });
+    expect(measurePortable('darwin', undefined, rows, 0, { totalBytes: 0, availableBytes: 0 }).memory).toMatchObject({ kind: 'unavailable' });
   });
 });
 
@@ -134,6 +137,11 @@ describe('Linux CPU set constraints', () => {
     const discovery = await discoverLinuxCgroup(fs);
     expect(discovery?.levels[0]).toMatchObject({ cpuLimit: 'finite', cpuCapacityCores: 2 });
     expect(discovery?.levels[1]).toMatchObject({ cpuLimit: 'unlimited', cpuCapacityCores: 4 });
+    files['/sys/cgroup/work/cpu.max'] = '800000 100000\n';
+    delete files['/sys/cgroup/work/cpuset.cpus.effective'];
+    const capped = await discoverLinuxCgroup(fs);
+    expect(capped?.levels[0]).toMatchObject({ cpuLimit: 'finite', cpuCapacityCores: 4 });
+    files['/sys/cgroup/work/cpu.max'] = 'max 100000\n';
     files['/sys/cgroup/work/cpuset.cpus.effective'] = '0-3\n';
     files['/proc/stat'] = 'cpu 100 0 100 300\n';
     const fullFirst = await measureLinux(fs, {}, 0, 0);
@@ -146,6 +154,59 @@ describe('Linux CPU set constraints', () => {
     files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 110\n';
     const limitedSecond = await measureLinux(fs, limitedFirst.baselines, 2000, 2000);
     expect(limitedSecond.cpu.metric).toMatchObject({ kind: 'available', capacityCores: 2, source: { kind: 'cgroup-v2' } });
+  });
+});
+
+
+describe('Linux subtree mount validity', () => {
+  it('does not use host fallback for an unreadable subtree mount root', async () => {
+    const fs: LinuxFs = {
+      read: async path => path === '/proc/self/cgroup' ? '0::/slice/work\n' : path === '/proc/self/mountinfo' ? '32 23 0:29 /slice /sys/cgroup rw - cgroup2 cgroup rw\n' : (() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); })(),
+      hostMemory: async () => ({ totalBytes: 100, availableBytes: 25 }),
+      cpuTopology: () => 4,
+    };
+    const result = await measureLinux(fs, {}, 0, 0);
+    expect(result.cpu.metric).toMatchObject({ kind: 'unavailable' });
+    expect(result.memory.metric).toMatchObject({ kind: 'unavailable' });
+  });
+});
+
+
+describe('Linux delegated controller absence', () => {
+  it('uses the nearest visible finite ancestor when inner controller files are absent', async () => {
+    const mount = '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n';
+    const files: Record<string, string> = {
+      '/proc/self/cgroup': '0::/user.slice/app.slice/worker\n', '/proc/self/mountinfo': mount,
+      '/sys/cgroup/user.slice/cpu.max': '50000 100000\n', '/sys/cgroup/user.slice/cpuset.cpus.effective': '0-1\n', '/sys/cgroup/user.slice/cpu.stat': 'usage_usec 100\n', '/sys/cgroup/user.slice/memory.max': '1000\n', '/sys/cgroup/user.slice/memory.current': '900\n',
+      '/sys/cgroup/user.slice/app.slice/cpu.stat': 'usage_usec 100\n', '/sys/cgroup/user.slice/app.slice/memory.current': '900\n',
+      '/sys/cgroup/user.slice/app.slice/worker/cpu.stat': 'usage_usec 100\n', '/sys/cgroup/user.slice/app.slice/worker/memory.current': '900\n',
+      '/sys/cgroup/memory.max': 'max\n', '/sys/cgroup/memory.current': '1\n', '/sys/cgroup/cpu.max': 'max 100000\n', '/sys/cgroup/cpuset.cpus.effective': '0-3\n', '/sys/cgroup/cpu.stat': 'usage_usec 100\n',
+    };
+    const fs: LinuxFs = { read: async path => { const value = files[path]; if (value === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return value; }, hostMemory: async () => ({ totalBytes: 100, availableBytes: 25 }), cpuTopology: () => 4 };
+    const first = await measureLinux(fs, {}, 0, 0);
+    expect(first.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    files['/sys/cgroup/user.slice/cpu.stat'] = 'usage_usec 1100\n';
+    files['/sys/cgroup/user.slice/app.slice/cpu.stat'] = 'usage_usec 1100\n';
+    files['/sys/cgroup/user.slice/app.slice/worker/cpu.stat'] = 'usage_usec 1100\n';
+    const second = await measureLinux(fs, first.baselines, 2000, 2000);
+    expect(second.cpu.metric).toMatchObject({ kind: 'available', capacityCores: .5, source: { kind: 'cgroup-v2' } });
+    expect(second.memory.metric).toMatchObject({ kind: 'available', utilization: .9 });
+  });
+});
+
+
+describe('Linux read cancellation', () => {
+  it('passes the observation signal to host CPU and memory reads', async () => {
+    const signal = new AbortController().signal;
+    const seen: AbortSignal[] = [];
+    const fs: LinuxFs = {
+      read: async (path, _max, received) => { if (received) seen.push(received); if (path === '/proc/self/cgroup') return '0::/\n'; if (path === '/proc/self/mountinfo') return '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n'; if (path === '/proc/stat') return 'cpu 100 0 100 300\n'; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
+      hostMemory: async received => { if (received) seen.push(received); return { totalBytes: 100, availableBytes: 25 }; },
+      cpuTopology: () => 4,
+    };
+    await measureLinux(fs, {}, 0, 0, signal);
+    expect(seen).toContain(signal);
+    expect(seen.length).toBeGreaterThanOrEqual(2);
   });
 });
 

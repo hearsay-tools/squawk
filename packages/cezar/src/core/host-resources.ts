@@ -158,6 +158,10 @@ function createLinuxSource(): HostResourceSource {
         lastAt = now;
         baselines = result.baselines;
         return { cpu: result.cpu.metric, memory: result.memory.metric };
+      } catch (error) {
+        baselines = {};
+        lastAt = 0;
+        throw error;
       } finally {
         if (controller === runController) controller = null;
       }
@@ -167,6 +171,19 @@ function createLinuxSource(): HostResourceSource {
 }
 function createPortableSource(kind: 'darwin' | 'win32'): HostResourceSource {
   let state: PortableCpuState | undefined;
-  return { observe: async () => { const now = Date.now(); const result = measurePortable(kind, state, undefined, now); state = result.state; return { cpu: result.cpu, memory: result.memory }; } };
+  return {
+    observe: async () => {
+      try {
+        const now = Number(process.hrtime.bigint() / 1_000_000n);
+        const result = measurePortable(kind, state, undefined, now);
+        state = result.state;
+        return { cpu: result.cpu, memory: result.memory };
+      } catch (error) {
+        state = undefined;
+        throw error;
+      }
+    },
+    cancel: () => undefined,
+  };
 }
 const singleton = createHostResourceSampler();
