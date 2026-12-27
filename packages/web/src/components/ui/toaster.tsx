@@ -249,7 +249,7 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
               className={cn(
                 'min-w-0 break-words whitespace-pre-line',
                 scrollable &&
-                  'block flex-1 max-h-[min(60vh,360px,calc(var(--toast-room,100dvh)-22px))] overflow-y-auto overscroll-contain max-md:overscroll-auto rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
+                  'block flex-1 max-h-[min(60vh,360px)] max-md:max-h-[min(60vh,360px,calc(var(--toast-room)_-_22px))] overflow-y-auto overscroll-contain max-md:overscroll-auto rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
               )}
             >
               {item.message}

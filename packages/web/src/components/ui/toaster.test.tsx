@@ -212,7 +212,7 @@ describe('Toaster', () => {
     expect(region.textContent).toBe(message)
     expect(region.tabIndex).toBe(0)
     expect(region.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['whitespace-pre-line', 'overflow-y-auto', 'overscroll-contain']),
+      expect.arrayContaining(['whitespace-pre-line', 'overflow-y-auto', 'overscroll-contain', 'max-h-[min(60vh,360px)]']),
     )
     expect(toastEl.className.split(/\s+/)).not.toContain('overflow-y-auto')
 
