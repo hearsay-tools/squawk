@@ -115,6 +115,7 @@ describe('the workspace settings API (step 2.7)', () => {
         monitoringWakeIntervalMinutes: 5,
         autoResumeOnUsageLimit: true,
         memoryLimitMb: null,
+        loadAware: false, cpuWatermarks: { low: 0.65, high: 0.85 }, memoryWatermarks: { low: 0.70, high: 0.85 },
         worktreeRetentionDefault: 10,
       },
       // Machine-wide agent defaults (spec 2026-07-29-agent-profiles). EMPTY, not populated: absent
@@ -166,6 +167,7 @@ describe('the workspace settings API (step 2.7)', () => {
         monitoringWakeIntervalMinutes: 5,
         autoResumeOnUsageLimit: false,
         memoryLimitMb: 2048,
+        loadAware: false, cpuWatermarks: { low: 0.65, high: 0.85 }, memoryWatermarks: { low: 0.70, high: 0.85 },
         worktreeRetentionDefault: 10,
       },
       // Untouched by a resources write, and still empty — the two live in the same file but answer
@@ -233,6 +235,17 @@ describe('the workspace settings API (step 2.7)', () => {
     expect(semaphore.monitoringWakeIntervalMinutes()).toBeNull();
   });
 
+  it('updates validated host pairs atomically and preserves them across older client writes', async () => {
+    const settings = { loadAware: true, cpuWatermarks: { low: 0, high: 1 }, memoryWatermarks: { low: 0.2, high: 0.4 } };
+    expect((await putConfig({ resources: settings })).status).toBe(200);
+    expect(semaphore.admission().mode).toBe('count-only');
+    for (const pair of [{ low: 0.8, high: 0.8 }, { low: 1, high: 0 }, { low: -1, high: 1 }, { low: 0, high: 2 }, { low: 0 }]) {
+      expect((await putConfig({ resources: { cpuWatermarks: pair, loadAware: false } })).status).toBe(400);
+    }
+    await putConfig({ resources: { maxParallel: 4 } });
+    expect(((await (await getConfig()).json()) as WorkspaceConfigResponse).resources).toMatchObject({ ...settings, maxParallel: 4 });
+  });
+
   it('partial updates leave the other keys untouched', async () => {
     await putConfig({ resources: { maxParallel: 5 } });
     await putConfig({ resources: { worktreeRetentionDefault: 3 } });
@@ -242,6 +255,7 @@ describe('the workspace settings API (step 2.7)', () => {
       monitoringWakeIntervalMinutes: 5,
       autoResumeOnUsageLimit: true,
       memoryLimitMb: null,
+      loadAware: false, cpuWatermarks: { low: 0.65, high: 0.85 }, memoryWatermarks: { low: 0.70, high: 0.85 },
       worktreeRetentionDefault: 3,
     });
   });

@@ -78,6 +78,9 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
       ),
     },
     resources: {
+      loadAware: config.resources.loadAware,
+      cpuWatermarks: config.resources.cpuWatermarks,
+      memoryWatermarks: config.resources.memoryWatermarks,
       maxParallel: config.resources.maxParallel,
       maxMonitoringSessions: config.resources.maxMonitoringSessions,
       monitoringWakeIntervalMinutes: config.resources.monitoringWakeIntervalMinutes,

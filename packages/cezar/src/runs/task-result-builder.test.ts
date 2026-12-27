@@ -237,7 +237,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         ctx,
         host,
         claims,
-        { enqueueJob: () => undefined, enqueueContinuation: () => undefined, markStarting: () => undefined, unmarkStarting: () => undefined } as never,
+        { deferContinuation: () => false, enqueueJob: () => undefined, enqueueContinuation: () => undefined, markStarting: () => undefined, unmarkStarting: () => undefined } as never,
         { beginWorkerExecution: () => undefined } as never,
         { toQueuedMessage: (_runId: string, content: unknown[]) => ({ id: randomUUID(), text: String((content[0] as { text?: string })?.text ?? ''), createdAt: '2026-12-01T10:00:00.000Z' }) } as never,
         { clearAutoResume: () => undefined } as never,

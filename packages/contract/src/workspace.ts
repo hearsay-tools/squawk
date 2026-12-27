@@ -14,6 +14,18 @@ import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from './resource-limits.ts';
  * Node-free by construction (see README rule 1) — `zod` and the sibling contract modules only.
  */
 
+/** Replace each pair atomically so even partial resource patches preserve low < high. */
+export const watermarksSchema = z.object({
+  low: z.number().min(0).max(1),
+  high: z.number().min(0).max(1),
+}).refine(({ low, high }) => low < high, 'low must be below high');
+
+const admissionSettings = {
+  loadAware: z.boolean().optional(),
+  cpuWatermarks: watermarksSchema.optional(),
+  memoryWatermarks: watermarksSchema.optional(),
+};
+
 // ---- workspace settings (`GET/PUT /api/v1/workspace/config`) --------------------------------
 
 /**
@@ -48,6 +60,7 @@ export const workspaceConfigResponseSchema = z.object({
     inheritedWorktree: z.boolean(),
   }),
   resources: z.object({
+    ...admissionSettings,
     maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX),
     maxMonitoringSessions: z.number(),
     monitoringWakeIntervalMinutes: z.number().nullable(),
@@ -99,6 +112,7 @@ export const setWorkspaceConfigInputSchema = z.object({
     .optional(),
   resources: z
     .object({
+      ...admissionSettings,
       maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).optional(),
       maxMonitoringSessions: z.number().int().min(0).max(16).optional(),
       monitoringWakeIntervalMinutes: z.number().int().min(1).max(60).nullable().optional(),

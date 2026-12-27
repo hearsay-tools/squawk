@@ -291,6 +291,7 @@ export class RunControl {
     // The exit writes the cancellation's one lifecycle event; a queued run's says so (B12).
     this.context.store.move(runId, 'cancel', {}, { event: CANCELLED_WHILE_QUEUED });
     this.context.store.persistence.flush();
+    this.peers.line.releaseSlot();
     if (this.peers.workerExecutions.admitted(runId) === false) void this.peers.workerExecutions.finishWorkerExecution(runId);
   }
 

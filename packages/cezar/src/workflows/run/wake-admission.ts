@@ -380,7 +380,7 @@ export class WakeAdmission {
     if (this.peers.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
     // A pool member's wake is admitted at once, unless its account is on a usage-limit hold: then
     // it waits in the line, keeping its monitoring slot, until the hold lifts (hearsay-tools/cezarion#1236).
-    if (state && this.peers.line.inPool(runId) && !this.wakeHeld(run)) {
+    if (state && this.peers.line.inPool(runId) && !this.wakeHeld(run) && !this.context.semaphore.admission().reason) {
       this.peers.line.removeWake(runId);
       this.peers.line.admitWake(runId);
       this.deliverAdmittedWake(runId);
@@ -546,6 +546,7 @@ export class WakeAdmission {
   /** A lost runner boundary requeues the wake and ends this pass instead of spinning. */
   admitQueuedWaitWake(runId: string): 'none' | 'handled' | 'deferred' {
     if (this.peers.line.hasWake(runId) && this.facade.active.has(runId)) {
+      const joined = this.peers.line.wakeAt(runId);
       this.peers.line.removeWake(runId, false);
       const state = this.facade.active.get(runId)!;
       const queued = this.context.store.getRun(runId);
@@ -558,7 +559,7 @@ export class WakeAdmission {
       } else if (owed) {
         // The runner may lose its boundary between queueing and admission.
         // Retain the wake, but do not spin on it in this pump pass.
-        this.peers.line.enqueueWake(runId, Date.now(), false);
+        this.peers.line.enqueueWake(runId, joined ?? Date.now(), false);
         this.retryWaitAdmission(runId);
         return 'deferred';
       }

@@ -114,6 +114,22 @@ describe('RunManager memory guard', () => {
     expect(pauses(id)).toHaveLength(1);
   });
 
+  it('does not pause on host pressure and still enforces RSS after fallback', async () => {
+    const id = await start();
+    const admission = vi.spyOn(f.semaphore, 'admission').mockReturnValue({ mode: 'load-aware-held', reason: 'host-memory' });
+    const next = f.manager.startRun(f.SINGLE_STEP, { task: 'queued', runner: 'claude' });
+    sample(id, 5);
+    expect(session.end).not.toHaveBeenCalled();
+    expect(f.manager.queueReason(next.id)).toBe('host-memory');
+    f.manager.cancel(next.id);
+    admission.mockReturnValue({ mode: 'count-only' });
+    sample(id);
+    settle();
+    await waitForProduct(f.manager, f.store, () => !f.manager.isActive(id));
+    expect(pauses(id)).toHaveLength(1);
+    expect(f.semaphore.busy()).toBe(0);
+  });
+
   it('ends the over-limit session and settles its execution', async () => {
     const id = await start();
     sample(id);

@@ -963,6 +963,11 @@ export class SessionRuntime {
   ): Promise<void> {
     const lease = this.acquireContinuationRepoRoot(runId, state);
     if (lease && !(await lease)) return;
+    // Lease waits surrender the active slot. Recheck before touching the tree or opening a turn.
+    if (!state.liveSession.cancelled && record && this.peers.line.startBlocked(record, backend)) {
+      this.peers.runFinish.requeueContinuation(runId, { stepId, sessionId, backend, prompt, images, lineJoinedAt: Date.now() }, state);
+      return;
+    }
     const setupNote = await this.prepareContinuationWorktree(runId, state, record, rematerialized);
     // A Stop during setup settles below, at the prelaunch cancellation check before any spawn.
     // Each new runner process reads its own native skill list.

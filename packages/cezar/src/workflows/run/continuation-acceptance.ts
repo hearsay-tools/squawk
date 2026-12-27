@@ -252,7 +252,7 @@ export class ContinuationAcceptance {
     conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, workerOverride?: WorkerIdentityOverride): continuation.ContinuationResult {
     const { run, supersedes } = admitted;
     // Usage-limit holds join the line even for a human Continue, behind known account deadlines.
-    const toLine = deferForCapacity || isUsageLimitHold(run);
+    const toLine = deferForCapacity || isUsageLimitHold(run) || this.line.deferContinuation(run, admitted.targetRunner);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
     catch (error) { return admissionRefusal(error, checkpointUnavailable(run)); }
     this.autoResumeScheduler.clearAutoResume(runId);

@@ -1,3 +1,4 @@
+import { hostFeed, sample } from '../workspace/admission.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
@@ -733,6 +734,44 @@ it('P6-37 held task fails a native skill removed before discovery', async () => 
   await waitForSkillFailure(target.id, 1);
 });
 
+it('requeues a root lease waiter on late pressure and releases its provisional count', async () => {
+  initGit();
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 2, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const head = await heldHead();
+  const target = manager.startRun(acceptedWorkflow, { task: 'target', worktree: false });
+  // bound: wait for the real lease to park the second execution.
+  await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'root-lease');
+  host.publish(sample(.85, .5));
+  manager.cancel(head);
+  // bound: wait for the parked task to return to the line after losing capacity.
+  await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'host-cpu' && semaphore.busy() === 0);
+  // bound: the queue reason proves the waiter has rejoined the line.
+  expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(opened).toHaveLength(1);
+  host.publish(sample(.65, .7));
+  await waitForOpen(target.id, 2);
+});
+
+it('retains a human Continue and gives it the first slot after host pressure clears', async () => {
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 1, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const target = await heldHead();
+  await finishInitial(target);
+  host.publish(sample(.3, .9));
+  const fresh = manager.startRun(acceptedWorkflow, { task: 'fresh', worktree: false });
+  expect(manager.continueRun(target, { text: 'human follow up' })).toEqual({ ok: true });
+  expect(manager.queueReason(target)).toBe('host-memory');
+  host.publish(sample(.2, .5));
+  const resumed = await waitForOpen(target, 2);
+  expect(resumed.userPrompt).toContain('human follow up');
+  expect(manager.queueReason(fresh.id)).toBe('count-cap');
+});
+
 it('P6-17 P6-33 pump keeps a runnerless recovered task behind the current default account hold', async () => {
   config({ defaultRunner: 'codex' });
   const holder = store.createRun({ title: 'holder', task: 'hold', workflow: 'accepted', runner: 'codex', steps: [] });
@@ -815,6 +854,7 @@ it('P6-17 P6-33 startup rechecks an account hold added after dequeue', async () 
   await waitForProduct(manager, store, () => opened.length > 0 || store.eventLog.readEvents(target.id).some(event => event.type === 'note' && String(event.message).includes('this agent account is waiting')));
   expect(opened).toHaveLength(0);
   expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(manager.queueReason(target.id)).toBe('account-hold');
   setRunStatus(store, holder, 'failed', { autoResumeAt: undefined });
   await semaphore.release();
   await waitForOpen(target.id, 1);
@@ -835,6 +875,7 @@ it('P6-17 P6-33 startup rechecks an account hold after the repository-root lease
   await waitForProduct(manager, store, () => opened.length > 1 || store.eventLog.readEvents(target.id).some(event => event.type === 'note' && String(event.message).includes('this agent account is waiting')));
   expect(opened).toHaveLength(1);
   expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(manager.queueReason(target.id)).toBe('account-hold');
   setRunStatus(store, holder, 'failed', { autoResumeAt: undefined });
   await semaphore.release();
   await waitForOpen(target.id, 2);

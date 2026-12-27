@@ -223,7 +223,7 @@ export class RunManager {
     this.#offSemaphore = this.#semaphore.register({
       busySlots: () => this.#modules.line.busySlots(),
       oldestWakeAt: () => this.#modules.line.oldestWakeAt(),
-      pump: () => this.#modules.line.pump(),
+      pump: () => this.#modules.line.prepare(),
       oldestQueuedAt: () => this.#modules.line.oldestQueuedAt(),
       accountHolds: () => this.accountHolds(),
     });
@@ -415,6 +415,9 @@ export class RunManager {
     assertProjectAdmitted(this.#dataDir);
     return this.#modules.runControl.startRun(workflow, input, clientRequest);
   }
+
+  /** Current admission blocker; never written to a run record. */
+  queueReason(runId: string) { return this.#modules.line.queueReason(runId); }
 
   /** Accept only the store's already-durable owned creation, never caller-supplied paths/workflows. */
   enqueueOwnedRun(runId: string): void { this.#modules.runControl.enqueueOwnedRun(runId); }
@@ -667,7 +670,7 @@ export class RunManager {
     runId: string,
     opts: ContinueRunOptions = {},
     /** Restart recovery may discover several interrupted tasks at once. Those
-     *  continuations are queued; an explicit user Continue remains immediate. */
+     *  continuations are queued; an eligible explicit Continue can still launch immediately. */
     deferForCapacity = false,
     conversation?: Parameters<RunWrites['commitWorkerContinuation']>[4],
   ): ContinuationResult {
@@ -721,7 +724,7 @@ export class RunManager {
     // for retention again — otherwise it keeps a dir on disk while staying
     // invisible to the enforcer forever. Ordinary runs retain their best-effort
     // repoRoot fallback; owned workers must never adopt/recreate an unverified resource.
-    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); return; }
+    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); this.#modules.line.releaseSlot(); return; }
     if (this.#modules.runFinish.holdContinuationForRootFinish(runId, { stepId, sessionId, backend, prompt, images, lineJoinedAt: Date.now() })) return;
     atContinue.verifyIdentity(this.#store, this.#repoRoot, runId, this.#context.home);
     const record = this.#store.getRun(runId);
@@ -744,7 +747,7 @@ export class RunManager {
   // ---- execution -----------------------------------------------------------
 
   async #execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt = 0): Promise<void> {
-    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); return; }
+    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); this.#modules.line.releaseSlot(); return; }
     // A task saved on a runner Squawk no longer ships starts only once a Continue names a live
     // runner, which clears the mark; every other start would run the project default, which no one
     // chose for it (hearsay-tools/squawk#3715).
@@ -752,6 +755,7 @@ export class RunManager {
     if (removedRunner !== undefined) {
       const error = removedRunnerMessage(removedRunner);
       this.#modules.line.unmarkStarting(runId);
+      this.#modules.line.releaseSlot();
       this.#store.move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
       this.#store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `run failed — ${error}` });
       return;
