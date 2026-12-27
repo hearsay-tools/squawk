@@ -113,6 +113,38 @@ describe('Toaster', () => {
     }
   })
 
+
+  it.each(['animationend', 'animationcancel'] as const)('releases a retained cap on %s after Toaster unmounts', (eventName) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 300)
+    const sheet = document.createElement('div')
+    sheet.dataset.swipePhase = 'idle'
+    sheet.dataset.state = 'open'
+    sheet.style.bottom = '0px'
+    Object.defineProperty(sheet, 'offsetHeight', { value: 400, configurable: true })
+    document.body.append(sheet)
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      if (this === sheet) return new DOMRect(0, 0, 390, 300)
+      if (this.dataset.slot === 'toaster') return new DOMRect(0, 0, 390, 100)
+      return new DOMRect()
+    })
+    try {
+      const { unmount } = render(<Toaster />)
+      act(() => toast('Saved'))
+      sheet.dataset.state = 'closed'
+      sheet.getAnimations = () => [{ animationName: 'exit', playState: 'running' }] as unknown as CSSAnimation[]
+      unmount()
+      expect(sheet.style.maxBlockSize).not.toBe('')
+      sheet.getAnimations = () => []
+      sheet.dispatchEvent(new Event(eventName))
+      expect(sheet.style.maxBlockSize).toBe('')
+    } finally {
+      rects.mockRestore()
+      vi.unstubAllGlobals()
+      sheet.remove()
+    }
+  })
+
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
   it('animates in on open and out on close, only when motion is allowed', () => {
     render(<Toaster />)

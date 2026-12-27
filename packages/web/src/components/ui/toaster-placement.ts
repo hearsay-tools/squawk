@@ -54,10 +54,19 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePla
 
 // A sheet can outlive the stack (including when the last toast expires mid-swipe).
 // Track only our override. The caller still owns maxHeight and its swipe transform.
-const caps = new WeakMap<HTMLElement, { limit: string; previous: string; maxHeight: string; classes: string }>()
+type SheetCap = { limit: string; previous: string; maxHeight: string; classes: string; release?: () => void }
+const caps = new WeakMap<HTMLElement, SheetCap>()
 
-function clearCap(sheet: HTMLElement, old: { limit: string; previous: string; maxHeight: string; classes: string } | undefined) {
+function detachRelease(sheet: HTMLElement, old: SheetCap | undefined) {
+  if (!old?.release) return
+  sheet.removeEventListener('animationend', old.release)
+  sheet.removeEventListener('animationcancel', old.release)
+  old.release = undefined
+}
+
+function clearCap(sheet: HTMLElement, old: SheetCap | undefined) {
   if (!old) return
+  detachRelease(sheet, old)
   if (old.limit === sheet.style.maxBlockSize) sheet.style.maxBlockSize = old.previous
   caps.delete(sheet)
 }
@@ -71,6 +80,18 @@ function unchangedCap(
   return Boolean(old && edge && old.limit === limit && old.maxHeight === sheet.style.maxHeight && old.classes === sheet.className)
 }
 
+function watchClosingRelease(sheet: HTMLElement, cap: SheetCap) {
+  if (cap.release) return
+  const release = () => {
+    const current = caps.get(sheet)
+    if (current !== cap || closingWithMotion(sheet)) return
+    fitSheetBelowToast(sheet, null)
+  }
+  cap.release = release
+  sheet.addEventListener('animationend', release)
+  sheet.addEventListener('animationcancel', release)
+}
+
 /** Measure the untransformed sheet, not its slide-in or swipe offset. Temporarily restore the
  *  natural limit only when inputs change, never in response to our own ResizeObserver echo. */
 export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null) {
@@ -81,7 +102,11 @@ export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null
   const old = caps.get(sheet)
   // Keep the measured cap through a visible CSS exit. Reduced motion has no running
   // animation, so it reaches the cleanup path immediately.
-  if (!stack?.style.top && old && closing) return
+  if (!stack?.style.top && old && closing) {
+    watchClosingRelease(sheet, old)
+    return
+  }
+  if (stack?.style.top) detachRelease(sheet, old)
   if (!old && !stack?.style.top) return
   const bottom = parseFloat(getComputedStyle(sheet).bottom) || 0
   const edge = stack?.style.top ? stack.getBoundingClientRect().bottom + GAP : 0

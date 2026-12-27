@@ -173,6 +173,29 @@ describe('swipe to archive on the phone task lists', () => {
     checkUndoPlacement()
   })
 
+  it('uses the rendered 241px phone room and clears the short viewport after dismissal', async () => {
+    await open(`/p/${project}/finished`, 'dark')
+    await leftSwipe(box('ph-1'), 60)
+    browser.click(`${actionSel('ph-1')} button`)
+    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    browser.evaluate(`(() => {
+      const rect = (top, height) => ({ top, bottom: top + height, left: 0, right: 390, width: 390, height, x: 0, y: top, toJSON: () => ({}) })
+      const header = document.querySelector('[data-slot="mobile-top-bar"]')
+      const dock = document.createElement('footer')
+      dock.dataset.slot = 'thread-dock'
+      document.body.append(dock)
+      header.getBoundingClientRect = () => rect(0, 75)
+      dock.getBoundingClientRect = () => rect(340, 180)
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
+      visualViewport.dispatchEvent(new Event('resize'))
+    })()`)
+    const room = waitForSettledSample<number>(browser, `parseFloat(getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight)`)
+    expect(room).toBe(241)
+    browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
+    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') === null`)
+    browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))
+  })
+
   it('Project Finished: a short fast fling archives, timed by input time', async () => {
     await open(`/p/${project}/finished`, 'dark')
     const r = box('ph-6')
