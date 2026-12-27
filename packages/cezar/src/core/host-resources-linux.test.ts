@@ -32,12 +32,17 @@ describe('host Linux measurement oracles', () => {
     let stat = 'cpu 100 0 100 300\n';
     const fs: LinuxFs = { read: async path => { if (path === '/proc/self/cgroup') return '0::/\n'; if (path === '/proc/self/mountinfo') return '32 23 0:29 / /custom/cgroup rw - cgroup2 cgroup rw\n'; if (path.endsWith('/cpu.max') || path.endsWith('/cpuset.cpus.effective') || path.endsWith('/cpu.stat') || path.endsWith('/memory.max') || path.endsWith('/memory.current')) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return stat; }, hostMemory: async () => ({ totalBytes: 1024, availableBytes: 256 }), cpuTopology: () => 4 };
     const first = await measureLinux(fs, undefined, 0, 0);
-    stat = 'cpu 150 0 150 400\n';
+    stat = 'cpu 250 0 250 400\n';
     const baseline: CpuBaseline = first.cpu.counter!.secondary === undefined ? { primary: first.cpu.counter!.primary } : { primary: first.cpu.counter!.primary, secondary: first.cpu.counter!.secondary };
     const second = await measureLinux(fs, { [first.cpu.identity!]: baseline }, 2000, 2000);
     expect(first.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
-    expect(second.cpu.metric).toMatchObject({ kind: 'available', utilization: .5, capacityCores: 4 });
+    expect(second.cpu.metric).toMatchObject({ kind: 'available', utilization: .75, capacityCores: 4 });
     expect(second.memory.metric).toMatchObject({ kind: 'available', utilization: .75, headroomBytes: 256 });
+    for (const prior of [{ primary: NaN, secondary: 300 }, { primary: 500, secondary: NaN }, { primary: 500 }]) {
+      const invalid = await measureLinux(fs, { [first.cpu.identity!]: prior }, 2000, 2000);
+      expect(invalid.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+      expect(invalid.memory.metric.kind).toBe('available');
+    }
   });
 });
 
@@ -56,6 +61,14 @@ describe('portable host fixture', () => {
     expect(second.memory.kind).toBe('available');
     expect(measurePortable('darwin', undefined, [], 0, { totalBytes: 0, availableBytes: 0 }).cpu).toMatchObject({ kind: 'unavailable' });
     expect(measurePortable('darwin', undefined, rows, 0, { totalBytes: 0, availableBytes: 0 }).memory).toMatchObject({ kind: 'unavailable' });
+  });
+
+  it('rejects malformed portable priors even when marked valid', () => {
+    const rows = [{ model: 'fixture', speed: 1, times: { user: 100, nice: 0, sys: 0, idle: 100, irq: 0 } }];
+    const base = { total: 100, idle: 50, capacity: 1, atMs: 0, valid: true };
+    for (const prior of [{ ...base, total: NaN }, { ...base, idle: NaN }, { ...base, valid: false }]) {
+      expect(measurePortable('win32', prior, rows, 2000).cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    }
   });
 
   it('does not carry an invalid CPU baseline into a later sample', async () => {
@@ -182,7 +195,6 @@ describe('Linux CPU set-only constraints', () => {
     if (cpuset !== null) files['/sys/cgroup/work/cpuset.cpus.effective'] = cpuset;
     const fs: LinuxFs = {
       read: async path => {
-        if (path.endsWith('/cpu.max') && path.startsWith('/sys/cgroup/work')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
         if (path.endsWith('/cpuset.cpus.effective') && path.startsWith('/sys/cgroup/work') && cpusetError) throw Object.assign(new Error(cpusetError), { code: cpusetError });
         const value = files[path];
         if (value === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
@@ -193,6 +205,22 @@ describe('Linux CPU set-only constraints', () => {
     };
     return { fs, files };
   }
+
+  it.each([null, '0-7'])('warms on a topology change with cpuset %s but not a memory change', async set => {
+    const { fs, files } = fixture(set);
+    let cores = 4;
+    fs.cpuTopology = () => cores;
+    files['/sys/cgroup/work/cpu.max'] = '800000 100000';
+    const first = await measureLinux(fs);
+    cores = 2;
+    files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 2000100';
+    const changed = await measureLinux(fs, first.baselines, 2000, 2000);
+    expect(changed.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    files['/sys/cgroup/work/memory.max'] = '1000';
+    files['/sys/cgroup/work/cpu.stat'] = 'usage_usec 4000100';
+    const recovered = await measureLinux(fs, changed.baselines, 4000, 2000);
+    expect(recovered.cpu.metric).toMatchObject({ kind: 'available', capacityCores: 2, utilization: .5 });
+  });
 
   it('uses a valid cpuset when cpu.max is absent', async () => {
     const { fs, files } = fixture('0-1');
@@ -251,15 +279,16 @@ describe('Linux delegated controller absence', () => {
 describe('Linux read cancellation', () => {
   it('passes the observation signal to host CPU and memory reads', async () => {
     const signal = new AbortController().signal;
-    const seen: AbortSignal[] = [];
+    let statSignal: AbortSignal | undefined;
+    let memorySignal: AbortSignal | undefined;
     const fs: LinuxFs = {
-      read: async (path, _max, received) => { if (received) seen.push(received); if (path === '/proc/self/cgroup') return '0::/\n'; if (path === '/proc/self/mountinfo') return '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n'; if (path === '/proc/stat') return 'cpu 100 0 100 300\n'; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
-      hostMemory: async received => { if (received) seen.push(received); return { totalBytes: 100, availableBytes: 25 }; },
+      read: async (path, _max, received) => { if (path === '/proc/stat') statSignal = received; if (path === '/proc/self/cgroup') return '0::/\n'; if (path === '/proc/self/mountinfo') return '32 23 0:29 / /sys/cgroup rw - cgroup2 cgroup rw\n'; if (path === '/proc/stat') return 'cpu 100 0 100 300\n'; throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
+      hostMemory: async received => { memorySignal = received; return { totalBytes: 100, availableBytes: 25 }; },
       cpuTopology: () => 4,
     };
     await measureLinux(fs, {}, 0, 0, signal);
-    expect(seen).toContain(signal);
-    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(statSignal).toBe(signal);
+    expect(memorySignal).toBe(signal);
   });
 });
 
