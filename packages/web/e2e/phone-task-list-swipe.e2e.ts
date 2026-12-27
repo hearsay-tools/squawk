@@ -36,6 +36,7 @@ const finishedRun = (id: string, title: string, minutesAgo: number, extra: Parti
   ...extra,
 } satisfies Partial<RunRecord>)
 
+const longTitle = 'Keep unsaved edits when switching between task editors'
 const FIXTURE = [
   // Not finished: it waits out a usage limit, so it has no swipe.
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
@@ -43,7 +44,8 @@ const FIXTURE = [
   }),
   // 13 finished tasks leave 8 unarchived cards even when all 5 archiving tests run before the
   // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
-  ...Array.from({ length: 13 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
+  finishedRun('ph-0', longTitle, 10),
+  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i + 1}`, `Finished task ${i + 1}`, 11 + i)),
 ]
 
 const CARD = '[data-task-row="true"]'
@@ -92,11 +94,10 @@ async function open(path: string, theme: 'light' | 'dark', reducedMotion = false
 /** Keep the real Undo toast alive through viewport changes. Ground takes focus last. */
 function checkUndoPlacement() {
   const toast = '[data-slot="toast"]:has([data-slot="toast-action"])'
-  browser.waitForFunction(`(() => {
-    const undo = document.querySelector('${toast} button')
-    undo?.focus()
-    return undo && document.activeElement === undo
-  })()`)
+  const undo = `${toast} [data-slot="toast-action"]`
+  browser.waitForFunction(`document.querySelector('${undo}') !== null`)
+  browser.evaluate(`document.querySelector('${undo}').focus()`)
+  browser.waitForFunction(`document.activeElement?.matches('${undo}') === true`)
   const geometry = () => waitForSettledSample<{
     top: number; bottom: number; right: number; tabs: number; header: number; sheet: number; room: number
   }>(browser, `(() => {
@@ -179,26 +180,29 @@ describe('swipe to archive on the phone task lists', () => {
     browser.waitForFunction(`document.querySelector('${surfaceSel('ph-7')}')?.dataset.phase === 'open'`)
     browser.click(`${actionSel('ph-7')} button`)
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
+    box('ph-0')
+    browser.click(cardSel('ph-0'))
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-run-title"] h1')?.textContent === '${longTitle}'`)
     browser.evaluate(`(() => {
-      const rect = (top, height) => ({ top, bottom: top + height, left: 0, right: 390, width: 390, height, x: 0, y: top, toJSON: () => ({}) })
-      const header = document.querySelector('[data-slot="mobile-top-bar"]')
       const dock = document.createElement('footer')
       dock.dataset.slot = 'thread-dock'
+      dock.style.cssText = 'position:fixed;inset:340px 0 auto;height:180px;pointer-events:none'
       document.body.append(dock)
-      header.getBoundingClientRect = () => rect(0, 75)
-      dock.getBoundingClientRect = () => rect(340, 180)
       Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
       visualViewport.dispatchEvent(new Event('resize'))
     })()`)
     const toast = '[data-slot="toast"]'
-    const sample = waitForSettledSample<{ room: string; top: number; bottom: number; height: number }>(browser, `(() => {
+    const sample = waitForSettledSample<{ header: number; room: string; top: number; bottom: number; height: number }>(browser, `(() => {
       const box = document.querySelector('${toast}').getBoundingClientRect()
       const room = getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight
-      return { room, top: box.top, bottom: box.bottom, height: box.height }
+      const header = document.querySelector('[data-slot="mobile-top-bar"]').getBoundingClientRect().bottom
+      return { header, room, top: box.top, bottom: box.bottom, height: box.height }
     })()`, value => value !== null, toast)
+    expect(sample.header).toBe(75)
     expect(sample.room).toBe('241px')
     expect(sample.height).toBeGreaterThan(0)
-    expect(sample.top).toBeGreaterThanOrEqual(75 + 12)
+    expect(sample.top).toBeGreaterThanOrEqual(sample.header + 12)
     expect(sample.bottom).toBeLessThanOrEqual(340 - 12)
     browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
     browser.waitForFunction(`document.querySelector('[data-slot="toast"]') === null`)
