@@ -124,7 +124,7 @@ describe('runner setup at 360 px', () => {
     }
   }, 120_000)
 
-  it('adds a GitHub login, then uses it for the cockpit, at phone and desktop width', () => {
+  it('adds a GitHub login, then uses it for the cockpit, at phone and desktop width', async () => {
     const login = { id: 'acme-bot', account: { login: 'acme-bot[bot]', id: 1234 }, configDir: '~/.config/gh-acme' }
     const shown = (setting: string, text: string) => browser.waitForFunction(`document.querySelector('[data-slot="github-login-${setting}"]')?.textContent?.startsWith(${JSON.stringify(text)})`)
     try {
@@ -133,20 +133,40 @@ describe('runner setup at 360 px', () => {
         browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [] })
         browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
         shown('cockpit', 'Host login')
-        browser.fill('[data-slot="github-login-folder"]', login.configDir)
-        browser.unroute('*/github/login')
-        browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [login] })
-        browser.press('Enter')
-        browser.waitForFunction(`document.querySelector('[data-slot="github-login-section"]')?.textContent?.includes('Login added.')`)
-        for (const setting of ['cockpit', 'agents']) shown(setting, 'Host login')
-        fitsPhone(`github-login-added-${name}`, '[data-slot="github-login-command"]')
+        await browser.withOwnPage(async ({ sessionId }, request, subscribe) => {
+          const puts: string[] = []
+          const off = subscribe(event => {
+            if (event.sessionId !== sessionId || event.method !== 'Network.requestWillBeSent') return
+            const sent = event.params.request
+            if (sent.method === 'PUT' && sent.url === `${baseUrl}/api/v1/p/${project}/github/login`) puts.push(sent.postData)
+          })
+          try {
+            await request('Network.enable', {}, sessionId)
+            browser.fill('[data-slot="github-login-folder"]', login.configDir)
+            browser.unroute('*/github/login')
+            browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [login] })
+            browser.press('Enter')
+            browser.waitForFunction(`document.querySelector('[data-slot="github-login-section"]')?.textContent?.includes('Login added.')`)
+            for (const setting of ['cockpit', 'agents']) shown(setting, 'Host login')
+            fitsPhone(`github-login-added-${name}`, '[data-slot="github-login-command"]')
 
-        browser.unroute('*/github/login')
-        browser.routeJson('*/github/login', { cockpit: login, agents: null, logins: [login] })
-        browser.click('[data-slot="github-login-cockpit"]')
-        browser.click('[role="option"]:nth-of-type(2)')
-        shown('cockpit', login.account.login)
-        shown('agents', 'Host login')
+            browser.unroute('*/github/login')
+            browser.routeJson('*/github/login', { cockpit: login, agents: null, logins: [login] })
+            browser.click('[data-slot="github-login-cockpit"]')
+            browser.click(`[role="option"][data-value="${login.id}"]`)
+            shown('cockpit', login.account.login)
+            shown('agents', 'Host login')
+
+            // Drain the tab's network events after the synchronous browser steps.
+            await request('Runtime.evaluate', { expression: '0' }, sessionId)
+            expect(puts.map(body => JSON.parse(body))).toEqual([
+              { configDir: login.configDir },
+              { setting: 'cockpit', loginId: login.id },
+            ])
+          } finally {
+            off()
+          }
+        })
       }
     } finally {
       browser.unroute('*/github/login')
