@@ -9,11 +9,13 @@ import {
 const ISSUES = '/p/cezar/github'
 const PRS = '/p/cezar/github/prs'
 
-function surfaceReady(pathname: string, html: string): boolean {
+const controls = '<div data-slot="gh-filter-toolbar"></div><nav data-slot="gh-filter-pills"></nav>'
+
+function surfaceReady(pathname: string, html: string, requested = ISSUES): boolean {
   window.history.replaceState({}, '', pathname)
   document.body.innerHTML = html
   return Boolean(new Function(`return ${githubSurfaceReadyJs({
-    pathname: ISSUES,
+    pathname: requested,
     issuesHref: ISSUES,
     prsHref: PRS,
   })}`)())
@@ -33,11 +35,11 @@ describe('githubSurfaceReadyJs', () => {
     ).toBe(false)
   })
 
-  it('is not ready while a remembered-tab redirect has left the issues path', () => {
+  it('is not ready on the wrong path even with both tabs', () => {
     expect(
       surfaceReady(
         PRS,
-        `<div data-route="github"><div data-slot="gh-tabs"><a href="${ISSUES}">Issues</a><a href="${PRS}">PRs</a></div></div>`,
+        `<div data-route="github">${controls}<div data-slot="gh-tabs"><a href="${ISSUES}">Issues</a><a href="${PRS}">PRs</a></div></div>`,
       ),
     ).toBe(false)
   })
@@ -46,19 +48,28 @@ describe('githubSurfaceReadyJs', () => {
     expect(
       surfaceReady(
         ISSUES,
-        `<div data-route="github"><div data-slot="gh-tabs"><a href="${ISSUES}">Issues · 3</a><a href="${PRS}">Pull requests · 2</a></div></div>`,
+        `<div data-route="github">${controls}<div data-slot="gh-tabs"><a href="${ISSUES}">Issues · 3</a><a href="${PRS}">Pull requests · 2</a></div></div>`,
       ),
     ).toBe(true)
   })
 
-  it('is ready on a list without tabs, which a phone renders, once its filter toolbar is there', () => {
-    expect(surfaceReady(ISSUES, `<div data-route="github"><div data-slot="gh-filter-toolbar"></div></div>`)).toBe(true)
-    expect(surfaceReady(ISSUES, `<div data-slot="gh-filter-toolbar"></div>`)).toBe(false)
+  it('requires chips, toolbar and a link to the full PR list on a wide issues page', () => {
+    const preview = `<section data-slot="gh-preview"><a href="${PRS}">All pull requests</a></section>`
+    const route = (content: string) => `<div data-route="github">${content}</div>`
+    expect(surfaceReady(ISSUES, route(controls))).toBe(false)
+    expect(surfaceReady(ISSUES, route(preview))).toBe(false)
+    expect(surfaceReady(ISSUES, route(controls + preview))).toBe(true)
+    expect(surfaceReady(PRS, route(controls + preview), PRS)).toBe(false)
+    expect(surfaceReady(ISSUES, route(`${controls}<div data-slot="gh-tabs"><a href="${PRS}"></a></div>`))).toBe(false)
   })
 
-  it('is ready on a detail page, which renders no tabs', () => {
-    expect(surfaceReady(ISSUES, `<div data-route="github"><section data-slot="gh-detail"></section></div>`)).toBe(true)
-    expect(surfaceReady(ISSUES, `<section data-slot="gh-detail"></section>`)).toBe(false)
+  it('is ready only for the requested detail page, which renders no tabs', () => {
+    const item = `${PRS}/137`
+    const detail = '<section data-slot="gh-detail"></section>'
+    const route = `<div data-route="github">${detail}</div>`
+    expect(surfaceReady(item, route, item)).toBe(true)
+    expect(surfaceReady(item, detail, item)).toBe(false)
+    expect(surfaceReady(ISSUES, route)).toBe(false)
   })
 })
 

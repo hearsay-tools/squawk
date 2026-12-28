@@ -91,7 +91,7 @@ export async function createGitHubFixture(sessionId: string) {
   function clickGitHubTab(path: '/github' | '/github/prs', target: AgentBrowser = browser): void {
     const href = scoped(path)
     try {
-      target.click(`[data-slot="gh-tabs"] a[href="${href}"]`)
+      target.click(`:is([data-slot="gh-tabs"], [data-slot="gh-preview"]) a[href="${href}"]`)
     } catch (cause) {
       throw githubNavFailure(target, cause)
     }

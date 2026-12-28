@@ -41,7 +41,7 @@ describe('Git page headings at the review viewports', () => {
     {
       name: 'GitHub',
       // The title names the list on screen at every width.
-      title: 'Issues and pull requests · All open',
+      title: 'Issues and pull requests',
       path: '/github',
       header: '[data-slot="gh-masthead"]',
       context: '[data-slot="gh-repo"]',

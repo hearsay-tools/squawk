@@ -13,14 +13,11 @@ import { focusWithKeyboard } from './contrast'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { SHOWN_URL, searchShown } from './route-shown'
-import { expectSectionPage } from './section-page.testkit'
 import { station, TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
- * #622 (GitHub slice): the GitHub page's filter list (its first column on a wide page,
- * hearsay-tools/squawk#5570) and the filter pills above the issues on a narrow one
- * (hearsay-tools/squawk#5169), in a real browser against its own fixture server.
+ * The chips above each list in a real browser, with an isolated fixture server.
  *
  * The fixture server is a dry-run Squawk whose project has a `github.com/example/sidebar-fixture`
  * remote and a hand-written `runs.json`; the GitHub payloads are served through Chrome's network
@@ -38,17 +35,22 @@ import { station, TASK_LIST } from './desktop-bar.testkit'
 const PHONE = { width: 360, height: 640 }
 const DESKTOP = { width: 1440, height: 900 }
 
-const SIDEBAR = '[data-slot="github-sidebar"]'
+const SECTION_LIST = '[data-slot="section-page-list"]'
+const PREVIEW = '[data-slot="gh-preview"]'
 const PILLS = '[data-slot="gh-filter-pills"]'
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
 const COUNT = '[data-slot="gh-filter-count"]'
 const ROWS = '[data-slot="gh-rows"] [data-slot="gh-row"]'
 
-const ALL_FILTERS = ['assigned', 'no-task', 'has-task', 'all', 'review', 'mine', 'failing', 'all-prs']
+const SEARCH_MAX = 50
+const ISSUE_PILLS = ['all', 'assigned', 'no-task', 'has-task']
+const PR_PILLS = ['all-prs', 'review', 'mine', 'failing']
+const ISSUE_COUNTS = { all: '6', assigned: '2', 'no-task': '4', 'has-task': '2' }
+const PR_COUNTS = { 'all-prs': '5', review: '2', mine: '2', failing: `${SEARCH_MAX}+` }
+const pillIdsJs = `[...document.querySelectorAll('${PILLS} [data-gh-filter]')].map((pill) => pill.getAttribute('data-gh-filter'))`
 const REPO = 'example/sidebar-fixture'
 const VIEWER = 'octocat'
 
-const SEARCH_MAX = 50
 const REVIEW_QUERY = '**/github/search?*review-requested*'
 const FAILING_QUERY = '**/github/search?*status*'
 // The list request is the only one carrying `limit=`; a bare `**/github?*` would also match the
@@ -213,24 +215,21 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-const EXPECTED_COUNTS = {
-  assigned: '2', 'no-task': '4', 'has-task': '2', all: '6', review: '2', mine: '2', failing: `${SEARCH_MAX}+`, 'all-prs': '5',
+function checkChips(target: AgentBrowser, ids: string[], counts: Record<string, string>) {
+  expect(target.waitForValue(pillIdsJs, sameJson(ids))).toEqual(ids)
+  expect(target.waitForValue(countsJs(PILLS), sameJson(counts))).toEqual(counts)
 }
 
-const EXPECTED_ZEROS = { assigned: '0', 'no-task': '0', 'has-task': '0', all: '0', review: '0', mine: '0', failing: '0', 'all-prs': '0' }
-
-describe('GitHub filter list (#622), the first column of the page (hearsay-tools/squawk#5570)', () => {
+describe('GitHub filter chips', () => {
   it('lists all eight filters with honest counts, joined to same-project, non-archived, same-repo tasks', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
-    expect(browser.waitForValue(`[...document.querySelectorAll('${SIDEBAR} [data-gh-filter]')].map((row) => row.getAttribute('data-gh-filter'))`, sameJson(ALL_FILTERS)))
-      .toEqual(ALL_FILTERS)
-    // Each rule and its negative in one read: #105 (other repo), #106 (archived run) and the PR-only
-    // run stay untasked; search-backed counts come from the hits, capped honestly ("50+").
-    expect(browser.waitForValue(countsJs(SIDEBAR), sameJson(EXPECTED_COUNTS))).toEqual(EXPECTED_COUNTS)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['all']))).toEqual(['all'])
+    checkChips(browser, ISSUE_PILLS, ISSUE_COUNTS)
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])
     browser.screenshot(`${artifactsDir}/github-sidebar-counts.png`, { viewport: true })
+    clickInView(browser, `${PREVIEW} a[href="${scoped('/github/prs')}"]`)
+    checkChips(browser, PR_PILLS, PR_COUNTS)
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['all-prs']))).toEqual(['all-prs'])
   }, 90_000)
 
   it('each issue filter narrows the main list and keeps the choice in the URL', () => {
@@ -244,10 +243,10 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
       all: [101, 102, 103, 104, 105, 106],
     }
     for (const [filter, numbers] of Object.entries(expected)) {
-      browser.click(`${SIDEBAR} [data-gh-filter="${filter}"]`)
+      browser.click(`${PILLS} [data-gh-filter="${filter}"]`)
       expect(browser.waitForValue(rowNumbersJs, sameJson(numbers))).toEqual(numbers)
       expect(browser.waitForValue(locationJs, (value) => value === `${scoped('/github')}?filter=${filter}`)).toBe(`${scoped('/github')}?filter=${filter}`)
-      expect(browser.waitForValue(currentJs(SIDEBAR), sameJson([filter]))).toEqual([filter])
+      expect(browser.waitForValue(currentJs(PILLS), sameJson([filter]))).toEqual([filter])
     }
   }, 90_000)
 
@@ -261,13 +260,14 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
       failing: range(300, 300 + SEARCH_MAX - 1),
     }
     for (const [filter, numbers] of Object.entries(expected)) {
-      browser.click(`${SIDEBAR} [data-gh-filter="${filter}"]`)
-      expect(browser.waitForValue(allRowNumbersJs, sameJson(numbers))).toEqual(numbers)
+      browser.click(`${PILLS} [data-gh-filter="${filter}"]`)
       expect(browser.waitForValue(locationJs, (value) => value === `${scoped('/github/prs')}?filter=${filter}`)).toBe(`${scoped('/github/prs')}?filter=${filter}`)
-      expect(browser.waitForValue(currentJs(SIDEBAR), sameJson([filter]))).toEqual([filter])
+      expect(browser.waitForValue(currentJs(PILLS), sameJson([filter]))).toEqual([filter])
+      browser.waitForFunction(`document.querySelector('${ROWS}[data-number="${numbers[0]}"]') !== null`)
+      expect(browser.evaluate(allRowNumbersJs)).toEqual(numbers)
     }
     // The extra escape hatch: every PR, whatever the filter.
-    browser.click(`${SIDEBAR} [data-gh-filter="all-prs"]`)
+    browser.click(`${PILLS} [data-gh-filter="all-prs"]`)
     expect(browser.waitForValue(locationJs, (value) => String(value).startsWith(`${scoped('/github/prs')}`))).toContain('/github/prs')
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202, 203, 204, 205]))).toEqual([201, 202, 203, 204, 205])
   }, 90_000)
@@ -279,7 +279,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     expect(browser.waitForValue(locationJs, (value) => value === `${scoped('/github')}?filter=no-task`)).toBe(`${scoped('/github')}?filter=no-task`)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['no-task']))).toEqual(['no-task'])
 
     browser.goto(`${base}${scoped('/github/prs')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202, 203, 204, 205]))).toEqual([201, 202, 203, 204, 205])
@@ -296,38 +296,40 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     const detailUrl = `${scoped('/github/issues/104')}?filter=no-task`
     expect(browser.waitForValue(locationJs, (value) => value === detailUrl)).toBe(detailUrl)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-back"]').search`)).toBe('?filter=no-task')
 
     browser.goto(`${base}${scoped('/github/issues/104?filter=no-task')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-back"]').search`)).toBe('?filter=no-task')
 
     // The detail is a page of its own (hearsay-tools/squawk#4417): Back returns to the same list.
     const listUrl = `${scoped('/github')}?filter=no-task`
     browser.click('[data-slot="gh-back"]')
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['no-task']))).toEqual(['no-task'])
   }, 90_000)
 
   it('keeps a search hit that is not in the open list selected across a reload', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github/prs/210?filter=review')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"] [data-slot="gh-meta"]')?.textContent.includes('#210') === true`)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['review']))).toEqual(['review'])
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-back"]').search`)).toBe('?filter=review')
     browser.click('[data-slot="gh-back"]')
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['review']))).toEqual(['review'])
   }, 90_000)
 
   it('sets the active filter apart in light and dark without horizontal overflow', () => {
     for (const theme of ['light', 'dark'] as const) {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
       browser.goto(`${base}${scoped('/github?filter=all')}`)
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
       // The shot must show the loaded list, not the route's "Loading GitHub…" placeholder.
       browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${ISSUES.length} && !document.querySelector('[data-route="github"]').textContent.includes('Loading GitHub')`)
       const facts = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
-        const sidebar = document.querySelector(${JSON.stringify(SIDEBAR)});
+        const sidebar = document.querySelector(${JSON.stringify(PILLS)});
         const row = sidebar?.querySelector('[data-gh-filter="assigned"]');
         const active = sidebar?.querySelector('[data-gh-filter="all"]');
         const count = row?.querySelector(${JSON.stringify(COUNT)});
@@ -345,37 +347,51 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     }
   }, 90_000)
 
-  it('titles the board main header by the active filter in light and dark without overflow', () => {
+  it('names the active filter in the browser title in light and dark without overflow', () => {
     for (const theme of ['light', 'dark'] as const) {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
       browser.goto(`${base}${scoped('/github?filter=no-task')}`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
       const facts = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
         const title = document.querySelector('[data-slot="gh-masthead"] h1');
-        const tabs = [...document.querySelectorAll('[data-slot="gh-tabs"] > a')];
+        const preview = document.querySelector('${PREVIEW}');
         const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
         const route = document.querySelector('[data-route="github"]');
-        if (!title || tabs.length < 2 || !toolbar || !route) return null;
+        if (!title || !preview || !toolbar || !route) return null;
         return {
           light: document.documentElement.classList.contains('light'),
-          title: title.textContent.trim(),
+          title: title.textContent.trim(), filter: document.title.includes('GitHub / No task yet'),
           controls: [...toolbar.querySelectorAll('input, button')].map((control) => control.getAttribute('data-slot')),
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       })()`)
       expect(facts).toEqual({
-        light: theme === 'light', title: 'Issues and pull requests · No task yet',
+        light: theme === 'light', title: 'Issues and pull requests', filter: true,
         controls: ['gh-search', 'gh-label-filter', 'gh-clear-filters'], overflow: false,
       })
       browser.screenshot(`${artifactsDir}/github-main-header-${theme}.png`, { viewport: true })
     }
   }, 90_000)
 
-  it('shows the list on a wide page and the pills on a narrow one, never both (hearsay-tools/squawk#5570)', () => {
-    expectSectionPage(browser, {
-      url: `${base}${scoped('/github?filter=all')}`, ready: ROWS,
-      list: SIDEBAR, picker: PILLS, shot: `${artifactsDir}/section-page-github`,
-    })
+  it('shows the chips at every width, with either a preview or tabs, and never a section list', () => {
+    browser.goto(`${base}${scoped('/github?filter=all')}`)
+    for (const width of [1440, 1100, 1099, 768, 390]) {
+      browser.setViewport(width, 900)
+      const split = width >= 1100
+      browser.waitForFunction(`Boolean(document.querySelector('${PREVIEW}')) === ${split} && document.querySelector('${ROWS}') !== null`)
+      expect(browser.count(SECTION_LIST)).toBe(0)
+      expect(browser.count('[data-slot="gh-tabs"] a')).toBe(split ? 0 : 2)
+      expect(waitForSettledSample(browser, `(() => {
+        const page = document.querySelector('[data-slot="gh-page"]');
+        const frame = page.querySelector('[data-slot="page-shell-frame"]');
+        return {
+          page: page.clientWidth,
+          full: innerWidth !== 768 || Math.round(frame.getBoundingClientRect().width) === 768 - 72,
+          chips: [...document.querySelectorAll('${PILLS} a')].filter(a => a.checkVisibility()).length,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      })()`)).toEqual({ page: width, full: true, chips: 4, overflow: false })
+    }
   }, 90_000)
 
   it('draws no task list outside a thread, and the GitHub filters on the GitHub page only', () => {
@@ -383,19 +399,20 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
     expect(browser.count(TASK_LIST)).toBe(0)
-    expect(browser.count(SIDEBAR)).toBe(0)
+    expect(browser.count(PILLS)).toBe(0)
 
     browser.goto(`${base}${scoped('/github?filter=all')}`)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
-    expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
+    expect(browser.count(PILLS)).toBe(1)
+    expect(browser.count(SECTION_LIST)).toBe(0)
     expect(browser.count(TASK_LIST)).toBe(0)
 
     browser.click(station('needs-you'))
-    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
+    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null && document.querySelector(${JSON.stringify(PILLS)}) === null`)
 
     browser.goto(`${base}/p/default/settings/agent-defaults`)
     browser.waitForFunction(`document.querySelector('[data-slot="settings-sidebar"] [data-section="agent-defaults"][aria-current="page"]') !== null`)
-    expect(browser.count(SIDEBAR)).toBe(0)
+    expect(browser.count(PILLS)).toBe(0)
   }, 90_000)
 })
 
@@ -410,13 +427,14 @@ describe('GitHub counts that cannot be known (#622)', () => {
         failing: searchPayload([]),
       })
       capped.goto(`${base}${scoped('/github?filter=all')}`)
-      capped.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="all"]') !== null`)
-      const counts = capped.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.all && /\d/.test(value.all)))
+      capped.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)} + ' [data-gh-filter="all"]') !== null`)
+      const counts = capped.waitForValue<Record<string, string | null>>(countsJs(PILLS), (value) => Boolean(value && value.all && /\d/.test(value.all)))
       // `all` is the total GitHub reports; a preset counts the loaded pages only, so it says so.
       expect(counts.all).toBe('1234')
       expect(counts.assigned).toBe('13+')
       // Search-backed counts with zero hits are a real, complete zero; the open PR list is empty.
-      expect(counts['all-prs']).toBe('0')
+      capped.goto(`${base}${scoped('/github/prs')}`)
+      checkChips(capped, PR_PILLS, { 'all-prs': '0', review: '0', mine: '0', failing: '0' })
       capped.screenshot(`${artifactsDir}/github-sidebar-capped.png`, { viewport: true })
     })
   }, 90_000)
@@ -428,20 +446,23 @@ describe('GitHub counts that cannot be known (#622)', () => {
         review: { available: false, reason: 'GitHub search is rate limited', items: [] },
       })
       unknown.goto(`${base}${scoped('/github/prs?filter=review')}`)
-      unknown.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="failing"] ${COUNT}') !== null`)
-      const counts = unknown.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.failing))
+      unknown.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)} + ' [data-gh-filter="failing"] ${COUNT}') !== null`)
+      const counts = unknown.waitForValue<Record<string, string | null>>(countsJs(PILLS), (value) => Boolean(value && value.failing))
       // Not 0, not blank-as-zero: unknown counts render nothing numeric at all.
-      for (const filter of ['review', 'assigned', 'mine']) expect(counts[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
+      for (const filter of ['review', 'mine']) expect(counts[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
       // The neighbours that ARE known keep their numbers.
-      expect(counts.all).toBe('6')
       expect(counts.failing).toBe(`${SEARCH_MAX}+`)
       // The unavailable search says why, where the rows would be.
       expect(unknown.waitForValue(`document.querySelector('[data-route="github"]')?.textContent.includes('rate limited') ? true : null`)).toBe(true)
+      unknown.goto(`${base}${scoped('/github')}`)
+      const issueCounts = unknown.waitForValue<Record<string, string | null>>(countsJs(PILLS), value => value?.all === '6')
+      expect(issueCounts.assigned).toBeNull()
+      expect(unknown.evaluate(`document.querySelector('[data-gh-filter="assigned"]').title`)).toMatch(/login unavailable/)
       unknown.screenshot(`${artifactsDir}/github-sidebar-unknown.png`, { viewport: true })
     })
   }, 90_000)
 
-  it('keeps the sidebar with no number when GitHub itself is unavailable, and shows real zeros when it is simply empty', () => {
+  it('shows no counts when GitHub itself is unavailable, and shows real zeros when it is simply empty', () => {
     withSession('offline', DESKTOP, (offline) => {
       route(offline, {
         list: { available: false, reason: 'gh is not installed', issues: [], prs: [] },
@@ -449,29 +470,22 @@ describe('GitHub counts that cannot be known (#622)', () => {
         failing: { available: false, reason: 'gh is not installed', items: [] },
       })
       offline.goto(`${base}${scoped('/github?filter=all')}`)
-      // Wait for the answer that says GitHub is unavailable, not just for the static rows: the rows
-      // exist before any response, and "no digits yet" would pass for a still-pending count.
       offline.waitForFunction(`document.body.textContent.includes('gh is not installed')`)
-      offline.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter]') !== null`)
-      const unavailable = offline.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && Object.keys(value).length === ALL_FILTERS.length))
-      for (const filter of ALL_FILTERS) expect(unavailable[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
+      expect(offline.count(COUNT)).toBe(0)
+      expect(offline.count('[data-action="gh-retry"]')).toBe(1)
     })
 
     withSession('empty', DESKTOP, (empty) => {
       route(empty, { list: listPayload({ issues: [], prs: [] }), review: searchPayload([]), failing: searchPayload([]) })
       empty.goto(`${base}${scoped('/github?filter=all')}`)
-      const zeros = empty.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), sameJson(EXPECTED_ZEROS))
-      expect(zeros).toEqual(EXPECTED_ZEROS)
+      checkChips(empty, ISSUE_PILLS, { all: '0', assigned: '0', 'no-task': '0', 'has-task': '0' })
+      empty.goto(`${base}${scoped('/github/prs')}`)
+      checkChips(empty, PR_PILLS, { 'all-prs': '0', review: '0', mine: '0', failing: '0' })
     })
   }, 90_000)
 })
 
 describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5169)', () => {
-  const ISSUE_PILLS = ['all', 'assigned', 'no-task', 'has-task']
-  const PR_PILLS = ['all-prs', 'review', 'mine', 'failing']
-  const ISSUE_COUNTS = { all: '6', assigned: '2', 'no-task': '4', 'has-task': '2' }
-  const PR_COUNTS = { 'all-prs': '5', review: '2', mine: '2', failing: `${SEARCH_MAX}+` }
-  const pillIdsJs = `[...document.querySelectorAll('${PILLS} [data-gh-filter]')].map((pill) => pill.getAttribute('data-gh-filter'))`
   const openList = (path = '/github') => {
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped(path)}`)
@@ -485,7 +499,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.click(`${TAB_BAR} a[data-tab="/github"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))} && document.querySelector(${JSON.stringify(PILLS)}) !== null`)
     searchShown(browser, '')
-    expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
+    expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SECTION_LIST)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
     expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])
   }, 90_000)
@@ -511,7 +525,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
           stripScrolls: getComputedStyle(strip).overflowX === 'auto',
           rowAboveTabBar: row.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1,
           overflow: document.documentElement.scrollWidth > innerWidth,
-          sidebarHidden: !(document.querySelector('${SIDEBAR}')?.checkVisibility() ?? false),
+          sidebarHidden: !(document.querySelector('${SECTION_LIST}')?.checkVisibility() ?? false),
         };
       })()`)
       expect(facts).toMatchObject({ light: theme === 'light', repo: REPO, oneRow: true, stripScrolls: true, rowAboveTabBar: true, overflow: false, sidebarHidden: true })
@@ -539,7 +553,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
       if (!title || !toolbar || !search || !labels || !clear || !list) return null;
       const s = search.getBoundingClientRect(), l = labels.getBoundingClientRect();
       return {
-        title: title.textContent.trim(),
+        title: title.textContent.trim(), filter: document.title.includes('GitHub / No task yet'),
         tabs: document.querySelectorAll('[data-slot="gh-tabs"]').length,
         oneLine: toolbar.getBoundingClientRect().height <= 60 && s.right <= l.left && s.top < l.bottom && l.top < s.bottom,
         toolbarFits: toolbar.scrollWidth <= toolbar.clientWidth,
@@ -549,13 +563,13 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
       };
     })()`)
     expect(header).toEqual({
-      title: 'Issues and pull requests · No task yet', tabs: 1, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
+      title: 'Issues and pull requests', filter: true, tabs: 1, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
     })
 
     // A resize to desktop and back keeps the filter.
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() === true`)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)})?.checkVisibility() === true`)
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['no-task']))).toEqual(['no-task'])
     browser.setViewport(PHONE.width, PHONE.height)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
@@ -598,11 +612,11 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
   it('scrolls the last pill into its row, clear of the page edge, and it stays clickable', () => {
     openList('/github/prs')
     expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
+    browser.evaluate(`document.querySelector('${PILLS}').scrollLeft = document.querySelector('${PILLS}').scrollWidth`)
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
       const strip = document.querySelector('${PILLS}');
       const pill = strip?.querySelector('[data-gh-filter="failing"]');
       if (!strip || !pill) return null;
-      strip.scrollLeft = strip.scrollWidth;
       const rect = pill.getBoundingClientRect();
       const hits = [0.1, 0.5, 0.9].map((x) => document.elementFromPoint(rect.left + rect.width * x, rect.top + rect.height / 2));
       return {
@@ -636,17 +650,17 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202]))).toEqual([201, 202])
   }, 90_000)
 
-  it('is keyboard operable in the filter list too', () => {
+  it('is keyboard operable on a wide page too', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${ISSUES.length}`)
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PILLS)}).checkVisibility()`)).toBe(false)
-    focusWithKeyboard(browser, `${SIDEBAR} [data-gh-filter="has-task"]`)
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PILLS)}).checkVisibility()`)).toBe(true)
+    focusWithKeyboard(browser, `${PILLS} [data-gh-filter="has-task"]`)
     expect(waitForSettledSample(browser, `Boolean(document.activeElement?.matches(':focus-visible') && document.activeElement.getAttribute('data-gh-filter') === 'has-task')`)).toBe(true)
     browser.press('Enter')
     const url = `${scoped('/github')}?filter=has-task`
     expect(browser.waitForValue(locationJs, (value) => value === url)).toBe(url)
-    expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['has-task']))).toEqual(['has-task'])
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['has-task']))).toEqual(['has-task'])
   }, 90_000)
 
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
@@ -671,10 +685,10 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     })
   }, 90_000)
 
-  it('lays the one-column list out, without the pills, after the phone list is resized to desktop', () => {
+  it('lays the issues out under the chips beside the preview after the phone list is resized to desktop', () => {
     openList()
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() === true && document.querySelector(${JSON.stringify(PILLS)})?.checkVisibility() === false`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)})?.checkVisibility() === true && document.querySelector(${JSON.stringify(PREVIEW)})?.checkVisibility() === true`)
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
       const list = document.querySelector('[data-slot="gh-list"]');
       const header = document.querySelector('[data-slot="gh-header"]');
@@ -690,7 +704,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.goto(`${base}${scoped('/finished')}`)
     browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null`)
     expect(browser.count(PILLS)).toBe(0)
-    expect(browser.count(SIDEBAR)).toBe(0)
+    expect(browser.count(SECTION_LIST)).toBe(0)
     browser.goto(`${base}/settings/global/appearance`)
     browser.waitForFunction(`document.querySelector('[data-route="settings-global-appearance"]') !== null`)
     expect(browser.count(PILLS)).toBe(0)
