@@ -220,15 +220,23 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(manager.finish(runId)).toBe(true);
       await waitForProduct(manager, store, () => !manager.isActive(runId) && store.taskExecutions.readTaskExecution(runId)?.phase === 'complete');
       const unrelated = seedSettledFamily(store, repoRoot);
+      // Other checkpoint work can also list workers. Check what reconciliation actually receives.
+      const passes: Set<string>[] = [];
+      const detach = manager.setFamilyReconcileParticipant({
+        beforeFamilyPass: family => { passes.push(new Set(family.map(run => run.id))); },
+        familiesAwaiting: () => [],
+      });
       const families = vi.spyOn(store.queries, 'listWorkersOf');
       const reads = vi.spyOn(store.eventLog, 'readEvents');
       try {
         cleanupCheckpoint(store, runId);
         expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
+        expect(passes).not.toHaveLength(0);
+        for (const members of passes) expect(members).toEqual(new Set([parentRunId, runId]));
         expect(new Set(families.mock.calls.map(([id]) => id))).toEqual(new Set([parentRunId]));
         expect(reads.mock.calls.map(([id]) => id)).not.toContain(unrelated.parentId);
         expect(reads.mock.calls.map(([id]) => id)).not.toContain(unrelated.workerId);
-      } finally { families.mockRestore(); reads.mockRestore(); }
+      } finally { detach(); families.mockRestore(); reads.mockRestore(); }
     });
   },
   R28: backend => multiContinueCell(backend, 'done'),
