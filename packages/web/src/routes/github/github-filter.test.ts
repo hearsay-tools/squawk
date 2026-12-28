@@ -113,7 +113,7 @@ describe('the assignee predicate', () => {
 })
 
 /**
- * The fallback trigger (#730). `filterGithubItems` can only ever match the OPEN set the list
+ * The fallback trigger (open-mercato/cezar#730). `filterGithubItems` can only ever match the OPEN set the list
  * fetched, so "non-empty query, zero local matches" is precisely the state where the answer may
  * still exist on GitHub — closed, merged, or past the fetched window. Getting this predicate wrong
  * is either a search that never fires (the bug) or a `gh` subprocess on every keystroke.
@@ -134,7 +134,7 @@ describe('shouldSearchForge', () => {
     expect(shouldSearchForge('142', filterGithubItems(items, { query: '142' }))).toBe(false)
   })
 
-  // Locks what the JSDoc promises about the caller (#837): `use-github-search.ts` counts local matches WITH
+  // Locks what the JSDoc promises about the caller (open-mercato/cezar#837): `use-github-search.ts` counts local matches WITH
   // the label filter applied, so a label filter that empties an otherwise-matching query does reach
   // for the forge. Documented as intentional — the hits are re-narrowed by the same labels before
   // rendering — so this asserts the contract rather than guarding against it.

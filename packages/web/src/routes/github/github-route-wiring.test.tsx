@@ -9,7 +9,7 @@ import { AppRoutes } from '@/routes'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 
 /**
- * The GitHub tab's ROUTE WIRING, tested through the real `AppRoutes` (#730).
+ * The GitHub tab's ROUTE WIRING, tested through the real `AppRoutes` (open-mercato/cezar#730).
  *
  * `github.test.tsx` mounts `GithubRoute` under a hand-written route map — which is the right tool
  * for the component's behaviour, but structurally cannot catch a defect that lives in

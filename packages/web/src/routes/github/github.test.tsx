@@ -215,7 +215,7 @@ describe('the GitHub tab lists', () => {
 
   it('a PR row hydrates its checks glyph lazily by outcome (#664); an issue row shows none', async () => {
     // The list tier no longer ships `statusCheckRollup` — rows come back `checks: null` and the
-    // glyph is filled in from GET /api/v1/github/checks for the on-screen window (#664).
+    // glyph is filled in from GET /api/v1/github/checks for the on-screen window (open-mercato/cezar#664).
     const p201: GithubItem = { ...PR_137, number: 201, url: 'u201', checks: null }
     const p202: GithubItem = { ...PR_137, number: 202, url: 'u202', checks: null }
     const p203: GithubItem = { ...PR_137, number: 203, url: 'u203', checks: null }
@@ -366,14 +366,14 @@ describe('the GitHub tab lists', () => {
   })
 
   it('an unknown number renders the honest not-found state, not a crash', async () => {
-    // Not in the open list, so the tab asks GitHub for it by number (#692); GitHub has none.
+    // Not in the open list, so the tab asks GitHub for it by number (hearsay-tools/squawk#692); GitHub has none.
     stubFetch({ 'GET /api/v1/github/items/issue/9999': () => jsonResponse({ available: true, item: null }) })
     renderAt('/github/issues/9999')
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 2, name: 'Not found' })).toBeTruthy(),
     )
-    // Since #730 the advice is actionable — a closed or merged item IS reachable through the
+    // Since open-mercato/cezar#730 the advice is actionable — a closed or merged item IS reachable through the
     // search box — so the copy must point there rather than shrug "it may be closed".
     expect(document.querySelector('[data-slot="gh-detail"]')?.textContent).toContain(
       'Go back to the list and search for 9999',
@@ -445,7 +445,7 @@ describe('the GitHub detail pane', () => {
     expect(meta).toContain('#137')
     expect(meta).toContain('pull request')
     expect(meta).toContain('opened by grace')
-    // The comment count renders as an icon+count badge (#499), labelled for screen readers.
+    // The comment count renders as an icon+count badge (open-mercato/cezar#499), labelled for screen readers.
     const detailCount = document.querySelector('[data-slot="gh-meta"] [data-slot="gh-comment-count"]')
     expect(detailCount?.getAttribute('data-count')).toBe('1')
     expect(detailCount?.getAttribute('aria-label')).toBe('1 comment')
@@ -671,7 +671,7 @@ describe('the comment thread', () => {
     renderAt('/github/issues/142')
 
     await waitFor(() => expect(threadSection()).not.toBeNull())
-    // Retitled by #525: heading a twenty-row list `Comments · 2` would be incoherent once events
+    // Retitled by open-mercato/cezar#525: heading a twenty-row list `Comments · 2` would be incoherent once events
     // render, so the section is "Activity" and the comment count becomes a secondary.
     expect(document.querySelector('[data-slot="gh-thread-header"]')?.textContent).toBe(
       'Activity · 2 comments',
@@ -718,7 +718,7 @@ describe('the comment thread', () => {
     expect(chip?.textContent).toBe('Changes requested')
   })
 
-  // ---- timeline events (#525) ----------------------------------------------
+  // ---- timeline events (open-mercato/cezar#525) ----------------------------------------------
 
   const events = () => [...document.querySelectorAll<HTMLElement>('[data-slot="gh-event-row"]')]
   const SHA = 'abc1234' + 'f'.repeat(33)
@@ -873,7 +873,7 @@ describe('the comment thread', () => {
 
   it('renders comments unchanged when the server sent no events at all', async () => {
     // The degraded path: the server fell back to the legacy comments-only fetch, so `events` is
-    // absent. The thread must render exactly as it did pre-#525.
+    // absent. The thread must render exactly as it did before open-mercato/cezar#525.
     stubFetch(thread('issue', 142, { available: true, comments: [COMMENT_TEXT] }))
     renderAt('/github/issues/142')
 
@@ -1112,7 +1112,7 @@ describe('the unavailable forge state', () => {
     )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
     expect(screen.getByText('gh not installed')).toBeTruthy()
-    // One fast fetch now (#664): the single limit=50 load is what proved the forge unreachable.
+    // One fast fetch now (open-mercato/cezar#664): the single limit=50 load is what proved the forge unreachable.
     expect(sent.some((request) => request.path === '/api/v1/github?limit=50')).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))

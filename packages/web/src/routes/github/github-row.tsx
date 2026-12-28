@@ -46,9 +46,9 @@ export function GithubRow({
   colors: Record<string, string>
   returning: boolean
   onOpen: () => void
-  /** Resolved checks glyph — the lazily-hydrated value overrides the list's `null` (#664). */
+  /** Resolved checks glyph — the lazily-hydrated value overrides the list's `null` (open-mercato/cezar#664). */
   checks?: GithubItem['checks']
-  /** Resolved comment count; `undefined` while a deferred count has not landed (#1183). */
+  /** Resolved comment count; `undefined` while a deferred count has not landed (hearsay-tools/squawk#1183). */
   comments: number | undefined
   /** The state the list knows for the number chip (`rowReferenceStatus`). Absent: the chip reads
    *  the batched reference status, and paints nothing it does not know. */
@@ -69,7 +69,7 @@ export function GithubRow({
   const stateLabel = (conflicting ? REFERENCE_CONFLICT : state)?.label
   const title = splitTitlePrefix(item.title)
 
-  // Warm the thread on hover/focus (hearsay-tools/squawk#664) so the detail page is usually
+  // Warm the thread on hover/focus (open-mercato/cezar#664) so the detail page is usually
   // instant — best-effort, deduped by React Query, with the detail's exact query key/staleTime.
   const prefetchThread = () => {
     void queryClient.prefetchQuery({

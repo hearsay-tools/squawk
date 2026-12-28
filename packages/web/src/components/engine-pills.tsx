@@ -181,7 +181,7 @@ function modelLabel(models: readonly { id: string; label: string }[], model: str
 const runnerPillShown = ({ runners, uninstalled, signedOut }: ResolvedEngine): boolean =>
   runners.length > 1 || uninstalled.length > 0 || signedOut.length > 0
 
-/** Laid out like New Task (#724): Runner · Model · Effort on one row when the box is wide, one
+/** Laid out like New Task (hearsay-tools/squawk#724): Runner · Model · Effort on one row when the box is wide, one
  *  full-width labelled pill per line when it is narrow. */
 export function EnginePills({
   pick,

@@ -7,7 +7,7 @@ import type { GithubView } from './github'
 import { filterGithubItems, shouldSearchForge } from './github-filter'
 import type { GithubListFilters, GithubSidebarFilter } from './use-github-filters'
 
-/** How long the search box must be idle before the cross-state fallback (#730) fires. Every
+/** How long the search box must be idle before the cross-state fallback (open-mercato/cezar#730) fires. Every
  *  search is a `gh` subprocess against GitHub's rate-limited search API, so this is a cost
  *  control, not a polish detail. */
 const SEARCH_DEBOUNCE_MS = 350
@@ -26,7 +26,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 export type GithubCrossStateSearch = ReturnType<typeof useGithubCrossStateSearch>
 
 /**
- * The rows the list shows, and the cross-state search fallback (#730) past them.
+ * The rows the list shows, and the cross-state search fallback (open-mercato/cezar#730) past them.
  *
  * The list tier only ever holds OPEN items, so a closed or merged issue/PR is not "past the
  * fetched window" — it was never fetched, and no amount of in-memory filtering reaches it. When
@@ -43,7 +43,7 @@ export function useGithubCrossStateSearch(
   // same text the request will carry, or a fast typist fires a `gh` subprocess per keystroke.
   // Memoized because this walks every loaded row and only its three
   // inputs can change the answer; unmemoized it re-filtered that set on every unrelated render,
-  // doubling the filtering `items` below already does for the live query (#838).
+  // doubling the filtering `items` below already does for the live query (open-mercato/cezar#838).
   const localMatches = useMemo(
     () => filterGithubItems(openItems, { query: debouncedQuery, labels: labelFilter, ...narrow }),
     [openItems, debouncedQuery, labelFilter, narrow],
@@ -61,7 +61,7 @@ export function useGithubCrossStateSearch(
   // Hits are narrowed by the label filter too — it reads as "narrow whatever is on screen". They
   // also drop anything the list above already shows: `gh search` returns OPEN matches alongside
   // closed and merged ones, and during the debounce window the payload belongs to the previous
-  // query text, so without this an open item could occupy both lists at once (#856). "Found on
+  // query text, so without this an open item could occupy both lists at once (open-mercato/cezar#856). "Found on
   // GitHub" only ever means "past the open list", so an overlap is never information.
   const listedNumbers = new Set(items.map((item) => item.number))
   const metadataFailure = searchMetadataFailure(searchPayload, narrow.assignees)
@@ -93,7 +93,7 @@ function forgeSearchStatus(
 ) {
   // "A search is coming or running" — the debounce window counts. Without it, the moment between
   // the last keystroke and the request firing would render the definitive "nothing anywhere",
-  // which is the same lie #730 set out to remove, just half a second long.
+  // which is the same lie open-mercato/cezar#730 set out to remove, just half a second long.
   const searching =
     (query.trim() !== '' && !querySettled) ||
     (searchWanted && forgeSearch.isPending)
@@ -101,7 +101,7 @@ function forgeSearchStatus(
   // be handled: the driver degraded in-payload (`available: false` + a reason), or the request
   // never landed at all — a 400 on an over-long `q`, a 5xx, a dropped connection. Without the
   // `isError` half a failed request fell through to the definitive "nothing in any state", which
-  // is precisely the claim #730 exists to stop the tab from making.
+  // is precisely the claim open-mercato/cezar#730 exists to stop the tab from making.
   const searchFailed = searchWanted && (forgeSearch.data?.available === false || forgeSearch.isError)
   const searchFailureReason =
     forgeSearch.data?.available === false

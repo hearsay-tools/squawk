@@ -57,8 +57,8 @@ function useChecksGroups(pages: number[][], extras: number[]) {
   return groups
 }
 
-/** The badges each row and the detail hydrate after paint: the PR checks glyph (#664) and the
- *  comment count (#1183), for the loaded rows only. */
+/** The badges each row and the detail hydrate after paint: the PR checks glyph (open-mercato/cezar#664) and the
+ *  comment count (hearsay-tools/squawk#1183), for the loaded rows only. */
 export function useGithubBadges(
   view: GithubView,
   list: GithubPagesQuery,
@@ -66,7 +66,7 @@ export function useGithubBadges(
   selectedNumber: number | null,
   extraPrs: readonly GithubItem[],
 ) {
-  // Deferred comment counts (#1183): one request per loaded page of the active kind. A row the
+  // Deferred comment counts (hearsay-tools/squawk#1183): one request per loaded page of the active kind. A row the
   // list deferred shows no badge until its count lands; a search hit carries its own.
   const countsKind = view === 'issues' ? 'issue' : 'pr'
   const countGroups = useMemo(() => {

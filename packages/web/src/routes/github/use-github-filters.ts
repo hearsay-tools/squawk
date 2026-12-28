@@ -16,7 +16,7 @@ import {
 
 /**
  * The GitHub list's filter state, split out of `GithubRoute` (hearsay-tools/cezarion#1661): the
- * URL's `?filter=` (#622), the toolbar's own narrows (#gh-filter), and what the sidebar filters
+ * URL's `?filter=` (hearsay-tools/squawk#622), the toolbar's own narrows (#gh-filter), and what the sidebar filters
  * read from the run list and the forge. The route calls these hooks in this order, above its
  * early returns, so every request and effect keeps its place.
  */
@@ -144,7 +144,7 @@ function useGithubQueryParam(urlQuery: string, view: string, writeSearchParams: 
   return { query, setQuery, clear }
 }
 
-/** What the sidebar filters (#622) read beyond the open list, and the open rows they leave. */
+/** What the sidebar filters (hearsay-tools/squawk#622) read beyond the open list, and the open rows they leave. */
 export function useGithubSidebarFilter(
   view: GithubView,
   gh: GithubData | undefined,

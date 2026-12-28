@@ -4,7 +4,7 @@ import type { GithubItem } from '@open-mercato/cezar-api-client'
 /** What the agent gets for a task from an issue or a pull request. Pure functions. */
 
 /**
- * The item's IDENTITY alone — verb, `#N`, title, URL — with no body quoted (#524). This is the
+ * The item's IDENTITY alone — verb, `#N`, title, URL — with no body quoted (open-mercato/cezar#524). This is the
  * irreducible context: without it "port this one to develop" names nothing, and `extractTaskRefs`
  * (`src/runs/task-refs.ts`) has no `#N` or URL to recover the run's PR/issue attribution from.
  *
@@ -17,7 +17,7 @@ export function githubTaskRef(item: NewTaskItem): string {
 }
 
 /** The text of a row that the user drags into a composer: the reference, and the body quoted below a
- *  rule. The New task panel has the reference alone (#524): a wall of quoted issue body is unreadable
+ *  rule. The New task panel has the reference alone (open-mercato/cezar#524): a wall of quoted issue body is unreadable
  *  in a textarea the user is meant to edit, and the agent can read the item itself from the URL. */
 export function githubTaskPrompt(item: GithubItem): string {
   const body = item.body?.trim()
@@ -29,7 +29,7 @@ export function githubTaskPrompt(item: GithubItem): string {
  * `{{url}}`. Purely a convenience for placing the reference mid-sentence ("rebase {{number}}
  * onto develop"); it is NEVER what makes the context reach the agent. `composeGithubTask`
  * attaches the ref block regardless, because a user who was never told a token exists cannot be
- * expected to reach for one (#524).
+ * expected to reach for one (open-mercato/cezar#524).
  */
 export function applyItemTokens(text: string, item: NewTaskItem): string {
   // Replacer FUNCTIONS, not replacement strings: a `$` sequence in a replacement string is
@@ -64,7 +64,7 @@ export function mentionsItem(text: string, item: NewTaskItem): boolean {
 }
 
 /**
- * The final task text for an item — the fix for #524.
+ * The final task text for an item — the fix for open-mercato/cezar#524.
  *
  * The rule that matters: a custom prompt EXTENDS the item context, it never replaces it. The
  * ref block is attached unconditionally unless the prompt already carries the reference itself

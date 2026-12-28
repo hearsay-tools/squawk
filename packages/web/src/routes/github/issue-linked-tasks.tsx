@@ -26,7 +26,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: GithubTas
   const contentId = useId()
   const [expanded, setExpanded] = useState(false)
   const query = useProjectRuns(scope, true)
-  // The run list carries only the newest archived tasks (#864), so an issue's older, archived
+  // The run list carries only the newest archived tasks (hearsay-tools/squawk#864), so an issue's older, archived
   // tasks come from the server's search for its number. The list's own row wins a duplicate.
   const archived = useArchivedRuns(`#${number}`, true)
   const tasks = useMemo(

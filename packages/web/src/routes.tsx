@@ -540,7 +540,7 @@ function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
         path="github"
         element={
           <Suspense fallback={<GithubLoading />}>
-            {/* The list and detail must share a component type so the search survives (hearsay-tools/squawk#730). */}
+            {/* The list and detail must share a component type so the search survives (open-mercato/cezar#730). */}
             <GithubRoute view="issues" />
           </Suspense>
         }

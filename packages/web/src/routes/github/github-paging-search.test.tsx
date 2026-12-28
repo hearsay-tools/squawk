@@ -21,9 +21,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   // Radix popovers position with floating-ui, which needs a ResizeObserver; jsdom has none. The
-  // list's scroll owner gets a tall viewport so the virtualized rows mount (#1183).
+  // list's scroll owner gets a tall viewport so the virtualized rows mount (hearsay-tools/squawk#1183).
   vi.stubGlobal('ResizeObserver', ListViewportResizeObserver)
-  // The #408 follow-up persistence (remembered selection + per-item draft) is localStorage-
+  // The open-mercato/cezar#408 follow-up persistence (remembered selection + per-item draft) is localStorage-
   // backed and jsdom's localStorage survives across tests in this file — start every test clean.
   localStorage.clear()
 })
@@ -716,7 +716,7 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
 
-    // The verdict was already null in this state; what #838 fixes is the `px-4 py-4` container
+    // The verdict was already null in this state; what open-mercato/cezar#838 fixes is the `px-4 py-4` container
     // still rendering around it, which read as an empty ~2 rem band above "Found on GitHub".
     expect(document.querySelector('[data-slot="gh-empty"]')).toBeNull()
   })
@@ -788,7 +788,7 @@ describe('cross-state search fallback (#730)', () => {
     await waitFor(() => expect(client.getQueryState(queryKeys.githubSearch('pr', 'Stream'))?.status).toBe('success'))
 
     // 3. Clear the label filter. #137 matches `Stream` locally again, so the fallback is no longer
-    //    wanted — but the query TEXT never changed, so the cache key did not either. Before #856
+    //    wanted — but the query TEXT never changed, so the cache key did not either. Before open-mercato/cezar#856
     //    the stale payload kept rendering and #137 appeared in both lists at once.
     const clearOption = [...document.querySelectorAll<HTMLElement>('[cmdk-item]')].find((el) =>
       el.textContent?.startsWith('Clear'),
@@ -808,7 +808,7 @@ describe('cross-state search fallback (#730)', () => {
   })
 
   it('never repeats a listed item under "Found on GitHub" mid-debounce either (#856)', async () => {
-    // The other half of #856, and the reason the `searchWanted` gate alone is not enough: while a
+    // The other half of open-mercato/cezar#856, and the reason the `searchWanted` gate alone is not enough: while a
     // freshly typed query debounces, the payload on screen is still the PREVIOUS query's, and
     // `searchWanted` is still derived from that same stale text — so the gate reads true. The hits
     // must disappear immediately, including items the local list now shows.
@@ -838,7 +838,7 @@ describe('cross-state search fallback (#730)', () => {
 
   it('does not claim "open, closed or merged" when no query ever reached the forge', async () => {
     // A label-only narrow never searches — `shouldSearchForge` requires a non-empty query — so the
-    // cross-state verdict would be unfounded certainty of exactly the kind #730 removed, just
+    // cross-state verdict would be unfounded certainty of exactly the kind open-mercato/cezar#730 removed, just
     // reached from the label dropdown instead of the search box. Two labels no single item carries
     // together is the cheapest way to empty the list without typing anything.
     const PR_200: GithubItem = {

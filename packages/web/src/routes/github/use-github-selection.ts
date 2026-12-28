@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toaster'
 import type { GithubView } from './github'
 import type { GithubSidebarFilter } from './use-github-filters'
 
-/** The deep-linked item the open list does not hold (#692), with the key its query lives under —
+/** The deep-linked item the open list does not hold (hearsay-tools/squawk#692), with the key its query lives under —
  *  read when Refresh is PRESSED, so a refresh that lands after the reader moved on still writes
  *  to the project it was pressed in. */
 export type ExactTarget = { kind: 'issue' | 'pr'; number: number; key: ReturnType<typeof queryKeys.githubItem> }
@@ -70,7 +70,7 @@ export function useGithubSelection(
 
 /**
  * A URL can name an item none of those hold — a closed or merged one, opened from a task tab's
- * "Files changed" or a pasted link (#692). Once the list has answered, ask GitHub for that
+ * "Files changed" or a pasted link (hearsay-tools/squawk#692). Once the list has answered, ask GitHub for that
  * number alone, rather than calling a real item "Not found". Never for an item already held.
  */
 export function useExactGithubItem(

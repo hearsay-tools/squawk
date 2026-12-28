@@ -142,17 +142,17 @@ export function githubGetResponse(method: string, path: string): Response | unde
   if (method === 'GET' && path.startsWith('/api/v1/github/comment-counts')) {
     return jsonResponse({ available: true, counts: {} })
   }
-  // Lazy PR checks (#664) default to an empty map — a test overrides to hydrate specific glyphs.
+  // Lazy PR checks (open-mercato/cezar#664) default to an empty map — a test overrides to hydrate specific glyphs.
   if (method === 'GET' && path.startsWith('/api/v1/github/checks')) {
     return jsonResponse({ available: true, checks: {} })
   }
-  // Cross-state search (#730) defaults to "searched, found nothing" — a test overrides the
+  // Cross-state search (open-mercato/cezar#730) defaults to "searched, found nothing" — a test overrides the
   // exact `GET /api/v1/github/search?…` key to serve hits. Without this default an unstubbed
   // search would fall through to `{}` and read as an unavailable payload.
   if (method === 'GET' && path.includes('/github/search')) {
     return jsonResponse({ available: true, items: [] })
   }
-  // The GitHub list is one fast fetch now (#664): `/api/v1/github` with an optional `?limit=…`
+  // The GitHub list is one fast fetch now (open-mercato/cezar#664): `/api/v1/github` with an optional `?limit=…`
   // and/or `?refresh=1`. Sub-resources (`/api/v1/github/comments`, `/prs`, `/checks`) never match
   // `=== '/api/v1/github'` or `startsWith('/api/v1/github?')`, so this stays scoped to the list.
   if (method === 'GET' && (path === '/api/v1/github' || path.startsWith('/api/v1/github?'))) {
@@ -173,7 +173,7 @@ function startSurfaceResponse(method: string, path: string): Response | undefine
 
 export function runSummariesResponse(method: string, path: string): Response | undefined {
   if (method === 'GET' && path === '/api/v1/run-summaries') return jsonResponse([])
-  // An issue's linked tasks also search the archived runs past the list's window (#864).
+  // An issue's linked tasks also search the archived runs past the list's window (hearsay-tools/squawk#864).
   if (method === 'GET' && path.startsWith('/api/v1/run-summaries/archived')) return jsonResponse({ runs: [], nextCursor: null, total: 0 })
   return undefined
 }
@@ -211,7 +211,7 @@ export function stubFetch(
           steps: [],
         })
       }
-      // The tab reads `capabilities.automations` (#801). The catch-all below answers `{}`, which
+      // The tab reads `capabilities.automations` (open-mercato/cezar#801). The catch-all below answers `{}`, which
       // is not a health payload at all — a reader would crash on it rather than degrade — so the
       // default here is a real one, with automations off exactly as a default server reports.
       if (method === 'GET' && path === '/api/v1/health') return jsonResponse(health(['claude']))

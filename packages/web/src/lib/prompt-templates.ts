@@ -7,7 +7,7 @@
  *
  * Zero-config by design: `DEFAULT_PROMPT_TEMPLATES` ship built-in and need no setup. The list is
  * only ever persisted once a user edits it — `ui-state.json`'s additive `promptTemplates` key
- * (`.passthrough()` schema, the #408 `skillUsage` pattern) — so "no key at all" and "the built-ins,
+ * (`.passthrough()` schema, the open-mercato/cezar#408 `skillUsage` pattern) — so "no key at all" and "the built-ins,
  * saved verbatim" are indistinguishable in effect but the former costs nothing to ship.
  */
 
@@ -157,7 +157,7 @@ export function autoApplyText(
  * back out (rather than having the caller track it) keeps the whole rule pure and testable.
  *
  * `base` is text the box is PRE-FILLED with and that auto-apply must preserve rather than
- * overwrite — the reference of an issue or a pull request (#524). "Untouched" widens to "empty OR still
+ * overwrite — the reference of an issue or a pull request (open-mercato/cezar#524). "Untouched" widens to "empty OR still
  * exactly the base", and auto-applied text stacks below the base, blank-line separated like
  * `insertTemplate`. A general task has no base and gets the original rule exactly.
  *
