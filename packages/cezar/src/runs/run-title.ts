@@ -3,15 +3,18 @@ import { stepKind, type WorkflowDef } from '../workflows/types.ts';
 import { extractTaskRefs, refineTaskRefs, titleRefNumber } from './task-refs.ts';
 
 /** Only a composer URL separates an instruction from the subject. Dragged bodies follow a rule. */
-export function githubTaskIntent(task: string): string | undefined {
+export function githubTaskIntent(task: string, limit = 80): string | undefined {
   const [line, url, instruction] = task.trim().split(/\r?\n(?:[ \t]*\r?\n)*/, 3);
   const header = githubTaskTitle(line ?? '');
   if (!header) return undefined;
   const { number, subject } = header;
   const link = /^https:\/\/\S+\/(?:issues|pulls?)\/(\d+)(?:\s+(.+))?$/.exec(url?.trim() ?? '');
   const action = link?.[1] === number ? (link[2] ?? instruction)?.trim() : undefined;
-  const custom = action && action !== '---' && action !== subject;
-  return `${number}: ${custom ? `${action} — ` : ''}${subject}`;
+  if (!action || action === '---' || action === subject) return `${number}: ${subject}`;
+  // Reserve space for the subject even when the instruction alone fills the row.
+  const budget = limit - number.length - 5;
+  const reserved = Math.min([...subject].length, Math.floor(budget / 2));
+  return `${number}: ${truncateTitle(action, budget - reserved)} — ${subject}`;
 }
 
 /**
@@ -42,7 +45,7 @@ function defaultTitle(task: string, workflow: WorkflowDef): string {
     : body;
 }
 
-function truncateTitle(title: string): string {
+function truncateTitle(title: string, limit = 80): string {
   const chars = [...(title || '(untitled task)')];
-  return chars.length > 80 ? `${chars.slice(0, 79).join('').trimEnd()}…` : chars.join('');
+  return chars.length > limit ? `${chars.slice(0, limit - 1).join('').trimEnd()}…` : chars.join('');
 }

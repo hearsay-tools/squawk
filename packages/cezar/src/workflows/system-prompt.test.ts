@@ -110,6 +110,9 @@ describe('skill-aware task naming (#432)', () => {
     expect(makeRunTitle(`${issue}\n\n---\n\nQuoted body`, skillWorkflow)).toBe('1350: Review the plan for offline sync');
     expect(makeRunTitle(`${issue} Check retry limits`, skillWorkflow)).toBe('1350: Check retry limits — Review the plan for offline sync');
     expect(makeRunTitle(`${issue}\n\nCheck retry limits`, skillWorkflow)).toBe('1350: Check retry limits — Review the plan for offline sync');
+    const long = makeRunTitle(`${issue} ${'a'.repeat(90)}`, skillWorkflow);
+    expect(long).toHaveLength(80);
+    expect(long).toMatch(/… — Review the plan for offline sync$/);
     expect(makeRunTitle('Address GitHub pull request #32: Fix rendering', skillWorkflow)).toBe('32: Fix rendering');
   });
 

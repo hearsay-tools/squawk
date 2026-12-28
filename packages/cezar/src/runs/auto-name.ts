@@ -86,7 +86,7 @@ export interface NameResult {
 /** The `[cez-namer]` marker lets the HSQ_DRY_RUN mock recognize a naming call. */
 export function buildNamerPrompt(ctx: NamerContext): string {
   const refs = advisoryRefs(ctx);
-  const intent = githubTaskIntent(ctx.task);
+  const intent = githubTaskIntent(ctx.task, 500);
   const lines = [
     '[cez-namer] Name this task.',
     '',
