@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { createGitHubFixture, DESKTOP } from './github-fixture'
 import type { GitHubFixture } from './github-fixture'
+import { settleVisual } from './visual-ready'
 
 /**
  * The GitHub list pages as the user scrolls (hearsay-tools/cezarion#1183, port of
@@ -122,6 +123,8 @@ describe('GitHub list paging (#1183)', () => {
     waitForRow(LAST, true)
     browser.press('k')
     waitForRow(LAST - 1, true)
+    // Back keeps adjusting the offset while the virtualizer measures the returned window.
+    settleVisual(browser, row(LAST - 1))
     scroll('top')
     waitForRow(FIRST)
     browser.waitForFunction(`!document.querySelector('${row(LAST - 1)}')`)
