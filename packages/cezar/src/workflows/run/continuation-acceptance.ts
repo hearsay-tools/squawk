@@ -264,11 +264,16 @@ export class ContinuationAcceptance {
     } catch { /* best-effort; crash-recovery pending reconciles against runs.db on read */ }
   }
 
+  private shouldQueueContinuation(admitted: continuation.ContinuationAdmission, deferForCapacity: boolean): boolean {
+    const { run } = admitted;
+    // Usage-limit holds join the line even for a human Continue, behind known account deadlines.
+    return deferForCapacity || isUsageLimitHold(run) || this.line.deferContinuation(run, admitted.targetRunner);
+  }
+
   private acceptResumedContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
     conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, workerOverride?: WorkerIdentityOverride): continuation.ContinuationResult {
     const { run, supersedes } = admitted;
-    // Usage-limit holds join the line even for a human Continue, behind known account deadlines.
-    const toLine = deferForCapacity || isUsageLimitHold(run) || this.line.deferContinuation(run, admitted.targetRunner);
+    const toLine = this.shouldQueueContinuation(admitted, deferForCapacity);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
     catch (error) { return admissionRefusal(error, checkpointUnavailable(run)); }
     this.autoResumeScheduler.clearAutoResume(runId);
