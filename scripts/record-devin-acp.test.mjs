@@ -4,8 +4,8 @@ import { homedir, tmpdir } from 'node:os'; // test-home-read: the test asserts t
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formAnswer } from '../.ai/scripts/devin-acp/client.mjs';
-import { accountValues, createScrubber, REDACTED } from '../.ai/scripts/devin-acp/scrub.mjs';
+import { formAnswer, WireClient } from '../.ai/scripts/devin-acp/client.mjs';
+import { accountValues, compactStreamChunks, createScrubber, REDACTED } from '../.ai/scripts/devin-acp/scrub.mjs';
 import { prepareHome, record, writeNdjson } from '../.ai/scripts/record-devin-acp.mjs';
 
 const devin = fileURLToPath(new URL('./fixtures/fake-devin.mjs', import.meta.url));
@@ -94,4 +94,64 @@ test('writeNdjson splits oversized recordings on line boundaries without droppin
   assert.deepEqual(parts, ['large.part1.ndjson', 'large.part2.ndjson', 'large.part3.ndjson']);
   const combined = parts.flatMap(part => readFileSync(join(dir, part), 'utf8').trim().split('\n').map(line => JSON.parse(line)));
   assert.deepEqual(combined, rows);
+  assert.deepEqual(writeNdjson(dir, 'large.ndjson', rows.slice(0, 1), 10_000), ['large.ndjson']);
+  assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('large.')).sort(), ['large.ndjson']);
+});
+
+test('retries merge into existing summary.json and identity path mappings do not trigger leaks', async () => {
+  const out = join(root, 'merge-summary');
+  await record(['prompt-command', 'permission-reject'], { devin, home, out, jobs: 1, values: accountValues(STATUS) });
+  const retried = await record(['permission-reject'], { devin, home, out, jobs: 1, values: accountValues(STATUS) });
+  assert.deepEqual(retried.scenarios.map(row => row.name), ['prompt-command', 'permission-reject']);
+  const scrub = createScrubber({ paths: { '/tmp': '/tmp', '/home/robin': '/home/user' }, values: [] });
+  assert.deepEqual(scrub.leaks('stored under /tmp/scratch'), []);
+});
+
+test('WireClient rejects immediately after exit and close({ killGroup: false }) leaves descendants until killGroup', async () => {
+  const client = new WireClient({ command: process.execPath, args: ['-e', 'process.exit(0)'], cwd: root, env: process.env });
+  await client.exited;
+  await assert.rejects(() => client.request('session/prompt', {}, 5_000), /exited with code 0/);
+  const script = 'const { spawn } = require("node:child_process"); spawn("sleep", ["60"], { stdio: "ignore" }); console.log(JSON.stringify({ jsonrpc: "2.0", method: "ready" })); process.stdin.resume(); process.stdin.on("end", () => process.exit(0));';
+  const alive = new WireClient({ command: process.execPath, args: ['-e', script], cwd: root, env: process.env });
+  try {
+    assert.ok(await alive.waitFor(frame => frame.method === 'ready', { timeoutMs: 5_000 }));
+    assert.equal(await alive.close({ killGroup: false }), 'exit 0');
+    assert.doesNotThrow(() => process.kill(-alive.child.pid, 0), 'child in process group should survive close({ killGroup: false })');
+  } finally {
+    alive.killGroup();
+  }
+});
+
+test('compactStreamChunks merges adjacent text chunks with matching non-timestamp metadata only', () => {
+  const mk = (text, meta) => ({ t: 1, from: 'agent', frame: { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text }, _meta: meta } } } });
+  const compacted = compactStreamChunks([
+    mk('hel', { 'cognition.ai/timestamp': '2026-01-01T00:00:01Z' }),
+    mk('lo', { 'cognition.ai/timestamp': '2026-01-01T00:00:02Z' }),
+    mk('child', { 'cognition.ai/timestamp': '2026-01-01T00:00:03Z', 'cognition.ai/subagent_context': { parentAgentId: 'a1b2c3d4' } }),
+  ]);
+  assert.equal(compacted.length, 2);
+  assert.equal(compacted[0].frame.params.update.content.text, 'hello');
+  assert.equal(compacted[1].frame.params.update.content.text, 'child');
+});
+
+test('committed Devin fixtures and wire doc hold no scrubbed leaks', () => {
+  const fixturesDir = fileURLToPath(new URL('../docs/runners/devin-fixtures', import.meta.url));
+  const wireDoc = fileURLToPath(new URL('../docs/runners/devin-wire.md', import.meta.url));
+  const scrub = createScrubber({ paths: { [homedir()]: '/home/user' }, values: [] }); // test-home-read: checks committed docs hold no host home path
+  const files = [
+    wireDoc,
+    ...readdirSync(fixturesDir).sort().map(name => join(fixturesDir, name)),
+  ];
+  assert.ok(files.length >= 22, 'expected wire doc plus recorded fixtures');
+  for (const file of files) {
+    const raw = readFileSync(file, 'utf8');
+    let extra = '';
+    if (file.endsWith('.ndjson')) {
+      const rows = raw.trimEnd().split('\n').map(line => JSON.parse(line));
+      extra = rows.map(row => row?.frame?.params?.update?.content?.text ?? '').join('');
+    }
+    const combined = `${raw}\n${extra}`;
+    assert.deepEqual(scrub.leaks(combined), [], `${file} leaked sensitive values`);
+    assert.equal(/\/(?:home\/(?!user\b)|Users\/)|\/tmp\/squawk-/.test(combined), false, `${file} leaked a host path`);
+  }
 });

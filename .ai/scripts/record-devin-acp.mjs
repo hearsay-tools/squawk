@@ -11,14 +11,14 @@
 // The CLI runs with its own home folder, so your Devin settings and sessions are not used or
 // changed. The output has no account data and no paths of your computer. Read it before you share it.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { WireClient } from './devin-acp/client.mjs';
 import { SCENARIOS } from './devin-acp/scenarios.mjs';
-import { accountValues, createScrubber } from './devin-acp/scrub.mjs';
+import { accountValues, compactStreamChunks, createScrubber } from './devin-acp/scrub.mjs';
 
 const PASS_ENV = ['PATH', 'LANG', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'WINDSURF_API_KEY'];
 
@@ -61,6 +61,13 @@ function scratchRepository(root) {
 export function writeNdjson(out, file, rows, maxBytes = 90_000) {
   const lines = rows.map(row => `${JSON.stringify(row)}\n`);
   const body = lines.join('');
+  if (file.endsWith('.ndjson')) {
+    const stem = file.slice(0, -'.ndjson'.length);
+    const partPattern = new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.part\\d+\\.ndjson$`);
+    for (const existing of readdirSync(out)) {
+      if (existing === file || partPattern.test(existing)) rmSync(join(out, existing), { force: true });
+    }
+  }
   if (!file.endsWith('.ndjson') || Buffer.byteLength(body, 'utf8') <= maxBytes) {
     writeFileSync(join(out, file), body);
     return [file];
@@ -116,7 +123,7 @@ export async function recordScenario(name, { devin, home, out, model, values }) 
   for (const pid of running(`sleep ${marker}`)) process.kill(pid, 'SIGKILL');
 
   clients.forEach((client, index) => {
-    files[`${name}${index ? `-${index + 1}` : ''}.ndjson`] = scrub.rows(client.frames);
+    files[`${name}${index ? `-${index + 1}` : ''}.ndjson`] = compactStreamChunks(scrub.rows(client.frames));
   });
   const leaks = [];
   for (const [file, rows] of Object.entries(files)) {
@@ -145,8 +152,17 @@ export async function record(names, options) {
   };
   await Promise.all(Array.from({ length: jobs }, worker));
   const version = execFileSync(devin, ['--version'], { env: agentEnv(home), encoding: 'utf8' }).trim();
-  const summary = { cli: version, platform: `${process.platform}-${process.arch}`, date: new Date().toISOString().slice(0, 10), scenarios: names.map(name => rows.find(row => row.name === name)) };
-  writeFileSync(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
+  const summaryPath = join(out, 'summary.json');
+  const existing = existsSync(summaryPath) ? JSON.parse(readFileSync(summaryPath, 'utf8')).scenarios ?? [] : [];
+  const merged = new Map(existing.filter(row => row?.name).map(row => [row.name, row]));
+  for (const name of names) {
+    const row = rows.find(item => item.name === name);
+    if (row) merged.set(name, row);
+  }
+  const order = [...existing.map(row => row?.name), ...names].filter(Boolean);
+  const scenarios = [...new Set(order)].map(name => merged.get(name)).filter(Boolean);
+  const summary = { cli: version, platform: `${process.platform}-${process.arch}`, date: new Date().toISOString().slice(0, 10), scenarios };
+  writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
   return summary;
 }
 
