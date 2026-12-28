@@ -55,12 +55,14 @@ and `question-card-bridge.ts` mirroring it into a card. The one slot is what dro
 (`cardId` or `key`) or `squawk_cancel_wait` on its card. This is the card rule; today a shown
 question cannot be withdrawn (§6). A same-turn draft is revised by clear, then ask.
 
-**R3 Answers are card submits.** Every answer closes one card and records its outcome on the barrier:
+**R3 Answers are card submits.** Each answer closes one card. Ordinary answers record an outcome on the barrier:
 - cockpit Options and **Write a reply** on a card;
 - `task_send {askSeq: N}` / `hsq worker answer <id> --ask N` → the open card with `askSeq` N;
   `stale_question` only when that card is closed;
 - `task_send {cardId}` / card submit route for any card.
-An answer does not wake the agent while another blocking card is open.
+A barrier outcome does not wake the agent while another blocking card is open.
+An answer sent as a message (for example an image or a Continue with a runner pick) travels
+as that message, not as a second barrier outcome. See §7 for proof and interrupted writes.
 A human's answer restarts the automatic-wake budget, as a human message does.
 
 **R4 Plain message** (no card, no `askSeq`: composer with no card open, `hsq task send`, Continue text):
@@ -116,7 +118,11 @@ Kept:
 
 | From | Trigger | To | Agent wake |
 |---|---|---|---|
-| open | card submit / `--ask N` / Write a reply | submitted; outcome on barrier | when the barrier's last card closes |
+| open | message answer starts | submitting with bound attempt | delivery by live handoff or Continue, not by the barrier |
+| submitting | matching acceptance, including on recovery | submitted; detach without an answer outcome | only a sibling can still be owed; see Supervisor Cards Table 2a |
+| submitting | refusal or interrupted attempt without proof | reopen for manual retry once inactive and eligible | no automatic resend |
+| submitted | repair after interrupted detach | keep submitted; repair history and membership | no duplicate answer, even for an upgraded ask |
+| open | ordinary card submit / `--ask N` / Write a reply | submitted; outcome on barrier | when the barrier's last card closes |
 | open, only blocking card | plain message | submitted with the text | at once |
 | open, other blocking cards open | plain message | stays open | at once, with the message |
 | open | worker or peer message, routed parent answer, or wait result | stays open; run parks again | at once, beside the card |
@@ -143,7 +149,7 @@ Kept:
 
 ## 7. Saved data
 
-- `RunRecord.cards` and the `card` wait already exist; no new fields except `payload.native`
+- `RunRecord.cards` and the `card` wait already exist. Native asks use `payload.native`
   (optional) and the `question` kind's `closeOnFinish` (code, not data).
 - **A run saved with an open ask** (an agent `human` wait with `askSeq`, or a transcript
   `ask.requested` with no close): at load or recovery, convert it once into an open `question`
@@ -153,11 +159,43 @@ Kept:
 - The conversion survives an interruption at any step: the card is saved on its barrier before
   the old wait closes (in a full wait list, one commit closes the wait and opens the barrier in
   its slot), and its id is deterministic, so a later pass finds it. A card an older version saved
-  as `submitting` is settled first: `submitted` when its answer reached the agent, else open on
+  as `submitting` is settled first: `submitted` with proof of acceptance, else open on
   the barrier.
 - Old transcripts where a newer ask silently replaced an older one: the conversion takes the fold's
   answer (the newest), as today. No question is resurrected.
 - No compatibility aliases beyond reading saved runs (repo rule).
+
+### Message proof and resume cases (hearsay-tools/squawk#5250)
+
+| Case | What resumes it | Behavior at shipped defaults |
+| --- | --- | --- |
+| Live message | Runner accepts the send | Save `acceptedMessage: live` immediately. Never fall back to Continue after known acceptance. |
+| Immediate or queued Continue | Accepted human checkpoint, then dispatcher | Save `acceptedMessage: continue` with the checkpoint. For restart, no session, mixed runners, mid-workflow steps and racing wakes see [Supervisor Cards Table 2a](2026-12-06-supervisor-cards.md). |
+| Explicit retry, including after restore | Addressed question under the family claim | Repair from saved identity, not the caller's retry ID. Neither a matching nor a stale retry authorizes replay. Unproven answers need a manual retry on an eligible run. |
+
+While `submitting`, require `messageBinding` for this run, card, ask sequence and current submit token **and** a live or Continue receipt. A retry ID, transcript, attachment, parent input ID or reused step name is not proof. Once `submitted`, the token is gone. Repair uses the saved outcome's binding, acceptance kind, matching ask sequence and optional retry ID. The failed barrier guard also requires `deliveredAsMessage: true` for a submitted member. That flag alone excludes the answer from barrier reconstruction; do not infer it for older marker-free outcomes.
+
+### Crash consistency — message side
+
+| Transition | Persisted writes in order | Interruption | On disk | Restart or read | Recovered state |
+| --- | --- | --- | --- | --- | --- |
+| Begin | Save submitting phase, token and binding together → prepare attachments and transcript | Before first write or during preparation | Open or intent only | Reconcile inactive attempt before saved-ask conversion | Open for manual retry, no automatic send |
+| Live delivery | Send → save receipt and answer | Refusal or crash before durable receipt | Intent, even if runner accepted | Reopen without resending | Manual retry can duplicate an unknown delivery; external send and storage are not atomic |
+| Continue | Bind → prepare step → commit checkpoint and receipt together | Before commit or refusal | No accepted attempt | Ignore a step or unrelated checkpoint | Manual retry; no automatic answer |
+| Accepted | Receipt → submit card with saved outcome and detach flag | Before close | Proven submitting | Finish close from receipt, even without a session | Submitted once; original delivery owner retained |
+| Record answer | Submit card → `card.submitted` → optional retry binding → `human-input-delivered` | After any write before detach | Submitted with partial or complete history | Repair missing records by saved identity, even with no wait after Continue beside a failed question | One answer record; no new user message |
+| Detach | Record answer → update wait | Before or after wait write | Old membership or updated wait | Reconcile without reconstructing the message as an outcome | Keep open siblings, resolve saved outcomes or cancel empty wait. See Supervisor Cards for the earlier failed resolution and archived hold. |
+
+Repeat recovery uses the same identities. A single atomic record write cannot expose half a binding or half an accepted checkpoint. An unavailable store or foreign claim is not negative evidence. Startup skips active runs, stopped or retiring workers and blocked root Finish; never take over a live submit or revive a withdrawn question. Archived rows use addressed repair rather than ordinary startup closure.
+
+### Removed rule text — scope corrections for hearsay-tools/squawk#5250
+
+| Paragraph | Disposition |
+| --- | --- |
+| R3 and §5: all submits add barrier outcomes and wait for the last card | Enforced by the ordinary outcome rows. Message delivery follows the detach rows instead. |
+| §7: no additional saved fields | Dropped because accepted message answers now persist proof and detach metadata. |
+| §7: settle an interrupted submission if the answer reached the agent | Enforced by the proof checks above, not inferred from preparation. |
+| Supervisor Cards §2 and Table 2a: all answers wake through the barrier, all Continue calls refuse open cards | Enforced by the ordinary outcome and bare Continue rows respectively. A message can travel beside open cards. |
 
 ## 8. Defaults, cost, authority
 

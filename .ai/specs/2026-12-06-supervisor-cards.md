@@ -75,7 +75,8 @@ Per-kind bounds:
 
 A run may hold **multiple open `blocking: true` cards at once** (up to `CARD_OPEN_LIMIT = 5`, with no `card_blocking_busy` refusal) so the human can clear every prerequisite in one sitting without intermediate wake turns:
 - All open `blocking: true` cards on a run share **one dedicated built-in wait (`kind: 'card'`, carrying `cardIds: string[]`)** registered in `packages/contract/src/waits.ts` (`waitSchema`), `packages/contract/src/waiting-on.ts` (`WaitingOn`), and `packages/cezar/src/workflows/run/wait-kinds.ts` (`WAIT_KINDS`), rather than reusing `HumanWaitEntry` without `questions` (which avoids colliding with `PROSE_HUMAN_GATE`, `askSeq`, and `task.question` webhooks). When the turn ends on an open `card` wait, the run parks with `parkReason: 'turn'` (`contract/src/runs.ts:346`).
-- **Barrier wake rule:** Submitting a blocking card commits its `outcomeSummary` and `outcomeData`. If other `blocking: true` cards remain `open` or `submitting`, the run stays parked in `waiting:card`. When the **last** open blocking card closes, the `card` barrier wait resolves and wakes the agent **once** with every resolved card's outcome bundled in submission order.
+- **Barrier wake rule for outcome delivery:** Submitting a blocking card commits its `outcomeSummary` and `outcomeData`. If other `blocking: true` cards remain `open` or `submitting`, the run stays parked in `waiting:card`. When the **last** open blocking card closes, the `card` barrier wait resolves and wakes the agent **once** with every resolved card's outcome bundled in submission order.
+- **Question answered by message** (hearsay-tools/squawk#5250): the message itself carries the answer. Detach the card without adding its answer to the bundle. Keep open siblings; on the last detach resolve only saved sibling outcomes, or cancel an empty wait. Recovery exceptions are in Table 2a and [Questions §§5 and 7](2026-12-10-questions-as-cards.md).
 - **Clearing a blocking card (`squawk_action clear`):** Removes that card from the barrier wait; if it was the last open blocking card, cancels the `card` wait cleanly.
 - **`squawk_ask` on the barrier (hearsay-tools/squawk#5226):** each `squawk_ask` opens a `question` card on the `card` barrier wait; it has no `human` wait. A native runner's ask keeps its own `human` wait until hearsay-tools/squawk#5233; if both are open, the run stays parked until both resolve.
 - `squawk_done` refuses while any `blocking: true` card is open with code `blocking_card_pending` via a registered `CompletionObligationDefinition` (`packages/cezar/src/core/completion-obligation-registry.ts:29`).
@@ -319,14 +320,46 @@ Ship incrementally in five standalone slices, keeping `main` green and usable af
 | `done` / `review` / `failed` | Human submits a `notify: 'always'` card on a root task | human | Card commits `submitted`, then invokes operator `Continue` with formatted outcome `text`: moves to `running` (`exit: 'continue-now'`) or `queued` (`exit: 'continue-line'`), or stays settled if `no_session`. |
 | `done` | Background PR-merge auto-clear clears a `notify: 'always'` card | watcher | Card transitions `cleared` (`resolvedBy: 'auto-clear'`); run stays `done` (background sweeps never trigger `Continue`). |
 
+#### Transitions out — interrupted message answers (hearsay-tools/squawk#5250)
+
+These rows qualify the ordinary outcome rows above. Repair changes card and wait records, not the set of run exits.
+
+| State | Trigger | Who fires it | Behavior at shipped defaults |
+| --- | --- | --- | --- |
+| `waiting:card` | Interrupted submission | Recovery or addressed retry | Apply the proof rules in Questions §7. Unproven attempts need manual input. Detach proven answers; only owed siblings can cause a barrier wake. |
+| `queued` / `running` | Accepted Continue / live handoff | Scheduler / runner | Dispatch the saved continuation or finish the live turn normally. Repair neither starts a second turn nor resets the workflow cursor. |
+| `waiting:usage-limit` / `waiting:capacity` | Account or slot available | Scheduler | Preserve the hold and backoff until ordinary admission. A receipt does not bypass the line. |
+| `waiting:human`, permission or plain | Authorized answer, permission decision or Continue | Human | No new automatic exit for a plain root. Idle workers still settle normally. |
+| Worker, peer, subagent or monitoring wait | Settlement, watcher result, deadline or cancellation | Existing wait owner | Independent input keeps its normal wake path. A held card result cannot block it. |
+| `failed`, including archived | Startup with saved sibling outcomes | Recovery | Resolve without waking only under the full proof guard below. Stay failed; explicit Continue can collect the result. Stop discards it. |
+| Archived live run | Addressed repair of the last member | Operator | Hold the exact sibling result without starting a turn. Archive is not a new run status. |
+| `review`, done, cancelled or retired | Late receipt | Recovery | No revival. Review still requires the owner. Stop and pending root Finish take precedence over startup repair. |
+
 ### Resume cases — Table 2a: Resuming from a `waiting:card` park (`parkReason: 'turn'`)
 
 | Case | What resumes it, and the step, session, and runner it resumes | Behavior at shipped defaults |
 | --- | --- | --- |
 | Submit of last blocking card after 15-minute idle close (no live session) | Submitting the last open blocking card resolves the `card` barrier wait and queues a continuation (`continue-line`) for the parked step's `sessionId`, `backend`, and `profileId` (via `workflowCursor` / `continuesStepId`). | Reopens the session cleanly and delivers all bundled barrier card outcomes as the turn's opening input. |
 | Restart while parked in `waiting:card` | Recovery keeps `status: 'waiting'`, `parkReason: 'turn'`, and re-arms the open `card` barrier wait without waking the agent. | Already-submitted barrier outcomes stay on `RunRecord.cards`; submitting the remaining blocking cards resolves the barrier and resumes via continuation. |
-| Human `Continue` racing card submit | `Continue` checks for any open blocking cards and refuses with `409` (`pending blocking card`). | Barrier submission wins cleanly; `Continue` cannot bypass or race open blocking cards. |
+| Bare human `Continue` racing card submit | `Continue` checks for any open blocking cards and refuses with `409` (`pending blocking card`). | Barrier submission wins cleanly; `Continue` cannot bypass or race open blocking cards. |
 | Mixed-runner or multi-step workflow resumed mid-way | Continuation resolves runner, account, and step from `workflowCursor` / `continuesStepId` (`step.backend` / `step.profileId`, ADR 0064). | Resumes the exact parked step on its own runner without replaying earlier steps or switching accounts. |
+| Accepted message Continue queued across restart | Scheduler uses the saved step, session and selected runner after capacity and account checks. | Keep the prompt, images, model and effort. A replacement checkpoint or requeue after a lease check does not require another answer. |
+| No live session for the accepted continuation | Resume the saved step on its selected runner, opening fresh with the saved prompt if needed. | The checkpoint owns delivery. Do not synthesize a card outcome. |
+| Human Continue and automatic wake race | Existing family ownership and admission checks select the execution for the recorded cursor. | An accepted Continue owns its opening. Detach does not queue a competing wake while its checkpoint remains. |
+| Failed with a resolved sibling result | Human Continue uses ordinary step, session and runner selection. | Restart alone does not dispatch. Restore alone does not change failed status. |
+| Archived live run with a held result | After manual restore, normal wake admission uses the parked step and its runner, via the line if no session. | Only the sibling is owed. Matching or stale answer retries cannot replay the original. No sibling means no barrier wake. |
+
+### Crash consistency — barrier side of message repair
+
+| Transition | Persisted writes in order | Interruption | On disk | Restart or read | Recovered state |
+| --- | --- | --- | --- | --- | --- |
+| Failed with pending sibling results | Resolve wait without wake → publish card updates → normal failed cleanup | Before resolution or after it but before question close | Open barrier with proof, or resolved siblings and possibly a submitting card | Startup checks proof before any update that could cancel waits through family reconciliation. Later wake rearming also preserves resolved results. | Siblings remain owed across repeated restarts. On archived failed rows this pass does not close the card. |
+| Archived last detach | Save hold event → detach and resolve | Before or after hold write | Old membership, possibly with hold | Addressed retry repeats the hold check and finishes detach. | No wake for the matching result alone. |
+| Resolved archived result | Resolve → later card pruning or archive update | After resolution | Wait and hold survive without the card | Startup compares the run, last manual restore time, wait ID and ordered pairs of sibling card ID and resolution time. | Direct and cascading rearchive preserve the hold. A changed restore time or result no longer matches. Independent owed input still permits a wake. |
+
+The failed-run guard requires saved outcomes, a nonempty member list, proof for **every** member (Questions §7), and no other open blocker. A missing, unknown, actively sending or unproven member does not qualify. Without that proof, ordinary failed cancellation still applies; no wait is invented. This is not a change to other terminal states.
+
+The archive hold uses `manualUnarchivedAt` (including absence), not `archivedAt`. Two restores with the same millisecond value are indistinguishable. Earlier unmerged preview IDs based on `archivedResultWaitId` or archive time do not match this projection; those preview results may wake.
 
 ### Resume cases — Table 2b: Submitting a `notify: 'always'` card on a settled task (`done` / `review` / `failed`)
 
