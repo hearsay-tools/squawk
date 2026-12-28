@@ -30,6 +30,7 @@ it('sees a native edit on the trailing check at ten seconds, writes once and sto
   expect(read).not.toHaveBeenCalled();
   emit('execute');
   await vi.advanceTimersByTimeAsync(1);
+  vi.setSystemTime(Date.now() - 3_600_000); // A clock correction must not extend the throttle.
   emit('edit'); emit('move'); emit('delete');
   await vi.advanceTimersByTimeAsync(9_998);
   expect(read).toHaveBeenCalledTimes(1);

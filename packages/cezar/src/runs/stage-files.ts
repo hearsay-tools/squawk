@@ -98,7 +98,7 @@ export class StageFiles {
   private request(id: string, turn: Turn): void {
     turn.pending = true;
     if (turn.busy || turn.trailing) return;
-    const delay = turn.next - Date.now();
+    const delay = turn.next - performance.now();
     if (delay > 0) {
       turn.trailing = setTimeout(() => {
         turn.trailing = undefined;
@@ -138,9 +138,11 @@ export class StageFiles {
     const turn = this.turns.get(id);
     if (turn && kind === 'probe') {
       turn.pending = false;
-      turn.next = Date.now() + GAP;
+      turn.next = performance.now() + GAP;
     }
     const { worktreePath, baseBranch, branch, startedAt } = run;
+    // A review can repoint its worktree. Branch and start time keep the reviewed branch's
+    // own commits out of this task's diff (open-mercato/cezar#751).
     const diffStat = await worktreeShortstat(worktreePath, baseBranch ?? 'HEAD', { taskBranch: branch, runStartedAt: startedAt });
     if (!valid()) return;
     const current = this.store.getRun(id);
