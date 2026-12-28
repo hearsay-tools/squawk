@@ -273,7 +273,9 @@ it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor s
   const after = waitForSettledSample(browser, `(() => {const row=document.querySelector('${route} [data-run-id="${before.id}"]');return row?row.getBoundingClientRect().top:null})()`) as number
   expect(Math.abs(after - before.top)).toBeLessThanOrEqual(2)
   query(target)
-  browser.waitForFunction(`new URLSearchParams(location.search).get('q') === ${JSON.stringify(target)} && window.__cezIdle && document.querySelector('${route} [data-run-id="${before.id}"]') === null`)
+  browser.waitForFunction(`new URLSearchParams(location.search).get('q') === ${JSON.stringify(target)} && window.__cezIdle
+    && document.querySelector('${route} [data-run-id="${before.id}"]') === null
+    && [...document.querySelectorAll('${route} [data-run-id]')].some(row => row.checkVisibility({ visibilityProperty: true }) && row.innerText.includes(${JSON.stringify(target)}))`)
   const removed = waitForSettledSample(browser, `(()=>{const owner=document.querySelector('[data-slot="main"]');return {scroll:owner.scrollTop,max:Math.max(0,owner.scrollHeight-owner.clientHeight)}})()`) as { scroll: number; max: number }
   expect(Math.abs(removed.scroll - Math.min(before.scroll, removed.max))).toBeLessThanOrEqual(2)
 })
