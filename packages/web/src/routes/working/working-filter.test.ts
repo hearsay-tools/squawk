@@ -6,7 +6,8 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { ProjectListEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { deriveAttention } from '@/lib/attention'
 import { filterGlobalTasks, NO_FILTERS, toGlobalTasks } from '@/lib/global-tasks'
-import { isActivityWorkingRoot, isWorkingRoot, workingRoots } from '@/lib/working-run'
+import { isWorkingRoot, workingRoots } from '@/lib/working-run'
+import { projectFlights, workspaceFlights } from './flight-model'
 import { buildFlow } from '@/routes/activity/activity-flow-model'
 import { summaryOf, openHumanWait } from '@/test/run-summary-fixture'
 import { timerWait, workerWait } from '@/test/wait-fixtures'
@@ -112,19 +113,22 @@ function bothViews({ name, root, workers = [] }: MembershipCase) {
 }
 
 describe('Working membership', () => {
-  it.each(MEMBERSHIP)('$name: the run list and the Activity row agree ($working)', (entry) => {
+  it.each(MEMBERSHIP)('$name: the run list and both scopes agree ($working)', (entry) => {
     const { list, task } = bothViews(entry)
     expect(workingRoots(list).map((run) => run.id)).toEqual(entry.working ? [task.runId] : [])
-    expect(isActivityWorkingRoot(task)).toBe(entry.working)
+    const index = toGlobalTasks(list.filter(run => !run.delegation).map(run => ({ ...run, projectId: 'p' })), [])
+    const data = project({ projectId: 'p', tasks: [task] })
+    expect(workspaceFlights(index, [data]).map(row => row.run.id)).toEqual(entry.working ? [task.runId] : [])
+    expect(projectFlights('p', list, data).map(row => row.run.id)).toEqual(entry.working ? [task.runId] : [])
   })
 
   it('counts from the run list exactly the roots the project page draws', () => {
     const views = MEMBERSHIP.map(bothViews)
     const list = views.flatMap((view) => view.list)
-    const page = filterProjectActivity(project({ tasks: views.map((view) => view.task) }), list, '', 'all')
+    const page = projectFlights('p', list, project({ tasks: views.map((view) => view.task) }))
     const counted = workingRoots(list).map((run) => run.title)
     expect(counted).toEqual(MEMBERSHIP.filter((entry) => entry.working).map((entry) => entry.name))
-    expect(page.project.tasks.map((task) => task.title)).toEqual(counted)
+    expect(page.map(row => row.run.title)).toEqual(counted)
   })
 
   it('takes an open worker the list does not show as a fact, and never lets it admit an excluded run', () => {
