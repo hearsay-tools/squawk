@@ -1,3 +1,4 @@
+import { savedRunTitle as displayRunTitle } from '@open-mercato/cezar-contract/github-task-title';
 import {
   waitDisplayRowSchema,
   type PluginWaitEntry,
@@ -33,7 +34,7 @@ export function owedDisplayLabel(prefix: string, run: Pick<RunRecord, 'status'>)
   return clipDisplayText(`${prefix} — ${owed}`);
 }
 
-export { savedRunTitle as displayRunTitle } from '@open-mercato/cezar-contract/github-task-title';
+export { displayRunTitle };
 
 /** Default projection for a plugin wait (used both by plugins without a custom `describe` and by
  *  unregistered stored plugin waits whose plugin is no longer loaded). */
