@@ -196,6 +196,10 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   const search = `?filter=all&q=${ISSUE}`
   const row = (n: number) => `[data-slot="gh-row"][data-number="${n}"]`
   const action = (n: number) => `${row(n)} + [data-slot="gh-row-actions"] [data-action="gh-row-start"]`
+  // Press once. Repeating a movement could skip the row whose focus we need to measure.
+  const expectFocus = (selector: string) => {
+    expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${selector}')`)).toBe(true)
+  }
   const onTab = (name: string) => browser.waitForFunction(`document.querySelector('[data-slot="gh-tabs"] a[aria-current="page"]')?.textContent.startsWith('${name}')`)
   const split = () => {
     waitForPanel(false)
@@ -212,17 +216,17 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   promptFocused()
   onTab('Pull requests')
   browser.press('j')
-  expect(browser.evaluate(`document.activeElement === document.querySelector('${prompt}')`)).toBe(true)
+  expectFocus(prompt)
   browser.evaluate(`document.querySelector('${close}').focus()`)
   browser.press('k')
-  expect(browser.evaluate(`document.activeElement === document.querySelector('${close}')`)).toBe(true)
+  expectFocus(close)
   browser.evaluate(`document.querySelector('${row(PR)}').focus()`)
   browser.press('Shift+j')
-  expect(browser.evaluate(`document.activeElement === document.querySelector('${row(PR)}')`)).toBe(true)
+  expectFocus(row(PR))
   browser.press('j')
-  browser.waitForFunction(`document.activeElement === document.querySelector('${row(124)}')`)
+  expectFocus(row(124))
   browser.press('k')
-  browser.waitForFunction(`document.activeElement === document.querySelector('${row(PR)}')`)
+  expectFocus(row(PR))
   browser.evaluate(`document.documentElement.dataset.beforeReload = 'yes'; location.reload()`)
   browser.waitForFunction(`!document.documentElement.dataset.beforeReload`)
   waitForPanel(true)
