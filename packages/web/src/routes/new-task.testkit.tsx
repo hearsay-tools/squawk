@@ -207,7 +207,7 @@ export function serve(overrides: {
   /** Agent accounts (spec 2026-07-29-agent-profiles). Omitted answers a 404, which is how every
    *  pre-existing test here keeps a composer with no account pill at all. */
   agentProfiles?: AgentProfilesResponse | (() => Promise<Response>)
-  /** `GET /api/v1/projects`. Omitted answers a 404 — no registry. */
+  /** `GET /api/v1/projects`, or a delayed answer. Omitted answers a 404 — no registry. */
   projects?: unknown
   options?: unknown
   /** Answer the requests of a named project too. The record keeps the full address. */
@@ -276,7 +276,7 @@ export function serve(overrides: {
       respond: ({ body }) => jsonResponse({ baseBranch: (body as { baseBranch: string | null }).baseBranch, defaultRunner: 'claude' }),
     },
     { method: 'GET', path: '/api/v1/workspace/config', respond: () => jsonResponse(data.workspaceConfig) },
-    { method: 'GET', path: '/api/v1/projects', respond: () => (data.projects ? jsonResponse(data.projects) : undefined) },
+    { method: 'GET', path: '/api/v1/projects', respond: () => (data.projects ? answerFixture(data.projects) : undefined) },
     {
       method: 'GET',
       path: '/api/v1/workspace/agent-profiles',

@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ContextType, type ReactNode } from 'react'
 import { matchPath, parsePath, UNSAFE_NavigationContext, useLocation, type Location, type NavigateOptions, type To } from 'react-router'
 
-import { useProjects } from '@/api/queries'
+import { useHealth, useProjects } from '@/api/queries'
 import { defaultNewTaskProject } from '@/lib/default-new-task-project'
 import { focusNewTaskPrompt } from '@/lib/new-task-content'
 import { pathnameProjectId } from '@/lib/project-router'
@@ -69,8 +69,8 @@ interface Place {
 export class NewTaskPanelNavigation {
   /** Where the focus was when the panel opened. */
   opener: Element | null = null
-  /** What the registry says now. */
-  bootProject: string | null = null
+  /** What the registry says now. Undefined while nobody named the boot project. */
+  bootProject: string | null | undefined = undefined
   defaultProject: string | null = null
   /** A close that goes one entry back lands later. What comes before it lands waits here. */
   private waiting: (() => void)[] | null = null
@@ -158,6 +158,7 @@ export class NewTaskPanelNavigation {
     const project = here.project ?? this.defaultProject
     if (project === null) return null
     const wanted = target.project ?? project
+    if (wanted === 'default' && this.bootProject === null) return null
     if (panel !== null && (this.same(wanted, panel) || this.same(wanted, project))) return 'focus'
     if (!this.same(wanted, project)) return null
     if (!here.newTask) return { open: wanted }
@@ -184,25 +185,34 @@ export class NewTaskPanelNavigation {
 }
 
 const PanelContext = createContext<NewTaskPanelNavigation | null>(null)
+const BootProjectContext = createContext<string | null | undefined>(undefined)
 
 /** Below the router and above everything that navigates. */
 export function NewTaskPanelRouter({ children }: { children: ReactNode }) {
   const navigation = useContext(UNSAFE_NavigationContext)
-  const registry = useProjects().data
+  const { data: registry, isError } = useProjects()
+  const health = useHealth().data
+  // As in the project gate (routes.tsx): health names the boot project when the registry fails.
+  const bootProject = registry ? registry.bootProject : isError ? health?.bootProject : undefined
   const panel = useMemo(() => new NewTaskPanelNavigation(navigation.basename, navigation.navigator), [navigation])
-  panel.bootProject = registry?.bootProject ?? null
+  panel.bootProject = bootProject
   panel.defaultProject = defaultNewTaskProject(registry) ?? null
   const value = useMemo(() => ({ ...navigation, navigator: panel.navigator }), [navigation, panel])
   return (
     <PanelContext.Provider value={panel}>
-      <UNSAFE_NavigationContext.Provider value={value}>{children}</UNSAFE_NavigationContext.Provider>
+      <BootProjectContext.Provider value={bootProject}>
+        <UNSAFE_NavigationContext.Provider value={value}>{children}</UNSAFE_NavigationContext.Provider>
+      </BootProjectContext.Provider>
     </PanelContext.Provider>
   )
 }
 
-/** The project of the open panel, or null while it is closed. */
+/** The project of the open panel, or null while it is closed. `default` only while nobody named the
+ *  boot project: a form for `default` would keep its content where no later form looks. */
 export function useNewTaskPanelProject(): string | null {
-  return panelProject(useLocation())
+  const project = panelProject(useLocation())
+  const bootProject = useContext(BootProjectContext)
+  return project === 'default' && bootProject !== undefined ? bootProject : project
 }
 
 /** From this window width the panel stands beside the page, and the page stays in use. */

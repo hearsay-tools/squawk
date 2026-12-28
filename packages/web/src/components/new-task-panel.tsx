@@ -89,12 +89,16 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
             </Button>
           </header>
           <div data-slot="new-task-panel-body" className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain px-4 pt-1 pb-6 md:px-6">
-            <BesideProjectScope projectId={project}>
-              <Form projectId={project} onPickProject={onPickProject} />
-            </BesideProjectScope>
-            <p className="pt-4 text-xs text-muted-foreground">
-              Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
-            </p>
+            {project === 'default' ? <p className="py-6 text-center text-xs text-soft-foreground">Loading…</p> : (
+              <>
+                <BesideProjectScope projectId={project}>
+                  <Form projectId={project} onPickProject={onPickProject} />
+                </BesideProjectScope>
+                <p className="pt-4 text-xs text-muted-foreground">
+                  Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
+                </p>
+              </>
+            )}
           </div>
         </section>
       </FocusScope.FocusScope>

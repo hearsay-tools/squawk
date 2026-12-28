@@ -14,7 +14,7 @@ import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
 import { NO_ANSWER_MS } from '@/routes/new-task-request'
 import { readDraft, resetDraft } from '@/routes/new-task-draft'
-import { deferredJson, LocationProbe, location, requests, serve, textarea } from '@/routes/new-task.testkit'
+import { deferredJson, LocationProbe, location, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
 
 const project = (id: string) => ({ id, name: `${id} name`, root: `/${id}`, status: 'ok' })
 const PROJECTS = { bootProject: 'acme', projects: [project('acme'), project('other')] }
@@ -119,6 +119,26 @@ describe('what the panel keeps', () => {
     await openPanel()
     expect(textarea().value).toBe('Fix the header')
     expect(textarea().selectionStart).toBe('Fix the header'.length)
+    expect(attached()).not.toBeNull()
+  })
+
+  it('takes no content before the boot project has its name, and then keeps it after the redirect', async () => {
+    const projects = deferredJson<unknown>()
+    serve({ scoped: true, projects: projects.fetch })
+    await open('/p/default/working')
+    act(() => { void go('/p/default/new') })
+    await waitFor(() => expect(panel()).not.toBeNull())
+    expect(within(panel()!).getByText('Loading…')).not.toBeNull()
+    expect(within(panel()!).queryByRole('textbox')).toBeNull()
+    await act(async () => projects.release(PROJECTS))
+    await waitFor(() => expect(textarea()).toBe(document.activeElement))
+    await fill()
+    act(() => { void go('/p/acme/working', { replace: true }) })
+    await waitFor(() => expect(location()).toBe('/p/acme/working'))
+    expect(textarea().value).toBe('Fix the header')
+    await closePanel()
+    await openPanel()
+    expect(textarea().value).toBe('Fix the header')
     expect(attached()).not.toBeNull()
   })
 
@@ -504,17 +524,43 @@ describe('a request without an answer', () => {
     expect(textarea().value).toBe('The next task')
   })
 
+  it('empties an unchanged form that closed and opened again', async () => {
+    await fill()
+    await giveUp()
+    await closePanel()
+    await openPanel()
+    await act(async () => { answers[0]!.answer('r1') })
+    expect(textarea().value).toBe('')
+    expect(attached()).toBeNull()
+  })
+
+  it('keeps the same text when it is a new task', async () => {
+    type('Fix the header')
+    await giveUp()
+    await giveUp()
+    await act(async () => { answers[1]!.answer('r2') })
+    type('Fix the header')
+    await act(async () => { answers[0]!.answer('r1') })
+    expect(textarea().value).toBe('Fix the header')
+  })
+
   it.each([
     ['text', () => { type('Something else') }],
     ['files', () => { fireEvent.click(attached()!) }],
+    ['skill', async () => {
+      fireEvent.click(sourcePill())
+      fireEvent.click(await screen.findByText('om-fix'))
+      await waitFor(() => expect(readDraft('acme').source?.ref).toBe('om-fix'))
+    }],
+    ['setting', () => { fireEvent.click(screen.getByRole('radio', { name: 'Plan first' })) }],
   ])('keeps a form whose %s the user changed when the answer comes late', async (_name, edit) => {
     await fill()
     await giveUp()
-    act(edit)
-    const text = textarea().value
+    await act(async () => { await edit() })
+    const draft = readDraft('acme')
     const files = attached() !== null
     await act(async () => { answers[0]!.answer('r1') })
-    expect([textarea().value, attached() !== null]).toEqual([text, files])
+    expect([textarea().value, readDraft('acme'), attached() !== null]).toEqual([draft.text, draft, files])
     expect(panel()).not.toBeNull()
     expect(screen.getByText('Task started')).not.toBeNull()
   })

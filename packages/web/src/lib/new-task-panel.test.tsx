@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BrowserRouter, useLocation, useNavigate, useSearchParams, type To } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useProjects } from '@/api/queries'
+import { useHealth, useProjects } from '@/api/queries'
 import { resetNewTaskContent, showNewTaskForm } from '@/lib/new-task-content'
 import {
   NewTaskPanelRouter,
@@ -13,7 +13,7 @@ import {
 } from '@/lib/new-task-panel'
 import { Link, Redirect } from '@/lib/project-router'
 
-vi.mock('@/api/queries', () => ({ useProjects: vi.fn() }))
+vi.mock('@/api/queries', () => ({ useHealth: vi.fn(), useProjects: vi.fn() }))
 
 const registry = (bootProject: string, ...ids: string[]) => ({
   data: { bootProject, projects: ids.map((id) => ({ id, name: id, root: `/${id}`, status: 'ok' })) },
@@ -65,6 +65,7 @@ function start(at: string, state: unknown = null) {
 
 beforeEach(() => {
   vi.mocked(useProjects).mockReturnValue(registry('a', 'a', 'b') as unknown as ReturnType<typeof useProjects>)
+  vi.mocked(useHealth).mockReturnValue({ data: undefined } as ReturnType<typeof useHealth>)
   showNewTaskForm('form', focus)
 })
 afterEach(() => {
@@ -299,6 +300,46 @@ describe('the page /new', () => {
   it('is what New task opens on All projects until the projects load', async () => {
     vi.mocked(useProjects).mockReturnValue({ data: undefined } as ReturnType<typeof useProjects>)
     start('/needs-you')
+    await step(() => go('/p/default/new'))
+    expect(view()).toBe('/p/default/new | closed')
+  })
+})
+
+describe('the address of the boot project', () => {
+  const loading = { data: undefined, isError: false } as ReturnType<typeof useProjects>
+  const failed = { data: undefined, isError: true } as unknown as ReturnType<typeof useProjects>
+  const tree = () => <BrowserRouter><NewTaskPanelRouter><Probe /></NewTaskPanelRouter></BrowserRouter>
+  async function openCold() {
+    vi.mocked(useProjects).mockReturnValue(loading)
+    const { rerender } = start('/p/default/working')
+    await step(() => go('/p/default/new'))
+    expect(view()).toBe('/p/default/working | default')
+    return () => step(() => rerender(tree()))
+  }
+
+  it('gives the panel the project when the projects load, and the redirect keeps it', async () => {
+    const answered = await openCold()
+    vi.mocked(useProjects).mockReturnValue(registry('a', 'a', 'b') as unknown as ReturnType<typeof useProjects>)
+    await answered()
+    expect(view()).toBe('/p/default/working | a')
+    await step(() => go('/p/a/working', { replace: true }))
+    expect(view()).toBe('/p/a/working | a')
+  })
+
+  it('takes the project from health when the projects do not load', async () => {
+    const answered = await openCold()
+    vi.mocked(useProjects).mockReturnValue(failed)
+    vi.mocked(useHealth).mockReturnValue({ data: { bootProject: 'a' } } as ReturnType<typeof useHealth>)
+    await answered()
+    await step(() => go('/p/a/working', { replace: true }))
+    expect(view()).toBe('/p/a/working | a')
+  })
+
+  it('has no panel when there is no boot project', async () => {
+    const answered = await openCold()
+    vi.mocked(useProjects).mockReturnValue({ data: { bootProject: null, projects: [] } } as unknown as ReturnType<typeof useProjects>)
+    await answered()
+    expect(view()).toBe('/p/default/working | closed')
     await step(() => go('/p/default/new'))
     expect(view()).toBe('/p/default/new | closed')
   })

@@ -793,17 +793,25 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     .catch(() => {})
 }
 
+/** The task in the form and every choice for it. A form that closes and opens again keeps it. */
+function formSettings(contentKey: string, draftProjectId: string | null) {
+  const { task, options } = readNewTaskContent(contentKey)
+  return { task, options, draft: JSON.stringify(readDraft(draftProjectId)) }
+}
+
 /** Does the form still hold just what a request sent? Then its late answer may empty the form. */
 function holdsOnlySent(contentKey: string, draftProjectId: string | null, sent: SentTask): boolean {
   const { attachments, plan, running } = readNewTaskContent(contentKey)
+  const settings = formSettings(contentKey, draftProjectId)
   return running === null
+    && settings.task === sent.settings.task && settings.options === sent.settings.options && settings.draft === sent.settings.draft
     && readDraft(draftProjectId).text.trim() === sent.text.trim()
     && (plan === null || plan === sent.plan)
     && attachments.length === sent.images.length
     && attachments.every(({ data }, index) => data === sent.images[index]?.data)
 }
 
-interface SentTask { text: string; images: AttachmentInput[]; plan: PendingPlan | null }
+interface SentTask { text: string; images: AttachmentInput[]; plan: PendingPlan | null; settings: ReturnType<typeof formSettings> }
 
 /** Plan mode (#383 + spec 008) and the two ways the form starts a run. */
 export function useNewTaskSubmit(input: {
@@ -877,11 +885,11 @@ export function useNewTaskSubmit(input: {
   }
 
   // The original draft stays while planning, so Discard returns to it unchanged.
-  const planned = (text: string, images: AttachmentInput[], answer: Awaited<ReturnType<typeof postPlan>>, late: boolean) => {
+  const planned = (sent: SentTask, answer: Awaited<ReturnType<typeof postPlan>>, late: boolean) => {
     const wanted = () => readDraft(draftProjectId).planFirst && readNewTaskContent(contentKey).plan === null
-      && holdsOnlySent(contentKey, draftProjectId, { text, images, plan: null })
+      && holdsOnlySent(contentKey, draftProjectId, sent)
     if (late && !wanted()) return
-    setPlan(pendingPlanOf(text, images, answer))
+    setPlan(pendingPlanOf(sent.text, sent.images, answer))
     if (!isNewTaskFormShown(contentKey)) toast('The plan for your new task is ready.', { action: openForm })
   }
 
@@ -892,6 +900,7 @@ export function useNewTaskSubmit(input: {
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
     const kind = draft.planFirst ? 'plan' : 'start'
+    const sent: SentTask = { text, images, plan: null, settings: formSettings(contentKey, draftProjectId) }
     const refusedLate = (error: unknown) => refusedNotice(kind, text, error)
     const start = () => createRun(withPluginOptions(
         buildCreateRunBody({
@@ -915,14 +924,14 @@ export function useNewTaskSubmit(input: {
       await (kind === 'plan'
         ? runRequest(contentKey, kind, {
             send: () => postPlan(text, projectId, engine.planAccount),
-            land: (answer, late) => planned(text, images, answer, late),
+            land: (answer, late) => planned(sent, answer, late),
             refusedLate,
           })
         : runRequest(contentKey, kind, {
             send: start,
             land: (created, late) => {
               recordStartedSource(input.source, input.uiState, queryClient, projectId)
-              started(created, submittedRevision, { text, images, plan: null }, late)
+              started(created, submittedRevision, sent, late)
             },
             refusedLate,
           }))
@@ -938,6 +947,7 @@ export function useNewTaskSubmit(input: {
     if (plan === null || plan.steps.length === 0 || running !== null || !providersReady || runner === null) return
     if (draft.agentProfile && !input.accountsSettled) return
     const submittedRevision = draftRevision(draftProjectId)
+    const sent: SentTask = { text: plan.task, images: plan.images, plan, settings: formSettings(contentKey, draftProjectId) }
     try {
       await runRequest(contentKey, 'start', {
         send: () => createRun(withPluginOptions(
@@ -956,7 +966,7 @@ export function useNewTaskSubmit(input: {
           }),
           input.pluginOptions(),
         ), projectId),
-        land: (created, late) => started(created, submittedRevision, { text: plan.task, images: plan.images, plan }, late),
+        land: (created, late) => started(created, submittedRevision, sent, late),
         refusedLate: (error) => refusedNotice('start', plan.task, error),
       })
     } catch (error) {
