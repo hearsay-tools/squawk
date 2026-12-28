@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, readTestEnv } from './agent-browser'
 import { expectSectionPage } from './section-page.testkit'
-import { BAR, goToGround, station } from './desktop-bar.testkit'
+import { BAR, TASK_LIST, goToGround, station } from './desktop-bar.testkit'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 let browser: AgentBrowser
@@ -32,7 +32,7 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
         return { groups: [...nav.querySelectorAll('nav')].map(n => n.dataset.scope),
           lists: document.querySelectorAll('${sidebar}').length,
           inPage: nav.closest('[data-slot="main"] [data-slot="section-page-list"]') !== null,
-          taskList: document.querySelector('[data-slot="task-quick-list"]') !== null };
+          taskList: document.querySelector('${TASK_LIST}') !== null };
       })()`)
       expect(facts).toEqual({ groups: ['project', 'global'], lists: 1, inPage: true, taskList: false })
       browser.screenshot(`${artifacts}/settings-sidebar-${theme}.png`, { viewport: true })
