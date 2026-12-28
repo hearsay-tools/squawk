@@ -276,6 +276,22 @@ describe('WorkspaceSemaphore', () => {
 });
 
 describe('host admission', () => {
+  it('wakes paced starts immediately when a stale reading restores count-only admission', async () => {
+    const host = hostFeed(sample(.95, .4));
+    const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });
+    let pumps = 0;
+    sem.register({ busySlots: () => 0, oldestQueuedAt: () => 1, hasQueuedStart: () => true,
+      pump: () => { pumps++; } });
+    host.repeat(sample(.65, .7), 20);
+    await Promise.resolve(); // Let release finish the single participant's pump.
+    expect(pumps).toBe(1);
+    sem.claimStart();
+    expect(sem.startDelayed()).toBe(true);
+    host.publish(sample(.65, .7, 6000));
+    expect(sem.startDelayed()).toBe(false);
+    expect(pumps).toBe(2);
+  });
+
   it('reads one cached sample without subscribing or changing hysteresis', () => {
     const host = hostFeed(sample(.95, .4, 5999));
     const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });

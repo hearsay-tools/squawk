@@ -225,14 +225,14 @@ export class WorkspaceSemaphore {
 
   private onSample(snapshot: HostResourcesSnapshot): void {
     const held = this.policy.reason;
+    const wasBlocked = held || this.startDelayed();
     const now = this.now();
     this.policy.observe(snapshot, this.limits, now);
     if (this.policy.reason || !freshPair(snapshot)) this.stopPacing();
     else if (held) this.pacing = this.hasBacklog();
     else if (this.pacing && !this.hasBacklog()) this.stopPacing();
-    const due = this.nextStart !== undefined && now >= this.nextStart;
-    if (due) this.nextStart = undefined;
-    if ((held && !this.policy.reason) || due) void this.release();
+    if (this.nextStart !== undefined && now >= this.nextStart) this.nextStart = undefined;
+    if (wasBlocked && !this.policy.reason && !this.startDelayed()) void this.release();
   }
 
   private hasBacklog(): boolean {
