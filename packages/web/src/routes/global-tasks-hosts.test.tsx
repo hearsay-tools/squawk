@@ -9,6 +9,7 @@ import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-ind
 import { resetToasts } from '@/components/ui/toaster'
 import { resetHostContextForTests } from '@/lib/host-context'
 import * as hostSearchLib from '@/lib/host-search'
+import { jsonResponse } from '@/test/multi-host.testkit'
 import { deliverQueries } from '@/test/deliver-queries'
 import {
   makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject, mountAllTasks,
@@ -90,7 +91,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     })
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/api/v1/workspace/runs-index'))).toBe(true))
     expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(0)
-    expect(screen.queryByRole('button', { name: /Archive finished/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Archive read results/i })).toBeNull()
     releaseDiscovery()
     await waitFor(() => expect(screen.getByText('Cached stale task')).toBeTruthy())
     expect(screen.getByText('Local task')).toBeTruthy()
@@ -103,6 +104,57 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     expect(statusText).not.toMatch(/Offline —|Connecting —|Paused —/)
     expect(statusText).toContain('Loading Box')
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/stale-h/'))).toBe(false)
+  })
+
+  it('offers one Undo for the answers of two hosts, names the failed project and skips the offline host', async () => {
+    const project = makeProject('shared', 'Shared')
+    const hosts = ['first', 'second', 'offline']
+    const { requests } = mountAllTasks({
+      localRuns: [{ projectId: 'shared', ...makeHostRunSummary('same') }],
+      hostProjects: hosts.map(id => makeHostProjectsEntry(id, id === 'offline' ? 'unreachable' : 'connected', [project], id)),
+      hostStates: hosts.map(id => makeHostRunsIndexState(id, { label: id, stale: id === 'offline' })),
+      hostRuns: hosts.map(id => makeHostRunEntry(id, 'shared', 'same', { title: `Result on ${id}` })),
+      failPaths: { '/api/v1/hosts/second/api/v1/p/shared/runs/archive-finished': { status: 503, body: { error: 'Write refused' } } },
+      archiveAnswer: ids => jsonResponse({ archived: 1, ids, pinnedIds: ids }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 3' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    const notice = document.querySelector('[data-slot="toast"]')?.textContent
+    expect(notice).toMatch(/Archived 2 tasks.*second.*Shared.*Write refused/)
+    expect(screen.getByText('Result on second')).toBeTruthy()
+    expect(document.querySelector('[data-slot="global-bulk-excluded-hosts"]')?.textContent).toContain('offline')
+    fireEvent.click(undo)
+    const paths = ['', '/api/v1/hosts/first'].flatMap(prefix => ['archive-finished', 'same/archive', 'same/pin'].map(path => `${prefix}/api/v1/p/shared/runs/${path}`))
+    await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url).sort()).toEqual([
+      ...paths, '/api/v1/hosts/second/api/v1/p/shared/runs/archive-finished',
+    ].sort()))
+  })
+
+  it('batches a long list in order and keeps the first answer for Undo when the next batch fails', async () => {
+    const ids = Array.from({ length: 1001 }, (_, i) => `task${i}`)
+    const batches: string[][] = []
+    let answer!: (response: Response) => void
+    const { requests } = mountAllTasks({
+      localRuns: ids.map(id => ({ ...makeHostRunSummary(id), projectId: 'shared' })),
+      archiveAnswer: batch => {
+        batches.push(batch)
+        if (batches.length === 1) return new Promise<Response>(resolve => { answer = resolve })
+        return jsonResponse({ error: 'Last batch failed' }, 503)
+      },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 1001' }))
+    await waitFor(() => expect(batches).toHaveLength(1))
+    expect(batches[0]).toHaveLength(1000)
+    const first = batches[0]![0]!
+    await act(async () => answer(jsonResponse({ archived: 1, ids: [first], pinnedIds: [first] })))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(batches.map(batch => batch.length)).toEqual([1000, 1])
+    expect(batches.flat().sort()).toEqual(ids.sort())
+    expect(document.querySelector('[data-slot="toast"]')?.textContent).toMatch(/Archived 1 task.*Shared.*Last batch failed/)
+    fireEvent.click(undo)
+    await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url)).toEqual(
+      ['archive-finished', 'archive-finished', `${first}/archive`, `${first}/pin`].map(path => `/api/v1/p/shared/runs/${path}`),
+    ))
   })
 
   it('queues one slice read per touched host after a bulk sweep without overwriting restored or late-arriving rows (Class A)', async () => {
@@ -122,7 +174,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       holdPaths: { [slowUrl]: new Promise<void>((resolve) => { releaseSlowHost = resolve }) },
     })
     await waitFor(() => expect(screen.getByText('Restored during sweep')).toBeTruthy())
-    fireEvent.click(screen.getAllByRole('button', { name: /Archive finished/i })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: /Archive read results/i })[0]!)
     await waitFor(() => expect(requests.some((r) => r.url === slowUrl)).toBe(true))
     await act(async () => { releaseSlowHost() })
 
@@ -272,7 +324,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     expect(screen.queryByText('Lab B direct')).toBeNull()
     expect(screen.queryByText('Local auto')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
     await waitFor(() => expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/hosts/lab-a/api/v1/p/p1/runs/archive-finished')).toBe(true))
     expect(requests.some((r) => r.method === 'POST' && r.url.includes('/lab-b/') && r.url.endsWith('/archive-finished'))).toBe(false)
     expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/p/p1/runs/archive-finished')).toBe(false)

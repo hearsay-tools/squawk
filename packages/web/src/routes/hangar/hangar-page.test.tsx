@@ -68,6 +68,10 @@ const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
 function startCockpit(list: Task[]) {
   tasks = list
   api = installApiRoutes([
+    { method: 'POST', path: /\/p\/acme\/runs\/archive-finished$/, respond: ({ body, url }) => {
+      const { ids } = body as { ids: string[] }
+      return gate?.(url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
+    } },
     { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|archive|pin|continue)$/, respond: ({ url, body }, match) => {
       const answer = gate?.(url)
       const act = () => {
@@ -163,6 +167,70 @@ function hold(pattern: RegExp) {
 }
 
 describe.each(['project', 'workspace'] as const)('the unread results of the %s', (name) => {
+  it('archives only matching read roots, not workers, and keeps the heading count of the bar', async () => {
+    const parent = '74c3c0d8-cf52-4229-9af0-40163bd57590'
+    const child = '4b2d1366-bf60-4de5-8e10-5127ca0514c5'
+    const worker = task(child, 'Checkout worker', 9, { delegation: {
+      role: 'worker', parentRunId: parent, permissions: [],
+      workspace: { kind: 'shared', ownerRunId: child, hostRunId: parent, resourceId: child, path: '.', baselineSha: 'a'.repeat(40) },
+    } })
+    startCockpit([...three(), worker, task(parent, 'Checkout parent', 8, { seenAt: SEEN }), task('hidden', 'Other task', 7, { seenAt: SEEN })])
+    open(name)
+    await note()
+    const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+    expect(heading()).toBe('1 failed result to read')
+    fireEvent.change(screen.getByRole('textbox', { name: /^Search/ }), { target: { value: 'checkout' } })
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(heading()).toBe('1 failed result to read')
+    expect(places(child)).toBe(0)
+    gate = () => jsonResponse({ archived: 2, ids: [parent], pinnedIds: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    await screen.findByRole('button', { name: 'Undo' })
+    expect(api.requests.filter(r => r.method === 'POST').map(r => r.body)).toEqual([{ ids: [parent] }])
+    expect(screen.getByText('Archived 1 task')).toBeTruthy()
+    expect(heading()).toBe('1 failed result to read')
+  })
+
+  it('Undo after leaving restores only the returned roots and their returned pins', async () => {
+    startCockpit(['one', 'two', 'skipped'].map(id => task(id, id, 8, { seenAt: SEEN })))
+    const page = open(name)
+    gate = () => jsonResponse({ archived: 3, ids: ['one', 'two'], pinnedIds: ['two'] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 3' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByText('Archived 2 tasks')).toBeTruthy()
+    expect(places('skipped')).toBe(1)
+    page.leave()
+    gate = undefined
+    fireEvent.click(undo)
+    await waitFor(() => expect(posts()).toHaveLength(4))
+    expect(posts().slice(1).sort()).toEqual(['/p/acme/runs/one/archive', '/p/acme/runs/two/archive', '/p/acme/runs/two/pin'])
+    expect(find('two')?.pinned).toBe(true)
+  })
+
+  it('leaves the unsent note of a result read elsewhere in its frame through bulk archive and Undo', async () => {
+    startCockpit([failed()])
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this text' } })
+    patch('bad', undefined, { seenAt: SEEN })
+    await page.refresh()
+    const unsent = await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')
+    gate = () => {
+      patch('bad', undefined, { archived: true })
+      return jsonResponse({ archived: 1, ids: ['bad'], pinnedIds: [] })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull())
+    expect(unsent.value).toBe('Keep this text')
+    gate = undefined
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('button', { name: 'Archive read results 1' })
+    expect(screen.getByLabelText('Unsent note')).toBe(unsent)
+    expect(unsent.value).toBe('Keep this text')
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
   it('opens the first failed result in place and has a row for each other one', async () => {
     startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
     open(name)

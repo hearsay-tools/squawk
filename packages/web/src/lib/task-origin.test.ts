@@ -15,7 +15,6 @@ import {
   mergeTaskFilters,
   originCounts,
   originEmptyText,
-  originFilterParam,
   parseOrigin,
   taskOrigins,
   type TaskStatusGroup,
@@ -96,13 +95,6 @@ describe('origin filter', () => {
     expect(matchesOrigin(unknown, 'all')).toBe(true)
     expect(matchesOrigin(unknown, 'direct')).toBe(false)
     expect(matchesOrigin(unknown, 'automations')).toBe(false)
-  })
-
-  it('maps the origin onto the bulk routes filter parameter', () => {
-    expect(originFilterParam('all')).toBeUndefined()
-    expect(originFilterParam('direct')).toBe('direct')
-    expect(originFilterParam('automations')).toBe('automations')
-    expect(originFilterParam('nightly')).toBe('nightly')
   })
 
   it('counts the archive view in front of the reader, skips owned workers, and excludes unknown from direct', () => {

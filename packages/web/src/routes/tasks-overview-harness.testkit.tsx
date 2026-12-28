@@ -21,7 +21,7 @@ export function TasksOverview({
   runs,
   view,
   onViewChange,
-  onArchiveFinished,
+  onArchiveRead,
   archivePending = false,
   onRename,
   onTogglePin,
@@ -49,7 +49,7 @@ export function TasksOverview({
   view: ListView
   onViewChange: (view: ListView) => void
   archivePending?: boolean
-  onArchiveFinished: (filter?: string) => void
+  onArchiveRead: (ids: string[]) => void
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
@@ -104,10 +104,10 @@ export function TasksOverview({
     scope: { label: projectName, pending: false },
     foldScope: 'project',
     references: { ...useReferenceScope(), requests: [] },
-    archiveFinished: onArchiveFinished,
-    archivePending,
     rename: onRename,
     actions,
   })
-  return <FinishedPage source={source} />
+  const { targets } = source.bulk
+  const bulk = { targets, archivePending, onArchiveRead: () => onArchiveRead(targets.map(row => row.runId)) }
+  return <FinishedPage source={{ ...source, bulk }} />
 }

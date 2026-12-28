@@ -40,7 +40,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       if (url === '/api/v1/run-summaries') return new Response(JSON.stringify(runs), { status: 200 })
       if (url === '/api/v1/health') return new Response(JSON.stringify({ ...makeHealthResponse('boot'), capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
       if (url === '/api/v1/runs/archive-finished')
-        return new Response(JSON.stringify({ archived: 1 }), { status: 200 })
+        return new Response(JSON.stringify({ archived: 1, ids: ['d1'], pinnedIds: [] }), { status: 200 })
       return new Response('[]', { status: 200 })
     })
     return render(
@@ -494,11 +494,12 @@ describe('ProjectFinishedRoute — wired to the app', () => {
 
   it('posts to /api/v1/runs/archive-finished and refetches the authoritative list', async () => {
     renderApp([run({ id: 'd1', status: RUN_STATUS.done })])
-    fireEvent.click(await screen.findByRole('button', { name: /Archive finished/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Archive read results/ }))
 
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(([path]) => String(path) === '/api/v1/runs/archive-finished')
       expect(posted?.[1]?.method).toBe('POST')
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ ids: ['d1'] })
     })
     // The doctrine: after the mutation, ask the endpoint again rather than trusting the cache.
     await waitFor(() => {
@@ -543,11 +544,11 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     fetchMock.mockImplementation(async input => String(input).replace('?archived=recent', '').endsWith('archive-finished')
       ? json({ error: 'Archive unavailable. Try again.' }, 503)
       : json([]))
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
-    expect(await screen.findByText('Archive unavailable. Try again.')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    expect(await screen.findByText(/Archive unavailable. Try again./)).not.toBeNull()
     expect(tableRow('failure')).not.toBeNull()
     expect((screen.getByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement).value).toBe('Keep')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive finished 1' }).hasAttribute('disabled')).toBe(false))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive read results 1' }).hasAttribute('disabled')).toBe(false))
   })
 
   it('PATCHes a table rename to /api/v1/runs/:id and refetches the authoritative list', async () => {

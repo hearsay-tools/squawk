@@ -6,6 +6,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ArchiveFinishedScope, RunSummary } from '@open-mercato/cezar-api-client'
 import { archiveRun, archiveFinished, pinRun } from '@/api/client'
 import { toast } from '@/components/ui/toaster'
+import { settleAll } from '@/lib/settle-all'
 import { runTitle } from '@/lib/task-groups'
 
 /**
@@ -43,13 +44,11 @@ export async function undoArchive(
 ): Promise<boolean> {
   const pinned = new Set(pinnedIds)
   let back = 0
-  const results = await Promise.allSettled(
-    ids.map(async (id) => {
-      await archiveRun(runAddress(id, address), false)
-      back += 1
-      if (pinned.has(id)) await pinRun(runAddress(id, address), true)
-    }),
-  )
+  const results = await settleAll(ids, async id => {
+    await archiveRun(runAddress(id, address), false)
+    back += 1
+    if (pinned.has(id)) await pinRun(runAddress(id, address), true)
+  })
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
   if (!failed) return true
   const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
@@ -176,7 +175,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
       (el) => linkOf(el.closest('[data-slot="quick-list-bucket"]')?.nextElementSibling?.querySelector('[data-slot="task-row"]') ?? undefined),
       button?.closest('[data-slot="quick-list-bucket"]')?.parentElement ?? null,
     )
-    void archiveFinished(projectAddress({ projectId }), scopeOfSweep, filter)
+    void archiveFinished(projectAddress({ projectId }), { scope: scopeOfSweep, filter })
       .then(
         ({ ids, pinnedIds }) => {
           void refresh(scope)

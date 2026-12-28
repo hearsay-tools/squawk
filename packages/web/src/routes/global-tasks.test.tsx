@@ -264,17 +264,18 @@ function stubFetch({
     {
       method: 'POST',
       path: /^\/api\/v1\/p\/([^/]+)\/runs\/archive-finished$/,
-      respond: (_request, match) => {
+      respond: ({ body }, match) => {
         const [, projectId] = match!
+        const { ids } = body as { ids: string[] }
         let archived = 0
         index.rows = index.rows.map((run) => {
-          if (run.projectId === projectId && !run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) {
+          if (run.projectId === projectId && ids.includes(run.id) && !run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) {
             archived += 1
             return { ...run, archived: true }
           }
           return run
         })
-        return jsonResponse({ archived })
+        return jsonResponse({ archived, ids, pinnedIds: [] })
       },
     },
   ]
@@ -1563,9 +1564,9 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
   // Filter to the storefront tag (api + web, excluding infra); bulk actions scope to storefront only.
   fireEvent.click(screen.getByRole('button', { name: /storefront/ }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy())
-  expect(screen.getByRole('button', { name: 'Archive finished 2' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
 
-  // Search text narrows Mark all read, which marks what the column shows, and not Archive finished.
+  // The same search narrows both bulk actions.
   fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'endpoint' } })
   await waitFor(() => expect([...unreadMarkers()].map(row => row.getAttribute('data-run-id'))).toEqual(['a1']))
 
@@ -1574,7 +1575,10 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
     expect(sent.filter((request) => request.path.endsWith('/read')).map((request) => request.path)).toEqual(['/api/v1/p/api/runs/a1/read'])
   })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
+  await screen.findByRole('button', { name: 'Archive read results 1' })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: '' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 2' }))
   await waitFor(() => {
     const archivePaths = sent.filter((request) => request.path.endsWith('/runs/archive-finished')).map((request) => request.path).sort()
     expect(archivePaths).toEqual(['/api/v1/p/api/runs/archive-finished', '/api/v1/p/web/runs/archive-finished'])

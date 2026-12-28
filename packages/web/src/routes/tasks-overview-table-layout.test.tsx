@@ -15,30 +15,30 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('TasksOverview — mobile actions', () => {
   it('opens the keyboard actions menu and uses the existing archive handler', () => {
-    const { onArchiveFinished } = renderOverview({ runs: [run({ status: RUN_STATUS.done })] })
+    const { onArchiveRead } = renderOverview({ runs: [run({ status: RUN_STATUS.done })] })
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive finished (1)' }))
-    expect(onArchiveFinished).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive read results (1)' }))
+    expect(onArchiveRead).toHaveBeenCalledOnce()
   })
 
   it('keeps Mark all read in the row of the tabs at every width, not in the phone menu', () => {
-    renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) })] })
+    renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) }), run()] })
     const button = screen.getByRole('button', { name: 'Mark all read 1' })
     expect(button.closest('[data-slot="tasks-header-status"]')).toBeTruthy()
     expect(button.className).not.toMatch(/(^|[\s:])hidden(\s|$)/)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive read results (1)'])
   })
 
   it('disables the shared archive controls while a request is pending', () => {
-    const { onArchiveFinished } = renderOverview({ runs: [run()], archivePending: true })
-    const desktop = screen.getByRole('button', { name: /^Archive finished/ })
+    const { onArchiveRead } = renderOverview({ runs: [run()], archivePending: true })
+    const desktop = screen.getByRole('button', { name: /^Archive read results/ })
     expect(desktop.hasAttribute('disabled')).toBe(true)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
     const pending = screen.getByRole('menuitem', { name: 'Archiving…' })
     expect(pending.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(pending)
-    expect(onArchiveFinished).not.toHaveBeenCalled()
+    expect(onArchiveRead).not.toHaveBeenCalled()
   })
 
   it('shortens the search placeholder on phones so it never clips (hearsay-tools/squawk#4839)', () => {
@@ -667,7 +667,7 @@ describe('TasksOverview — usage cells', () => {
               runs={runs}
               view={view}
               onViewChange={vi.fn()}
-              onArchiveFinished={vi.fn()}
+              onArchiveRead={vi.fn()}
               onRename={vi.fn()}
               now={NOW}
             />
@@ -729,22 +729,22 @@ describe('TasksOverview — header', () => {
     expect(onViewChange).toHaveBeenCalledWith('archived')
   })
 
-  it('offers Archive finished only while finished runs exist, and only on the Finished tab', () => {
-    const { onArchiveFinished, unmount } = renderOverview({
+  it('offers Archive read results only while read results exist, and only on the Finished tab', () => {
+    const { onArchiveRead, unmount } = renderOverview({
       runs: [run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.running })],
     })
-    fireEvent.click(screen.getByRole('button', { name: /Archive finished/ }))
-    expect(onArchiveFinished).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /Archive read results/ }))
+    expect(onArchiveRead).toHaveBeenCalledTimes(1)
     unmount()
 
     // Nothing finished → no broom.
     renderOverview({ runs: [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.waiting })] })
-    expect(screen.queryByRole('button', { name: /Archive finished/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Archive read results/ })).toBeNull()
     cleanup()
 
     // Archived view → the sweep acts on the other tab; offering it here would be misleading.
     renderOverview({ runs: [run({ status: RUN_STATUS.done })], view: 'archived' })
-    expect(screen.queryByRole('button', { name: /Archive finished/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Archive read results/ })).toBeNull()
   })
 
   // Read/unread (#unread-done-items). The rule itself is table-tested in lib/read-state.test.ts;

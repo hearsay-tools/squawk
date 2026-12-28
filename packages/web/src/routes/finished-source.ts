@@ -10,6 +10,7 @@ import type { ListView } from '@/lib/task-groups'
 import type { TaskRowModel } from '@/lib/task-model'
 import type { TaskOrigin } from '@/lib/task-origin'
 import type { useTaskListFolds } from '@/lib/use-task-list-folds'
+import type { useArchiveRead } from './hangar/archive-read'
 import type { UnreadSource } from './hangar/unread-results'
 
 /**
@@ -43,11 +44,7 @@ export interface FinishedSource {
     /** False until every server that can register a filter has answered. */
     known: boolean
   }
-  bulk: {
-    finished: number
-    archivePending: boolean
-    onArchiveFinished: () => void
-  }
+  bulk: ReturnType<typeof useArchiveRead>
   folds: ReturnType<typeof useTaskListFolds>
   columns: FinishedColumns
   metrics: { tokens: boolean; cost: boolean }

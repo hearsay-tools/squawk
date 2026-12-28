@@ -124,7 +124,10 @@ function startCockpit(list: RunSummary[]) {
     {
       method: 'POST',
       path: /\/p\/acme\/runs\/archive-finished/,
-      respond: () => jsonResponse({ archived: change((run) => run.status !== RUN_STATUS.running, { archived: true }) }),
+      respond: ({ body }) => {
+        const { ids } = body as { ids: string[] }
+        return jsonResponse({ archived: change(run => ids.includes(run.id), { archived: true }), ids, pinnedIds: [] })
+      },
     },
     {
       path: /\/api\/v1\/health$/,
@@ -202,7 +205,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     fireEvent.click(tab('archived'))
     await waitFor(() => expect(rowIds()).toEqual(['arch']))
     expect(document.querySelector('[data-bucket]')?.getAttribute('data-bucket')).toBe('Archived')
-    expect(screen.queryByRole('button', { name: /^Archive finished/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
   })
 
   it('searches by title and branch, and says when nothing matches', async () => {
@@ -216,9 +219,9 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     search('no such task')
     await waitFor(() => expect(emptyKind()).toBe('search-miss'))
     expect(screen.getByRole('heading', { level: 2, name: 'No matching tasks' })).toBeTruthy()
-    // The search does not narrow the tabs or the bulk actions.
+    // The search narrows the bulk action but not the tabs.
     expect(tab('active').textContent).toContain('3')
-    expect(screen.getByRole('button', { name: 'Archive finished 3' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
   })
 
   it('filters by origin, for the rows, the tabs and the bulk actions', async () => {
@@ -230,7 +233,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     await waitFor(() => expect(rowIds()).toEqual(['old']))
     expect(tab('active').textContent).toContain('1')
     expect(tab('archived').textContent).toBe('Archived')
-    expect(screen.getByRole('button', { name: 'Archive finished 1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Archive read results 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Direct 2' })).toBeTruthy()
   })
 
@@ -277,7 +280,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read']))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 3' }))
     await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read', '/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
     expect(tab('archived').textContent).toContain('4')

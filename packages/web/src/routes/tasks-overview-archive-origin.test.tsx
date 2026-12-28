@@ -24,7 +24,7 @@ describe('archived pages past the window', () => {
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -41,7 +41,7 @@ describe('archived pages past the window', () => {
         <MemoryRouter>
           <TasksOverview runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
             archivedPages={{ ...searched, plainHasMore: false }}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -153,7 +153,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   const rowIds = () => [...document.querySelectorAll('[data-slot="task-summary-row"]')].map((row) => row.querySelector('a')?.getAttribute('href'))
 
   it('filters by recorded origin with counts, and scopes the bulk actions to it', () => {
-    const onArchiveFinished = vi.fn()
+    const onArchiveRead = vi.fn()
     const onOriginChange = vi.fn()
     const runs = [
       run({ id: 'direct', autonomous: true }),
@@ -161,15 +161,15 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       automated({ id: 'auto-failed', status: RUN_STATUS.failed }),
       automated({ id: 'auto-running', status: RUN_STATUS.running }),
     ]
-    const { rerender } = renderOverview({ runs, onArchiveFinished, origin: 'automations', onOriginChange }, false)
+    const { rerender } = renderOverview({ runs, onArchiveRead, origin: 'automations', onOriginChange }, false)
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Automations 2' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowIds()).toEqual(['/tasks/auto-done', '/tasks/auto-failed'])
-    // The sweep names the origin and how many it will archive.
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
-    expect(onArchiveFinished).toHaveBeenCalledWith('automations')
+    // The sweep names only the tasks in this origin.
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 2' }))
+    expect(onArchiveRead).toHaveBeenCalledWith(['auto-done', 'auto-failed'])
     fireEvent.click(chips.getByRole('button', { name: 'Direct 1' }))
     expect(onOriginChange).toHaveBeenCalledWith('direct')
     void rerender
@@ -189,16 +189,16 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       run({ id: 'night', cockpitFilters: ['nightly'] }),
       run({ id: 'unknown', cockpitFilterUnknown: true }),
     ]
-    const onArchiveFinished = vi.fn()
-    const { rerender } = renderOverview({ runs, taskFilters: [AUTOMATIONS_FILTER, nightly], origin: 'nightly', onArchiveFinished, onOriginChange: vi.fn() }, false)
+    const onArchiveRead = vi.fn()
+    const { rerender } = renderOverview({ runs, taskFilters: [AUTOMATIONS_FILTER, nightly], origin: 'nightly', onArchiveRead, onOriginChange: vi.fn() }, false)
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin')))
       .toEqual(['all', 'direct', 'nightly', 'automations'])
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Nightly 1' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowIds()).toEqual(['/tasks/night'])
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
-    expect(onArchiveFinished).toHaveBeenCalledWith('nightly')
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    expect(onArchiveRead).toHaveBeenCalledWith(['night'])
     void rerender
   })
 
@@ -216,7 +216,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -240,7 +240,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )

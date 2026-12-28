@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, patchRun, setRunRead } from '@/api/client'
+import { patchRun, setRunRead } from '@/api/client'
 import {
   queryKeys,
   useHealth,
@@ -14,7 +14,6 @@ import {
 } from '@/api/queries'
 import { projectAddress, runAddress } from '@/api/run-address'
 import { useRunners } from '@/api/runners'
-import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { toast } from '@/components/ui/toaster'
 import { useCockpitTaskFilters } from '@/lib/capabilities'
@@ -28,16 +27,16 @@ import {
   matchesOrigin,
   originCounts,
   originEmptyText,
-  originFilterParam,
   type TaskOrigin,
 } from '@/lib/task-origin'
-import { filterRuns, finishedRunCount, taskReference } from '@/lib/tasks-table'
+import { filterRuns, taskReference } from '@/lib/tasks-table'
 import { usageMetricVisibility } from '@/lib/token-metrics'
 import { useNow } from '@/lib/use-now'
 import { revealedBySearch, useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
 import { FinishedPage } from './finished-page'
 import { WorkspaceUnreadNotice } from './global-tasks-states'
+import { useArchiveRead } from './hangar/archive-read'
 import { resultPlace, unreadResults } from './hangar/hangar-model'
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import {
@@ -80,8 +79,6 @@ export interface ProjectFinishedData
   url: ReturnType<typeof useTasksUrlState>
   archived: ReturnType<typeof useArchivedPages>
   foldScope: string
-  archiveFinished: (filter: string | undefined) => void
-  archivePending: boolean
   rename: (id: string, title: string) => void
 }
 
@@ -138,17 +135,8 @@ function useProjectFinishedData(): ProjectFinishedData {
   }
 }
 
-function useProjectWrites(): Pick<
-  ProjectFinishedData,
-  'actions' | 'archiveFinished' | 'archivePending' | 'rename'
-> {
-  const writer = useRunCacheWriter()
+function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const queryClient = useQueryClient()
-  const archive = useMutation({
-    mutationFn: (filter?: string) => archiveFinished(projectAddress(), undefined, filter),
-    onSuccess: () => writer.invalidateAfter('runs', () => projectAddress()),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-  })
   const markRead = useMutation({
     mutationFn: ({ id, read }: { id: string; read: boolean }) => setRunRead(runAddress(id, { projectId: projectAddress().projectId }), read),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
@@ -172,10 +160,6 @@ function useProjectWrites(): Pick<
   )
   return {
     actions,
-    archiveFinished: (filter) => {
-      if (!archive.isPending) archive.mutate(filter)
-    },
-    archivePending: archive.isPending,
     rename: React.useCallback((id: string, title: string) => renameRun({ id, title }), [renameRun]),
   }
 }
@@ -246,11 +230,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
         : undefined,
     search: { text: query, set: setQuery },
     origin: { value: origin, set: url.setOrigin, counts: counts.origins, filters: taskFilters, known: originsKnown },
-    bulk: {
-      finished: counts.finished,
-      archivePending: data.archivePending,
-      onArchiveFinished: () => data.archiveFinished(originFilterParam(origin)),
-    },
+    bulk: useArchiveRead(rows),
     folds: useTaskListFoldsFromUrl(data.foldScope, view, revealedBySearch(query), () => setQuery('')),
     columns: data.columns,
     metrics,
@@ -317,7 +297,6 @@ function countProjectRuns({
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const withPages = withArchivedPages(all, pages?.query === '' ? pages.runs : [])
-  const scoped = all.filter((run) => matchesOrigin(run, origin))
   return {
     tabs: {
       active: originCounts(all, 'active', taskFilters)[origin] ?? 0,
@@ -325,7 +304,6 @@ function countProjectRuns({
     },
     origins: originCounts(withPages, view, taskFilters),
     incomplete: view === 'archived' && listCounts(all).archived >= ARCHIVED_WINDOW && pages?.hasMore !== false,
-    finished: finishedRunCount(scoped),
   }
 }
 

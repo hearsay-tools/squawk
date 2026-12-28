@@ -5,6 +5,7 @@ import { MoreHorizontalIcon, XIcon } from 'lucide-react'
 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
+import type { TaskRowModel } from '@/lib/task-model'
 import { queryKeys, useArchivedRuns } from '@/api/queries'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
@@ -138,26 +139,27 @@ export function BranchChip({ branch }: { branch: string }) {
 }
 
 /**
- * `Archive finished`, the bulk action of both Finished pages. On mobile it is in the `Task
+ * `Archive read results`, the bulk action of both Finished pages. On mobile it is in the `Task
  * actions` overflow menu, so the header stays compact above the first row.
  */
 export function TaskBulkActions({
   view,
-  finished,
+  targets,
   archivePending,
-  onArchiveFinished,
+  onArchiveRead,
   surface,
 }: {
   view: ListView
-  finished: number
+  targets: readonly TaskRowModel[]
   archivePending: boolean
-  onArchiveFinished: () => void
+  onArchiveRead: () => void
   /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
   surface: 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
-  const sweepable = finished > 0 || archivePending
+  const count = targets.length
+  const sweepable = count > 0 || archivePending
   const showDesktop = surface === 'desktop'
   const showMobile = surface === 'mobile'
 
@@ -175,18 +177,18 @@ export function TaskBulkActions({
 
   return (
     <>
-      {showDesktop && view === 'active' && finished > 0 ? (
+      {showDesktop && view === 'active' && count > 0 ? (
         <Button
           type="button"
           variant="outline"
-          data-slot="archive-finished"
+          data-slot="archive-read-results"
           className="hidden md:inline-flex"
           disabled={archivePending}
           aria-busy={archivePending}
-          onClick={onArchiveFinished}
+          onClick={onArchiveRead}
         >
           <ArchiveIcon className="size-3.5" aria-hidden="true" />
-          Archive finished <Count value={finished} className="text-muted-foreground" />
+          Archive read results <Count value={count} className="text-muted-foreground" />
         </Button>
       ) : null}
       {showMobile && view === 'active' && sweepable ? (
@@ -215,14 +217,14 @@ export function TaskBulkActions({
             }}
           >
             <DropdownMenuItem
-              disabled={archivePending || finished === 0}
+              disabled={archivePending || count === 0}
               onSelect={() => {
                 archiveSelected.current = true
-                onArchiveFinished()
+                onArchiveRead()
               }}
             >
               <ArchiveIcon aria-hidden="true" />
-              {archivePending ? 'Archiving…' : `Archive finished (${finished})`}
+              {archivePending ? 'Archiving…' : `Archive read results (${count})`}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

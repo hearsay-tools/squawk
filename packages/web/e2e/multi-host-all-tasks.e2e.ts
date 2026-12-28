@@ -106,11 +106,11 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     )
     expect(remoteHref).toBe(`/h/remote-b/p/${sharedProjectId}/tasks/${remoteRunId}`)
 
-    // Filter to Remote Lab only and run bulk Archive finished -> remote run archives, local stays active!
+    // Filter to Remote Lab only and run bulk Archive read results -> remote run archives, local stays active!
     browser.goto(`${mainOrigin}/finished?host=remote-b`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="global-task-row"]').length === 1`)
-    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
-    browser.click('[data-slot="archive-finished"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-read-results"]') !== null`)
+    browser.click('[data-slot="archive-read-results"]')
     await pollFor(
       async (signal) => ((await pollJson<{ archived: boolean }>(`${remoteOrigin}/api/v1/p/${sharedProjectId}/runs/${remoteRunId}`, signal)).archived ? true : undefined),
       () => 'remote run was not archived by remote-scoped bulk action',
@@ -118,11 +118,11 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     )
     expect((await getJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`)).archived).toBe(false)
 
-    // Filter to This server only and run bulk Archive finished -> local archives while remote is untouched.
+    // Filter to This server only and run bulk Archive read results -> local archives while remote is untouched.
     browser.goto(`${mainOrigin}/finished?host=local`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
-    browser.click('[data-slot="archive-finished"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-read-results"]') !== null`)
+    browser.click('[data-slot="archive-read-results"]')
     await pollFor(
       async (signal) => ((await pollJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`, signal)).archived ? true : undefined),
       () => 'local run was not archived by local-scoped bulk action',

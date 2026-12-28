@@ -103,7 +103,7 @@ describe('mobile Tasks controls', () => {
     expect(browser.evaluate(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`)).toBe('true')
     browser.setViewport(1440, 900)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
-    expect(browser.count('[data-slot="archive-finished"]')).toBe(0)
+    expect(browser.count('[data-slot="archive-read-results"]')).toBe(0)
     browser.setViewport(360, 640)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
     expect(browser.waitForValue(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`, (pressed: string | null) => pressed === 'true')).toBe('true')
@@ -154,7 +154,7 @@ describe('mobile Tasks controls', () => {
           const item = '[role="menuitem"]'
           browser.waitForFunction(`document.querySelector('${item}') !== null`)
           settle(item)
-          expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Archive finished')
+          expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Archive read results')
           expect(waitForSettledSample(browser, `document.querySelector('${item}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
           // The menu returns focus to its trigger one task after it unmounts (#410): wait for it.
           dismissWithEscape(browser, { content: item, focus: actions })
@@ -163,7 +163,7 @@ describe('mobile Tasks controls', () => {
     })
   }
 
-  it('archives only finished fixture tasks through the real endpoint, with reduced motion', async () => {
+  it('archives matching read results through the real endpoint, with reduced motion', async () => {
     browser.setReducedMotion()
     browser.fill(search, 'done')
     focusWithKeyboard(browser, actions)
@@ -171,10 +171,17 @@ describe('mobile Tasks controls', () => {
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${actions}') === null`)
     expect(browser.evaluate(`document.activeElement?.getAttribute('data-view')`)).toBe('active')
+    const first = await getJson<RunRecord[]>(`${baseUrl}/api/v1/runs`)
+    expect(first.filter(run => run.archived).map(run => run.id).sort()).toEqual(['done', 'old'])
+    expect(browser.evaluate(`document.querySelector('${search}').value`)).toBe('done')
+    clearWithKeyboard(browser, search, `document.querySelector('${actions}') !== null`)
+    browser.click(actions)
+    browser.click('[role="menuitem"]')
+    browser.waitForFunction(`document.querySelector('${actions}') === null`)
     const runs = await getJson<RunRecord[]>(`${baseUrl}/api/v1/runs`)
     expect(runs.filter(run => run.archived).map(run => run.id).sort()).toEqual(['cancelled', 'done', 'failed', 'old'])
     expect(runs.find(run => run.id === 'review')?.archived).toBe(false)
-    expect(browser.evaluate(`document.querySelector('${search}').value`)).toBe('done')
+    browser.fill(search, 'done')
     browser.click(tab('archived'))
     expect(browser.waitForValue(
       `document.querySelector('[data-slot="task-card"]')?.innerText ?? null`,

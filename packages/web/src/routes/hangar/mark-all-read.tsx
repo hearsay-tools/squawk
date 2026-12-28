@@ -7,6 +7,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { settleAll } from '@/lib/settle-all'
 import { cn } from '@/lib/utils'
 import { hostIsOffline, type Result } from './hangar-model'
 import { readResultAgain } from './use-result-writes'
@@ -24,23 +25,6 @@ function refusal(rows: readonly Result[], answers: readonly PromiseSettledResult
   const others = answers.filter(answer => answer.status === 'fulfilled')
   const rest = others.length > 0 && others.every(({ value }) => value === 'marked') ? ' The other results are read.' : ''
   return `Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.${rest}`
-}
-
-const PARALLEL_WRITES = 4
-
-/** Runs one write for each row, a few at a time, so the other requests of the page still get
- *  through. The answers are in the order of the rows. */
-async function settleAll(rows: readonly Result[], write: (row: Result) => Promise<unknown>) {
-  const answers: PromiseSettledResult<unknown>[] = []
-  const queue = rows.entries()
-  const work = async () => {
-    for (const [index, row] of queue) {
-      const [answer] = await Promise.allSettled([write(row)])
-      answers[index] = answer
-    }
-  }
-  await Promise.all(Array.from({ length: PARALLEL_WRITES }, work))
-  return answers
 }
 
 /** Marks exactly the results that the user saw, one request each: a result that finishes meanwhile
