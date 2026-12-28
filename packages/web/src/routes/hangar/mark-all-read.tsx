@@ -65,13 +65,13 @@ export function useMarkAllRead(shown: readonly Result[]) {
   return { rows, pending, error, /** The keys that the last press marked. */ accepted, dismissError: () => setError(null), mark: () => void mark() }
 }
 
-/** Stands beside the heading. It asks first when a failed result is among them. */
+/** Stands at the end of the row of the tabs. It asks first when a failed result is among them. */
 export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: ReturnType<typeof useMarkAllRead> }) {
   const [asking, setAsking] = React.useState(false)
   if (rows.length === 0) return null
   const failed = rows.filter(row => row.run.status === 'failed').length
   return <>
-    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-mx-1 px-1" disabled={pending} aria-busy={pending}
+    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
       onClick={() => { if (failed > 0) setAsking(true); else mark() }}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>
