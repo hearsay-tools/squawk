@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes, useNavigate, useParams, type NavigateFunc
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -70,6 +71,8 @@ async function openPanelLocked() {
 }
 
 async function openPanel() {
+  // On All projects, New task opens the full page until the list names its project.
+  await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined())
   newTaskButton().focus()
   fireEvent.click(newTaskButton())
   await waitFor(() => expect(panel()).not.toBeNull())
@@ -885,6 +888,8 @@ describe('keys and focus', () => {
     fireEvent.change(screen.getByLabelText('Chain name'), { target: { value: 'mine' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save chain' }))
     await waitFor(() => expect(screen.getByRole('alertdialog').contains(document.activeElement)).toBe(true))
+    // The dialog has the focus before it is the one that takes Escape.
+    await act(async () => {})
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(review.isConnected).toBe(true)
@@ -896,6 +901,43 @@ describe('keys and focus', () => {
     expect(review.isConnected).toBe(false)
     expect(panel()).not.toBeNull()
     expect(textarea().value).toBe('Plan this')
+  })
+
+  const chainDialog = () => screen.queryByLabelText('Chain name')
+  const saved = { status: 201, body: { path: 'mine.yaml', name: 'mine' } }
+  const exists = { status: 409, body: { error: 'exists', exists: true } }
+  const save = () => {
+    fireEvent.change(chainDialog()!, { target: { value: 'mine' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save chain' }))
+  }
+  it.each([
+    ['Cancel', [saved], () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) }, 'button'],
+    ['Escape', [saved], () => { fireEvent.keyDown(chainDialog()!, { key: 'Escape' }) }, 'button'],
+    ['a save', [saved], save, 'button'],
+    ['a save that overwrites', [exists, saved], async () => {
+      save()
+      fireEvent.click(await screen.findByRole('button', { name: 'Overwrite chain' }))
+    }, 'button'],
+    ['Escape while the button is off', [saved], () => {
+      const key = newTaskContentKey('acme')
+      act(() => updateNewTaskContent(key, { plan: { ...readNewTaskContent(key).plan!, steps: [] } }))
+      fireEvent.keyDown(chainDialog()!, { key: 'Escape' })
+    }, 'review'],
+  ])('the focus is back in the plan when its Save dialog closes with %s', async (_name, saveWorkflow, close, target) => {
+    serve({ scoped: true, projects: PROJECTS, saveWorkflow })
+    await open()
+    await openPanel()
+    type('Plan this')
+    await reviewPlan()
+    const button = screen.getByRole('button', { name: 'Save as chain' })
+    fireEvent.click(button)
+    await waitFor(() => expect(document.activeElement).toBe(chainDialog()))
+    await close()
+    await waitFor(() => expect(chainDialog()).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(target === 'button' ? button : button.closest('[data-slot="plan-review"]')))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByText('Proposed chain')).toBeNull()
+    expect(panel()).not.toBeNull()
   })
 
   it('keeps Tab inside below 1280 px, and lets it go on to the page beside the panel', async () => {

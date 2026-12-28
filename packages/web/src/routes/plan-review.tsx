@@ -270,7 +270,7 @@ export function PlanReview({
             <PlayIcon aria-hidden="true" className="size-3.5" />
             {starting ? 'Starting…' : 'Start'}
           </Button>
-          <SaveAsChain steps={plan.steps} disabled={empty} />
+          <SaveAsChain steps={plan.steps} disabled={empty} review={reviewRef} />
           <Button type="button" variant="outline" disabled={starting} onClick={onDiscard}>
             Discard
           </Button>
@@ -289,7 +289,8 @@ export function PlanReview({
  * saves; a 409 (`exists`) opens the overwrite confirm and a Yes retries with `overwrite: true`.
  * The review stays open afterwards — saving and starting are independent decisions.
  */
-function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: boolean }) {
+function SaveAsChain({ steps, disabled, review }: { steps: WorkflowStepDef[]; disabled: boolean; review: RefObject<HTMLElement | null> }) {
+  const button = useRef<HTMLButtonElement>(null)
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
   const [open, setOpen] = useState(false)
@@ -327,6 +328,7 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
   return (
     <>
       <Button
+        ref={button}
         type="button"
         variant="outline"
         data-slot="plan-save"
@@ -337,7 +339,14 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
       </Button>
 
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : setOpen(false))}>
-        <DialogContent data-slot="plan-save-dialog" className="sm:max-w-sm" showCloseButton={false}>
+        <DialogContent
+          data-slot="plan-save-dialog" className="sm:max-w-sm" showCloseButton={false}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const target = button.current?.disabled ? review.current : button.current
+            target?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Save as chain</DialogTitle>
             <DialogDescription>

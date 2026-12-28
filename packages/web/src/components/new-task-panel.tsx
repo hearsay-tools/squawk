@@ -76,9 +76,10 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
           role={beside ? 'region' : 'dialog'}
           aria-modal={beside ? undefined : true}
           aria-label="New task"
+          // `!`: the focus rule of styles/accessibility.css is in no layer. The panel has the focus only while it has no field.
           className={beside
-            ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none'
-            : 'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
+            ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none!'
+            : 'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none! md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
         >
           <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
             <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
