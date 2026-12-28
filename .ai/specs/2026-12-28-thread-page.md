@@ -65,7 +65,7 @@ In this order. A row without content is absent.
 - A row opens in place, with the section of today's popover. The open rows are remembered as the popover remembers them.
 - The stage comes from the live data of [slice 4](2026-12-28-in-flight-page.md). A thread that shows it counts as watching for the check state. A task with no stage has only its start time in that row; a queued task that never started has its place in the queue there. A done, cancelled or archived task shows no stage, also when the live data still has it.
 - A finished task shows the same rows, with the finish time.
-- A task with no worktree of its own has the Branch row only when it created a pull request.
+- A task with no worktree of its own, or whose worktree is not created yet, has the Branch row only when it created a pull request.
 - When the column is hidden, the Activity control shows its short facts again, as today. A click on it brings the column back (§1).
 - A worker task shows the same rows. The live data lists the workers of a root task in the entry of that task, each with its own stage; a worker shows that stage, never the stage of its root task. A worker of a worker is not in the live data, so it has no stage.
 
@@ -160,18 +160,19 @@ The owner approved these, and the table of differences from the drawings, on 202
 
 ### The facts
 
-The rules of §2 decide each row; the table shows examples. A task here has its own worktree unless its case says otherwise. A row that the table does not name still shows when it has content.
+The rules of §2 decide each row; the table shows examples. A row that the table does not name still shows when it has content.
 
-| Task | Rows |
-| --- | --- |
-| Running, one worker, no pull request | Stage, Workers, Branch, Agent |
-| Holding for checks | Stage, Waits, Branch, Agent |
-| Queued, never started | Agent, and its place in the queue in the first row |
-| No worktree, no report and no pull request | The start time without stages, Agent |
-| Done, cancelled or archived | The start and finish time, Branch, Agent |
-| Worker in a shared workspace | The start time, with a stage only when it reported one or created a pull request; Waits; Branch only when it created a pull request; Agent |
-| Failed | The stage in which it stopped, while the live data has the task; Branch; Agent. The error stays where it is today |
-| Live data not available | All rows; the first one has the start time without a stage |
+| Task | Its own worktree | Rows |
+| --- | --- | --- |
+| Running, one worker, no pull request | Yes | Stage, Workers, Branch, Agent |
+| Holding for checks | Yes | Stage, Waits, Branch, Agent |
+| Queued, never started | Not created yet | Its place in the queue in the first row, Agent; no Branch |
+| Running, no report and no pull request | No | The start time without stages, Agent; no Branch |
+| Done, cancelled or archived | Yes | The start and finish time, Branch, Agent |
+| Done, cancelled or archived, no pull request | No | The start and finish time, Agent; no Branch |
+| Worker in a shared workspace | No | The start time, with a stage only when it reported one or created a pull request; Waits; Branch only when it created a pull request; Agent |
+| Failed | Yes | The stage in which it stopped, while the live data has the task; Branch; Agent. The error stays where it is today |
+| Live data not available | Yes | All rows; the first one has the start time without a stage |
 
 ## Removed rule text
 
