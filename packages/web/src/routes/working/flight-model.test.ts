@@ -62,6 +62,18 @@ describe('In flight order', () => {
     expect(ids(flightRows(projectFlights('p', holds, undefined), NOW))).toEqual(['old', 'parent', 'timer', 'limit', 'q'])
   })
 
+  it('counts earlier queued workers in the same project in both scopes before filtering', () => {
+    const queued = { status: RUN_STATUS.queued, createdAt: iso(-300) }
+    const root = summary('root', -500)
+    const child = summary('child', -300, { ...queued, delegation: { role: 'worker', parentRunId: root.id } })
+    const next = summary('next', -100, { ...queued, createdAt: iso(-100) })
+    const data = project({ projectId: 'p', tasks: [run({ runId: 'root', workers: [worker({ runId: child.id, ...queued })] }), run({ runId: next.id, status: next.status })] })
+    const index = toGlobalTasks([{ ...child, id: 'foreign', projectId: 'other' }, ...[root, next].map(row => ({ ...row, projectId: 'p' }))], [])
+    for (const flights of [projectFlights('p', [root, child, next], data), workspaceFlights(index, [data])]) {
+      expect(flightRows(flights.filter(row => row.run.id === 'next'), NOW)[0]?.line).toBe('Queued · #2')
+    }
+  })
+
   it('never promotes stale activity, missing summaries or decisions; only a real open worker counts in the index', () => {
     const completed = summary('root', -100, { status: RUN_STATUS.done })
     const index = toGlobalTasks([completed, summary('ask', -100, { status: RUN_STATUS.waiting }), summary('live', -100)]

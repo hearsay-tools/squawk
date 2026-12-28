@@ -23,7 +23,7 @@ export interface Flight {
 }
 
 function liveTasks(project: ActivityProject | undefined) {
-  return new Map(project?.loaded ? project.tasks.map(task => [task.runId, task]) : [])
+  return new Map(project?.loaded && !project.unavailable ? project.tasks.map(task => [task.runId, task]) : [])
 }
 
 /** A project list already includes workers. An older Activity frame must not resurrect one. */
@@ -37,18 +37,28 @@ export function projectFlights(projectId: string, runs: readonly RunSummary[], p
 
 const scope = (task: GlobalTask) => projectFilterValue(task.run.projectId, task.hostId)
 
+function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<string, ActivityRun>>) {
+  const queues = new Map<string, Pick<RunSummary, 'id' | 'archived' | 'status' | 'createdAt'>[]>()
+  for (const { run, hostId } of tasks) {
+    if (hostId || run.status !== 'queued') continue
+    const queue = queues.get(run.projectId) ?? []
+    queue.push(run)
+    queues.set(run.projectId, queue)
+  }
+  for (const [id, queue] of queues) {
+    for (const root of live.get(id)?.values() ?? []) {
+      for (const { runId, status, createdAt } of root.workers) {
+        if (status === 'queued' && createdAt) queue.push({ id: runId, status, createdAt, archived: false })
+      }
+    }
+  }
+  return new Map(Array.from(queues, ([id, group]) => [id, queuePositions(group)]))
+}
+
 /** Host indexes omit workers. Only an actual open child can add its parent to the index count. */
 export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = []): (Flight & { global: GlobalTask })[] {
   const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
-  const queues = new Map<string, RunSummary[]>()
-  for (const task of tasks) {
-    if (task.run.status !== 'queued') continue
-    const id = scope(task)
-    const queue = queues.get(id) ?? []
-    queue.push(task.run)
-    queues.set(id, queue)
-  }
-  const positions = new Map(Array.from(queues, ([id, group]) => [id, queuePositions(group)]))
+  const positions = workspaceQueues(tasks, live)
   return tasks.flatMap(global => {
     const { run } = global
     const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
@@ -71,6 +81,7 @@ function holdLabel({ run, position }: Flight, wait: ActivityWait | undefined): s
   if (run.status === 'queued') return `Queued · #${position}`
   if (run.status !== 'waiting') return 'Waiting for workers'
   const summary = run.waitingOn
+  if (summary?.kind === 'workers') return summary.replies ? 'Waiting for reply' : 'Waiting for workers'
   if (summary?.kind === 'timer') return `Timer · ${clockOf(summary.at)}`
   const { label } = runStatusPresentation(run)
   if (summary?.kind !== 'pr') return label

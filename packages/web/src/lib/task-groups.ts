@@ -156,7 +156,7 @@ export function runTitle(run: RunTitleInput): string {
  */
 const compareIso = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-export function queuePositions(runs: readonly RunSummary[]): Map<string, number> {
+export function queuePositions(runs: readonly Pick<RunSummary, 'id' | 'archived' | 'status' | 'createdAt'>[]): Map<string, number> {
   const queued = runs
     .filter((run) => !run.archived && run.status === 'queued')
     .sort((a, b) => compareIso(a.createdAt, b.createdAt))

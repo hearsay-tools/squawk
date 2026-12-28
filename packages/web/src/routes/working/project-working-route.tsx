@@ -58,7 +58,7 @@ import type { MotionState } from '@/routes/activity/activity-motion'
 import { ActivityPulse } from '@/routes/activity/activity-pulse'
 import { ActivitySupervisionView } from '@/routes/activity/activity-supervision-view'
 import { useActivityMotion } from '@/routes/activity/use-activity-motion'
-import { useServerNow } from '@/routes/activity/use-server-now'
+import { useServerNow } from './use-server-now'
 import {
   ResultCount,
   TaskControlStrip,

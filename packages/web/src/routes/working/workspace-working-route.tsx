@@ -32,7 +32,7 @@ import { projectNotice, readability } from '@/routes/activity/activity-model'
 import { ActivityPulse } from '@/routes/activity/activity-pulse'
 import { groupProjects, inRailOrder } from '@/routes/activity/global-model'
 import { useActivityMotion } from '@/routes/activity/use-activity-motion'
-import { useServerNow } from '@/routes/activity/use-server-now'
+import { useServerNow } from './use-server-now'
 import { FilterBar, FiltersToggleButton } from '@/routes/global-tasks-filter-bar'
 import type { useRemoteHostsData } from '@/routes/global-tasks-hosts'
 import {
