@@ -19,9 +19,9 @@ beforeEach(() => {
   vi.setSystemTime(epoch + 86_400_000);
 });
 const at = (seconds: number) => new Date(epoch + seconds * 1000).toISOString();
-const issue = (number: number) => ({
+const issue = (number: number, updated = 90) => ({
   node_id: `I_${number}`, number, title: 'Issue', html_url: `https://github.com/acme/demo/issues/${number}`,
-  created_at: at(10), updated_at: at(90), user: { login: 'alice' }, labels: [{ name: 'bug' }],
+  created_at: at(10), updated_at: at(updated), user: { login: 'alice' }, labels: [{ name: 'bug' }],
   assignees: [], repository_url: 'https://api.github.com/repos/acme/demo',
 });
 async function setup(includeExisting: boolean, maxRecords: number) {
@@ -41,7 +41,8 @@ function provider(items: ReturnType<typeof issue>[], label: (number: number) => 
     const path = args.find(arg => arg.includes('/timeline'));
     if (path) {
       const number = Number(path.split('/').at(-2));
-      return JSON.stringify([{ id: number, event: 'labeled', created_at: at(90), label: { name: label(number) } }]);
+      const item = items.find(row => row.number === number)!;
+      return JSON.stringify([{ id: number, event: 'labeled', created_at: item.updated_at, label: { name: label(number) } }]);
     }
     const page = Number(args.find(arg => arg.startsWith('page='))?.slice(5) ?? 1);
     const size = Number(args.find(arg => arg.startsWith('per_page='))!.slice(9));
@@ -93,12 +94,16 @@ it('drains dense unrelated overlap before a new matching issue', async () => {
 
 it('uses the new-work limit after excluding events before activation', async () => {
   const { store, rule } = await setup(false, 1);
-  const { poller } = provider([issue(1), issue(2)]);
+  const { poller } = provider([issue(1), issue(2, 96), issue(3, 97)]);
   store.setState(rule.id, current => ({ ...current, baselineAt: at(95) }));
   const launched: number[] = [];
-  await scheduler(store, poller, launched).check(rule);
-  expect(launched).toEqual([]);
-  expect(store.latestReceipts().size).toBe(0);
+  const runner = scheduler(store, poller, launched);
+  await runner.check(rule);
+  expect(launched).toEqual([2]);
+  expect(store.latestReceipts().size).toBe(1);
+  await runner.check(rule);
+  expect(launched).toEqual([2, 3]);
+  expect(store.latestReceipts().size).toBe(2);
 });
 
 it('keeps a failed launch retryable without advancing discovery', async () => {
