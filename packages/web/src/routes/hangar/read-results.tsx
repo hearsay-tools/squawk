@@ -45,21 +45,24 @@ function ResultMenu({ row, actions, pending }: { row: TaskRowModel; actions: Tas
   const { togglePin, setRead, archive } = actions
   const { busy, write } = pending
   const button = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
   const remove = (send: () => unknown) => {
     const restore = afterChoice(button.current)
     void write(send).then(accepted => { if (accepted !== false) restore() })
   }
-  return <DropdownMenu>
+  return <DropdownMenu open={open} onOpenChange={setOpen}>
     <DropdownMenuTrigger asChild>
       <Button ref={button} variant="ghost" size="icon" data-task-control="menu" aria-label={`Actions for ${row.title}`}
-        onPointerDown={event => { if (busy) event.preventDefault() }}
+        // A touch can still become a swipe or a vertical scroll. Only a tap reaches click.
+        onPointerDown={event => { if (busy || event.pointerType === 'touch') event.preventDefault() }}
+        onClick={() => { if (!busy) setOpen(true) }}
         onKeyDown={event => { if (busy && ['Enter', ' ', 'ArrowDown'].includes(event.key)) event.preventDefault() }}
         disabled={hostIsOffline(row)} aria-disabled={busy || hostIsOffline(row)} aria-busy={busy} className="shrink-0 text-muted-foreground focus-visible:ring-inset forced-colors:-outline-offset-2">
         <MoreHorizontalIcon aria-hidden="true" />
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      {togglePin && <DropdownMenuItem disabled={busy} onSelect={() => void write(() => togglePin(row, !row.pinned))}>{row.pinned ? 'Unpin' : 'Pin'}</DropdownMenuItem>}
+      {togglePin && <DropdownMenuItem data-task-control="pin" disabled={busy} onSelect={() => void write(() => togglePin(row, !row.pinned))}>{row.pinned ? 'Unpin' : 'Pin'}</DropdownMenuItem>}
       {setRead && canBeUnread(row.run) && <DropdownMenuItem disabled={busy} onSelect={() => remove(() => setRead(row, false))}>Mark unread</DropdownMenuItem>}
       {archive && <DropdownMenuItem disabled={busy || !isSweepable(row.run)} onSelect={() => remove(() => archive(row))}>Archive</DropdownMenuItem>}
     </DropdownMenuContent>

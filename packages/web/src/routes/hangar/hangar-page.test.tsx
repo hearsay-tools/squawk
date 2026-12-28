@@ -200,6 +200,16 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pin', 'Archive'])
   })
 
+  it('waits for a tap before opening a row menu so a swipe can start on the trigger', async () => {
+    startCockpit([failed({ seenAt: SEEN })])
+    open(name)
+    const trigger = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+    fireEvent.pointerDown(trigger, { pointerType: 'touch', button: 0, ctrlKey: false })
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(trigger)
+    expect(await screen.findByRole('menuitem', { name: 'Mark unread' })).toBeTruthy()
+  })
+
   it('keeps the pin trigger focusable and leaves other menus working while the request runs', async () => {
     startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN })])
     open(name)
