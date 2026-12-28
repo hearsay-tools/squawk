@@ -381,6 +381,29 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
+  it('keeps the focus on Mark all read while the marks are on their way, and takes no second press', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    const answers: (() => void)[] = []
+    gate = url => new Promise(resolve => answers.push(() => resolve(jsonResponse({ error: 'Not now' }, url.includes('/bad/') ? 409 : 200))))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Mark all read' }))
+    await waitFor(() => expect(answers).toHaveLength(3))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    const all = screen.getByRole('button', { name: 'Mark all read 3' })
+    expect(document.activeElement).toBe(all)
+    expect([all.getAttribute('aria-disabled'), all.getAttribute('aria-busy')]).toEqual(['true', 'true'])
+    fireEvent.click(all)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await act(async () => answers.forEach(answer => answer()))
+    expect(await screen.findByText(/Mark all read failed/)).toBeTruthy()
+    const left = await screen.findByRole('button', { name: 'Mark all read 1' })
+    expect(document.activeElement).toBe(left)
+    expect(left.getAttribute('aria-disabled')).toBe('false')
+    expect(posts()).toHaveLength(3)
+  })
+
   it('sends at most four read marks at a time and marks every result', async () => {
     startCockpit(Array.from({ length: 11 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
     open(name)

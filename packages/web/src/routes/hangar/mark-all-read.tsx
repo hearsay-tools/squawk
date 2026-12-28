@@ -7,6 +7,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { hostIsOffline, type Result } from './hangar-model'
 import { readResultAgain } from './use-result-writes'
 
@@ -65,6 +66,9 @@ export function useMarkAllRead(shown: readonly Result[]) {
   return { rows, pending, error, /** The keys that the last press marked. */ accepted, dismissError: () => setError(null), mark: () => void mark() }
 }
 
+/** The look of a disabled button. `disabled` itself would take the focus away while the marks are on their way. */
+const OFF = 'aria-disabled:pointer-events-none aria-disabled:opacity-50 forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:**:text-[GrayText]'
+
 /** It asks first when a failed result is among them. */
 export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: ReturnType<typeof useMarkAllRead> }) {
   const [asking, setAsking] = React.useState(false)
@@ -72,8 +76,8 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
   if (rows.length === 0) return null
   const failed = rows.filter(row => row.run.status === 'failed').length
   return <>
-    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-my-px -mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
-      onClick={() => { if (failed > 0) setAsking(true); else mark() }}>
+    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className={cn('-my-px -mr-1 ml-auto px-1', OFF)} aria-disabled={pending} aria-busy={pending}
+      onClick={() => { if (pending) return; if (failed > 0) setAsking(true); else mark() }}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>
     <AlertDialog open={asking} onOpenChange={setAsking}>
