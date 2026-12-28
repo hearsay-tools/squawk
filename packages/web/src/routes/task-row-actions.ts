@@ -70,8 +70,7 @@ export function useTaskRowActions() {
     },
     [mutateArchive],
   )
-  /** The row's button and the phone card's swipe. Resolves `false` on a failure so the card snaps
-   *  back; the write's own error toast says why. */
+  /** Report failure to the row menu. The write shows its own error toast. */
   const archive = React.useCallback(
     (row: TaskRowModel): Promise<boolean> => {
       const target = targetOf(row)

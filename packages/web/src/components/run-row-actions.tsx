@@ -99,8 +99,7 @@ export function RunRowActions({
 }
 
 /**
- * The trailing slot of a sidebar task row on a device that cannot hover, and in the mobile
- * shell: the pin as a 44px target. The slot is 44px wide and spans the row's height, padding
+ * The trailing slot of a sidebar task row on a device that cannot hover: the pin as a 44px target. The slot is 44px wide and spans the row's height, padding
  * included, and the target sits at its top: inside its own row (no row is shorter than 44px), and
  * at one offset from the row's top whatever the title's length. There is no archive button: these rows
  * swipe (#780 §7).
@@ -126,7 +125,7 @@ export function RunRowTouchSlot({
 }
 
 /**
- * The swipe surface around a row where references are inert (touch, the mobile shell): a pointer
+ * The swipe surface around a row where references are inert (touch): a pointer
  * that can hover gets the row and no wrapper. Where references are inert the wrapper is ALWAYS
  * there, swipeable or not: a row that starts swiping (its run just finished) must keep its
  * element tree, or React remounts it and the focused link goes with it.
@@ -231,35 +230,4 @@ function SwipeArchiveAction({ width, past, title, onArchive }: {
       )}
     </div>
   )
-}
-
-/** Where a swipe must not start: a text field, a contenteditable, or a box that scrolls sideways
- *  (its own horizontal pan wins), or a node outside the row's DOM (a portal such as an open
- *  popover, whose events React still bubbles through the row). */
-export function swipeStartIgnored(target: EventTarget | null, surface: Element): boolean {
-  if (!(target instanceof Element) || !surface.contains(target)) return true
-  if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return true
-  for (let el: Element | null = target; el && el !== surface; el = el.parentElement) {
-    if (el.scrollWidth <= el.clientWidth) continue
-    const overflowX = getComputedStyle(el).overflowX
-    if (overflowX === 'auto' || overflowX === 'scroll') return true
-  }
-  return false
-}
-
-/** The swipe handlers, minus the presses `swipeStartIgnored` excludes. Every later handler reads
- *  the gesture the press opened, so a press that opens none is ignored to its end. */
-export function guardSwipeStart<B extends {
-  onPointerDown: (event: React.PointerEvent<HTMLElement>) => void
-  onKeyDownCapture: () => void
-}>(bind: B): B {
-  return {
-    ...bind,
-    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-      if (!swipeStartIgnored(event.target, event.currentTarget)) return bind.onPointerDown(event)
-      // An ignored press opens no gesture, but it is still a fresh press: it ends the last
-      // gesture's click swallow (the hook's own reset), so its own tap is not swallowed.
-      bind.onKeyDownCapture()
-    },
-  }
 }

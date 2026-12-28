@@ -302,7 +302,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(screen.queryByRole('button', { name: 'Archive Checkout fix' })).toBeNull()
   })
 
-  it('archives a phone card with a swipe', async () => {
+  it('archives a phone result only from the menu, not from a swipe', async () => {
     startCockpit(RUNS)
     setDesktop(false)
     open()
@@ -312,6 +312,9 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
     fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    expect(posts()).toEqual([])
+    expect(card.closest('[data-slot="task-row-swipe"]')).toBeNull()
+    await chooseAction('Broken migration', 'Archive')
     await waitFor(() => expect(posts()).toEqual([['/runs/mid/archive', { archived: true }]]))
     await waitFor(() => expect(rowIds()).toEqual(['new', 'old']))
   })

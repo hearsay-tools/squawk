@@ -1144,7 +1144,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
   })
 
-  it('archives a finished task in its OWN project and drops it from Finished', async () => {
+  it.each([true, false])('archives a finished task in its OWN project and drops it from Finished (desktop: %s)', async (desktop) => {
+    if (!desktop) vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
     stubFetch()
     renderPage()
     await screen.findByText('Bump the runner')
@@ -1152,30 +1153,6 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     await chooseAction('Bump the runner', 'Archive')
 
     // The request names the run's own project, not the boot one.
-    await waitFor(() =>
-      expect(sent.find((request) => request.method === 'POST')).toEqual({
-        method: 'POST',
-        path: '/api/v1/p/infra/runs/i1/archive',
-        body: { archived: true },
-      }),
-    )
-    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
-  })
-
-  it('archives a finished task on the phone with a swipe, in its own project', async () => {
-    stubFetch()
-    // Below md: a read result swipes.
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
-    renderPage()
-    await screen.findByText('Bump the runner')
-    const swipeSurface = (id: string) =>
-      document.querySelector(`[data-slot="hangar-read-row"][data-run-id="${id}"]`)!.closest('[data-slot="task-row-swipe"][data-swipe="on"]')
-    expect(swipeSurface('i1')).not.toBeNull()
-    const card = document.querySelector('[data-slot="hangar-read-row"][data-run-id="i1"]')!
-    fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
-    fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
-    fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
-    fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
     await waitFor(() =>
       expect(sent.find((request) => request.method === 'POST')).toEqual({
         method: 'POST',

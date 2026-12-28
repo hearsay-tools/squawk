@@ -1,4 +1,4 @@
-import { readRow, viewLink, archiveTotal } from './hangar.testkit'
+import { chooseAction, readRow, viewLink, archiveTotal } from './hangar.testkit'
 import { AUTOMATIONS_FILTER, ago, run, tableRow as detailedTableRow } from './tasks-overview.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -508,12 +508,11 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     })
   })
 
-  it('archives a finished phone card with a swipe through the sidebar row archive, with Undo', async () => {
-    // Below md: a finished row swipes.
+  it('archives a phone result from the row menu with Undo', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'd1', title: 'Swipe me', status: RUN_STATUS.done })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'd1', title: 'Read result', status: RUN_STATUS.done })])
       if (url.endsWith('/runs/d1/archive')) return json({ ok: true })
       return json([])
     })
@@ -522,18 +521,13 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /><Toaster /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(document.querySelector('[data-slot="hangar-read-row"][data-run-id="d1"]')).not.toBeNull())
-    const card = document.querySelector('[data-slot="hangar-read-row"][data-run-id="d1"]')!
-    fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
-    fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
-    fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
-    fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    await chooseAction('Read result', 'Archive')
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/runs/d1/archive'))
       expect(posted?.[1]?.method).toBe('POST')
       expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ archived: true })
     })
-    expect(await screen.findByText('Archived "Swipe me"')).not.toBeNull()
+    expect(await screen.findByText('Archived "Read result"')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Undo' })).not.toBeNull()
   })
 
