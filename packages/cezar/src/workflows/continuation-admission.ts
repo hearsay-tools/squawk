@@ -354,9 +354,9 @@ export class ContinuationChecks {
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {
     if (run.status !== 'waiting' || !hasRegisteredRunProcess(this.runId)) return;
-    // Recovery leaves the surviving process in charge. Report the same checkpoint
-    // refusal as a new generation would, without starting one or releasing the hold.
-    if (run.delegation?.role === 'worker') {
+    // A live wait owns the refusal. Only a closed worker needs the prior
+    // generation's diagnostic. Neither path releases the process hold.
+    if (run.delegation?.role === 'worker' && !run.waits?.length) {
       try { admissibleExecution(this.reads.workerExecution(), 'worker'); }
       catch (error) { return admissionRefusal(error, 'worker execution checkpoint unavailable'); }
     }
