@@ -34,8 +34,8 @@ let bootProject: string
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 beforeAll(async () => {
-  // The long run is a read result, so its card is in the list and not among the unread results above it.
-  const runs = [RUN, { ...LONG_RUN, seenAt: LONG_RUN.finishedAt }, ...TYPO_RUNS, STEP_RUN]
+  // Read results: an unread one stands above the list, and this spec opens its tasks from the list.
+  const runs = [RUN, LONG_RUN, ...TYPO_RUNS, STEP_RUN].map(run => ({ ...run, seenAt: run.finishedAt }))
   dataRoot = seedThreadDataRoot('cezar-e2e-thread-layout-', runs)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(dataRoot), stdio: 'ignore' },
