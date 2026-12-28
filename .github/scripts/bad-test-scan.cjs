@@ -22,7 +22,8 @@ const DEFAULT_ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_FILES = 15;
 const MAX_FILES_LIMIT = 100;
-const DEFAULT_MAX_BYTES = 240 * 1024;
+const DEFAULT_MAX_BATCHES = 10;
+const DEFAULT_MAX_BYTES = 120 * 1024;
 const DEFAULT_MAX_LINES = 8000;
 const DEFAULT_MAX_SINGLE_FILE_BYTES = 48 * 1024;
 const DEFAULT_MAX_COMPANION_BYTES = 16 * 1024;
@@ -64,6 +65,10 @@ const IGNORED_TEST_EXT_RE = /\.(?:snap|png|jpe?g|webp|gif|svg|ico|pdf|gz|zip|map
 const IGNORED_PATH_PREFIX_RE = /(?:^|\/)(?:node_modules|dist)\//;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
 
+function defaultNewFilesCursor() {
+  return { lastProcessedSha: null, pinnedBaseSha: null, pinnedTargetSha: null, resumeAfterPath: null };
+}
+
 function defaultState() {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -73,6 +78,7 @@ function defaultState() {
     pinnedTargetSha: null,
     resumeAfterPath: null,
     remainingCount: 0,
+    newFiles: defaultNewFilesCursor(),
     activeBatchId: null,
     lease: null,
     lastRunAt: null,
@@ -107,6 +113,16 @@ function normalizeOptionalString(value) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function normalizeNewFilesCursor(raw) {
+  const cursor = raw && typeof raw === 'object' ? raw : {};
+  return {
+    lastProcessedSha: normalizeSha(cursor.lastProcessedSha),
+    pinnedBaseSha: normalizeSha(cursor.pinnedBaseSha),
+    pinnedTargetSha: normalizeSha(cursor.pinnedTargetSha),
+    resumeAfterPath: normalizeOptionalString(cursor.resumeAfterPath),
+  };
+}
+
 function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return defaultState();
   const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
@@ -118,6 +134,7 @@ function normalizeState(raw) {
     pinnedTargetSha: normalizeSha(raw.pinnedTargetSha),
     resumeAfterPath: normalizeOptionalString(raw.resumeAfterPath),
     remainingCount: normalizeCount(raw.remainingCount),
+    newFiles: normalizeNewFilesCursor(raw.newFiles),
     activeBatchId: normalizeOptionalString(raw.activeBatchId),
     lease: normalizeLease(raw.lease),
     lastRunAt: typeof raw.lastRunAt === 'string' && !Number.isNaN(Date.parse(raw.lastRunAt)) ? raw.lastRunAt : null,
@@ -259,14 +276,13 @@ function prepareCompanion(rawCompanion, { maxBytes, maxLines, maxCompanionBytes,
 
 function prepareBatchEntry(file, loaded, { singleCap, maxBytes, maxLines, maxCompanionBytes, maxCompanionLines }) {
   if (loaded.content === null) {
-    return { skipped: { file, reason: loaded.diff === null ? 'unreadable diff and file content' : 'unreadable file content' } };
+    return { skipped: { file, reason: loaded.diff === null ? 'unreadable diff and file content' : 'deleted since the range, or unreadable' } };
   }
   const rawDiff = loaded.diff === null ? '(diff unavailable: git diff failed)' : String(loaded.diff ?? '');
   const rawContent = String(loaded.content ?? '');
-  const diffBudget = Math.floor(singleCap * 0.45);
-  const contentBudget = Math.max(1024, singleCap - diffBudget);
   const { diffLines, contentLines } = lineBudgetsFor(rawDiff, rawContent, maxLines);
-  const diff = boundText(rawDiff, diffBudget, diffLines);
+  const diff = boundText(rawDiff, Math.floor(singleCap * 0.45), diffLines);
+  const contentBudget = Math.max(1024, singleCap - Buffer.byteLength(diff.text, 'utf8'));
   const content = boundText(rawContent, contentBudget, contentLines);
   const testBytes = Buffer.byteLength(diff.text, 'utf8') + Buffer.byteLength(content.text, 'utf8');
   const testLines = countLines(diff.text) + countLines(content.text);
@@ -276,6 +292,7 @@ function prepareBatchEntry(file, loaded, { singleCap, maxBytes, maxLines, maxCom
   return {
     entry: {
       file,
+      isNew: Boolean(loaded.isNew),
       diff: diff.text,
       content: content.text,
       truncated: diff.truncated || content.truncated,
@@ -369,7 +386,7 @@ function buildAnthropicRequest(batch, options = {}) {
     const parts = [
       `FILE: ${scrubDelimiter(entry.file, boundary)}`,
       'DIFF:',
-      scrubDelimiter(entry.diff || '(no diff available)', boundary),
+      scrubDelimiter(entry.isNew ? '(new file: every line in CURRENT_CONTENT is new)' : entry.diff || '(no diff available)', boundary),
       'CURRENT_CONTENT:',
       scrubDelimiter(entry.content || '(empty)', boundary),
     ];
@@ -528,6 +545,10 @@ function batchMarkerFor(result) {
   return `<!-- bad-test-scan-batch: ${key} -->`;
 }
 
+function laneLabel(lane) {
+  return lane === 'new' ? 'new files' : 'changed files';
+}
+
 function renderRunSection(result) {
   const stamp = (result.runAt || new Date().toISOString()).replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
   const range = `${shortSha(result.rangeStart)}..${shortSha(result.targetSha)}`;
@@ -535,8 +556,9 @@ function renderRunSection(result) {
     batchMarkerFor(result),
     `### Run ${stamp} (\`${range}\`)`,
     '',
-    `- Scanned: ${result.scannedFiles.length} test file(s); remaining in batch: ${result.remainingFiles.length}; model: \`${result.model}\`.`,
+    `- Scanned: ${result.scannedFiles.length} test file(s); remaining ${laneLabel(result.lane)}: ${result.remainingFiles.length}; model: \`${result.model}\`.`,
   ];
+  if (result.readSha) lines.push(`- Files read at \`${shortSha(result.readSha)}\`.`);
   for (const note of result.notes ?? []) lines.push(`- Note: ${note}`);
   lines.push('');
   if (result.findings.length > 0) {
@@ -587,7 +609,7 @@ function renderScannedFilesList(scannedEntries) {
 }
 
 function formatNextResumeAfterLine(result) {
-  if (!result.dryRun || !Array.isArray(result.remainingFiles) || result.remainingFiles.length === 0 || !result.lastAttemptedPath) {
+  if (!result.dryRun || result.lane === 'new' || !Array.isArray(result.remainingFiles) || result.remainingFiles.length === 0 || !result.lastAttemptedPath) {
     return null;
   }
   const pinRange = result.rangeStart && result.targetSha
@@ -606,7 +628,8 @@ function renderReport(result) {
   }
   if (result.model) lines.push(`- **Model:** \`${result.model}\``);
   if (Array.isArray(result.scannedFiles)) {
-    lines.push(`- **Batch:** ${result.scannedFiles.length} file(s) scanned, ${(result.remainingFiles ?? []).length} remaining`);
+    lines.push(`- **Batch:** ${result.scannedFiles.length} file(s) scanned, ${(result.remainingFiles ?? []).length} ${laneLabel(result.lane)} remaining`);
+    if (result.readSha) lines.push(`- **Files read at:** \`${shortSha(result.readSha)}\``);
   }
   const nextResumeLine = formatNextResumeAfterLine(result);
   if (nextResumeLine) lines.push(nextResumeLine);
@@ -620,6 +643,15 @@ function renderReport(result) {
     lines.push('', ...renderFindingsTable(result.findings));
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** Render every batch of one run, with run totals first when there is more than one batch. */
+function renderRunReport(results) {
+  const reports = results.map(renderReport);
+  if (results.length < 2) return reports.join('');
+  const files = results.reduce((sum, result) => sum + result.scannedFiles.length, 0);
+  const candidates = results.reduce((sum, result) => sum + result.findings.length, 0);
+  return [`Run total: ${results.length} batches, ${files} file(s) scanned, ${candidates} candidate(s).\n`, ...reports].join('\n');
 }
 
 function initialIssueTemplate(state) {
@@ -673,6 +705,10 @@ function isLeaseActive(lease, currentRunId, nowMs) {
   return ageMs >= 0 && ageMs < LEASE_TTL_MS;
 }
 
+function splitNul(out) {
+  return out.split('\0').filter(Boolean);
+}
+
 function createGitClient(cwd = process.cwd()) {
   const exec = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
   return {
@@ -699,8 +735,18 @@ function createGitClient(cwd = process.cwd()) {
       return roots[0] ?? headSha;
     },
     changedFiles(fromSha, toSha) {
-      const out = exec(['diff', '--name-only', '--diff-filter=ACMR', '--no-renames', '-z', fromSha, toSha]);
-      return out.split('\0').filter(Boolean);
+      return splitNul(exec(['diff', '--name-only', '--diff-filter=ACMR', '--no-renames', '-z', fromSha, toSha]));
+    },
+    /** Every add, edit and delete of each file in the range, newest first: Map of path to statuses such as 'MA'. */
+    fileEvents(fromSha, toSha) {
+      const fields = splitNul(exec([
+        'log', '--format=', '--name-status', '--first-parent', '-m', '--no-renames', '-z', `${fromSha}..${toSha}`,
+      ]));
+      const events = new Map();
+      for (let i = 0; i + 1 < fields.length; i += 2) {
+        events.set(fields[i + 1], (events.get(fields[i + 1]) ?? '') + fields[i].trim());
+      }
+      return events;
     },
     fileDiff(fromSha, toSha, filePath) {
       try { return exec(['diff', '--no-color', '--no-ext-diff', fromSha, toSha, '--', filePath]); } catch { return null; }
@@ -801,17 +847,40 @@ function resolveResumeBase(git, state) {
 }
 
 function staleHeadReason(git, state, headSha) {
-  if (state.lastProcessedSha && state.lastProcessedSha !== headSha && git.isAncestor(headSha, state.lastProcessedSha)) {
-    return `Checked-out HEAD \`${shortSha(headSha)}\` is older than saved cursor \`${shortSha(state.lastProcessedSha)}\`; skipping stale rerun without writing.`;
-  }
-  if (state.pinnedTargetSha && state.pinnedTargetSha !== headSha && git.isAncestor(headSha, state.pinnedTargetSha)) {
-    return `Checked-out HEAD \`${shortSha(headSha)}\` is older than pinned target \`${shortSha(state.pinnedTargetSha)}\`; skipping stale rerun without writing.`;
+  const isBehind = (sha) => Boolean(sha) && sha !== headSha && git.isAncestor(headSha, sha);
+  for (const cursor of [state, state.newFiles]) {
+    if (isBehind(cursor.lastProcessedSha)) {
+      return `Checked-out HEAD \`${shortSha(headSha)}\` is older than saved cursor \`${shortSha(cursor.lastProcessedSha)}\`; skipping stale rerun without writing.`;
+    }
+    if (isBehind(cursor.pinnedTargetSha)) {
+      return `Checked-out HEAD \`${shortSha(headSha)}\` is older than pinned target \`${shortSha(cursor.pinnedTargetSha)}\`; skipping stale rerun without writing.`;
+    }
   }
   return null;
 }
 
 function sortedTestFiles(git, fromSha, toSha) {
   return [...new Set(git.changedFiles(fromSha, toSha).filter(isTestPath))].sort();
+}
+
+/**
+ * The lanes select by history, not by net diff: a net diff hides a file that was edited and then
+ * reverted, or deleted and added again, although an earlier scan read another version of it.
+ */
+function testFilesByEvents(git, fromSha, toSha, matches) {
+  return [...git.fileEvents(fromSha, toSha)]
+    .filter(([file, events]) => isTestPath(file) && !events.startsWith('D') && matches(events))
+    .map(([file]) => file)
+    .sort();
+}
+
+function newTestFiles(git, fromSha, toSha) {
+  return testFilesByEvents(git, fromSha, toSha, (events) => events.includes('A'));
+}
+
+/** Test files with any event but one add, which the new-files lane already covers. */
+function editedTestFiles(git, fromSha, toSha) {
+  return testFilesByEvents(git, fromSha, toSha, (events) => events !== 'A');
 }
 
 function resolveCommit(git, ref) {
@@ -852,19 +921,22 @@ function resolveTargetOverridePlan({ git, targetSha, baseShaOverride, resumeAfte
   return { rangeStart, targetSha, pendingFiles, resumeAfterPath, resumed: false, notes };
 }
 
-function resolveBatchPlan({ git, state, headSha, baseShaOverride, resumeAfterOverride = '' }) {
+function resolveOverrideBase(git, headSha, baseShaOverride, notes) {
+  const resolved = resolveCommit(git, baseShaOverride);
+  if (resolved && git.isAncestor(resolved, headSha)) {
+    notes.push(`Using manual base_sha override \`${shortSha(resolved)}\`.`);
+    return resolved;
+  }
+  const fallback = git.fallbackBase(headSha);
+  notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
+  return fallback;
+}
+
+function resolveBatchPlan({ git, state, headSha, baseShaOverride = '', resumeAfterOverride = '', listFiles = sortedTestFiles }) {
   const notes = [];
   if (baseShaOverride) {
-    const resolved = resolveCommit(git, baseShaOverride);
-    let rangeStart;
-    if (resolved && git.isAncestor(resolved, headSha)) {
-      rangeStart = resolved;
-      notes.push(`Using manual base_sha override \`${shortSha(resolved)}\`.`);
-    } else {
-      rangeStart = git.fallbackBase(headSha);
-      notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of HEAD; fell back to \`${shortSha(rangeStart)}\`.`);
-    }
-    const allFiles = sortedTestFiles(git, rangeStart, headSha);
+    const rangeStart = resolveOverrideBase(git, headSha, baseShaOverride, notes);
+    const allFiles = listFiles(git, rangeStart, headSha);
     const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
     return { rangeStart, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
   }
@@ -873,7 +945,7 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride, resumeAfterOve
     const pinnedValid = resolveCommit(git, state.pinnedTargetSha) && git.isAncestor(state.pinnedTargetSha, headSha);
     if (pinnedValid) {
       const start = resolveResumeBase(git, state);
-      const allFiles = sortedTestFiles(git, start, state.pinnedTargetSha);
+      const allFiles = listFiles(git, start, state.pinnedTargetSha);
       if (resumeAfterOverride) {
         const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
         return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles, resumeAfterPath, resumed: true, notes };
@@ -887,22 +959,84 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride, resumeAfterOve
 
   if (state.lastProcessedSha) {
     if (git.isAncestor(state.lastProcessedSha, headSha)) {
-      const allFiles = sortedTestFiles(git, state.lastProcessedSha, headSha);
+      const allFiles = listFiles(git, state.lastProcessedSha, headSha);
       const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
       return { rangeStart: state.lastProcessedSha, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
     }
     const fallback = git.fallbackBase(headSha);
     notes.push(`Cursor \`${shortSha(state.lastProcessedSha)}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
-    const allFiles = sortedTestFiles(git, fallback, headSha);
+    const allFiles = listFiles(git, fallback, headSha);
     const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
     return { rangeStart: fallback, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
   }
 
   const fallback = git.fallbackBase(headSha);
   notes.push(`No prior cursor found; initialized scan window from \`${shortSha(fallback)}\`.`);
-  const allFiles = sortedTestFiles(git, fallback, headSha);
+  const allFiles = listFiles(git, fallback, headSha);
   const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
   return { rangeStart: fallback, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
+}
+
+function completedCursor(targetSha) {
+  return { lastProcessedSha: targetSha, pinnedBaseSha: null, pinnedTargetSha: null, resumeAfterPath: null };
+}
+
+/** Write a cursor change to the lane that owns it. */
+function withLaneCursor(state, lane, cursor) {
+  return lane === 'new' ? { ...state, newFiles: { ...state.newFiles, ...cursor } } : { ...state, ...cursor };
+}
+
+function planLane({ git, state, headSha, listFiles, lane, scannedInRun }) {
+  const planFrom = (cursor) => {
+    const plan = resolveBatchPlan({ git, state: cursor, headSha, listFiles });
+    // Every batch of a run reads the same HEAD, so a second scan of a file would repeat the first.
+    return { ...plan, pendingFiles: plan.pendingFiles.filter((file) => !scannedInRun.has(file)), lane };
+  };
+  let plan = planFrom(state);
+  // A pinned range with nothing left must not hide the commits after it.
+  while (plan.pendingFiles.length === 0 && plan.targetSha !== headSha) {
+    plan = planFrom({ ...state, ...completedCursor(plan.targetSha) });
+  }
+  return plan;
+}
+
+/** The changed-files cursor with a start that later commits cannot move, as the HEAD~25 fallback would. */
+function anchorChangedCursor(git, state, headSha) {
+  if (state.pinnedTargetSha && git.isAncestor(state.pinnedTargetSha, headSha)) return state;
+  const last = state.lastProcessedSha;
+  return { ...state, ...completedCursor(last && git.isAncestor(last, headSha) ? last : git.fallbackBase(headSha)) };
+}
+
+/** New test files always go first; edited files get the batches that are left. */
+function resolveLanePlan({ git, state, headSha, scannedInRun }) {
+  const { newFiles } = state;
+  const anchored = anchorChangedCursor(git, state, headSha);
+  const started = newFiles.lastProcessedSha || newFiles.pinnedTargetSha;
+  const newCursor = started ? newFiles : completedCursor(
+    anchored.pinnedTargetSha ? resolveResumeBase(git, anchored) : anchored.lastProcessedSha,
+  );
+  const newPlan = planLane({ git, state: newCursor, headSha, listFiles: newTestFiles, lane: 'new', scannedInRun });
+  if (newPlan.pendingFiles.length > 0) return { state: anchored, plan: newPlan };
+  return {
+    state: withLaneCursor(state, 'new', completedCursor(headSha)),
+    plan: planLane({ git, state, headSha, listFiles: editedTestFiles, lane: 'changed', scannedInRun }),
+  };
+}
+
+function resolveScanPlan({ git, cfg, state, headSha }) {
+  const { scannedInRun } = cfg;
+  if (cfg.resumeAfterOverride) {
+    const plan = resolveBatchPlan({
+      git, state, headSha, baseShaOverride: cfg.baseShaOverride, resumeAfterOverride: cfg.resumeAfterOverride,
+    });
+    return { state, plan };
+  }
+  if (!cfg.baseShaOverride) return resolveLanePlan({ git, state, headSha, scannedInRun });
+  const notes = [];
+  const base = resolveOverrideBase(git, headSha, cfg.baseShaOverride, notes);
+  const restarted = { ...state, ...completedCursor(base), newFiles: defaultNewFilesCursor() };
+  const resolved = resolveLanePlan({ git, state: restarted, headSha, scannedInRun });
+  return { ...resolved, plan: { ...resolved.plan, notes: [...notes, ...resolved.plan.notes] } };
 }
 
 async function readFreshIssueBody(github, issue) {
@@ -996,6 +1130,8 @@ function resolveScanConfig(options) {
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     boundary: options.boundary,
     batchId: options.batchId,
+    firstBatch: options.firstBatch ?? true,
+    scannedInRun: options.scannedInRun ?? new Set(),
   };
 }
 
@@ -1005,10 +1141,7 @@ function emptyBatchState(state, targetSha, nowIso) {
     consecutiveEmptyRuns,
     nextState: {
       ...state,
-      lastProcessedSha: targetSha,
-      pinnedBaseSha: null,
-      pinnedTargetSha: null,
-      resumeAfterPath: null,
+      ...completedCursor(targetSha),
       remainingCount: 0,
       activeBatchId: null,
       lease: null,
@@ -1093,18 +1226,17 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     notes.push(`Dropped ${parsedFindings.dropped} invalid or out-of-batch finding(s) from model output.`);
   }
   const batchComplete = selection.remainingFiles.length === 0;
+  const cursor = batchComplete
+    ? completedCursor(plan.targetSha)
+    : { pinnedBaseSha: plan.rangeStart, pinnedTargetSha: plan.targetSha, resumeAfterPath: selection.lastAttemptedPath };
   const nextState = {
-    ...state,
-    lastProcessedSha: batchComplete ? plan.targetSha : state.lastProcessedSha,
-    pinnedBaseSha: batchComplete ? null : plan.rangeStart,
-    pinnedTargetSha: batchComplete ? null : plan.targetSha,
-    resumeAfterPath: batchComplete ? null : selection.lastAttemptedPath,
-    remainingCount: selection.remainingFiles.length,
+    ...withLaneCursor(state, plan.lane, cursor),
+    remainingCount: plan.lane === 'new' ? state.remainingCount : selection.remainingFiles.length,
     activeBatchId: null,
     lease: null,
     lastRunAt: cfg.nowIso,
     stats: {
-      runs: state.stats.runs + 1,
+      runs: state.stats.runs + (cfg.firstBatch ? 1 : 0),
       consecutiveEmptyRuns: 0,
       totalCandidates: state.stats.totalCandidates + parsedFindings.findings.length,
     },
@@ -1117,6 +1249,8 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     batchId,
     rangeStart: plan.rangeStart,
     targetSha: plan.targetSha,
+    readSha: plan.readSha,
+    lane: plan.lane,
     model: cfg.model,
     issueNumber: currentIssue?.number ?? null,
     runAt: cfg.nowIso,
@@ -1199,11 +1333,12 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
 function buildLeasedPlanState(state, plan, cfg) {
   const batchId = (plan.resumed && state.activeBatchId) ? state.activeBatchId : (cfg.batchId || crypto.randomUUID());
   const leased = {
-    ...state,
-    pinnedBaseSha: plan.rangeStart,
-    pinnedTargetSha: plan.targetSha,
-    resumeAfterPath: plan.resumeAfterPath,
-    remainingCount: plan.pendingFiles.length,
+    ...withLaneCursor(state, plan.lane, {
+      pinnedBaseSha: plan.rangeStart,
+      pinnedTargetSha: plan.targetSha,
+      resumeAfterPath: plan.resumeAfterPath,
+    }),
+    remainingCount: plan.lane === 'new' ? state.remainingCount : plan.pendingFiles.length,
     activeBatchId: batchId,
     lease: { runId: cfg.runId, startedAt: cfg.nowIso },
   };
@@ -1234,14 +1369,30 @@ async function loadScanContext({ cfg, git, options, headSha }) {
   const issue = await github.findTriageIssue();
   const guarded = checkScanGuards({ cfg, git, issue, headSha });
   if (guarded.abort) return { abort: guarded.abort };
-  const state = guarded.state;
-  const plan = resolveBatchPlan({
-    git, state, headSha, baseShaOverride: cfg.baseShaOverride, resumeAfterOverride: cfg.resumeAfterOverride,
-  });
-  return { github, issue, state, plan };
+  const resolved = resolveScanPlan({ git, cfg, state: options.dryRunState ?? guarded.state, headSha });
+  // Read today's file, not the pinned one, so a candidate that main already fixed is not reported.
+  return { github, issue, state: resolved.state, plan: { ...resolved.plan, readSha: headSha } };
 }
 
-/** Run one bounded scan cycle with injectable git, github, and fetch dependencies. */
+function createEntryReader(git, plan) {
+  const readSha = plan.readSha ?? plan.targetSha;
+  return (file) => {
+    const content = git.showFile(readSha, file);
+    const isNew = git.showFile(plan.rangeStart, file) === null;
+    return {
+      isNew,
+      content,
+      // The diff of a new file repeats its content and halves the room for it.
+      diff: isNew ? '' : git.fileDiff(plan.rangeStart, readSha, file),
+      companion: content === null ? null : loadCompanion(git, readSha, file),
+    };
+  };
+}
+
+/**
+ * Run one bounded batch with injectable git, github, and fetch dependencies.
+ * Returns null when a follow-up batch of the same run finds nothing left to scan.
+ */
 async function runScan(options = {}) {
   const cfg = resolveScanConfig(options);
   if (cfg.targetShaOverride && !cfg.dryRun) {
@@ -1265,17 +1416,16 @@ async function runScan(options = {}) {
   const { github, issue, state, plan } = ctx;
   const notes = [...plan.notes];
   if (plan.pendingFiles.length === 0) {
+    if (!cfg.firstBatch) {
+      if (!cfg.dryRun) await persistIssueState(github, issue, { ...state, ...completedCursor(plan.targetSha), remainingCount: 0 }, null);
+      return null;
+    }
     return handleEmptyBatch({ cfg, github, issue, headSha, plan, state, notes });
   }
 
   const selection = selectNextBatch(
     plan.pendingFiles,
-    (file) => {
-      const content = git.showFile(plan.targetSha, file);
-      const diff = git.fileDiff(plan.rangeStart, plan.targetSha, file);
-      const companion = content === null ? null : loadCompanion(git, plan.targetSha, file);
-      return { diff, content, companion };
-    },
+    createEntryReader(git, plan),
     {
       maxFiles: cfg.maxFiles,
       maxBytes: cfg.maxBytes,
@@ -1319,15 +1469,42 @@ async function runScan(options = {}) {
   return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, batchId, parsedFindings, notes });
 }
 
+/**
+ * Run batches until nothing is left or the batch cap is reached. Each batch saves its own cursor,
+ * so a failure loses only the batch it happened in. Runs with target_sha or resume_after stay one
+ * batch: the operator pages through them.
+ */
+async function runScanBatches(options = {}) {
+  const cfg = resolveScanConfig(options);
+  const maxBatches = cfg.targetShaOverride || cfg.resumeAfterOverride ? 1 : options.maxBatches ?? DEFAULT_MAX_BATCHES;
+  const results = [];
+  const scannedInRun = new Set();
+  while (results.length < maxBatches) {
+    const previous = results.at(-1);
+    const followUp = previous
+      ? { firstBatch: false, scannedInRun, baseShaOverride: '', ...(cfg.dryRun ? { dryRunState: previous.state } : {}) }
+      : {};
+    try {
+      const result = await runScan({ ...options, ...followUp });
+      if (result === null) break;
+      results.push(result);
+      for (const file of result.scannedFiles) scannedInRun.add(file);
+    } catch (error) {
+      if (!previous) throw error;
+      results.push(buildAbortResult('error-batch-failed', cfg, { error: error.message }));
+    }
+    if (results.at(-1).status !== 'scanned') break;
+  }
+  return results;
+}
+
 async function main({ env = process.env, stdout = process.stdout } = {}) {
-  const result = await runScan({ env });
-  const markdown = renderReport(result);
+  const results = await runScanBatches({ env });
+  const markdown = renderRunReport(results);
   stdout.write(markdown);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, markdown);
-  if (result.status === 'error-malformed-output' || result.status === 'error-malformed-state') {
-    process.exitCode = 1;
-  }
-  return result;
+  if (results.at(-1).status.startsWith('error-')) process.exitCode = 1;
+  return results;
 }
 
 if (require.main === module) {
@@ -1343,6 +1520,7 @@ module.exports = {
   ISSUE_TITLE,
   ISSUE_LABEL,
   DEFAULT_MODEL,
+  DEFAULT_MAX_BATCHES,
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_LINES,
   DEFAULT_MAX_SINGLE_FILE_BYTES,
@@ -1360,8 +1538,11 @@ module.exports = {
   extractResponseMetadata,
   parseFindings,
   renderReport,
+  renderRunReport,
   mergeIssueBody,
+  createGitClient,
   createGitHubClient,
   runScan,
+  runScanBatches,
   main,
 };
