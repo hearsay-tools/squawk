@@ -37,7 +37,7 @@ export interface GithubTasks {
  */
 export function useGithubTasks(repo: string | undefined, except?: string): GithubTasks {
   const scope = useQueryScope()
-  const runs = useProjectRuns(scope, true).data
+  const runs = useProjectRuns(scope, true, undefined, true).data
   return useMemo(() => {
     const others = runs?.filter(({ id }) => id !== except)
     return { runs: others, newest: newestIssueTasks(others ?? [], repo, scope) }

@@ -1,15 +1,17 @@
-import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { focusManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { useProjectRuns } from '@/api/queries'
 import { newTaskContentKey, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
 import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { runStatusPresentation } from '@/lib/status-semantics'
-import { installApiRoutes, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
+import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 import { canStartTask, useGithubTasks, useItemTask } from './use-github-row-tasks'
@@ -35,6 +37,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   resetNewTaskContent()
   routes.restore()
 })
@@ -45,9 +48,8 @@ const list = (...runs: RunRecord[]) => act(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
 })
 const started = (item: NewTaskItem, listed: boolean) => act(() => updateNewTaskContent(newTaskContentKey(newTaskDraftId('default', item)), { started: { runId: 'new', listed } }))
-const show = (item: NewTaskItem, except?: string) => renderHook(() => useItemTask(item, useGithubTasks(REPO, except)), {
-  wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
-}).result
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+const show = (item: NewTaskItem, except?: string) => renderHook(() => useItemTask(item, useGithubTasks(REPO, except)), { wrapper }).result
 
 it('is the newest live task of an issue, and can start the next one when it is over', async () => {
   const old = ofIssue('old')
@@ -72,6 +74,43 @@ it('is unknown for an issue until the list of tasks is read', async () => {
   await list()
   expect(task.current).toBeNull()
   expect(show(PR).current).toBeNull()
+})
+
+it('reads a list that failed again by itself, but not one that the server refused', async () => {
+  vi.useFakeTimers()
+  const runsPath = /\/run-summaries(\?|$)/
+  const answers = [jsonResponse({ error: 'down' }, 500), jsonResponse({ error: 'down' }, 500), jsonResponse([])]
+  const reads = () => routes.requests.filter(({ url }) => runsPath.test(url)).length
+  routes.prepend({ path: runsPath, respond: () => answers.shift() ?? jsonResponse({ error: 'no' }, 403) })
+  const task = show(ISSUE)
+  // The client tries a failed read once more after a second.
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  expect(client.getQueryState(LIST)?.status).toBe('error')
+  expect(task.current).toBe('unknown')
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  expect(task.current).toBeNull()
+  expect(reads()).toBe(3)
+  await act(() => client.invalidateQueries({ queryKey: LIST }))
+  expect(client.getQueryState(LIST)?.status).toBe('error')
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  expect(reads()).toBe(4)
+})
+
+it.each<[string, () => unknown, boolean]>([
+  ['a page that only shows the list', () => useProjectRuns('default'), true],
+  ['a GitHub page in a hidden tab', () => useGithubTasks(REPO), false],
+])('does not read a failed list again for %s', async (_name, read, shownTab) => {
+  vi.useFakeTimers()
+  focusManager.setFocused(shownTab)
+  onTestFinished(() => focusManager.setFocused(undefined))
+  routes.prepend({ path: /\/run-summaries(\?|$)/, respond: () => jsonResponse({ error: 'down' }, 500) })
+  renderHook(read, { wrapper })
+  const reads = () => routes.requests.filter(({ url }) => url.includes('/run-summaries')).length
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  const first = reads()
+  expect(first).toBeGreaterThan(0)
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  expect(reads()).toBe(first)
 })
 
 it.each([['an issue', ISSUE], ['a pull request', PR]])('is the task that just started from %s, until the list decides', async (_name, item) => {

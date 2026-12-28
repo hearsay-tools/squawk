@@ -53,14 +53,14 @@ export function useStartTask({ kind, number, title, url }: NewTaskItem): () => v
 }
 
 /** Start task, or the button that waits for the list of tasks. */
-export function StartTaskButton({ item, task, place }: { item: NewTaskItem; task: ItemTaskState; place: 'header' | 'row' }) {
+export function StartTaskButton({ item, task, place, quiet = false }: { item: NewTaskItem; task: ItemTaskState; place: 'header' | 'row'; quiet?: boolean }) {
   const start = useStartTask(item)
   const unknown = task === 'unknown'
   return (
     <Button
-      type="button" variant={task === null ? 'primary' : 'outline'} size="sm" data-action={`gh-${place}-start`}
+      type="button" variant={task === null && !quiet ? 'primary' : 'outline'} size="sm" data-action={`gh-${place}-start`}
       disabled={unknown}
-      title={unknown ? 'The tasks of this project did not load yet' : `Write a task for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
+      title={unknown ? 'Waits for the tasks of this project. If a read fails, the page tries again.' : `Write a task for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
       onClick={start}
     >
       <PlayIcon aria-hidden="true" className="size-3.5" />
@@ -70,18 +70,20 @@ export function StartTaskButton({ item, task, place }: { item: NewTaskItem; task
 }
 
 /** The primary action of an item, the same at every place: its task, then Start task when the item can
- *  start one. `compact` has room for one button, so the page shows Start task for a finished task. */
-export function ItemStartAction({ item, task, place = 'header', compact = false }: {
+ *  start one. `compact` has room for one button, so the page shows Start task for a finished task.
+ *  `quiet`: the page is that of a task that still works on the item, so a second one is not the main action. */
+export function ItemStartAction({ item, task, place = 'header', compact = false, quiet = false }: {
   item: NewTaskItem
   task: ItemTaskState
   place?: 'header' | 'row'
   compact?: boolean
+  quiet?: boolean
 }) {
   const known = task === 'unknown' ? null : task
   return (
     <>
       {known ? <ItemTaskButton task={known} compact={compact} action={`gh-${place}-view-task`} /> : null}
-      {known === null || (canStartTask(task) && !compact) ? <StartTaskButton item={item} task={task} place={place} /> : null}
+      {known === null || (canStartTask(task) && !compact) ? <StartTaskButton item={item} task={task} place={place} quiet={quiet} /> : null}
     </>
   )
 }

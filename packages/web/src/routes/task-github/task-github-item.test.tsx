@@ -81,6 +81,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 let paths: string[] = []
+let run: Partial<RunRecord>
 /** What the item route answers; `undefined` leaves it pending forever. */
 let item: ((path: string) => Response) | undefined
 /** What the lazy checks route answers; `undefined` leaves it pending forever. */
@@ -90,6 +91,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   paths = []
+  run = RUN
   item = undefined
   checks = undefined
   localStorage.clear()
@@ -100,7 +102,7 @@ beforeEach(() => {
       paths.push(path)
       if (path === '/api/v1/health') return json(HEALTH)
       if (path === '/api/v1/projects') return json(REGISTRY)
-      if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(RUN)
+      if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(run)
       if (path.includes('/github/items/') && item) return item(path)
       if (path.includes('/github/checks') && checks) return checks(path)
       // Everything else stays pending: this file is about the item route, not the shell's data.
@@ -188,8 +190,11 @@ describe('TaskGithubItemRoute', () => {
     /** The tasks of the project, as the server lists them. */
     const serveTasks = (...tasks: Partial<RunRecord>[]) => {
       const originalFetch = globalThis.fetch
-      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        /\/run-summaries(\?|$)/.test(String(input)) ? json(tasks.map((task) => summaryOf({ ...RUN, ...task }))) : originalFetch(input, init)))
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (/\/run-summaries(\?|$)/.test(String(input))) return json(tasks.map((task) => summaryOf({ ...RUN, ...task })))
+        if (String(input).includes('/github?')) return json({ available: true, repo: REPO.replace('https://github.com/', ''), syncedAt: '', issues: [issue], prs: [] })
+        return originalFetch(input, init)
+      }))
     }
 
     it.each([['issue', 7], ['pr', 5]] as const)('is on the %s tab, and the task of the tab does not count', async (kind, number) => {
@@ -201,6 +206,15 @@ describe('TaskGithubItemRoute', () => {
       expect(paths.some((path) => path.endsWith('/workflows'))).toBe(false)
     })
 
+    it.each([[RUN_STATUS.running, 'outline'], [RUN_STATUS.done, 'primary']])('with the task of the tab %s is a button of the kind %s', async (status, variant) => {
+      run = { ...RUN, status }
+      item = () => json({ available: true, item: issue })
+      serveTasks(run)
+      renderAt('/p/other/tasks/r1/issue/7')
+      await waitFor(() => expect((action('start') as HTMLButtonElement | null)?.disabled).toBe(false), { timeout: 10_000 })
+      expect((action('start') as HTMLElement).dataset.variant).toBe(variant)
+    })
+
     it('shows another task that works on the issue', async () => {
       item = () => json({ available: true, item: issue })
       serveTasks({}, { id: 'r2', status: RUN_STATUS.running })
@@ -208,8 +222,8 @@ describe('TaskGithubItemRoute', () => {
       await waitFor(() => expect(action('view-task')?.getAttribute('href')).toBe('/p/other/tasks/r2'), { timeout: 10_000 })
       expect(action('start')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Open GitHub issue' }))
-      await waitFor(() => expect(document.querySelector('[data-slot="gh-back-row"] [data-action="gh-header-view-task"]')).not.toBeNull())
-    })
+      await waitFor(() => expect(document.querySelector('[data-slot="gh-back-row"] [data-action="gh-header-view-task"]')).not.toBeNull(), { timeout: 10_000 })
+    }, 20_000)
   })
 
   it('shows the detail skeleton under the header while the item loads', async () => {

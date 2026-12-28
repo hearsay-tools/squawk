@@ -1,14 +1,18 @@
 import { execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
-import { BAR_NEW_TASK, waitForBar } from './desktop-bar.testkit'
+import { BAR_NEW_TASK, NEW_TASK_PANEL as panel, waitForBar } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { openItemPanel, openSourceMenu, PANEL_PROMPT as prompt, waitForPanel as waitForPanelOf, waitForPanelPrompt } from './new-task-panel.testkit'
 import { pathShown } from './route-shown'
-import { waitForSettledSample } from './visual-ready'
+import { seedRuns } from './seed-runs'
+import { clickInView, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 // The New task panel beside the page (.ai/specs/2026-12-27-hangar-intake-new-task.md §7): what only a
@@ -18,10 +22,13 @@ let browser: AgentBrowser
 let server: ChildProcess
 let dataRoot: string
 let baseUrl: string
+let project: string
 let settings: string
 
-const panel = '[data-slot="new-task-panel"]'
-const prompt = `${panel} textarea`
+/** The items of the dry-run forge. */
+const ISSUE = 142
+const PR = 128
+const REPORT_TASK = randomUUID()
 const close = `${panel} [aria-label="Close"]`
 const attachment = `${panel} [aria-label="Remove notes.txt"]`
 
@@ -32,13 +39,18 @@ beforeAll(async () => {
   git('config', 'user.email', 'e2e@cezar.test')
   git('config', 'user.name', 'cezar e2e')
   writeFileSync(join(dataRoot, 'README.md'), '# new-task panel e2e fixture repo\n', 'utf8')
+  writeFileSync(join(dataRoot, 'report.html'), '<!doctype html><title>Report</title><h1>Quarterly results</h1>', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
+  git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
+  mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
+  seedRuns(dataRoot, [makeRunRecord({ id: REPORT_TASK, task: 'Write the report.', title: 'Write the report', status: RUN_STATUS.done })])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(dataRoot), stdio: 'ignore' },
   )
   baseUrl = await waitForFixtureServer(server)
-  settings = `/p/${await bootProjectId(baseUrl)}/settings`
+  project = `/p/${await bootProjectId(baseUrl)}`
+  settings = `${project}/settings`
   browser = AgentBrowser.open(`new-task-panel-${process.pid}`)
 }, 180_000)
 
@@ -55,8 +67,8 @@ beforeEach(() => {
   waitForBar(browser)
 })
 
-const waitForPanel = (open: boolean) => browser.waitForFunction(`(document.querySelector('${panel}') !== null) === ${open}`)
-const promptFocused = () => browser.waitForFunction(`document.activeElement === document.querySelector('${prompt}') && !document.activeElement.disabled`)
+const waitForPanel = (open: boolean) => waitForPanelOf(browser, open)
+const promptFocused = () => waitForPanelPrompt(browser)
 
 function openPanel() {
   browser.click(BAR_NEW_TASK)
@@ -136,9 +148,7 @@ it('after a reload the panel and its text are there, and X and then Back go one 
 
 it('Escape in an open menu of the form closes only the menu', () => {
   openPanel()
-  browser.click(`${panel} [data-slot="source-pill"]`)
-  browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') !== null`)
-  browser.waitForFunction(`document.activeElement.dataset.slot === 'command-input'`)
+  openSourceMenu(browser)
   browser.press('Escape')
   browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') === null`)
   waitForPanel(true)
@@ -168,3 +178,78 @@ it('Start closes the panel, the page stays, and the notice opens the task', asyn
   const id = pathShown(browser, path => path.includes('/tasks/')).split('/').pop() ?? ''
   expect((await getJson<{ task: string }>(`${baseUrl}/api/v1/runs/${id}`)).task).toBe('Tell me what the README says.')
 }, 90_000)
+
+const openTask = (place: 'header' | 'row') => `[data-action="gh-${place}-view-task"]`
+/** Start refuses while the skills and workflows load. */
+const start = () => {
+  browser.waitForFunction(`document.querySelector('${panel} [data-slot="source-pill"]')?.disabled === false`)
+  browser.click(`${panel} [aria-label="Start task"]`)
+  waitForPanel(false)
+}
+/** The task that the shown item links to. It is running, or it is already over. */
+const linkedTask = async (place: 'header' | 'row') => {
+  const id = browser.waitForValue<string>(`document.querySelector('${openTask(place)}')?.getAttribute('href').split('/').pop()`)
+  return getJson<{ id: string; task: string; issueNumber?: number }>(`${baseUrl}/api/v1/runs/${id}`)
+}
+
+it('the issue page scrolls beside the panel, and a task that starts there shows on the issue', async () => {
+  browser.setViewport(1440, 500)
+  browser.goto(`${baseUrl}${project}/github/issues/${ISSUE}`)
+  browser.waitForFunction(`document.querySelector('[data-slot="gh-thread"]') !== null`)
+  openItemPanel(browser)
+  const place = waitForSettledSample<{ x: number; scrolls: boolean; beside: boolean }>(browser, `(() => {
+    const main = document.querySelector('[data-slot="main"]'), box = main.getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), scrolls: main.scrollHeight > main.clientHeight, beside: box.right <= document.querySelector('${panel}').getBoundingClientRect().left + 1 };
+  })()`)
+  expect(place).toMatchObject({ scrolls: true, beside: true })
+  await browser.wheelAt(place.x, 300, 200)
+  browser.waitForFunction(`document.querySelector('[data-slot="main"]').scrollTop > 0`)
+  // To look at an item or to open its panel starts nothing.
+  expect(browser.count(openTask('header'))).toBe(0)
+
+  browser.fill(prompt, 'Keep the session after a reload.')
+  start()
+  pathShown(browser, `${project}/github/issues/${ISSUE}`)
+  const task = await linkedTask('header')
+  expect(task.issueNumber).toBe(ISSUE)
+  expect(task.task).toContain('Keep the session after a reload.')
+  expect(task.task).toContain(`https://github.com/mock/repo/issues/${ISSUE}`)
+
+  browser.goto(`${baseUrl}${project}/github?filter=all`)
+  const row = `[data-slot="gh-row"][data-number="${ISSUE}"]`
+  browser.waitForFunction(`document.querySelector('${row}') !== null`)
+  clickInView(browser, row)
+  expect((await linkedTask('row')).id).toBe(task.id)
+}, 90_000)
+
+it('a task that starts from a pull request has the link to it, and its page links to the task', async () => {
+  browser.goto(`${baseUrl}${project}/github/prs/${PR}`)
+  openItemPanel(browser)
+  browser.fill(prompt, 'Make the test stable.')
+  start()
+  const { task } = await linkedTask('header')
+  expect(task).toContain('Make the test stable.')
+  expect(task).toContain(`https://github.com/mock/repo/pull/${PR}`)
+  pathShown(browser, `${project}/github/prs/${PR}`)
+}, 90_000)
+
+it.each([390, 700])('at %i px it stands above the full-screen report page', (width) => {
+  browser.setViewport(width, 844)
+  browser.goto(`${baseUrl}${project}/tasks/${REPORT_TASK}/report?path=report.html`)
+  browser.waitForFunction(`document.querySelector('[data-slot="html-report-frame"]') !== null && window.__cezIdle === true`)
+  browser.press('c')
+  promptFocused()
+  // A hit test skips what is inert, and the page below the dialog is: read it with all in use.
+  const top = waitForSettledSample<{ reader: string; hits: boolean[] }>(browser, `(() => {
+    const panel = document.querySelector('${panel}'), box = panel.getBoundingClientRect();
+    const off = [...document.querySelectorAll('[inert]')];
+    for (const element of off) element.removeAttribute('inert');
+    const at = (x, y) => panel.contains(document.elementFromPoint(x, y));
+    const hits = [0.02, 0.5, 0.98].flatMap(y => [0.02, 0.5, 0.98].map(x => at(box.left + box.width * x, box.top + box.height * y)));
+    for (const element of off) element.setAttribute('inert', '');
+    return { reader: getComputedStyle(document.querySelector('[data-route="task-report"]')).position, hits };
+  })()`)
+  expect(top).toEqual({ reader: 'fixed', hits: Array(9).fill(true) })
+  browser.press('Escape')
+  waitForPanel(false)
+})

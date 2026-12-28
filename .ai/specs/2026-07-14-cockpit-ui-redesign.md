@@ -258,7 +258,7 @@ Tabs sit in the run detail next to the thread: **Session | Changes | Files** (mo
 
 ### GitHub tab (forge tab)
 
-- Kept as-is functionally (issues/PRs lists, detail with markdown body + label chips + checks badge, drag-to-composer, hand-to-agent) with: **searchable cmdk dropdowns for workflow and skills** replacing chip walls (open-mercato/cezar#385), project-first skill ordering (open-mercato/cezar#377), and the whole tab hidden (nav item too) when `forge` is null — with the env chip explaining why.
+- Kept as-is functionally (issues/PRs lists, detail with markdown body + label chips + checks badge, drag-to-composer) with: Start task, which opens the New task panel with one skill or one workflow ([Hangar, Intake and New task](2026-12-27-hangar-intake-new-task.md) §8), project-first skill ordering (open-mercato/cezar#377), and the whole tab hidden (nav item too) when `forge` is null — with the env chip explaining why.
 
 ### Skills, Workflows, Inbox
 

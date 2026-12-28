@@ -4,6 +4,7 @@ import { settleVisual } from './visual-ready'
 import { AgentBrowser } from './agent-browser'
 import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
+import { PANEL_PROMPT, waitForPanelPrompt } from './new-task-panel.testkit'
 
 const sessionId = `e2e-ghp-${process.pid}`
 
@@ -91,11 +92,8 @@ it.each([
     }
     if (state === 'conflicting') {
       stateBrowser.evaluate(`[...document.querySelectorAll('[data-slot="gh-merge-box"] button')].find(el => el.textContent === 'Run agent on this PR').click()`)
-      // Focus moves to the prompt in the product's own handler; wait for it rather than sample it.
-      // Not a flake fix: no failure is on record for this line. Wait-discipline rule 7 (#410)
-      // surfaced it as a one-shot read of the focused element after an in-page click, and a
-      // wait on the same condition costs nothing while a sample is only ever right by timing.
-      stateBrowser.waitForFunction(`document.activeElement === document.querySelector('[data-slot="gh-custom-prompt"]')`)
+      waitForPanelPrompt(stateBrowser)
+      expect(stateBrowser.evaluate(`document.querySelector('${PANEL_PROMPT}').value`)).toContain(`/pull/${item.number}`)
     }
     expect(stateBrowser.evaluate('window.__mergePosts')).toBe(0)
   } finally { stateBrowser.close() }

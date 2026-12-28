@@ -91,6 +91,6 @@ describe('Start task', () => {
   it('waits for the list of tasks and says so', () => {
     draw('unknown')
     expect(startButton()!.disabled).toBe(true)
-    expect(startButton()!.title).toBe('The tasks of this project did not load yet')
+    expect(startButton()!.title).toBe('Waits for the tasks of this project. If a read fails, the page tries again.')
   })
 })

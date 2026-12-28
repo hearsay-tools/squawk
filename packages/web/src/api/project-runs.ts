@@ -1,9 +1,16 @@
 import { hashKey, useQuery, type QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
-import { getRuns } from './client'
+import { liveRefetchInterval } from '@/lib/live-refetch'
+import { ApiError, getRuns } from './client'
 import { projectCacheScopes } from './project-cache'
 import { projectAddress } from './run-address'
+
+const FAILED_READ_MS = 5_000
+
+/** A list that could not be read is read again. The server's own no (4xx) stays, as in the query client. */
+const failedRunsInterval = ({ state: { status, error } }: { state: { status: string; error: Error | null } }): number | false =>
+  status === 'error' && !(error instanceof ApiError && error.status >= 400 && error.status < 500) && FAILED_READ_MS
 
 /**
  * One project's run list by EXPLICIT id — the sidebar's per-group task lists (step 3.3), which
@@ -14,12 +21,15 @@ import { projectAddress } from './run-address'
  * scope's events). `enabled: false` parks the fetch — a COLLAPSED group costs one registry
  * row, never a runs request (spec, "40 registered projects" row) — while still reading any
  * cached answer, which is what lets a collapsed group keep its attention badge.
+ * `recover` is for the page that cannot work without the list: only that reader reads a failed list
+ * again. The others wait for the stream and the host recovery.
  */
-export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = true, select?: (runs: RunSummary[]) => T) {
+export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = true, select?: (runs: RunSummary[]) => T, recover = false) {
   return useQuery<RunSummary[], Error, T>({
     queryKey: [projectId, 'runs', 'list'] as const,
     queryFn: ({ signal }) => getRuns(projectAddress({ projectId }), { signal }),
     enabled,
+    ...(recover ? { refetchInterval: liveRefetchInterval(failedRunsInterval) } : {}),
     ...(select ? { select } : {}),
   })
 }

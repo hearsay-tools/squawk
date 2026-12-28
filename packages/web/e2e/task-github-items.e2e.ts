@@ -11,6 +11,8 @@ import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
+import { NEW_TASK_PANEL } from './desktop-bar.testkit'
+import { openItemPanel, PANEL_PROMPT, waitForPanel } from './new-task-panel.testkit'
 // fixture-server starts: 1
 
 /**
@@ -157,16 +159,16 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     expect(browser.text(activeTab)).toContain(`#${ISSUE}`)
   })
 
-  it('offers the same keyboard-accessible issue handoff at 360×640 in light and dark themes', () => {
+  it('offers the same keyboard-accessible New task panel for the issue at 360×640 in light and dark themes', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/issue/${ISSUE}`)}`)
     for (const theme of ['light', 'dark']) {
-      browser.waitForValue(`document.querySelector('[data-slot="gh-custom-prompt"]') !== null`)
+      openItemPanel(browser)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
-      browser.fill('[data-slot="gh-custom-prompt"]', `Draft in ${theme}`)
+      browser.fill(PANEL_PROMPT, `Draft in ${theme}`)
       browser.press('Tab')
       const facts = waitForSettledSample<{ inside: boolean; overflow: boolean; height: number }>(browser, `(() => {
-        const panel = document.querySelector('[data-slot="gh-hand"]')
+        const panel = document.querySelector('${NEW_TASK_PANEL}')
         const input = panel?.querySelector('textarea')
         if (!panel || !input || !panel.contains(document.activeElement) || input === document.activeElement) return null
         const rect = panel.getBoundingClientRect()
@@ -178,7 +180,9 @@ describe('task GitHub item tabs against the dry-run mock', () => {
       expect(facts.height).toBeGreaterThanOrEqual(44)
       const evidence = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
       mkdirSync(evidence, { recursive: true })
-      browser.screenshot(join(evidence, `handoff-360-${theme}.png`), { viewport: true })
+      browser.screenshot(join(evidence, `item-panel-360-${theme}.png`), { viewport: true })
+      browser.press('Escape')
+      waitForPanel(browser, false)
     }
   })
 

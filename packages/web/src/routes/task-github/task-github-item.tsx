@@ -14,6 +14,7 @@ import { CenteredState } from '@/components/centered-state'
 import { GithubItemDetail } from '@/components/github-item-detail'
 import { ReadingPage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
+import { isFinishedOrArchived } from '@/lib/task-groups'
 import { taskItemTabs, taskReferences } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
@@ -213,7 +214,7 @@ function ItemLoaded({
         checks={checks}
         backLink={null}
         subNav={null}
-        headerAction={<ItemStartAction item={item} task={task} />}
+        headerAction={<ItemStartAction item={item} task={task} quiet={!isFinishedOrArchived(run)} />}
       />
     </div>
   )
