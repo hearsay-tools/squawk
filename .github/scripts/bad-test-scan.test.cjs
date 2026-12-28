@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const yaml = require('yaml');
 
@@ -23,9 +25,12 @@ const {
   extractResponseMetadata,
   parseFindings,
   renderReport,
+  renderRunReport,
   mergeIssueBody,
+  createGitClient,
   createGitHubClient,
   runScan,
+  runScanBatches,
 } = require('./bad-test-scan.cjs');
 
 const SHA_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -49,6 +54,7 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
       if (changedByRange && changedByRange[`${fromSha}:${toSha}`]) return changedByRange[`${fromSha}:${toSha}`];
       return changed;
     },
+    fileEvents(fromSha, toSha) { return new Map(this.changedFiles(fromSha, toSha).map((file) => [file, 'M'])); },
     fileDiff(_from, _to, file) {
       if (strictFiles) return files[file]?.diff ?? null;
       return files[file]?.diff ?? `+expect(true).toBe(true); // ${file}`;
@@ -127,6 +133,7 @@ test('parseState and serializeState roundtrip safely and escape comment closers'
   const state = {
     schemaVersion: 1, rubricVersion: 1, lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B,
     resumeAfterPath: 'packages/cezar/src/weird-->.test.ts', remainingCount: 4, activeBatchId: 'batch-1',
+    newFiles: { lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B, resumeAfterPath: 'packages/new.test.ts' },
     lease: { runId: 'run-1', startedAt: '2026-12-23T02:17:00.000Z' },
     lastRunAt: '2026-12-23T02:17:00.000Z',
     stats: { runs: 2, consecutiveEmptyRuns: 0, totalCandidates: 3 },
@@ -500,7 +507,7 @@ test('O(1) cursor handles 500+ changed test files under body cap and resumes pas
   assert.deepEqual(first.scannedFiles, [manyFiles[1], manyFiles[2]]);
   assert.equal(first.state.resumeAfterPath, manyFiles[2]);
   assert.equal(first.state.remainingCount, 517);
-  assert.ok(serializeState(first.state).length < 600, 'state comment must remain O(1)');
+  assert.ok(serializeState(first.state).length < 800, 'state comment must remain O(1)');
 
   const second = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 2, runId: 'run-500-2',
@@ -664,7 +671,7 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
 });
 
 test('raised batch defaults fit ordinary test files without 11 KiB truncation', () => {
-  assert.equal(DEFAULT_MAX_BYTES, 240 * 1024);
+  assert.equal(DEFAULT_MAX_BYTES, 120 * 1024);
   assert.equal(DEFAULT_MAX_LINES, 8000);
   assert.equal(DEFAULT_MAX_SINGLE_FILE_BYTES, 48 * 1024);
   assert.equal(DEFAULT_MAX_COMPANION_BYTES, 16 * 1024);
@@ -949,3 +956,200 @@ test('resume_after override is strictly dry-run-only and paginates multi-batch d
   assert.deepEqual(defaultDry.remainingFiles, []);
   assert.equal(defaultGh.writes.length, 0);
 });
+
+/** A real repository, because the order of the scan depends on what git says was added and edited. */
+function makeRepo(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bad-test-scan-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  return {
+    client: createGitClient(cwd),
+    commit(files) {
+      for (const [file, content] of Object.entries(files)) {
+        if (content === null) fs.rmSync(path.join(cwd, file));
+        else fs.writeFileSync(path.join(cwd, file), content);
+      }
+      git('add', '-A');
+      git('commit', '-q', '-m', 'change');
+      return git('rev-parse', 'HEAD');
+    },
+  };
+}
+
+function scanOptions(repo, github, anthropic, extra = {}) {
+  return {
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-lanes', maxFiles: 1,
+    git: repo.client, github, fetchImpl: anthropic.fetchImpl, ...extra,
+  };
+}
+
+const promptOf = (call) => call.body.messages[0].content;
+const scannedPerBatch = (results) => results.map((result) => result.scannedFiles.join(','));
+
+test('a run scans new test files first, then edited ones, and reads each file as it is on HEAD', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'a-old.test.ts': 'old v1', 'b-old.test.ts': 'old v1', 'gone.test.ts': 'v1' });
+  const pinned = repo.commit({ 'a-old.test.ts': 'old v2', 'b-old.test.ts': 'old v2', 'gone.test.ts': 'v2', 'm-new.test.ts': 'new in the pinned range' });
+  const head = repo.commit({ 'b-old.test.ts': 'old v3 fixed on main', 'gone.test.ts': null, 'z-new.test.ts': 'new after the pinned range' });
+  // The state the live issue holds: a pinned range, one file done, and no newFiles cursor.
+  const github = makeGitHub({ number: 5, body: serializeState({ pinnedBaseSha: base, pinnedTargetSha: pinned, resumeAfterPath: 'a-old.test.ts' }) });
+  const anthropic = makeAnthropicFetch([]);
+
+  const results = await runScanBatches(scanOptions(repo, github, anthropic));
+
+  assert.deepEqual(scannedPerBatch(results), ['m-new.test.ts', 'z-new.test.ts', 'b-old.test.ts', ''], 'each file once, although b-old changed in two ranges');
+  assert.ok(results[3].notes.some((note) => /gone\.test\.ts.*deleted/.test(note)));
+  assert.equal(anthropic.calls.length, 3, 'a batch with only deleted files makes no API call');
+  assert.match(promptOf(anthropic.calls[2]), /old v3 fixed on main/);
+  assert.match(promptOf(anthropic.calls[0]), /DIFF:\n\(new file: every line/);
+  assert.equal(promptOf(anthropic.calls[0]).split('new in the pinned range').length, 2, 'a new file is sent once, not again as a diff');
+  const { state } = parseState(github.currentIssue().body);
+  assert.equal(state.lastProcessedSha, head);
+  assert.equal(state.newFiles.lastProcessedSha, head);
+  assert.equal(state.lease, null);
+  assert.equal(state.stats.runs, 1, 'a run counts once, however many batches it has');
+});
+
+test('a new file that is edited later in the same range is scanned again, and an untouched one is not', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'readme.md': 'x' });
+  repo.commit({ 'edited.test.ts': 'v1', 'untouched.test.ts': 'v1' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  const first = await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 2 }));
+  assert.deepEqual(scannedPerBatch(first), ['edited.test.ts', 'untouched.test.ts']);
+
+  repo.commit({ 'edited.test.ts': 'v2' });
+  const second = await runScanBatches(scanOptions(repo, github, anthropic));
+  assert.deepEqual(scannedPerBatch(second), ['edited.test.ts']);
+  assert.match(promptOf(anthropic.calls.at(-1)), /v2/);
+});
+
+test('a new file that is deleted and added again after its scan is scanned again', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'readme.md': 'x' });
+  repo.commit({ 'back.test.ts': 'v1' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  // The cap ends the run before the edited-files cursor moves.
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['back.test.ts']);
+
+  repo.commit({ 'back.test.ts': null });
+  repo.commit({ 'back.test.ts': 'v2' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['back.test.ts']);
+  assert.match(promptOf(anthropic.calls.at(-1)), /v2/);
+});
+
+test('the batch cap stops a run, and the next run takes newer test files before the backlog', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1', 'c.test.ts': '1' });
+  repo.commit({ 'a.test.ts': '2', 'b.test.ts': '2', 'c.test.ts': '2' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['a.test.ts']);
+
+  repo.commit({ 'z-new.test.ts': '1' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 2 }))), ['z-new.test.ts', 'b.test.ts']);
+});
+
+test('a batch that fails keeps the batches before it, and the next run starts at the failed one', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'readme.md': 'x' });
+  repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const good = makeAnthropicFetch([]);
+  const down = makeAnthropicFetch([], { status: 529 });
+  let calls = 0;
+  const fetchImpl = (...args) => (++calls === 1 ? good : down).fetchImpl(...args);
+  const results = await runScanBatches(scanOptions(repo, github, { fetchImpl }));
+  assert.deepEqual(results.map((result) => result.status), ['scanned', 'error-batch-failed']);
+  assert.match(renderRunReport(results), /Run total: 2 batches, 1 file\(s\) scanned[\s\S]*failed \(529\)/);
+  assert.equal(parseState(github.currentIssue().body).state.lease, null);
+
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, good))), ['b.test.ts']);
+});
+
+test('a dry run pages through the same batches without writing, and base_sha restarts both cursors', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'old.test.ts': '1' });
+  const head = repo.commit({ 'old.test.ts': '2', 'new.test.ts': '1' });
+  const done = { lastProcessedSha: head, newFiles: { lastProcessedSha: head } };
+  const github = makeGitHub({ number: 5, body: serializeState(done) });
+  const anthropic = makeAnthropicFetch([]);
+  const dry = await runScanBatches(scanOptions(repo, github, anthropic, { dryRun: true, baseShaOverride: base }));
+  assert.deepEqual(scannedPerBatch(dry), ['new.test.ts', 'old.test.ts']);
+  assert.equal(github.writes.length, 0);
+
+  const live = await runScanBatches(scanOptions(repo, github, anthropic, { baseShaOverride: base }));
+  assert.deepEqual(scannedPerBatch(live), ['new.test.ts', 'old.test.ts']);
+});
+
+test('a small diff leaves its unused room to the file content', () => {
+  const content = `${'x'.repeat(39)}\n`.repeat(1000); // 40 KB, over the 55% share the content had before
+  const { batch } = selectNextBatch(['a.test.ts'], () => ({ diff: '+x', content }));
+  assert.equal(batch[0].truncated, false);
+});
+
+test('a file edited after its scan and then reverted is scanned again', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'a.test.ts': 'v0', 'z.test.ts': 'v0' });
+  const pinned = repo.commit({ 'a.test.ts': 'v1', 'z.test.ts': 'v1' });
+  repo.commit({ 'a.test.ts': 'v2' });
+  const github = makeGitHub({ number: 5, body: serializeState({ pinnedBaseSha: base, pinnedTargetSha: pinned }) });
+  const anthropic = makeAnthropicFetch([]);
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['a.test.ts']);
+  repo.commit({ 'a.test.ts': 'v1' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['z.test.ts', 'a.test.ts']);
+});
+
+test('without a saved cursor, new files that fill the run keep the start of the range for edited files', async (t) => {
+  const repo = makeRepo(t);
+  repo.commit({ 'old.test.ts': 'v0' });
+  repo.commit({ 'old.test.ts': 'v1', 'new.test.ts': 'v0' });
+  for (let i = 0; i < 24; i += 1) repo.commit({ 'readme.md': `${i}` });
+  const github = makeGitHub({ number: 5, body: 'no cursor yet' });
+  const anthropic = makeAnthropicFetch([]);
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['new.test.ts']);
+  repo.commit({ 'readme.md': 'one commit later' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['old.test.ts']);
+});
+
+/** Random adds, edits, reverts and deletes between capped runs. Returns the files whose last version was never scanned. */
+async function missedFiles(t, seed) {
+  let random = seed;
+  const next = (n) => {
+    random = (random * 48271) % 2147483647;
+    return random % n;
+  };
+  const names = ['a', 'b', 'c', 'd', 'e'].map((name) => `${name}.test.ts`);
+  const repo = makeRepo(t);
+  const live = new Map([[names[0], 'v0'], [names[1], 'v0']]);
+  const base = repo.commit({ ...Object.fromEntries(live), 'readme.md': '0' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  const touchedAt = new Map();
+  const scannedAt = new Map();
+  const scan = async (step, maxBatches) => {
+    const results = await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches }));
+    for (const file of results.flatMap((result) => result.scannedFiles)) scannedAt.set(file, step);
+  };
+  for (let step = 1; step <= 12; step += 1) {
+    const file = names[next(names.length)];
+    // Two versions only, so edits often restore content that an older commit had.
+    const change = live.has(file) && next(3) === 0 ? null : live.get(file) === 'v1' ? 'v0' : 'v1';
+    repo.commit({ [file]: change, 'readme.md': `${step}` });
+    if (change === null) live.delete(file);
+    else live.set(file, change);
+    touchedAt.set(file, step);
+    if (next(2) === 0) await scan(step, 1);
+  }
+  for (let i = 0; i < 4; i += 1) await scan(13, 10);
+  return [...live.keys()].filter((file) => touchedAt.has(file) && !(scannedAt.get(file) >= touchedAt.get(file)));
+}
+
+for (const seed of [23758, 182138, 221733]) {
+  test(`no last version of a test file is missed over random history (seed ${seed})`, async (t) => {
+    assert.deepEqual(await missedFiles(t, seed), []);
+  });
+}
