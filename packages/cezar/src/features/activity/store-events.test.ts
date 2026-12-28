@@ -42,6 +42,7 @@ describe('tool activity from a real run store', () => {
     OTHER = runningRun(store, 'Other');
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -82,6 +83,32 @@ describe('tool activity from a real run store', () => {
     expect(shown(tracked)).toMatchObject({ lastOutputAt: call.ts, outputs: ['Search', ...lines] });
     expect(store.getRun(RUN)?.lastOutput).toBeUndefined();
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('times deltas by their open agent item, never by field, before start or after completion', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let now = NOW;
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const log = store.eventLog;
+    const delta = (itemId: string, field: string) => {
+      vi.setSystemTime(++now);
+      return log.emitEphemeral(RUN, { type: 'item.delta', itemId, field, delta: 'private' });
+    };
+    for (const item of [tool('t'), message('m', 'Hello'), { kind: 'reasoning', id: 'r', text: 'private' }]) {
+      const before = tracked.output(RUN);
+      delta(item.id, 'text');
+      expect(tracked.output(RUN)).toEqual(before);
+      log.appendEvent(RUN, { type: 'item.started', item });
+      const lines = tracked.output(RUN)?.lines;
+      for (const field of ['text', 'reasoning', 'output']) {
+        const { ts } = delta(item.id, field);
+        expect(tracked.output(RUN)).toEqual({ at: ts, lines });
+      }
+      const end = log.appendEvent(RUN, { type: 'item.completed', item });
+      delta(item.id, 'text');
+      expect(tracked.output(RUN)?.at).toBe(end.ts);
+    }
   });
 
   it('promotes one line per item, even if an older tool ends last, and keeps only three valid lines', () => {
@@ -239,10 +266,28 @@ describe('tool activity from a real run store', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
-  it('does not retry a failed write on the second boundary or let it block a stop', () => {
+  it('tracks live output after a conflict but never writes a quarantined run', () => {
     const tracked = fixedTracker();
     tracked.attach(store);
-    const write = vi.spyOn(store, 'updateRun').mockImplementation(() => { throw new Error('unavailable'); });
+    store.eventLog.emitEphemeral(RUN, { type: 'item.started', item: message('m', 'Before') });
+    const run = store.getRun(RUN)!;
+    vi.spyOn(store.claims, 'runOwnership').mockReturnValue('quarantined');
+    store.lifecycle.publish('run.updated', { run, before: run, source: 'conflict' });
+    const write = vi.spyOn(store, 'updateRun');
+    const after = store.eventLog.emitEphemeral(RUN, { type: 'item.updated', item: tool('after') });
+    store.eventLog.emitEphemeral(RUN, { type: 'turn-end' });
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: after.ts, outputs: ['Ran after'], tool: { title: 'Ran after' } });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each(['thrown', 'refused'])('warns once for a %s write without retrying on the second boundary or blocking a stop', failure => {
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const write = vi.spyOn(store, 'updateRun').mockImplementation(() => {
+      if (failure === 'thrown') throw new Error('unavailable');
+      return undefined;
+    });
     store.eventLog.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Visible') });
     store.eventLog.appendEvent(RUN, { type: 'turn.completed' });
     store.eventLog.appendEvent(RUN, { type: 'turn-end' });
@@ -251,6 +296,7 @@ describe('tool activity from a real run store', () => {
     store.eventLog.appendEvent(RUN, { type: 'item.started', item: tool('a') });
     store.move(RUN, 'cancel', {});
     expect(write).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(RUN));
     expect(store.getRun(RUN)?.status).toBe(RUN_STATUS.cancelled);
     expect(tracked.output(RUN)).toBeUndefined();
     expect(tracked.read(RUN, NOW)).toBeUndefined();

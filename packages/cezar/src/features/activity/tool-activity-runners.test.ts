@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { activityToolSchema } from '@open-mercato/cezar-contract/activity';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { z } from 'zod';
+import { createClaudeUiState, mapClaudeMessage } from '../../runners/claude/claude-ui-mapper.ts';
 import { createOpencodeUiState, mapOpencodeEvent, opencodeSessionStarted, opencodeTurnStarted, STATUS_MAP as OPENCODE_TOOL_STATUS_MAP, type OpencodeUiMapperState } from '../../runners/opencode/opencode-ui-mapper.ts';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { RunLifecycle } from '../../runs/lifecycle.ts';
@@ -39,11 +40,11 @@ function events(fixture: string): UiEvent[] {
  * `tracker`, attached to a run store whose run `runId` runs. `publish` sends one event as the store
  * does: a persisted or an ephemeral event, on its lifecycle.
  */
-function attached(tracker: ToolActivityTracker, runId = 'run-1') {
+function attached(tracker: ToolActivityTracker, runId = 'run-1', now = () => NOW) {
   const lifecycle = new RunLifecycle();
   tracker.attach({ lifecycle, getRun: (id: string) => makeRunRecord({ id, status: RUN_STATUS.running }) } as never);
   let seq = 0;
-  const publish = (event: UiEvent | Parameters<ConstructorParameters<typeof UiEventSink>[0]['persist']>[0]) => lifecycle.publish('run.event', { runId, event: { ...event, seq: ++seq, ts: AT } as never });
+  const publish = (event: UiEvent | Parameters<ConstructorParameters<typeof UiEventSink>[0]['persist']>[0]) => lifecycle.publish('run.event', { runId, event: { ...event, seq: ++seq, ts: new Date(now()).toISOString() } as never });
   /** A UI event sink as a run's session builds it, writing through that store. */
   const sink = () => new UiEventSink({ persist: publish, emitLive: publish });
   return { publish, sink };
@@ -58,6 +59,24 @@ function track(fixture: string, runId = 'run-1'): ToolActivityTracker {
   return tracker;
 }
 
+/** Flush each chunk on its own tick so neither a prior start nor a later completion can mask a missed delta. */
+function checkDeltas(input: UiEvent[]): number {
+  let now = NOW;
+  const tracker = new ToolActivityTracker({ now: () => now });
+  const sink = attached(tracker, 'run-1', () => now).sink();
+  let count = 0;
+  for (const event of input) {
+    now++;
+    sink.handle(event);
+    if (event.type !== 'item.delta') continue;
+    const lines = tracker.output('run-1')?.lines;
+    sink.flushAll();
+    expect(tracker.output('run-1'), `${event.itemId} (${event.field})`).toEqual({ at: new Date(now).toISOString(), lines });
+    count++;
+  }
+  return count;
+}
+
 describe('tool activity from each runner’s mapper output', () => {
   it.each(BUILT_IN_RUNNER_IDS)('%s: its tool items reach the tracker through the UI event sink and the store', (runner) => {
     const { fixture, calls, latest } = golden(runner);
@@ -68,6 +87,30 @@ describe('tool activity from each runner’s mapper output', () => {
     expect(read?.tool).toEqual({ ...latest, startedAt: AT, endedAt: AT });
     expect(read?.rate.at(-1)).toBe(calls);
     expect(read?.rate.slice(0, -1).every((count) => count === 0)).toBe(true);
+  });
+
+  it.each(BUILT_IN_RUNNER_IDS)('%s: each replayed delta advances output time without changing the lines', runner => {
+    // Two tool fixtures have no streams. Replay those runners' text fixtures too.
+    let count = checkDeltas(events(golden(runner).fixture));
+    if (runner === 'claude') count += checkDeltas(events('claude/__fixtures__/partial-text'));
+    if (runner === 'opencode') count += checkDeltas(events('opencode/__fixtures__/text-turn'));
+    expect(count).toBeGreaterThan(0);
+  });
+
+  it('claude: visible thinking starts a reasoning item and streams on its text field', () => {
+    // The recorded partial-thinking fixture contains only blank thinking.
+    let state = createClaudeUiState();
+    const frames = [
+      { type: 'message_start', message: { id: 'm' } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'reason' } },
+    ];
+    const mapped = frames.flatMap(event => {
+      const next = mapClaudeMessage({ type: 'stream_event', parent_tool_use_id: null, event }, state);
+      state = next.state;
+      return next.events;
+    });
+    expect(checkDeltas(mapped)).toBe(1);
   });
 
   it('omp: an edit’s final title arrives with its completion', () => {

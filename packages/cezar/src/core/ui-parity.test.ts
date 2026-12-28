@@ -36,14 +36,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const BACKENDS = BUILT_IN_RUNNER_IDS;
 
 /** Every event across every golden fixture of one backend. */
-function fixtureEvents(backend: string): UiEvent[] {
+function fixtures(backend: string) {
   const dir = join(HERE, '..', 'runners', backend, '__fixtures__');
-  const events: UiEvent[] = [];
-  for (const file of readdirSync(dir).sort()) {
-    if (!file.endsWith('.expected.json')) continue;
-    events.push(...(JSON.parse(readFileSync(join(dir, file), 'utf8')) as UiEvent[]));
-  }
-  return events;
+  return readdirSync(dir).sort().filter(file => file.endsWith('.expected.json')).map(file => ({
+    file, events: JSON.parse(readFileSync(join(dir, file), 'utf8')) as UiEvent[],
+  }));
+}
+
+function fixtureEvents(backend: string): UiEvent[] {
+  return fixtures(backend).flatMap(fixture => fixture.events);
 }
 
 function items(events: UiEvent[]): UiItem[] {
@@ -120,7 +121,18 @@ const NO_BACKGROUND_SUBAGENTS = new Set(runnersWhere(facts => facts.nativeSubage
 
 describe('protocol v2 backend parity (every mapper emits every matrix capability)', () => {
   for (const backend of BACKENDS) {
-    const events = fixtureEvents(backend);
+    const cases = fixtures(backend);
+    const events = cases.flatMap(fixture => fixture.events);
+    it.each(cases)(`${backend}: every delta belongs to an open agent item in $file`, fixture => {
+      const open = new Map<string, UiItem>();
+      for (const event of fixture.events) {
+        if (event.type === 'item.started') open.set(event.item.id, event.item);
+        if (event.type === 'item.completed') open.delete(event.item.id);
+        if (event.type !== 'item.delta') continue;
+        const item = open.get(event.itemId);
+        expect(item?.kind === 'message' ? item.role : item?.kind, event.itemId).toBeOneOf(['assistant', 'reasoning', 'tool']);
+      }
+    });
     for (const [name, produced, criterion] of CAPABILITIES) {
       const gap = criterion ? mockRows()[backend]!.parityExemptions?.[criterion] : undefined;
       if (gap) {

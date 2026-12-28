@@ -12,11 +12,11 @@ function itemOutput(item: unknown) {
   if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string' || !('kind' in item)) return;
   const id = item.id;
   switch (item.kind) {
-    case 'reasoning': return { id, field: 'reasoning' };
+    case 'reasoning': return { id };
     case 'message':
-      if ('role' in item && item.role === 'assistant' && 'text' in item && typeof item.text === 'string') return { id, field: 'text', text: item.text };
+      if ('role' in item && item.role === 'assistant' && 'text' in item && typeof item.text === 'string') return { id, text: item.text };
       return;
-    case 'tool': return { id, field: 'output', text: 'title' in item && typeof item.title === 'string' ? item.title : '' };
+    case 'tool': return { id, tool: true, text: 'title' in item && typeof item.title === 'string' ? item.title : '' };
     default: return;
   }
 }
@@ -26,9 +26,9 @@ export class RunOutput {
   private dirty = false;
   private at: string;
   private lines: Line[];
-  /** Open item fields gate deltas (in particular, not the user's). Keep tool titles for
-   *  completions without a title even when the start scrolled off the three visible lines. */
-  private readonly streams = new Map<string, { field: string; title: string | undefined }>();
+  /** Only open agent items admit deltas. A field does not identify the kind of item:
+   *  Claude streams reasoning on the text field. Retain tool titles for untitled completions. */
+  private readonly streams = new Map<string, string | undefined>();
 
   constructor(saved: Output | undefined) {
     this.at = saved?.at ?? '';
@@ -56,7 +56,7 @@ export class RunOutput {
   observe(event: RunEvent): boolean {
     if (event.late || (this.at && Date.parse(event.ts) < Date.parse(this.at))) return false;
     if (event.type === 'item.delta') {
-      if (typeof event.itemId !== 'string' || !event.field || this.streams.get(event.itemId)?.field !== event.field) return false;
+      if (typeof event.itemId !== 'string' || !this.streams.has(event.itemId)) return false;
     } else {
       const item = itemOutput(event.item);
       if (!item) return false;
@@ -68,12 +68,12 @@ export class RunOutput {
   }
 
   private snapshot(item: NonNullable<ReturnType<typeof itemOutput>>, completed: boolean): void {
-    const { id, field } = item;
+    const { id } = item;
     const line = firstLine(item.text, ACTIVITY_TOOL_TITLE_MAX);
-    const title = field === 'output' ? line ?? this.streams.get(id)?.title ?? this.lines.find(entry => entry.id === id)?.text : undefined;
+    const title = item.tool ? line ?? this.streams.get(id) ?? this.lines.find(entry => entry.id === id)?.text : undefined;
     this.streams.delete(id);
     if (!completed) {
-      this.streams.set(id, { field, title });
+      this.streams.set(id, title);
       if (this.streams.size > STREAM_LIMIT) this.streams.delete(this.streams.keys().next().value!);
     }
     const text = line ?? title;

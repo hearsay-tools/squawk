@@ -50,13 +50,12 @@ interface RunActivity {
 }
 
 /**
- * The latest tool call and the tool-call rate of every run this process serves (spec
- * 2026-11-05-live-activity-view, Tool activity tracker). Both are memory-only (D6). The same
- * feed tracks the last agent output separately: its lines survive idle time and seed from the
- * saved checkpoint, never the transcript. Both use redacted titles, never a tool's input or output.
+ * Track live tools and agent output for runs this process serves. Tool and rate stay in memory
+ * only (2026-11-05-live-activity-view, D6). Output survives idle time. It starts from the saved
+ * checkpoint and is saved at turn end (2026-12-28-in-flight-page, §1), never read from history.
  */
 export class ToolActivityTracker implements ToolActivitySource {
-  private readonly outputs = new Map<string, { owner: FeedOwner; output: RunOutput }>();
+  private readonly outputs = new Map<string, { owner: FeedOwner; output: RunOutput; warned?: true }>();
   private readonly runs = new Map<string, RunActivity>();
   private readonly now: () => number;
   /** The second of the last prune sweep: observe() sweeps at most once a second. */
@@ -102,7 +101,7 @@ export class ToolActivityTracker implements ToolActivitySource {
     if (current) return current.output.observe(event);
     const run = owner.store.getRun(runId);
     if (!run || !isLiveStatus(run.status)) return false;
-    if (owner.store.updateRun && owner.store.claims.runOwnership(runId) !== 'held') return false;
+    if (owner.store.updateRun && owner.store.claims.runOwnership(runId) === 'foreign') return false;
     const output = new RunOutput(run.lastOutput);
     if (!output.observe(event)) return false;
     this.outputs.set(runId, { owner, output });
@@ -112,14 +111,17 @@ export class ToolActivityTracker implements ToolActivitySource {
   /** A turn can report both boundaries, then close or stop. Consume the pending change before
    *  writing: updateRun publishes synchronously and may enter the stop path again. */
   private checkpoint(store: ToolActivityStore, runId: string): void {
-    const output = this.outputs.get(runId)?.output;
-    if (!output || !store.updateRun) return;
-    const lastOutput = output.takeCheckpoint();
+    const entry = this.outputs.get(runId);
+    if (!entry || !store.updateRun) return;
+    const lastOutput = entry.output.takeCheckpoint();
     if (!lastOutput) return;
     try {
-      if (store.claims.runOwnership(runId) !== 'held' || output.superseded(store.getRun(runId)?.lastOutput)) return;
-      store.updateRun(runId, { lastOutput });
-    } catch { /* Best effort only. The live view still has the output; never delay a stop for a retry. */ }
+      if (store.claims.runOwnership(runId) !== 'held' || entry.output.superseded(store.getRun(runId)?.lastOutput)) return;
+      if (store.updateRun(runId, { lastOutput })) return;
+    } catch { /* A thrown write and a refusal both leave the live view intact. */ }
+    if (entry.warned) return;
+    entry.warned = true;
+    console.warn(`[hsq] could not save the last output of run ${runId}; a restart may show older output`);
   }
 
   private apply(owner: FeedOwner, runId: string, type: 'item.started' | 'item.updated' | 'item.completed', item: UiToolItem): void {
@@ -175,18 +177,14 @@ export class ToolActivityTracker implements ToolActivitySource {
   }
 
   /**
-   * Follow one served `store` (attached once, when it opens and before recovery): its redacted
-   * `run.event` for tool items, persisted and live-only. An event Squawk wrote for a run
-   * (`synthetic`: the `declined` end a restart or a stopped wait gives a tool the dead session left
-   * open) is no call and never counts. A run change out of the live set drops the run's
-   * tool activity and leaves a stop marker in its place; a deletion drops the entry. A session can
-   * still emit events after the stop (a worker is cancelled before its session shuts down): they
-   * land in the marked entry, which read() never shows, and the read model shows tool activity
-   * only for a live run anyway. A run change back into the live set (a resume) clears a marked
-   * entry, so a resumed run starts empty. A marker with no tool in flight is pruned like any idle
-   * entry, after 60 s; an event that would then create a new entry for a run that is still not
-   * live creates it marked stopped again, so a resume clears it however late it came. The store's
-   * close detaches it: its entries go and its later events are ignored. Returns the detach.
+   * Follow a served store's redacted item events, persisted and live-only. Ignore synthetic
+   * events such as a tool end written during recovery. Stop saves pending output before dropping
+   * the live entry. Late events cannot start a new output entry until the run is live again.
+   * Resume seeds output from the saved record, but starts tool and rate empty.
+   *
+   * A stopped session can still emit tools. Mark its tool entry stopped so read() hides it and
+   * resume clears it. After idle pruning (60 s), a late tool rechecks the run's status and gets
+   * the same marker. Store close detaches the feed and drops its entries. Returns the detach.
    */
   attach(store: ToolActivityStore): () => void {
     const owner: FeedOwner = {
