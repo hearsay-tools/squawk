@@ -22,6 +22,9 @@ export function useSessionLayoutOwner(active: boolean): void {
 }
 
 
+/** All projects alone can supplement the index with live workers while In flight is mounted. */
+export const WorkspaceFlightCountContext = React.createContext<((count: number | undefined) => void) | undefined>(undefined)
+
 export interface StationPageContextValue {
   data: StationData | undefined
   unread: boolean

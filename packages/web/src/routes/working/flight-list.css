@@ -4,15 +4,11 @@
 
 .flight-grid {
   display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) 9rem 6rem;
+  grid-template-columns: 7px minmax(0, 1fr) 9rem 8rem;
   align-items: center;
   gap: 12px;
   padding-inline: 8px;
   min-block-size: 32px;
-}
-
-[data-waits="true"] .flight-grid {
-  grid-template-columns: 7px minmax(0, 1fr) 9rem min(26%, 17rem);
 }
 
 [data-slot="flight-list"][data-dense="false"] li.flight-grid {
@@ -44,10 +40,9 @@
 }
 
 @container flight (width < 620px) {
-  .flight-grid,
-  [data-waits="true"] .flight-grid {
+  .flight-grid {
     gap: 6px;
-    grid-template-columns: 7px minmax(0, 1fr) 5.5rem 5.25rem;
+    grid-template-columns: 7px minmax(0, 1fr) 5.5rem 3.25rem;
     padding-inline: 2px;
   }
 
@@ -58,5 +53,13 @@
   li.flight-grid { min-block-size: 44px; }
   .flight-bar { inline-size: 1.75rem; }
   [data-slot="flight-stage"] { gap: 4px; }
+  .flight-last-prefix { display: none; }
   .flight-grid > [aria-hidden="true"] { letter-spacing: 0; }
+}
+
+@media (width < 48rem) {
+  :is([data-route="working"], [data-route="global-working"]) [data-slot="page-shell-header-actions"] > [data-slot="page-header-secondary"] {
+    min-inline-size: 0;
+    flex: 1 1 8rem;
+  }
 }
