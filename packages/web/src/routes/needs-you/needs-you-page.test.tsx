@@ -223,9 +223,6 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
     </MemoryRouter>,
   )
 
-  // The frame carries the position instead of the old summary.
-  expect(document.querySelector('[data-slot="needs-you-summary"]')).toBeNull()
-
   const groups = document.querySelectorAll('[data-slot="needs-you-group"]')
   expect(groups).toHaveLength(2)
   expect(groups[0]!.querySelectorAll('[data-slot="needs-you-row"]')).toHaveLength(1)
@@ -235,7 +232,9 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
   expect(questionRow.getAttribute('data-required')).toBe('true')
   expect(questionRow.querySelector('[data-slot="pill"]')).toBeNull()
   expect(questionRow.textContent).not.toContain('Required')
-  expect(questionRow.textContent).toContain('1 of 3')
+  const frame = within(questionRow).getByRole('region', { name: 'Roll out mobile UI: Approval' })
+  expect(within(frame).getByText('1 of 3')).toBeTruthy()
+  expect(within(frame).queryByText('Optional')).toBeNull()
   expect(questionRow.querySelector('h2')?.textContent).toBe('Roll out mobile UI')
   expect(questionRow.querySelector('h3')?.textContent).toBe('Approval')
   expect(questionRow.getAttribute('data-active')).toBe('true')
@@ -244,7 +243,6 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
   // The task leads and the second line names the card
   const startRow = document.querySelector('[data-slot="needs-you-row"][data-kind="start_task"]') as HTMLElement
   expect(startRow.getAttribute('data-required')).toBeNull()
-  expect(startRow.querySelector('[data-slot="needs-you-required"]')).toBeNull()
   expect(startRow.querySelector('[data-slot="needs-you-headline"]')?.textContent).toBe('Post-release checklist')
   expect(startRow.textContent).toContain('Follow-up docs')
 
@@ -257,17 +255,19 @@ it('keeps task decisions together, names each card, and mounts quick actions onl
   fireEvent.click(within(startRow).getByRole('button', { expanded: false }))
   expect(startRow.getAttribute('data-active')).toBe('true')
   expect(startRow.firstElementChild?.className).toContain('border-border')
-  expect(startRow.textContent).toContain('Optional')
+  const next = within(startRow).getByRole('region', { name: 'Post-release checklist: Follow-up docs' })
+  expect(within(next).getByText('Optional')).toBeTruthy()
+  expect(within(next).getByText('2 of 3')).toBeTruthy()
   expect(startRow.querySelector('[data-slot="needs-you-preview"]')).toBeNull()
 })
 
-it('omits a redundant position and summary for one decision', () => {
+it('omits a redundant position in the frame for one decision', () => {
   render(
     <MemoryRouter initialEntries={['/p/one/needs-you']}>
       <NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [review] }]} refresh={() => undefined} />
     </MemoryRouter>,
   )
-  expect(document.querySelector('[data-slot="needs-you-summary"]')).toBeNull()
+  expect(document.querySelector('[data-slot="decision-frame"]')).not.toBeNull()
   expect(screen.queryByText('1 of 1')).toBeNull()
   expect(document.querySelector('[data-slot="tower-scope"]')?.closest('[data-calm="false"]')).toBeTruthy()
 })

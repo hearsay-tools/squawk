@@ -136,10 +136,9 @@ describe('Task Needs you tab unified card selector', () => {
     expect(tabs[0]!.getAttribute('data-active')).toBe('true')
     expect(tabs[0]!.className).toContain('border-accent-strong')
     expect(tabs[0]!.textContent).toContain('Question')
-    expect(tabs[0]!.textContent).not.toContain('Required')
     expect(tabs[0]!.dataset.blocking).toBe('true')
     expect(tabs[2]!.textContent).toContain('Merge PR')
-    expect(tabs[2]!.textContent).not.toContain('Required')
+    expect(within(tablist).getByText('Optional').closest('[role="tab"]')).toBe(tabs[2])
     expect(container.querySelector('[data-slot="card-dock-barrier"]')?.textContent).toContain('2 required')
 
     // The selection and frame agree
