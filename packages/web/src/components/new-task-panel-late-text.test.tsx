@@ -18,10 +18,14 @@ const LINK = '/p/acme/new?skill=no-such-skill&ref=Linked%20text'
 const EDITS = [['cleared', ''], ['typed', 'My own text']] as const
 const ANSWERS = ['workflows', 'uiState'] as const
 
+const OPTION = { id: 'review', group: 'run', kind: 'toggle', order: 10, label: 'Review', defaultValue: false, hint: 'Ask for review',
+  slot: 'late-option-toggle', hintSlot: 'late-option-subtitle', title: 'Send', titleOn: 'Sent' }
+const toggle = () => document.querySelector<HTMLElement>('[data-slot="late-option-toggle"]')
+
 /** Serve the page with one answer held. */
 function hold(name: 'workflows' | 'uiState' | 'agentProfiles', uiState: Record<string, unknown> = {}) {
   const answer = heldJson({ workflows: WORKFLOWS, uiState, agentProfiles: ACCOUNTS }[name])
-  serve({ scoped: true, projects: PROJECTS, uiState, [name]: answer.fetch })
+  serve({ scoped: true, projects: PROJECTS, uiState, options: [OPTION], [name]: answer.fetch })
   return answer.release
 }
 
@@ -119,6 +123,12 @@ describe('a link with an unknown skill', () => {
       paste()
       await waitFor(() => expect(attached()).not.toBeNull())
     }],
+    ['an option of a plugin', async () => {
+      await waitFor(() => expect(toggle()).not.toBeNull())
+      fireEvent.click(toggle()!)
+    }],
+    ['nothing, after a click into it', () => { fireEvent.pointerDown(textarea()) }],
+    ['nothing, after a key in it', () => { fireEvent.keyDown(textarea(), { key: 'ArrowLeft' }) }],
   ])('leaves the focus in the text after the user changed %s', async (_name, change) => {
     const release = hold('workflows')
     await open(LINK)
@@ -143,7 +153,18 @@ describe('a link with an unknown skill', () => {
     expect(document.activeElement).toBe(search)
   })
 
-  it('moves the focus to Start in a form that the user did not change', async () => {
+  it('leaves the focus on the page beside the form', async () => {
+    const release = hold('workflows')
+    await open(LINK)
+    await ready()
+    const beside = screen.getByRole('button', { name: 'On the page' })
+    beside.focus()
+    await land(release)
+    await toastText()
+    expect(document.activeElement).toBe(beside)
+  })
+
+  it('moves the focus to Start in a form that the user did not use', async () => {
     const release = hold('workflows')
     await open(LINK)
     await ready()

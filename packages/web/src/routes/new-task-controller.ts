@@ -116,7 +116,6 @@ type MountedRef = RefObject<boolean>
 
 /** What the user changed since the form opened. An answer that lands late must not undo it. */
 interface UserEdits {
-  form: boolean
   text: boolean
   source: boolean
   /** The text changed after the last choice of a skill or workflow: its template must not come back. */
@@ -132,7 +131,6 @@ function withEdit(edits: UserEdits, patch: Partial<NewTaskDraft>): UserEdits {
   const text = patch.text !== undefined
   const source = patch.source !== undefined
   return {
-    form: true,
     text: edits.text || text,
     source: edits.source || source,
     textAfterSource: text || (edits.textAfterSource && !source),
@@ -356,7 +354,7 @@ export function useNewTaskDraft(
   }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, item, urlProjectId])
 
   const userEdited = useRef(false)
-  const edits = useRef<UserEdits>({ form: false, text: false, source: false, textAfterSource: false })
+  const edits = useRef<UserEdits>({ text: false, source: false, textAfterSource: false })
   const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
   useEffect(() => {
@@ -753,13 +751,13 @@ export function useNewTaskDeepLink(input: {
   sourcesReady: boolean
   skillList: readonly RunnerSkill[]
   edits: RefObject<UserEdits>
-  hasFiles: boolean
+  used: RefObject<boolean>
   update: DraftUpdate
 }) {
   const navigate = useNavigate()
   const [pending, setPending] = useState(() => input.deepLink.ref !== '' || input.deepLink.skillPath !== undefined)
   useDeepLinkUrlCleanup(input.search, navigate)
-  usePrefillNotice({ pending, setPending, deepLink: input.deepLink, sourcesReady: input.sourcesReady, listUnchecked: input.listUnchecked, skillList: input.skillList, edits: input.edits, hasFiles: input.hasFiles, update: input.update })
+  usePrefillNotice({ pending, setPending, deepLink: input.deepLink, sourcesReady: input.sourcesReady, listUnchecked: input.listUnchecked, skillList: input.skillList, edits: input.edits, used: input.used, update: input.update })
 }
 
 /**
@@ -777,8 +775,18 @@ function useDeepLinkUrlCleanup(search: URLSearchParams, navigate: Navigate) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-const isPromptOrNothingFocused = () =>
-  document.activeElement === document.body || document.activeElement instanceof HTMLTextAreaElement
+/** Whether the user has used the form since it opened. The automatic focus of the prompt is no use. */
+export function useFormUse() {
+  const used = useRef(false)
+  const use = useCallback(() => { used.current = true }, [])
+  // A screen reader can click, and dictation of the system can type, without a pointer or a key.
+  return { used, onUse: {
+    onPointerDownCapture: use, onKeyDownCapture: use, onPasteCapture: use, onDropCapture: use, onClickCapture: use, onChangeCapture: use,
+  } }
+}
+
+/** The user can work outside the form too, for example in a search field of the page. */
+const isFocusOutside = () => document.activeElement !== document.body && !document.activeElement?.closest('[data-new-task-form]')
 
 /**
  * The prefill toast waits for the pickers' data: whether the skill exists decides the
@@ -794,7 +802,7 @@ function usePrefillNotice(input: {
   sourcesReady: boolean
   skillList: readonly RunnerSkill[]
   edits: RefObject<UserEdits>
-  hasFiles: boolean
+  used: RefObject<boolean>
   update: DraftUpdate
 }) {
   const { pending, sourcesReady, deepLink } = input
@@ -807,8 +815,8 @@ function usePrefillNotice(input: {
     const { patch, notice } = linkNotice(deepLink, unknown, input.edits.current)
     if (patch !== null) input.update(patch, false)
     if (notice !== null) toast(notice.message, { tone: notice.tone })
-    // In a form that the user works in, the next Space or Enter would start the task.
-    if (input.edits.current.form || input.hasFiles || !isPromptOrNothingFocused()) return
+    // While the user works, the next Space or Enter would start the task.
+    if (input.used.current || isFocusOutside()) return
     // Focus the Start button so a bare Enter submits the reviewed form.
     document
       .querySelector<HTMLButtonElement>(

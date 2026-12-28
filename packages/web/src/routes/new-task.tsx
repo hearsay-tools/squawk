@@ -59,6 +59,7 @@ import {
   usePromptTemplates,
   takeFiles,
   useFocusAfterRequest,
+  useFormUse,
   useProviderReadyFocus,
   useSourceSelection,
 } from './new-task-controller'
@@ -174,6 +175,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const { contentKey } = form
   const { attachments, task } = useNewTaskContent(contentKey)
   const { composerRef, planRef, focusPrompt } = useFormFocus(contentKey)
+  const { used, onUse } = useFormUse()
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -246,7 +248,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     clearStarted,
   })
   useFocusAfterRequest(running)
-  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, hasFiles: attachments.length > 0, update })
+  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
 
   const { providers, providersReady } = engine
   const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
@@ -256,7 +258,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
 
   return (
-    <div data-new-task-form={surface}>
+    <div data-new-task-form={surface} {...onUse}>
       <OptionReview {...composer.review} locked={running !== null} />
       <NoAnswerYet running={running} />
       <div
