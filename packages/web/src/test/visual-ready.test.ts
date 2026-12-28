@@ -7,12 +7,16 @@ const { visualSampleExpression } = readiness
 
 let restoreDocument: () => void
 beforeEach(() => {
-  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts')
-  const point = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
-  const idle = Object.getOwnPropertyDescriptor(window, '__cezIdle')
+  const descriptors = ([
+    [document, 'fonts'],
+    [document, 'elementFromPoint'],
+    [window, '__cezIdle'],
+    [Element.prototype, 'getAnimations'],
+    [Element.prototype, 'checkVisibility'],
+  ] as const).map(([target, key]) => [target, key, Object.getOwnPropertyDescriptor(target, key)] as const)
   const appearance = document.documentElement.getAttribute('class')
   restoreDocument = () => {
-    for (const [target, key, descriptor] of [[document, 'fonts', fonts], [document, 'elementFromPoint', point], [window, '__cezIdle', idle]] as const) {
+    for (const [target, key, descriptor] of descriptors) {
       if (descriptor) Object.defineProperty(target, key, descriptor)
       else Reflect.deleteProperty(target, key)
     }
@@ -20,11 +24,11 @@ beforeEach(() => {
     else document.documentElement.setAttribute('class', appearance)
   }
   Object.defineProperty(document, 'fonts', { configurable: true, value: { status: 'loaded' } })
+  Object.defineProperty(Element.prototype, 'getAnimations', { configurable: true, value: () => [] })
+  // jsdom has no renderer; tests supply the native Chrome visibility result.
+  Object.defineProperty(Element.prototype, 'checkVisibility', { configurable: true, value: () => true })
 })
-afterEach(() => { document.body.innerHTML = ''; restoreDocument(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
-Object.defineProperty(Element.prototype, 'getAnimations', { configurable: true, value: () => [] })
-// jsdom has no renderer; tests supply the native Chrome visibility result.
-Object.defineProperty(Element.prototype, 'checkVisibility', { configurable: true, value: () => true })
+afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); restoreDocument(); vi.unstubAllGlobals() })
 const sample = (options = {}) => window.eval(visualSampleExpression('main', options))
 it('waits for the target, intended appearance and fonts rather than just elapsed time', () => {
   document.documentElement.classList.remove('light', 'dark')
@@ -61,7 +65,9 @@ it('holds layout around a spinner without requiring its intentionally moving ink
   vi.spyOn(Element.prototype, 'getAnimations').mockImplementation(function (this: Element) {
     return this.matches('.spinner') ? [{ playState: 'running', effect: { getComputedTiming: () => ({ iterations: Infinity }) } }] as unknown as Animation[] : []
   })
-  expect(sample()).toEqual(sample())
+  const first = sample()
+  expect(first).toMatchObject({ text: 'Loading' })
+  expect(sample()).toEqual(first)
 })
 
 // #795 deterministic reproduction: reading a skipped subtree can force layout and
@@ -106,8 +112,10 @@ it('keeps focus identity and geometry in the held signature, independent of a fa
   expect(movedFocus.value).toBe(false)
   expect(movedFocus).not.toEqual(first)
   x = 20
-  expect(window.eval(expression)).not.toEqual(movedFocus)
-  expect(window.eval(expression)).toEqual(window.eval(expression))
+  const movedLayout = window.eval(expression)
+  expect(movedLayout).toMatchObject({ value: false })
+  expect(movedLayout).not.toEqual(movedFocus)
+  expect(window.eval(expression)).toEqual(movedLayout)
 })
 
 // #795/#758: scrolling a lazy inline link requests rendering on a later frame.

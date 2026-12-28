@@ -125,12 +125,15 @@ function renderWithApp(ui: React.ReactNode) {
 beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
-  Element.prototype.scrollIntoView = vi.fn()
+  const scroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
   const holds = vi.spyOn(reload, 'holdUnsentDraft')
   return () => {
     cleanup()
     // Question drafts outlive their views. Release this test's page holds before the next page.
     for (const result of holds.mock.results) if (result.type === 'return') result.value()
+    if (scroll) Object.defineProperty(Element.prototype, 'scrollIntoView', scroll)
+    else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
     resetCardDockMemoryForTests()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()

@@ -50,17 +50,17 @@ describe('orderProjects', () => {
   })
 
   it('applies the stored order', () => {
-    expect(ids(orderProjects(registry, ['old', 'newest', 'middle']))).toEqual([
+    expect(ids(orderProjects(registry, ['middle', 'old', 'newest']))).toEqual([
+      'middle',
       'old',
       'newest',
-      'middle',
     ])
   })
 
   it('ignores stored ids that are no longer registered', () => {
-    expect(ids(orderProjects(registry, ['gone', 'old', 'also-gone', 'newest', 'middle']))).toEqual([
-      'old',
+    expect(ids(orderProjects(registry, ['gone', 'newest', 'also-gone', 'old', 'middle']))).toEqual([
       'newest',
+      'old',
       'middle',
     ])
   })
@@ -69,11 +69,11 @@ describe('orderProjects', () => {
     // The user placed two projects; `newest` and a later `fresh` were never placed. Neither is
     // dropped, and neither hides below the curated list — the thing you just added is visible.
     const withFresh = [...registry, project('fresh', '2026-07-25T00:00:00.000Z')]
-    expect(ids(orderProjects(withFresh, ['old', 'middle']))).toEqual([
+    expect(ids(orderProjects(withFresh, ['middle', 'old']))).toEqual([
       'newest',
       'fresh',
-      'old',
       'middle',
+      'old',
     ])
   })
 
