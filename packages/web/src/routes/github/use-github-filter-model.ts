@@ -8,6 +8,7 @@ import {
   REVIEW_QUERY,
   appLoginReason,
   filterCounts,
+  githubTaskRepo,
   issueNumbersWithTask,
 } from './github-sidebar-model'
 
@@ -28,9 +29,10 @@ export function useGithubFilterModel(scope: string) {
   const runs = useProjectRuns(scope, true)
   const review = useProjectGithubSearch(scope, 'pr', REVIEW_QUERY, forge)
   const failing = useProjectGithubSearch(scope, 'pr', FAILING_QUERY, forge)
+  const repo = githubTaskRepo(gh)
   const tasks = useMemo(
-    () => (runs.data ? issueNumbersWithTask(runs.data, gh?.repo, scope) : null),
-    [runs.data, gh?.repo, scope],
+    () => (runs.data ? issueNumbersWithTask(runs.data, repo, scope) : null),
+    [runs.data, repo, scope],
   )
   const counts = useMemo(
     () => filterCounts({ gh, tasks, review: review.data, failing: failing.data }),

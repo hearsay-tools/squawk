@@ -8,7 +8,7 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { GITHUB_PAGE_SIZE, githubSideExhausted } from '@/api/github-pages'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
-import { taskReferences } from '@/lib/tasks-table'
+import { isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 
 import type { GithubFilter, GithubListView, GithubRowId } from './github-filter-names'
 export type { GithubFilter } from './github-filter-names'
@@ -98,13 +98,16 @@ export const appLoginReason = (viewerLogin: string | undefined): string | null =
 const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
-/** `https://host/owner/name/issues/N` → `owner/name` (lower-cased), or null when unparseable. */
-function repoOfUrl(url: string): string | null {
+/** The list names owner/repo. Its item URLs supply the forge host, even on a custom domain.
+ * An empty list can still have an exact item or a search hit. Never infer the host from a task. */
+export function githubTaskRepo(gh: GithubData | undefined, fallback?: GithubItem | null): string | undefined {
+  if (!gh?.available || !gh.repo) return undefined
+  const item = gh.issues[0] ?? gh.prs[0] ?? fallback
+  if (!item) return undefined
   try {
-    const parts = new URL(url).pathname.split('/').filter(Boolean)
-    return parts.length >= 2 ? `${parts[0]}/${parts[1]}`.toLowerCase() : null
+    return `${new URL(item.url).origin}/${gh.repo}`
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -132,8 +135,7 @@ function ownIssueNumbers(run: RunSummary, repo: string | undefined, projectId: s
 }
 
 function ownReferences(run: RunSummary, repo: string | undefined, projectId: string | undefined) {
-  const own = repo?.toLowerCase()
-  return taskReferences(run, undefined, projectId).filter(ref => !ref.url || (own !== undefined && repoOfUrl(ref.url) === own))
+  return taskReferences(run, undefined, projectId).filter(ref => isOwnRepoReference(ref, repo))
 }
 
 /** Parent and ordinary task history for an issue, including archived runs. Input is the project's runs

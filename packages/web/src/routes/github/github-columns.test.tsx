@@ -254,3 +254,21 @@ it('cancels a pending virtual focus when the user enters a field and ignores hel
   link.style.visibility = ''
   await waitFor(() => expect(document.activeElement === link).toBe(true))
 })
+
+it('takes the forge host from the page, not another task with the same repository path', async () => {
+  const atForge = (item: typeof PR_137) => ({ ...item, url: item.url.replace('github.com', 'git.example.com') })
+  const page = { ...GITHUB, issues: GITHUB.issues.map(atForge), prs: [atForge(PR_137)] }
+  const active = summaryOf({
+    id: 'foreign', title: 'Review', task: 'Review', workflow: 'quick-task', status: RUN_STATUS.running,
+    createdAt: PR_137.createdAt, tokensUsed: 0, archived: false, steps: [],
+    referencedIssueUrl: ISSUE_139.url, pullRequestUrl: PR_137.url,
+  })
+  stubFetch({
+    'GET /api/v1/github?limit=50': () => jsonResponse(page),
+    'GET /api/v1/run-summaries': () => jsonResponse([active, { ...active, id: 'own', referencedIssueUrl: atForge(GITHUB.issues[0]!).url, pullRequestUrl: undefined }]),
+  })
+  renderAt('/github?filter=has-task')
+  await waitFor(() => expect(rowLink(142)?.nextElementSibling?.textContent).toBe('Open task'))
+  expect(rows().map(row => row.dataset.number)).toEqual(['142', '137'])
+  expect(rowLink(137).nextElementSibling?.textContent).toBe('Start task')
+})

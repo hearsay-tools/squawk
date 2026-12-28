@@ -70,7 +70,7 @@ describe('githubListNarrows', () => {
 })
 
 describe('issueNumbersWithTask', () => {
-  const repo = 'acme/demo'
+  const repo = 'https://github.com/acme/demo'
   it('counts non-archived runs whose own-repo issue references match', () => {
     const set = issueNumbersWithTask([
       run({ issueNumber: 1 }),
@@ -179,6 +179,22 @@ describe('newestItemTasks', () => {
   const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString()
   const linked = (over: Record<string, unknown>) => run({ issueNumber: 7, createdAt: day(1), ...over })
 
+  it('rejects matching paths on another forge host for rows, filters and linked tasks', () => {
+    const foreign = linked({
+      issueNumber: 7, referencedIssueUrl: 'https://git.example.com/acme/demo/issues/7',
+      prNumber: 8, pullRequestUrl: 'https://git.example.com/acme/demo/pull/8',
+    })
+    const repo = 'https://github.com/acme/demo'
+    const newest = newestItemTasks([foreign], repo, 'p1')
+    expect([...newest.pr.keys()]).toEqual([])
+    expect([...newest.issue.keys()]).toEqual([])
+    expect([...issueNumbersWithTask([foreign], repo, 'p1')]).toEqual([])
+    expect(linkedIssueTasks([foreign], 7, repo, 'p1')).toEqual([])
+    const own = newestItemTasks([foreign], 'https://git.example.com/Acme/Demo', 'p1')
+    expect(own.pr.get(8)).toBe(foreign)
+    expect(own.issue.get(7)).toBe(foreign)
+  })
+
   it('keeps the newest live parent task of each own-repository issue', () => {
     const newest = newestItemTasks([
       linked({ id: 'older' }),
@@ -187,7 +203,7 @@ describe('newestItemTasks', () => {
       linked({ id: 'worker', delegation: { role: 'worker', parentRunId: 'newer' }, createdAt: day(9) }),
       linked({ id: 'foreign', issueNumber: undefined, referencedIssueUrl: 'https://github.com/other/repo/issues/7', createdAt: day(9) }),
       linked({ id: 'other-issue', issueNumber: 8 }),
-    ], 'acme/demo', 'p1')
+    ], 'https://github.com/acme/demo', 'p1')
     expect([...newest.issue].map(([number, task]) => [number, task.id])).toEqual([[7, 'newer'], [8, 'other-issue']])
   })
 })
@@ -204,13 +220,13 @@ describe('linkedIssueTasks', () => {
       linked({ id: 'archived-parent', archived: true, delegation: { role: 'root' } }),
       linked({ id: 'worker', delegation: { role: 'worker', parentRunId: 'root' } }),
       linked({ id: 'archived-worker', archived: true, delegation: { role: 'worker', parentRunId: 'archived-parent' } }),
-    ], 787, 'acme/demo', 'p1').map(task => task.id)).toEqual(['archived-parent', 'ordinary', 'root'])
+    ], 787, 'https://github.com/acme/demo', 'p1').map(task => task.id)).toEqual(['archived-parent', 'ordinary', 'root'])
   })
 
   it('returns no tasks for worker-only issue matches', () => {
     expect(linkedIssueTasks([
       linked({ id: 'worker', delegation: { role: 'worker' } }),
-    ], 787, 'acme/demo', 'p1')).toEqual([])
+    ], 787, 'https://github.com/acme/demo', 'p1')).toEqual([])
   })
 
   it('preserves deduplication, newest-first ordering and own-repository issue matching', () => {
@@ -221,7 +237,7 @@ describe('linkedIssueTasks', () => {
       linked({ id: 'foreign', referencedIssueUrl: 'https://github.com/other/repo/issues/787' }),
       linked({ id: 'pr', issueNumber: undefined, prNumber: 787 }),
     ]
-    expect(linkedIssueTasks(tasks, 787, 'acme/demo', 'p1').map(task => task.id)).toEqual(['newest', 'ordinary', 'url'])
+    expect(linkedIssueTasks(tasks, 787, 'https://github.com/acme/demo', 'p1').map(task => task.id)).toEqual(['newest', 'ordinary', 'url'])
     expect(linkedIssueTasks(tasks, 787, undefined, 'p1').map(task => task.id)).toEqual(['newest', 'ordinary'])
   })
 })

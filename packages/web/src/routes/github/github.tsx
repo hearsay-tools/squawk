@@ -38,7 +38,7 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  countTitle, formatCount, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
+  countTitle, formatCount, githubFilterPath, githubTaskRepo, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -139,7 +139,8 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, extraPrs)
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
-  const tasks = useGithubTasks(gh?.available ? gh.repo : undefined)
+  const repo = githubTaskRepo(gh, exact.exactDetail ?? selection.remoteDetail ?? search.searchHits[0] ?? sidebar.openItems[0])
+  const tasks = useGithubTasks(repo)
 
   if (!gh) {
     if (list.isError) {
@@ -210,7 +211,7 @@ function GithubPage({ view, changes, preview, fromPreview }: {
           selected={selected}
           selectedNumber={selection.selectedNumber}
           exact={exact}
-          repo={gh.repo}
+          repo={repo}
           rows={rows}
           listPath={origin && origin.item.url === selected?.url ? origin.path : listPath}
           changes={changes}

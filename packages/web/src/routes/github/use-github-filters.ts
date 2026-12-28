@@ -10,7 +10,7 @@ import { useSearchParamsWriter, type SearchParamsUpdate } from '@/lib/use-search
 import { parseGithubFilter, type GithubFilter } from './github-filter-names'
 import type { GithubView } from './github'
 import {
-  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
+  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, githubTaskRepo, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
 } from './github-sidebar-model'
 
 /**
@@ -154,9 +154,10 @@ export function useGithubSidebarFilter(
   const projectScope = queryScope()
   const taskFilter = view === 'issues' && (activeFilter === 'no-task' || activeFilter === 'has-task')
   const runsQuery = useProjectRuns(projectScope, taskFilter)
+  const repo = githubTaskRepo(gh)
   const taskNumbers = useMemo(
-    () => (runsQuery.data ? issueNumbersWithTask(runsQuery.data, gh?.repo, projectScope) : null),
-    [runsQuery.data, gh?.repo, projectScope],
+    () => (runsQuery.data ? issueNumbersWithTask(runsQuery.data, repo, projectScope) : null),
+    [runsQuery.data, repo, projectScope],
   )
   // Review requested / Checks failing: the existing `gh search prs` route with a qualifier. The
   // main rows are the HITS (capped at 50 by the server), never an intersection with the open list.

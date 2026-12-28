@@ -284,7 +284,7 @@ function ItemBody({
       retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })} />}
     <ItemLoaded
       run={run}
-      repo={repoPath(repoBase)}
+      repo={repoBase}
       item={data.item}
       labelColors={data.labelColors}
       checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
