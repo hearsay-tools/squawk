@@ -1,5 +1,6 @@
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { registerRunProcess, unregisterRunProcess } from '../core/process-usage.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -251,6 +252,19 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     expect(await manager.awaitRunTermination(w.id, 10)).toBe(false);
   });
 
+  it('keeps the waiting hold even when the checkpoint permits a new generation', async () => {
+    const w = await worker();
+    const prior = store.taskExecutions.readTaskExecution(w.id)!;
+    expect(prior.phase).toBe('queued');
+    setRunStatus(store, w.id, RUN_STATUS.waiting);
+    registerRunProcess(w.id, process.pid);
+    try {
+      expect(manager.continueRun(w.id, { text: 'retry' })).toEqual({ ok: false, error: 'cannot continue a waiting run' });
+      expect(store.taskExecutions.readTaskExecution(w.id)).toEqual(prior);
+      expect(manager.isActive(w.id)).toBe(false);
+    } finally { unregisterRunProcess(w.id); }
+  });
+
   it.each(['running', 'waiting', 'queued', 'failed', 'cancelled'] as const)('refuses %s recovery and Continue over a surviving prior process, then refuses real destroy', async status => {
     const w = await worker(); let child: ReturnType<typeof spawn> | undefined; let ready = false; let launches = 0;
     vi.spyOn(runners, 'createRunner').mockResolvedValue({ backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent', interrupt: async () => undefined,
@@ -279,7 +293,12 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       await until(() => !other.isActive(w.id) && reopened.getRun(w.id)?.status !== 'queued');
       expect.soft(reopened.taskExecutions.readTaskExecution(w.id)).toEqual(prior);
       expect.soft(existsSync(scratch)).toBe(true);
-      expect.soft(other.continueRun(w.id, { text: 'try again' })).toMatchObject({ ok: false, error: expect.stringContaining('checkpoint') });
+      const refusal = other.continueRun(w.id, { text: 'try again' });
+      expect.soft(refusal).toMatchObject({ ok: false, error: expect.stringContaining('checkpoint') });
+      if (status === RUN_STATUS.waiting) {
+        expect.soft(reopened.getRun(w.id)?.status).toBe(RUN_STATUS.waiting);
+        expect.soft(refusal).toMatchObject({ error: expect.stringContaining(`checkpoint ${prior.phase}`), next: expect.stringContaining('after it ends') });
+      }
       await until(() => !other.isActive(w.id));
       const service = new DelegationService(workerCleanups()); service.registerProject({ home: testHome(), id: 'reopened', root, store: reopened, manager: other });
       expect.soft(await service.destroyForHuman('reopened', w.id)).toMatchObject({ state: 'incomplete', remaining: expect.arrayContaining(['process', 'worktree', 'branch']) });

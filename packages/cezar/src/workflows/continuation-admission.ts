@@ -3,7 +3,7 @@ import type { CardMessageAttempt } from './run/pending-question-answer.ts';
 import type { Home } from '../home/home.ts';
 
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
-import { SPAWN_NEXT } from '../runs/worker-execution.ts';
+import { admissibleExecution, admissionRefusal, SPAWN_NEXT, type WorkerExecution } from '../runs/worker-execution.ts';
 import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { type WorkerStepIdentity, WorkerIdentityError, removedRunnerStepAfter } from '../core/execution-identity.ts';
 import type { QueuedMessage, RunRecord, StepState } from '../runs/store.ts';
@@ -220,6 +220,7 @@ export interface AdmissionReads {
   pendingFallback(): boolean;
   pendingAsk(): boolean;
   rootFinishing(run: RunRecord): boolean;
+  workerExecution(): WorkerExecution | undefined;
   canResumeWorkerWake(run: RunRecord): boolean;
   ciStepIndex(run: RunRecord): number;
   untouched(run: RunRecord): boolean;
@@ -352,7 +353,14 @@ export class ContinuationChecks {
   }
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {
-    if (run.status === 'waiting' && hasRegisteredRunProcess(this.runId)) return { ok: false, error: 'cannot continue a waiting run' };
+    if (run.status !== 'waiting' || !hasRegisteredRunProcess(this.runId)) return;
+    // Recovery leaves the surviving process in charge. Report the same checkpoint
+    // refusal as a new generation would, without starting one or releasing the hold.
+    if (run.delegation?.role === 'worker') {
+      try { admissibleExecution(this.reads.workerExecution(), 'worker'); }
+      catch (error) { return admissionRefusal(error, 'worker execution checkpoint unavailable'); }
+    }
+    return { ok: false, error: 'cannot continue a waiting run' };
   }
 
   private rootFinishRefusal(run: RunRecord): ContinuationRefusal | undefined {

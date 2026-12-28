@@ -99,6 +99,7 @@ export class ContinuationAcceptance {
       pendingFallback: () => this.workerQuestions.pendingWorkerFallback(runId),
       pendingAsk: () => hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)),
       rootFinishing: run => this.host.executionBlockedByRootFinish(run),
+      workerExecution: () => this.context.store.taskExecutions.readTaskExecution(runId),
       canResumeWorkerWake: run => this.host.canResumeWorkerWake(run),
       ciStepIndex: run => workflowPosition.ciWorkflowResumeStepIndex(run),
       untouched: run => this.host.isUntouchedCancelledRun(run),

@@ -747,6 +747,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
         pendingFallback: () => false,
         pendingAsk: () => false,
         rootFinishing: () => false,
+        workerExecution: () => undefined,
         canResumeWorkerWake: () => false,
         ciStepIndex: () => -1,
         untouched: () => false,
