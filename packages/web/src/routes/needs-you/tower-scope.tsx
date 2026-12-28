@@ -183,7 +183,7 @@ export function TowerScope({ running, holding, limit, workingTo, showLink }: Tow
             ) : null}
           </div>
         </dl>
-        {showLink ? <Link to={workingTo} relative="path" className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-accent-text pointer-hover:underline active:underline">
+        {showLink ? <Link to={workingTo} relative="path" className="flex min-h-tap items-center gap-1 text-[13px] font-medium text-accent-text pointer-hover:underline active:underline">
           View In Flight <ArrowRightIcon aria-hidden className="size-4" />
         </Link> : null}
       </div>
