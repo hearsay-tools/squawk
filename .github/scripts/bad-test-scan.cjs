@@ -737,12 +737,16 @@ function createGitClient(cwd = process.cwd()) {
     changedFiles(fromSha, toSha) {
       return splitNul(exec(['diff', '--name-only', '--diff-filter=ACMR', '--no-renames', '-z', fromSha, toSha]));
     },
-    addedFiles(fromSha, toSha) {
-      return splitNul(exec(['diff', '--name-only', '--diff-filter=A', '--no-renames', '-z', fromSha, toSha]));
-    },
-    /** Files some commit in the range did more to than add: edited, or deleted (and possibly added again). */
-    editedFiles(fromSha, toSha) {
-      return splitNul(exec(['log', '--format=', '--name-only', '--diff-filter=a', '--first-parent', '-m', '--no-renames', '-z', `${fromSha}..${toSha}`]));
+    /** Every add, edit and delete of each file in the range, newest first: Map of path to statuses such as 'MA'. */
+    fileEvents(fromSha, toSha) {
+      const fields = splitNul(exec([
+        'log', '--format=', '--name-status', '--first-parent', '-m', '--no-renames', '-z', `${fromSha}..${toSha}`,
+      ]));
+      const events = new Map();
+      for (let i = 0; i + 1 < fields.length; i += 2) {
+        events.set(fields[i + 1], (events.get(fields[i + 1]) ?? '') + fields[i].trim());
+      }
+      return events;
     },
     fileDiff(fromSha, toSha, filePath) {
       try { return exec(['diff', '--no-color', '--no-ext-diff', fromSha, toSha, '--', filePath]); } catch { return null; }
@@ -859,15 +863,24 @@ function sortedTestFiles(git, fromSha, toSha) {
   return [...new Set(git.changedFiles(fromSha, toSha).filter(isTestPath))].sort();
 }
 
-function newTestFiles(git, fromSha, toSha) {
-  return [...new Set(git.addedFiles(fromSha, toSha).filter(isTestPath))].sort();
+/**
+ * The lanes select by history, not by net diff: a net diff hides a file that was edited and then
+ * reverted, or deleted and added again, although an earlier scan read another version of it.
+ */
+function testFilesByEvents(git, fromSha, toSha, matches) {
+  return [...git.fileEvents(fromSha, toSha)]
+    .filter(([file, events]) => isTestPath(file) && !events.startsWith('D') && matches(events))
+    .map(([file]) => file)
+    .sort();
 }
 
-/** Changed test files, without those the new-files lane already covers: added in the range and not touched again in it. */
+function newTestFiles(git, fromSha, toSha) {
+  return testFilesByEvents(git, fromSha, toSha, (events) => events.includes('A'));
+}
+
+/** Test files with any event but one add, which the new-files lane already covers. */
 function editedTestFiles(git, fromSha, toSha) {
-  const edited = new Set(git.editedFiles(fromSha, toSha));
-  const onlyAdded = new Set(git.addedFiles(fromSha, toSha).filter((file) => !edited.has(file)));
-  return sortedTestFiles(git, fromSha, toSha).filter((file) => !onlyAdded.has(file));
+  return testFilesByEvents(git, fromSha, toSha, (events) => events !== 'A');
 }
 
 function resolveCommit(git, ref) {
@@ -973,42 +986,56 @@ function withLaneCursor(state, lane, cursor) {
   return lane === 'new' ? { ...state, newFiles: { ...state.newFiles, ...cursor } } : { ...state, ...cursor };
 }
 
-function planLane({ git, state, headSha, listFiles, lane }) {
-  let cursor = state;
-  let plan = resolveBatchPlan({ git, state: cursor, headSha, listFiles });
+function planLane({ git, state, headSha, listFiles, lane, scannedInRun }) {
+  const planFrom = (cursor) => {
+    const plan = resolveBatchPlan({ git, state: cursor, headSha, listFiles });
+    // Every batch of a run reads the same HEAD, so a second scan of a file would repeat the first.
+    return { ...plan, pendingFiles: plan.pendingFiles.filter((file) => !scannedInRun.has(file)), lane };
+  };
+  let plan = planFrom(state);
   // A pinned range with nothing left must not hide the commits after it.
   while (plan.pendingFiles.length === 0 && plan.targetSha !== headSha) {
-    cursor = { ...cursor, ...completedCursor(plan.targetSha) };
-    plan = resolveBatchPlan({ git, state: cursor, headSha, listFiles });
+    plan = planFrom({ ...state, ...completedCursor(plan.targetSha) });
   }
-  return { ...plan, lane };
+  return plan;
+}
+
+/** The changed-files cursor with a start that later commits cannot move, as the HEAD~25 fallback would. */
+function anchorChangedCursor(git, state, headSha) {
+  if (state.pinnedTargetSha && git.isAncestor(state.pinnedTargetSha, headSha)) return state;
+  const last = state.lastProcessedSha;
+  return { ...state, ...completedCursor(last && git.isAncestor(last, headSha) ? last : git.fallbackBase(headSha)) };
 }
 
 /** New test files always go first; edited files get the batches that are left. */
-function resolveLanePlan({ git, state, headSha }) {
+function resolveLanePlan({ git, state, headSha, scannedInRun }) {
   const { newFiles } = state;
+  const anchored = anchorChangedCursor(git, state, headSha);
   const started = newFiles.lastProcessedSha || newFiles.pinnedTargetSha;
-  const newCursor = started ? newFiles : { ...newFiles, lastProcessedSha: state.pinnedBaseSha || state.lastProcessedSha };
-  const newPlan = planLane({ git, state: newCursor, headSha, listFiles: newTestFiles, lane: 'new' });
-  if (newPlan.pendingFiles.length > 0) return { state, plan: newPlan };
+  const newCursor = started ? newFiles : completedCursor(
+    anchored.pinnedTargetSha ? resolveResumeBase(git, anchored) : anchored.lastProcessedSha,
+  );
+  const newPlan = planLane({ git, state: newCursor, headSha, listFiles: newTestFiles, lane: 'new', scannedInRun });
+  if (newPlan.pendingFiles.length > 0) return { state: anchored, plan: newPlan };
   return {
     state: withLaneCursor(state, 'new', completedCursor(headSha)),
-    plan: planLane({ git, state, headSha, listFiles: editedTestFiles, lane: 'changed' }),
+    plan: planLane({ git, state, headSha, listFiles: editedTestFiles, lane: 'changed', scannedInRun }),
   };
 }
 
 function resolveScanPlan({ git, cfg, state, headSha }) {
+  const { scannedInRun } = cfg;
   if (cfg.resumeAfterOverride) {
     const plan = resolveBatchPlan({
       git, state, headSha, baseShaOverride: cfg.baseShaOverride, resumeAfterOverride: cfg.resumeAfterOverride,
     });
     return { state, plan };
   }
-  if (!cfg.baseShaOverride) return resolveLanePlan({ git, state, headSha });
+  if (!cfg.baseShaOverride) return resolveLanePlan({ git, state, headSha, scannedInRun });
   const notes = [];
   const base = resolveOverrideBase(git, headSha, cfg.baseShaOverride, notes);
   const restarted = { ...state, ...completedCursor(base), newFiles: defaultNewFilesCursor() };
-  const resolved = resolveLanePlan({ git, state: restarted, headSha });
+  const resolved = resolveLanePlan({ git, state: restarted, headSha, scannedInRun });
   return { ...resolved, plan: { ...resolved.plan, notes: [...notes, ...resolved.plan.notes] } };
 }
 
@@ -1104,6 +1131,7 @@ function resolveScanConfig(options) {
     boundary: options.boundary,
     batchId: options.batchId,
     firstBatch: options.firstBatch ?? true,
+    scannedInRun: options.scannedInRun ?? new Set(),
   };
 }
 
@@ -1348,10 +1376,9 @@ async function loadScanContext({ cfg, git, options, headSha }) {
 
 function createEntryReader(git, plan) {
   const readSha = plan.readSha ?? plan.targetSha;
-  const added = new Set(git.addedFiles(plan.rangeStart, readSha));
   return (file) => {
     const content = git.showFile(readSha, file);
-    const isNew = added.has(file);
+    const isNew = git.showFile(plan.rangeStart, file) === null;
     return {
       isNew,
       content,
@@ -1389,7 +1416,10 @@ async function runScan(options = {}) {
   const { github, issue, state, plan } = ctx;
   const notes = [...plan.notes];
   if (plan.pendingFiles.length === 0) {
-    if (!cfg.firstBatch) return null;
+    if (!cfg.firstBatch) {
+      if (!cfg.dryRun) await persistIssueState(github, issue, { ...state, ...completedCursor(plan.targetSha), remainingCount: 0 }, null);
+      return null;
+    }
     return handleEmptyBatch({ cfg, github, issue, headSha, plan, state, notes });
   }
 
@@ -1448,15 +1478,17 @@ async function runScanBatches(options = {}) {
   const cfg = resolveScanConfig(options);
   const maxBatches = cfg.targetShaOverride || cfg.resumeAfterOverride ? 1 : options.maxBatches ?? DEFAULT_MAX_BATCHES;
   const results = [];
+  const scannedInRun = new Set();
   while (results.length < maxBatches) {
     const previous = results.at(-1);
     const followUp = previous
-      ? { firstBatch: false, baseShaOverride: '', ...(cfg.dryRun ? { dryRunState: previous.state } : {}) }
+      ? { firstBatch: false, scannedInRun, baseShaOverride: '', ...(cfg.dryRun ? { dryRunState: previous.state } : {}) }
       : {};
     try {
       const result = await runScan({ ...options, ...followUp });
       if (result === null) break;
       results.push(result);
+      for (const file of result.scannedFiles) scannedInRun.add(file);
     } catch (error) {
       if (!previous) throw error;
       results.push(buildAbortResult('error-batch-failed', cfg, { error: error.message }));

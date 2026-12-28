@@ -11,7 +11,7 @@ The bad-test detector (`.github/workflows/bad-test-scan.yml` and `.github/script
 
 ## Scan order and input
 
-- **New test files go first.** A new file is one that a commit added since the `newFiles` cursor. Edited files get the batches that are left. A new file is scanned again only when a later commit edits it, or deletes it and adds it again.
+- **New test files go first.** A new file is one that a commit added since the `newFiles` cursor. Edited files get the batches that are left. Files are selected from the commit history, not from a net diff, so an edit that is later reverted still counts. One run never scans a file twice. A later run can scan a version again when the file changed after the range was pinned.
 - **Files are read at `HEAD`.** The pinned range decides which files are pending, not which version is read. A problem that `main` already fixed is not reported.
 - **Each batch is one API call** and saves its own cursor. When a batch fails, the run stops with an error, keeps the earlier batches, and the next run starts at the failed one.
 - **The model gets more than the diff.** For an edited file it gets the diff, the full file and the companion implementation. For a new file it gets the full file and the companion; a diff would repeat the file. It does not get imported helpers or neighbouring tests, so check a `pure-duplicate` or `mock-echo` candidate against them.
