@@ -246,12 +246,24 @@ describe('worker recovery boundaries', () => {
     coordinator.configure(local)
     coordinator.subscribe({ kind: 'run', projectId: 'boot', runId: 'run', afterSeq: 0 }, { frame })
     const worker = Worker.all[0]!
-    const { epoch } = worker.port.postMessage.mock.calls.at(-1)![0] as any
+    const { epoch, entries } = worker.port.postMessage.mock.calls.at(-1)![0] as { epoch: number; entries: { id: string }[] }
+    const send = (seq: number) => worker.reply({
+      type: 'frame', version: LIVE_PROTOCOL, epoch, id: entries[0]!.id,
+      frame: { type: 'event', projectId: 'boot', runId: 'run', name: 'run-event', event: { type: 'note', seq, ts: '' } },
+    })
+    send(1)
+    expect(frame).toHaveBeenCalledTimes(1)
+    frame.mockClear()
     worker.reply({ type: 'unavailable', version: LIVE_PROTOCOL, epoch, reason: 'authentication required' })
+    send(2)
     await vi.advanceTimersByTimeAsync(0)
     expect(worker.port.close).toHaveBeenCalled()
-    expect(fetchMock).toHaveBeenCalled()
     expect(frame).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/workspace/run-event-batches', expect.objectContaining({
+      method: 'POST', credentials: 'include',
+    }))
+    const batch = fetchMock.mock.calls.find(([path]) => path === '/api/v1/workspace/run-event-batches')
+    expect(JSON.parse(String(batch?.[1]?.body))).toEqual({ runs: [{ projectId: 'boot', runId: 'run', afterSeq: 1 }] })
   })
 })
 
@@ -431,8 +443,15 @@ it('keeps report-state reads in the finite document transport and sends only the
 it('accepts a null bootProject session without rewriting demands to null', () => {
   coordinator.configure({ bootProject: null, apiBase: '' })
   const off = coordinator.subscribe({ kind: 'workspace' }, {})
+  const offRun = coordinator.subscribe({ kind: 'run', projectId: 'default', runId: 'run', afterSeq: 3 }, {})
   expect(coordinator.bootProject()).toBeNull()
   expect(Worker.all).toHaveLength(1)
+  expect(Worker.all[0]!.port.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+    type: 'sync', entries: expect.arrayContaining([expect.objectContaining({
+      demand: { kind: 'run', projectId: 'default', runId: 'run', afterSeq: 3 },
+    })]),
+  }))
+  offRun()
   off()
 })
 

@@ -276,15 +276,30 @@ describe('runs index sync: fence matrix', () => {
 
   it.each([
     ['run after the drop', () => { sync.dropProject('a'); runFrame('a', summary('a9', '2026-01-09')) }],
-    ['usage after the drop', () => { sync.dropProject('a'); g1Usage() }],
     ['run queued before the drop', () => { runFrame('a', summary('a9', '2026-01-09')); sync.dropProject('a') }],
-    ['usage queued before the drop', () => { g1Usage(); sync.dropProject('a') }],
   ] as const)('removed-project fence: %s does not reach the cache (flush)', (_input, drive) => {
     client.setQueryData(RUNS_INDEX_QUERY_KEY, withA())
     drive()
     runAnimationFrames()
     expectNoA(cached())
     expect(cached()?.runs.some((entry) => entry.usage)).toBe(false)
+  })
+
+  it.each([
+    ['usage after the drop', () => { sync.dropProject('a'); g1Usage() }],
+    ['usage queued before the drop', () => { g1Usage(); sync.dropProject('a') }],
+  ] as const)('removed-project fence: %s does not reach the cache (flush)', (_input, drive) => {
+    client.setQueryData(RUNS_INDEX_QUERY_KEY, withA())
+    drive()
+    expectNoA(cached())
+    // Bring back the same row before flushing so a leaked tick has a target.
+    sync.restoreProject('a')
+    client.setQueryData(RUNS_INDEX_QUERY_KEY, sync.merge(SEED()))
+    sync.flush()
+    expect(cached()?.runs).toEqual(SEED().runs)
+    g1Usage()
+    sync.flush()
+    expect(cached()?.runs[0]).toMatchObject({ projectId: 'a', id: 'a2', usage: sample })
   })
 
   it.each([

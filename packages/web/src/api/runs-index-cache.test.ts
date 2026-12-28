@@ -433,20 +433,22 @@ describe('applyIndexBatch', () => {
 
   it('copies the original array once for many updates and never for equal patches', () => {
     const before = projectA()
-    let copies = 0
     const patches: IndexBatchPatch[] = Array.from({ length: 50 }, (_, tokensUsed) => ({
       type: 'change', change: runChange('a', summary('a4', '2026-01-04', { tokensUsed })),
     }))
-    const iterator = Array.prototype[Symbol.iterator]
-    Array.prototype[Symbol.iterator] = function (this: unknown[]) {
-      if (this.length === 4 && (this[0] as RunIndexEntry)?.projectId) copies += 1
-      return iterator.call(this)
-    }
-    let result
-    try { result = applyIndexBatch(before, patches) } finally { Array.prototype[Symbol.iterator] = iterator }
-    expect(copies).toBe(1)
+    // Warm the lookup table first. Only a full pass over the input needs this unrelated row.
+    applyIndexBatch(before, [patches[0]!])
+    const untouched = before.runs[1]!
+    let reads = 0
+    Object.defineProperty(before.runs, 1, { get() { reads += 1; return untouched } })
+    expect(applyIndexBatch(before, [patches[0]!]).index).toBe(before)
+    expect(reads).toBe(0)
+    const result = applyIndexBatch(before, patches)
+    expect(reads).toBe(1)
+    expect(result.index.runs).not.toBe(before.runs)
+    expect(before.runs[0]!.tokensUsed).toBe(0)
     expect(result.index.runs[0]!.tokensUsed).toBe(49)
-    expect(result.index.runs[1]).toBe(before.runs[1])
+    expect(result.index.runs[1]).toBe(untouched)
     expect(applyIndexBatch(result.index, [patches[49]!]).index).toBe(result.index)
   })
 })
