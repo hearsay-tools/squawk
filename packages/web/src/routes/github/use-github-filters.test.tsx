@@ -13,7 +13,7 @@ import { useGithubListFilters, type GithubFilterParam } from './use-github-filte
 function filterParam(filter: GithubFilter | null, search: string, writeNarrows: (update: SearchParamsUpdate) => void): GithubFilterParam {
   const params = new URLSearchParams(search)
   return {
-    rawFilterParam: filter, filter, activeFilter: filter ?? 'all', setFilterParam: () => {},
+    fromPreview: false, rawFilterParam: filter, filter, activeFilter: filter ?? 'all', setFilterParam: () => {},
     narrows: search,
     url: { query: params.get('q') ?? '', labels: params.getAll('label') },
     writeNarrows,

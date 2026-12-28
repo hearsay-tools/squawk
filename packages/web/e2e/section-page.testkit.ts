@@ -23,7 +23,7 @@ const factsJs = (list: string, picker: string) => `(() => {
 })()`
 
 /**
- * Settings, Git and GitHub draw their section list or their picker by the width of the page, never
+ * Settings and Git draw their section list or their picker by the width of the page, never
  * both (hearsay-tools/squawk#5570). `ready` names an element of the loaded section.
  */
 export function expectSectionPage(browser: AgentBrowser, { url, ready, list, picker, shot }: {

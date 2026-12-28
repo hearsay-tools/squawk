@@ -3,8 +3,8 @@
 export const SIDEBAR_SELECTED_CLASS = 'bg-sidebar-row-selected text-foreground font-medium hover:bg-sidebar-row-selected'
 
 /*
- * The per-page section lists (#622): Settings, GitHub and Git all build their body from these,
- * so the three cannot drift apart. Numbers are the design board's (`cezarion-session.pen`,
+ * Settings and Git use the same section list styles, so the two cannot drift apart.
+ * Numbers are the design board's (`cezarion-session.pen`,
  * "Sidebar v3 · per-project views" and "Sidebar v4 · project rail"), in fixed px so a density
  * that shrinks `--spacing` cannot shrink a list the mockups draw at one size.
  *

@@ -197,6 +197,7 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   const row = (n: number) => `[data-slot="gh-row"][data-number="${n}"]`
   const action = (n: number) => `${row(n)} + [data-slot="gh-row-actions"] [data-action="gh-row-start"]`
   // Press once. Repeating a movement could skip the row whose focus we need to measure.
+  const waitForRowFocus = (n: number) => browser.waitForFunction(`document.activeElement === document.querySelector('${row(n)}')`)
   const expectFocus = (selector: string) => {
     expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${selector}')`)).toBe(true)
   }
@@ -224,9 +225,9 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   browser.press('Shift+j')
   expectFocus(row(PR))
   browser.press('j')
-  expectFocus(row(124))
+  waitForRowFocus(124)
   browser.press('k')
-  expectFocus(row(PR))
+  waitForRowFocus(PR)
   browser.evaluate(`document.documentElement.dataset.beforeReload = 'yes'; location.reload()`)
   browser.waitForFunction(`!document.documentElement.dataset.beforeReload`)
   waitForPanel(true)

@@ -16,9 +16,9 @@ import { summaryOf } from '@/test/run-summary-fixture'
 
 import { canStartTask, useGithubTasks, useItemTask } from './use-github-row-tasks'
 
-const REPO = 'acme/shop'
-const ISSUE: NewTaskItem = { kind: 'issue', number: 7, title: 'Header jumps', url: `https://github.com/${REPO}/issues/7` }
-const PR: NewTaskItem = { ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr, url: `https://github.com/${REPO}/pull/7` }
+const REPO = 'https://github.com/acme/shop'
+const ISSUE: NewTaskItem = { kind: 'issue', number: 7, title: 'Header jumps', url: `${REPO}/issues/7` }
+const PR: NewTaskItem = { ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr, url: `${REPO}/pull/7` }
 const LIST = ['default', 'runs', 'list']
 
 const run = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
