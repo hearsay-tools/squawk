@@ -31,7 +31,8 @@ beforeAll(async () => {
     writeFileSync(join(worktreePath, 'comparison.md'), `# Variant ${variant}\nDifferent implementation ${variant}.\n`)
     execFileSync('git', ['-C', worktreePath, 'add', 'comparison.md'])
     execFileSync('git', ['-C', worktreePath, 'commit', '-qm', `Variant ${variant}`])
-    return ({ ...record, id: `fixture-${variant}`, title: `Validate task views (${variant})`, status: RUN_STATUS.done, archived: false, worktreePath, branch: `cez/fixture-${variant}`, inputTokens: 42000, outputTokens: 6000, costUsd: 0.42, peakRssBytes: 440401920, diffStat: { adds: 2, dels: 0, files: 1 } } satisfies Partial<RunRecord>)
+    // Read results: an unread one stands in the column above the table, and these tests are about the table.
+    return ({ ...record, seenAt: record.finishedAt, id: `fixture-${variant}`, title: `Validate task views (${variant})`, status: RUN_STATUS.done, archived: false, worktreePath, branch: `cez/fixture-${variant}`, inputTokens: 42000, outputTokens: 6000, costUsd: 0.42, peakRssBytes: 440401920, diffStat: { adds: 2, dels: 0, files: 1 } } satisfies Partial<RunRecord>)
   })
   seedRuns(root, runs)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root, { HSQ_AUTOMATIONS: '1' }), stdio: 'ignore' })

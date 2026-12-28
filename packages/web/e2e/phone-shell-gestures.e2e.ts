@@ -34,7 +34,8 @@ let browser: AgentBrowser
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 const record = (id: string, status: RunRecord['status']) => ({
   id, title: `Gesture ${id}`, workflow: 'default', task: `gesture ${id}`, status,
-  createdAt: ago(60 * 60_000), finishedAt: ago(30 * 60_000), tokensUsed: 0, archived: false, steps: [],
+  // A read result: an unread one stands in the column above the table, and these tests open its card.
+  createdAt: ago(60 * 60_000), finishedAt: ago(30 * 60_000), seenAt: ago(20 * 60_000), tokensUsed: 0, archived: false, steps: [],
 } satisfies Partial<RunRecord>)
 
 beforeAll(async () => {
