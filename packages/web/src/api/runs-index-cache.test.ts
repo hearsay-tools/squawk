@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RunIndexEntry, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
 import {
@@ -443,7 +443,20 @@ describe('applyIndexBatch', () => {
     Object.defineProperty(before.runs, 1, { get() { reads += 1; return untouched } })
     expect(applyIndexBatch(before, [patches[0]!]).index).toBe(before)
     expect(reads).toBe(0)
-    const result = applyIndexBatch(before, patches)
+    // A copy loses the getter. Count distinct arrays indexed for this row to catch
+    // repeated copies of the intermediate result as well as of the input.
+    const indexed = vi.spyOn(WeakMap.prototype, 'set')
+    let result
+    let keys
+    try {
+      result = applyIndexBatch(before, patches)
+      keys = indexed.mock.calls.map(([key]) => key)
+    } finally {
+      indexed.mockRestore()
+    }
+    const arrays = new Set(keys.filter(key => Array.isArray(key) && key !== before.runs && key.includes(untouched)))
+    expect(arrays.size).toBe(1)
+    expect(arrays.has(result.index.runs)).toBe(true)
     expect(reads).toBe(1)
     expect(result.index.runs).not.toBe(before.runs)
     expect(before.runs[0]!.tokensUsed).toBe(0)
