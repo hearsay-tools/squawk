@@ -34,8 +34,13 @@ export interface AcpAgent {
   readonly loadFallback?: boolean;
   /** The system prompt to put before the text of the opening turn, unless the wire carries it. */
   openingSystemPrompt(opening: AcpOpening): string | undefined;
+  /** Select a mode via session/set_mode before applying start options. */
+  startMode?(offered: unknown): string | undefined;
   /** Session options to set before the model and effort, given the `configOptions` of the open session. */
   startOptions?(offered: unknown): Readonly<Record<string, string>>;
+  /** Return one model ID covering both settings, or undefined to apply them separately.
+   *  `offered` is the latest session configOptions after startup settings. */
+  resolveModel?(model: string | undefined, effort: string | undefined, offered: unknown): string | undefined;
   /** A limit of this session that the user reads as a note at its start. */
   readonly startNote?: string | undefined;
   /** Runs once, before any input. */
@@ -198,14 +203,27 @@ export class AcpAgentSession implements AgentSession {
     if (!this.open) return;
     await this.acp.initialize();
     await this.openSession(this.bridge ? [this.bridge.descriptor] : []);
-    for (const [id, value] of Object.entries(this.agent.startOptions?.(this.configOptions) ?? {})) await this.acp.setConfigOption(id, value);
-    if (this.spec.model) await this.acp.setConfigOption('model', this.spec.model);
-    if (this.spec.effort) await this.setEffort(this.spec.effort);
+    await this.configureSession();
     if (!this.open) return;
     if (this.agent.startNote) this.emit({ type: 'note', message: this.agent.startNote });
     this.ready = true;
     void this.submit(this.openingTurn(), () => this.resolveOpening()).then(() => this.resolveOpening(), error => this.fail(error));
     this.options.onAgentInputReady?.();
+  }
+
+  private async configureSession(): Promise<void> {
+    const mode = this.agent.startMode?.(this.configOptions);
+    if (mode) await this.acp.setMode(mode);
+    for (const [id, value] of Object.entries(this.agent.startOptions?.(this.configOptions) ?? {})) await this.acp.setConfigOption(id, value);
+    const { model, effort } = this.spec;
+    if (!model && !effort) return;
+    const resolved = this.agent.resolveModel?.(model, effort, this.configOptions);
+    if (resolved) {
+      await this.acp.setConfigOption('model', resolved);
+      return;
+    }
+    if (model) await this.acp.setConfigOption('model', model);
+    if (effort) await this.setEffort(effort);
   }
 
   private async setEffort(effort: string): Promise<void> {
@@ -338,6 +356,7 @@ export class AcpAgentSession implements AgentSession {
   }
 
   respondPermission(id: string, option: string): boolean { return this.acp.respondPermission(id, option); }
+  respondQuestion(id: string, text: string): boolean { return this.open && this.acp.respondAsk(id, text); }
   discardQueuedMessages(): void {
     this.queue.length = 0;
     const human = [...this.inputs].filter(input => input.sender === 'user');

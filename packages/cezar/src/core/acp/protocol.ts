@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { StopReason, TokenUsage, UiAskRequestedEvent, UiToolItem } from '../ui-events.ts';
+import type { StopReason, TokenUsage, UiAskRequestedEvent, UiHookItem, UiToolItem } from '../ui-events.ts';
 
 export const recordSchema = z.record(z.string(), z.unknown());
 export const initializeSchema = z.object({
@@ -35,7 +35,19 @@ export interface AcpHooks {
    * running when a prompt turn ends stay open and complete in a later turn.
    */
   agentWorkEnds?(update: Record<string, unknown>, previous: string | undefined): boolean;
-  normalizeUsage?(usage: unknown): TokenUsage | undefined;
+  /** Extra advertised capabilities. Filesystem and form support follow their actual handlers. */
+  clientCapabilities?: Record<string, unknown>;
+  /** Translate a form into a native ask. Return the complete form response from answer(). */
+  elicitationAsk?(params: Record<string, unknown>): AcpAsk | AcpAskRefusal | undefined;
+  /** Opt into strict correlation with a preceding tool_call. Only true lets the original
+   *  call proceed to normal policy (including trusted tools). Missing or ambiguous calls fail closed. */
+  allowToolCall?(call: Record<string, unknown>, request: AcpPermissionRequest): boolean;
+  /** Return true to finish an agent-started turn, never a prompt. */
+  notification?(method: string, params: unknown): boolean;
+  /** Map a provider hook instead of emitting a tool. */
+  hookItem?(update: Record<string, unknown>): UiHookItem | undefined;
+  /** Use response metadata to recognize duplicate receipts for the same inference. */
+  normalizeUsage?(usage: unknown, result: Record<string, unknown>): TokenUsage | undefined;
   /** Provider diagnostics or updates the adapter consumes itself. */
   filterUpdate?(update: Record<string, unknown>): boolean;
   selectAuthMethod?(hello: AcpInitializeResult): string | undefined;

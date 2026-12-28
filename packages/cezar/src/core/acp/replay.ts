@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { TokenUsage, UiEvent } from '../ui-events.ts';
 import { AcpEvents } from './events.ts';
-import type { AcpHooks } from './protocol.ts';
+import { type AcpHooks, recordSchema } from './protocol.ts';
 import { addUsage } from './usage.ts';
 
 /** The hooks a runner maps its frames with. `fork` copies the state those hooks keep, so that
@@ -17,6 +17,8 @@ export interface AcpReplayState {
   readonly prompts: Array<string | number>;
   promptUsage?: TokenUsage | undefined;
   turnCancelled?: boolean | undefined;
+  sessionId?: string | undefined;
+  creating?: string | number | undefined;
   /** A session/load request whose history replay is not live work. */
   loading?: string | number | undefined;
 }
@@ -34,6 +36,7 @@ export function createAcpReplay(agent: AcpReplayHooks): AcpReplayState {
 const envelopeSchema = z.object({ from: z.enum(['client', 'agent']), frame: z.record(z.string(), z.unknown()) });
 const resultSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'cancelled', 'refusal']) }).passthrough();
 const requestIdSchema = z.union([z.string(), z.number()]);
+const sessionSchema = z.object({ sessionId: z.string() });
 const updateParamsSchema = z.object({ update: z.record(z.string(), z.unknown()) });
 
 /** Map one recorded frame to the UI events a live `AcpSession` sends for it. Fixture envelopes
@@ -56,6 +59,10 @@ export function mapAcpFrame(value: unknown, state: AcpReplayState): { state: Acp
 }
 
 function clientFrame(frame: Record<string, unknown>, state: AcpReplayState): void {
+  if (frame.method === 'session/new') state.creating = requestIdSchema.parse(frame.id);
+  if (frame.method === 'session/load' || frame.method === 'session/resume' || frame.method === 'session/prompt') {
+    state.sessionId ??= sessionSchema.safeParse(frame.params).data?.sessionId;
+  }
   if (frame.method === 'session/prompt') {
     const id = requestIdSchema.parse(frame.id);
     if (!state.prompts.length) beginPrompt(state);
@@ -66,12 +73,26 @@ function clientFrame(frame: Record<string, unknown>, state: AcpReplayState): voi
 }
 
 function agentFrame(frame: Record<string, unknown>, state: AcpReplayState): void {
-  if (frame.id !== undefined && frame.id === state.loading && frame.method === undefined) delete state.loading;
-  if (frame.method === 'session/update' && state.loading === undefined) {
+  if (frame.id !== undefined) {
+    if (frame.method !== undefined) return; // Agent request, not a notification or response.
+    if (frame.id === state.loading) delete state.loading;
+    if (frame.id === state.creating) {
+      delete state.creating;
+      state.sessionId = sessionSchema.safeParse(frame.result).data?.sessionId;
+    }
+    finishResponse(frame, state);
+    return;
+  }
+  if (state.loading !== undefined || typeof frame.method !== 'string') return;
+  if (frame.method === 'session/update') {
     const { update } = updateParamsSchema.parse(frame.params);
     if (state.agent.hooks.filterUpdate?.(update) !== false) state.events.update(update);
+    return;
   }
-  if (frame.id !== undefined && frame.method === undefined) finishResponse(frame, state);
+  if (state.creating !== undefined || !state.agent.hooks.notification) return;
+  const params = recordSchema.safeParse(frame.params).data;
+  if (state.sessionId !== undefined && params && 'sessionId' in params && params.sessionId !== state.sessionId) return;
+  state.events.notification(frame.method, frame.params);
 }
 
 function beginPrompt(state: AcpReplayState): void {
@@ -86,7 +107,7 @@ function finishResponse(frame: Record<string, unknown>, state: AcpReplayState): 
   if (index < 0) return;
   const result = frame.error !== undefined ? undefined : resultSchema.safeParse(frame.result);
   state.prompts.splice(index, 1);
-  const usage = result?.success ? state.agent.hooks.normalizeUsage?.(result.data.usage) : undefined;
+  const usage = result?.success ? state.agent.hooks.normalizeUsage?.(result.data.usage, result.data) : undefined;
   if (usage) state.promptUsage = addUsage(state.promptUsage, usage);
   if (index !== 0) return;
   const reason = result?.success ? result.data.stopReason : state.turnCancelled ? 'cancelled' : 'error';

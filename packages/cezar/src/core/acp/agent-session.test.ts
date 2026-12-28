@@ -1,7 +1,7 @@
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agentEventLog } from '../agent-event-log.testkit.ts';
 import type { AgentEvent, AgentRunSpec, SessionOptions } from '../agent-runner.ts';
 import type { UiEvent } from '../ui-events.ts';
@@ -44,6 +44,20 @@ async function plainAgent(options: Partial<AcpAgent> & { executable?: string } =
   };
   const frames = async (method: string) => (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.method === method).map(frame => frame.params);
   return { agent, cwd, temp, openings, events: log.events, ui, timeline, until: log.until, run, frames };
+}
+
+async function bareAgent(cwd: string): Promise<string> {
+  const executable = join(cwd, 'bare-agent.mjs');
+  await writeFile(executable, `#!/usr/bin/env node
+      import { createInterface } from 'node:readline';
+      import { appendFileSync } from 'node:fs';
+      const results = { initialize: { protocolVersion: 1, agentCapabilities: {} }, 'session/new': { sessionId: 'bare' }, 'session/prompt': { stopReason: 'end_turn' } };
+      for await (const line of createInterface({ input: process.stdin })) {
+        appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, line + '\\n');
+        const { id, method } = JSON.parse(line);
+        if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: results[method] ?? {} }) + '\\n');
+      }`, { mode: 0o755 });
+  return executable;
 }
 
 async function whileHeld(
@@ -100,16 +114,33 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     expect((await frames('session/set_config_option')).map(params => [params.configId, params.value])).toEqual([['mode', 'ask'], ['model', 'some-model']]);
   });
 
+  it('selects the session mode with set_mode rather than a config option', async () => {
+    const { run, cwd, frames } = await plainAgent({ startMode: () => 'plan' });
+    await run({}, { executable: await bareAgent(cwd) }).result;
+    expect(await frames('session/set_mode')).toEqual([{ sessionId: 'bare', modeId: 'plan' }]);
+    expect(await frames('session/set_config_option')).toEqual([]);
+  });
+
+  it('composes effort into a single model without an ignored-effort note', async () => {
+    const { run, events, cwd, frames } = await plainAgent({
+      resolveModel: (model, effort) => `${model}-${effort}`,
+    });
+    await run({ model: 'base', effort: 'high' }, { executable: await bareAgent(cwd) }).result;
+    expect(await frames('session/set_config_option')).toMatchObject([{ configId: 'model', value: 'base-high' }]);
+    expect(events).not.toContainEqual(expect.objectContaining({ type: 'note', message: expect.stringContaining('ignoring requested effort') }));
+  });
+
+  it('keeps separate model and effort settings when the resolver declines the offered options', async () => {
+    const resolveModel = vi.fn(() => undefined);
+    const { run, frames } = await plainAgent({ resolveModel });
+    await run({ model: 'base', effort: 'high' }).result;
+    expect(resolveModel).toHaveBeenCalledWith('base', 'high', [expect.objectContaining({ category: 'thought_level' })]);
+    expect((await frames('session/set_config_option')).map(params => [params.configId, params.value])).toEqual([['model', 'base'], ['thought_level', 'high']]);
+  });
+
   it('starts without an effort setting when the agent offers no session options', async () => {
     const { run, events, cwd } = await plainAgent();
-    const executable = join(cwd, 'bare-agent.mjs');
-    await writeFile(executable, `#!/usr/bin/env node
-      import { createInterface } from 'node:readline';
-      const results = { initialize: { protocolVersion: 1, agentCapabilities: {} }, 'session/new': { sessionId: 'bare' }, 'session/prompt': { stopReason: 'end_turn' } };
-      for await (const line of createInterface({ input: process.stdin })) {
-        const { id, method } = JSON.parse(line);
-        if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: results[method] ?? {} }) + '\\n');
-      }`, { mode: 0o755 });
+    const executable = await bareAgent(cwd);
     expect(await run({ effort: 'high' }, { executable }).result).toMatchObject({ sessionId: 'bare' });
     expect(events).toContainEqual({ type: 'note', message: 'Plain model (default) has no effort setting; ignoring requested effort high.' });
   });
@@ -133,6 +164,21 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     await expect(run().result).rejects.toThrow('Plain is not installed.');
     expect(events).toContainEqual({ type: 'note', message: 'Plain diagnostics were not kept: disk full' });
     await expect(access(temp)).rejects.toThrow();
+  });
+
+  it('routes native card replies through the runner session once', async () => {
+    const { run, ui, until } = await plainAgent({ hooks: { permissionAsk: () => ({
+      questions: [{ header: 'Choice', question: 'Continue?' }],
+      answer: text => ({ outcome: { outcome: 'selected', optionId: text === 'Yes' ? 'allow-once' : 'reject-once' } }),
+    }) } });
+    const session = run({ userPrompt: 'mock:acp-ask' });
+    try {
+      await until(() => ui.some(event => event.type === 'ask.requested'));
+      const ask = ui.find(event => event.type === 'ask.requested')!;
+      expect(session.respondQuestion(ask.requestId, 'Yes')).toBe(true);
+      expect(session.respondQuestion(ask.requestId, 'Yes')).toBe(false);
+      expect(JSON.parse((await session.result).text)).toEqual({ outcome: { outcome: 'selected', optionId: 'allow-once' } });
+    } finally { session.end(); }
   });
 
   it('answers a permission request from the tool grant', async () => {

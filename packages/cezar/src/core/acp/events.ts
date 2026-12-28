@@ -107,12 +107,19 @@ export class AcpEvents {
     }
   }
 
+  /** Either kind of end signal opts into work outside prompt turns. */
+  private get acceptsAgentWork(): boolean { return !!(this.hooks.agentWorkEnds || this.hooks.notification); }
+
+  notification(method: string, params: unknown): void {
+    if (this.hooks.notification?.(method, params) && this.agentStarted) this.finish('end_turn');
+  }
+
   /** True when the update was the agent's own work inside a turn. */
   update(update: Record<string, unknown>): boolean {
     try {
-      if (this.closedTool(update)) return false;
+      if (update.sessionUpdate === 'user_message_chunk' || this.closedTool(update)) return false;
       const work = WORK_UPDATES.has(update.sessionUpdate as string);
-      if (work && !this.turnId && this.hooks.agentWorkEnds) { this.begin(); this.agentStarted = true; }
+      if (work && !this.turnId && this.acceptsAgentWork) { this.begin(); this.agentStarted = true; }
       // A failure counts only as the whole message and the turn's last work: later work clears it.
       if (work) this.failure = this.turnId && this.block?.kind !== 'message' ? this.hooks.updateError?.(update) : undefined;
       this.mapUpdate(update);
@@ -216,7 +223,7 @@ export class AcpEvents {
   private finishTools(reason: StopReason): void {
     // A wire whose idle session wakes on its own keeps a call running past a normal turn end: a
     // background command, a timer or a question completes in a later turn.
-    if (this.hooks.agentWorkEnds && reason !== 'cancelled' && reason !== 'error') return;
+    if (this.acceptsAgentWork && reason !== 'cancelled' && reason !== 'error') return;
     for (const [id, tool] of this.tools) {
       if (tool.status === 'completed' || tool.status === 'failed' || tool.status === 'declined') continue;
       const item: UiToolItem = { ...tool, status: 'failed', output: tool.output || (reason === 'cancelled' ? 'Cancelled' : 'Turn ended before the tool completed') };
@@ -237,6 +244,11 @@ export class AcpEvents {
 
   private tool(update: Record<string, unknown>): void {
     this.flush();
+    const hook = this.hooks.hookItem?.(update);
+    if (hook) {
+      this.sink.uiEvent?.({ type: 'item.completed', item: hook });
+      return;
+    }
     const wire = toolSchema.parse(update);
     if (wire.kind !== update.kind || wire.status !== update.status) this.notice('ACP normalized unknown tool metadata');
     const previous = this.tools.get(wire.toolCallId);

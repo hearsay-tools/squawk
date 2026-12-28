@@ -11,7 +11,7 @@ export class AntigravitySession extends AcpAgentSession {
     super(antigravity, spec, antigravity.onEvent, antigravity.sessionOptions, timeoutMs);
     this.antigravity = antigravity;
   }
-  respondQuestion(requestId: string, text: string): boolean { return this.antigravity.input.answer(requestId, text); }
+  override respondQuestion(requestId: string, text: string): boolean { return this.antigravity.input.answer(requestId, text); }
   /** CLI 1.6.1 names a child conversation's parent in the MCP request; the session's own agent has none. */
   isSubagentToolCall(meta: AgentToolCallMeta): boolean { return Boolean(meta['antigravity.google/parent_conversation_id']); }
   get closingQuietly(): boolean { return this.windingDown; }

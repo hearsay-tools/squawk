@@ -4,19 +4,25 @@ import { z } from 'zod';
 import type { StopReason, TokenUsage } from '../ui-events.ts';
 import { AcpEvents, type AcpEventSink } from './events.ts';
 import { AcpRpcError, AcpTransport } from './transport.ts';
+import { capabilities, formSchema, PermissionCalls } from './extensions.ts';
 import { addUsage } from './usage.ts';
-import { initializeSchema, permissionSchema, recordSchema, type AcpAsk, type AcpHooks, type AcpInitializeResult, type AcpPermissionRequest } from './protocol.ts';
+import { initializeSchema, permissionSchema, recordSchema, type AcpAsk, type AcpAskRefusal, type AcpHooks, type AcpInitializeResult, type AcpPermissionRequest } from './protocol.ts';
 
 const updateSchema = z.object({ sessionId: z.string(), update: recordSchema });
 const sessionIdSchema = z.string().min(1);
 const promptResultSchema = z.object({ stopReason: z.enum(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled']) }).passthrough();
-interface PendingPermission { request: AcpPermissionRequest; ask?: AcpAsk; resolve(value: unknown): void }
+const cancelled = { outcome: { outcome: 'cancelled' } };
+const cancelForm = { action: 'cancel' };
+type PendingPermission = { resolve(value: unknown): void } & (
+  | { ask: AcpAsk; cancel: typeof cancelled | typeof cancelForm }
+  | { ask?: never; request: AcpPermissionRequest }
+);
 export interface AcpSessionOptions extends AcpEventSink {
   backend: string;
   clientInfo: { name: string; version: string };
   hooks?: AcpHooks;
   onActivity?: () => void;
-  /** Runs after a `session/request_permission` response has been written to the transport. */
+  /** Runs after a permission or form response has been written to the transport. */
   onPermissionResolved?: () => void;
 }
 export interface AcpOpenOptions {
@@ -38,6 +44,7 @@ export class AcpSession {
   private sessionId: string | undefined;
   private opening = false;
   private earlyUpdates: Array<z.infer<typeof updateSchema>> = [];
+  private readonly calls = new PermissionCalls();
   private permissions = new Map<string, PendingPermission>();
   private permissionSerial = 0;
   private permissionResolutions = 0;
@@ -54,12 +61,18 @@ export class AcpSession {
 
   constructor(streams: { input: Writable; output: Readable }, private readonly options: AcpSessionOptions) {
     this.hooks = options.hooks ?? {};
-    this.events = new AcpEvents(options, this.hooks);
+    this.events = new AcpEvents({
+      event: event => options.event?.(event),
+      uiEvent: event => {
+        if (event.type === 'turn.completed' && (this.hooks.notification || this.hooks.elicitationAsk || this.hooks.allowToolCall)) this.cancelPermissions();
+        options.uiEvent?.(event);
+      },
+    }, this.hooks);
     this.transport = new AcpTransport(streams, {
       notification: (method, params) => this.notification(method, params),
       request: (method, params) => this.request(method, params),
       answered: method => {
-        if (method !== 'session/request_permission' || this.closed) return;
+        if (this.closed || (method !== 'session/request_permission' && method !== 'elicitation/create')) return;
         this.permissionResolutions++;
         this.options.onPermissionResolved?.();
       },
@@ -72,7 +85,7 @@ export class AcpSession {
   async initialize(): Promise<AcpInitializeResult> {
     if (this.hello) throw new Error('ACP already initialized');
     this.hello = initializeSchema.parse(await this.transport.request('initialize', {
-      protocolVersion: 1, clientCapabilities: { fs: { readTextFile: !!this.hooks.readTextFile, writeTextFile: false } },
+      protocolVersion: 1, clientCapabilities: capabilities(this.hooks),
       clientInfo: this.options.clientInfo,
     }));
     const method = this.hooks.selectAuthMethod?.(this.hello);
@@ -170,7 +183,7 @@ export class AcpSession {
     if (unacknowledgedOpener) this.turnOpener = undefined;
     else this.acknowledge(token);
     const reason: StopReason = result.stopReason === 'max_turn_requests' ? 'max_tokens' : result.stopReason;
-    this.finishPrompt(token, reason, this.hooks.normalizeUsage?.(result.usage));
+    this.finishPrompt(token, reason, this.hooks.normalizeUsage?.(result.usage, result));
     if (unacknowledgedOpener) this.acknowledge(token);
     return result;
   }
@@ -220,6 +233,10 @@ export class AcpSession {
     finally { this.cancelPermissions(); }
   }
 
+  async setMode(modeId: string): Promise<void> {
+    await this.transport.request('session/set_mode', { sessionId: this.requireSession(), modeId });
+  }
+
   async setConfigOption(configId: string, value: string): Promise<unknown> {
     const result = recordSchema.parse(await this.transport.request('session/set_config_option', { sessionId: this.requireSession(), configId, value }));
     this.hooks.normalizeOptions?.(result.configOptions);
@@ -243,7 +260,7 @@ export class AcpSession {
     catch (error) {
       // Native choices can have no free-text route. Refuse visibly and release the
       // request, rather than keep a question the caller thinks it answered.
-      response = { outcome: { outcome: 'cancelled' } };
+      response = pending.cancel;
       this.events.notice(error instanceof Error ? error.message : 'Native question rejected the answer');
     }
     this.permissions.delete(requestId);
@@ -271,41 +288,77 @@ export class AcpSession {
   }
 
   private notification(method: string, params: unknown): void {
-    if (method !== 'session/update') return;
-    const update = updateSchema.parse(params);
-    if (this.opening) this.earlyUpdates.push(update);
-    else if (update.sessionId === this.sessionId && this.hooks.filterUpdate?.(update.update) !== false && this.events.update(update.update)) this.acknowledgeOnWork();
+    if (method !== 'session/update') {
+      if (!this.sessionId || !this.hooks.notification) return;
+      const data = recordSchema.safeParse(params);
+      if (data.success && 'sessionId' in data.data && data.data.sessionId !== this.sessionId) return;
+      this.events.notification(method, params);
+      return;
+    }
+    const { sessionId, update } = updateSchema.parse(params);
+    if (this.opening) { this.earlyUpdates.push({ sessionId, update }); return; }
+    if (sessionId !== this.sessionId) return;
+    const work = this.hooks.filterUpdate?.(update) !== false && this.events.update(update);
+    if (this.hooks.allowToolCall && this.events.turnOpen) this.calls.observe(update);
+    if (work) this.acknowledgeOnWork();
+  }
+
+  private accepting(sessionId: string): boolean {
+    if (sessionId !== this.sessionId) throw new AcpRpcError(-32602, 'Request for another session');
+    return !this.closed && !this.turnCancelled && (this.promptActive || this.events.turnOpen);
   }
 
   private request(method: string, params: unknown): unknown | Promise<unknown> {
     if (method === 'fs/read_text_file' && this.hooks.readTextFile) return this.hooks.readTextFile(params);
+    if (method === 'elicitation/create' && this.hooks.elicitationAsk) return this.form(params);
     if (method !== 'session/request_permission') throw new AcpRpcError(-32601, `Unsupported ACP client method: ${method}`);
-    const request = permissionSchema.parse(params);
-    if (request.sessionId !== this.sessionId) throw new AcpRpcError(-32602, 'Permission requested for another session');
-    // An agent-started turn asks too: its idle session woke on its own.
-    if (!(this.promptActive || this.events.turnOpen) || this.turnCancelled) return { outcome: { outcome: 'cancelled' } };
+    const raw = permissionSchema.parse(params);
+    if (!this.accepting(raw.sessionId)) return cancelled;
+    const request = this.hooks.allowToolCall ? this.calls.resolve(raw, this.hooks.allowToolCall) : raw;
+    return request ? this.permission(request) : cancelled;
+  }
+
+  private form(params: unknown): unknown {
+    const form = formSchema.safeParse(params);
+    if (!form.success) throw new AcpRpcError(-32602, 'Invalid ACP form');
+    if (!this.accepting(form.data.sessionId)) return cancelForm;
+    const ask = this.hooks.elicitationAsk?.(form.data);
+    return ask ? this.ask(ask, cancelForm) : cancelForm;
+  }
+
+  private permission(request: AcpPermissionRequest): unknown {
     const policy = this.hooks.permissionPolicy?.(request);
     if (policy) return { outcome: policy };
-    // Native JSON-RPC string IDs have no length bound; UI permission IDs do.
-    const requestId = `acp-permission-${this.permissionPrefix}-${++this.permissionSerial}`;
     const ask = this.hooks.permissionAsk?.(request);
-    if (ask && 'refused' in ask) {
-      this.events.notice(ask.refused);
-      return { outcome: { outcome: 'cancelled' } };
-    }
+    if (ask) return this.ask(ask, cancelled);
+    const requestId = this.nextRequestId();
     return new Promise(resolve => {
-      this.permissions.set(requestId, { request, resolve, ...(ask ? { ask } : {}) });
-      if (ask) this.options.uiEvent?.({ type: 'ask.requested', requestId, questions: ask.questions });
-      else this.options.uiEvent?.({ type: 'permission.requested', requestId, itemId: request.toolCall.toolCallId,
+      this.permissions.set(requestId, { request, resolve });
+      this.options.uiEvent?.({ type: 'permission.requested', requestId, itemId: request.toolCall.toolCallId,
         title: request.toolCall.title ?? 'Tool permission',
         options: request.options.map(option => ({ id: option.optionId, label: option.name, kind: option.kind })),
       });
     });
   }
 
+  private ask(ask: AcpAsk | AcpAskRefusal, cancel: typeof cancelled | typeof cancelForm): unknown {
+    if ('refused' in ask) { this.events.notice(ask.refused); return cancel; }
+    const requestId = this.nextRequestId();
+    return new Promise(resolve => {
+      this.permissions.set(requestId, { resolve, ask, cancel });
+      this.options.uiEvent?.({ type: 'ask.requested', requestId, questions: ask.questions });
+    });
+  }
+
+  private nextRequestId(): string {
+    // Native JSON-RPC string IDs have no length bound; UI permission IDs do.
+    return `acp-permission-${this.permissionPrefix}-${++this.permissionSerial}`;
+  }
+
   private cancelPermissions(): void {
+    this.calls.clear();
     for (const [requestId, pending] of this.permissions) {
-      pending.resolve({ outcome: { outcome: 'cancelled' } });
+      pending.resolve(pending.ask ? pending.cancel : cancelled);
       if (!pending.ask) this.options.uiEvent?.({ type: 'permission.resolved', requestId, reason: 'cancelled' });
     }
     this.permissions.clear();

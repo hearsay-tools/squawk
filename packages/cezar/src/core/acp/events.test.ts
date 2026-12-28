@@ -166,3 +166,38 @@ it('emits held text and the completed item once when a text listener flushes aga
   expect(v1).toEqual(['Done. HSQ:P']);
   expect(completed).toHaveLength(1);
 });
+
+it('ignores user echoes and lets extension notifications end only unadopted agent turns', () => {
+  const ui: UiEvent[] = [];
+  const calls: unknown[] = [];
+  const events = new AcpEvents({ uiEvent: event => ui.push(event) }, {
+    notification(method, params) { calls.push(params); return method === '_stop'; },
+  });
+  expect(events.update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'echo' } })).toBe(false);
+  events.notification('_stop', 0);
+  expect(ui).toEqual([]);
+  const work = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply' } };
+  events.update(work);
+  events.notification('_progress', 1);
+  expect(events.agentTurn).toBe(true);
+  events.adopt();
+  events.notification('_stop', 2);
+  expect(events.turnOpen).toBe(true);
+  events.finish('end_turn');
+  events.update(work);
+  events.notification('_stop', 3);
+  expect(events.turnOpen).toBe(false);
+  expect(calls).toEqual([0, 1, 2, 3]);
+});
+
+it('flushes text before a completed hook without creating a tool on either stream', () => {
+  const order: string[] = [];
+  const events = new AcpEvents({
+    event: event => order.push(event.type),
+    uiEvent: event => order.push(event.type === 'item.completed' ? event.item.kind : event.type),
+  }, { hookItem: () => ({ kind: 'hook', id: 'h', event: 'PreToolUse', status: 'blocked', entries: [] }) });
+  events.begin();
+  events.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'before' } });
+  events.update({ sessionUpdate: 'tool_call', toolCallId: 'h' });
+  expect(order).toEqual(['turn.started', 'item.started', 'item.delta', 'message', 'text', 'hook']);
+});
