@@ -466,6 +466,20 @@ function nearestLine(candidates, claimedLine) {
   return candidates.reduce((best, line) => (Math.abs(line - claimed) < Math.abs(best - claimed) ? line : best));
 }
 
+/** Last line of the block that opens at `start`: the next line indented no deeper closes it. */
+function blockEnd(lines, start) {
+  const indent = lines[start - 1].search(/\S/);
+  const end = lines.findIndex((text, index) => index >= start && text.trim() !== '' && text.search(/\S/) <= indent);
+  return end === -1 ? lines.length : end + 1;
+}
+
+/** The candidates inside a block of the named suite, or all of them when no such block holds one. */
+function withinSuite(lines, candidates, suite) {
+  const blocks = linesWithTitle(lines, suite).map((start) => ({ start, end: blockEnd(lines, start) }));
+  const inside = candidates.filter((line) => blocks.some(({ start, end }) => line > start && line < end));
+  return inside.length > 0 ? inside : candidates;
+}
+
 /**
  * Line of the named test in the scanned file, or null when neither its title nor a declaration is there.
  * The model miscounts lines, so its number only picks between equal matches.
@@ -479,10 +493,7 @@ function locateTest(content, testName, claimedLine) {
   for (let suites = 0; suites < parts.length; suites++) {
     const titled = linesWithTitle(lines, parts.slice(suites).join(' > '));
     if (titled.length === 0) continue;
-    const inSuite = suites === 0 ? [] : linesWithTitle(lines, parts[suites - 1])
-      .map((suiteLine) => titled.find((line) => line > suiteLine))
-      .filter(Boolean);
-    return nearestLine(inSuite.length > 0 ? inSuite : titled, claimedLine);
+    return nearestLine(parts.slice(0, suites).reduce((found, suite) => withinSuite(lines, found, suite), titled), claimedLine);
   }
   const declared = linesDeclaring(lines, name);
   return declared.length > 0 ? nearestLine(declared, claimedLine) : null;

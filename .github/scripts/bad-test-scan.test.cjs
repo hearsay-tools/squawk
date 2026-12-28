@@ -387,6 +387,22 @@ test('a finding points at its named test, not at the line the model claims', () 
   assert.equal(lineOf('', 5), null);
 });
 
+test('a finding is looked up inside every suite its name gives', () => {
+  const content = ['reader', 'writer'].flatMap((suite) => [
+    `describe('${suite}', () => {`,
+    ...['strict', 'lenient'].flatMap((mode) => [`  describe('${mode}', () => {`, "    it('returns null', () => {});", '', '  });']),
+    '});',
+  ]).join('\n');
+  const lineOf = (testName, line) => {
+    const finding = { file: 'a.test.ts', testName, line, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub' };
+    return parseFindings(JSON.stringify({ findings: [finding] }), { contents: { 'a.test.ts': content } }).findings[0].line;
+  };
+  assert.equal(lineOf('reader > returns null', 7), 7, 'the claimed line picks between equal names in one suite');
+  assert.equal(lineOf('writer > returns null', 1), 13);
+  assert.equal(lineOf('writer > lenient > returns null', 3), 17);
+  assert.equal(lineOf('reader > lenient > returns null', 17), 7);
+});
+
 test('a finding past the excerpt keeps its line, and one with an unknown name has none', async () => {
   const github = makeGitHub({ number: 7, body: serializeState({ lastProcessedSha: SHA_A }) });
   const finding = { file: 'a.test.ts', line: 3, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub.' };
