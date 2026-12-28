@@ -113,10 +113,13 @@ export function useRetryProviderAuth() {
  *  known/unknown answer, the boot slug behind the `/p/default` alias, and the list the
  *  unknown-project screen offers. Step 3.3's sidebar reads it too. */
 export function useProjects(options: { retryOnMount?: boolean } = {}) {
+  const { projectId } = useProjectScope()
   return useQuery({
     queryKey: workspaceQueryKeys.projects,
     queryFn: ({ signal }) => getProjects({ signal }),
-    ...options,
+    // ProjectScopeRoute mounts its scope on error. A child retry on mount would send the
+    // gate back to loading, unmount the child and repeat on every failure. Retry stays explicit.
+    ...(projectId === null ? options : { retryOnMount: false }),
   })
 }
 
