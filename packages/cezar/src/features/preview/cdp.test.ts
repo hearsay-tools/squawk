@@ -159,26 +159,28 @@ describe('cdpOverPipe (hearsay-tools/cezarion#784)', () => {
     }
   });
 
-  it('times out an unanswered call, removes its pending entry and ignores a late reply', async () => {
+  it('times out an unanswered call, forgets it and ignores a late reply', async () => {
     vi.useFakeTimers();
-    const set = vi.spyOn(Map.prototype, 'set');
+    // A reply that still finds its call clears that call's timer: this tells a forgotten call from a kept one.
+    const cleared = vi.spyOn(globalThis, 'clearTimeout');
     const pipe = fakePipe();
     try {
       const call = pipe.connection.call('Page.enable', {}, undefined, 100);
-      const pending = set.mock.contexts.at(-1) as Map<number, unknown>;
       await Promise.all([
         expect(call).rejects.toThrow('Page.enable: CDP command timed out after 100 ms'),
         vi.advanceTimersByTimeAsync(100),
       ]);
-      expect(pending.size).toBe(0);
+      cleared.mockClear();
       pipe.write('{"id":1,"result":{"sessionId":"late"}}\0');
+      expect(cleared).not.toHaveBeenCalled();
       const next = pipe.connection.call('Page.enable', {}, undefined, 100);
       pipe.write('{"id":2,"result":{}}\0');
       expect(await next).toMatchObject({ result: {} });
+      expect(cleared).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       pipe.connection.close();
-      set.mockRestore();
+      cleared.mockRestore();
       vi.useRealTimers();
     }
   });
