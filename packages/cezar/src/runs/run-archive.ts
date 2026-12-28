@@ -10,7 +10,7 @@ import { hasCardArchiveBlocker, openCardsOf } from '@open-mercato/cezar-contract
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
-import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import { isUnread, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -391,39 +391,56 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     return this.compressor.idle();
   }
 
+  /** Snapshot before a cascade changes the held set. Bound the database read to the page's ids
+   *  when present. Both the held map and the SQL IN select a repeated id only once. */
+  private sweepCandidates(
+    scope: ArchiveFinishedScope | undefined,
+    predicate: ((run: CockpitTaskSummary) => boolean) | undefined,
+    matchRecord: ((run: RunRecord) => boolean) | undefined,
+    readIds: readonly string[] | undefined,
+  ) {
+    const listed = readIds && new Set(readIds);
+    const picked: [string, ListOrder][] = [];
+    for (const run of this.state.held.values()) {
+      if (listed && !listed.has(run.id)) continue;
+      if (SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord)) picked.push([run.id, this.state.listOrder(run)]);
+    }
+    const sweep = guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0);
+    const where = listed ? `id IN (SELECT value FROM json_each(?)) AND ${sweep}` : sweep;
+    for (const row of this.state.db()?.listWhere(where, listed ? [JSON.stringify(readIds)] : []) ?? []) {
+      if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
+      const summary = parseStoredSummary(row.summary);
+      if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, predicate)) picked.push([row.id, row]);
+    }
+    return picked;
+  }
+
   /** Bulk-archive finished runs (#780). `isSweepable` decides which; `archived` counts every
    *  record that flipped (cascaded workers included), `ids` lists the top-level runs picked and
    *  `pinnedIds` the subset that carried a pin before `clearPin` dropped it. */
   archiveFinished(
     scope?: ArchiveFinishedScope,
     predicate?: (run: CockpitTaskSummary) => boolean,
+    readIds?: readonly string[],
   ): { archived: number; ids: string[]; pinnedIds: string[] } {
     let archived = 0;
     const matchRecord = predicate
       ? (run: RunRecord) => predicate({ id: run.id, status: run.status, archived: run.archived, automationId: automationIdOf(run) })
       : undefined;
-    // Snapshot first: cascade may archive still-live workers, mutating the held set, and the pin
-    // has to be read before `applyArchived` clears it. Runs not in memory are picked off their
-    // stored summary, which carries every field `isSweepable` reads.
-    const picked: Array<readonly [Parameters<typeof isSweepable>[0] & { id: string }, ListOrder]> =
-      [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord))
-        .map((run) => [run, this.state.listOrder(run)]);
-    for (const row of this.state.db()?.listWhere(guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0)) ?? []) {
-      if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
-      const summary = parseStoredSummary(row.summary);
-      if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, predicate)) picked.push([summary, row]);
-    }
+    const picked = this.sweepCandidates(scope, predicate, matchRecord, readIds);
     // Another process's runs are not this store's to archive (#779, plan step 3): they stay out.
     // A sweepable run is never a worker (`isSweepable`), so each is its own family.
-    const writable = this.state.claimFamilies(picked.map(([run]) => run.id));
-    const mine = this.state.sortNewestFirst(picked.filter(([run]) => writable.has(run.id)));
+    const writable = this.state.claimFamilies(picked.map(([id]) => id));
+    const mine = this.state.sortNewestFirst(picked.filter(([id]) => writable.has(id)));
     const ids: string[] = [];
     const pinnedIds: string[] = [];
     for (const candidate of mine) {
       // Re-check after claiming: another process may have pinned, resumed or archived it,
       // or a prior cascade may already have archived this id.
-      const run = this.state.record(candidate.id);
+      const run = this.state.record(candidate);
       if (!run || !SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord)) continue;
+      // A new finish or Mark unread can invalidate the receipt the page saw before this claim.
+      if (readIds && isUnread(run)) continue;
       if (this.state.listWorkersOf(run.id).some((worker) => hasCardArchiveBlocker(worker))) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);

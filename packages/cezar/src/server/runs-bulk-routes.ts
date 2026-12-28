@@ -12,10 +12,10 @@ export function createRunBulkRoutes() {
   const cockpit = createCockpitPlaces();
   return new Hono<ProjectApiEnv>()
     .post('/runs/archive-finished', jsonZodValidator(archiveFinishedRequestSchema, { absent: {}, malformed: null }), (c) => {
-      const { scope, filter } = c.req.valid('json');
+      const { scope, filter, ids } = c.req.valid('json');
       const predicate = cockpit.taskList().filterPredicate(filter);
       if (predicate === null) return c.json({ code: 'unknown_filter' as const, error: `unknown task filter: ${filter}` }, 400);
-      return c.json(c.get('project').store.archive.archiveFinished(scope, predicate));
+      return c.json(c.get('project').store.archive.archiveFinished(scope, predicate, ids));
     })
     .post('/runs/read-all', jsonZodValidator(markAllReadRequestSchema, { absent: {}, malformed: null }), (c) => {
       const { filter } = c.req.valid('json');

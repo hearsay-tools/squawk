@@ -44,6 +44,31 @@ describe('RunArchiveTopic.archiveFinished concurrency (hearsay-tools/squawk#4086
     rmSync(dataDir, { recursive: true, force: true });
   });
 
+  it('rechecks the read receipt and latest finish after claiming only listed families', () => {
+    const seenAt = '2026-01-02T00:00:00.000Z';
+    const ids = ['again', 'claimed', 'marked-unread', 'still-read'];
+    seedRuns(dataDir, [...ids, 'hidden'].map((id) => ({ ...finishedRecord(id, seenAt), seenAt })));
+    const store = open(), other = open();
+    const claim = store.claims.claimFamilies.bind(store.claims);
+    vi.spyOn(store.claims, 'claimFamilies').mockImplementationOnce((families, opts) => {
+      expect([...families].sort()).toEqual(ids);
+      other.runPins.pin('claimed', 'active');
+      other.readFlags.setUnread('marked-unread');
+      other.updateRun('again', { finishedAt: '2026-01-03T00:00:00.000Z' });
+      other.persistence.flush();
+      return claim(families, opts);
+    });
+
+    expect(store.archive.archiveFinished(undefined, undefined, ids)).toEqual({ archived: 1, ids: ['still-read'], pinnedIds: [] });
+    store.persistence.flush();
+    expect(persisted('again')).toMatchObject({ archived: false, seenAt, finishedAt: '2026-01-03T00:00:00.000Z' });
+    expect(persisted('claimed')?.archived).toBe(false);
+    other.runPins.unpin('claimed', 'active');
+    expect(persisted('marked-unread')?.archived).toBe(false);
+    expect(persisted('hidden')?.archived).toBe(false);
+    expect(persisted('still-read')?.archived).toBe(true);
+  });
+
   it("archiveFinished('unpinned') skips a task pinned by another store between selection and claim", () => {
     seedRuns(dataDir, [
       finishedRecord('pinned-later', '2026-01-01T00:00:00.000Z'),

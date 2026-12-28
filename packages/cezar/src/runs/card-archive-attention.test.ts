@@ -104,6 +104,28 @@ describe('Supervisor Cards attention, projections, and 5 archive paths', () => {
     expect(activity.project.tasks.find((t) => t.runId === run.id)?.openCards).toHaveLength(2);
   });
 
+  it('archives a listed read parent with its unread worker, never a worker alone or a family with a card blocker', () => {
+    const parent = () => {
+      const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
+      setRunStatus(store, run.id, RUN_STATUS.done, { finishedAt: '2026-01-01T00:00:00.000Z' });
+      store.readFlags.setRead(run.id);
+      return run;
+    };
+    const listed = parent(), hidden = parent(), opened = parent(), pending = parent();
+    const worker = attachWorker(listed), alone = attachWorker(hidden);
+    store.updateRun(worker.id, { finishedAt: '2026-01-02T00:00:00.000Z' });
+    store.readFlags.setRead(alone.id);
+    const ids = [listed.id, alone.id, opened.id, pending.id];
+    store.updateRun(opened.id, { cards: [makeCard(1)] });
+    attachWorker(pending, { cards: [makeCard(2, { phase: 'submitted', deliveryPending: 'continue' })] });
+
+    expect(store.archive.archiveFinished(undefined, undefined, ids)).toEqual({ archived: 2, ids: [listed.id], pinnedIds: [] });
+    expect(store.getRun(worker.id)?.archived).toBe(true);
+    for (const run of [hidden, alone, opened, pending]) expect(store.getRun(run.id)?.archived).toBe(false);
+    store.archive.setArchived(listed.id, false);
+    expect(store.getRun(worker.id)?.archived).toBe(false);
+  });
+
   it('guards archiveWhenDone, archiveFinished (family + NULL-safe pre-cards), archiveOnMerge, and retention while manual Archive clears cards silently', async () => {
     // 1. archiveWhenDone blocked by worker open card
     const rDone = store.createRun({ title: 'awd', workflow: 'quick-task', task: 't', steps: [], archiveWhenDone: true });

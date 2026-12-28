@@ -244,7 +244,7 @@ export interface RunRetention {
 /** The archive flag, archive on merge and the compression of archived history (`runs/run-archive.ts`, `store.archive`). */
 export interface RunArchive {
   setArchived(id: string, archived: boolean): RunRecord | undefined;
-  archiveFinished(scope?: ArchiveFinishedScope, predicate?: (run: CockpitTaskSummary) => boolean): { archived: number; ids: string[]; pinnedIds: string[] };
+  archiveFinished(scope?: ArchiveFinishedScope, predicate?: (run: CockpitTaskSummary) => boolean, readIds?: readonly string[]): { archived: number; ids: string[]; pinnedIds: string[] };
   archiveOnMergeSnapshot(id: string, repoBase?: string, isActive?: (id: string) => boolean): ArchiveOnMergeSnapshot | undefined;
   archiveAfterMerge(snapshot: ArchiveOnMergeSnapshot, observations: readonly MergedPullRequest[], repoBase?: string, isActive?: (id: string) => boolean): boolean;
   archiveMergeBlocker(snapshot: ArchiveOnMergeSnapshot, missing: ArchivePullRequestIdentity, repoBase?: string): void;
