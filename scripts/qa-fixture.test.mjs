@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
@@ -253,6 +254,42 @@ test('a failed build fails up with the end of its log and leaves nothing behind'
   await assert.rejects(up(f.options({ build: failing })), /build failed/);
   assert.match(f.stderr.text, /tsc: error TS2307/);
   assert.deepEqual(readdirSync(f.tmp), []);
+});
+
+test('no git command of the fixture starts automatic maintenance, which would outlive it', async (t) => {
+  const f = fixture(t);
+  const bin = join(f.worktree, 'bin');
+  const trace = join(f.worktree, 'git-trace');
+  mkdirSync(bin);
+  const git = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  // up strips GIT_* from the environment, so the trace is set behind it.
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nGIT_TRACE='${trace}' exec '${git}' "$@"\n`, { mode: 0o755 });
+  await up(f.options({ env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }));
+  const traced = readFileSync(trace, 'utf8');
+  assert.match(traced, /built-in: git commit/);
+  assert.doesNotMatch(traced, /git (maintenance|gc)/);
+});
+
+test('up removes the whole root while another process deletes entries in it', async (t) => {
+  const f = fixture(t);
+  let deleted;
+  const build = async (out, logPath) => {
+    const dir = join(dirname(logPath), 'shared');
+    mkdirSync(dir);
+    for (let i = 0; i < 5000; i++) writeFileSync(join(dir, String(i)), '');
+    const deleter = spawn(process.execPath, ['-e', `
+      const { readdirSync, rmSync, writeSync } = require('node:fs');
+      const files = readdirSync(process.argv[1]);
+      writeSync(1, 'deleting');
+      for (const file of files) rmSync(process.argv[1] + '/' + file, { force: true });
+    `, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
+    deleted = once(deleter, 'close');
+    await once(deleter.stdout, 'data');
+    throw new Error('build failed');
+  };
+  await assert.rejects(up(f.options({ build })), /build failed/);
+  assert.deepEqual(readdirSync(f.tmp), []);
+  assert.deepEqual(await deleted, [0, null]);
 });
 
 const stubStarted = (tmp) => readdirSync(tmp).some((entry) => existsSync(join(tmp, entry, 'home/stub.json')));
