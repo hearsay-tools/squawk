@@ -122,6 +122,7 @@ Kept:
 | submitting | matching acceptance, including on recovery | submitted; detach without an answer outcome | only a sibling can still be owed; see Supervisor Cards Table 2a |
 | submitting | refusal or interrupted attempt without proof | reopen for manual retry once inactive and eligible | no automatic resend |
 | owned worker, proven message | restart before close or notice retirement | finish submission and detach before the live recovery loop; retire the matching unread supervisor notice | no answer replay; preserve ordinary interrupted-running versus closed-waiting behavior (Supervisor Cards Table 2a) |
+| waiting worker after detach or card pruning | restart with separate saved human input | ordinary interrupted-turn admission when eligible and free of other holds | only the queue or unacknowledged human checkpoint owns the input, never a past answer |
 | submitted | repair after interrupted detach | keep submitted; repair history and membership | no duplicate answer, even for an upgraded ask |
 | open | ordinary card submit / `--ask N` / Write a reply | submitted; outcome on barrier | when the barrier's last card closes |
 | open, only blocking card | plain message | submitted with the text | at once |

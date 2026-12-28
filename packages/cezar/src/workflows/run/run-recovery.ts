@@ -6,6 +6,7 @@ import { WAIT_KINDS } from './wait-kinds.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { hasRegisteredRunProcess } from '../../core/process-usage.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { holdsOwedResults, isSquawkHumanWait, openWaits } from '../waits.ts';
 import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
@@ -503,9 +504,10 @@ export class RunRecovery {
         : `Squawk restarted — could not resume worker CI recovery (${resumed.error ?? 'unknown'})` });
       return undefined;
     }
-    // A detached message barrier is not evidence that unrelated work finished.
+    if (this.recoverSavedWorkerInput(run)) return undefined;
+    // Leave other owners and blockers under the existing post-detach rules.
     if (hasSubmittedMessageAnswer(run) && (hasBlockingOpenCard(run) || atContinue.checkpoint(run) ||
-      run.queuedMessages?.length || this.peers.wakeAdmission.owesWake(run))) return undefined;
+      this.peers.wakeAdmission.owesWake(run))) return undefined;
     const finishedAt = new Date().toISOString();
     for (const step of run.steps) {
       if (step.status === 'waiting' || step.status === 'running') {
@@ -519,14 +521,30 @@ export class RunRecovery {
     return this.peers.runFinish.settleSuccess(run.id);
   }
 
+  /** A closed session can still owe a human opening or a queued message. The queue
+   * removes delivered entries and turn acknowledgement clears the checkpoint. Neither
+   * a historical answer nor a scheduler/parent opening authorizes a human restart. */
+  private recoverSavedWorkerInput(run: RunRecord): boolean {
+    const opening = atContinue.checkpoint(run);
+    if (!run.queuedMessages?.length && opening?.origin !== 'human') return false;
+    if (opening?.agentInputId || opening?.waitWake) return false;
+    if (hasBlockingOpenCard(run) || hasRegisteredRunProcess(run.id)) return true;
+    const store = this.context.store;
+    if (run.archived || run.stopping || store.unavailable || this.facade.isActive(run.id)) return true;
+    if (this.workerStopped(run.id) || executionBlockedByRootFinish(store, run) || !claimRunFamily(store, run)) return true;
+    // Use the ordinary interrupted-turn path, including deferred capacity and identity checks.
+    this.recoverInterruptedRun(run);
+    return true;
+  }
+
   /** A recovered run whose structured question cannot be answered fails with its open steps. */
   private failRecoveredInvalidAsk(run: RunRecord): void {
     this.context.store.move(run.id, 'fail', { error: 'invalid structured question' });
   }
 
-  /** A `running` run whose process died mid-turn. */
+  /** A process died mid-turn or before delivering a parked worker’s saved input. */
   private recoverInterruptedRun(found: RunRecord): void {
-    // `running`: the process died mid-turn. Mark it interrupted (the state
+    // Mark the disconnected run interrupted (the state
     // continueRun expects), then pick the work back up from the last session.
     const run = this.peers.runControl.checkpointRestartContext(found);
     const interruptedStepId = run.currentStepId;
