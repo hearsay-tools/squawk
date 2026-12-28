@@ -280,11 +280,11 @@ describe('saved runs with optional E4 workspace fields', () => {
   });
 
   it('decodes pre-E6 wait via values and waitRegistrations, round-trips new via values on disk as cezar_*, and replays cezar_* transcript items', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
     const PRE_E6_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const NEW_VIA_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const OP_PR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     const OP_ASK = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const OP_TASK = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
     const W_PR = '11111111-2222-4333-8444-555555555551';
     const W_LEGACY_CI = '11111111-2222-4333-8444-555555555552';
     const W_ASK = '11111111-2222-4333-8444-555555555553';
@@ -342,7 +342,7 @@ describe('saved runs with optional E4 workspace fields', () => {
       const taskWait = makeTaskWait({ ids: [NEW_VIA_ID], via: WAIT_VIA.task_wait, revisions: [{ taskId: NEW_VIA_ID, revision: 0 }] });
       store.commitWait(created.id, prWait, undefined, { operationId: OP_PR, requestHash: 'd'.repeat(64), deduplicated: false, wait: prWait });
       store.commitWait(created.id, askWait, undefined, { operationId: OP_ASK, requestHash: 'e'.repeat(64), deduplicated: false, wait: askWait });
-      store.commitWait(created.id, taskWait);
+      store.commitWait(created.id, taskWait, undefined, { operationId: OP_TASK, requestHash: 'f'.repeat(64), deduplicated: false, wait: taskWait });
       store.persistence.flush();
 
       const rawRow = storedRuns().find((row) => (row as { id: string }).id === created.id) as { data: string };
@@ -351,7 +351,11 @@ describe('saved runs with optional E4 workspace fields', () => {
         waitRegistrations: Array<{ wait: { via: string } }>;
       };
       expect(parsedDisk.waits.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait]);
-      expect(parsedDisk.waitRegistrations.map((r) => r.wait.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
+      expect(parsedDisk.waitRegistrations).toMatchObject([
+        { operationId: OP_PR, wait: { id: prWait.id, via: WAIT_VIA.cezar_wait } },
+        { operationId: OP_ASK, wait: { id: askWait.id, via: WAIT_VIA.cezar_ask } },
+        { operationId: OP_TASK, wait: { id: taskWait.id, kind: 'worker', via: WAIT_VIA.cezar_wait, workerIds: [NEW_VIA_ID] } },
+      ]);
     } finally {
       store.close();
     }
@@ -362,7 +366,11 @@ describe('saved runs with optional E4 workspace fields', () => {
       expect(reloaded.waits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait_for_ci, WAIT_VIA.cezar_ask]);
       const reopenedNew = reopened.queries.listRuns().find((r) => r.title === 'new via')!;
       expect(reopenedNew.waits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait]);
-      expect(reopenedNew.waitRegistrations?.map((r) => r.wait.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
+      expect(reopenedNew.waitRegistrations).toMatchObject([
+        { operationId: OP_PR, wait: { via: WAIT_VIA.cezar_wait } },
+        { operationId: OP_ASK, wait: { via: WAIT_VIA.cezar_ask } },
+        { operationId: OP_TASK, wait: { kind: WAIT_KIND.task, via: WAIT_VIA.cezar_wait, ids: [NEW_VIA_ID] } },
+      ]);
     } finally {
       reopened.close();
     }

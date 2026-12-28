@@ -8,10 +8,9 @@ import {
 } from '@open-mercato/cezar-contract/waits';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeHumanWait, makePeerWait, makePluginWait, makePrWait, makeProcessWait, makeRequestWait, makeTaskWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { RUN_DATABASE_SCHEMA_VERSION } from './run-database.ts';
 import { collectRawExtras, encodeRawRecord } from './raw-record.ts';
 import { decodeRunRow, parseRunRecords } from './run-decode.ts';
-import { decodeTaskWaitRow, encodeStoredRunRecord, entryBasis } from './task-wait-codec.ts';
+import { encodeStoredRunRecord, entryBasis } from './task-wait-codec.ts';
 
 const W1 = '20000000-0000-4000-8000-000000000001';
 const W2 = '20000000-0000-4000-8000-000000000002';
@@ -24,8 +23,17 @@ const opId = (index: number) => `60000000-0000-4000-8000-${String(index).padStar
 const RESOLVED_AT = '2026-12-03T10:05:00.000Z';
 
 describe('task-wait-codec (schema-16 boundary mapping)', () => {
-  it('keeps RUN_DATABASE_SCHEMA_VERSION >= 16 without adding a codec bump', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBeGreaterThanOrEqual(16);
+  it('writes schema-16 worker and peer entries even for task waits with extra conditions', () => {
+    const worker = makeTaskWait({ ids: [W1], via: WAIT_VIA.task_wait, for: ['attention'], revisions: [{ taskId: W1, revision: 3 }] });
+    const peer = makePeerWait({ ids: [P1, P2], mode: 'all', revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
+    const stored = encodeStoredRunRecord(makeRunRecord({ waits: [worker, peer] }));
+    const [workerRow, peerRow] = stored.waits as unknown[];
+    expect(storedWorkerWaitEntrySchema.parse(workerRow)).toMatchObject({
+      id: worker.id, kind: 'worker', via: WAIT_VIA.cezar_wait, workerIds: [W1], revisions: [{ workerId: W1, revision: 3 }],
+    });
+    expect(storedPeerWaitEntrySchema.parse(peerRow)).toMatchObject({
+      id: peer.id, kind: 'peer', via: WAIT_VIA.cezar_wait, peerIds: [P1, P2],
+    });
   });
 
   it('writes NO taskWaitExtras for standard supervised, standard peer, and request waits', () => {
@@ -219,10 +227,14 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
       basis: 'f'.repeat(64),
       for: ['attention'],
     });
-    decodeTaskWaitRow(row);
-    expect(row.taskWaitExtras).toBeUndefined();
-    const reencoded = encodeStoredRunRecord(roundTripped!.run);
-    expect((reencoded.taskWaitExtras as TaskWaitExtra[])).toHaveLength(1);
+    const decoded = decodeRunRow(JSON.stringify(row));
+    expect(decoded?.run.waits).toEqual([peerAll]);
+    expect(decoded!.run.taskWaitExtras).toBeUndefined();
+    const reencoded = encodeStoredRunRecord(decoded!.run);
+    expect(reencoded.taskWaitExtras).toEqual([{
+      waitId: peerAll.id, location: 'wait', basis: entryBasis((stored.waits as unknown[])[0]),
+      mode: 'all', for: ['attention', 'settled'],
+    }]);
   });
 
   it('drops an extra whose merged wait violates taskWaitEntrySchema while keeping the valid schema-16 wait and receipt', () => {

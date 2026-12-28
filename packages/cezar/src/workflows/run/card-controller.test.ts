@@ -15,7 +15,6 @@ import { startTaskCardKind } from '../../server/start-task-card.ts';
 import { INBOX_LIMIT } from '../../core/uuid-from.ts';
 import { Home } from '../../home/home.ts';
 import { isLiveRecord } from '../../runs/run-row.ts';
-import { RUN_DATABASE_SCHEMA_VERSION } from '../../runs/run-database-version.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../../runs/store.ts';
 import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
@@ -146,8 +145,14 @@ describe('CardController, registry, and durability', () => {
     return gen;
   }
 
+  function expectSubmittedDelivery(runId: string, id: string, pending: SupervisorCard['deliveryPending']): void {
+    const card = store.getRun(runId)?.cards?.find((c) => c.id === id);
+    expect(card).toMatchObject({ id, phase: CARD_SUBMITTED });
+    expect(card!.deliveryPending).toBe(pending);
+  }
+
   it('registers manual kind on sealed registry and supports plugin registration', async () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
+    expect(cardKindsSealed()).toBe(true);
     const manual = cardKind('manual');
     expect(manual).toMatchObject({ kind: 'manual', authority: 'supervisor', defaultBlocking: false, defaultNotify: 'while-open' });
     const manualUi = manual!.describeUi({ url: 'https://example.com/pr/1' }, {} as never);
@@ -166,6 +171,8 @@ describe('CardController, registry, and durability', () => {
     expect(res.cardKinds).toEqual(['plugin_check']);
     reg.sealCardKinds();
     expect(reg.cardKind('plugin_check')?.authority).toBe('operator');
+    expect(() => reg.registerCardKind({ ...custom, kind: 'late_check' })).toThrow(/sealed/);
+    expect(reg.cardKind('late_check')).toBeUndefined();
   });
 
   it('handles squawk_action set/clear, 5-card cap, key dedup, policy validation, and clear', async () => {
@@ -272,7 +279,6 @@ describe('CardController, registry, and durability', () => {
     expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toContain(supervisorCardNoticeId(worker.id, secondId));
 
     // Settled worker notify:always refused while parent is done retries when parent resumes
-    const pendingOf = (id: string) => store.getRun(id)?.cards?.[0]?.deliveryPending;
     const setAlwaysCard = (id: string, cid: string, title: string) => store.updateRun(id, { cards: [{ id: cid, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: CARD_OPEN, title, payload: {}, createdAt: '2026-12-06T10:00:00.000Z', updatedAt: '2026-12-06T10:00:00.000Z', createdByRunId: id }] });
     active.delete(worker.id);
     setRunStatus(store, worker.id, RUN_STATUS.done);
@@ -280,10 +286,10 @@ describe('CardController, registry, and durability', () => {
     setAlwaysCard(worker.id, UUID(620), 'Wake worker');
     continueMock.mockImplementation(() => store.getRun(parent.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${parent.id} is done; continue the parent before its worker.` });
     await submitAsShown(controller, store, worker.id, UUID(620), {}, OPERATOR_ACTOR);
-    expect(pendingOf(worker.id)).toBe('continue');
+    expectSubmittedDelivery(worker.id, UUID(620), 'continue');
     setRunStatus(store, parent.id, RUN_STATUS.running);
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(pendingOf(worker.id)).toBeUndefined();
+    expectSubmittedDelivery(worker.id, UUID(620), undefined);
 
     // Nested worker child C (parentRunId=R, supervisorRunId=W) retries when only W resumes or W releases maintenance
     const child = store.createRun({ title: 'child', workflow: 'quick-task', task: 'c', steps: [] });
@@ -292,19 +298,19 @@ describe('CardController, registry, and durability', () => {
     setAlwaysCard(child.id, UUID(621), 'Wake child');
     continueMock.mockImplementation(() => store.getRun(worker.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${worker.id} is done; continue the parent before its worker.` });
     await submitAsShown(controller, store, child.id, UUID(621), {}, OPERATOR_ACTOR);
-    expect(pendingOf(child.id)).toBe('continue');
+    expectSubmittedDelivery(child.id, UUID(621), 'continue');
     setRunStatus(store, worker.id, RUN_STATUS.running);
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(pendingOf(child.id)).toBeUndefined();
+    expectSubmittedDelivery(child.id, UUID(621), undefined);
     let held = true;
     setAlwaysCard(child.id, UUID(622), 'After W maint');
     continueMock.mockImplementation(() => held ? { ok: false, error: 'workspace is held for maintenance' } : { ok: true });
     await submitAsShown(controller, store, child.id, UUID(622), {}, OPERATOR_ACTOR);
-    expect(pendingOf(child.id)).toBe('continue');
+    expectSubmittedDelivery(child.id, UUID(622), 'continue');
     held = false;
     controller.onMaintenanceReleased(worker.id);
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(pendingOf(child.id)).toBeUndefined();
+    expectSubmittedDelivery(child.id, UUID(622), undefined);
     continueMock.mockImplementation(() => ({ ok: true }));
   });
 
@@ -348,7 +354,7 @@ describe('CardController, registry, and durability', () => {
     continueMock.mockReturnValueOnce({ ok: false, error: 'The Legacy runner is no longer supported. Pick another runner to continue this task in a new session.' });
     const resNoSession = await submitAsShown(controller, store, run.id, idAlwaysNoSession, {}, OPERATOR_ACTOR);
     expect(resNoSession).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'no_session' });
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idAlwaysNoSession)?.deliveryPending).toBeUndefined();
+    expectSubmittedDelivery(run.id, idAlwaysNoSession, undefined);
 
     // Active race 409 fallback -> lifecycle notice
     continueMock.mockImplementationOnce(() => {
@@ -384,10 +390,10 @@ describe('CardController, registry, and durability', () => {
     );
     const resTransient = await submitAsShown(controller, store, run.id, idTransient, {}, OPERATOR_ACTOR);
     expect(resTransient).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'unavailable' });
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBe('continue');
+    expectSubmittedDelivery(run.id, idTransient, 'continue');
     releaseMaintenance!();
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBeUndefined();
+    expectSubmittedDelivery(run.id, idTransient, undefined);
     continueMock.mockImplementation(() => ({ ok: true }));
 
     // Cancelled never auto-resumes
@@ -400,7 +406,8 @@ describe('CardController, registry, and durability', () => {
     const resCancelled = await submitAsShown(controller, store, run.id, idCancelled, {}, OPERATOR_ACTOR);
     expect(resCancelled).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'cancelled' });
     expect(continueMock).not.toHaveBeenCalled();
-    expect(gen2).toBe('gen-2');
+    expect(store.getRun(run.id)?.status).toBe(RUN_STATUS.cancelled);
+    expectSubmittedDelivery(run.id, idCancelled, undefined);
   });
 
   it('retains deliveryPending when inbox is full and reconciles once inbox drains', async () => {
@@ -416,12 +423,12 @@ describe('CardController, registry, and durability', () => {
     store.commitAgentInputs(run.id, fullInputs);
 
     await submitAsShown(controller, store, run.id, created.card.id, {}, OPERATOR_ACTOR);
-    expect(store.getRun(run.id)?.cards?.[0]?.deliveryPending).toBe('notify');
+    expectSubmittedDelivery(run.id, created.card.id, 'notify');
 
     // Drain one input -> run.updated triggers delivery reconciliation
     store.updateRun(run.id, { agentInputs: fullInputs.slice(1) });
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(store.getRun(run.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    expectSubmittedDelivery(run.id, created.card.id, undefined);
     expect(store.getRun(run.id)?.agentInputs?.some((i) => i.id === cardOutcomeNoticeId(run.id, created.card.id))).toBe(true);
   });
 
@@ -451,7 +458,7 @@ describe('CardController, registry, and durability', () => {
     });
     continueMock.mockClear();
     await controller.reconcileAll();
-    expect(store.getRun(settled.id)?.cards?.find((c) => c.id === acceptedId)?.deliveryPending).toBeUndefined();
+    expectSubmittedDelivery(settled.id, acceptedId, undefined);
     expect(continueMock).not.toHaveBeenCalled();
     expect(store.getRun(settled.id)?.agentInputs ?? []).toHaveLength(0);
 
