@@ -57,6 +57,36 @@ function scratchRepository(root) {
   return cwd;
 }
 
+/** Writes one NDJSON file, or numbered `.partN.ndjson` parts so every file stays under GitHub's 100 KiB patch limit. */
+export function writeNdjson(out, file, rows, maxBytes = 90_000) {
+  const lines = rows.map(row => `${JSON.stringify(row)}\n`);
+  const body = lines.join('');
+  if (!file.endsWith('.ndjson') || Buffer.byteLength(body, 'utf8') <= maxBytes) {
+    writeFileSync(join(out, file), body);
+    return [file];
+  }
+  const stem = file.slice(0, -'.ndjson'.length);
+  const written = [];
+  let chunk = '';
+  let chunkBytes = 0;
+  const flush = () => {
+    if (!chunk) return;
+    const part = `${stem}.part${written.length + 1}.ndjson`;
+    writeFileSync(join(out, part), chunk);
+    written.push(part);
+    chunk = '';
+    chunkBytes = 0;
+  };
+  for (const line of lines) {
+    const bytes = Buffer.byteLength(line, 'utf8');
+    if (chunk && chunkBytes + bytes > maxBytes) flush();
+    chunk += line;
+    chunkBytes += bytes;
+  }
+  flush();
+  return written;
+}
+
 /** Runs one scenario and writes its frames. Returns the row for the summary. */
 export async function recordScenario(name, { devin, home, out, model, values }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'devin-rec-')));
@@ -94,7 +124,7 @@ export async function recordScenario(name, { devin, home, out, model, values }) 
     const streamed = rows.map(row => row?.frame?.params?.update?.content?.text ?? '').join('');
     const found = scrub.leaks(`${body}\n${streamed}`);
     if (found.length) leaks.push(`${file} was not saved: it still held ${[...new Set(found)].join(', ')}`);
-    else writeFileSync(join(out, file), body);
+    else writeNdjson(out, file, rows);
   }
   rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   return JSON.parse(scrub.text(JSON.stringify({ name, about: SCENARIOS[name].about, ok: !error && !leaks.length, error, leaks, frames: clients.reduce((sum, client) => sum + client.frames.length, 0), notes })));

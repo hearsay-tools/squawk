@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os'; // test-home-read: the test asserts that no output holds it
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formAnswer } from '../.ai/scripts/devin-acp/client.mjs';
 import { accountValues, createScrubber, REDACTED } from '../.ai/scripts/devin-acp/scrub.mjs';
-import { prepareHome, record } from '../.ai/scripts/record-devin-acp.mjs';
+import { prepareHome, record, writeNdjson } from '../.ai/scripts/record-devin-acp.mjs';
 
 const devin = fileURLToPath(new URL('./fixtures/fake-devin.mjs', import.meta.url));
 const STATUS = 'Logged in.\n  Email: robin@corp-mail.io\n  Organization: Acme Rockets\n  Plan: Free\n  Credentials path: /home/robin/credentials.toml';
@@ -83,4 +83,15 @@ test('the scrubber keeps ids, models and commits a reader needs and hides the re
 test('a form gets one valid answer for each field', () => {
   assert.deepEqual(formAnswer({ properties: { one: { type: 'string', oneOf: [{ const: 'red' }] }, many: { type: 'array', items: { enum: ['a', 'b'] } }, free: { type: 'string' }, yes: { type: 'boolean' }, n: { type: 'integer' } } }),
     { one: 'red', many: ['a'], free: 'blue', yes: true, n: 1 });
+});
+
+test('writeNdjson splits oversized recordings on line boundaries without dropping frames', () => {
+  const dir = join(root, 'split');
+  mkdirSync(dir, { recursive: true });
+  const rows = Array.from({ length: 6 }, (_, i) => ({ t: i, text: 'x'.repeat(20) }));
+  assert.deepEqual(writeNdjson(dir, 'small.ndjson', rows, 10_000), ['small.ndjson']);
+  const parts = writeNdjson(dir, 'large.ndjson', rows, 80);
+  assert.deepEqual(parts, ['large.part1.ndjson', 'large.part2.ndjson', 'large.part3.ndjson']);
+  const combined = parts.flatMap(part => readFileSync(join(dir, part), 'utf8').trim().split('\n').map(line => JSON.parse(line)));
+  assert.deepEqual(combined, rows);
 });
