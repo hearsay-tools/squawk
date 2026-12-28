@@ -367,6 +367,9 @@ test('a finding points at its named test, not at the line the model claims', () 
     "  it('reads the name', () => {});",
     '});',
     'function seedNames() {}',
+    "it('ranks error > unseen', () => {",
+    "  expect(rank).toEqual(['error', 'unseen']);",
+    '});',
   ].join('\n');
   const lineOf = (testName, line) => {
     const finding = { file: 'a.test.ts', testName, line, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub' };
@@ -375,10 +378,27 @@ test('a finding points at its named test, not at the line the model claims', () 
   assert.equal(lineOf("doesn't lose a name", 40), 3);
   assert.equal(lineOf('keeps ${kind} names', 1), 4);
   assert.equal(lineOf('reads the name', 1), 2, 'the claimed line picks between equal names');
-  assert.equal(lineOf('writer > reads the name', 8), 7);
+  assert.equal(lineOf('writer > reads the name', 1), 7, 'the suite wins over the claimed line');
+  assert.equal(lineOf('reader > reads the name', 8), 2);
+  assert.equal(lineOf('ranks error > unseen', 11), 10, 'a title can hold the suite separator');
   assert.equal(lineOf('seedNames', undefined), 9);
   assert.equal(lineOf('not in this file', 5), null, 'an unverified line is left out');
+  assert.equal(lineOf('name', 5), null, 'a word inside other text is not a match');
   assert.equal(lineOf('', 5), null);
+});
+
+test('a finding past the excerpt keeps its line, and one with an unknown name has none', async () => {
+  const github = makeGitHub({ number: 7, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const finding = { file: 'a.test.ts', line: 3, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub.' };
+  const anthropic = makeAnthropicFetch([{ ...finding, testName: 'late test' }, { ...finding, testName: 'unknown test' }]);
+  await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxSingleFileBytes: 2048,
+    git: makeGit({ changed: ['a.test.ts'], files: { 'a.test.ts': { content: `${'// filler line\n'.repeat(400)}it('late test', () => {});` } } }),
+    github, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.ok(!anthropic.calls[0].body.messages[0].content.includes('late test'), 'the excerpt ends before the test');
+  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts:401` “late test” (repair / `mock-echo`): Echoes stub.'));
+  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts` “unknown test” (repair / `mock-echo`): Echoes stub.'));
 });
 
 test('malformed Anthropic output releases lease while preserving selected plan for retry', async () => {

@@ -295,6 +295,7 @@ function prepareBatchEntry(file, loaded, { singleCap, maxBytes, maxLines, maxCom
       isNew: Boolean(loaded.isNew),
       diff: diff.text,
       content: content.text,
+      source: rawContent,
       truncated: diff.truncated || content.truncated,
       testBytes,
       testLines,
@@ -446,24 +447,45 @@ function unescapeQuotes(text) {
   return text.replace(/\\(['"`])/g, '$1');
 }
 
+function linesMatching(lines, matches) {
+  return lines.flatMap((text, index) => (matches(text) ? [index + 1] : []));
+}
+
+function linesWithTitle(lines, title) {
+  return linesMatching(lines, (text) => ["'", '"', '`'].some((quote) => text.includes(`${quote}${title}${quote}`)));
+}
+
+function linesDeclaring(lines, symbol) {
+  if (!/^[\w$]+$/.test(symbol)) return [];
+  const declaration = new RegExp(`\\b(?:function|const|let|class)\\s+${symbol.replaceAll('$', '\\$')}(?![\\w$])`);
+  return linesMatching(lines, (text) => declaration.test(text));
+}
+
+function nearestLine(candidates, claimedLine) {
+  const claimed = Number.isInteger(claimedLine) ? claimedLine : 0;
+  return candidates.reduce((best, line) => (Math.abs(line - claimed) < Math.abs(best - claimed) ? line : best));
+}
+
 /**
- * Line of the named test in the scanned file: a quoted title first, then any mention.
- * The model miscounts lines, so its number only picks between several matches.
+ * Line of the named test in the scanned file, or null when neither its title nor a declaration is there.
+ * The model miscounts lines, so its number only picks between equal matches.
  */
 function locateTest(content, testName, claimedLine) {
   const name = unescapeQuotes(trimmed(testName));
   if (!name || !content) return null;
   const lines = content.split('\n').map(unescapeQuotes);
-  const title = name.split(' > ').at(-1).trim() || name;
-  const quoted = ["'", '"', '`'].map((quote) => `${quote}${title}${quote}`);
-  for (const wanted of [quoted, [title]]) {
-    const matches = lines.flatMap((text, index) => (wanted.some((part) => text.includes(part)) ? [index + 1] : []));
-    if (matches.length > 0) {
-      const claimed = Number.isInteger(claimedLine) ? claimedLine : 0;
-      return matches.reduce((best, line) => (Math.abs(line - claimed) < Math.abs(best - claimed) ? line : best));
-    }
+  // A title can hold ' > ' itself, so the full name goes first and a leading part counts as a suite only after that.
+  const parts = name.split(' > ');
+  for (let suites = 0; suites < parts.length; suites++) {
+    const titled = linesWithTitle(lines, parts.slice(suites).join(' > '));
+    if (titled.length === 0) continue;
+    const inSuite = suites === 0 ? [] : linesWithTitle(lines, parts[suites - 1])
+      .map((suiteLine) => titled.find((line) => line > suiteLine))
+      .filter(Boolean);
+    return nearestLine(inSuite.length > 0 ? inSuite : titled, claimedLine);
   }
-  return null;
+  const declared = linesDeclaring(lines, name);
+  return declared.length > 0 ? nearestLine(declared, claimedLine) : null;
 }
 
 function normalizeFinding(item, allowedSet, contents) {
@@ -1234,7 +1256,7 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanSt
     const anthropic = extractResponseMetadata(rawResponse, durationMs);
     const parsed = parseFindings(rawResponse, {
       allowedFiles: selection.batch.map((entry) => entry.file),
-      contents: Object.fromEntries(selection.batch.map((entry) => [entry.file, entry.content])),
+      contents: Object.fromEntries(selection.batch.map((entry) => [entry.file, entry.source])),
     });
     return { ...parsed, anthropic };
   } catch (error) {
