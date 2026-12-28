@@ -54,6 +54,7 @@ it('at 1100px shows the first ten of All open from the same read, independent of
   fireEvent.click(await screen.findByText('Back to the list'))
   await waitFor(() => expect(currentUrl()).toBe(path))
   expect(rowLink(199).dataset.returning).toBe('true')
+  press('j', rowLink(198))
   expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('142')
 })
 
@@ -124,6 +125,22 @@ it('uses only the shown tab and resumes from a removed row’s old position in e
   press('j', rowLink(1))
   press('k', rowLink(142))
   press('k', rowLink(142))
+})
+
+it('continues past a focused row that left the virtual viewport but still belongs to the order', async () => {
+  stubFetch()
+  renderAt('/github')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  const link = rowLink(139)
+  const parent = link.parentElement!
+  link.focus()
+  link.remove()
+  expect(document.activeElement).toBe(document.body)
+  try {
+    press('j', rowLink(137))
+  } finally {
+    parent.prepend(link)
+  }
 })
 
 it('stops at Load more and continues at the first new row before moving to the preview', async () => {

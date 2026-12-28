@@ -226,7 +226,7 @@ function GithubPage({ view, changes, preview, fromPreview }: {
       className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
       header={header}
     >
-      <GithubColumns search={search} recent={recent} paging={paging} preview={preview}>
+      <GithubColumns returnUrl={rows.returnUrl} search={search} recent={recent} paging={paging} preview={preview}>
         <div className="flex min-w-0 flex-col gap-2.5">
           <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background">
             <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
@@ -520,10 +520,11 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = 
 
 /** The open list knows its issues are open. Open PRs need review and conflict facts, and a
  *  search hit of either kind can be closed or merged. Share one subscription across the lists. */
-function GithubColumns({ search, recent, paging, preview, children }: {
+function GithubColumns({ returnUrl, search, recent, paging, preview, children }: {
+  returnUrl: string | null
   search: GithubCrossStateSearch; recent: GithubItem[]; paging: GithubListPaging; preview: boolean; children: ReactNode
 }) {
-  const keys = useGithubRowKeys(search, recent, paging)
+  const keys = useGithubRowKeys(search, recent, paging, returnUrl)
   const projectId = useReferenceProjectId()
   const items = [...search.items.filter(item => item.kind === 'pr'), ...search.searchHits, ...recent]
   const requests = projectId
