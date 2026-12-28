@@ -17,7 +17,7 @@ export function githubViewOf(pathname: string): GithubListView {
 
 /**
  * The GitHub view's filter list, the first column of a wide page (#622): saved-style filters with counts. Selecting one
- * only sets the main list's `?filter=` — the list, detail pane and Hand to agent stay in the main
+ * only sets the main list's `?filter=` — the list, detail pane and Start task stay in the main
  * area. A row of the current view keeps the list's narrows; a row of the other view starts clean. `scope` is the explicit project scope (see `useGithubFilterModel`).
  */
 export function GithubSidebar({ scope }: { scope: string }) {

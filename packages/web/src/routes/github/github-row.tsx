@@ -1,6 +1,5 @@
 import { GithubThreadSync } from '@/components/github-sync'
 import { useQueryClient } from '@tanstack/react-query'
-import { PlayIcon } from 'lucide-react'
 import type { CSSProperties, DragEvent } from 'react'
 import { ArrowRightIcon } from '@/components/design-icons'
 import { getGithubComments } from '@/api/client'
@@ -20,13 +19,10 @@ import { REFERENCE_CONFLICT, referenceStatusPresentation } from '@/lib/reference
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import type { GithubView } from './github'
-import { ItemTaskButton } from './handoff-header-action'
+import { ItemStartAction } from './item-start-action'
 import { splitTitlePrefix } from './github-row-model'
 import { githubFilterPath, type GithubFilter } from './github-sidebar-model'
-import type { GithubRowTask } from './use-github-row-tasks'
-
-/** Router state that asks the detail page to focus the hand-to-agent prompt once it mounts. */
-export type GithubDetailLinkState = { focusHandoff?: boolean }
+import { useItemTask, type GithubTasks, type ItemTaskState } from './use-github-row-tasks'
 
 /** How many assignee avatars a row draws before it counts the rest. */
 const ASSIGNEES_SHOWN = 2
@@ -50,11 +46,10 @@ export function GithubRow({
   colors,
   expanded,
   onToggle,
-  queuedRunId,
   checks,
   comments,
   status,
-  task,
+  tasks,
   referenceWidth,
 }: {
   item: GithubItem
@@ -66,8 +61,6 @@ export function GithubRow({
   colors: Record<string, string>
   expanded: boolean
   onToggle: () => void
-  /** The task a hand-off from this page queued for the item, if any. */
-  queuedRunId: string | null
   /** Resolved checks glyph — the lazily-hydrated value overrides the list's `null` (#664). */
   checks?: GithubItem['checks']
   /** Resolved comment count; `undefined` while a deferred count has not landed (#1183). */
@@ -75,12 +68,12 @@ export function GithubRow({
   /** The state the list knows for the number chip (`rowReferenceStatus`). Absent: the chip reads
    *  the batched reference status, and paints nothing it does not know. */
   status?: ReferenceStatus | undefined
-  /** The newest live task that names this issue, if any. */
-  task: GithubRowTask | null
+  tasks: GithubTasks
   /** Width of the number-chip column in px (`referenceColumnWidth`), shared by the whole list. */
   referenceWidth: number
 }) {
   const queryClient = useQueryClient()
+  const task = useItemTask(item, tasks)
   const summaryId = `gh-row-summary-${item.kind}-${item.number}`
   const chipKind = item.kind === 'pr' ? 'PR' : 'Issue'
   // The chip is inert inside the row's button, so it has no hover panel. The row says the state in
@@ -101,8 +94,8 @@ export function GithubRow({
     })
   }
 
-  // Drag an issue/PR row into the composer — it prefills the same prompt "Run agent on this
-  // issue" uses (legacy parity); a textarea accepts the text/plain payload natively.
+  // Drag an issue/PR row into the composer — it prefills the reference and the description of
+  // the item; a textarea accepts the text/plain payload natively.
   const onDragStart = (event: DragEvent) => {
     try {
       event.dataTransfer.setData('text/plain', githubTaskPrompt(item))
@@ -154,7 +147,7 @@ export function GithubRow({
             ))}
           </span>
         ) : null}
-        <GithubRowFacts item={item} view={view} task={task} queuedRunId={queuedRunId} checks={checks} comments={comments} />
+        <GithubRowFacts item={item} view={view} task={task} checks={checks} comments={comments} />
       </DisclosureButton>
       {expanded ? (
         <GithubRowSummary
@@ -162,7 +155,7 @@ export function GithubRow({
           item={item}
           checks={checks}
           detailPath={githubFilterPath(view, filter, item.number, '', narrows)}
-          queuedRunId={queuedRunId}
+          task={task}
         />
       ) : null}
     </div>
@@ -171,26 +164,26 @@ export function GithubRow({
 
 /** The facts of a row, one slot per fact. In a wide list every slot keeps its width, filled or
  *  not, so the facts line up in columns; in a narrow list an empty slot takes no room. */
-function GithubRowFacts({ item, view, task, queuedRunId, checks, comments }: {
+function GithubRowFacts({ item, view, task, checks, comments }: {
   item: GithubItem
   view: GithubView
-  task: GithubRowTask | null
-  queuedRunId: string | null
+  task: ItemTaskState
   checks: GithubItem['checks'] | undefined
   comments: number | undefined
 }) {
   const assignees = item.assignees ?? []
+  const known = task === 'unknown' ? null : task
   return (
     <span
       data-slot="gh-row-meta"
       className="col-start-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground @4xl:col-start-4 @4xl:row-start-1 @4xl:h-[18px] @4xl:flex-nowrap"
     >
       <span data-slot="gh-row-task" className={SLOT_CLASS.task}>
-        {task ? (
-          <Pill dot={task.status.tone} shape={task.status.shape} pulse={task.status.pulse} title={`Newest task: ${task.status.label}`} className="max-w-full py-0.5">
-            <span className="truncate">{task.status.label}</span>
+        {known?.status ? (
+          <Pill dot={known.status.tone} shape={known.status.shape} pulse={known.status.pulse} title={`Newest task: ${known.status.label}`} className="max-w-full py-0.5">
+            <span className="truncate">{known.status.label}</span>
           </Pill>
-        ) : queuedRunId ? (
+        ) : known ? (
           <span data-slot="gh-queued-flag" className="shrink-0 font-sans font-medium text-accent-text">
             ↗ run queued
           </span>
@@ -237,12 +230,12 @@ function RowAssignees({ logins }: { logins: readonly string[] }) {
 
 /** The expanded row: a short description, the author and checks, and the quick actions. The
  *  labels stay in the row above, where they were before it opened. */
-function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
+function GithubRowSummary({ id, item, checks, detailPath, task }: {
   id: string
   item: GithubItem
   checks: GithubItem['checks'] | undefined
   detailPath: string
-  queuedRunId: string | null
+  task: ItemTaskState
 }) {
   // The detail tier carries the body (hearsay-tools/cezarion#1183); the list row does not.
   const thread = useGithubComments(item.kind, item.number)
@@ -275,21 +268,7 @@ function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
         {checks ? <ChecksBadge checks={checks} url={item.url} /> : null}
       </div>
       <div data-slot="gh-row-actions" className="flex flex-wrap items-center gap-2">
-        {queuedRunId ? (
-          <ItemTaskButton runId={queuedRunId} task={null} action="gh-row-view-task" />
-        ) : (
-          <Button asChild variant="primary" size="sm">
-            <Link
-              to={detailPath}
-              state={{ focusHandoff: true } satisfies GithubDetailLinkState}
-              data-action="gh-row-handoff"
-              title={`Open this ${noun} and write the prompt for an agent`}
-            >
-              <PlayIcon aria-hidden="true" className="size-3.5" />
-              Hand to agent
-            </Link>
-          </Button>
-        )}
+        <ItemStartAction item={item} task={task} place="row" />
         <Button asChild variant="outline" size="sm">
           <Link to={detailPath} data-action="gh-row-open">
             Open {noun}

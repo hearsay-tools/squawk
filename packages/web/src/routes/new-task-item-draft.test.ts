@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { githubTaskRef } from '@/lib/github-task'
 import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 
-import { draftUnsaved, hasDraft, readDraft, resetDraft, type NewTaskDraft } from './new-task-draft'
+import { draftRevision, draftUnsaved, hasDraft, readDraft, resetDraft, type NewTaskDraft } from './new-task-draft'
 import { clearSentDraft, isFormDraftKept, moveOldItemChoice, openFormDraft, taskText, writeFormDraft, type FormDraft } from './new-task-item-draft'
 
 const issue = (number: number): NewTaskItem => ({ kind: 'issue', number, title: `Issue ${number}`, url: `https://github.com/acme/shop/issues/${number}` })
@@ -71,6 +71,17 @@ describe('the draft of an item', () => {
     edit(A, { text: 'Mine' })
     expect(openFormDraft(A).text).toBe('Mine')
     expect(isFormDraftKept(A)).toBe(false)
+  })
+
+  it('goes after a start, but not when it changed since', () => {
+    edit(A, { text: 'Sent' })
+    const sent = draftRevision(A.id)
+    edit(A, { text: 'Changed since' })
+    clearSentDraft(A, sent)
+    expect(openFormDraft(A).text).toBe('Changed since')
+    clearSentDraft(A, draftRevision(A.id))
+    expect(openFormDraft(A).text).toBe(githubTaskRef(issue(1)))
+    expect(hasDraft(A.id)).toBe(false)
   })
 
   it('always gives the agent the reference, also when the user took it out', () => {
@@ -175,6 +186,15 @@ describe('the old choice of the host', () => {
     moveOldItemChoice(['shop', 'other'])
     expect(openFormDraft(B).source).toBeNull()
     expect(openFormDraft(form(issue(1), 'other')).source).toEqual({ source: 'workflow', ref: 'deep' })
+  })
+
+  it('stays while the host has no project', () => {
+    save({ workflow: 'deep', skills: [] })
+    moveOldItemChoice([])
+    expect(localStorage.getItem(OLD_CHOICE)).not.toBeNull()
+    moveOldItemChoice(['shop'])
+    expect(localStorage.getItem(OLD_CHOICE)).toBeNull()
+    expect(openFormDraft(A).source).toEqual({ source: 'workflow', ref: 'deep' })
   })
 
   it('stays when a write fails, for the next load of the page', () => {

@@ -5,6 +5,7 @@ import type { NewTaskItem } from '@/lib/new-task-item'
 import {
   cacheDraft,
   clearStartedDraft,
+  draftRevision,
   draftStored,
   draftUnsaved,
   dropDraft,
@@ -58,12 +59,12 @@ export function openFormDraft({ id, projectId, item }: FormDraft): NewTaskDraft 
 
 /** What the agent gets for a text of the form. A task of an item always carries its reference, also
  *  when the user took it out of the text. */
-export const taskText = (item: NewTaskItem | null, text: string): string => item === null ? text : composeGithubTask(item, [], text)
+export const taskText = (item: NewTaskItem | null, text: string): string => item === null ? text : composeGithubTask(item, text)
 
 /** Take away what a start has sent. */
 export function clearSentDraft({ id, item }: FormDraft, expectedRevision?: number): void {
   if (item === null) clearStartedDraft(id, expectedRevision)
-  else dropDraft(id)
+  else if (expectedRevision === undefined || draftRevision(id) === expectedRevision) dropDraft(id)
 }
 
 /** Keep a change. The change of a page, such as the template of a skill, is not a reason to store the
@@ -125,7 +126,8 @@ function takeOldChoice(projectId: string | null): boolean {
 export function moveOldItemChoice(projectIds: readonly string[]): void {
   try {
     const key = hostStorageKey(OLD_CHOICE)
-    if (localStorage.getItem(key) !== null && projectIds.map(takeOldChoice).every(Boolean)) localStorage.removeItem(key)
+    // Without a project, nobody has the choice yet.
+    if (projectIds.length > 0 && localStorage.getItem(key) !== null && projectIds.map(takeOldChoice).every(Boolean)) localStorage.removeItem(key)
   } catch {
     // Storage disabled: there is no old choice to read.
   }

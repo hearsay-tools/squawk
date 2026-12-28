@@ -2,6 +2,7 @@ import { hashKey, useQuery, type QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { getRuns } from './client'
+import { projectCacheScopes } from './project-cache'
 import { projectAddress } from './run-address'
 
 /**
@@ -23,23 +24,31 @@ export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = tr
   })
 }
 
-
 /**
- * The project's run list from the next read that begins after this call. An answer of the server that
- * is on its way now can be older than the caller's news, so it does not count, and neither does a write
- * into the cache by the page. Without a reader of the list on the page, it waits for the next one.
+ * Does the project's run list have the task that just started? True as soon as a read or a live event
+ * brings it. False when a read that began after this call does not have it: an answer that is on its
+ * way now can be older than the task. A read that fails says nothing, and without a reader of the list
+ * on the page the next one decides. The page and the caller can have the list under two names of the
+ * project (`projectCacheScopes`).
  */
-export async function nextProjectRuns(client: QueryClient, projectId: string): Promise<RunSummary[]> {
-  const queryKey = [projectId, 'runs', 'list'] as const
-  await client.cancelQueries({ queryKey, exact: true })
-  const next = new Promise<RunSummary[]>((resolve) => {
+export async function isRunListed(client: QueryClient, projectId: string, runId: string): Promise<boolean> {
+  const keys = [...new Set([projectId, ...projectCacheScopes(client, projectId)])].map((scope) => [scope, 'runs', 'list'] as const)
+  const has = (runs: unknown) => (runs as RunSummary[] | undefined)?.some(({ id }) => id === runId) ?? false
+  if (keys.some((queryKey) => has(client.getQueryData(queryKey)))) return true
+  // `invalidateQueries` replaces a read of a list that the page shows. It lets a first read go on, so
+  // that one is cancelled here. A cancel puts back the list from before the read, without the live
+  // events since then: it is not for a list that has data.
+  for (const queryKey of keys) if (client.getQueryData(queryKey) === undefined) await client.cancelQueries({ queryKey, exact: true })
+  const hashes = new Set(keys.map((queryKey) => hashKey(queryKey)))
+  const answer = new Promise<boolean>((resolve) => {
     const stop = client.getQueryCache().subscribe((event) => {
-      if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return
-      if (event.query.queryHash !== hashKey(queryKey)) return
+      if (event.type !== 'updated' || event.action.type !== 'success' || !hashes.has(event.query.queryHash)) return
+      const listed = has(event.query.state.data)
+      if (event.action.manual && !listed) return
       stop()
-      resolve(event.query.state.data as RunSummary[])
+      resolve(listed)
     })
   })
-  void client.invalidateQueries({ queryKey, exact: true })
-  return next
+  for (const queryKey of keys) void client.invalidateQueries({ queryKey, exact: true })
+  return answer
 }

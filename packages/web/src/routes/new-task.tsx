@@ -830,8 +830,7 @@ function GlobalGroup({ global, skillItem }: {
  *
  * `null` — no skill, no workflow — is a first-class state rather than a hidden default. It is
  * what a fresh `/new` opens on, and there are three ways back to it: the "No skill" row at the
- * head of the list, picking the selected row again (the toggle the GitHub hand-off's workflow
- * row already had — this picker was the one that swallowed the second click), and Backspace or
+ * head of the list, picking the selected row again, and Backspace or
  * Delete on the focused pill. Before that the only exit was picking the `quick-task`
  * WORKFLOW, which reads as a third mode to learn rather than as "none of the above" — the
  * report this fixes was a user hunting for it. The pill has no clear button of its own: like

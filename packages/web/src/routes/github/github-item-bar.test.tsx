@@ -41,7 +41,7 @@ function phoneBar(): HTMLElement {
 }
 
 describe('a GitHub item on a phone inside the shell', () => {
-  it('puts the title, the hand-off and Refresh in the top bar and draws no Back line', async () => {
+  it('puts the title, Start task and Refresh in the top bar and draws no Back line', async () => {
     stubFetch({})
     renderAt('/github/issues/142', phoneBar())
     await waitFor(() => expect(detail()).not.toBeNull())
@@ -49,7 +49,7 @@ describe('a GitHub item on a phone inside the shell', () => {
     expect(title.textContent).toBe('#142 Login form drops session on refresh')
     expect(title.querySelectorAll('h1, h2')).toHaveLength(0)
     const parts = [...slot.children].map((part) => part.getAttribute('data-action') ?? part.getAttribute('data-slot'))
-    expect(parts).toEqual(['mobile-item-title', 'gh-header-handoff', 'gh-refresh'])
+    expect(parts).toEqual(['mobile-item-title', 'gh-header-start', 'gh-refresh'])
     expect(document.querySelector('[data-slot="gh-back"]')).toBeNull()
     expect(document.querySelector('[data-slot="gh-back-row"]')).toBeNull()
     expect(document.querySelector('[data-slot="gh-header-action"]')).toBeNull()
@@ -69,6 +69,14 @@ describe('a GitHub item on a phone inside the shell', () => {
     expect(link.getAttribute('aria-label')).toMatch(/ · Open task$/)
     expect(link.getAttribute('href')).toBe('/tasks/run-9')
     expect(link.querySelector('[data-slot="status-dot"]')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('has Open task of a finished task in the bar and Start task on the page', async () => {
+    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([summaryOf({ ...RUN, status: RUN_STATUS.done })]) })
+    renderAt('/github/issues/142', phoneBar())
+    await waitFor(() => expect(slot.querySelector('[data-action="gh-header-view-task"]')).not.toBeNull())
+    expect(slot.querySelector('[data-action="gh-header-start"]')).toBeNull()
+    expect(document.querySelector('[data-slot="gh-header-action"] [data-action="gh-header-start"]')?.textContent).toBe('Start task')
   })
 
   it('draws no Back line of its own while the item is not shown; the bar has Back', async () => {

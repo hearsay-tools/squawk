@@ -102,7 +102,7 @@ const EMPTY_IMAGES: readonly string[] = []
  *  count only when the URLs aren't available (older runs).
  *
  *  The text renders as MARKDOWN, like `AssistantMessage` (#524): what a user sends is markdown as
- *  often as what the agent replies — the GitHub hand-off prompt alone carries a `#N` heading-ish
+ *  often as what the agent replies — the prompt from a dragged GitHub row alone carries a `#N` heading-ish
  *  line, a bare link and a `---` rule — and rendering one side raw made the same document look
  *  broken on the way in and fine on the way out. `whitespace-pre-wrap` goes with it: Streamdown
  *  owns the line breaks now, and leaving it on would double every blank line.

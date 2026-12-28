@@ -63,7 +63,7 @@ export function shellRoute(pathname: string, search: string, keyboardOpen: boole
     newTask,
     pushed,
     // The tab bar belongs to list screens (#621): an opened task is a pushed screen whose composer
-    // owns the bottom edge, and so is a GitHub item, whose hand-off row ends the page. While the
+    // owns the bottom edge, and so is a GitHub item, a page of its own. While the
     // keyboard is up it would only eat the room a composer needs. Git's section screens keep it, as every other view's sub-page does
     // (hearsay-tools/squawk#4915); their Back to Git sits above the title.
     showTabBar: !pushed && !keyboardOpen,

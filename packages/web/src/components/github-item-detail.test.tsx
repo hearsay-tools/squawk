@@ -153,22 +153,22 @@ describe('GithubItemDetail outside the GitHub view', () => {
   it('puts the primary action and the page actions on the Back line, and keeps the header free of it', () => {
     renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
       backLink: { to: '/github/issues' },
-      headerAction: <button type="button">Hand to agent</button>,
+      headerAction: <button type="button">Start task</button>,
       pageActions: <button type="button">Refresh</button>,
     })
     const actions = document.querySelector('[data-slot="gh-back-row"] [data-slot="gh-back-actions"]')!
-    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Hand to agent', 'Refresh'])
+    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Start task', 'Refresh'])
     expect(document.querySelector('[data-slot="gh-header-action"]')).toBeNull()
   })
 
   it('keeps the primary action in the header when there is no Back line', () => {
     renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
-      headerAction: <button type="button">Hand to agent</button>,
+      headerAction: <button type="button">Start task</button>,
       pageActions: <button type="button">Refresh</button>,
     })
     expect(document.querySelector('[data-slot="gh-back-row"]')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
-    expect(within(document.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Hand to agent' })).toBeTruthy()
+    expect(within(document.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Start task' })).toBeTruthy()
   })
 
   describe('the sticky Back line', () => {
@@ -226,22 +226,22 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(screen.getByTestId('location').textContent).toBe('/github/prs')
   })
 
-  // hearsay-tools/squawk#5131: on a phone the facts take the full width and Hand to agent wraps
+  // hearsay-tools/squawk#5131: on a phone the facts take the full width and Start task wraps
   // below them; from `sm` up they share one line again.
   it('gives the metadata the full width on a phone and the action its own line', () => {
-    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Hand to agent</button> })
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Start task</button> })
     const row = document.querySelector('[data-slot="gh-header-row"]')!
     const text = row.querySelector('[data-slot="gh-header-text"]')!
     expect(text.querySelector('[data-slot="gh-meta"]')).toBeTruthy()
     expect(text.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-full', 'sm:basis-0', 'sm:flex-1']))
     expect(row.className.split(/\s+/)).toContain('flex-wrap')
-    expect(within(row.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Hand to agent' })).toBeTruthy()
+    expect(within(row.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Start task' })).toBeTruthy()
   })
 
-  // hearsay-tools/squawk#5145: below md the issue title leads, then the facts, then Hand to agent;
+  // hearsay-tools/squawk#5145: below md the issue title leads, then the facts, then Start task;
   // from md up the action ends the facts line and the title follows it.
-  it('puts the issue title above Hand to agent on a phone', () => {
-    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Hand to agent</button> })
+  it('puts the issue title above Start task on a phone', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Start task</button> })
     const header = document.querySelector('[data-slot="gh-issue-header"]')!
     expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'md:block']))
     const row = header.querySelector('[data-slot="gh-header-row"]')!

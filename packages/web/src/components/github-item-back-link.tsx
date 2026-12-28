@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils'
 const BACK_ROW_HEIGHT = 56
 
 /**
- * The detail page's way back to its list; `null` renders nothing. The page's own actions (the
- * hand-off or its task, Refresh) share its line at the right end, so the page has no empty band
+ * The detail page's way back to its list; `null` renders nothing. The page's own actions (Start
+ * task or the item's task, Refresh) share its line at the right end, so the page has no empty band
  * above the pane (hearsay-tools/squawk#4915).
  *
  * With `sticky`, from `md` up the line stays at the top of the pane while the page scrolls, so
@@ -81,7 +81,7 @@ function useScrolledAbove(ref: RefObject<HTMLElement | null>, enabled: boolean):
 }
 
 /**
- * The Back line's parts for one item: the actions it carries (the hand-off or its task, Refresh),
+ * The Back line's parts for one item: the actions it carries (Start task or the item's task, Refresh),
  * the sticky title once the heading `headingRef` marks has left the view, and the primary action
  * that stays in the header when there is no Back line to hold it.
  */

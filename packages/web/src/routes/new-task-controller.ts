@@ -17,7 +17,7 @@ import {
   useWorkspaceConfig,
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
-import { nextProjectRuns } from '@/api/project-runs'
+import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
@@ -856,12 +856,12 @@ function holdsOnlySent({ id, item }: FormDraft, sent: SentTask): boolean {
 }
 
 /** Remember the new task until the list of tasks has it, or a read that began after the start shows that
- *  it is gone: archived, removed or on another host. */
+ *  it is gone: archived, removed or on another host. From then on, the list decides. */
 async function keepStartedTask(queryClient: QueryClient, projectId: string, contentKey: string, runId: string): Promise<void> {
   const isLast = () => readNewTaskContent(contentKey).started?.runId === runId
   updateNewTaskContent(contentKey, { started: { runId, listed: false } })
-  const runs = await nextProjectRuns(queryClient, projectId)
-  if (isLast()) updateNewTaskContent(contentKey, { started: runs.some(({ id }) => id === runId) ? { runId, listed: true } : null })
+  const listed = await isRunListed(queryClient, projectId, runId)
+  if (isLast()) updateNewTaskContent(contentKey, { started: listed ? { runId, listed } : null })
 }
 
 /** Plan mode (open-mercato/cezar#383 + spec 008) and the two ways the form starts a run. */

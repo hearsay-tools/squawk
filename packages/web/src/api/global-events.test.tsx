@@ -11,6 +11,7 @@ import { GlobalEventsProvider, onWorkspaceEvent, REPO_BRANCHES_COALESCE_MS, useG
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { isRunListed } from './project-runs'
 import { createQueryClient } from './query-client'
 import { mainQueryKeys } from './hosts'
 import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from './hosts-sync.testkit'
@@ -552,6 +553,48 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
 
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 43 }))
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['before the recovery is over', false],
+    ['before the first recovery read starts', true],
+  ])('settles a recovery with a newer read when a task starts %s', async (_name, early) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const a = runRecord('a')
+    const b = runRecord('b')
+    const started = runRecord('started')
+    client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, b])
+    renderHook(() => useRuns(), { wrapper })
+    const reads: ReturnType<typeof deferredResponse>[] = []
+    fetchMock.mockImplementation(() => {
+      reads.push(deferredResponse())
+      return reads.at(-1)!.promise
+    })
+    const { source } = mount()
+    const listed = vi.fn()
+    const start = () => act(async () => { void isRunListed(client, BOOT, 'started').then(listed) })
+    source.emit('run-summary', stampedRun({ ...a, archived: true }))
+    client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [{ ...a }, { ...b }])
+    if (early) await start()
+    act(() => vi.advanceTimersByTime(50))
+    if (!early) await start()
+    source.emit('run-summary', stampedRun({ ...b, tokensUsed: 42 }))
+    expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[1]?.tokensUsed).toBe(42)
+
+    // Every read but the last one began before the event, and has the old list.
+    for (let read = 0; read < reads.length; read++) {
+      const latest = [{ ...a, archived: true }, { ...b, tokensUsed: 42 }, started]
+      const last = read === reads.length - 1 && read > 0
+      await act(async () => reads[read]!.resolve(summariesJson(last ? latest : [a, b, started])))
+    }
+    expect(listed).toHaveBeenCalledExactlyOnceWith(true)
+    expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
+    const list = client.getQueryData<ApiRun[]>(queryKeys.runs.list())
+    expect(list?.map(({ id }) => id)).toEqual(['a', 'b', 'started'])
+    expect(list?.[0]?.archived).toBe(true)
+    expect(list?.[1]?.tokensUsed).toBe(42)
   })
 
   it('stops watching dirty list writes after the stream unmounts', () => {

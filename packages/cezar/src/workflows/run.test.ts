@@ -566,9 +566,8 @@ describe('a chain of 2 selected skills runs BOTH steps, in order (#410)', () => 
   });
 
   it('runs both skill steps to completion, and the second step\'s prompt carries the chain guard', async () => {
-    // Exactly the shape `githubRunBody` / `skillChainSteps` build for 2
-    // selected skills: one agent step per skill, every step's prompt just
-    // `{{task}}` — no per-step differentiation from the GUI side.
+    // A chain of two skills: one agent step per skill, every step's prompt just
+    // `{{task}}` — no per-step differentiation.
     const workflow: WorkflowDef = {
       name: '(planned)',
       source: 'built-in',

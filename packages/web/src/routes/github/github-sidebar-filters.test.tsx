@@ -326,7 +326,7 @@ describe('a qualifier-selected PR stays open after it leaves the results', () =>
     await waitFor(() => expect(searches).toBeGreaterThan(before))
     await waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-slot="gh-refresh"]')?.disabled).toBe(false))
     expect(screen.getByRole('heading', { name: /#9999 Far beyond the cap/ })).not.toBeNull()
-    expect(document.querySelector('[data-slot="gh-detail"] [data-slot="gh-custom-prompt"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="gh-detail"] [data-action="gh-header-start"]')).not.toBeNull()
   })
 })
 

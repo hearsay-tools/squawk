@@ -1,9 +1,9 @@
 /**
  * Follow-up prompt templates (#413): a small set of reusable snippets a user can insert into a
- * task instructions box — the GitHub hand-over (`routes/github/hand-to-agent.tsx`)
- * and New task (`routes/new-task.tsx`). Both surfaces read the SAME
- * list through `normalizePromptTemplates`, so editing it in one place (Settings → Prompt
- * templates) reshapes what shows up in both.
+ * task instructions box: New task (`routes/new-task.tsx`) and the start_task card
+ * (`components/card-views/task-launch-view.tsx`). Both surfaces read the SAME list through
+ * `normalizePromptTemplates`, so editing it in one place (Settings → Prompt templates) reshapes
+ * what shows up in both.
  *
  * Zero-config by design: `DEFAULT_PROMPT_TEMPLATES` ship built-in and need no setup. The list is
  * only ever persisted once a user edits it — `ui-state.json`'s additive `promptTemplates` key
@@ -157,9 +157,9 @@ export function autoApplyText(
  * back out (rather than having the caller track it) keeps the whole rule pure and testable.
  *
  * `base` is text the box is PRE-FILLED with and that auto-apply must preserve rather than
- * overwrite — the GitHub hand-off's item reference (#524). "Untouched" widens to "empty OR still
+ * overwrite — the reference of an issue or a pull request (#524). "Untouched" widens to "empty OR still
  * exactly the base", and auto-applied text stacks below the base, blank-line separated like
- * `insertTemplate`. A caller that passes no base (`new-task.tsx`) gets the original rule exactly.
+ * `insertTemplate`. A general task has no base and gets the original rule exactly.
  *
  * `applied` reports only genuinely auto-applied text, never the bare base — otherwise clearing
  * the box by hand would leave `current` matching neither `base` nor `previousAuto`, and the box
@@ -233,24 +233,4 @@ export function insertTemplate(
     // text the user just inserted.
     caret: before.length + leading.length + snippet.length,
   }
-}
-
-export function resolveInsertCaret({
-  prompt,
-  base,
-  selectionStart,
-  focused,
-  remembered,
-}: {
-  prompt: string
-  base: string
-  selectionStart: number | null
-  focused: boolean
-  remembered: number | null
-}): number {
-  if (prompt === base) return prompt.length
-  if (focused && selectionStart != null) return selectionStart
-  if (selectionStart != null && selectionStart > 0) return selectionStart
-  if (remembered != null) return remembered
-  return prompt.length
 }

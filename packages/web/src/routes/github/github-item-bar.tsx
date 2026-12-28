@@ -14,8 +14,8 @@ export function useGithubItemBarSlot(): HTMLElement | null {
 /**
  * A GitHub item's phone top bar, drawn into the shell's pushed-screen slot after its Back button:
  * the title block (`#<number>` in the quiet colour, then the title, two lines at most, as a
- * task's bar title), then the hand-off or its task, then the page's Refresh. Back, the hand-off
- * and Refresh are always in reach; the page below keeps the heading and the full facts line.
+ * task's bar title), then Start task or the item's task, then the page's Refresh. Back, that
+ * action and Refresh are always in reach; the page below keeps the heading and the full facts line.
  */
 export function GithubItemBar({ slot, item, action, pageActions }: {
   slot: HTMLElement

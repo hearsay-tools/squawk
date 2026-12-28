@@ -6,10 +6,17 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryKeys } from '@/api/queries'
 import type { GithubCommentsData, GithubData, GithubItem, RunRecord } from '@open-mercato/cezar-api-client'
 import { resetToasts } from '@/components/ui/toaster'
+import { newTaskContentKey, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
+import { newTaskDraftId } from '@/lib/new-task-item'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 import { groupCommitRuns, type ThreadRow } from './github'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
+
+const openPanel = vi.hoisted(() => vi.fn())
+vi.mock(import('@/lib/new-task-panel'), async (original) => ({
+  ...await original(), useNewTaskPanelNavigation: () => ({ open: openPanel }) as never,
+}))
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -20,14 +27,15 @@ beforeEach(() => {
   // Radix popovers position with floating-ui, which needs a ResizeObserver; jsdom has none. The
   // list's scroll owner gets a tall viewport so the virtualized rows mount (hearsay-tools/cezarion#1183).
   vi.stubGlobal('ResizeObserver', ListViewportResizeObserver)
-  // The #408 follow-up persistence (remembered selection + per-item draft) is localStorage-
-  // backed and jsdom's localStorage survives across tests in this file — start every test clean.
+  // jsdom's localStorage survives across tests in this file — start every test clean.
   localStorage.clear()
 })
 
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
+  resetNewTaskContent()
+  openPanel.mockReset()
   vi.unstubAllGlobals()
 })
 
@@ -144,9 +152,9 @@ describe('the GitHub tab lists', () => {
     expect(summary.querySelector('[data-slot="gh-row-facts"]')?.textContent).toBe(`Opened by ${ISSUE_142.author}`)
     // The virtualizer hides rows from the accessibility tree until jsdom measures them.
     const open = summary.querySelector('[data-action="gh-row-open"]')!
-    const handoff = summary.querySelector('[data-action="gh-row-handoff"]')!
+    const start = summary.querySelector('[data-action="gh-row-start"]')!
     expect([open.textContent, open.getAttribute('href')]).toEqual(['Open issue', '/github/issues/142'])
-    expect([handoff.textContent, handoff.getAttribute('href')]).toEqual(['Hand to agent', '/github/issues/142'])
+    expect(start.textContent).toBe('Start task')
 
     // Opening another row closes the first; clicking the open row again closes it.
     await expandRow('139')
@@ -200,15 +208,16 @@ describe('the GitHub tab lists', () => {
     expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
   })
 
-  it('a row summary’s Hand to agent opens the detail with the prompt focused', async () => {
-    stubFetch()
+  it('a row summary’s Start task opens the panel for the item and leaves the list as it is', async () => {
+    const sent = stubFetch()
     renderAt('/github')
     await waitFor(() => expect(rows()).toHaveLength(2))
     const summary = await expandRow('142')
-    fireEvent.click(summary.querySelector('[data-action="gh-row-handoff"]')!)
-    await waitFor(() => expect(detail()?.textContent).toContain('Login form drops session'))
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-slot')).toBe('gh-custom-prompt'))
-    expect(document.querySelector('[data-slot="gh-list"]')).toBeNull()
+    await waitFor(() => expect(summary.querySelector<HTMLButtonElement>('[data-action="gh-row-start"]')!.disabled).toBe(false))
+    fireEvent.click(summary.querySelector('[data-action="gh-row-start"]')!)
+    expect(openPanel).toHaveBeenCalledExactlyOnceWith('default', { kind: 'issue', number: 142, title: ISSUE_142.title, url: ISSUE_142.url })
+    expect(rows()[0]?.getAttribute('aria-expanded')).toBe('true')
+    expect(sent.filter(({ method }) => method === 'POST')).toEqual([])
   })
 
   // Page actions registered for `/github` render in the desktop masthead and disappear when absent.
@@ -240,7 +249,7 @@ describe('the GitHub tab lists', () => {
   })
 
   // hearsay-tools/squawk#5027: the detail page drops list-level actions; its Back line holds
-  // only a quiet icon Refresh, so Hand to agent is the one strong action in its header.
+  // only a quiet icon Refresh, so Start task is the one strong action in its header.
   it('a desktop detail keeps an icon Refresh and no page actions on its Back line', async () => {
     stubFetch({
       'GET /api/v1/health': () => jsonResponse({
@@ -438,7 +447,7 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')).toBe('/github')
   })
 
-  it('dragging a row carries the hand-to-agent prompt as text/plain', async () => {
+  it('dragging a row carries the reference and the description as text/plain', async () => {
     stubFetch()
     renderAt('/github')
     await waitFor(() => expect(rows()).toHaveLength(2))
@@ -684,7 +693,8 @@ describe('the GitHub detail pane', () => {
     }))
   })
 
-  it('focuses the hand-to-agent prompt from a conflicting PR\'s merge box', async () => {
+  it.each([['opens the panel for', false], ['has no agent button for', true]])('the merge box of a conflicting PR %s the PR (a task runs: %s)', async (_name, running) => {
+    if (running) updateNewTaskContent(newTaskContentKey(newTaskDraftId('default', PR_137)), { started: { runId: 'run-1', listed: false } })
     stubFetch({
       'GET /api/v1/github/prs/137/merge-state': () => jsonResponse({
         available: true,
@@ -712,10 +722,15 @@ describe('the GitHub detail pane', () => {
     })
     renderAt('/github/prs/137')
 
-    // The hand-to-agent panel has its own "Run agent on this PR" submit; this is the merge box's.
-    await waitFor(() => expect(document.querySelector('[data-slot="gh-merge-box"]')?.textContent).toContain('Conflicts: present'))
-    fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="gh-merge-box"]')!).getByRole('button', { name: 'Run agent on this PR' }))
-    expect(document.activeElement).toBe(document.querySelector('[data-slot="gh-custom-prompt"]'))
+    const box = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="gh-merge-box"]')
+      expect(found?.textContent).toContain('Conflicts: present')
+      return found!
+    })
+    const button = within(box).queryByRole('button', { name: 'Run agent on this PR' })
+    if (running) return expect(button).toBeNull()
+    fireEvent.click(button!)
+    expect(openPanel).toHaveBeenCalledExactlyOnceWith('default', { kind: PR_137.kind, number: 137, title: PR_137.title, url: PR_137.url })
   })
 })
 

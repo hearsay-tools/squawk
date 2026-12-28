@@ -80,7 +80,7 @@
     "packages/web/src/routes/task-git/task-changes.test.tsx": 2,
     "packages/web/src/routes/task-git/task-commits.test.tsx": 1,
     "packages/web/src/routes/task-git/task-files.test.tsx": 1,
-    "packages/web/src/routes/task-github/task-github-item.test.tsx": 3,
+    "packages/web/src/routes/task-github/task-github-item.test.tsx": 2,
     "packages/web/src/routes/task-thread/activity-board.test.tsx": 1,
     "packages/web/src/routes/task-thread/completion-status.test.tsx": 2,
     "packages/web/src/routes/task-thread/follow-up-engine.test.tsx": 2,

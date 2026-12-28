@@ -1,23 +1,11 @@
 /* GitHub reference 9 and supplemental 27: document flow, readable forms and real filters. */
 /* Reading width is a task-session preference; GitHub uses all available page space. */
 [data-route='github'] { width: 100%; }
-[data-slot='gh-hand'] { display: flex; flex-direction: column; gap: 16px; padding: 20px; border-radius: 12px; }
-[data-slot='gh-hand'] { border-color: color-mix(in oklch, var(--accent-strong) 24%, var(--border)); background: var(--background); }
-[data-slot='gh-hand'] > h3 { margin: 0; }
-.gh-handoff-settings { display: flex; flex-direction: column; gap: 16px; }
-.gh-field { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
-.gh-field > span { color: var(--muted-foreground); font-size: 12px; }
-.gh-field > button, .gh-field > select { width: 100%; border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding-block: 0; padding-inline: 12px; color: var(--foreground); text-align: start; font-size: 12px; }
-.gh-field > button:not([data-button-size]), .gh-field > select { min-height: 44px; }
-.gh-field > button > svg:last-child { margin-inline-start: auto; }
-[data-slot='gh-custom-prompt'] { margin-block-start: 0; min-height: 150px; padding: 16px; font-size: 14px; }
 [data-slot='gh-merge-box'] { margin-block: 22px; padding: 24px; border-radius: 12px; }
 [data-slot='gh-merge-box'] select { flex: none; min-height: 44px; }
 @media (max-width: 767px) {
-  [data-slot='gh-hand'] { padding: 16px; }
   [data-slot='gh-merge-box'] { padding: 16px; }
 }
-[data-slot='gh-hand'] > [data-slot='prompt-template-trigger'] { align-self: flex-start; border-radius: 8px; padding-block: 0; padding-inline: 12px; }
 
 [data-slot='gh-merge-box'] > div > svg { display: none; }
 [data-slot='gh-merge-box'] h3 { font-size: 18px; font-weight: 400; }
@@ -30,19 +18,13 @@
 
 [data-slot='gh-merge-box']:not([data-eligibility='ready']) h3 { color: var(--pending-strong); }
 
-/* Confirmed 193-frame source, GitHub list and handoff: retain extra live metadata and
+/* Confirmed 193-frame source, GitHub list: retain extra live metadata and
    utility actions while matching the document hierarchy and control geometry. */
 [data-slot='gh-header'] > div:first-child { row-gap: 8px; }
 [data-slot='gh-search'] { border-radius: var(--radius-md); padding-inline-start: 34px; font-size: 13px; }
 [data-slot='gh-rows'] { gap: 0; }
 [data-slot='gh-row-item'][data-divided] { border-block-start: 1px solid var(--border); }
 [data-slot='gh-detail-inner'] { padding: 24px; }
-[data-slot='gh-hand'] { border-color: color-mix(in oklch, var(--accent-strong) 24%, var(--border)); }
-.gh-prompt-field { gap: 8px; }
-.gh-prompt-field [data-slot='gh-custom-prompt'] { min-height: 96px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-/* #262: the Account field shares the panel's pill grammar; the width rule reaches through the
-   disabled PickerPill's span wrapper, where `.gh-field > button` no longer matches. */
-.gh-field [data-slot='account-pill'] { width: 100%; }
 @media (max-width: 767px) {
   [data-slot='gh-detail-inner'] { padding: 16px; }
 }

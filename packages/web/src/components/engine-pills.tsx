@@ -1,5 +1,5 @@
 import { CpuIcon, GaugeIcon, TerminalIcon } from '@/components/design-icons'
-import { hasAccountChoice, useRunnerAvailability } from '@/api/agent-accounts'
+import { useRunnerAvailability } from '@/api/agent-accounts'
 import { useConfig, useProviderStatus, useRunnerModels } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { CreateRunInput, Runner } from '@open-mercato/cezar-api-client'
@@ -17,8 +17,8 @@ import {
 import './engine-row.css'
 
 /**
- * The runner + model pill pair for the surfaces that START a run outside the /new composer
- * (#401): the GitHub tab's "Run agent on this issue/PR".
+ * The runner, model and effort pills for the surfaces that START a run outside the /new composer
+ * (#401): the engine field of a decision card.
  *
  * It keeps that surface consistent with the composer: the resolution quartet
  * (`usableRunners` → `resolveRunner` → `modelsForRunner` → `resolveModel`) and the
@@ -130,7 +130,7 @@ export function useResolvedEngine(pick: EnginePick, projectId?: string): Resolve
 }
 
 /**
- * The runner/model fields of a create-run body. Shared with the task composer and GitHub hand-over.
+ * The runner/model fields of a create-run body. The rules of the task composer.
  *
  *  - `model`: auto (`''`) stays implicit — the composer's rule, verbatim.
  *  - `runner`: omitted only when it IS what the server would choose anyway.
@@ -176,36 +176,22 @@ function modelLabel(models: readonly { id: string; label: string }[], model: str
   return models.find((m) => m.id === model)?.label ?? (model === '' ? RUNNER_DEFAULT_LABEL : model)
 }
 
-/** Shown when there is a choice to make: more than one runner, or — where accounts are offered —
- *  more than one login for one of them — or a missing CLI to point at its Settings card. */
-function runnerPillShown(resolved: ResolvedEngine, accountChoices: readonly RunnerAccountChoice[]): boolean {
-  const { runners, uninstalled, signedOut } = resolved
-  return runners.length > 1 || uninstalled.length > 0 || signedOut.length > 0 || runners.some((id) => hasAccountChoice(accountChoices, id))
-}
+/** Shown when there is a choice to make: more than one runner, or a missing CLI or login to point at
+ *  its Settings card. */
+const runnerPillShown = ({ runners, uninstalled, signedOut }: ResolvedEngine): boolean =>
+  runners.length > 1 || uninstalled.length > 0 || signedOut.length > 0
 
+/** Laid out like New Task (#724): Runner · Model · Effort on one row when the box is wide, one
+ *  full-width labelled pill per line when it is narrow. */
 export function EnginePills({
   pick,
   onChange,
   disabled = false,
-  accounts = false,
-  layout,
   projectId,
 }: {
   pick: EnginePick
   onChange: (pick: EnginePick) => void
   disabled?: boolean
-  /**
-   * Offer the agent ACCOUNT as rows of the runner pill. Opt-in per surface, because it must only
-   * be shown where the endpoint can honour it: rendering a picker whose choice the server drops on
-   * the floor is worse than not offering it. Task creation (`POST /api/v1/runs`) accepts it.
-   */
-  accounts?: boolean
-  /**
-   * `'row'` lays the pills out like New Task (#724): Runner · Model · Effort on one
-   * row when the box is wide, one full-width labelled pill per line when it is narrow. Opt-in,
-   * so a caller that styles the flat pills itself keeps exactly today's markup.
-   */
-  layout?: 'row'
   /** The project the run starts in, when it is not the active one (see `useResolvedEngine`). */
   projectId?: string | undefined
 }) {
@@ -216,10 +202,8 @@ export function EnginePills({
   const catalog = useRunnerModels(runner, true, resolved.account ?? resolved.repoAccount?.[runner])
   const models = modelsForRunner(runner, registered.data, catalog.data, [pick.model, config.data?.defaultModels?.[runner]])
   const unavailable = disabled || !canRun
-  const accountChoices = accounts ? resolved.accounts : []
-  const showRunnerPill = runnerPillShown(resolved, accountChoices)
 
-  const runnerPill = showRunnerPill ? (
+  const runnerPill = runnerPillShown(resolved) ? (
     <RunnerPill
       key="runner"
       icon={<TerminalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />}
@@ -228,22 +212,12 @@ export function EnginePills({
       uninstalled={resolved.uninstalled}
       signedOut={resolved.signedOut}
       value={runner}
-      accounts={accountChoices}
-      account={accounts ? resolved.account : null}
-      repoAccount={accounts ? resolved.repoAccount : undefined}
+      accounts={[]}
+      account={null}
       disabled={disabled || runners.length === 0}
       // Changing the AGENT drops the model pick: the presets are per-runner, so a kept model
-      // would be a preset the new runner does not have (composer rule). Changing only the
-      // ACCOUNT keeps it — the catalog is identical across logins of the same runner.
-      // Without accounts every row IS an agent, so that surface keeps its unconditional
-      // reset rather than quietly gaining the re-pick-keeps-the-model behaviour.
-      onPick={(next, picked) =>
-        onChange(
-          accounts
-            ? { runner: next, account: picked, model: next === runner ? pick.model : null, effort: pick.effort }
-            : { runner: next, account: null, model: null, effort: pick.effort },
-        )
-      }
+      // would be a preset the new runner does not have (composer rule).
+      onPick={(next) => onChange({ runner: next, account: null, model: null, effort: pick.effort })}
     />
   ) : null
   const modelPill = (
@@ -289,9 +263,6 @@ export function EnginePills({
     />
   )
 
-  if (layout !== 'row') {
-    return <PickerPillGroup>{runnerPill}{modelPill}{effortPill}</PickerPillGroup>
-  }
   return (
     <div data-slot="engine-row-box">
       <div data-slot="engine-row" className="engine-row" role="group" aria-label="Agent settings">
