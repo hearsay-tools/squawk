@@ -184,6 +184,10 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 
 | Paragraph | Disposition |
 | --- | --- |
+| Tower §1: "Nothing needs you" and separate sentences for zero and nonzero flight counts | Replaced by one action heading and notification sentence. The radar shows the counts. |
+| Tower §6: the return link comes first and includes task state | Moved below the scope. The shortcut identifies the task by title only. |
+| Tower §6: "Holding now" lists up to three tasks, timers first, then oldest holds | Removed. The radar links to holding tasks and Next shows the earliest timer. |
+| Tower §6: scope on the right or below the list on narrow screens | Replaced by one centered column at every width when calm. |
 | [Needs you spec](2026-12-15-needs-you-page.md) §4 "Rows": one group for each task with a header | Dropped because of §2. The title leads each row. |
 | Needs you spec §4 "One open row": none is open on a phone | Dropped because of §2. |
 | Summary line “3 cards · 3 tasks” | Dropped because it repeats the heading (§8). |
