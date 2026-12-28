@@ -22,14 +22,19 @@ const EXAMPLE_FOLDER = '~/.config/gh-agent'
 /** Project settings → GitHub login: the logins that the cockpit and the project's agents use (spec 2026-12-23-github-logins). */
 export function GithubLoginSection() {
   const logins = useGithubLogin()
-  const admin = useHealth().data?.capabilities?.settingsAdmin === true
+  const health = useHealth()
+  const admin = health.data?.capabilities?.settingsAdmin === true
+  // What the user can change comes from health, so the form needs both answers.
+  const error = logins.error ?? (health.data ? null : health.error)
   return (
     <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
       {/* The return holds a code that works once, so it stays while the list loads or fails. */}
       {admin ? <GithubAppReturnField /> : null}
-      {logins.isPending ? <p data-slot="github-login-loading" className="text-[13px] text-soft-foreground">Loading GitHub login…</p> : null}
-      {logins.isError ? <CenteredState icon={<KeyRoundIcon />} tone="danger" title="GitHub login did not load" subtitle={logins.error.message} heading="h2" /> : null}
-      {logins.isSuccess ? <GithubLoginForm data={logins.data} admin={admin} /> : null}
+      {error
+        ? <CenteredState icon={<KeyRoundIcon />} tone="danger" title="GitHub login did not load" subtitle={error.message} heading="h2" />
+        : logins.data && health.data
+          ? <GithubLoginForm data={logins.data} admin={admin} />
+          : <p data-slot="github-login-loading" className="text-[13px] text-soft-foreground">Loading GitHub login…</p>}
     </div>
   )
 }
