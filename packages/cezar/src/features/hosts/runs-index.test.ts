@@ -237,6 +237,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     await flushUntil(() => manager.getSnapshot().hosts.every((h) => h.loaded && !h.stale));
     const recovered = manager.getSnapshot();
     expect(recovered.runs.map((r) => r.id).sort()).toEqual(['r1', 'r2']);
+    expect(recovered.hosts).toHaveLength(2);
     expect(recovered.hosts.every((h) => h.loaded && !h.stale)).toBe(true);
   });
 
@@ -420,29 +421,33 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
 
     manager.start();
     supervisor.setState('box-1', 'connected', { localPort: 10015 });
-    await flushUntil(() => remote.indexRequests.length === 1);
+    const expectFreshSnapshot = async (requests: number) => {
+      await flushUntil(() => manager.getSnapshot().hosts[0]?.stale === false);
+      expect(remote.indexRequests).toHaveLength(requests);
+      expect(manager.getSnapshot().hosts[0]).toMatchObject({ loaded: true, stale: false });
+    };
+    await expectFreshSnapshot(1);
 
-    // Stream serves ready + snapshot then drops immediately: delays must grow 1s -> 2s -> 4s -> 8s -> 16s -> 30s -> 30s.
-    const expectedDelays = [1_000, 2_000, 4_000, 8_000, 16_000, HOST_INDEX_RETRY_MAX_MS, HOST_INDEX_RETRY_MAX_MS];
-    for (let i = 0; i < expectedDelays.length; i += 1) {
+    const expectRetryAfter = async (delayMs: number) => {
       const before = remote.indexRequests.length;
       remote.latestStream()!.close();
       await flushMicrotasks();
-      vi.advanceTimersByTime(expectedDelays[i]! - 1);
+      expect(manager.getSnapshot().hosts[0]?.stale).toBe(true);
+      vi.advanceTimersByTime(delayMs - 1);
       await flushMicrotasks();
       expect(remote.indexRequests).toHaveLength(before);
       vi.advanceTimersByTime(1);
-      await flushUntil(() => remote.indexRequests.length === before + 1);
-    }
+      await expectFreshSnapshot(before + 1);
+    };
 
-    // Stay fresh for stableResetMs -> next drop resets backoff to initial 1 s.
+    // Immediate drops grow the delay up to the cap. A full stable interval resets it.
+    for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, HOST_INDEX_RETRY_MAX_MS]) {
+      await expectRetryAfter(delay);
+    }
+    vi.advanceTimersByTime(HOST_INDEX_STABLE_RESET_MS - 1);
+    await expectRetryAfter(HOST_INDEX_RETRY_MAX_MS);
     vi.advanceTimersByTime(HOST_INDEX_STABLE_RESET_MS);
-    await flushMicrotasks();
-    const beforeReset = remote.indexRequests.length;
-    remote.latestStream()!.close();
-    await flushMicrotasks();
-    vi.advanceTimersByTime(HOST_INDEX_RETRY_INITIAL_MS);
-    await flushUntil(() => remote.indexRequests.length === beforeReset + 1);
+    await expectRetryAfter(1_000);
 
     // Host removed on disk by another process while retry timer is pending -> zero requests sent.
     const countBeforeRemove = remote.indexRequests.length;
@@ -490,6 +495,8 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     workspace.clear();
     resolveFirst(Response.json(makeRunsIndexSnapshot({ generation: 'gen-1', eventSeq: 4, runs: [] })));
     await flushUntil(() => firstSnapCalls === 2 && manager.getSnapshot().hosts[0]?.stale === false);
+    expect(firstSnapCalls).toBe(2);
+    expect(manager.getSnapshot().hosts[0]?.stale).toBe(false);
     expect(manager.getSnapshot().runs[0]?.title).toBe('V8');
     expect(manager.pendingOverlayCount('box-1')).toBe(0);
 
@@ -530,7 +537,8 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       runs: [makeRunIndexEntry('proj', { id: 'r2', usage: { cpuPct: 50, rssBytes: 100, procCount: 1 } })],
     })));
     await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r2');
-    expect(manager.getSnapshot().runs[0]?.usage).toBeUndefined();
+    expect(manager.getSnapshot().runs[0]?.id).toBe('r2');
+    expect(manager.getSnapshot().runs[0]!.usage).toBeUndefined();
 
     let refreshCalls = 0;
     remote.setSnapshotHandler(() => {
@@ -549,6 +557,8 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       generation: 'gen-1', eventSeq: 14, runs: [makeRunIndexEntry('proj', { id: 'r2', title: 'Stale' })],
     })));
     await flushUntil(() => refreshCalls === 2 && manager.getSnapshot().runs[0]?.title === 'Restored');
+    expect(refreshCalls).toBe(2);
+    expect(manager.getSnapshot().runs).toMatchObject([{ id: 'r2', title: 'Restored' }]);
 
     // Archived window-edge tie requests refresh; SseEventParser enforces UTF-8 wire-byte cap (incl. delimiters & split CRLF) and preserves CR-only delivery.
     const edgeStore = new HostIndexStore('h1');
@@ -574,16 +584,18 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
 
     // Feed gap & changed generation trigger full snapshot refresh; 60 s backstop catches foreign-process runs.
     remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
-      generation: 'gen-1', eventSeq: 20, runs: [makeRunIndexEntry('proj', { id: 'r-gap' })],
+      generation: 'gen-1', eventSeq: 20, runs: [makeRunIndexEntry('proj', { id: 'r-gap', title: 'Snapshot' })],
     })));
-    stream.send('run-summary', { project: 'proj', seq: 20, relationships: 'r20', run: makeRunSummary({ id: 'r-gap' }) });
-    await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-gap');
+    stream.send('run-summary', { project: 'proj', seq: 20, relationships: 'r20', run: makeRunSummary({ id: 'r-gap', title: 'Stream' }) });
+    await flushUntil(() => manager.getSnapshot().runs[0]?.title === 'Snapshot');
+    expect(manager.getSnapshot().runs).toMatchObject([{ id: 'r-gap', title: 'Snapshot' }]);
 
     remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
       generation: 'gen-2', eventSeq: 0, runs: [makeRunIndexEntry('proj', { id: 'r-gen2' })],
     })));
     stream.send('ready', { generation: 'gen-2', seq: 0 });
     await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-gen2');
+    expect(manager.getSnapshot().runs).toMatchObject([{ id: 'r-gen2' }]);
 
     // No-op backstop emits nothing; backstop with new foreign-process row updates index and emits hosts-changed.
     workspace.clear();
@@ -595,6 +607,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     })));
     vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
     await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-foreign');
+    expect(manager.getSnapshot().runs).toMatchObject([{ id: 'r-foreign' }]);
     expect(workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)).toBe(true);
   });
 
@@ -766,6 +779,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     ext.addExternalHost('cli-box', 'cli.lan');
     vi.advanceTimersByTime(HOST_REGISTRY_SYNC_INTERVAL_MS);
     await flushUntil(() => ext.manager.getSnapshot().runs[0]?.id === 'cli-run-1');
+    expect(ext.manager.getSnapshot().runs).toMatchObject([{ hostId: 'cli-box', id: 'cli-run-1' }]);
     expect([ext.reconciledHostIds, ext.manager.activeReaderCount(), ext.workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)]).toEqual([['cli-box'], 1, true]);
     ext.reconciler.stop();
 
@@ -777,6 +791,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     bootExt.addExternalHost('startup-box', 'startup.lan');
     bootExt.reconciler.start();
     await flushUntil(() => bootExt.manager.getSnapshot().runs[0]?.id === 'cli-run-1');
+    expect(bootExt.manager.getSnapshot().runs).toMatchObject([{ hostId: 'startup-box', id: 'cli-run-1' }]);
     expect([bootExt.reconciledHostIds, bootExt.manager.activeReaderCount()]).toEqual([['startup-box'], 1]);
     bootExt.reconciler.stop();
 

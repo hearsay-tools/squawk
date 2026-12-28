@@ -114,9 +114,13 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
 
     const connectedSnap = await waitForHostState(manager, 'box', (s) => s.state === 'connected');
     const firstPort = connectedSnap.localPort!;
-    expect(events.some((e) => e.state === 'connected')).toBe(true);
-    expect(connectingSnapshots[0]?.previousState).toBeUndefined();
-    expect(manager.getState('box')?.previousState).toBeUndefined();
+    expect(events).toMatchObject([
+      { hostId: 'box', previousState: 'unreachable', state: 'connecting' },
+      { hostId: 'box', previousState: 'connecting', state: 'connected' },
+    ]);
+    expect(connectingSnapshots).toMatchObject([{ hostId: 'box', state: 'connecting' }]);
+    expect(connectingSnapshots[0]!.previousState).toBeUndefined();
+    expect(connectedSnap.previousState).toBeUndefined();
     unsub();
 
     // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
@@ -482,15 +486,15 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     await waitForHostState(restarted, 'sticky', (s) => s.state === 'paused');
     expect(machine.managedRunning).toBe(false);
 
-    let resumedConnectingPreviousState: HostState | undefined;
+    const resumeEvents: HostStateChangeEvent[] = [];
     const unsubResume = restarted.onStateChange((event) => {
-      if (event.hostId === 'sticky' && event.state === 'connecting') resumedConnectingPreviousState = restarted.getState('sticky')?.previousState;
+      if (event.hostId === 'sticky' && event.state !== event.previousState) resumeEvents.push(event);
     });
     const started = await startRemoteHost(mainHome, 'sticky', harness.bootstrapDeps());
     await started.bootstrap?.tunnel?.close();
     expect(started.ok).toBe(true);
     await waitForHostState(restarted, 'sticky', (s) => s.state === 'connected');
     unsubResume();
-    expect(resumedConnectingPreviousState).toBeUndefined();
+    expect(resumeEvents).toMatchObject([{ previousState: 'paused', state: 'connected' }]);
   });
 });
