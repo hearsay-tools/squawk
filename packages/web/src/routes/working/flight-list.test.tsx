@@ -54,6 +54,16 @@ describe('In flight rows', () => {
     expect(screen.getByText('10m').tagName).toBe('STRONG')
   })
 
+  it('keeps output ahead of the server clock at now until a full minute after its timestamp', () => {
+    const future = run({ runId: a.id, lastOutputAt: iso(5_000) })
+    show(projectFlights('p', [a], project({ tasks: [future] })))
+    expect(screen.getByText('now')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(64_999))
+    expect(screen.getByText('now')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByText('1m')).toBeTruthy()
+  })
+
   it('uses the unfiltered total for density and keeps a queued wait in the last column', () => {
     const queue = { ...a, status: RUN_STATUS.queued }
     const rows = projectFlights('p', [queue], project({ tasks: [run({ runId: 'a', status: queue.status })] }))

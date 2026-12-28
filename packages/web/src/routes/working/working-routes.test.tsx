@@ -562,7 +562,7 @@ describe('Workspace count lifecycle', () => {
     expectCounts(2)
   })
 
-  it('counts live parents before search and filters; restores the index count on partial reads and on exit', async () => {
+  it('counts live parents through filters and partial reads; restores the index on a failed read and on exit', async () => {
     const parent = { ...A1, runId: 'parent', title: 'Finished root', status: RUN_STATUS.done, workers: [worker()] }
     const body = snapshot(project({ projectId: 'alpha', tasks: [A1, parent] }), project({ projectId: 'gamma', tasks: [G1] }))
     serve({ body, indexRuns: [...INDEX_RUNS, { ...INDEX_RUNS[0], id: parent.runId, title: parent.title, status: parent.status }] })
@@ -575,6 +575,10 @@ describe('Workspace count lifecycle', () => {
     const key = activityQueryKey({ kind: 'workspace' })
     act(() => { client.setQueryData(key, snapshot(...body.projects, project({ name: 'Unread', loaded: false }))) })
     await screen.findByText(/Could not read 1 project: Unread/)
+    expectCounts(3)
+    serve({ status: 500 })
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    await screen.findByText(/Live updates stopped/)
     expectCounts(2)
     act(() => { client.setQueryData(key, body) })
     await waitFor(() => expectCounts(3))

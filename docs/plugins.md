@@ -256,7 +256,7 @@ The setup function of a plugin receives an API object. Each of its functions add
 | `registerStepKind` | A kind of workflow step | Type `StepKindDefinition` |
 | `registerCompletionObligation` | A condition that a task must meet before it is done | Type `CompletionObligationDefinition` |
 | `registerTaskSpawnGate` | A check before a task starts another task | Type `TaskSpawnGateDefinition` |
-| `registerActivityRequestReader` | Requests between tasks on the page Activity | Type `ActivityRequestReaderDefinition` |
+| `registerActivityRequestReader` | Requests between tasks in the live activity data for In flight | Type `ActivityRequestReaderDefinition` |
 | `registerFamilyReconcileParticipant` | Work when a task and its workers change | Type `FamilyReconcileParticipantDefinition` |
 | `registerRemovalSlots` | Work before Squawk removes a task | Type `RunSlots` |
 | `registerRunner` | An agent CLI | [Outside runners](#outside-runners) |

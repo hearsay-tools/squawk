@@ -118,7 +118,8 @@ export function FlightPage(props: FlightPageProps) {
   const incomplete = incompleteRead(props)
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
   const notice = flightNotice(data, unread.length > 0)
-  useWorkspaceCount(projectId === null && !incomplete && snapshot ? local.length : undefined)
+  // An unread project does not remove known workers from the other projects.
+  useWorkspaceCount(projectId === null && snapshot && !props.pending && !props.failed ? local.length : undefined)
   const header = useStationPageHeading({
     station: 'working', scope: name, loadFailed: incomplete,
     secondaryActions: <ScopeSwitch projectId={projectId} projectName={name} />,

@@ -24,6 +24,16 @@ describe('useServerNow', () => {
     expect(hook.result.current).toBe(Date.parse(SERVER))
   })
 
+  it('uses the new offset when a later snapshot arrives between minute ticks', () => {
+    const hook = renderHook(({ at, received }) => useServerNow(at, received), { initialProps: { at: SERVER, received: CLIENT } })
+    act(() => { vi.advanceTimersByTime(10_000) })
+    const next = '2026-11-06T09:59:15.000Z'
+    hook.rerender({ at: next, received: CLIENT + 10_000 })
+    expect(hook.result.current).toBe(Date.parse(next))
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(hook.result.current).toBe(Date.parse(next) + 60_000)
+  })
+
   it('keeps the client clock for a snapshot the client built with no server time', () => {
     const hook = renderHook(() => useServerNow(NO_SERVER_TIME, CLIENT))
     expect(hook.result.current).toBe(CLIENT)
