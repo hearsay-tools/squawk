@@ -19,11 +19,14 @@ import { ResultLine } from './result-facts'
 function afterChoice(button: HTMLButtonElement | null) {
   const section = button?.closest('[data-slot="hangar-read"]')
   const row = button?.closest('[data-slot="hangar-read-row"]') ?? null
+  const key = row?.closest<HTMLElement>('[data-task-item]')?.dataset.taskItem
+  const returned = () => [...section?.querySelectorAll<HTMLElement>('[data-task-item]') ?? []]
+    .find(item => item.dataset.taskItem === key)?.querySelector<HTMLButtonElement>('[data-task-control="menu"]') ?? null
   return keepFocusAfterRemoval(row, current => {
     const links = [...section?.querySelectorAll('[data-slot="hangar-read-row"] a') ?? []]
     const index = links.findIndex(link => current.contains(link))
     return links[index + 1] ?? links[index - 1] ?? null
-  }, section?.querySelector('[data-slot="hangar-view-link"]') ?? null)
+  }, section?.querySelector('[data-slot="hangar-view-link"]') ?? null, returned)
 }
 
 /** A pending write blocks only this row. Its trigger stays focusable when the menu closes. */
@@ -48,7 +51,7 @@ function ResultMenu({ row, actions, pending }: { row: TaskRowModel; actions: Tas
   const [open, setOpen] = useState(false)
   const remove = (send: () => unknown) => {
     const restore = afterChoice(button.current)
-    void write(send).then(accepted => { if (accepted !== false) restore() })
+    void write(send).then(outcome => restore(outcome !== false))
   }
   return <DropdownMenu open={open} onOpenChange={setOpen}>
     <DropdownMenuTrigger asChild>

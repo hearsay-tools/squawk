@@ -660,7 +660,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(tasks.every(item => item.seenAt === SEEN)).toBe(true)
   })
 
-  it('marks no new failure of a task that finished again while its read mark waited', async () => {
+  it.each(['results', 'archive'])('marks no new failure of a task that finished again while its read mark waited on %s', async view => {
     startCockpit(Array.from({ length: 6 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
     const page = open(name)
     await waitFor(() => expect(closedRows()).toHaveLength(5))
@@ -668,14 +668,20 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     gate = () => new Promise(resolve => { waiting.push(() => resolve(jsonResponse({}))) })
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read 6' }))
     await waitFor(() => expect(waiting).toHaveLength(4))
+    if (view === 'archive') {
+      fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
+      await waitFor(() => expect(frame()).toBeNull())
+    }
     patch('t0', undefined, { status: RUN_STATUS.failed, error: 'Failed again', finishedAt: '2026-12-27T12:00:00.000Z' })
     await page.refresh()
-    await waitFor(() => expect(row('t0').textContent).toContain('Failed again'))
+    if (view === 'results') await waitFor(() => expect(row('t0').textContent).toContain('Failed again'))
+    else await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('1 failed result'))
     gate = undefined
     await act(async () => waiting.forEach(answer => answer()))
     await waitFor(() => expect(find('t1')?.seenAt).toBe(SEEN))
-    await screen.findByRole('button', { name: 'Mark all read 1' })
     expect(posts()).toHaveLength(5)
+    if (view === 'archive') fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
+    await screen.findByRole('button', { name: 'Mark all read 1' })
     expect(find('t0')?.seenAt).toBeUndefined()
     expect(screen.queryByText(/Mark all read failed/)).toBeNull()
   })
@@ -1241,4 +1247,49 @@ describe('the results of another host', () => {
     expect(await screen.findByText('Not all results could be read yet.')).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
   })
+})
+
+it.each([
+  ['Mark unread', 'trigger'], ['Archive', 'trigger'], ['Archive', 'search'], ['Archive', 'neighbour'],
+])('after a refused %s in the workspace leaves focus on the %s', async (action, target) => {
+  startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN }), task('last', 'Keep', 7, { seenAt: SEEN })])
+  open('workspace')
+  const trigger = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+  trigger.focus()
+  const done = hold(/runs\/bad\//)
+  fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: action }))
+  await waitFor(() => expect(readRow('bad')).toBeUndefined())
+  expect(trigger.isConnected).toBe(false)
+  const search = screen.getByRole('textbox', { name: /^Search/ })
+  if (target === 'search') search.focus()
+  if (target === 'neighbour') {
+    fireEvent.change(search, { target: { value: 'Checkout' } })
+    await waitFor(() => expect(readRow('last')).toBeUndefined())
+  }
+  await done(jsonResponse({ error: 'Write refused' }, 409))
+  await screen.findByText(/Write refused/)
+  if (target === 'neighbour') {
+    await waitFor(() => expect(document.activeElement === within(readRow('next')).getByRole('link')).toBe(true))
+    expect(readRow('bad')).toBeUndefined()
+    return
+  }
+  const restored = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+  await waitFor(() => expect(document.activeElement === (target === 'search' ? search : restored)).toBe(true))
+})
+
+it('keeps the resource columns choice over a visit to results', async () => {
+  startCockpit([task('old', 'Checkout', 8, { archived: true })])
+  open()
+  const archive = () => fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
+  await screen.findByRole('link', { name: /^Archive/ })
+  archive()
+  fireEvent.click(await screen.findByRole('button', { name: 'Columns' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Resource columns' }))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  const presentation = () => document.querySelector('[data-route="finished"]')?.getAttribute('data-presentation')
+  await waitFor(() => expect(presentation()).toBe('resources'))
+  fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
+  await waitFor(() => expect(presentation()).toBe('results'))
+  archive()
+  await waitFor(() => expect(presentation()).toBe('resources'))
 })

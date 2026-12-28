@@ -62,7 +62,7 @@ export function FinishedPage({ source }: { source: FinishedSource }) {
   return (
     <ReferenceStatusProvider {...source.references}>
       <TaskTitleEditorProvider runs={source.rename?.runs ?? NO_RUNS} onRename={source.rename?.commit ?? noRename}>
-        {source.view === 'active' ? <Hangar source={source} /> : <Archive source={source} />}
+        <FinishedFrame source={source} />
       </TaskTitleEditorProvider>
     </ReferenceStatusProvider>
   )
@@ -75,13 +75,25 @@ function rootProps({ facets, sections }: FinishedSource, resources = false) {
   }
 }
 
-function Hangar({ source }: { source: FinishedSource }) {
+type ViewProps = { source: FinishedSource; heading: ReturnType<typeof useFinishedHeader>; markAll: ReturnType<typeof useMarkAllRead> }
+
+/** A change of view must not freeze the live eligibility check for queued read marks. */
+function FinishedFrame({ source }: { source: FinishedSource }) {
+  const heading = useFinishedHeader(source)
+  const [resources, setResources] = React.useState(false)
+  const [settled, setSettled] = React.useState<readonly string[]>([])
+  const shown = source.view === 'active' && source.load.state === 'ready' ? source.unread.shown.filter(row => !settled.includes(row.key)) : NO_RESULTS
+  const markAll = useMarkAllRead(shown, source.unread.all)
+  const props = { source, heading, markAll }
+  return source.view === 'active' ? <Hangar {...props} setSettled={setSettled} /> :
+    <Archive {...props} resources={resources} toggleResources={() => setResources(value => !value)} />
+}
+
+function Hangar({ source, heading, markAll, setSettled }: ViewProps & { setSettled: (keys: readonly string[]) => void }) {
   const { fixed, load, rows, unread } = source
   const desktop = useIsDesktop()
   const ready = load.state === 'ready'
-  const [settled, setSettled] = React.useState<readonly string[]>([])
-  const markAll = useMarkAllRead(ready ? unread.shown.filter(row => !settled.includes(row.key)) : NO_RESULTS, unread.all)
-  const { header, ready: scopeReady } = useFinishedHeader(source)
+  const { header, ready: scopeReady } = heading
   return <div className="@container/hangar min-w-0 w-full">
     <TablePage route={fixed.route} density={ready ? pageShellDensity(rows.length + unread.shown.length) : 'full'} headerSpacing="compact"
       rootProps={{ 'data-presentation': 'results', 'data-filter-details': source.facets && String(source.facets.open) }}
@@ -148,14 +160,13 @@ function Loading({ source: { load, fixed } }: { source: FinishedSource }) {
   return load.state === 'failed' ? <TasksLoading error={load.message} onRetry={load.retry} /> : <TasksLoading label={fixed.loadingLabel} />
 }
 
-function Archive({ source }: { source: FinishedSource }) {
+function Archive({ source, heading, markAll, resources, toggleResources }: ViewProps & { resources: boolean; toggleResources: () => void }) {
   const { columns, fixed, folds, load, rows, sections, view } = source
   const desktop = useIsDesktop()
-  const [resources, setResources] = React.useState(false)
   const groups = React.useMemo(() => (sections ? NO_GROUPS : groupTaskRows(rows, view)), [sections, rows, view])
   const list: FinishedList = { desktop, resources, groups, showReferences: referencesVisible(source, groups) }
   const ready = load.state === 'ready'
-  const { header, ready: scopeReady } = useFinishedHeader(source)
+  const { header, ready: scopeReady } = heading
   return (
     <TablePage
       route={fixed.route}
@@ -176,8 +187,9 @@ function Archive({ source }: { source: FinishedSource }) {
         visibilityRevision={JSON.stringify([BUCKET_ORDER.map(folds.isCollapsed), view, columns.expanded])}
         className="flex min-w-0 flex-1 flex-col gap-3"
       >
+        <BulkActionErrorAlert message={markAll.error} onDismiss={markAll.dismissError} />
         {source.notices}
-        <FinishedControls source={source} list={list} onToggleResources={() => setResources((shown) => !shown)} />
+        <FinishedControls source={source} list={list} onToggleResources={toggleResources} />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           {source.facets?.bar}
           <FinishedResults source={source} list={list} />
