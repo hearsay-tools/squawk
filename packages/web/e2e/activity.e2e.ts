@@ -259,13 +259,13 @@ describe('activity view', () => {
     expect(after.openChip).toBe('1')
 
     // With the only Needs-you item now cancelled, the project root redirects to calm Tower
-    // and its "in flight" link opens Working. Keep this right after the cancel so
+    // and its "View In Flight" link opens Working. Keep this right after the cancel so
     // --sequence.shuffle never checks calm Tower while `recipientId` is still waiting on the user.
     browser.goto(`${base}/p/${project}/`)
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="needs-you"]') ? location.pathname : null`))
       .toBe(`/p/${project}/needs-you`)
     const inFlight = browser.waitForValue<string>(`(() => {
-      const link = [...document.querySelectorAll('[data-route="needs-you"] a')].find(a => a.textContent?.includes("in flight"));
+      const link = [...document.querySelectorAll('[data-route="needs-you"] a')].find(a => a.textContent?.trim() === "View In Flight");
       return link?.getAttribute('href') ?? null;
     })()`)
     expect(inFlight).toBe(`/p/${project}/working`)
