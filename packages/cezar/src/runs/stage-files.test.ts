@@ -67,7 +67,7 @@ it('serializes a slow probe and turn end and discards the old answer', async () 
   await vi.advanceTimersByTimeAsync(1);
   emit('edit');
   await vi.advanceTimersByTimeAsync(15_000);
-  store.eventLog.appendEvent(run.id, { type: 'turn-end' });
+  store.eventLog.appendEvent(run.id, { type: 'turn.completed' });
   const end = store.stageFiles.refresh(run.id, 'end', () => true);
   expect(read).toHaveBeenCalledTimes(1);
   const update = vi.spyOn(store, 'updateRun');
@@ -102,4 +102,59 @@ it('never probes a shared workspace, repointed task or one already past Plan', a
     await vi.advanceTimersByTimeAsync(15_000);
   }
   expect(read).not.toHaveBeenCalled();
+});
+
+it('keeps the ten-second probe gap across turn boundaries', async () => {
+  const { store, run, read, emit } = fixture();
+  emit('edit');
+  await vi.advanceTimersByTimeAsync(1);
+  store.eventLog.appendEvent(run.id, { type: 'turn.completed' });
+  store.eventLog.appendEvent(run.id, { type: 'turn.started' });
+  emit('execute');
+  await vi.advanceTimersByTimeAsync(9_998);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it.each(['probe', 'report'] as const)('writes the end stat after a stuck %s, fencing its late result and holding new probes', async kind => {
+  const { store, run, read, emit } = fixture();
+  let finish!: (value: typeof changed) => void;
+  read.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  if (kind === 'probe') emit('edit');
+  else void store.stageFiles.refresh(run.id, 'report', () => true);
+  await vi.advanceTimersByTimeAsync(1);
+  store.eventLog.appendEvent(run.id, { type: 'turn.completed' });
+  const end = store.stageFiles.refresh(run.id, 'end', () => true);
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(run.diffStat).toEqual(empty);
+  await end;
+  store.eventLog.appendEvent(run.id, { type: 'turn.started' });
+  emit('edit');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(2);
+  finish(changed);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(run.diffStat).toEqual(empty);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('a queued end timer cannot undo the fence of a later report', async () => {
+  const { store, run, read } = fixture();
+  let finish!: (value: typeof changed) => void;
+  read.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  const refresh = (kind: 'report' | 'end') => store.stageFiles.refresh(run.id, kind, () => true);
+  void refresh('report');
+  await vi.advanceTimersByTimeAsync(1);
+  const end = refresh('end');
+  const report = refresh('report');
+  await vi.advanceTimersByTimeAsync(10_000);
+  await end;
+  expect(read).toHaveBeenCalledTimes(1);
+  finish(changed);
+  await report;
+  expect(run.diffStat).toEqual(empty);
+  expect(read).toHaveBeenCalledTimes(2);
 });
