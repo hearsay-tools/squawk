@@ -37,7 +37,9 @@ watch(control, (_, file) => {
   const action = file.slice('command-'.length)
   const reply = join(control, `reply-${action}`)
   if (existsSync(reply)) return
-  if (samples[action]) host.publish(samples[action])
+  // Advance the fixture clock through the CPU window and ten seconds of recovery.
+  if (action === 'low') host.repeat(samples.low, 20)
+  else if (samples[action]) host.publish(samples[action])
   const run = ['first', 'second'].includes(action) ? manager.startRun(workflow, { task: `Check ${action} build` }) : null
   writeFileSync(reply, JSON.stringify({ project: id, run: run?.id }))
 })
