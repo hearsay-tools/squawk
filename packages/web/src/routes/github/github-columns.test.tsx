@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { queryKeys } from '@/api/queries'
+import { summaryOf } from '@/test/run-summary-fixture'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { currentUrl, GITHUB, ISSUE_139, jsonResponse, PR_137, renderAt, rowLink, rows, stubFetch } from './github.testkit'
@@ -48,7 +50,7 @@ it('at 1100px shows the first ten of All open from the same read, independent of
   await waitFor(() => expect(rowLink(199).querySelector('[data-slot="gh-row-status"]')?.textContent).toBe('Checks failing'))
   expect(previewRows()).toEqual(ten)
   expect(sent.filter(r => r.path.startsWith('/api/v1/github?'))).toHaveLength(1)
-  expect(sent.filter(r => r.path.includes('/github/checks'))).toHaveLength(0)
+  expect(sent.filter(r => r.path.includes('/github/checks')).map(r => r.path)).toEqual([`/api/v1/github/checks?prs=${encodeURIComponent(ten.join(','))}`])
   fireEvent.click(rowLink(199))
   await waitFor(() => expect(currentUrl()).toBe('/github/prs/199'))
   fireEvent.click(await screen.findByText('Back to the list'))
@@ -58,13 +60,60 @@ it('at 1100px shows the first ten of All open from the same read, independent of
   expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('142')
 })
 
+it('uses live deferred checks for draft and requested changes, not the issue numbers or a guessed result', async () => {
+  const live = prs.slice(0, 4).map(pr => ({ ...pr, comments: 0, isDraft: pr.number === 205 }))
+  const page = { ...GITHUB, prs: live, commentsDeferred: true }
+  const active = summaryOf({
+    id: 'active', title: 'Review', task: 'Review', workflow: 'quick-task', status: RUN_STATUS.running,
+    createdAt: PR_137.createdAt, tokensUsed: 0, archived: false, steps: [], prNumber: 202,
+  })
+  const numbers = live.map(pr => pr.number)
+  const checks = `GET /api/v1/github/checks?prs=${encodeURIComponent(numbers.join(','))}`
+  const status = `GET /api/v1/github/ref-status?prs=${encodeURIComponent([...numbers].reverse().join(','))}`
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  const sent = stubFetch({
+    'GET /api/v1/github?limit=50': () => jsonResponse(page),
+    'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(page),
+    'GET /api/v1/run-summaries': () => jsonResponse([active]),
+    [status]: () => jsonResponse({ available: true, prs: { 205: 'draft', 204: 'changes-requested', 203: 'ready' }, issues: {}, conflicts: [203], recheckAfterMs: null }),
+    [checks]: () => pending,
+    [`${checks}&refresh=1`]: () => jsonResponse({ available: true, checks: { 205: 'failing', 204: 'failing', 202: 'failing' } }),
+  })
+  const client = renderAt('/github')
+  const action = (n: number) => rowLink(n)?.nextElementSibling?.textContent
+  await waitFor(() => expect(action(203)).toBe('Start task'))
+  expect(rowLink(203).textContent).toContain('Merge conflicts')
+  expect(action(202)).toBe('Open task')
+  const expectUnknownChecks = () => {
+    expect(rowLink(205).textContent).toContain('Draft')
+    expect(rowLink(204).textContent).toContain('Changes requested')
+    for (const n of [205, 204]) {
+      expect(rowLink(n).querySelector('[data-slot="gh-row-checks-slot"]')?.childElementCount).toBe(0)
+      expect(action(n)).toBe('Review')
+    }
+  }
+  expectUnknownChecks()
+  finish(jsonResponse({ available: false, reason: 'offline' }))
+  await waitFor(() => expect(client.isFetching({ queryKey: queryKeys.githubChecks(numbers) })).toBe(0))
+  expectUnknownChecks()
+  fireEvent.click(document.querySelector('[data-slot="gh-refresh"]')!)
+  await waitFor(() => expect(action(205)).toBe('Start task'))
+  expect(action(204)).toBe('Start task')
+  expect(action(202)).toBe('Open task')
+  expect(sent.some(r => r.path.includes('comment-counts?kind=pr'))).toBe(false)
+})
+
 it('reports a lower bound without a server total and links to the full PR tab with its labels and way back', async () => {
   stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, prs, prsNextCursor: 'more' }) })
   renderAt('/github')
   expect((await screen.findByText('· 12+')).title).toContain('At least 12')
+  const comments = () => rowLink(205).querySelector('[data-slot="gh-row-comments"]')?.textContent
+  expect(comments()).toBe('')
   fireEvent.click(screen.getByText('All pull requests'))
   await waitFor(() => expect(rows()).toHaveLength(12))
   expect(currentUrl()).toBe('/github/prs')
+  expect(comments()).toContain('1')
   expect(previewRows()).toEqual([])
   expect(rowLink(205).querySelector('[data-slot="gh-row-labels"]')).not.toBeNull()
   fireEvent.click(screen.getByRole('link', { name: 'Issues · 2' }))
@@ -73,12 +122,13 @@ it('reports a lower bound without a server total and links to the full PR tab wi
 
 it('at 1099px mounts only the active tab, one set of chips and one search', async () => {
   width = 1099
-  stubFetch()
+  const sent = stubFetch()
   renderAt('/github')
   await waitFor(() => expect(rows()).toHaveLength(2))
   expect(document.querySelector('[data-slot="gh-preview"]')).toBeNull()
   expect(document.querySelectorAll('[data-slot="gh-filter-pills"]')).toHaveLength(1)
   expect(screen.getAllByRole('searchbox')).toHaveLength(1)
+  expect(sent.filter(r => r.path.includes('/github/checks'))).toHaveLength(0)
   fireEvent.click(screen.getByRole('link', { name: 'Pull requests · 1' }))
   await waitFor(() => expect(rows()).toHaveLength(1))
   expect(rowLink(137).dataset.kind).toBe('pr')

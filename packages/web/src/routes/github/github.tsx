@@ -62,8 +62,8 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
  * `/github` — the forge tab: issues/PRs lists, a detail page with markdown body + label chips +
  * checks badge, drag-to-composer, Start task — with every surface a URL: `/github` (issues), `/github/prs`, `/github/issues/:n`, `/github/prs/:n`.
  *
- * The list and the preview use one paged read. The preview has no search, paging or badge
- * requests of its own. It always shows the first ten rows of All open, in server order.
+ * The list and the preview use one paged read. The preview has no search or paging of its own.
+ * It shows the first ten rows of All open in server order and hydrates checks for just those rows.
  *
  * Data loads a page at a time (hearsay-tools/cezarion#1183): `GITHUB_PAGE_SIZE` rows per side,
  * each side on its own cursor, with the server's exact open totals in the tab labels. The list
@@ -107,6 +107,10 @@ export function GithubRoute({ view, changes = false }: { view: GithubView; chang
   )
 }
 
+function previewPrs(preview: boolean, gh: GithubData | undefined) {
+  return preview && gh?.available ? gh.prs.slice(0, 10) : []
+}
+
 function GithubPage({ view, changes, preview, fromPreview }: {
   view: GithubView
   changes: boolean
@@ -130,7 +134,9 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
   const exact = useExactGithubItem(view, gh, selection.selectedNumber, sidebar, selection.remoteDetail)
-  const badges = useGithubBadges(view, list, gh, selection.selectedNumber, search.searchHits, sidebar.openItems)
+  const recent = previewPrs(preview, gh)
+  const extraPrs = view === 'prs' ? [...search.searchHits, ...sidebar.openItems] : recent
+  const badges = useGithubBadges(view, list, gh, selection.selectedNumber, extraPrs)
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
   const tasks = useGithubTasks(gh?.available ? gh.repo : undefined)
@@ -216,7 +222,6 @@ function GithubPage({ view, changes, preview, fromPreview }: {
     )
   }
 
-  const recent = preview ? gh.prs.slice(0, 10) : []
   const density = pageShellDensity(search.items.length + search.searchHits.length + recent.length)
   return (
     <TablePage
@@ -250,7 +255,7 @@ function GithubPage({ view, changes, preview, fromPreview }: {
 function GithubPreview({ rows, items, total }: { rows: GithubRowContext; items: GithubItem[]; total: FilterCount }) {
   const context: GithubRowContext = {
     ...rows, view: 'prs', preview: true, filter: null, narrows: '', referenceWidth: referenceColumnWidth(items),
-    commentsOf: item => item.comments,
+    commentsOf: () => undefined,
   }
   return (
     <section data-slot="gh-preview" aria-label="Pull requests" className="min-w-0">

@@ -64,8 +64,7 @@ export function useGithubBadges(
   list: GithubPagesQuery,
   gh: GithubData | undefined,
   selectedNumber: number | null,
-  searchHits: readonly GithubItem[],
-  openItems: readonly GithubItem[],
+  extraPrs: readonly GithubItem[],
 ) {
   // Deferred comment counts (#1183): one request per loaded page of the active kind. A row the
   // list deferred shows no badge until its count lands; a search hit carries its own.
@@ -75,10 +74,11 @@ export function useGithubBadges(
       return (view === 'issues' ? page.issues : page.prs).map((item) => item.number)
     })
   }, [list.data, view])
-  const enabled = gh?.available && view === 'prs'
-  const extras = enabled ? [...searchHits, ...openItems].map(item => item.number) : []
-  if (enabled && selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
-  const groups = useChecksGroups(enabled ? countGroups : [], extras)
+  // On Issues, only the preview contributes PRs. Never use the issue pages or hits for checks.
+  const prPages = gh?.available && view === 'prs'
+  const extras = gh?.available ? extraPrs.map(item => item.number) : []
+  if (prPages && selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
+  const groups = useChecksGroups(prPages ? countGroups : [], extras)
   const checks = useQueries({ queries: groups.map(group => group.options) })
   useCancelPausedChecks(groups)
   const checksMap: Record<number, GithubItem['checks']> = {}
