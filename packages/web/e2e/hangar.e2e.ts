@@ -10,7 +10,7 @@ import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import recordJson from './fixtures/thread-run.record.json'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
-import { pollFor, waitForStatus } from './poll'
+import { pollFor, pollJson, waitForStatus } from './poll'
 import { recordedRun, seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 2
@@ -107,7 +107,8 @@ afterEach(async () => {
 
 const openIs = (id: string) => browser.waitForFunction(`document.querySelector('${frame}')?.dataset.runId === '${id}'`)
 const focusInFrame = () => browser.waitForFunction(`document.activeElement === document.querySelector('${column} [data-slot="hangar-focus"]')`)
-const seen = async (id: string) => (await getJson<RunRecord>(`${origin}/api/v1/p/${project}/runs/${id}`)).seenAt
+const runUrl = (id: string) => `${origin}/api/v1/p/${project}/runs/${id}`
+const seen = async (id: string) => (await getJson<RunRecord>(runUrl(id))).seenAt
 
 const heading = () => browser.text('[data-slot="page-shell-header-title"]')
 
@@ -238,7 +239,7 @@ it('opens the thread of a result from its project, which marks it read', async (
   openIs(DOCS)
   browser.click(`${frame} a[href="/p/${project}/tasks/${DOCS}"]`)
   browser.waitForFunction(`location.pathname === '/p/${project}/tasks/${DOCS}' && document.querySelector('[data-slot="main"]')?.innerText.includes('Correct the setup guide')`)
-  await pollFor(() => seen(DOCS), () => 'the opened result stayed unread')
+  await pollFor(async signal => (await pollJson<RunRecord>(runUrl(DOCS), signal)).seenAt, () => 'the opened result stayed unread')
 }, 60_000)
 
 it('says that nothing is unread after the last action', async () => {
@@ -263,12 +264,13 @@ it('archives only matching read results and restores them with Undo after leavin
   expect(heading()).toBe('1 failed result to read')
   browser.click(bulk)
   browser.waitForFunction(`!document.querySelector('${bulk}') && !!document.querySelector('[data-slot="toast-action"]')`)
-  const archived = async () => (await getJson<RunRecord[]>(`${origin}/api/v1/runs`)).filter(run => run.archived).map(run => run.id)
-  expect(await archived()).toEqual([READ])
+  const runsUrl = `${origin}/api/v1/runs`
+  const archived = (runs: RunRecord[]) => runs.filter(run => run.archived).map(run => run.id)
+  expect(archived(await getJson<RunRecord[]>(runsUrl))).toEqual([READ])
   browser.click('[data-slot="hangar-view-link"][data-view="archived"]')
   browser.waitForFunction(`document.querySelector('[data-slot="task-summary-row"][data-run-id="${READ}"]') !== null`)
   undo()
-  await pollFor(async () => !(await archived()).length || undefined, () => 'Undo left a task in the archive')
+  await pollFor(async signal => !archived(await pollJson<RunRecord[]>(runsUrl, signal)).length || undefined, () => 'Undo left a task in the archive')
   browser.click('[data-slot="hangar-view-link"][data-view="active"]')
   browser.waitForFunction(`document.querySelector('${readRow}[data-run-id="${READ}"]') !== null`)
 }, 60_000)
