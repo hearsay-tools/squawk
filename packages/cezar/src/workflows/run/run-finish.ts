@@ -490,12 +490,16 @@ export class RunFinish {
   holdContinuationForRootFinish(runId: string, continuation: PendingContinuation, state?: ActiveRun): boolean {
     const run = this.context.store.getRun(runId);
     if (!run || !executionBlockedByRootFinish(this.context.store, run)) return false;
+    this.requeueContinuation(runId, continuation, state);
+    return true;
+  }
+
+  requeueContinuation(runId: string, continuation: PendingContinuation, state?: ActiveRun): void {
     this.peers.line.enqueueContinuation(runId, continuation, true);
     this.context.store.updateStep(runId, continuation.stepId, { status: 'pending' });
     this.context.store.move(runId, 'requeue');
     if (state) clearAutosaveTimer(state);
     this.peers.line.unmarkStarting(runId); this.facade.dropActive(runId);
-    return true;
   }
 
   async settleRequestedRootFinish(runId: string): Promise<void> {

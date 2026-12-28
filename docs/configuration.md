@@ -296,6 +296,10 @@ Useful environment variables:
 | `HSQ_OMP_BIN=/path/to/omp` | Override which `omp` (Oh My Pi) binary is used. |
 | `HSQ_PLUGIN_DIR=/path/to/plugin` | For plugin authors: the folder of the built plugin that `startPluginTestCockpit` tests. `hsq plugins compat --plugin` sets it. Unset, the tests use the current folder. Squawk itself does not read it. See [the test cockpit](plugins.md#build-check-and-test-a-plugin-package). |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `OMP_PROFILE` | The agents' **own** variables, honoured where the vendor documents one. Setting one moves that agent's **default account** — the config folder (for omp, the profile) Squawk discovers. A *second* login of the same CLI is deliberately not an environment setting, since one process-wide value cannot differ per project: add it under **Settings → Agents** and pick it per project. |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` | Exact certificate path names forwarded to agent shells, worktree setup, preview commands and checks. Use them for a controlled TLS-intercepting proxy. Near-match names are dropped. |
+| Selected account provider keys | A selected account may add exact provider key names from its trusted user config: Codex `config.toml` `model_providers.*.env_key`; pi `models.json` and OMP `models.yml` `providers.*.apiKey`; OpenCode `opencode.json` or `.jsonc` `{env:NAME}` references. Reads are bounded and stable. Project config, links, `.env`, interpolation, commands, invalid names and failed reads add nothing. Only the matching runner gets these grants. They do not change the setup or preview environment. Explicit overrides still apply. |
+| Provider redaction | Squawk keeps distinct selected provider values (at least 12 characters after trimming) in memory until the controller exits. This protects late output after rotation. Squawk does not save this list to disk. More distinct values use more memory and increase the time to scrub each event or text field. `HSQ_REDACT_SECRETS=0` disables this scrub, not mandatory controller token protection. |
+| Worker provider discovery | New worker identities store only the verified `providerDiscoveryHome` path, never provider values. Legacy workers continue without new grants. A changed or unavailable account disables discovery. Before downgrading, stop Squawk, back up private `runs/*.identity.json` files and remove only `providerDiscoveryHome` from `account` and each `steps[].account` while preserving private permissions. Older versions reject the extra field. Restart and verify isolation. |
 | `HSQ_BROWSE_ROOT=~/` | Default root for **Add project → Open local folder…**. The picker cannot navigate above it; a saved workspace value overrides the environment default and must name an existing folder. |
 | `HSQ_PROJECTS_DIR=~/squawk/projects` | Default destination for **Clone from GitHub** and **New project**. Saved workspace settings override it, and missing directories are created recursively. |
 | `HSQ_PROJECT_WARMUP=0` | Prepare each registered project only when it is first opened. By default the cockpit prepares every other registered project in the background once it listens, one at a time, most recently opened first: the run store opens and interrupted runs resume, so the first click on a project does not wait. A project another live cockpit serves is skipped. |
@@ -370,3 +374,32 @@ run ends.
 `HSQ_AGENT_TMPDIR=0` reverts the whole mechanism to the host `TMPDIR`.
 
 ---
+
+## Host load limits
+
+Settings → Resources can hold new task starts when host CPU or memory reaches a
+configured high watermark. The defaults are 85% high and 65% low for CPU, and
+85% high and 70% low for memory. Values may be fractional percentages. The
+resume value must be lower than the stop value. The setting is off by default.
+
+Save sends only changed pairs in one request. A CPU-only edit leaves memory
+limits unchanged, and vice versa. If two clients edit the same pair, the last
+save replaces both the stop and resume values for that resource.
+
+Starts resume only when both readings are at or below their resume levels.
+The parallel task limit (default 2, range 1–1024) and project limits still apply.
+Monitoring capacity and the per-task memory limit are separate. Load checks do
+not pause running tasks.
+
+Linux uses host and applicable cgroup v2 measurements. macOS and Windows use
+OS readings. Other platforms have no load readings.
+
+The cockpit reads cached values only while visible. A missing, partial or
+six-second-old sample leaves count limits in effect without a load check.
+If the connection fails or the server lacks this API, the cockpit cannot tell
+which limits are active. It shows an unavailable status, not zero.
+
+A task detail view may show why a task is waiting: host CPU, host memory,
+workspace slots, project slots, account access, or the working-folder lease.
+This reason is live, is not persisted, and clears when the task is no longer
+blocked or the server cannot provide reliable data.

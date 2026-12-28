@@ -1,3 +1,4 @@
+import { reduceThreadOnce } from './shared-thread'
 import { THREAD_CONVERSATION_PENDING_STATUSES } from './thread-state'
 const CONVERSATION_PENDING_STATUS = Object.fromEntries(THREAD_CONVERSATION_PENDING_STATUSES.map(status => [status, status])) as { [Status in (typeof THREAD_CONVERSATION_PENDING_STATUSES)[number]]: Status }
 import { TOOL_STATUSES, PLAN_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
@@ -1317,6 +1318,100 @@ describe('reduceThread — parent/worker conversation', () => {
     state: 'accepted' as const,
   }
   const outcome = { requestId: id, status: 'replied' as const, observedAt: message.createdAt, replyId: '44444444-4444-4444-8444-444444444444' }
+
+  const at = (second: number) => new Date(Date.parse(message.createdAt) + second * 1000).toISOString()
+  const queued = line(1, 'conversation-message', { ts: at(0), message, delivery: 'queued' })
+  const intervening = [
+    line(2, 'text', { ts: at(1), text: 'Still working' }),
+    line(3, 'user-message', { ts: at(2), text: 'Continue' }),
+    line(4, 'tool-call', { ts: at(3), tool: 'Read' }),
+    line(5, 'text', { ts: at(5), text: 'After receipt' }),
+    line(6, 'user-message', { ts: at(6), text: 'Later turn' }),
+  ]
+  const ack = line(7, 'conversation-message', { ts: at(7), message, delivery: 'delivered', deliveredAt: at(4) })
+
+  it('moves one request between tool and prose across turns on live ACK and late replay', () => {
+    const before = [queued, ...intervening]
+    const previous = reduceThreadOnce(before, true)
+    const events = [...before, ack, { ...ack, seq: 8, deliveredAt: at(1) },
+      { ...queued, seq: 9 }, line(10, 'request-outcome', { outcome })]
+    const live = reduceThreadOnce(events, true)
+    expect(live.turns.map(turn => kinds(turn.items))).toEqual([['message'], ['tool', 'conversation', 'message'], []])
+    expect(live.turns[1]!.items[1]).toMatchObject({ messageId: id, deliveredAt: at(4), moved: true, outcome: { replyId: outcome.replyId } })
+    expect(previous.turns[0]!.items[0]).toMatchObject({ delivery: 'queued' })
+    expect(live).toEqual(reduceThread(events, { activeTurn: true }))
+    expect(reduceThread([...intervening, ack]).turns[1]!.items[1]).toMatchObject({ messageId: id, moved: true })
+  })
+
+  it('evaluates crossings on each immutable snapshot, not in acknowledgment order', () => {
+    const second = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555' }
+    const prefix = [queued, { ...queued, seq: 2, message: second }]
+    const otherAck = { ...ack, message: second }
+    for (const [first, last] of [[ack, otherAck], [otherAck, ack]] as const) {
+      const partial = [...prefix, first]
+      const previous = reduceThreadOnce(partial, true)
+      const events = [...partial, { ...last, seq: 8 }]
+      const live = reduceThreadOnce(events, true)
+      expect(live).toEqual(reduceThread(events, { activeTurn: true }))
+      expect(live.turns[0]!.items.map(item => item.id)).toEqual([`conversation-message:${id}`, `conversation-message:${second.id}`])
+      for (const item of live.turns[0]!.items) expect(item).not.toHaveProperty('moved')
+      expect('moved' in previous.turns[0]!.items[1]!).toBe(first === ack)
+    }
+  })
+
+  it('orders interleaved receipts by delivery with stable ties, not ACK order', () => {
+    const second = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555' }
+    const prefix = [queued, { ...queued, message: second, seq: 2 }, line(3, 'text', { ts: at(1), text: 'Work' })]
+    const later = { ...ack, seq: 6, message: second }
+    const ids = (events: RunEvent[]) => reduceThread(events).turns[0]!.items.map(item => item.kind === 'conversation' ? item.messageId : item.kind)
+    expect(ids([...prefix, later, ack])).toEqual(['message', id, second.id])
+    expect(ids([...prefix, { ...later, deliveredAt: at(2) }, ack])).toEqual(['message', second.id, id])
+  })
+
+  it('waits for a timed agent input and keeps the first usable receipt', () => {
+    const input = { id, text: message.text, createdAt: at(0), parentRunId: senderRunId,
+      // oxlint-disable-next-line cez/test-enum-literal -- agent input source
+      source: 'agent', conversation: { senderRunId, recipientRunId, kind: message.kind } }
+    const events = [queued, ...intervening, line(7, 'agent-input', { input })]
+    expect(reduceThread(events).turns[0]!.items[0]).toMatchObject({ delivery: 'queued' })
+    const receipt = line(8, 'agent-input', { input: { ...input, deliveredAt: at(4) } })
+    expect(reduceThread([...events, receipt]).turns[1]!.items[1]).toMatchObject({ deliveredAt: at(4) })
+  })
+
+  it('keeps a pre-send receipt for display until a usable receipt places the message', () => {
+    const skewed = { ...ack, deliveredAt: at(-1) }
+    const prefix = [queued, ...intervening, skewed, { ...skewed, seq: 8, deliveredAt: at(-2) }]
+    const before = reduceThreadOnce(prefix, true)
+    expect(before.turns.map(turn => kinds(turn.items))).toEqual([['conversation', 'message'], ['tool', 'message'], []])
+    const entry = before.turns[0]!.items[0]!
+    expect(entry).toMatchObject({ delivery: 'delivered', deliveredAt: at(-1) })
+    expect(entry).not.toHaveProperty('moved')
+    const corrected = [...prefix, { ...ack, seq: 9 }, { ...skewed, seq: 10 }]
+    const live = reduceThreadOnce(corrected, true)
+    expect(live.turns[1]!.items[1]).toMatchObject({ messageId: id, deliveredAt: at(4), moved: true })
+    expect(live).toEqual(reduceThread(corrected, { activeTurn: true }))
+    expect(entry).toMatchObject({ deliveredAt: at(-1) })
+  })
+
+  it('places a different replayed receipt before a skewed card by its send position', () => {
+    const other = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555', createdAt: at(-4) }
+    const replay = { ...ack, seq: 8, message: other, deliveredAt: at(-1) }
+    const skewed = { ...ack, deliveredAt: at(-2) }
+    const events = [queued, ...intervening, skewed, replay]
+    const items = reduceThread(events).turns[0]!.items
+    expect(items.map(item => item.kind === 'conversation' ? item.messageId : item.kind)).toEqual([other.id, id, 'message'])
+    expect(items[1]).not.toHaveProperty('moved')
+  })
+
+  it('does not use a pending timestamp, invalid receipt or recording time to move a card', () => {
+    for (const event of [{ ...queued, deliveredAt: at(4) }, { ...ack, deliveredAt: 'bad' }, { ...ack, deliveredAt: undefined },
+      { ...queued, delivery: 'not-delivered', message: { ...message, state: 'continuation-required' }, deliveredAt: at(4) }]) {
+      const entry = reduceThread([queued, ...intervening, { ...event, seq: 7 }]).turns[0]!.items[0]!
+      expect(entry.kind).toBe('conversation')
+      expect(entry).not.toHaveProperty('moved')
+      expect(entry).not.toHaveProperty('deliveredAt')
+    }
+  })
 
   it('amends only a timeout with a late reply and keeps the amendment on replay', () => {
     const expired = { requestId: id, status: 'timed-out', observedAt: message.createdAt }

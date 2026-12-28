@@ -1036,3 +1036,12 @@ it('starts folded for a pending ask despite a saved open choice, then allows man
   fireEvent.click(toggle)
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
 })
+
+it('explains a running folder wait and clears it on cancellation', async () => {
+  const { rerenderRun } = renderDock(run(), [], [], 'ok', {
+    [`/api/v1/p/sample/runs/${parentId}/queue-reason`]: () => json({ reason: 'root-lease' }),
+  })
+  expect(await screen.findByText('Waiting for working folder')).toBeTruthy()
+  rerenderRun(run({ status: RUN_STATUS.cancelled }))
+  expect(screen.queryByText('Waiting for working folder')).toBeNull()
+})

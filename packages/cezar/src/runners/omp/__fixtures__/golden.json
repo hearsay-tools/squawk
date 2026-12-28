@@ -76,37 +76,37 @@
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait,{squawk}"
+        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait"
       ],
       "inherited": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,bash,{squawk}"
+        "read,edit,write,grep,glob,bash"
       ],
       "explicit-copy": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait,{squawk}"
+        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait"
       ],
       "extra-built-in": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait,{squawk}"
+        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait"
       ],
       "extra-mcp": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait,mcp__docs_search,{squawk}"
+        "read,edit,write,grep,glob,bash,todo,lsp,ast_edit,task,wait,mcp__docs_search"
       ],
       "narrowed": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,grep,{squawk}"
+        "read,grep"
       ],
       "empty": [
         "--extension",
@@ -117,13 +117,13 @@
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,write,grep,glob,todo,lsp,ast_edit,task,wait,{squawk}"
+        "read,edit,write,grep,glob,todo,lsp,ast_edit,task,wait"
       ],
       "unset-bash-allowlist": [
         "--extension",
         "omp-ci-wait.mjs",
         "--tools",
-        "read,edit,eval,glob,grep,find,task,wait,todo,web_search,write,{squawk}"
+        "read,edit,eval,glob,grep,find,task,wait,todo,web_search,write"
       ]
     },
     "notes": {

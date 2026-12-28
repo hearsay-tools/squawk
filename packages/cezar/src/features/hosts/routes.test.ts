@@ -23,6 +23,24 @@ import { registerProject } from '../../workspace/projects.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { runHostCommand } from './cli.ts';
 
+function startWorker(store: RunStore, parentRunId: string) {
+  const worker = store.createRun({
+    title: 'Worker',
+    workflow: 'quick-task',
+    task: 'Worker',
+    steps: [],
+  });
+  store.move(worker.id, 'start', {
+    delegation: {
+      role: 'worker',
+      parentRunId,
+      permissions: [],
+      workspace: { ownerRunId: worker.id, resourceId: '00000000-0000-4000-8000-000000000001', kind: 'owned-isolated', path: '/tmp/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) },
+    },
+  });
+  return worker;
+}
+
 describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)', () => {
   let repoRoot: string;
   let sshHome: string;
@@ -244,6 +262,27 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     expect(readFileSync(home.hosts, 'utf8')).toBe(raw);
   });
 
+  it.each(['owned', 'disk'])('counts a finished local parent only while its worker is open (%s)', async (source) => {
+    const root = source === 'owned' ? repoRoot : storeRoot();
+    const dir = join(root, '.ai/squawk');
+    mkdirSync(dir, { recursive: true });
+    const target = source === 'owned' ? store : RunStore.open(dir);
+    const entry = await registerProject(root, 'local', home);
+    const parent = target.createRun({ title: 'Parent', workflow: 'quick-task', task: 'Parent', steps: [] });
+    target.move(parent.id, 'start');
+    const worker = startWorker(target, parent.id);
+    target.move(parent.id, 'succeed', { finishedAt: parent.createdAt });
+    const readLocal = async () => {
+      target.persistence.flush();
+      const response = await apiRequest(app, '/api/v1/hosts/signals');
+      return hostsSignalsResponseSchema.parse(await response.json()).local;
+    };
+    const signals = { [entry.id]: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 1 } };
+    expect(await readLocal()).toEqual({ known: true, inFlight: 1, signals });
+    target.move(worker.id, 'succeed', { finishedAt: worker.createdAt });
+    expect(await readLocal()).toEqual({ known: true, inFlight: 0, signals });
+  });
+
   it('serves GET /api/v1/hosts/signals for open and cold local projects without admin fields', async () => {
     const bootEntry = await registerProject(repoRoot, 'local', home);
     const coldRoot = mkdtempSync(join(tmpdir(), 'hsq-hosts-cold-'));
@@ -258,20 +297,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       store.move(bootWaiting.id, 'park');
       const bootArchived = store.createRun({ title: 'Old archived', workflow: 'quick-task', task: 'Old archived', steps: [] });
       store.move(bootArchived.id, 'park', { archived: true });
-      const bootWorker = store.createRun({
-        title: 'Worker',
-        workflow: 'quick-task',
-        task: 'Worker',
-        steps: [],
-      });
-      store.move(bootWorker.id, 'start', {
-        delegation: {
-          role: 'worker',
-          parentRunId: bootWaiting.id,
-          permissions: [],
-          workspace: { ownerRunId: bootWorker.id, resourceId: '00000000-0000-4000-8000-000000000001', kind: 'owned-isolated', path: '/tmp/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) },
-        },
-      });
+      startWorker(store, bootWaiting.id);
 
       // Cold (disk-only) store: 1 running (inMotion) and 1 unread done (finishedUnread).
       const coldRunning = coldStore.createRun({ title: 'Cold running', workflow: 'quick-task', task: 'Cold running', steps: [] });
@@ -289,6 +315,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       const rawJson = await res.json() as Record<string, unknown>;
       const body = hostsSignalsResponseSchema.parse(rawJson);
       expect(body.local.known).toBe(true);
+      expect(body.local.inFlight).toBe(1);
       const { replySince } = store.getRun(bootWaiting.id)!;
       expect(replySince).toEqual(expect.any(String));
       expect(body.local.signals[bootEntry.id]).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0, needsYouSince: replySince });

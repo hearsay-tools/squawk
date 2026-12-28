@@ -1,3 +1,4 @@
+import { finishedTotal, storedFinished, type FinishedTotal } from './finished-since.ts';
 import { cachedRunIndex } from './run-index-cache.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -71,6 +72,15 @@ export function searchRunIndexFromDisk(
   return readCold(dataDir, EMPTY, (db) => searchDatabase(db, dataDir, query, options), () => {
     const { runs } = readLegacyIndex(dataDir, options);
     return firstMatches(runs.filter((run) => run.delegation?.role !== 'worker'), query, options.limit);
+  });
+}
+
+export function readFinishedSince(dataDir: string, since: number): FinishedTotal | null {
+  return readCold<FinishedTotal | null>(dataDir, null, db => storedFinished(db, since), () => {
+    const file = join(dataDir, LEGACY_INDEX_FILE);
+    if (!existsSync(file)) return { count: 0 };
+    const records = parseRunRecords(JSON.parse(readFileSync(file, 'utf8')));
+    return records.success ? finishedTotal(records.data, since) : null;
   });
 }
 

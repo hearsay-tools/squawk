@@ -79,23 +79,20 @@ describe('TaskColumnsPopover', () => {
 })
 
 describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
-  it('passes the scope words to PageShell\'s suffix, desktop only, and mounts the tabs when ready', () => {
-    const header = taskListHeader({ title: 'All tasks', scope: { scope: '2 projects', ready: true }, status: <span>tabs</span> })
-    expect(header.scope).toBe('2 projects')
-    expect(header.scopeSlot).toBe('tasks-project-scope')
-    expect(header.hideScopeOnMobile).toBe(true)
-    render(<>{header.status}</>)
+  it('mounts the tabs row when the scope is ready', () => {
+    const header = taskListHeader({ ready: true, status: <span>tabs</span> })
+    expect(Object.keys(header)).toEqual(['headerExtra'])
+    render(<>{header.headerExtra}</>)
     expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('tabs')
     expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
   })
 
-  it('holds a placeholder of the row\'s height instead of the tabs while the scope is pending', () => {
-    const header = taskListHeader({ title: 'Project tasks', scope: { scope: undefined, ready: false }, status: <span>tabs</span> })
-    render(<>{header.status}</>)
+  it("holds a placeholder of the row's height instead of the tabs while the scope is pending", () => {
+    const header = taskListHeader({ ready: false, status: <span>tabs</span> })
+    render(<>{header.headerExtra}</>)
     const status = document.querySelector('[data-slot="tasks-header-status"]')!
     expect(status.getAttribute('aria-busy')).toBe('true')
     expect(status.textContent).toBe('')
-    // The placeholder holds the row's height, so the tabs do not shift the header when they mount.
     expect(status.className.split(' ')).toEqual(expect.arrayContaining(['min-h-tap', 'md:min-h-8']))
   })
 })

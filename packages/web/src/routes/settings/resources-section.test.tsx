@@ -85,9 +85,9 @@ function gateSeededClient() {
   return client
 }
 
-function renderResources() {
+function renderResources(client = gateSeededClient()) {
   render(
-    <QueryClientProvider client={gateSeededClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/settings/global/resources']}>
         <AppRoutes />
         <Toaster />
@@ -601,4 +601,127 @@ describe('Global settings → Resources', () => {
       stop()
     }
   })
+})
+
+describe('host load limits', () => {
+  it('omits an untouched memory pair when another client saved it before a CPU edit', async () => {
+    const state = serve()
+    renderResources()
+    const stop = await screen.findByLabelText('CPU stop (%)')
+    state.resources.memoryWatermarks = { high: .92, low: .72 }
+    fireEvent.change(stop, { target: { value: '81' } })
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(state.resources.memoryWatermarks).toEqual({ high: .92, low: .72 })
+    expect(puts()[0]?.body).toEqual({ resources: { cpuWatermarks: { high: .81, low: .65 } } })
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Memory stop (%)').value).toBe('92'))
+  })
+
+  it('keeps cached drafts after a failed refetch and omits formatting-only CPU edits', async () => {
+    const state = serve()
+    const client = gateSeededClient()
+    renderResources(client)
+    const stop = await screen.findByLabelText('CPU stop (%)')
+    fireEvent.change(stop, { target: { value: '85.00' } })
+    fireEvent.change(screen.getByLabelText('Memory resume (%)'), { target: { value: '68' } })
+    state.resources.cpuWatermarks = { high: .9, low: .6 }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Unavailable' }, { status: 400 }))
+    await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.config }))
+    expect(client.getQueryState(workspaceQueryKeys.config)?.status).toBe('error')
+    expect(screen.getByLabelText<HTMLInputElement>('Memory resume (%)').value).toBe('68')
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    expect(puts()[0]?.body).toEqual({ resources: { memoryWatermarks: { high: .85, low: .68 } } })
+    expect(state.resources.cpuWatermarks).toEqual({ high: .9, low: .6 })
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('CPU stop (%)').value).toBe('90'))
+  })
+
+  it('saves fractional pairs together and keeps typed thresholds across instant saves', async () => {
+    const state = serve({ cpuWatermarks: { low: .291, high: .853 } })
+    renderResources()
+    const cpu = await screen.findByLabelText<HTMLInputElement>('CPU resume (%)')
+    expect(cpu.value).toBe('29.1')
+    expect(screen.getByLabelText<HTMLInputElement>('CPU stop (%)').value).toBe('85.3')
+    fireEvent.change(cpu, { target: { value: '63.8' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Host load limits' }))
+    await waitFor(() => expect(state.resources.loadAware).toBe(true))
+    await waitFor(() => expect(barSave()?.disabled).toBe(false))
+    expect(cpu.value).toBe('63.8')
+    fireEvent.change(screen.getByLabelText('Memory resume (%)'), { target: { value: '71' } })
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts()[1]?.body).toEqual({ resources: {
+      cpuWatermarks: { low: .638, high: .853 }, memoryWatermarks: { low: .71, high: .85 },
+    } })
+  })
+
+  it('follows new saved percentages after formatting-only edits but keeps real and invalid drafts', async () => {
+    const state = serve()
+    renderResources()
+    const stop = await screen.findByLabelText<HTMLInputElement>('CPU stop (%)')
+    const resume = screen.getByLabelText<HTMLInputElement>('CPU resume (%)')
+    const memory = screen.getByLabelText<HTMLInputElement>('Memory stop (%)')
+    const invalid = screen.getByLabelText<HTMLInputElement>('Memory resume (%)')
+    fireEvent.change(stop, { target: { value: '85.00' } })
+    fireEvent.change(resume, { target: { value: '65.0' } })
+    fireEvent.change(memory, { target: { value: '88' } })
+    fireEvent.change(invalid, { target: { value: '7.' } })
+
+    // Another client saved new limits. The next instant save returns that merged config.
+    state.resources.cpuWatermarks = { high: .9, low: .6 }
+    state.resources.memoryWatermarks = { high: .92, low: .72 }
+    fireEvent.click(screen.getByRole('switch', { name: 'Host load limits' }))
+    await waitFor(() => expect(stop.value).toBe('90'))
+    expect(resume.value).toBe('60')
+    expect(memory.value).toBe('88')
+    expect(invalid.value).toBe('7.')
+    expect(barSave()?.disabled).toBe(true)
+    fireEvent.change(invalid, { target: { value: '73' } })
+    await waitFor(() => expect(barSave()?.disabled).toBe(false))
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()[1]?.body).toEqual({ resources: {
+      memoryWatermarks: { high: .88, low: .73 },
+    } }))
+    expect(state.resources.cpuWatermarks).toEqual({ high: .9, low: .6 })
+  })
+
+  it('rejects malformed or unordered thresholds and discards to the saved zero', async () => {
+    serve({ memoryWatermarks: { low: 0, high: .85 } })
+    renderResources()
+    const memory = await screen.findByLabelText<HTMLInputElement>('Memory resume (%)')
+    for (const value of ['', ' ', '-1', 'Infinity', '0x10', '1e1', '1.', '1,2', '85', '86', '101']) {
+      fireEvent.change(memory, { target: { value } })
+      expect(barSave()?.disabled).toBe(true)
+    }
+    fireEvent.click(barDiscard()!)
+    expect(memory.value).toBe('0')
+    expect(puts()).toEqual([])
+  })
+})
+
+it('keeps unsaved limits on live refresh and a failed save, then retries', async () => {
+  const state = serve()
+  const fallback = vi.mocked(fetch).getMockImplementation()!
+  let fail = true
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/workspace/resources')) return Response.json({ state: 'unavailable' })
+    if (init?.method === 'PUT' && fail) {
+      fail = false
+      return Response.json({ error: 'Refused changes' }, { status: 400 })
+    }
+    return fallback(input, init)
+  })
+  renderResources()
+  const cpu = await screen.findByLabelText<HTMLInputElement>('CPU stop (%)')
+  fireEvent.change(cpu, { target: { value: '81.75' } })
+  fireEvent.change(memoryInput()!, { target: { value: '1024' } })
+  await screen.findByText('No fresh readings. Count limits still apply.')
+  fireEvent.click(barSave()!)
+  await screen.findByText(/Refused changes/)
+  expect(cpu.value).toBe('81.75')
+  expect(memoryInput()?.value).toBe('1024')
+  await waitFor(() => expect(barSave()?.disabled).toBe(false))
+  fireEvent.click(barSave()!)
+  await waitFor(() => expect(state.resources.cpuWatermarks?.high).toBe(.8175))
+  await waitFor(() => expect(state.resources.memoryLimitMb).toBe(1024))
 })

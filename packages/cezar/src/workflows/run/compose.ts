@@ -168,8 +168,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     get workerScratchCleanup() { return workerScratchCleanupRef.get(); },
   });
   const repoRootLease = new RepoRootLease(context, {
-    park: id => { line.park(id); },
-    unpark: id => { line.unpark(id); },
+    park: id => { line.parkRoot(id); },
+    unpark: id => { line.unparkRoot(id); },
     releaseSlot: () => line.releaseSlot(),
   });
   const autoResumeScheduler = new AutoResumeScheduler(context, {

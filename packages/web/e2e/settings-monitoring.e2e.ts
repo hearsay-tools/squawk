@@ -1,7 +1,7 @@
 import { Home } from '../../cezar/src/home/home.ts';
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -9,8 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 import { chooseSelectOption } from './settings-control'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { applyContrastQaVariant, contrastQaVariants, restoreContrastQaDefaults } from './contrast'
 import { pollFor } from './poll'
-// fixture-server starts: 1
+// fixture-server starts: 2
 
 /**
  * Global Resources monitoring controls against an isolated fixture server.
@@ -26,6 +27,9 @@ const sessionId = `e2e-settings-monitoring-${process.pid}`
 const DESKTOP = { width: 1440, height: 900 }
 
 interface WorkspaceResources {
+  maxParallel: number
+  cpuWatermarks?: { high: number }
+  loadAware?: boolean
   maxMonitoringSessions: number
   monitoringWakeIntervalMinutes: number | null
 }
@@ -220,3 +224,68 @@ describe('global Resources monitoring controls', () => {
     browser.screenshot(`${artifactsDir}/settings-monitoring-controls.png`)
   })
 })
+
+async function drive(action: string) {
+  const control = join(dataRoot, '.cez-home')
+  writeFileSync(join(control, `command-${action}`), '')
+  const reply = join(control, `reply-${action}`)
+  return pollFor(() => existsSync(reply) ? JSON.parse(readFileSync(reply, 'utf8')) as { project: string; run: string } : undefined,
+    () => `No fixture response for ${action}`)
+}
+
+function captureLoad(view: string) {
+  const variants = contrastQaVariants.filter(v => v.density === 'comfortable')
+  for (const variant of variants.reverse()) {
+    applyContrastQaVariant(browser, variant)
+    const width = variant.viewport.width
+    browser.waitForFunction(`innerWidth === ${width} && document.documentElement.scrollWidth <= innerWidth`)
+    if (view === 'resources' && width === 360) {
+      browser.evaluate(`document.querySelector('[data-slot="resources-live"]').closest('section').scrollIntoView({ block: 'start' })`)
+      browser.waitForFunction(`document.querySelector('[data-slot="resources-memory-low"]').getBoundingClientRect().bottom < innerHeight - 55`)
+    }
+    browser.waitForFunction(`document.getAnimations().every(animation => animation.effect?.getTiming().iterations === Infinity || animation.playState !== 'running')`)
+    browser.screenshot(`${artifactsDir}/load-${view}-${width}-${variant.theme}.png`, { viewport: true })
+  }
+  restoreContrastQaDefaults(browser)
+}
+
+it('holds at high and intermediate load, starts once at low load and still counts slots with stale readings', async () => {
+  await stopFixtureServer(server)
+  const script = resolve(import.meta.dirname, '../scripts/load-fixture.mjs')
+  server = spawnFixtureServer([script, 'serve', squawkCli, dataRoot, String(port)], { env: fixtureServeEnv(dataRoot) })
+  await waitForFixtureServer(server, { expectedOrigin: baseUrl })
+  gotoResources()
+  choose('[data-slot="resources-max-parallel"]', '1')
+  await waitForResources(r => r.maxParallel === 1, 'parallel count')
+  browser.waitForFunction(`document.querySelector('[data-slot="resources-load-aware"]:enabled') !== null`)
+  browser.click('[data-slot="resources-load-aware"]')
+  await waitForResources(r => r.loadAware === true, 'load switch')
+  browser.waitForFunction(`document.querySelector('[data-slot="resources-cpu-high"]:enabled') !== null`)
+  browser.fill('[data-slot="resources-cpu-high"]', '85.5')
+  browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:enabled') !== null`)
+  browser.click('[data-action="settings-save"]')
+  await waitForResources(r => r.cpuWatermarks?.high === .855, 'CPU threshold')
+  gotoResources()
+  browser.waitForFunction(`document.querySelector('[data-slot="resources-cpu-high"]').value === '85.5' && document.body.innerText.includes('Waiting for CPU use to fall')`)
+  captureLoad('resources')
+  const first = await drive('first')
+  const task = `${baseUrl}/p/${first.project}/tasks/${first.run}`
+  browser.goto(task)
+  browser.waitForFunction(`document.querySelector('[data-slot="queued-state"]')?.innerText.includes('Waiting for host CPU')`)
+  captureLoad('task')
+  await drive('between')
+  browser.goto(task)
+  browser.waitForFunction(`document.querySelector('[data-slot="queued-state"]')?.innerText.includes('Waiting for host CPU')`)
+  const starts = join(dataRoot, '.cez-home', 'starts')
+  expect(existsSync(starts)).toBe(false)
+  await drive('low')
+  await pollFor(() => existsSync(starts) || undefined, () => 'Check did not start')
+  await drive('stale')
+  gotoResources()
+  browser.waitForFunction(`document.body.innerText.includes('No fresh readings. Count limits still apply.')`)
+  const second = await drive('second')
+  browser.goto(`${baseUrl}/p/${second.project}/tasks/${second.run}`)
+  browser.waitForFunction(`document.body.innerText.includes('Waiting for workspace slots')`)
+  expect(readFileSync(starts, 'utf8')).toBe('start\n')
+  writeFileSync(join(dataRoot, '.cez-home', 'finish'), '')
+}, 120_000)

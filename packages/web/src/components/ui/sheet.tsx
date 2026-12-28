@@ -7,6 +7,8 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 import { PHONE_QUERY, useMediaMatch, useSwipeToClose } from "@/components/use-swipe-to-close"
 import { cn } from "@/lib/utils"
 
+import { fitSheetBelowToast } from "./toaster-placement"
+
 /** The sheet's open state, and a close that goes the way Radix's does (`onOpenChange(false)`),
  *  for gestures inside it. */
 const SheetCloseContext = React.createContext<{ open: boolean; close: () => void } | null>(null)
@@ -119,7 +121,13 @@ function SheetContent({
   const bottom = side === "bottom"
   // Swipe down to close: bottom sheets on the phone layout, inside a `Sheet` that can close them.
   const swipe = useSwipeToClose({ enabled: bottom && phone && sheet !== null, open: sheet?.open ?? true, onClose: () => sheet?.close() })
-  const composedRef = React.useMemo(() => composeRefs(ref, swipe.sheetRef), [ref, swipe.sheetRef])
+  const content = React.useRef<HTMLDivElement>(null)
+  const composedRef = React.useMemo(() => composeRefs(ref, swipe.sheetRef, content), [ref, swipe.sheetRef])
+  // Reconcile after a drag even if the last notification disappeared during the gesture.
+  React.useLayoutEffect(() => {
+    if (bottom && content.current && swipe.phase === "idle")
+      fitSheetBelowToast(content.current, phone ? document.querySelector('[data-slot="toaster"]') : null)
+  }, [bottom, phone, swipe.phase, style?.bottom, style?.maxHeight, style?.maxBlockSize, className])
   const handlers = bottom
     ? (Object.fromEntries(
         (Object.keys(swipe.bind) as Array<keyof PointerBind>).map((key) => [
@@ -150,6 +158,12 @@ function SheetContent({
           className
         )}
         {...props}
+        onPointerDownOutside={(event) => {
+          props.onPointerDownOutside?.(event)
+          // Using a notification above the sheet is not a request to dismiss the sheet.
+          if (bottom && phone && event.target instanceof Element && event.target.closest('[data-slot="toast"]'))
+            event.preventDefault()
+        }}
         {...handlers}
       >
         {bottom ? (

@@ -811,7 +811,7 @@ const IGNORED_COCKPIT_URL_HINT = 'HSQ_COCKPIT_URL is ignored outside a task sess
 
 function withIgnoredCockpitUrlHint(error: unknown, env: NodeJS.ProcessEnv, hasExplicitUrl: boolean): unknown {
   if (hasExplicitUrl || !hasNonEmptyProductEnv('COCKPIT_URL', env)) return error;
-  if (!(error instanceof TaskCliError) || error.body.code !== 'no-cockpit') return error;
+  if (!(error instanceof TaskCliError) || (error.body.code !== 'no-cockpit' && error.body.code !== 'unavailable')) return error;
   const existing = typeof error.body.hint === 'string' && error.body.hint ? `${error.body.hint}; ` : '';
   return new TaskCliError(error.exitCode, { ...error.body, hint: `${existing}${IGNORED_COCKPIT_URL_HINT}` }, error.retryable);
 }

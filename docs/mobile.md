@@ -37,7 +37,7 @@ never runs a task again.
 
 ## Move around
 
-The top bar has the project switch, search and **New task**. Tap the project name
+The top bar has the project switch, search and **New task**, which opens over the page and keeps its text when you close it. Tap the project name
 to open the project switch: your projects and hosts, **All projects** and
 **Add project**. The projects that need you are first. When other projects need
 you, their counts are beside the name.

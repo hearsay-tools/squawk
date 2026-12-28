@@ -2,6 +2,9 @@ import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 
+/** A failure that the host shows itself, through `externalError`. The composer keeps the draft. */
+export class HostReportedSubmitError extends Error {}
+
 /** One row of the `/` or `@` menu. The path suffix keeps skill values unique when a project skill shadows a global one. */
 export interface ComposerMenuCandidate {
   value: string

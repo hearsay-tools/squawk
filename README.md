@@ -246,7 +246,7 @@ hsq discover models --runner=codex
 
 The cockpit is a pre-built React app served directly from the package — no build step and no dev server — with dark/light themes, real-time streaming updates, and a `⌘K` command palette.
 
-One bar has the project switch, the pages of your tasks, search, **New task** and the **Ground** menu:
+One bar has the project switch, the pages of your tasks, search, **New task**, which opens beside the page, and the **Ground** menu:
 
 | In the bar | Page | Key |
 |---|---|---|

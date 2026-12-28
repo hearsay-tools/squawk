@@ -1,3 +1,4 @@
+import { useDecisionBusy, useStartDecisionWrite } from '@/lib/decision-write'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
 import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
@@ -39,6 +40,8 @@ export function PermissionCard({ permission, runId, sessionOpen = false, readOnl
 }
 
 function PendingPermission({ permission, runId, projectId, onSendingChange, onResolved, onStale }: DecisionOptions & { permission: ThreadPermission; runId: string }) {
+  const start = useStartDecisionWrite()
+  const busy = useDecisionBusy()
   const decision = usePermissionDecision(runId, projectId)
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => false)
   const sending = useRef(false)
@@ -51,6 +54,9 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
   })
   const select = async (id: string) => {
     if (sending.current || !online || state !== 'pending') return
+    const release = start()
+    if (!release) return
+    let failure: string | undefined
     sending.current = true
     onSendingChange?.(true)
     setState('sending')
@@ -64,20 +70,22 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
         setState('expired')
         onStale?.()
       } else {
+        failure = cause instanceof Error ? cause.message : String(cause)
         setErrorState({
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: failure,
           clearOnHostRecovery: isHostConnectionError(cause),
         })
         setState('pending')
       }
       return
     } finally {
+      release(failure)
       sending.current = false
       onSendingChange?.(false)
     }
     onResolved?.()
   }
-  return <PermissionChoices permission={{ ...permission, ...(optionId === undefined ? {} : { optionId }) }} state={state} offline={!online} error={error} onSelect={id => { void select(id) }} />
+  return <PermissionChoices permission={{ ...permission, ...(optionId === undefined ? {} : { optionId }) }} state={busy && state === 'pending' ? 'sending' : state} offline={!online} error={error} onSelect={id => { void select(id) }} />
 }
 
 function PermissionChoices({ permission, state, offline = false, error, onSelect }: {
@@ -101,7 +109,7 @@ function PermissionChoices({ permission, state, offline = false, error, onSelect
     <section data-slot="permission-card" data-request-id={permission.requestId} data-state={offline && state === 'pending' ? 'offline' : state} aria-labelledby={titleId} aria-busy={state === 'sending'}
       className="flex min-w-0 flex-col gap-3 rounded-lg border border-card-edge bg-card shadow-card p-3.5 text-sm [overflow-wrap:anywhere]">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs font-medium text-muted-foreground">Permission request</span>
+        <span data-slot="permission-label" className="text-xs font-medium text-muted-foreground">Permission request</span>
         <h3 id={titleId} className="font-semibold whitespace-pre-wrap">{permission.title}</h3>
       </div>
       {permission.details ? <pre className="min-w-0 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{permission.details}</pre> : null}

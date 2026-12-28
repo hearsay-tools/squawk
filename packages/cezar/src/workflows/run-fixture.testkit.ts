@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeEach, vi } from 'vitest';
 import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { IDLE_TIMEOUT_MS } from './run/constants.ts';
-import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
+import { WorkspaceSemaphore, type WorkspaceSemaphoreOptions } from '../workspace/semaphore.ts';
 import { runnerHook } from './runner-hook.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { RunManager } from './run.ts';
@@ -44,7 +44,7 @@ export const TURN_TEXT =
   "I'll catch the AuthError in the login handler so wrong passwords answer 401.\n\nDetails follow.";
 
 
-export function setupMonitoringFixture() {
+export function setupMonitoringFixture(resources: Pick<WorkspaceSemaphoreOptions, 'host' | 'initial'> = {}) {
   // Fresh repo + manager per test: these runs PARK (they never reach a terminal
   // status), and a `worktree:false` parked run holds the exclusive repo-root
   // lock — so a shared manager would starve the next test. Isolation avoids that.
@@ -68,7 +68,7 @@ export function setupMonitoringFixture() {
     process.env.HSQ_DRY_RUN = '1';
     copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' } });
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
-    semaphore = new WorkspaceSemaphore({ home: testHome() });
+    semaphore = new WorkspaceSemaphore({ home: testHome(), ...resources });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
     currentId = undefined;
   });

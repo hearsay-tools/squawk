@@ -6,7 +6,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { subscribeLive } from '@/api/live-coordinator'
-import { PeekSession, PermissionDecisionRow } from './session'
+import { PeekSession } from '@/components/peek-session'
+import { PermissionDecisionRow } from './session'
 
 vi.mock('@/api/live-coordinator', () => ({ onLiveReconcile: vi.fn(() => () => {}), invalidateLiveReads: vi.fn(), subscribeLive: vi.fn(() => () => {}) }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })

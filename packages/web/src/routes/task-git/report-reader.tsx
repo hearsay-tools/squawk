@@ -11,6 +11,7 @@ import { HtmlReportFrame } from '@/components/html-report-frame'
 import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { isHtmlPath } from '@/lib/html-report'
+import { usePageHistory } from '@/lib/new-task-panel'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
 import { ArtifactVersionControls, useArtifactVersions } from './artifact-version-controls'
@@ -29,17 +30,16 @@ type NavigationApi = { canGoBack?: boolean; back: () => unknown }
 export function useLeaveReader(): () => void {
   const location = useLocation()
   const navigate = useNavigate()
+  const { isFirst, steps } = usePageHistory()
   return () => {
-    // The first entry of this app session: a bookmark, a new tab, or a boot alias the project
-    // redirect replaced (its key is no longer 'default', but the router's index stays 0).
-    const first = location.key === 'default' || (window.history.state as { idx?: unknown } | null)?.idx === 0
-    if (first) { void navigate({ pathname: location.pathname.replace(/\/report\/?$/, '') }, { replace: true }); return }
+    if (isFirst()) { void navigate({ pathname: location.pathname.replace(/\/report\/?$/, '') }, { replace: true }); return }
     const navigation = (window as { navigation?: NavigationApi }).navigation
     const from = readerSource(location.state)
-    if (navigation?.canGoBack) void navigation.back()
+    // One step of the browser would only close the New task panel.
+    if (steps === 1 && navigation?.canGoBack) void navigation.back()
     // Pushing the source creates a new entry, so it names the one it returns to (Files restores it).
     else if (from) void navigate(from, { state: { filesRestoreKey: (location.state as { filesRestoreKey?: unknown } | null)?.filesRestoreKey } })
-    else void navigate(-1)
+    else void navigate(-steps)
   }
 }
 

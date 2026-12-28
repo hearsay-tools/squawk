@@ -26,7 +26,7 @@ export const queryKeys = {
     reportChanges: (id: string, updatedAt: string) => [queryScope(), 'runs', 'report-changes', id, updatedAt] as const,
     list: (scope = queryScope()) => [scope, 'runs', 'list'] as const,
     /** Under `all`, so every run mutation's invalidation refreshes the archived pages too. */
-    archived: (q: string) => [queryScope(), 'runs', 'archived', q] as const,
+    archived: (q: string, scope = queryScope()) => [scope, 'runs', 'archived', q] as const,
     detail: (id: string, scope = queryScope()) => [scope, 'runs', 'detail', id] as const,
     diff: (id: string) => [queryScope(), 'runs', 'diff', id] as const,
     changes: (id: string) => [queryScope(), 'runs', 'changes', id] as const,
@@ -183,6 +183,7 @@ export const workspaceQueryKeys = {
   /** `~/.cezar/config.json`'s settings slice via `GET/PUT /api/workspace/config` (step 2.7):
    *  the global Resources knobs and the checkout root. */
   config: ['workspace', 'config'] as const,
+  resources: ['workspace', 'resources'] as const,
   /** Agent accounts via `GET /api/v1/workspace/agent-profiles` (spec 2026-07-29-agent-profiles).
    *  Workspace-led like the registry: an account describes the machine, not a repo. */
   agentProfiles: ['workspace', 'agent-profiles'] as const,

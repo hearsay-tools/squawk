@@ -24,7 +24,7 @@ export const OMP_MOCK = {
   parityExemptions: {
     P9: {
       kind: 'scenario-unconstructible',
-      reason: 'OMP\'s RPC wire carries no tool approval request for Squawk to answer: tool admission is its --tools list and --config overlay; Squawk\'s tools reach OMP as an --extension admitted through --tools (R35), not as an MCP server.',
+      reason: 'OMP\'s RPC wire carries no tool approval request for Squawk to answer: tool admission is its --tools list and --config overlay; Squawk\'s tools reach OMP via --extension (R35), not as an MCP server.',
     },
     // A9: a native mid-turn ask.requested exists only where the declared native ask is answerable;
     // the parity kit checks this reason against the facts.

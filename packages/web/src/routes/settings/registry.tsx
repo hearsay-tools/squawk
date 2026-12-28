@@ -122,7 +122,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: 'resources',
     title: 'Resources',
-    description: 'Parallel tasks and per-task memory limit, across every project.',
+    description: 'Parallel tasks, host load limits and per-task memory across all projects.',
     icon: GaugeIcon,
     component: ResourcesSection,
     scope: 'global',

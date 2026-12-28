@@ -56,6 +56,7 @@ import {
   runHistoryContextSchema,
   runHistoryPageSchema,
 } from '@open-mercato/cezar-api-client/contract/events'
+import { queueStatusSchema } from '@open-mercato/cezar-api-client/contract/workspace'
 import { reportChangesSchema, type ReportChanges } from '@open-mercato/cezar-api-client/contract/task-report'
 import { cockpitTaskItemsSchema, type CockpitTaskItems } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/delegation'
@@ -66,7 +67,7 @@ import {
   squawkLookupResponseSchema,
   type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
-import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
+import { finishedSinceResponseSchema, runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import {
   dismissCardResponseSchema,
   submitCardResponseSchema,
@@ -114,7 +115,7 @@ export async function getArchivedRuns(
   // Validated: the Archived tab and an issue's linked tasks merge these rows into their lists, so a
   // malformed body must be an error the view can show, never a crash.
   return unwrapValidated(
-    await cez.api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: queryScope() }, query }, init(opts)),
+    await cez.api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: opts?.projectId ?? queryScope() }, query }, init(opts)),
     '/run-summaries/archived', archivedRunsResponseSchema,
   )
 }
@@ -130,11 +131,29 @@ export async function getRunsIndex(opts?: ReadOptions): Promise<RunsIndexRespons
   )
 }
 
+export async function getFinishedSince(since: string, projectId: string | undefined, opts?: ReadOptions) {
+  const query = projectId ? { since, projectId } : { since }
+  return unwrapValidated(
+    await cez.api.v1.workspace['finished-since'].$get({ query }, init(opts)),
+    '/workspace/finished-since',
+    finishedSinceResponseSchema,
+  )
+}
+
 /** Every project's root runs matching `q`, archived or not (`GET /workspace/runs-search`, #864):
  *  ⌘K's reach past each project's run-list window. Workspace-level, like the index. */
 export async function searchRuns(q: string, opts?: ReadOptions): Promise<RunsSearchResponse> {
   // Validated: the palette spreads these rows into its list, so a malformed body must be an error.
   return unwrapValidated(await cez.api.v1.workspace['runs-search'].$get({ query: { q } }, init(opts)), '/workspace/runs-search', runsSearchResponseSchema)
+}
+
+export async function getQueueStatus({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions) {
+  return unwrapValidated(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id']['queue-reason'].$get(
+      { param: { projectId, id: encodeURIComponent(id) }, query: {} }, init(opts),
+    ),
+    `${runPath(id)}/queue-reason`, queueStatusSchema,
+  )
 }
 
 export async function getRunRelationships(id: string, opts?: ReadOptions): Promise<RunRelationships> {
@@ -337,9 +356,9 @@ export function runFileRawUrl(id: string, path: string): string {
 }
 
 /** ×1 answers the run record; ×2/×3 answers `{ runs }` — narrow on `'runs' in result`. */
-export async function createRun(input: CreateRunInput): Promise<CreateRunResponse> {
+export async function createRun(input: CreateRunInput, projectId: string): Promise<CreateRunResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs.$post({ param: { projectId: queryScope() }, json: input }),
+    await cez.api.v1.p[':projectId'].runs.$post({ param: { projectId }, json: input }),
     '/runs',
   )
 }

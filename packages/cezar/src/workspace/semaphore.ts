@@ -1,8 +1,11 @@
+import { currentHostResources, HOST_STALE_AFTER_MS, onHostResources, type HostResourcesSnapshot } from '../core/host-resources.ts';
+import type { QueueReason, WorkspaceResourceStatus } from '@open-mercato/cezar-contract/workspace';
+import { DEFAULT_CPU_WATERMARKS, DEFAULT_MEMORY_WATERMARKS } from '@open-mercato/cezar-contract/resource-limits';
 import { MANAGED_WORKTREE } from '../project-paths.ts';
 import type { Home } from '../home/home.ts';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DEFAULT_MONITORING_WAKE_MINUTES, loadWorkspaceConfig } from './config.ts';
+import { DEFAULT_MONITORING_WAKE_MINUTES, loadWorkspaceConfigSync } from './config.ts';
 
 /**
  * Shared host resource limits and cached workspace settings for every RunManager. Managers own
@@ -14,6 +17,9 @@ import { DEFAULT_MONITORING_WAKE_MINUTES, loadWorkspaceConfig } from './config.t
 export interface WorkspaceResourceLimits {
   /** Workspace-wide cap on concurrently *running* agent runs. */
   maxParallel: number;
+  loadAware?: boolean;
+  cpuWatermarks?: Watermarks;
+  memoryWatermarks?: Watermarks;
   /** Durable monitoring sessions that do not consume active-task capacity. */
   maxMonitoringSessions?: number;
   /** Automatic monitoring re-check cadence in minutes. Default ON at
@@ -70,6 +76,33 @@ export interface AccountHolds {
   inFlight: ReadonlySet<string>;
 }
 
+type Watermarks = { low: number; high: number };
+type HostReason = 'host-cpu' | 'host-memory';
+export type { QueueReason };
+type Admission = {
+  mode: 'disabled' | 'count-only' | 'load-aware-normal' | 'load-aware-held';
+  reason?: HostReason;
+  cpu?: number;
+  memory?: number;
+};
+
+function freshPair(snapshot: HostResourcesSnapshot) {
+  const { ageMs, availability, cpu, memory } = snapshot;
+  if (availability !== 'available' || ageMs === null || !(ageMs >= 0 && ageMs < HOST_STALE_AFTER_MS)) return;
+  if (cpu.kind !== 'available' || memory.kind !== 'available') return;
+  if (![cpu.utilization, memory.utilization].every(value => value >= 0 && value <= 1)) return;
+  return { cpu: cpu.utilization, memory: memory.utilization };
+}
+
+/** A prepared manager offers its next eligible entry. Claim synchronously, then compare again. */
+export type QueueOffer = { wake: boolean; at: number; order: number; claim(): void };
+export type PreparedQueue = () => QueueOffer | undefined;
+
+function precedes(a: QueueOffer, b: QueueOffer): boolean {
+  if (a.wake !== b.wake) return a.wake;
+  return a.at === b.at ? a.order < b.order : a.at < b.at;
+}
+
 /** One manager's seam into the shared counter. */
 export interface SemaphoreParticipant {
   /** Slots this manager currently holds. The #347 exemption lives in the
@@ -78,7 +111,7 @@ export interface SemaphoreParticipant {
   /** Kick the manager's queue — capacity may have appeared. Awaited by
    *  `release()` so the manager taking a freed slot has registered it before
    *  the next participant evaluates capacity. */
-  pump(): void | Promise<void>;
+  pump(): void | Promise<void | PreparedQueue>;
   /** Epoch ms of this manager's oldest queued run, or null when its queue is
    *  empty — `release()`'s ordering key, so a freed slot goes to the
    *  workspace's longest-waiting run instead of whichever manager happens to
@@ -114,13 +147,18 @@ const DEFAULT_LIMITS: WorkspaceResourceLimits = {
  *  The registry `root` is already realpath-normalized (`registerProject`), so
  *  the keys match `normalizeRootSync`'s output at lookup time. */
 async function loadResourceLimits(home: Home): Promise<WorkspaceResourceLimits> {
-  const { resources, projects } = await loadWorkspaceConfig(home.workspaceConfig);
+  const recovery: { unavailable?: boolean } = {};
+  const { resources, projects } = loadWorkspaceConfigSync(home.workspaceConfig, recovery);
+  if (recovery.unavailable) throw new Error('workspace settings unavailable');
   const projectLimits = new Map<string, number>();
   for (const project of projects) {
     if (typeof project.maxParallel === 'number') projectLimits.set(project.root, project.maxParallel);
   }
   return {
     maxParallel: resources.maxParallel,
+    loadAware: resources.loadAware,
+    cpuWatermarks: resources.cpuWatermarks,
+    memoryWatermarks: resources.memoryWatermarks,
     maxMonitoringSessions: resources.maxMonitoringSessions,
     monitoringWakeIntervalMinutes: resources.monitoringWakeIntervalMinutes,
     autoResumeOnUsageLimit: resources.autoResumeOnUsageLimit,
@@ -131,6 +169,7 @@ async function loadResourceLimits(home: Home): Promise<WorkspaceResourceLimits> 
 
 export interface WorkspaceSemaphoreOptions {
   home: Home;
+  host?: { current: typeof currentHostResources; subscribe: typeof onHostResources };
   /** Snapshot source for `refresh()` — tests inject a stub; production keeps
    *  the `~/.cezar/config.json` reader. */
   load?: () => Promise<WorkspaceResourceLimits>;
@@ -141,16 +180,25 @@ export interface WorkspaceSemaphoreOptions {
 }
 
 export class WorkspaceSemaphore {
+  private readonly host: NonNullable<WorkspaceSemaphoreOptions['host']>;
+  private unsubscribe: (() => void) | undefined;
+  private held = false;
+  private lastSampleHeld = false;
   private readonly participants = new Set<SemaphoreParticipant>();
   private readonly load: () => Promise<WorkspaceResourceLimits>;
   private limits: WorkspaceResourceLimits;
   /** A `release()` sweep is in flight — see `pendingRelease`. */
   private broadcasting = false;
+  private arrival = 0;
+
+  /** Break equal epoch milliseconds in actual enqueue order across every manager. */
+  nextArrival(): number { return ++this.arrival; }
   /** A slot freed DURING a sweep. The in-flight sweep may already have pumped
    *  the manager that should get it, so re-run rather than drop the wakeup. */
   private pendingRelease = false;
 
   constructor(options: WorkspaceSemaphoreOptions) {
+    this.host = options.host ?? { current: currentHostResources, subscribe: onHostResources };
     this.load = options.load ?? (() => loadResourceLimits(options.home));
     this.limits = { ...DEFAULT_LIMITS, ...options.initial };
   }
@@ -159,7 +207,76 @@ export class WorkspaceSemaphore {
    *  `dispose()` must call it so a torn-down project stops counting. */
   register(participant: SemaphoreParticipant): () => void {
     this.participants.add(participant);
-    return () => this.participants.delete(participant);
+    this.syncSampling();
+    return () => {
+      if (!this.participants.delete(participant)) return;
+      this.syncSampling();
+      if (this.participants.size) void this.release();
+    };
+  }
+
+  private syncSampling(): void {
+    if (!this.limits.loadAware || !this.participants.size) {
+      this.unsubscribe?.();
+      this.unsubscribe = undefined;
+      this.lastSampleHeld = this.held = false;
+      return;
+    }
+    this.unsubscribe ??= this.host.subscribe(() => {
+      // A diagnostic read can already see stale data before the expiry notification arrives.
+      const wasHeld = this.lastSampleHeld;
+      this.lastSampleHeld = this.admission().mode === 'load-aware-held';
+      if (wasHeld && !this.lastSampleHeld) void this.release();
+    });
+    this.lastSampleHeld = this.admission().mode === 'load-aware-held';
+  }
+
+  /** Read the sampler cache for UI status. This never starts a sample or changes admission. */
+  resourceStatus(): WorkspaceResourceStatus {
+    if (!this.limits.loadAware) return { state: 'disabled' };
+    const snapshot = this.host.current();
+    const pair = freshPair(snapshot);
+    if (!pair || snapshot.ageMs === null) return { state: 'unavailable' };
+    const readings = { cpuPct: pair.cpu * 100, memoryPct: pair.memory * 100, freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
+    const reason = this.loadReason(pair);
+    return reason ? { state: 'held', reason, ...readings } : { state: 'normal', ...readings };
+  }
+
+  private loadReason(pair: { cpu: number; memory: number }): HostReason | undefined {
+    const cpu = this.limits.cpuWatermarks ?? DEFAULT_CPU_WATERMARKS;
+    const memory = this.limits.memoryWatermarks ?? DEFAULT_MEMORY_WATERMARKS;
+    const highCpu = pair.cpu >= cpu.high;
+    const highMemory = pair.memory >= memory.high;
+    const held = highCpu || highMemory || (this.held && (pair.cpu > cpu.low || pair.memory > memory.low));
+    if (!held) return;
+    return highCpu || (!highMemory && pair.cpu > cpu.low) ? 'host-cpu' : 'host-memory';
+  }
+
+  admission(): Admission {
+    if (!this.limits.loadAware) return { mode: 'disabled' };
+    const pair = freshPair(this.host.current());
+    const reason = pair && this.loadReason(pair);
+    this.held = !!reason;
+    if (!pair) return { mode: 'count-only' };
+    if (!reason) return { mode: 'load-aware-normal', ...pair };
+    return { mode: 'load-aware-held', reason, ...pair };
+  }
+
+  capacityReason(projectBusy: number, projectMax: number, alreadyCounted = false): QueueReason | undefined {
+    return this.countReason(projectBusy, projectMax, alreadyCounted) ?? this.admission().reason;
+  }
+
+  countReason(projectBusy: number, projectMax: number, alreadyCounted = false): 'count-cap' | 'project-cap' | undefined {
+    const own = alreadyCounted ? 1 : 0;
+    if (this.busy() - own >= this.maxParallel()) return 'count-cap';
+    if (projectBusy - own >= projectMax) return 'project-cap';
+  }
+
+  hasQueuedWake(): boolean {
+    for (const participant of this.participants) {
+      if (participant.oldestWakeAt?.() != null) return true;
+    }
+    return false;
   }
 
   /** Slots held across EVERY registered manager (waiting runs excluded by
@@ -244,10 +361,36 @@ export class WorkspaceSemaphore {
             since: participant.oldestQueuedAt() ?? Number.MAX_SAFE_INTEGER,
           }))
           .sort((a, b) => a.wake - b.wake || a.since - b.since);
-        for (const { participant } of ordered) await participant.pump();
+        const queues = new Map<SemaphoreParticipant, PreparedQueue>();
+        for (const { participant } of ordered) {
+          if (!this.participants.has(participant)) continue;
+          try {
+            const queue = await participant.pump();
+            if (queue) queues.set(participant, queue);
+          } catch (error) {
+            console.warn('[hsq] project queue preparation failed', error);
+          }
+        }
+        this.drain(queues);
       } while (this.pendingRelease);
     } finally {
       this.broadcasting = false;
+    }
+  }
+
+  private drain(queues: ReadonlyMap<SemaphoreParticipant, PreparedQueue>): void {
+    // A manager may have been empty when prepared. Rebuild before claiming anything if a
+    // wake arrived during a later await, or synchronously as a consequence of a claim.
+    while (!this.pendingRelease) {
+      let best: QueueOffer | undefined;
+      for (const [participant, peek] of queues) {
+        if (!this.participants.has(participant)) continue;
+        const offer = peek();
+        if (!offer) continue;
+        if (!best || precedes(offer, best)) best = offer;
+      }
+      if (!best) return;
+      best.claim();
     }
   }
 
@@ -281,8 +424,9 @@ export class WorkspaceSemaphore {
     try {
       this.limits = await this.load();
     } catch {
-      // keep the last good snapshot
+      return; // Keep the last good settings and queue unchanged.
     }
+    this.syncSampling();
     // A raised cap is capacity appearing everywhere at once — same sweep.
     await this.release();
   }

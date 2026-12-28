@@ -2,6 +2,7 @@ import { type RunnerEnv, MULTI_PROVIDER_PREFIXES } from '@hearsay-tools/squawk/p
 
 /** OMP's env allow-list (the `env` part). Data only. */
 export const OMP_ENV = {
+  providerKeyFiles: [{ path: 'models.yml', format: 'yaml', collection: ['providers'], fields: ['apiKey'] }],
   allowPrefixes: [
     // OMP (Oh My Pi) is pi's fork and selects models the same `provider/model` way, so it gets the
     // same multi-provider set. Not `CLAUDE_`, for pi's reason in runners/pi/env.ts. `OMP_` is its

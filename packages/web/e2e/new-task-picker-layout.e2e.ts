@@ -256,7 +256,7 @@ it('lets Model occupy the freed desktop track when Runner is unavailable', () =>
   // into a test-owned container so Chrome applies the route CSS without mutating React's tree.
   const boxes = browser.evaluate(`(() => {
     const wrapper = document.createElement('div');
-    wrapper.dataset.route = 'new';
+    wrapper.dataset.newTaskForm = 'page';
     const container = document.createElement('div');
     container.dataset.slot = 'composer-agent-options';
     container.style.width = '734px';

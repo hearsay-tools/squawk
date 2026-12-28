@@ -23,6 +23,15 @@ describe('TaskLink', () => {
     expect(JSON.parse(document.querySelector('output')!.dataset.state!)).toEqual({ readerFrom: '/p/a/tasks/t', filesRestoreKey: expect.any(String) })
   })
 
+  it('names the entry of the page, not the one that opened the New task panel over it', () => {
+    render(<MemoryRouter initialEntries={[{ pathname: '/p/a/tasks/t', key: 'panel', state: { newTaskPanel: { project: 'a', opened: true, page: 'thread' } } }]}>
+      <TaskLink href="/p/a/tasks/t/files" internal>Files</TaskLink>
+      <Where />
+    </MemoryRouter>)
+    fireEvent.click(screen.getByRole('link', { name: 'Files' }))
+    expect(JSON.parse(document.querySelector('output')!.dataset.state!)).toMatchObject({ filesRestoreKey: 'thread' })
+  })
+
   it('leaves modified clicks to the browser (new tab, new window)', () => {
     renderAt(true)
     expect(fireEvent.click(screen.getByRole('link', { name: 'Report' }), { ctrlKey: true })).toBe(true)

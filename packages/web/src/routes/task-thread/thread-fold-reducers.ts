@@ -122,12 +122,14 @@ function reduceAgentInput(fold: FoldState, event: RunEvent): void {
   const parsed = agentInputEventSchema.safeParse(event)
   if (!parsed.success) return
   const { input } = parsed.data
-  if (fold.seenInputs.has(input.id)) return
-  fold.seenInputs.add(input.id)
   if (input.conversation) {
-    upsertConversation(fold, { id: input.id, text: input.text, createdAt: input.createdAt, ...input.conversation }, 'delivered', { deliveredAt: input.deliveredAt, recordedAt: parsed.data.ts })
+    const delivery = input.consumedAt ? 'consumed' : input.deliveredAt ? 'delivered' : 'queued'
+    upsertConversation(fold, { id: input.id, text: input.text, createdAt: input.createdAt, ...input.conversation },
+      delivery, { deliveredAt: input.deliveredAt, consumedAt: input.consumedAt, recordedAt: parsed.data.ts })
     return
   }
+  if (fold.seenInputs.has(input.id)) return
+  fold.seenInputs.add(input.id)
   // This context is never a human turn or an ask acknowledgement.
   pushMeta(fold, {
     kind: 'note', id: `agent-input:${input.id}`, text: input.text, tone: 'dim',
@@ -698,4 +700,6 @@ const THREAD_EVENT_REDUCERS: ReadonlyMap<string, EventReducer> = new Map<string,
 export function applyThreadEvent(fold: FoldState, event: RunEvent): void {
   fold.eventSeq = event.seq
   THREAD_EVENT_REDUCERS.get(event.type)?.(fold, event)
+  const last = fold.turns.at(-1)?.entries.at(-1)
+  if (last && last.firstSeq === event.seq) last.firstAt = event.ts
 }

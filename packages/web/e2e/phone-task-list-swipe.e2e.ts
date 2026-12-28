@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { openGroundSheet } from './phone-sheets.testkit'
+import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
@@ -35,14 +37,16 @@ const finishedRun = (id: string, title: string, minutesAgo: number, extra: Parti
   ...extra,
 } satisfies Partial<RunRecord>)
 
+const longTitle = 'Keep unsaved edits when switching between task editors'
 const FIXTURE = [
   // Not finished: it waits out a usage limit, so it has no swipe.
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
     status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
   }),
-  // 12 finished tasks leave 8 unarchived cards even when all 4 archiving tests run before the
+  // 13 finished tasks leave 8 unarchived cards even when all 5 archiving tests run before the
   // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
-  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
+  finishedRun('ph-0', longTitle, 10),
+  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i + 1}`, `Finished task ${i + 1}`, 11 + i)),
 ]
 
 const CARD = '[data-task-row="true"]'
@@ -57,7 +61,10 @@ let dataRoot: string
 let baseUrl: string
 let project: string
 
-const stored = async (id: string) => ((await (await fetch(`${baseUrl}/api/v1/runs/${id}`)).json()) as { archived?: boolean })
+const stored = async (id: string, signal?: AbortSignal) => {
+  const response = await fetch(`${baseUrl}/api/v1/runs/${id}`, { signal: signal ?? null })
+  return await response.json() as { archived?: boolean }
+}
 
 /** The card's box, scrolled into view and settled, read in one step. */
 const box = (id: string) =>
@@ -86,6 +93,50 @@ async function open(path: string, theme: 'light' | 'dark', reducedMotion = false
   browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
   browser.goto(`${baseUrl}${path}`)
   browser.waitForFunction(`document.querySelector('${SWIPE} > ${CARD}') !== null && window.__cezIdle === true`)
+}
+
+function focusUndo(toast: string) {
+  const undo = `${toast} [data-slot="toast-action"]`
+  browser.waitForFunction(`document.querySelector('${undo}') !== null`)
+  browser.evaluate(`document.querySelector('${undo}').focus()`)
+  browser.waitForFunction(`document.activeElement?.matches('${undo}') === true`)
+  return undo
+}
+
+/** Keep the real Undo toast alive through viewport changes. Ground takes focus last. */
+function checkUndoPlacement() {
+  const toast = '[data-slot="toast"]:has([data-slot="toast-action"])'
+  focusUndo(toast)
+  const geometry = () => waitForSettledSample<{
+    top: number; bottom: number; right: number; tabs: number; header: number; sheet: number; room: number
+  }>(browser, `(() => {
+    const rect = slot => document.querySelector('[data-slot="' + slot + '"]')?.getBoundingClientRect()
+    const box = document.querySelector('${toast}')?.getBoundingClientRect()
+    if (!box) return null
+    const room = parseFloat(getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight)
+    return { room, top: box.top, bottom: box.bottom, right: innerWidth - box.right,
+      tabs: rect('mobile-tab-bar')?.top, header: rect('mobile-top-bar')?.bottom, sheet: rect('ground-sheet')?.top }
+  })()`, value => value !== null, toast)
+
+  const phone = geometry()
+  expect(phone.tabs - phone.bottom).toBeCloseTo(12, 0)
+  // Model the keyboard without shrinking the layout viewport or removing the tab bar.
+  browser.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 });
+    visualViewport.dispatchEvent(new Event('resize'))`)
+  try {
+    const keyboard = geometry()
+    expect(keyboard.bottom).toBeCloseTo(508, 0)
+    expect(keyboard.bottom - keyboard.room - keyboard.header).toBeCloseTo(12, 0)
+  } finally {
+    browser.evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`)
+  }
+  browser.setViewport(768, 844)
+  expect(geometry()).toMatchObject({ top: 64, right: 16 })
+  browser.setViewport(390, 844)
+  openGroundSheet(browser)
+  const ground = geometry()
+  expect(ground.top - ground.header).toBeCloseTo(12, 0)
+  expect(ground.bottom).toBeLessThan(ground.sheet)
 }
 
 beforeAll(async () => {
@@ -129,6 +180,49 @@ describe('swipe to archive on the phone task lists', () => {
     browser.waitForFunction(`document.querySelector('${cardSel('ph-1')}') === null`)
     expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
     expect((await stored('ph-1')).archived).toBe(true)
+    checkUndoPlacement()
+  })
+
+  it('uses the rendered 241px phone room and clears the short viewport after dismissal', async () => {
+    await open(`/p/${project}/finished`, 'dark')
+    await leftSwipe(box('ph-7'), 60)
+    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-7')}')?.dataset.phase === 'open'`)
+    browser.click(`${actionSel('ph-7')} button`)
+    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    expect((await stored('ph-7')).archived).toBe(true)
+    // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
+    box('ph-0')
+    browser.click(cardSel('ph-0'))
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-run-title"] h1')?.textContent === '${longTitle}'`)
+    const toast = '[data-slot="toast"]'
+    const undo = focusUndo(toast)
+    browser.evaluate(`(() => {
+      const dock = document.createElement('footer')
+      dock.dataset.slot = 'thread-dock'
+      dock.style.cssText = 'position:fixed;inset:340px 0 auto;height:180px;pointer-events:none'
+      document.body.append(dock)
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 })
+      visualViewport.dispatchEvent(new Event('resize'))
+    })()`)
+    const sample = waitForSettledSample<{ header: number; room: string; top: number; bottom: number; height: number }>(browser, `(() => {
+      const box = document.querySelector('${toast}').getBoundingClientRect()
+      const room = getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight
+      const header = document.querySelector('[data-slot="mobile-top-bar"]').getBoundingClientRect().bottom
+      return { header, room, top: box.top, bottom: box.bottom, height: box.height }
+    })()`, value => value !== null, toast)
+    expect(sample.header).toBe(75)
+    expect(sample.room).toBe('241px')
+    expect(sample.height).toBeGreaterThan(0)
+    expect(sample.top).toBeGreaterThanOrEqual(sample.header + 12)
+    expect(sample.bottom).toBeLessThanOrEqual(340 - 12)
+    browser.screenshot(join(artifacts, 'toast-room-241-open-390.png'))
+    browser.click(undo)
+    browser.waitForFunction(`document.querySelector('${toast}') === null`)
+    await pollFor(
+      async signal => (await stored('ph-7', signal)).archived === false || undefined,
+      () => 'Undo did not restore ph-7',
+    )
+    browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))
   })
 
   it('Project Finished: a short fast fling archives, timed by input time', async () => {

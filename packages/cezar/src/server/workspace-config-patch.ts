@@ -29,6 +29,9 @@ function applyWorkspaceResources(
   resources: SetWorkspaceConfigInput['resources'],
 ): void {
   if (!resources) return;
+  if (resources.loadAware !== undefined) config.resources.loadAware = resources.loadAware;
+  if (resources.cpuWatermarks) config.resources.cpuWatermarks = resources.cpuWatermarks;
+  if (resources.memoryWatermarks) config.resources.memoryWatermarks = resources.memoryWatermarks;
   if (resources.maxParallel !== undefined) config.resources.maxParallel = resources.maxParallel;
   if (resources.maxMonitoringSessions !== undefined) {
     config.resources.maxMonitoringSessions = resources.maxMonitoringSessions;

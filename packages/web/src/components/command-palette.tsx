@@ -13,7 +13,8 @@ import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
-import { scopeTo, useActiveProjectId, useIsOpen, useNavigate } from '@/lib/project-router'
+import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
+import { scopeTo, useActiveProjectId, useIsOpen, useNavigate, useProjectPath } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
@@ -40,7 +41,8 @@ import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
-import { useBareKeys } from '@/lib/bare-keys'
+import { isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
+import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
 
@@ -335,6 +337,14 @@ export function orderProjects(
   ]
 }
 
+/** Would the New task panel open behind a dialog or a menu? Not counted: the panel itself, which takes
+ *  the focus, and the palette, which closes first. */
+const newTaskIsCovered = () => isOverlayOpen(
+  document,
+  document.querySelector('[data-slot="new-task-panel"]'),
+  document.querySelector('[data-slot="dialog-content"]:has([cmdk-root])'),
+)
+
 export function CommandPalette({
   canCreateTask = true,
   onNavigateHostHref = (href: string) => window.location.assign(href),
@@ -344,19 +354,23 @@ export function CommandPalette({
 } = {}) {
   const [open, setOpen] = React.useState(false)
   const navigate = useNavigate()
+  const toScoped = useProjectPath()
+  const atNewTask = useIsOpen()('/new')
+  const panel = useNewTaskPanelNavigation()
 
   useCommandShortcut('k', () => setOpen((current) => !current))
   const newTask = React.useCallback(() => {
     if (!canCreateTask) return
     setOpen(false)
-    navigate('/new')
-  }, [canCreateTask, navigate])
+    if (newTaskIsCovered()) return
+    const leaves = !atNewTask && (panel?.leavesPage(toScoped('/new')) ?? true)
+    if (!leaves || !unsavedInputBlocksKey()) navigate('/new')
+  }, [canCreateTask, navigate, atNewTask, panel, toScoped])
   // Most browsers reserve ⌘N (new window), so the page rarely sees it. `c`-to-create
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
   useCommandShortcut('n', newTask)
-  const isOpen = useIsOpen()
-  useBareKeys({ 'new-task': canCreateTask && !isOpen('/new') ? newTask : undefined })
+  useBareKeys({ 'new-task': canCreateTask ? newTask : undefined })
 
   React.useEffect(() => {
     const onOpen = () => setOpen(true)
@@ -740,7 +754,7 @@ function paletteResults({ search, answeredSearch, searching, recentlyFinished, g
             value="new task"
             data-slot="palette-view"
             data-nav-to="/new"
-            onSelect={() => go('/new')}
+            onSelect={() => { if (newTaskIsCovered()) close(); else go('/new') }}
           >
             <PlusIcon aria-hidden="true" />
             New task

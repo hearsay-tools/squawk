@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useRef } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 import type { CardViewHost } from '@/components/card-views'
-import { RelativeTime } from '@/components/data-primitives'
+import { DecisionTime } from '@/components/decision-frame'
 import { PillTab } from '@/components/pill-tab'
 import { StatusDot } from '@/components/status-dot'
 import type { DockTab } from '@/lib/card-dock-state'
@@ -22,7 +22,7 @@ export interface NeedsYouCardSelectorProps {
   onSelectTab: (tab: DockTab) => void
 }
 
-function defaultTabTitle(tab: DockTab): string {
+export function defaultTabTitle(tab: DockTab): string {
   if (tab.kind === 'card') return tab.card.title
   if (tab.kind === 'standalone-ask') {
     const first = tab.ask.questions[0]
@@ -31,13 +31,13 @@ function defaultTabTitle(tab: DockTab): string {
   return tab.cards[0]?.card.title || tab.label
 }
 
-function tabKindText(tab: DockTab): string {
+export function tabKindText(tab: DockTab): string {
   if (tab.kind === 'card') return cardKindLabel(tab.card.kind)
   if (tab.kind === 'standalone-ask') return 'Question'
   return tab.count > 1 ? `To do · ${tab.count}` : 'To do'
 }
 
-function tabCreatedAt(tab: DockTab, ask: ThreadAsk | undefined): string | undefined {
+export function tabCreatedAt(tab: DockTab, ask: ThreadAsk | undefined): string | undefined {
   if (tab.kind === 'card') return tab.card.createdAt
   if (tab.kind === 'standalone-ask') {
     return (ask?.id === tab.ask.id ? ask.ts : undefined) ?? tab.ask.ts
@@ -127,13 +127,8 @@ export function NeedsYouCardSelector({
               </span>
               <span className="flex w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="min-w-0 truncate">{kindText}</span>
-                {tab.blocking ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-semantic-amber">
-                    <span aria-hidden="true" className="size-1.5 rounded-full bg-pending" />
-                    Required
-                  </span>
-                ) : null}
-                <RelativeTime iso={createdAt} ago className="ms-auto shrink-0 text-xs text-muted-foreground" />
+                {!tab.blocking ? <span className="shrink-0">Optional</span> : null}
+                <span className="ms-auto shrink-0"><DecisionTime since={createdAt} failed={false} /></span>
               </span>
             </button>
           )

@@ -7,6 +7,7 @@ import type {
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
 
+import { pruneIndexThreads } from '@/lib/last-thread'
 import { isHostPrefixed } from '@/lib/host-context'
 import { getMainHostsRunsIndex } from './client-hosts'
 import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent } from './events'
@@ -92,8 +93,10 @@ export interface RunsIndexSync {
    * false, the sync asks for one fenced reconciliation at once.
    */
   setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
+  /** A shared read uses the same manual cache setter as an optimistic edit. */
+  onSnapshot(listener: (index: RunsIndexResponse) => void): void
   /** Fence a snapshot. Every index snapshot passes here before it reaches the cache. */
-  merge(snapshot: RunsIndexResponse): RunsIndexResponse
+  merge(snapshot: RunsIndexResponse, readAt?: number): RunsIndexResponse
   /**
    * Ask for a full snapshot. At most one runs at a time, plus one trailing request for triggers
    * that arrive while it runs. `hold` waits `RUNS_INDEX_RECONCILE_HOLD_MS` first, to coalesce a
@@ -303,6 +306,7 @@ function invalidateIndexQuery(queryClient: QueryClient, queryKey: readonly unkno
 }
 
 export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
+  let onSnapshot: ((index: RunsIndexResponse) => void) | undefined
   const overlay: IndexOverlay<IndexChange> = createIndexOverlay()
   let queue: QueuedPatch[] = []
   const removed = new Set<string>()
@@ -393,13 +397,19 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     restoreProject(project) {
       removed.delete(project)
     },
-    merge(snapshot) {
+    onSnapshot(listener) { onSnapshot = listener },
+    merge(snapshot, readAt) {
       const current = cached()
-      const result = mergeIndexSnapshot(overlay, snapshot, registryOf(queryClient))
+      const registry = registryOf(queryClient)
+      const result = mergeIndexSnapshot(overlay, snapshot, registry)
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
-      const next = newerCached(current, snapshot, overlay.stream) ?? reuseSnapshotIdentity(current, result.index)
+      const newer = newerCached(current, snapshot, overlay.stream)
+      if (!newer) pruneIndexThreads(result.index, registry, readAt)
+      const next = newer ?? reuseSnapshotIdentity(current, result.index)
+      // A late answer may return the optimistic cache object. It proves nothing about it.
+      if (!newer) onSnapshot?.(next)
       refreshLocalProjectLists(queryClient, current, next)
       return next
     },

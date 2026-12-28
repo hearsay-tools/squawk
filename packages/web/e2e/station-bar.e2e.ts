@@ -30,8 +30,9 @@ beforeAll(async () => {
     import { StationBar } from '../../src/components/station-bar/station-bar';
     import { visibleNavItems, workspaceNavItems } from '../../src/components/nav-items';
     import '../../src/styles/index.css';
-    const since = minutes => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString();
-    const decision = (key, minutes) => ({ key, title: 'Fix the flaky address validator test', kind: 'Permission', since: since(minutes), askedAt: since(minutes) });
+    // Days: a shown age cannot change while a test runs.
+    const since = days => new Date(Date.now() - days * 86_400_000).toISOString();
+    const decision = (key, days) => ({ key, title: 'Fix the flaky address validator test', kind: 'Permission', since: since(days), askedAt: since(days) });
     const waiting = [decision('a', 14), decision('b', 6), decision('c', 2)];
     const base = { project: { id: 'parcel-pilot', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working',
       counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0 }, host: null, onTower: false };
@@ -116,7 +117,7 @@ describe('the width of the bar', () => {
     open('full', 1600)
     expect(measure()).toEqual({
       drop: '', height: 48, misplaced: [], cut: [], scrolls: false, search: 280,
-      stations: ['Tower3· 14m', 'In flight9', 'Hangar1', 'Intake'],
+      stations: ['Tower3· 14d', 'In flight9', 'Hangar1', 'Intake'],
       labels: ['ppparcel-pilot21elsewhere', 'night-owl offline', 'New task', 'Ground'],
     })
   })

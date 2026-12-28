@@ -24,6 +24,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createWorkflow, deleteWorkflow, parseWorkflow, postPlan } from '@/api/client'
+import { useQueryScope } from '@/api/project-scope-context'
 import { queryKeys, useRunnerSkills, useUiState, useWorkflows } from '@/api/queries'
 import type { WorkflowDef, WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -144,6 +145,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const workflowsQuery = useWorkflows()
   const skillsQuery = useRunnerSkills()
   const uiStateQuery = useUiState()
+  const projectId = useQueryScope()
   const queryClient = useQueryClient()
 
   const delegation = useWorkflowDelegationState()
@@ -212,7 +214,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   // hard-fails — a degraded answer comes back as a one-step plan with `fallback: true`, which we
   // surface as a dim note instead of an error.
   const autoPlan = useMutation({
-    mutationFn: (task: string) => postPlan(task),
+    mutationFn: (task: string) => postPlan(task, projectId),
     onSuccess: (plan) => {
       setDraft((current) => {
         const base = current ?? emptyDraft()
@@ -238,7 +240,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       createWorkflow({
         ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? [], draft ?? undefined),
         ...(overwrite ? { overwrite: true } : {}),
-      }),
+      }, projectId),
     onSuccess: (saved, _overwrite, sent) => {
       setConfirmOverwrite(false)
       if (sent) delegation.resetIfRevision(sent.grantRevision)

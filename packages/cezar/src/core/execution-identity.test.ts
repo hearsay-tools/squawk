@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { sealTestRunners } from './runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
@@ -160,6 +161,28 @@ describe('pi and omp worker accounts', () => {
 
   const profile = (provider: 'pi' | 'omp', id: string, path: string): ResolvedAgentProfile =>
     ({ id, provider, label: id, configDir: path, path, isDefault: id === 'default' });
+
+  it('reads legacy evidence without granting discovery and allows a strict-reader rollback', () => {
+    const oldBinding = z.object({ provider: z.literal('pi'), profileId: z.literal('default') }).strict();
+    const legacy = { provider: 'pi' as const, profileId: 'default' };
+    const execs = { identityPath: (id: string) => join(root, `${id}.identity.json`) };
+    const record = (account: AcceptedWorkerIdentity['account']) => ({ kind: 'accepted' as const, account, grants: {},
+      steps: [{ stepId: 'first', account, grants: {} }] });
+    updateWorkerIdentity(execs, 'legacy', record(legacy));
+    expect(readWorkerIdentity(execs, 'legacy')).toEqual(record(legacy));
+    const selected = captureWorkerAccount(profile('pi', 'default', root), { HOME: root }, root)!;
+    updateWorkerIdentity(execs, 'current', record(selected));
+    const current = acceptedWorkerIdentitySchema.parse(readWorkerIdentity(execs, 'current'));
+    expect(current.account.providerDiscoveryHome).toBe(root);
+    expect(workerStepIdentity(current, 'first').account.providerDiscoveryHome).toBe(root);
+    for (const account of [current.account, ...current.steps!.map(step => step.account)]) {
+      expect(oldBinding.safeParse(account).success).toBe(false);
+      delete account.providerDiscoveryHome;
+      expect(oldBinding.parse(account)).toEqual(legacy);
+    }
+    updateWorkerIdentity(execs, 'current', current);
+    expect(readWorkerIdentity(execs, 'current')).toEqual(record(legacy));
+  });
 
   it('pins a pi account to its folder and spawns it there', () => {
     const dir = join(root, 'pi-work'); mkdirSync(dir);

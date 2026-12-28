@@ -89,3 +89,17 @@ export const runsIndexResponseSchema = z.object({
   eventSeq: z.number().int().nonnegative(),
 });
 export type RunsIndexResponse = z.infer<typeof runsIndexResponseSchema>;
+
+/** A local calendar boundary, sent as UTC. Bound work to the last two days. */
+export const finishedSinceQuerySchema = z.object({
+  projectId: z.string().min(1).optional(),
+  since: z.iso.datetime().refine(value => {
+    const age = Date.now() - Date.parse(value);
+    return age >= -5 * 60_000 && age <= 48 * 3600_000;
+  }),
+});
+export const finishedSinceResponseSchema = z.union([
+  z.object({ unavailable: z.literal(true) }),
+  z.object({ count: z.number().int().nonnegative(), costUsd: z.number().optional() }),
+]);
+export type FinishedSinceResponse = z.infer<typeof finishedSinceResponseSchema>;

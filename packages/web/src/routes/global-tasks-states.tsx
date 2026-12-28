@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Link } from 'react-router'
 import { XIcon } from '@/components/design-icons'
 import { AlertCircleIcon } from 'lucide-react'
-import type { HostSearchUnanswered, HostState, ProjectsResponse } from '@open-mercato/cezar-api-client'
+import type { HostSearchUnanswered, HostState } from '@open-mercato/cezar-api-client'
 import { RelativeTime } from '@/components/data-primitives'
 import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill, HostStatePill } from '@/components/host-state-pill'
@@ -15,6 +15,8 @@ import { scopeTo } from '@/lib/project-router'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
 import type { ExtraHostSearchHit } from './global-tasks-hosts'
+
+export { defaultNewTaskProject } from '@/lib/default-new-task-project'
 
 export interface HostIndexStatusEntry {
   id: string
@@ -215,13 +217,6 @@ export function TruncatedNotice({ projects, perProjectLimit }: { projects: reado
       {projects.join(', ')} are in that project&rsquo;s own Finished page.
     </p>
   )
-}
-
-/** Pick the default project for workspace-level "New task" buttons. */
-export function defaultNewTaskProject(registry: ProjectsResponse | undefined): string | null | undefined {
-  if (registry === undefined) return undefined
-  if (registry.bootProject !== null) return registry.bootProject
-  return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
 }
 
 /** Alert banner listing workspace projects whose runs could not be read. */

@@ -32,6 +32,8 @@ const OTHER = { id: 'e2e-mobile-other', name: 'e2e mobile other' }
 /** A task of the open project that waits; `mobile-waits` is the other one. */
 const OPEN_TASK = 'mobile-open'
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+/** The age reads `2d` for the next 24 hours, so it cannot change while the file runs. */
+const STABLE_AGE_MS = 2 * 86_400_000
 const record = (id: string, status: RunRecord['status'], extra: Partial<RunRecord> = {}) => ({
   id,
   title: `mobile ${id}`,
@@ -50,7 +52,7 @@ beforeAll(async () => {
     (rootOf) => {
       seedRuns(rootOf('boot'), [
         record(OPEN_TASK, RUN_STATUS.review, { title: 'Make the receipt parser faster', finishedAt: ago(12 * 60_000) }),
-        record('mobile-waits', RUN_STATUS.review, { title: 'Fix the flaky address validator test', finishedAt: ago(42 * 60_000) }),
+        record('mobile-waits', RUN_STATUS.review, { title: 'Fix the flaky address validator test', createdAt: ago(STABLE_AGE_MS), finishedAt: ago(STABLE_AGE_MS) }),
       ])
       seedRuns(rootOf(OTHER.id), [
         record('mobile-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
@@ -148,12 +150,12 @@ describe('the phone shell at 390×844', () => {
       openProject('/needs-you')
       const picture = (name: string) => browser.screenshot(`${artifactsDir}/phone-shell-${name}-${theme}.png`, { viewport: true })
       // Two tasks wait, with one decision each: the tab and the row of the open project say so.
-      expect(browser.waitForValue(`document.querySelector('${TAB_BAR} [data-tab="/needs-you"]')?.getAttribute('aria-label')`, (words: string | null) => words !== null)).toBe('Tower, 2 decisions wait, the oldest for 42 minutes')
+      expect(browser.waitForValue(`document.querySelector('${TAB_BAR} [data-tab="/needs-you"]')?.getAttribute('aria-label')`, (words: string | null) => words !== null)).toBe('Tower, 2 decisions wait, the oldest for 2 days')
       picture('list')
 
       openSwitchSheet(browser)
       const row = `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${projectId}"]`
-      expect(browser.waitForValue(`[document.querySelector('${row} [data-slot="elsewhere-counts"]')?.textContent, document.querySelector('${row} [data-slot="switch-age"]')?.textContent]`)).toEqual(['2', '42m'])
+      expect(browser.waitForValue(`[document.querySelector('${row} [data-slot="elsewhere-counts"]')?.textContent, document.querySelector('${row} [data-slot="switch-age"]')?.textContent]`)).toEqual(['2', '2d'])
       // The branch is whole: it ends before the place where the line would draw its ellipsis.
       expect(browser.waitForValue(`(() => {
         const branch = document.querySelector('${row} [data-slot="switch-branch"]')

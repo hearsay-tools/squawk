@@ -185,6 +185,7 @@ export class FakeRunManager implements ProjectRunManager {
     return true;
   }
 
+  queueStatus() { return { reason: null }; }
   finishBlockedReason(): string | undefined { return undefined; }
   adoptOrphanedRun(): Promise<false> { return Promise.resolve(false); }
   sendMessage(): boolean { return false; }

@@ -100,6 +100,11 @@ describe('the runner kit', () => {
       logLevel: 'silent',
     });
     const runtimeInputs = new Set(Object.keys(runtimeResult.metafile.inputs).map(p => relative(srcRoot, join(srcRoot, p))));
+    const providerModules = [join('core', 'provider-key-names.ts'), join('core', 'config-content.ts')];
+    expect({
+      index: providerModules.filter(file => inputs.has(file)),
+      runtime: providerModules.filter(file => runtimeInputs.has(file)),
+    }).toEqual({ index: [], runtime: [] });
     for (const isolated of [
       'agent-config/model-settings/shared.ts',
       'managed-install/cli-storage.ts',

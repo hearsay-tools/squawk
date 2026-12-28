@@ -125,62 +125,19 @@ describe('ompTools', () => {
     expect(ompTools(UNSET_TOOL_GRANT, { exclude: ['todo'] })).toEqual({ flag: null, tools: [], dropped: [] });
   });
 
-  it('exclude narrows before the Squawk tools are appended, so it never turns --no-tools into a CI-only list', () => {
-    expect(ompTools(explicitToolGrant(['TodoWrite']), { squawkTools: true, exclude: ['todo'] })).toEqual({ flag: 'no-tools', tools: [], dropped: [] });
-    expect(ompTools(explicitToolGrant(['Read', 'TodoWrite']), { squawkTools: true, exclude: ['todo'] }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
-  });
-
   it('undefined passes no flag, [] passes --no-tools, all-dropped passes --no-tools', () => {
     expect(ompTools(UNSET_TOOL_GRANT, {}).flag).toBeNull();
     expect(ompTools(explicitToolGrant([]), {}).flag).toBe('no-tools');
     expect(ompTools(explicitToolGrant(['NotebookEdit']), {})).toMatchObject({ flag: 'no-tools', dropped: ['NotebookEdit'] });
   });
 
-  it('squawkTools admits the preview tools by default, as the extension registers them, and drops them when Preview is off', () => {
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '0', HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '1', HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
-    expect(ompTools(explicitToolGrant(['Read']), { env: { HSQ_PREVIEW: '1' } }).tools).toEqual(['read']);
-  });
-
-  // hearsay-tools/cezarion#1465: the schedule tools are present by default and honor the opt-out.
-  it('squawkTools admits schedule tools by default and honors HSQ_AUTOMATIONS=0', () => {
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: {} }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop']);
-  });
-
-  // hearsay-tools/squawk#4808: task_* session tools match GET /api/v1/tools and gate on task credentials.
-  it('squawkTools admits session task_* tools only when task credentials are present', () => {
-    const withCreds = ompTools(explicitToolGrant(['Read']), {
-      squawkTools: true,
-      env: {
-        HSQ_AUTOMATIONS: '0',
-        HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
-        HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
-      },
-    }).tools;
-    expect(withCreds).toEqual([
-      'read',
-      'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop',
-      'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result',
-      'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start',
-    ]);
-    const withoutCreds = ompTools(explicitToolGrant(['Read']), {
-      squawkTools: true,
-      env: { HSQ_AUTOMATIONS: '0' },
-    }).tools;
-    expect(withoutCreds).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop']);
-  });
-
-  it('bashAllowlist drops bash; squawkTools appends the Squawk tools', () => {
+  it('bashAllowlist drops bash only when nonempty', () => {
     expect(ompTools(explicitToolGrant(['Read', 'Bash'], ['npm test']), {}).tools).toEqual(['read']);
     expect(ompTools(explicitToolGrant(['Read', 'Bash'], []), {}).tools).toEqual(['read', 'bash']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
   });
 
-  it('fails closed when every granted tool is narrowed away, and adds no Squawk tool to --no-tools', () => {
-    expect(ompTools(explicitToolGrant(['Bash'], ['npm test']), { squawkTools: true })).toEqual({ flag: 'no-tools', tools: [], dropped: [] });
+  it('fails closed when every granted tool is narrowed away', () => {
+    expect(ompTools(explicitToolGrant(['Bash'], ['npm test']), {})).toEqual({ flag: 'no-tools', tools: [], dropped: [] });
   });
 
   // hearsay-tools/cezarion#2279: governed sessions keep OMP's subagent tools.
@@ -234,8 +191,24 @@ describe('buildOmpArgs', () => {
       '--mode', 'rpc',
       '--extension', expect.stringMatching(/runners\/omp\/omp-ci-wait\.mjs$/),
       '--append-system-prompt', 'S',
-      '--tools', 'read,edit,write,grep,glob,bash,squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_action,squawk_report,squawk_preview_serve,squawk_preview_stop,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks',
+      '--tools', 'read,edit,write,grep,glob,bash',
     ]);
+  });
+
+  it('keeps extension tools out of --tools with task credentials and on retry', () => {
+    const spec = {
+      ...base,
+      squawkTools: ciServer,
+      toolGrant: explicitToolGrant(['Read', 'Subagent', 'squawk_ask', 'squawk_wait', 'squawk_done', 'task_start']),
+      env: {
+        HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+        HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
+      },
+    };
+    const prefix = ['--mode', 'rpc', '--extension', expect.stringMatching(/runners\/omp\/omp-ci-wait\.mjs$/)];
+    expect(buildOmpArgs(spec)).toEqual([...prefix, '--tools', 'read,task']);
+    expect(buildOmpArgs(spec, ['task'])).toEqual([...prefix, '--tools', 'read']);
+    expect(buildOmpArgs(spec, ['read', 'task'])).toEqual([...prefix, '--no-tools']);
   });
 
   it('passes no tools flag without allowedTools, --no-tools for an empty grant, and no auto effort', () => {
@@ -354,6 +327,16 @@ describe('OmpRunner session over the mock', () => {
       { id: 'cezar-event-filter', type: 'set_event_filter', events: null, messageUpdates: 'delta' },
       { type: 'prompt', id: 'cezar-prompt-1', message: 'inspect the working tree' },
     ]);
+  });
+
+  it('never sends a prompt when OMP reports ready without the Squawk extension', async () => {
+    const session = new OmpRunner({ bin: MOCK }).startSession(spec('opening', {
+      squawkTools: ciServer, env: { HSQ_MOCK_OMP_EXTENSION_FAILED: '1' },
+    }), undefined, { autoEndAfterFirstTurn: true });
+    expect(session.sendMessage([{ type: 'text', text: 'queued' }])).toBe(true);
+    await expect(session.result).rejects.toThrow('Squawk extension missing required tools: squawk_wait, squawk_ask, squawk_done');
+    expect(lines('commands.ndjson')[0]).toMatchObject({ type: 'get_state', dumpTools: true });
+    expect(lines('commands.ndjson').filter(command => command.type === 'prompt')).toEqual([]);
   });
 
   it('streams text, tools and one turn-end for the baseline turn', async () => {

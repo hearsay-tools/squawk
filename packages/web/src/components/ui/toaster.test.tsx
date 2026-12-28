@@ -67,8 +67,84 @@ describe('Toaster', () => {
     const className = document.querySelector('[data-slot="toaster"]')!.className
     expect(className).toContain('md:top-[calc(64px+env(safe-area-inset-top))]')
     expect(className).toContain('right-[calc(16px+env(safe-area-inset-right))]')
-    // Below `md` the stack sits under the app shell's 56px header.
-    expect(className).toContain('top-[calc(66px+env(safe-area-inset-top))]')
+  })
+
+  it('anchors above the phone tabs instead of covering the top bar', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 844)
+    try {
+      render(<><nav data-slot="mobile-tab-bar" /><Toaster /></>)
+      screen.getByRole('navigation').getBoundingClientRect = () => new DOMRect(0, 790, 390, 54)
+      act(() => toast('Added to the queue'))
+      const stack = screen.getByRole('status').parentElement!
+      expect(stack.style.bottom).toContain('66px')
+      expect(stack.style.top).toBe('')
+      expect(stack.className).toContain('env(safe-area-inset-bottom)')
+      act(() => {
+        toast('Long details\n'.repeat(30), { action: { label: 'Undo', onAction: vi.fn() } })
+        toast('Archived', { action: { label: 'Restore', onAction: vi.fn() } })
+      })
+      expect(stack.style.maxHeight).not.toBe('')
+      expect(stack.className).toContain('max-md:overflow-y-auto')
+      expect(screen.getByRole('region').className).toContain('--toast-room')
+      expect(screen.getByRole('region').className).toContain('max-md:overscroll-auto')
+      expect(screen.getAllByRole('button')).toHaveLength(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reserves the rendered stack height above a tall sheet until dismissal', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 300)
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 87, 190, 66))
+    try {
+      render(<><div role="dialog" data-swipe-phase="idle" data-state="open" /><Toaster /></>)
+      const sheet = screen.getByRole('dialog')
+      Object.defineProperty(sheet, 'offsetHeight', { value: 241 })
+      act(() => toast('Saved'))
+      const bottom = screen.getByRole('status').getBoundingClientRect().bottom
+      expect(window.innerHeight - parseFloat(sheet.style.maxBlockSize) - bottom).toBe(12)
+      act(() => vi.advanceTimersByTime(5200))
+      expect(sheet.style.maxBlockSize).toBe('')
+    } finally {
+      rect.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['animationend', 'animationcancel'] as const)('releases a retained cap on %s after Toaster unmounts', (eventName) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 300)
+    const sheet = document.createElement('div')
+    sheet.dataset.swipePhase = 'idle'
+    sheet.dataset.state = 'open'
+    sheet.style.bottom = '0px'
+    Object.defineProperty(sheet, 'offsetHeight', { value: 400, configurable: true })
+    document.body.append(sheet)
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === sheet) return new DOMRect(0, 0, 390, 300)
+      if (this.dataset.slot === 'toaster') return new DOMRect(0, 0, 390, 100)
+      return new DOMRect()
+    })
+    try {
+      const { unmount } = render(<Toaster />)
+      act(() => toast('Saved'))
+      sheet.dataset.state = 'closed'
+      sheet.getAnimations = () => [{ animationName: 'exit', playState: 'running' }] as unknown as CSSAnimation[]
+      unmount()
+      expect(sheet.style.maxBlockSize).not.toBe('')
+      sheet.getAnimations = () => []
+      const child = sheet.appendChild(document.createElement('span'))
+      child.dispatchEvent(new Event(eventName, { bubbles: true }))
+      expect(sheet.style.maxBlockSize).not.toBe('')
+      sheet.dispatchEvent(new Event(eventName))
+      expect(sheet.style.maxBlockSize).toBe('')
+    } finally {
+      rects.mockRestore()
+      vi.unstubAllGlobals()
+      sheet.remove()
+    }
   })
 
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
@@ -171,7 +247,7 @@ describe('Toaster', () => {
     expect(region.textContent).toBe(message)
     expect(region.tabIndex).toBe(0)
     expect(region.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['whitespace-pre-line', 'overflow-y-auto', 'overscroll-contain']),
+      expect.arrayContaining(['whitespace-pre-line', 'overflow-y-auto', 'overscroll-contain', 'max-h-[min(60vh,360px)]']),
     )
     expect(toastEl.className.split(/\s+/)).not.toContain('overflow-y-auto')
 

@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { HostProjectsEntry } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
 import { mainQueryKeys } from '@/api/hosts'
 import { resetToasts } from '@/components/ui/toaster'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { hostScopedStorageKey } from '@/lib/host-storage'
+import { addNewTaskAttachment, newTaskContentKey } from '@/lib/new-task-content'
 
 import {
   clearForeignHostDraftHandoffs,
@@ -17,6 +19,7 @@ import {
   resetDraft,
   writeVerifiedHostDraftHandoff,
 } from './new-task-draft'
+import { CHECK_IN_FLIGHT } from './new-task-request'
 import {
   resolveRunOnTargets,
   setHostBackNavigatorForTests,
@@ -35,7 +38,7 @@ import {
   SHARED_IDENTITY,
   waitForRunOnPill,
 } from './new-task-run-on.testkit'
-import { PROVIDERS_NONE, textarea } from './new-task.testkit'
+import { pillReady, PROVIDERS_NONE, textarea } from './new-task.testkit'
 
 beforeEach(() => {
   resetDraft()
@@ -307,6 +310,31 @@ describe('Run on at the root composer', () => {
   })
 })
 
+describe('a start on a host that does not answer', () => {
+  afterEach(() => resetHostConnectionForTests())
+
+  it('still warns that the task may be there when the host is back', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    serveRunOn({
+      hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')],
+      onCreateRun: () => Promise.reject(new TypeError('Failed to fetch')),
+    })
+    renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: null })
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    await pillReady()
+    fireEvent.change(textarea(), { target: { value: 'Fix the header' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+    const warning = async () => (await screen.findByRole('alert')).textContent
+    expect(await warning()).toContain(CHECK_IN_FLIGHT)
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable'); reportHostGatewayError('remote-b', 'host-unreachable') })
+    act(() => { reportHostConnected('remote-b') })
+    expect(await warning()).toContain(CHECK_IN_FLIGHT)
+    expect(textarea().value).toBe('Fix the header')
+    fireEvent.change(textarea(), { target: { value: 'Fix the footer' } })
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
 describe('Run on arrival at the host composer', () => {
   it('hides Run on under a host prefix with zero /api/v1/hosts/projects calls, auto-takes handoff once in StrictMode, and clears unchanged root draft', async () => {
     initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
@@ -363,6 +391,24 @@ describe('Run on arrival at the host composer', () => {
       renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: null })
       await waitFor(() => expect(textarea().value).toBe('Live host draft\n\nMoved text'))
     }
+  })
+
+  it.each([
+    { name: 'taken without a question', own: '', action: null, files: 0 },
+    { name: 'that replaces the draft', own: 'Live host draft', action: 'run-on-replace', files: 0 },
+    { name: 'that is appended', own: 'Live host draft', action: 'run-on-append', files: 1 },
+  ])('an arrival $name goes with $files files of the earlier task', async ({ own, action, files }) => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    seedDraftStorage('remote-b', 'remote-proj', { text: own })
+    writeVerifiedHostDraftHandoff('remote-b', 'remote-proj', { text: 'Moved text', rootProjectId: null, rootUrlProjectId: 'local-app' })
+    serveRunOn({ hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')] })
+    addNewTaskAttachment(newTaskContentKey('remote-proj'), { name: 'notes.txt', isImage: false, mediaType: 'text/plain', data: 'bm90ZXM=' })
+
+    renderComposerAt('/p/remote-proj/new', { strictMode: true, draftScopeProjectId: 'remote-proj' })
+    if (action) fireEvent.click((await screen.findByRole('alertdialog')).querySelector(`[data-slot="${action}"]`)!)
+    await waitFor(() => expect(textarea().value).toContain('Moved text'))
+    expect(screen.queryAllByRole('button', { name: 'Remove notes.txt' })).toHaveLength(files)
+    expect(screen.queryAllByText('The file of your earlier task was removed.')).toHaveLength(1 - files)
   })
 
   it('keeps handoff and root draft and shows an error when host localStorage write fails on arrival', async () => {

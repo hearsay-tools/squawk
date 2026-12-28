@@ -1,8 +1,10 @@
+import { hostFeed, sample } from '../workspace/admission.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import '../core/created-runners.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { buildCodexAppServerEnv } from '../runners/codex/codex-app-server-transport.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
 import { Home } from '../home/home.ts';
@@ -17,7 +19,7 @@ import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
 import { registerProject } from '../workspace/projects.ts';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -733,6 +735,86 @@ it('P6-37 held task fails a native skill removed before discovery', async () => 
   await waitForSkillFailure(target.id, 1);
 });
 
+it('requeues a root lease waiter on late pressure and releases its provisional count', async () => {
+  initGit();
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 2, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const head = await heldHead();
+  const target = manager.startRun(acceptedWorkflow, { task: 'target', worktree: false });
+  // bound: wait for the real lease to park the second execution.
+  await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'root-lease');
+  host.publish(sample(.85, .5));
+  manager.cancel(head);
+  // bound: wait for the parked task to return to the line after losing capacity.
+  await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'host-cpu' && semaphore.busy() === 0);
+  // bound: the queue reason proves the waiter has rejoined the line.
+  expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(opened).toHaveLength(1);
+  host.publish(sample(.65, .7));
+  await waitForOpen(target.id, 2);
+});
+
+it('requeues a Continue when pressure rises during a lease wait without losing its attachments or lease', async () => {
+  initGit();
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 2, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const target = await heldHead();
+  await finishInitial(target);
+  const blocker = manager.startRun(acceptedWorkflow, { task: 'blocker', worktree: false });
+  await waitForOpen(blocker.id, 2);
+  const images = [pastedImage('preserved')];
+  expect(manager.continueRun(target, { text: 'retain this message', images })).toEqual({ ok: true });
+  // bound: wait until the resume actually waits on the root lease.
+  await waitForProduct(manager, store, () => manager.queueReason(target) === 'root-lease');
+  host.publish(sample(.4, .9));
+  manager.cancel(blocker.id);
+  // bound: check the stable line state after relinquishing the provisional slot.
+  await waitForProduct(manager, store, () => manager.queueReason(target) === 'host-memory' && semaphore.busy() === 0);
+  host.publish(sample(.2, .2));
+  const resumed = await waitForOpen(target, 3);
+  expect(resumed.images).toEqual(images);
+  expect(resumed.userPrompt).toContain('retain this message');
+});
+
+it('queues direct human Continue under the default count cap and launches its payload once', async () => {
+  const target = await heldHead();
+  await finishInitial(target);
+  const blocker = manager.startRun(acceptedWorkflow, { task: 'blocker', worktree: false });
+  await waitForOpen(blocker.id, 2);
+  expect(semaphore.admission().mode).toBe('disabled');
+  const images = [pastedImage('queued direct Continue')];
+  expect(manager.continueRun(target, { text: 'keep this input', images })).toEqual({ ok: true });
+  expect(manager.queueReason(target)).toBe('count-cap');
+  expect(opened).toHaveLength(2);
+  manager.cancel(blocker.id);
+  const resumed = await waitForOpen(target, 3);
+  expect(resumed.images).toEqual(images);
+  expect(resumed.userPrompt).toContain('keep this input');
+  await semaphore.release();
+  expect(opened.filter(spec => spec.userPrompt.includes('keep this input'))).toHaveLength(1);
+});
+
+it('retains a human Continue and gives it the first slot after host pressure clears', async () => {
+  manager.dispose();
+  const host = hostFeed(sample(.2, .2));
+  semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { maxParallel: 1, loadAware: true } });
+  manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+  const target = await heldHead();
+  await finishInitial(target);
+  host.publish(sample(.3, .9));
+  const fresh = manager.startRun(acceptedWorkflow, { task: 'fresh', worktree: false });
+  expect(manager.continueRun(target, { text: 'human follow up' })).toEqual({ ok: true });
+  expect(manager.queueReason(target)).toBe('host-memory');
+  host.publish(sample(.2, .5));
+  const resumed = await waitForOpen(target, 2);
+  expect(resumed.userPrompt).toContain('human follow up');
+  expect(manager.queueReason(fresh.id)).toBe('count-cap');
+});
+
 it('P6-17 P6-33 pump keeps a runnerless recovered task behind the current default account hold', async () => {
   config({ defaultRunner: 'codex' });
   const holder = store.createRun({ title: 'holder', task: 'hold', workflow: 'accepted', runner: 'codex', steps: [] });
@@ -747,6 +829,33 @@ it('P6-17 P6-33 pump keeps a runnerless recovered task behind the current defaul
   await semaphore.release();
   await waitForOpen(target.id, 1);
   expect(store.getRun(target.id)?.runner).toBe('codex');
+});
+
+it('binds only the selected account at controller launch and rereads declarations on Continue', async () => {
+  const account = mkdtempSync(join(realpathSync(tmpdir()), 'cez-selected-codex-'));
+  try {
+    vi.stubEnv('HOME', account);
+    vi.stubEnv('CODEX_HOME', account);
+    vi.stubEnv('HSQ_AGENT_ENV_FULL', '0');
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', '');
+    vi.stubEnv('EXAMPLE_FIRST', 'first');
+    vi.stubEnv('EXAMPLE_SECOND', 'second');
+    runnerHook.runner = { ...runnerHook.runner!, backend: 'codex' };
+    const declare = (name: string) => writeFileSync(join(account, 'config.toml'), `[model_providers.custom]\nenv_key = "${name}"\n`);
+    declare('EXAMPLE_FIRST');
+    const target = manager.startRun(acceptedWorkflow, { task: 'target', runner: 'codex', worktree: false });
+    const first = await waitForOpen(target.id, 1);
+    expect(first.env?.EXAMPLE_FIRST).toBeUndefined();
+    expect(buildCodexAppServerEnv(first.env).EXAMPLE_FIRST).toBe('first');
+    await finishInitial(target.id);
+    declare('EXAMPLE_SECOND');
+    expect(manager.continueRun(target.id, { text: 'Continue' }, true)).toEqual({ ok: true });
+    const resumed = await waitForOpen(target.id, 2);
+    expect(resumed.resume).toBe(true);
+    const env = buildCodexAppServerEnv(resumed.env);
+    expect(env.EXAMPLE_FIRST).toBeUndefined();
+    expect(env.EXAMPLE_SECOND).toBe('second');
+  } finally { rmSync(account, { recursive: true, force: true }); }
 });
 
 it('P6-35 Continue worker identity wins over a conflicting recorded account', async () => {
@@ -815,6 +924,7 @@ it('P6-17 P6-33 startup rechecks an account hold added after dequeue', async () 
   await waitForProduct(manager, store, () => opened.length > 0 || store.eventLog.readEvents(target.id).some(event => event.type === 'note' && String(event.message).includes('this agent account is waiting')));
   expect(opened).toHaveLength(0);
   expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(manager.queueReason(target.id)).toBe('account-hold');
   setRunStatus(store, holder, 'failed', { autoResumeAt: undefined });
   await semaphore.release();
   await waitForOpen(target.id, 1);
@@ -835,6 +945,7 @@ it('P6-17 P6-33 startup rechecks an account hold after the repository-root lease
   await waitForProduct(manager, store, () => opened.length > 1 || store.eventLog.readEvents(target.id).some(event => event.type === 'note' && String(event.message).includes('this agent account is waiting')));
   expect(opened).toHaveLength(1);
   expect(store.getRun(target.id)?.status).toBe('queued');
+  expect(manager.queueReason(target.id)).toBe('account-hold');
   setRunStatus(store, holder, 'failed', { autoResumeAt: undefined });
   await semaphore.release();
   await waitForOpen(target.id, 2);

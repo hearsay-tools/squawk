@@ -67,7 +67,7 @@ export async function crashAfterContinue(repoRoot: string, dataDir: string, runI
     const home = Home.sandbox(process.env.HSQ_HOME);
     const input = JSON.parse(process.argv[1]);
     const store = RunStore.open(input.dataDir, { keepLive: true });
-    const semaphore = new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } });
+    const semaphore = new WorkspaceSemaphore({ home, initial: { maxParallel: input.mode === 'capacity' ? 0 : 1 } });
     const manager = new RunManager(store, input.repoRoot, { acquireCiResources: acquireInertCiResources, home, createRunner, semaphore });
     const accepted = manager.continueRun(input.runId, { text: 'read my durable continuation brief', images: input.images }, input.mode === 'capacity');
     if (!accepted.ok) throw new Error(accepted.error);

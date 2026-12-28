@@ -48,9 +48,9 @@ export function ConversationStatus({ status, className }: { status: Conversation
 }
 
 /** The send time, when the message carries one the clock can show. */
-export function SentTime({ at, className }: { at: string | undefined; className?: string | undefined }) {
+export function SentTime({ at, className, labeled }: { labeled?: boolean; at: string | undefined; className?: string | undefined }) {
   if (at === undefined || clockLabel(at) === undefined) return null
-  return <span className={cn('shrink-0 whitespace-nowrap', className)}><MessageTime ts={at} /></span>
+  return <span className={cn('shrink-0 whitespace-nowrap', className)}>{labeled ? <span className="text-xs text-soft-foreground">Sent </span> : null}<MessageTime ts={at} /></span>
 }
 
 export function ConversationCardBody({ batch, runId, heading, explanations, taskTitles }: {
@@ -112,7 +112,7 @@ function ConversationHistoryLine({ message, runId, recipient = false }: { messag
   const { targets } = useContext(ConversationNavigation)
   const request = message.requestId ? targets.get(message.requestId)?.message : undefined
   const history = conversationHistory(message, conversationDirection(message, runId), request?.createdAt ?? request?.recordedAt)
-  const parts = recipient ? history.slice(1) : history
+  const parts = recipient || message.moved ? history.slice(1) : history
   return (
     <p data-slot="conversation-history" className={cn('min-w-0 leading-relaxed [overflow-wrap:anywhere]', recipient ? 'basis-full pb-1 @max-[560px]:order-2' : 'flex-auto py-1')}>
       {parts.map((part, index) => (

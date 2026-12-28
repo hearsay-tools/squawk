@@ -86,3 +86,22 @@ describe('runStatusLine', () => {
     expect(runStatusLine(run('waiting', { waits: [ciEntry(), openHumanWait()] }), { now }).label).toBe('Needs you')
   })
 })
+
+describe('queue reasons', () => {
+  it('shows a live admission reason without changing the status label or timer', () => {
+    const line = runStatusLine(run('queued', { waits: [timerEntry()] }), { now, queueReason: 'host-cpu', queuePosition: 2 })
+    expect(line.label).toBe('Queued #2')
+    expect(line.reason).toBe('Waiting for host CPU')
+    expect(line.nextCheck).toBeDefined()
+    expect(statusLineText(line)).toContain('Waiting for host CPU')
+  })
+
+  it('explains a running task waiting for its folder', () => {
+    expect(runStatusLine(run('running'), { queueReason: 'root-lease' }).reason).toBe('Waiting for working folder')
+  })
+
+  it('clears a stale reason on a terminal run', () => {
+    const line = runStatusLine(run('done'), { now, queueReason: 'count-cap' })
+    expect(line.reason).toBeUndefined()
+  })
+})

@@ -1,5 +1,6 @@
 import { useState, type ComponentPropsWithoutRef, type MouseEvent } from 'react'
 import { useHref, useInRouterContext, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router'
+import { pageEntryKey } from '@/lib/new-task-panel'
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { useSplitWorkbench, type SplitWorkbench } from './preview/preview-state'
 
@@ -48,5 +49,5 @@ const plainClick = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 
 export function followInApp(event: MouseEvent<HTMLAnchorElement>, navigate: NavigateFunction, href: string, from: Location): void {
   if (!plainClick(event)) return
   event.preventDefault()
-  void navigate(href, { state: { readerFrom: from.pathname + from.search, filesRestoreKey: from.key } })
+  void navigate(href, { state: { readerFrom: from.pathname + from.search, filesRestoreKey: pageEntryKey(from) } })
 }

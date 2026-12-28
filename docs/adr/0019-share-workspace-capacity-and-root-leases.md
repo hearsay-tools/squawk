@@ -15,6 +15,16 @@ Runs that execute in the repository root take a separate exclusive tree lease. A
 returns scheduling capacity without presenting a human wait. The holder keeps the tree across
 idle turns because its next input can write immediately. Worktree runs can use other slots.
 
+When enabled, global load checks hold new starts at either high threshold until both readings
+reach or fall below their low thresholds. Missing, partial or six-second-old samples leave only
+count checks for capacity. Linux uses host and applicable cgroup v2 measurements; macOS and
+Windows use OS readings. Other platforms have no load measurements.
+
+Settings show the semaphore’s cached decision separately from the saved thresholds. The task
+page reads one current queue reason, including a root lease wait on a running task. Neither
+read starts sampling, changes hysteresis, builds a cold project manager or stores run data.
+An unreachable status endpoint means unknown, not a decision to allow starts.
+
 ## Considered Options
 
 - **Pump only the manager that released a slot.** Rejected because another project’s queue can remain idle.

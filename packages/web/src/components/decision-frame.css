@@ -1,0 +1,25 @@
+/* The decision frame owns the surface. The same controls in the Session dock keep their own. */
+[data-slot='decision-frame'] [data-slot='ask-card'][data-resolved='false'],
+[data-slot='decision-frame'] [data-slot='permission-card'] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+[data-slot='decision-frame'] [data-slot='ask-card'] > :is([data-slot='ask-header'], [data-slot='ask-body'], [data-slot='ask-footer']) {
+  padding-inline: 0;
+}
+
+[data-slot='decision-frame'] [data-slot='permission-label'] {
+  display: none;
+}
+
+/* Keep the spoken heading in the scrolling header without reserving a gap before the switch. */
+[data-slot='decision-frame'] [data-slot='ask-header'][data-compact] {
+  position: relative;
+}
+
+[data-slot='decision-frame'] [data-slot='ask-header'][data-compact]:has([data-slot='ask-mode-switch']) > div:first-child {
+  position: absolute;
+}

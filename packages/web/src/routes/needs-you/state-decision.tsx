@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcwIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { archiveRun } from '@/api/client'
@@ -13,43 +13,47 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
-import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
+import { useDecisionDelivery } from './decision-delivery'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
+import { runTitle } from '@/lib/task-groups'
+import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 
 function Reply({
   run,
   projectId,
-  prompt,
   onResolved,
+  version,
 }: {
   run: ApiRun
   projectId: string
-  prompt: string
+  version: string
   onResolved: () => void
 }) {
-  const delivery = useAskAnswer(run, projectId)
-  const finish = useFinishRun(run.id, { projectId, onSuccess: onResolved })
-  const [text, setText] = useState('')
+  const mutate = useDecisionMutation()
+  const delivery = useDecisionDelivery(run, projectId)
+  const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
+  const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
+  const text = draft.text
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const error = await delivery.send(trimmed)
     if (error === undefined) {
-      setText('')
+      clear()
       onResolved()
     }
   }
   return (
-    <div data-slot="quick-reply" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5">
-      <p className="text-[13px] text-foreground">{prompt}</p>
+    <div data-slot="quick-reply" className="flex flex-col gap-3">
       <Textarea
         aria-label="Reply to task"
         placeholder="Write your reply…"
         rows={3}
         value={text}
         disabled={delivery.isPending || delivery.blockedBy !== undefined}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => update(previous => ({ ...previous, text: event.target.value }))}
         className="bg-background text-base md:text-[13px]"
       />
       {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -70,7 +74,7 @@ function Reply({
             size="sm"
             variant="outline"
             disabled={finish.isPending}
-            onClick={() => finish.mutate()}
+            onClick={() => mutate(finish, undefined)}
           >
             Finish task
           </Button>
@@ -84,40 +88,45 @@ function Failure({
   record,
   run,
   onResolved,
+  version,
 }: {
+  version: string
   record: { projectId: string; runId: string; blockingReason: string }
   run: ApiRun
   onResolved: () => void
 }) {
   const queryClient = useQueryClient()
-  const delivery = useAskAnswer(run, record.projectId)
-  const [retryNote, setRetryNote] = useState('')
+  const mutate = useDecisionMutation()
+  const delivery = useDecisionDelivery(run, record.projectId)
+  const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', version)
+  const retryNote = draft.text
   const archive = useMutation({
     mutationFn: () => archiveRun(runAddress(record.runId, { projectId: record.projectId }), true),
     onSuccess: () => {
+      clear()
       toast('Failed task archived.')
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(record.projectId) })
       onResolved()
     },
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const retry = async () => {
     const prompt = retryNote.trim() || 'Continue and resolve the failure.'
     const error = await delivery.send(prompt)
     if (error === undefined) {
       toast('Task resumed.')
+      clear()
       onResolved()
     }
   }
-  const errorMessage = run.error ?? record.blockingReason
+  const errorMessage = run.error !== record.blockingReason ? run.error : undefined
   return (
     <div data-slot="failed-triage" className="flex flex-col gap-3">
-      <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
+      {errorMessage ? <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
         <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
         <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">
           {errorMessage}
         </pre>
-      </div>
+      </div> : null}
       {delivery.mode !== 'unavailable' ? (
         <div className="flex flex-col gap-2">
           <label htmlFor="retry-note" className="text-xs font-medium text-foreground">
@@ -129,7 +138,7 @@ function Failure({
             placeholder="Leave blank to continue and resolve the failure…"
             value={retryNote}
             disabled={delivery.isPending || delivery.blockedBy !== undefined}
-            onChange={(event) => setRetryNote(event.target.value)}
+            onChange={(event) => update(previous => ({ ...previous, text: event.target.value }))}
             className="bg-card text-base md:text-[13px]"
           />
           {delivery.reason ? <p className="text-xs text-muted-foreground">{delivery.reason}</p> : null}
@@ -154,7 +163,7 @@ function Failure({
           size="sm"
           variant="outline"
           disabled={archive.isPending}
-          onClick={() => archive.mutate()}
+          onClick={() => mutate(archive, undefined)}
         >
           <ArchiveIcon aria-hidden="true" className="size-3.5" />
           Archive
@@ -164,10 +173,22 @@ function Failure({
   )
 }
 
-export function StateDecision({ projectId, runId, row, onResolved }: {
+type DetailNotice = { setDetailStale: (shown: boolean) => void; dismiss: () => void }
+
+// Keep observing both reads: a later matching wait must become answerable without a reload.
+function StaleDetail({ setDetailStale, dismiss }: DetailNotice) {
+  useLayoutEffect(() => {
+    setDetailStale(true)
+    return () => setDetailStale(false)
+  }, [setDetailStale])
+  return <div role="status">This no longer needs you <Button size="sm" variant="outline" onClick={dismiss}>Dismiss</Button></div>
+}
+
+export function StateDecision({ projectId, runId, row, version, onResolved, setDetailStale, dismiss }: DetailNotice & {
   projectId: string
   runId: string
   row: NeedsYouRow
+  version: string
   onResolved: () => void
 }) {
   const client = useQueryClient()
@@ -182,11 +203,12 @@ export function StateDecision({ projectId, runId, row, onResolved }: {
   }
   const run = detail.data
   if (!run || !detail.isFetchedAfterMount) return <p role="status">Loading task details…</p>
-  const current = needsYouGroups([toRunSummary(run)])[0]?.rows.some(item => item.id === row.id)
-  if (!current) return <p role="status">This no longer needs you</p>
-  if (row.kind === 'review') return <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
-  if (row.kind === 'failed') {
-    return <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} onResolved={onResolved} />
-  }
-  return <Reply run={run} projectId={projectId} prompt={row.title} onResolved={onResolved} />
+  const summary = toRunSummary(run)
+  const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
+  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
+  return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, row.kind, version]}>
+    {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
+      : row.kind === 'failed' ? <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
+      : <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />}
+  </DecisionWrite>
 }

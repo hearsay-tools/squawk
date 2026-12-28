@@ -361,6 +361,14 @@ export interface RunnerSandboxPaths {
 export interface RunnerEnv {
   /** Per-backend auth/config the runner genuinely needs, by prefix. */
   readonly allowPrefixes: readonly string[];
+  /** Runner-owned declarations for exact provider environment names in trusted user config. */
+  readonly providerKeyFiles?: readonly {
+    readonly path: string;
+    readonly format: 'jsonc' | 'toml' | 'yaml';
+    readonly collection: readonly string[];
+    readonly fields: readonly string[];
+    readonly pattern?: string;
+  }[];
 }
 
 /** Declare one runner. */

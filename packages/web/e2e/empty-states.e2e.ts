@@ -71,7 +71,7 @@ describe('finished tasks — no tasks yet', () => {
 
     browser.screenshot(`${artifactsDir}/tasks-empty-no-tasks.png`)
     browser.click(`[data-slot="tasks-empty"] a[href="${scoped('/new')}"]`)
-    browser.waitForFunction(`location.pathname === '${scoped('/new')}' && document.querySelector('[data-route="new"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="new-task-panel"] [data-slot="composer"]') !== null`)
   })
 })
 

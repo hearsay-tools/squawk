@@ -1,6 +1,8 @@
-import { useSyncExternalStore, type FocusEvent } from 'react'
+import { useSyncExternalStore, type FocusEvent, type SyntheticEvent } from 'react'
 
 import { cn } from '@/lib/utils'
+
+import { useToastPlacement } from './toaster-placement'
 
 /**
  * A minimal toast primitive — the transient "that worked / that didn't" line the legacy UI
@@ -180,19 +182,28 @@ export function resetToasts(): void {
 export function Toaster() {
   const current = useSyncExternalStore(subscribe, () => items)
   if (current.length === 0) return null
+  return <ToastStack current={current} />
+}
+
+// Keep sheet scroll locking on the background, not the notification above it.
+function scrollAboveSheet(event: SyntheticEvent) {
+  event.stopPropagation()
+}
+
+function ToastStack({ current }: { current: readonly ToastItem[] }) {
+  const style = useToastPlacement()
   return (
     <div
       data-slot="toaster"
-      // Top-right, the placement web apps have standardised on: bottom-centre landed straight
-      // on the thread's action row. z-[60] clears the Radix overlay layer (z-50) — dialogs fire
-      // toasts, and their portal sits later in <body>, so at an equal z-index the dialog wins.
-      //
-      // The mobile offset clears the app shell's own header (app-shell.tsx: a 56px row plus its
-      // border, under the safe-area inset) whose right end holds the run status dot and kebab.
-      // Anchoring at 16px on a phone would cover exactly the controls #818 is about, which is
-      // the bug moved rather than fixed. From `md:` up the 48px station bar takes its place, with
-      // New task and Ground at its right end, so the offset clears that bar by the same 16px.
-      className="pointer-events-none fixed top-[calc(66px+env(safe-area-inset-top))] right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(64px+env(safe-area-inset-top))]"
+      // z-[60] clears the Radix overlay layer (z-50) — dialogs fire toasts, and their portal
+      // sits later in <body>, so at an equal z-index the dialog wins. On phones the placement
+      // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
+      // back to the top so its controls remain readable. The New task panel beside the page (640 px)
+      // keeps its right side to itself.
+      style={style}
+      onWheel={style?.top ? scrollAboveSheet : undefined}
+      onTouchMove={style?.top ? scrollAboveSheet : undefined}
+      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 max-md:overflow-y-auto max-md:overscroll-contain [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))] [body:has([data-slot=new-task-panel][role=region])_&]:right-[656px]"
     >
       {current.map((item) => {
         const action = item.action
@@ -222,7 +233,7 @@ export function Toaster() {
                 }
               : {})}
             className={cn(
-              'pointer-events-auto max-w-[min(360px,calc(100vw-32px))] rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
+              'pointer-events-auto max-md:shrink-0 max-w-[min(360px,calc(100vw-32px))] rounded-md px-3.5 py-2.5 text-[13px] font-medium shadow-modal',
               // tw-animate-css utilities (imported in styles/index.css), the same vocabulary the
               // shadcn primitives use. motion-safe: so `prefers-reduced-motion` keeps the instant
               // appear/disappear it had before.
@@ -239,7 +250,7 @@ export function Toaster() {
               className={cn(
                 'min-w-0 break-words whitespace-pre-line',
                 scrollable &&
-                  'block flex-1 max-h-[min(60vh,360px)] overflow-y-auto overscroll-contain rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
+                  'block flex-1 max-h-[min(60vh,360px)] max-md:max-h-[min(60vh,360px,calc(var(--toast-room)_-_22px))] overflow-y-auto overscroll-contain max-md:overscroll-auto rounded-[3px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current',
               )}
             >
               {item.message}

@@ -4,6 +4,7 @@ import { GaugeIcon } from '@/components/design-icons'
 import { Link } from 'react-router'
 
 import { useWorkspaceConfig } from '@/api/queries'
+import { LoadControls } from './load-controls'
 import { ParallelCountSelect } from './parallel-count-select'
 import type { SetWorkspaceConfigInput, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -49,7 +50,7 @@ export function ResourcesSection() {
       </p>
     )
   }
-  if (config.isError) {
+  if (config.isLoadingError) {
     return (
       <CenteredState
         icon={<GaugeIcon />}
@@ -143,6 +144,8 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
         disabled={save.isPending}
         saved={parallelCue.saved}
       />
+
+      <LoadControls resources={config.resources} save={save} />
 
       <MaxMonitoringField
         maxParallel={config.resources.maxParallel}

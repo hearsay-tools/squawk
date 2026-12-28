@@ -1074,7 +1074,7 @@ describe('ThreadView', () => {
   it('an eventless QUEUED run gets the queued placeholder, not the generic empty line (#351)', () => {
     renderView(<ThreadView run={run('queued')} thread={reduceThread([])} />)
     const placeholder = document.querySelector('[data-slot="queued-state"]')
-    expect(placeholder?.textContent).toContain('Waiting for a free agent slot')
+    expect(placeholder?.textContent).toContain('Waiting to start')
     expect(placeholder?.textContent).toContain('quick-task · starts automatically')
     expect(document.querySelector('[data-slot="thread-empty"]')).toBeNull()
   })

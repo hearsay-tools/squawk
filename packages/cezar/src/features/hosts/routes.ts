@@ -28,6 +28,8 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
   changeProjectSignal,
+  inFlightDelta,
+  workingRoots,
   isZeroProjectSignal,
   projectSignal,
 } from '@hearsay-tools/squawk/plugin/contract/project-signal';
@@ -286,7 +288,7 @@ function fallbackHostsRunsIndexSnapshot(
 }
 
 type LocalProjectSignalResult =
-  | { status: 'ok'; signal?: ReturnType<typeof projectSignal> | undefined }
+  | { status: 'ok'; inFlight: number; signal?: ReturnType<typeof projectSignal> | undefined }
   | { status: 'unreadable' };
 
 function readSingleLocalProjectSignal(
@@ -294,7 +296,7 @@ function readSingleLocalProjectSignal(
   projects: ServerPluginContext['projects'],
   bootId: string | null,
 ): LocalProjectSignalResult {
-  if (project.status === 'missing') return { status: 'ok' };
+  if (project.status === 'missing') return { status: 'ok', inFlight: 0 };
   const dataDir = projectPaths(project.root).write;
   if (projectAdmissionRefusal(dataDir)) return { status: 'unreadable' };
   const owned = projects.boot && bootId !== null && project.id === bootId
@@ -302,11 +304,11 @@ function readSingleLocalProjectSignal(
     : projects.peek(project.id);
   try {
     const result = owned
-      ? owned.store.queries.listRunSummaries({ archivedWindow: 0, roots: true })
-      : readRunIndexFromDisk(dataDir, { archivedWindow: 0, roots: true });
+      ? owned.store.queries.listRunSummaries({ archivedWindow: 0 })
+      : readRunIndexFromDisk(dataDir, { archivedWindow: 0 });
     if ('unreadable' in result && result.unreadable) return { status: 'unreadable' };
     const signal = projectSignal(result.runs);
-    return isZeroProjectSignal(signal) ? { status: 'ok' } : { status: 'ok', signal };
+    return { status: 'ok', inFlight: workingRoots(result.runs).length, signal: isZeroProjectSignal(signal) ? undefined : signal };
   } catch {
     return { status: 'unreadable' };
   }
@@ -315,7 +317,7 @@ function readSingleLocalProjectSignal(
 async function readLocalProjectSignals(
   projects: ServerPluginContext['projects'] | undefined,
   ensureProjectsReady: ServerPluginContext['ensureProjectsReady'] | undefined,
-): Promise<{ known: boolean; signals: ProjectSignalsRecord }> {
+): Promise<{ known: boolean; inFlight?: number; signals: ProjectSignalsRecord }> {
   if (!projects) return { known: false, signals: {} };
   let listed: readonly ServerProjectEntry[];
   try {
@@ -331,19 +333,23 @@ async function readLocalProjectSignals(
     : undefined;
   const bootId = resolvedBoot && 'id' in resolvedBoot ? resolvedBoot.id : null;
   const signals: ProjectSignalsRecord = {};
+  let inFlight = 0;
   for (const project of ready) {
     const result = readSingleLocalProjectSignal(project, projects, bootId);
     if (result.status === 'unreadable') return { known: false, signals: {} };
+    inFlight += result.inFlight;
     if (result.signal) signals[project.id] = result.signal;
   }
-  return { known: true, signals };
+  return { known: true, signals, inFlight };
 }
 
 function deriveHostsSignalsFromSnapshot(
   snapshot: HostsRunsIndexResponse,
 ): { hosts: HostSignalsEntry[]; warning?: string | undefined } {
   const byHost = new Map<string, ProjectSignalsRecord>();
+  const counts = new Map<string, number>();
   for (const run of snapshot.runs) {
+    counts.set(run.hostId, (counts.get(run.hostId) ?? 0) + inFlightDelta(undefined, run));
     const hostMap = byHost.get(run.hostId) ?? {};
     const signal = changeProjectSignal(hostMap[run.projectId], undefined, run, () => []);
     if (!signal) continue;
@@ -356,6 +362,7 @@ function deriveHostsSignalsFromSnapshot(
       id: host.id,
       state: host.state,
       known,
+      ...(known ? { inFlight: counts.get(host.id) ?? 0 } : {}),
       signals: known ? (byHost.get(host.id) ?? {}) : {},
     };
   });

@@ -6,6 +6,8 @@ import { useLocation, useParams } from 'react-router'
 
 import { Link } from '@/lib/project-router'
 
+import { useQueueReason } from '@/api/live-resources'
+import { QUEUE_REASON_LABELS } from './run-status'
 import { ApiError } from '@/api/client'
 import {
   runResultVersion,
@@ -534,15 +536,16 @@ function HistoryBoundary({
 
 function QueuedPlaceholder({ run }: { run: ApiRun }) {
   const runs = useRuns()
+  const reason = useQueueReason(run)
   const position = queuePosition(runs.data ?? [], run.id)
   return (
     <div data-slot="queued-state" className="flex flex-col items-center gap-1.5 py-10 text-center">
       <StatusDot tone="neutral" shape="ring" />
       <p className="text-[13px] font-medium">
-        Waiting for a free agent slot{position !== undefined ? ` — #${position} in queue` : ''}
+        {reason ? QUEUE_REASON_LABELS[reason] : 'Waiting to start'}{position !== undefined ? ` — #${position} in queue` : ''}
       </p>
       <p className="text-xs text-soft-foreground">
-        {run.workflow} · starts automatically when a slot frees up
+        {run.workflow} · starts automatically when ready
       </p>
     </div>
   )

@@ -81,8 +81,10 @@ const ANY_TOKEN_PATTERN = new RegExp(TOKEN_PATTERNS.map((re) => `(?:${re.source}
 
 const MAX_RUNTIME_SECRETS = 128;
 const runtimeSecrets = new Set<string>();
+const providerRuntimeSecrets = new Set<string>();
+let secretRegistryVersion = 0;
 
-/** Register an active runtime bearer token so logs and transcripts never retain it. */
+/** Register an active MCP bearer token so logs and transcripts never retain it. */
 export function registerRuntimeSecret(value: string): void {
   const trimmed = value.trim();
   if (!trimmed || runtimeSecrets.has(trimmed)) return;
@@ -91,12 +93,27 @@ export function registerRuntimeSecret(value: string): void {
     if (oldest !== undefined) runtimeSecrets.delete(oldest);
   }
   runtimeSecrets.add(trimmed);
+  secretRegistryVersion++;
+}
+
+/** Keep distinct provider values until controller exit. Concurrent sessions and delayed writes
+ * can still emit earlier values after rotation. The bounded MCP registry stays independent. */
+export function registerProviderSecret(value: string): void {
+  const trimmed = value.trim();
+  if (trimmed.length < MIN_SECRET_LEN || providerRuntimeSecrets.has(trimmed)) return;
+  providerRuntimeSecrets.add(trimmed);
+  secretRegistryVersion++;
 }
 
 /** Clear runtime-registered secrets (test helper). */
 export function clearRuntimeSecrets(): void {
   runtimeSecrets.clear();
+  providerRuntimeSecrets.clear();
+  secretRegistryVersion++;
 }
+
+/** Changes whenever a runtime redaction value is added or evicted. */
+export function secretRegistryRevision(): number { return secretRegistryVersion; }
 
 /** Active MCP bearer tokens (env or runtime-verified), longest first. */
 export function activeMcpSecretValues(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -112,6 +129,8 @@ export function collectSecretValues(env: NodeJS.ProcessEnv = process.env): strin
   const values = new Set<string>();
   const envMcpToken = productEnv('MCP_TOKEN', env)?.trim();
   if (envMcpToken) values.add(envMcpToken);
+  for (const value of runtimeSecrets) values.add(value);
+  for (const value of providerRuntimeSecrets) values.add(value);
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < MIN_SECRET_LEN) continue;
     if (SECRET_VALUE_NAME_ALLOW.has(name.toUpperCase())) continue;

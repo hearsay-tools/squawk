@@ -12,7 +12,7 @@ import { CommandPalette } from '@/components/command-palette'
 import { visibleNavItems, workspaceNavItems } from '@/components/nav-items'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { ThemeProvider } from '@/components/theme-provider'
-import { THREAD_TASK_LIST_QUERY, THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
+import { THREAD_TASK_LIST_MIN_WIDTH, THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
 import { UNSAVED_INPUT_NOTICE } from '@/lib/unsaved-input'
 import { trackTyping, useUnsentDraft } from '@/lib/version-reload'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
@@ -22,7 +22,7 @@ import { failed, signalOf, SWITCH_NOW, switchNav, waits } from '@/test/project-s
 
 /** jsdom has no layout: the widths are checked in `e2e/desktop-shell.e2e.ts`. */
 const media = { desktop: true, wide: true, listeners: new Set<() => void>() }
-const matches = (query: string) => query === DESKTOP_MEDIA_QUERY ? media.desktop : query === THREAD_TASK_LIST_QUERY && media.desktop && media.wide
+const matches = (query: string) => query === DESKTOP_MEDIA_QUERY ? media.desktop : query === `(min-width: ${THREAD_TASK_LIST_MIN_WIDTH}px)` && media.desktop && media.wide
 const resize = (wide: boolean) => act(() => { media.wide = wide; media.listeners.forEach((listener) => listener()) })
 beforeEach(() => {
   Object.assign(media, { desktop: true, wide: true })
@@ -319,16 +319,15 @@ describe('an open panel while the address changes', () => {
 })
 
 describe('a bare key on a page with unsaved settings', () => {
-  it.each([['2', '/p/x/working'], ['c', '/p/x/new']])('%s stays, and goes to %s when they are saved', (key, target) => {
-    // The palette has the key `c`. The container mounts it beside the shell.
-    const page = (dirty: boolean) => ({ children: <><Form dirty={dirty} /><CommandPalette /></> })
+  it('2 stays, and goes to In flight when they are saved', () => {
+    const page = (dirty: boolean) => ({ children: <Form dirty={dirty} /> })
     const update = show('/p/x/settings', page(true))
-    press(key, document.body)
+    press('2', document.body)
     expect(path()).toBe('/p/x/settings')
     expect(notices()).toEqual([UNSAVED_INPUT_NOTICE])
     update(page(false))
-    press(key, document.body)
-    expect(path()).toBe(target)
+    press('2', document.body)
+    expect(path()).toBe('/p/x/working')
   })
 
   it.each([

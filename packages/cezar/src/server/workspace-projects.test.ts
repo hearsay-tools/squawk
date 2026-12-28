@@ -86,6 +86,7 @@ describe('project build failure policies', () => {
     // No boot fields are read here: each request names another project.
     const boot = { home: testHome(),} as ProjectContext;
     projects.bindContexts(boot, { context });
+    await expect(projects.resolveProject('other', true)).rejects.toThrow();
     expect(await projects.lookupProject('../bad')).toBeUndefined();
     expect(context).not.toHaveBeenCalled();
     expect(await projects.lookupProject('other')).toBeUndefined();

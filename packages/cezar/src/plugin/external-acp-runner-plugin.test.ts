@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,11 @@ let repo: string;
 let plugin: string;
 
 async function hsq(extraEnv: Record<string, string>, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir, ...extraEnv };
+  return hsqWithHome(homeDir, extraEnv, ...args);
+}
+
+async function hsqWithHome(targetHome: string, extraEnv: Record<string, string>, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: targetHome, ...extraEnv };
   for (const key of Object.keys(env)) {
     if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key) || key.startsWith('EXT_ACP_')) delete env[key];
   }
@@ -104,5 +108,59 @@ describe('an external plain-JS ACP runner plugin in <config>/plugins/', { timeou
     expect(run).toMatchObject({ status: RUN_STATUS.review, runner: RUNNER });
     expect(run.steps.at(-1)).toMatchObject({ backend: RUNNER });
     expect(existsSync(join(run.worktreePath!, 'workspace-proof'))).toBe(true);
+  });
+
+  // bound: hang guard for `plugins --json` plus two `hsq run` invocations, one per registered runner.
+  it('registers two runners from one external plugin and runs a task on each', { timeout: 180_000 }, async () => {
+    const multiHomeDir = join(root, 'multi-home');
+    const multiHome = Home.sandbox(multiHomeDir);
+    const multiPlugin = join(multiHome.plugins, 'ext-acp-multi');
+    mkdirSync(multiHome.plugins, { recursive: true });
+    cpSync(fixture, multiPlugin, { recursive: true });
+    renameSync(join(multiPlugin, 'index.mjs'), join(multiPlugin, 'runner-factory.mjs'));
+    writeFileSync(join(multiPlugin, 'index.mjs'), [
+      "import { createExternalAcpRunner } from './runner-factory.mjs';",
+      'export default function setup(api) {',
+      "  api.registerRunner(createExternalAcpRunner({ id: 'ext-acp-alpha', homeSlot: 'extAcpAlpha', envPrefix: 'EXT_ACP_ALPHA_', label: 'External ACP Alpha' }));",
+      "  api.registerRunner(createExternalAcpRunner({ id: 'ext-acp-beta', homeSlot: 'extAcpBeta', envPrefix: 'EXT_ACP_BETA_', label: 'External ACP Beta' }));",
+      '}',
+      '',
+    ].join('\n'));
+
+    const pluginsRes = await hsqWithHome(multiHomeDir, {}, 'plugins', '--json');
+    expect(pluginsRes.code, pluginsRes.stderr).toBe(0);
+    const report = JSON.parse(pluginsRes.stdout) as {
+      loaded: { name: string; source: string; path: string; contributions: { runners: string[] } }[];
+      failed: unknown[];
+    };
+    expect(report.failed).toEqual([]);
+    expect(report.loaded.filter(entry => entry.source === 'host')).toEqual([
+      expect.objectContaining({
+        name: 'ext-acp-multi',
+        path: multiPlugin,
+        contributions: expect.objectContaining({ runners: ['ext-acp-alpha', 'ext-acp-beta'] }),
+      }),
+    ]);
+
+    const multiRepo = join(root, 'multi-repo');
+    mkdirSync(multiRepo);
+    git(multiRepo, 'init', '-q', '-b', 'main');
+    git(multiRepo, '-c', 'user.email=test@example.invalid', '-c', 'user.name=test', 'commit', '-q', '--allow-empty', '-m', 'init');
+    mkdirSync(join(multiRepo, '.ai/squawk'), { recursive: true });
+
+    for (const runnerId of ['ext-acp-alpha', 'ext-acp-beta']) {
+      writeFileSync(join(multiRepo, '.ai/squawk/config.json'), `${JSON.stringify({ reviewGate: true, defaultRunner: runnerId })}\n`);
+      const result = await hsqWithHome(multiHomeDir, { HSQ_MOCK_NUDGE_REPLY: 'done' }, 'run', 'mock:acp-runtime-workspace', '--repo', multiRepo);
+      expect(result.code, `${runnerId}:\n${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(result.stdout).toContain(`runner: ${runnerId}`);
+      expect(result.stdout).toContain('run review');
+
+      // `readPersistedRuns` returns newest first.
+      const run = readPersistedRuns(projectPaths(multiRepo).write)[0]!;
+      expect(run).toMatchObject({ status: RUN_STATUS.review, runner: runnerId });
+      expect(run.steps.at(-1)).toMatchObject({ backend: runnerId });
+      expect(existsSync(join(run.worktreePath!, 'workspace-proof'))).toBe(true);
+    }
+    expect(readPersistedRuns(projectPaths(multiRepo).write).map(run => run.runner)).toEqual(['ext-acp-beta', 'ext-acp-alpha']);
   });
 });

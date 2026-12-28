@@ -18,6 +18,7 @@ import {
   hostsRunsSearchResponseSchema,
   hostsSignalsResponseSchema,
 } from '@open-mercato/cezar-contract/hosts';
+import { cardOpenPhaseSchema } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { Home } from '../../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
@@ -862,6 +863,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     store.applyUsage('p1', { r1: { cpuPct: 50, rssBytes: 1024, procCount: 1 } });
     expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 1, finishedUnread: 0 });
 
+    expect(store.inFlight).toBe(1);
     // Transitioning r1 running -> failed (unread) updates counts in place.
     store.applyChange({
       type: 'run',
@@ -871,6 +873,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     });
     expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 1, failedUnreadSince: '2026-11-30T12:05:00.000Z', inMotion: 0, finishedUnread: 0 });
 
+    expect(store.inFlight).toBe(0);
     // Deleting r2 and dropping p2 removes zero-count projects cleanly.
     store.applyChange({ type: 'deleted', project: 'p1', seq: 3, id: 'r2' });
     store.dropProject('p2');
@@ -883,7 +886,9 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     addHost(home, { id: 'box-1', sshAlias: 'box-1', label: 'Box 1' });
     addHost(home, { id: 'box-2', sshAlias: 'box-2', label: 'Box 2' });
     transport.registerHost(40001, makeRunsIndexSnapshot({
-      runs: [makeRunIndexEntry('api', { id: 'r1', status: RUN_STATUS.waiting })],
+      runs: [makeRunIndexEntry('api', { id: 'r1', status: RUN_STATUS.waiting }), makeRunIndexEntry('api', { id: 'r2', status: RUN_STATUS.running, openCards: [{
+        id: WORKER_PARENT_ID, title: 'Check', kind: 'manual', blocking: false, phase: cardOpenPhaseSchema.enum.open, authority: 'supervisor', notify: 'while-open',
+      }] })],
     }));
     manager.start();
     supervisor.setState('box-1', 'connected', { localPort: 40001 });
@@ -896,7 +901,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     const freshBody = hostsSignalsResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/signals')).json());
     expect(freshBody.local.known).toBe(true);
     expect(freshBody.hosts).toEqual([
-      { id: 'box-1', state: 'connected', known: true, signals: { api: { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 } } },
+      { id: 'box-1', state: 'connected', known: true, inFlight: 1, signals: { api: { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 } } },
       { id: 'box-2', state: 'unreachable', known: false, signals: {} },
     ]);
 

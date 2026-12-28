@@ -15,7 +15,7 @@ export class RepoRootLease {
    * serialized by default so two agents cannot edit/revert the same files
    * (#438). `HSQ_DISABLE_REPO_LOCK=1` deliberately bypasses this safety lease.
    */
-  private repoRootTail: Promise<void> = Promise.resolve();
+  private repoRootTail: Promise<void> | undefined;
 
   constructor(private readonly context: RunModuleContext, private readonly host: RepoRootLeaseHost) {}
 
@@ -29,10 +29,18 @@ export class RepoRootLease {
     // while `interrupt` is still the default no-op — never enter the chain.
     if (state.liveSession.cancelled) return false;
     const previous = this.repoRootTail;
-    let release: () => void = () => undefined;
-    this.repoRootTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    let resolveTail!: () => void;
+    const tail = new Promise<void>(resolve => { resolveTail = resolve; });
+    this.repoRootTail = tail;
+    const release = () => {
+      if (this.repoRootTail === tail) this.repoRootTail = undefined;
+      resolveTail();
+    };
+    // Never lend the only slot to another launch when this run already owns the tree.
+    if (!previous) {
+      state.liveSession.retainRepoRootRelease(release);
+      return true;
+    }
     // Until `previous` resolves this run does not own the tree yet, so a drop
     // during the wait must not hand the tree to the next waiter — chain our
     // release behind `previous` instead of resolving the tail early.

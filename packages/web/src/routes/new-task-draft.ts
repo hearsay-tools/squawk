@@ -1,5 +1,6 @@
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { WAKE_LIMIT_DEFAULT, wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
+import { resetNewTaskContent } from '@/lib/new-task-content'
 import { hostScopedStorageKey, hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import type { DraftTaskSource as TaskSource } from './new-task-form'
 
@@ -590,9 +591,16 @@ export function clearStartedDraft(projectId: string | null = null, expectedRevis
   writeDraft({ ...readDraft(projectId), text: '', source: null }, projectId)
 }
 
+/** A link with only a skill changes the draft during its start: the skill stays, the sent text goes. */
+export function clearSentText(projectId: string | null, sent: string): void {
+  const draft = readDraft(projectId)
+  if (draft.text.trim() === sent.trim()) writeDraft({ ...draft, text: '' }, projectId)
+}
+
 /** Test isolation — drop EVERY project's cache and stored draft, so the next read re-consults
  *  storage (a fresh page). */
 export function resetDraft(): void {
+  resetNewTaskContent()
   cache.clear()
   revisions.clear()
   stored.clear()

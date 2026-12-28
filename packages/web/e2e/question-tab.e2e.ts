@@ -150,7 +150,8 @@ beforeAll(async () => {
       { header: 'Scope', question: 'How wide should the change be?', options: ['Minimal', 'Expanded', 'Rewrite', 'Split'].map(label => ({ label, description: tall(label) })) },
       { header: 'Risk', question: 'How should I land it?', options: ['Flag', 'Direct', 'Staged', 'Revert plan'].map(label => ({ label, description: tall(label) })) },
       { header: 'Tests', question: 'Which tests should I add?', options: [{ label: 'Unit' }, { label: 'E2E' }] },
-      { header: 'Docs', question: 'Where should the release notes, migration guide, and rollback checklist live for this change?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
+      // Keep this step taller than the viewport even with the wider, unboxed answer list.
+      { header: 'Docs', question: 'Where should the release notes, migration guide, and rollback checklist live for this change? The deployment team needs instructions for both production regions. Include the order of operations, the data checks before each step and the procedure to restore the previous version if a check fails. Which document should be the source for that procedure?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
     ],
   })
   // Rubric v3 round 6: short context and four described options, the cockpit audit's question.
@@ -443,7 +444,7 @@ describe('the Needs you tab', () => {
     const header = `${VIEW} [data-slot="action-header"]`
     expect(browser.text(pill(MERGE))).toContain(MERGE_TITLE)
     expect(browser.text(pill(MERGE))).toContain('Merge PR')
-    expect(browser.count(`${header} h3`)).toBe(0)
+    expect(browser.text(`${header} h3`)).toContain(MERGE_TITLE)
     expect(browser.count(`${header} [data-slot="pill"]`)).toBe(0)
     expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
     expect(browser.count(`${pill(MERGE)} time[data-slot="relative-time"]`)).toBe(1)
@@ -474,7 +475,8 @@ describe('the Needs you tab', () => {
     })()`, undefined, VIEW)).toBe(true)
     browser.click(pill(ASK))
     selected(ASK, 'Where should we deploy first?')
-    browser.waitForFunction(`document.querySelector('${pill(ASK)}')?.textContent.includes('Required')`)
+    browser.waitForFunction(`document.querySelector('${pill(ASK)}')?.dataset.blocking === 'true'`)
+    expect(browser.text(pill(ASK))).not.toContain('Required')
     browser.click(pill(MERGE))
     selected(MERGE, 'The staging checks passed on the release branch.')
   })

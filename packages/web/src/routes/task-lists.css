@@ -105,23 +105,23 @@
   contain-intrinsic-block-size: auto 63px;
 }
 
-/* Desktop two-tier header: keep scope + Finished/Archived tabs beside the title, push actions right. */
+/* Reserve room for the Finished total so Archived stays put when the list arrives. */
+[data-slot="tasks-view-tabs"] [data-view="active"] {
+  flex: 0 0 8em;
+  justify-content: flex-start;
+}
+
+:is([data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-eyebrow"] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The tabs sit below the title and actions at every width. */
 @media (min-width: 768px) {
   [data-route="finished"] [data-slot="page-shell-header-row"],
   [data-route="global-finished"] [data-slot="page-shell-header-row"] {
     align-items: center;
-  }
-  [data-route="finished"] [data-slot="page-shell-header-title-block"],
-  [data-route="global-finished"] [data-slot="page-shell-header-title-block"] {
-    flex: 0 1 auto;
-  }
-  [data-route="finished"] [data-slot="page-shell-header-actions"],
-  [data-route="global-finished"] [data-slot="page-shell-header-actions"] {
-    flex: 1 1 auto;
-  }
-  [data-route="finished"] [data-slot="page-header-status"],
-  [data-route="global-finished"] [data-slot="page-header-status"] {
-    margin-inline-end: auto;
   }
 }
 
@@ -159,11 +159,7 @@
     grid-row: 1;
     justify-self: end;
   }
-  [data-route="finished"] [data-slot="page-header-status"],
-  [data-route="global-finished"] [data-slot="page-header-status"] {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    min-inline-size: 0;
+  [data-slot="tasks-header-status"] {
     border-block-end: 1px solid var(--border);
   }
   [data-route="finished"] [data-slot="page-header-secondary"],

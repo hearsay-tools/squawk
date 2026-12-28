@@ -248,6 +248,12 @@ function buildThreadBlocks(allEntries: readonly ThreadEntry[]): ThreadBlock[] {
   return folded
 }
 
+/** Untimed legacy receipts retain the original adjacency rule. */
+function deliveryInstant(message: ThreadConversationMessage): number | 'pending' | 'unknown' {
+  if (message.delivery === 'queued' || message.delivery === 'not-delivered') return 'pending'
+  return message.deliveredAt ? Date.parse(message.deliveredAt) : 'unknown'
+}
+
 export function groupWorkerConversation(items: readonly ThreadConversationMessage[]): WorkerConversationBlock {
   const batches: WorkerConversationBatch[] = []
   // Sending is non-blocking. Correlation must never reorder messages, even within
@@ -255,6 +261,8 @@ export function groupWorkerConversation(items: readonly ThreadConversationMessag
   for (const item of items) {
     const previous = batches.at(-1)
     if (item.messageKind === 'request' && previous?.kind === 'request' &&
+      deliveryInstant(previous.messages[0]!) === deliveryInstant(item) &&
+      previous.messages[0]!.requestId === item.requestId &&
       previous.senderRunId === item.senderRunId && previous.text === item.text &&
       // One card has one relationship: a peer and a worker never share a batch.
       (previous.messages[0]!.relationship === 'peer') === (item.relationship === 'peer') &&

@@ -32,6 +32,8 @@ import { orderedUnique, type RunHistoryState } from '@/api/run-history'
 import { openQuestionCardAskSeqs } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
+import { clockLabel } from './thread-time'
+import { useThreadScroll } from './thread-scroller'
 import { clearThreadScrollCaches } from './thread-scroll'
 import { clearOpenCardCache } from './thread-open-cards'
 import { collectSubagents, subagentChildren } from './subagent-dock'
@@ -174,6 +176,80 @@ describe('worker message body replay and live updates', () => {
     expect(within(requestCard!).getByRole('button', { name: connector })).toBeTruthy()
   })
 
+  const after = (minutes: number) => new Date(Date.parse(request.createdAt) + minutes * 60_000).toISOString()
+  const laterReply = { ...response, message: { ...reply, createdAt: after(3) }, ts: after(3) }
+
+  it.each([parent, worker])('labels only a moved request once across folds and history in %s', runId => {
+    const work = { type: 'text', text: 'Before receipt', ts: after(1) }
+    const receipt = { ...delivered, deliveredAt: after(2), ts: after(4) }
+    const view = render(transcript([receipt, laterReply], runId))
+    expect(cards()[0]!.textContent).not.toContain('Sent ')
+    view.rerender(transcript([{ ...queued, ts: request.createdAt }, work, laterReply, receipt], runId))
+    const [sent, received] = cards()
+    expect(sent!.textContent).toMatch(/Sent \d\d:\d\d/)
+    fireEvent.click(foldToggle(sent!))
+    expect(sent!.textContent?.match(/Sent /g)).toHaveLength(1)
+    expect(slot(sent!, 'connector')?.textContent).toContain('View reply')
+    fireEvent.click(foldToggle(received!))
+    expect(slot(received!, 'connector')?.textContent).toContain('View request')
+  })
+
+  it.each([true, false])('does not label a batch restored to its send order (first ACK first: %s)', first => {
+    const other = { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }
+    const sends = [request, other].map(message => ({ ...queued, message, ts: request.createdAt }))
+    const receipts = (first ? [request, other] : [other, request]).map(message => ({ ...delivered, message, deliveredAt: after(4), ts: after(5) }))
+    const view = render(transcript([...sends, receipts[0]!]))
+    expect(cards()).toHaveLength(2)
+    expect(cards()[1]!.textContent?.includes('Sent ')).toBe(first)
+    view.rerender(transcript([...sends, ...receipts]))
+    expect(cards()).toHaveLength(1)
+    const batch = cards()[0]!
+    expect(batch.textContent).not.toContain('Sent ')
+    fireEvent.click(foldToggle(batch))
+    expect(slot(batch, 'recipients')).toBeTruthy()
+    expect(batch.textContent).not.toContain('Sent ')
+  })
+
+  it('groups skewed receipts by their actual clock, not the shared send time', () => {
+    const other = { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }
+    const sends = [queued, { ...queued, message: other }]
+    const receipt = { ...delivered, deliveredAt: after(-1) }
+    const view = render(transcript([...sends, receipt, { ...receipt, message: other }]))
+    expect(cards()).toHaveLength(1)
+    view.rerender(transcript([...sends, receipt, { ...receipt, message: other, deliveredAt: after(-2) }]))
+    expect(cards()).toHaveLength(2)
+    const first = cards()[0]!
+    expect(first.textContent).not.toContain('Sent ')
+    fireEvent.click(foldToggle(first))
+    expect(slot(first, 'history')?.textContent).toContain(`delivered ${clockLabel(receipt.deliveredAt)}`)
+    fireEvent.click(within(first).getByRole('button', { name: 'Technical details' }))
+    expect(first.textContent).toContain(receipt.deliveredAt)
+  })
+
+  it('jumps to the current request and reply rows after a delivery splits the batch', () => {
+    const jumpToRow = vi.fn()
+    function History({ events }: { events: object[] }) {
+      const controls = useThreadScroll('test', { surface: 'document' })
+      const sections = reduceThread(asRunEvents(events)).turns.map(turn => ({ id: turn.id, entries: turn.items }))
+      return <MemoryRouter><SessionTranscript mode="document" viewId="main" runId={parent}
+        sections={sections} scrollControls={{ ...controls, jumpToRow }} /></MemoryRouter>
+    }
+    const second = { ...queued, message: { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' } }
+    const before = [second, queued, { type: 'user-message', ts: after(1) }, laterReply]
+    const view = render(<History events={before} />)
+    expect(cards()).toHaveLength(2)
+    view.rerender(<History events={[...before, { ...delivered, deliveredAt: after(2) }]} />)
+    expect(cards()).toHaveLength(3)
+    for (const card of cards().slice(1)) {
+      fireEvent.click(foldToggle(card))
+      fireEvent.click(slot(card, 'connector')!)
+    }
+    expect(jumpToRow.mock.calls).toEqual([
+      [`turn-seq-3:worker:conversation-message:${reply.id}`, 2],
+      [`turn-seq-3:worker:conversation-message:${request.id}`, 1],
+    ])
+  })
+
   it('sets a message row close to the message row that follows it (hearsay-tools/squawk#5093)', () => {
     const note = { type: 'note', message: 'Independent work.' }
     render(transcript([delivered, answered, response, note]))
@@ -188,17 +264,17 @@ describe('worker message body replay and live updates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Request to worker Worker' }))
     const second = { type: 'conversation-message', message: { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }, delivery: 'queued' }
     view.rerender(transcript([queued, delivered, second, answered, response]))
-    expect(cards()).toHaveLength(2)
-    const [requestCard, replyCard] = cards()
+    expect(cards()).toHaveLength(3)
+    const [requestCard, pendingCard, replyCard] = cards()
     expect(fullText(requestCard!)).toContain(request.text)
-    expect(screen.getByRole('button', { name: 'Request to 2 workers' }).getAttribute('aria-expanded')).toBe('true')
-    expect(slot(requestCard!, 'outcome')?.textContent).toBe('1 of 2 replied')
-    const recipients = within(slot(requestCard!, 'recipients')!)
-    expect(recipients.getByText('Replied')).toBeTruthy()
-    expect(recipients.getByText('Pending')).toBeTruthy()
+    expect(foldToggle(requestCard!).getAttribute('aria-expanded')).toBe('true')
+    expect(slot(requestCard!, 'outcome')?.textContent).toBe('Replied')
+    expect(slot(pendingCard!, 'outcome')?.textContent).toBe('Pending')
     fireEvent.click(within(requestCard!).getByRole('button', { name: 'Technical details' }))
     expect(within(requestCard!).getByText('Delivered', { exact: true })).toBeTruthy()
-    expect(within(requestCard!).getByText('Queued', { exact: true })).toBeTruthy()
+    fireEvent.click(foldToggle(pendingCard!))
+    fireEvent.click(within(pendingCard!).getByRole('button', { name: 'Technical details' }))
+    expect(within(pendingCard!).getByText('Queued', { exact: true })).toBeTruthy()
     expect(foldToggle(replyCard!).getAttribute('aria-expanded')).toBe('false')
     expect(fullText(replyCard!)).toBeUndefined()
   })

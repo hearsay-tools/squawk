@@ -1,3 +1,4 @@
+import { hostFeed, sample } from '../workspace/admission.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { CiToolController } from '../ci-wait/controller.ts';
@@ -132,6 +133,68 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     process.env.HSQ_DRY_RUN = '1';
   });
 
+  it('recompares projects after each claim, clears cancelled reasons and falls back when stale', async () => {
+    const host = hostFeed(sample(.5, .9));
+    let maxParallel = 2;
+    const semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true },
+      load: async () => ({ maxParallel, memoryLimitMb: null, loadAware: true }) });
+    const a = project('cez-load-a-', semaphore);
+    const b = project('cez-load-b-', semaphore);
+    const holder = slotHolder(roots);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const first = a.manager.startRun(holder.workflow, { task: 'first' });
+    const second = b.manager.startRun(holder.workflow, { task: 'second' });
+    const last = a.manager.startRun(INSTANT, { task: 'last' });
+    vi.useRealTimers();
+    expect([first.createdAt, second.createdAt]).toEqual([last.createdAt, last.createdAt]);
+    const cancelled = b.manager.startRun(INSTANT, { task: 'cancel' });
+    await pumpsSettled(a.manager, b.manager);
+    expect(semaphore.busy()).toBe(0);
+    expect(a.manager.queueReason(first.id)).toBe('host-memory');
+    expect(b.manager.queueReason(cancelled.id)).toBe('host-memory');
+    expect(b.manager.cancel(cancelled.id)).toBe(true);
+    expect(b.manager.queueReason(cancelled.id)).toBeUndefined();
+    host.publish(sample(.5, .8));
+    await pumpsSettled(a.manager, b.manager);
+    expect(semaphore.busy()).toBe(0);
+    host.publish(sample(.5, .9, 6000));
+    await waitFor(() => a.store.getRun(first.id)?.status === 'running' && b.store.getRun(second.id)?.status === 'running', 'oldest two starts');
+    expect(a.manager.queueReason(last.id)).toBe('count-cap');
+    maxParallel = 1;
+    await semaphore.refresh();
+    expect(semaphore.busy()).toBe(2);
+    host.publish(sample(.9, .8));
+    holder.release();
+    await waitFor(() => semaphore.busy() === 0, 'running work to finish despite pressure');
+    expect(a.manager.queueReason(last.id)).toBe('host-cpu');
+    host.publish(sample(.65, .70));
+    await waitFor(() => a.store.getRun(last.id)?.status === 'done', 'low-watermark release');
+    expect(a.manager.queueReason(last.id)).toBeUndefined();
+  });
+
+  it('rebuilds the queued job on restart and waits for a new low sample', async () => {
+    const host = hostFeed(sample(.9, .8));
+    const options = { home: testHome(), host, initial: { loadAware: true } };
+    const original = project('cez-load-restart-', new WorkspaceSemaphore(options));
+    const job = original.manager.startRun(INSTANT, { task: 'queued across restart' });
+    await pumpsSettled(original.manager);
+    expect(original.manager.queueReason(job.id)).toBe('host-cpu');
+    original.manager.dispose();
+    original.store.close();
+    stores.pop();
+    const store = RunStore.open(join(original.root, '.ai/squawk'), { keepLive: true });
+    stores.push(store);
+    const semaphore = new WorkspaceSemaphore(options);
+    const manager = createFixtureManager(store, original.root, { home: testHome(), semaphore });
+    managers.push(manager);
+    await manager.recover();
+    await pumpsSettled(manager);
+    expect(manager.queueReason(job.id)).toBe('host-cpu');
+    expect(semaphore.busy()).toBe(0);
+    host.publish(sample(.6, .7));
+    await waitFor(() => store.getRun(job.id)?.status === 'done', 'recovered job to finish');
+  });
+
   it('exempts only the configured number of durable monitoring sessions', async () => {
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 2, maxMonitoringSessions: 2 } });
     const projectA = project('cez-monitor-cap-', semaphore);
@@ -183,6 +246,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     const third = a.manager.startRun(INSTANT, { task: 'third — must queue' });
     await pumpsSettled(a.manager, b.manager);
     expect(a.store.getRun(third.id)?.status).toBe('queued');
+    expect(a.manager.queueReason(third.id)).toBe('count-cap');
     expect(semaphore.busy()).toBe(2);
 
     // Capacity returns as the holders settle — the queued run then completes.
@@ -329,6 +393,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     const a2 = a.manager.startRun(holder.workflow, { task: 'A slot 2 — must queue on A per-project cap' });
     await waitFor(() => a.store.getRun(a1.id)?.status === 'running', 'A first run to run');
     await pumpsSettled(a.manager, b.manager);
+    expect(a.manager.queueReason(a2.id)).toBe('project-cap');
     expect(a.store.getRun(a2.id)?.status).toBe('queued'); // blocked by A's own cap, not the workspace
     expect(semaphore.busy()).toBe(1);
 

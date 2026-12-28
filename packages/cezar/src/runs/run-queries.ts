@@ -4,6 +4,7 @@
  * the indexed finds. Each query lays the held records over the rows it read. `RunStore` keeps one
  * of these as `store.queries`.
  */
+import { storedFinished } from './finished-since.ts';
 import { VerifiedConversations } from './verified-conversations.ts';
 import { z } from 'zod';
 import { projectWriteRefused } from '../project-fence.ts';
@@ -161,6 +162,11 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     }
     for (const [id, run] of this.held) runs.set(id, [run, this.listOrder(run)]);
     return sortNewestFirst(runs.values());
+  }
+
+  finishedSince(since: number) {
+    const db = this.db;
+    return db && !this.unreadable.size ? storedFinished(db, since, this.held, this.deleted) : null;
   }
 
   /** A bounded page of discoverable peer roots, including the current held overlay. */

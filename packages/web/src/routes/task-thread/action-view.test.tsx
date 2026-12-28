@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildDockModel } from '@/lib/card-dock-state'
 import { cssRules } from '@/test/css-rules'
-import { ActionHeader, ActionView, firstActionControl } from './action-view'
+import { ChecklistHeading, ActionView, firstActionControl } from './action-view'
 import type { ThreadAsk } from './thread-state'
 
 const createdAt = '2026-12-10T10:00:00.000Z'
@@ -22,6 +22,7 @@ const ask: ThreadAsk = {
   questions: [{ header: 'Region', question: 'Where first?', options: [{ label: 'East' }, { label: 'West' }] }],
 }
 const props = { runId: 'run', linkedCardId: null }
+const frame = { runId: 'run', task: 'Deploy', title: card.title, kind: 'Merge PR', since: createdAt, blocking: false, position: 1, count: 2 }
 const jump = () => screen.queryByRole('button', { name: 'Go to the answer' })
 
 afterEach(() => {
@@ -35,14 +36,14 @@ describe('ActionView', () => {
     const ui = { fields: [], submitLabel: 'Merge', tabLabel: 'Merge PR' }
     const merge = { ...card, pr: { owner: 'org', repo: 'repo', number: 42 } }
     const tab = buildDockModel({ cards: [merge], cardUis: { m: ui } }).tabs[0]!
-    const { container } = render(<ActionView {...props} tab={tab}><button>Merge</button></ActionView>)
+    const { container } = render(<ActionView {...props} tab={tab} frame={frame}><button>Merge</button></ActionView>)
     const view = container.querySelector('[data-slot="action-view"]')!
     expect(view.contains(screen.getByRole('heading', { name: card.title }))).toBe(true)
     expect(view.querySelector('[data-slot="action-header-kind"]')?.textContent).toBe('Merge PR')
     expect(view.querySelector('[data-slot="action-header"] [data-slot="pill"]')).toBeNull()
     expect(view.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#42')
     expect(view.querySelector('time')?.dateTime).toBe(createdAt)
-    expect(view.textContent).toContain('does not block the task')
+    expect(view.textContent).toContain('Optional')
     const panel = view.querySelector('[data-slot="action-view-card"]')!
     const report = await screen.findByText('the report')
     expect(view.contains(report)).toBe(true)
@@ -57,7 +58,7 @@ describe('ActionView', () => {
     const ui = { view: { id: 'question' }, fields: [], submitLabel: 'Answer', tabLabel: 'Question' }
     const tab = buildDockModel({ cards: [question], cardUis: { m: ui } }).tabs[0]!
     const page = (live: ThreadAsk, mode: string) => (
-      <ActionView {...props} tab={tab} ask={live}>
+      <ActionView {...props} tab={tab} frame={{ ...frame, blocking: true, kind: 'Question' }} ask={live}>
         <div data-slot="ask-card" data-ask-mode={mode}>
           <button>Show origin</button>
           <div data-slot="ask-question"><button>East</button></div>
@@ -68,7 +69,8 @@ describe('ActionView', () => {
     const { container, rerender } = render(page(ask, 'options'))
     expect(screen.queryByText('Live context')).toBeNull()
     expect(screen.getByText('the report')).toBeTruthy()
-    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.queryByText('Required')).toBeNull()
+    expect(screen.queryByText('Optional')).toBeNull()
     expect(firstActionControl(container)).toBe(screen.getByText('East'))
     rerender(page({ ...ask, id: 'other' }, 'reply'))
     expect(screen.queryByText('Live context')).toBeNull()
@@ -88,8 +90,8 @@ describe('ActionView', () => {
       observe = observe
       disconnect() {}
     })
-    const { container } = render(<ActionView {...props} tab={tab}><button disabled>Busy</button><button>East</button></ActionView>)
-    expect(screen.getByRole('heading').textContent).toBe('Region')
+    const { container } = render(<ActionView {...props} tab={tab} frame={{ ...frame, title: 'Region' }}><button disabled>Busy</button><button>East</button></ActionView>)
+    expect(screen.getByRole('heading', { name: 'Region' }).textContent).toBe('Region')
     expect(screen.getByText('Live context')).toBeTruthy()
     const answer = screen.getByText('East')
     expect(observe).toHaveBeenCalledWith(answer)
@@ -107,10 +109,10 @@ describe('ActionView', () => {
     const cards = ['one', 'two'].map(id => ({ ...card, id, kind: 'manual', title: id }))
     const tab = buildDockModel({ cards, cardUis: { one: ui, two: ui } }).tabs[0]!
     const page = (id: string | null) => (
-      <ActionView {...props} tab={tab} linkedCardId={id}>
+      <ActionView {...props} tab={tab} frame={{ ...frame, title: undefined }} linkedCardId={id}>
         {cards.map(item => (
           <article key={item.id} data-card-id={item.id}>
-            <ActionHeader card={item} />
+            <ChecklistHeading card={item} />
             <button>Done {item.id}</button>
           </article>
         ))}
@@ -121,7 +123,7 @@ describe('ActionView', () => {
     const second = container.querySelector('[data-card-id="two"]')!
     vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 700, 300, 180))
     rerender(page('two'))
-    expect(screen.getAllByRole('heading')).toHaveLength(2)
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2)
     expect(view.scrollTop).toBeGreaterThan(0)
     expect(firstActionControl(view)).toBe(screen.getByText('Done two'))
     view.scrollTop = 42
@@ -129,16 +131,16 @@ describe('ActionView', () => {
     expect(view.scrollTop).toBe(42)
   })
 
-  it('suppresses the repeated title header when hideHeader is set while keeping PR links and context', async () => {
+  it('suppresses the repeated title header on Tower while keeping PR links and context', async () => {
     const merge = { ...card, pr: { owner: 'org', repo: 'repo', number: 42 } }
     const mergeTab = buildDockModel({ cards: [merge] }).tabs[0]!
-    const { container, rerender } = render(<ActionView {...props} tab={mergeTab} hideHeader><button>Merge</button></ActionView>)
+    const { container, rerender } = render(<ActionView {...props} tab={mergeTab}><button>Merge</button></ActionView>)
     expect(screen.queryByRole('heading', { name: card.title })).toBeNull()
     expect(container.querySelector('[data-slot="action-header"] [data-slot="pr-chip"]')?.textContent).toContain('#42')
     expect(await screen.findByText('the report')).toBeTruthy()
 
     const plainTab = buildDockModel({ cards: [{ ...card, kind: 'question', blocking: true }] }).tabs[0]!
-    rerender(<ActionView {...props} tab={plainTab} hideHeader><button>Answer</button></ActionView>)
+    rerender(<ActionView {...props} tab={plainTab}><button>Answer</button></ActionView>)
     expect(container.querySelector('[data-slot="action-header"]')).toBeNull()
     expect(screen.queryByText('Required')).toBeNull()
   })

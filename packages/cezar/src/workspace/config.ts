@@ -14,7 +14,8 @@ import {
 import type { ProviderId } from '../core/provider-auth.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { storedRunnerIdSchema } from '../core/runner-id-schema.ts';
-import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from '@open-mercato/cezar-contract/resource-limits';
+import { watermarksSchema } from '@open-mercato/cezar-contract/workspace';
+import { DEFAULT_CPU_WATERMARKS, DEFAULT_MEMORY_WATERMARKS, MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from '@open-mercato/cezar-contract/resource-limits';
 
 /**
  * `~/.cezar/config.json` — the per-user workspace config + project registry
@@ -86,6 +87,9 @@ export const DEFAULT_MONITORING_WAKE_MINUTES = 5;
 
 const resourcesSchema = z
   .object({
+    loadAware: z.boolean().default(false).catch(false),
+    cpuWatermarks: watermarksSchema.default(() => ({ ...DEFAULT_CPU_WATERMARKS })).catch(() => ({ ...DEFAULT_CPU_WATERMARKS })),
+    memoryWatermarks: watermarksSchema.default(() => ({ ...DEFAULT_MEMORY_WATERMARKS })).catch(() => ({ ...DEFAULT_MEMORY_WATERMARKS })),
     /** Workspace-wide parallel-task cap (moved from per-repo config.json). */
     maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).default(2).catch(2),
     /** Extra durable monitoring sessions exempt from the active-task cap. */
@@ -303,7 +307,7 @@ function loadWorkspaceConfigBackup(path: string, recovery?: { base?: Buffer }, r
  * backup; preserve a valid empty primary. Failures degrade to defaults. Merge writers pass their
  * once-resolved path.
  */
-export function loadWorkspaceConfigSync(path: string, recovery?: { base?: Buffer }, read = readHomeFile): WorkspaceConfig {
+export function loadWorkspaceConfigSync(path: string, recovery?: { base?: Buffer; unavailable?: boolean }, read = readHomeFile): WorkspaceConfig {
   let raw: string | null = null;
   try {
     raw = read(path);
@@ -322,6 +326,7 @@ export function loadWorkspaceConfigSync(path: string, recovery?: { base?: Buffer
     );
     return restored;
   }
+  if (recovery) recovery.unavailable = true;
   if (raw === null) return defaultWorkspaceConfig();
   console.warn(`[hsq] workspace config ${path} is corrupt — using defaults (registry rebuilds)`);
   return defaultWorkspaceConfig();

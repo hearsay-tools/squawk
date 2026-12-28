@@ -83,8 +83,8 @@ export interface RemovalOptions {
   reclaimedAt?: string;
 }
 
-/** Whether the worktree's HEAD commit is reachable from any local or remote-tracking branch.
- *  Uses plumbing with `--no-replace-objects`. */
+/** Directory-only reclaim keeps every branch. Require the exact local ref to hold HEAD,
+ * even after a switch or rename. Reachability alone would also admit detached checkouts. */
 export async function headKeptByRef(
   mutationGit: (cwd: string, args: string[]) => Promise<{ ok: boolean; stdout: string }>,
   repoRoot: string,
@@ -93,8 +93,11 @@ export async function headKeptByRef(
   const head = await mutationGit(worktreePath, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
   const sha = head.stdout.trim();
   if (!head.ok || !sha) return false;
-  const kept = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
-  return kept.ok && kept.stdout.trim() !== '';
+  const symbolic = await mutationGit(worktreePath, ['symbolic-ref', '-q', 'HEAD']);
+  const ref = symbolic.stdout.trim();
+  if (!symbolic.ok || !ref.startsWith('refs/heads/')) return false;
+  const tip = await mutationGit(repoRoot, ['--no-replace-objects', 'show-ref', '--verify', '--hash', ref]);
+  return tip.ok && tip.stdout.trim() === sha;
 }
 
 /** Verify the live linked worktree's admin directory and marker still match its receipt. */
@@ -182,13 +185,12 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
           refuse(`the Git admin directory or identity marker of ${workspace.path} changed since the workspace was made`);
           return false;
         }
-        if (!options.allowHeadOffTaskBranch) {
-          named = await headLeftTaskBranch(workspace.path, workspace.branch);
-          if (named) return false;
+        if (options.discardWork) {
+          if (!options.allowHeadOffTaskBranch) named = await headLeftTaskBranch(workspace.path, workspace.branch);
+          return !named;
         }
-        if (options.discardWork) return true;
         if (!await headKeptByRef(mutationGit, repoRoot, workspace.path)) {
-          refuse(`worktree ${workspace.path} is on a detached HEAD whose commit is on no branch`);
+          refuse(`worktree ${workspace.path} has no verified local branch at HEAD`);
           return false;
         }
         const files = await uncommittedFiles(workspace.path);
@@ -219,7 +221,7 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         assertCurrent?.();
         assertUnheld?.();
         if (!options.discardWork && !await headKeptByRef(mutationGit, repoRoot, workspace.path)) {
-          refuse(`worktree ${workspace.path} is on a detached HEAD whose commit is on no branch`);
+          refuse(`worktree ${workspace.path} has no verified local branch at HEAD`);
           return;
         }
         const removeArgs = options.discardWork

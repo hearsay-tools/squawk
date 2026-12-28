@@ -18,6 +18,7 @@ import {
   addFailureDetail,
   createFoldState,
   normalizeFailureCause,
+  placementReceipt,
   unwrapFailureCause,
   type DraftEntry,
   type DraftFailure,
@@ -78,6 +79,8 @@ export interface ThreadConversationMessage {
   /** `peer` for a message between two root tasks of one project; absent reads as `family`. */
   relationship?: ConversationMessage['relationship'] | undefined
   delivery: ThreadConversationDelivery
+  /** Delivery crossed another event or turn since this message was sent. */
+  moved?: true
   deliveredAt?: string | undefined
   /** When the recipient's harness reported the model read it (#505). */
   consumedAt?: string | undefined
@@ -536,6 +539,24 @@ function cloneWorkingDraft(draft: DraftTurn): {
   }
 }
 
+/** Mark crossings on the final snapshot only. A second receipt can restore the send
+ * order, so a temporary crossing must not survive on the mutable fold. */
+function markConversationCrossings(entries: DraftEntry[]): void {
+  if (!entries.some(({ entry }) => entry.kind === 'conversation' && entry.deliveredAt)) return
+  let latest = -Infinity
+  let latestSeq = -Infinity
+  for (const { entry, firstAt, firstSeq } of entries) {
+    const original = Date.parse((entry.kind === 'conversation' ? entry.createdAt : firstAt) ?? '')
+    if (!Number.isFinite(original)) continue
+    if (original > latest || (original === latest && firstSeq > latestSeq)) {
+      latest = original
+      latestSeq = firstSeq
+    } else if (entry.kind === 'conversation' && placementReceipt(entry)) {
+      entry.moved = true
+    }
+  }
+}
+
 function finalizeDraftTurn(
   draft: DraftTurn,
   provisionalAsk: boolean,
@@ -550,6 +571,7 @@ function finalizeDraftTurn(
   if (working.v2Items) dropTwinnedV1Messages(working, provisionalAsk)
   foldDuplicateFailureMessages(working)
   dropHumanInputEchoes(working)
+  markConversationCrossings(working.entries)
   for (const [raw, snap] of turnAskSnapshots) askSnapshots.set(raw, snap)
   const turn = finishTurn(working, provisionalAsk, askSnapshots)
   draft.finished = { version: draft.version, provisionalAsk, turn, askSnapshots: turnAskSnapshots }

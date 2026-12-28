@@ -23,5 +23,4 @@ const { registerRemoteSquawkTools } = await (
   clientUrl.pathname.endsWith('.ts') ? import(clientUrl.href).catch(loadBuilt) : import(clientUrl.href)
 );
 // #781: the shared Squawk tool list, read in OMP's own process, whose env carries the opt-in.
-// `ompTools` admits exactly these names to `--tools`: OMP exits 2 on a name nothing registered.
 export default registerRemoteSquawkTools;

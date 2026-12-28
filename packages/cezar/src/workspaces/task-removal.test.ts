@@ -40,6 +40,7 @@ import {
 } from './task-removal.ts';
 import { removeLegacyOwned } from './task-removal-legacy.ts';
 import { createOwnedWorkspace, verifyOwnedWorkspace } from './workspace.ts';
+import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { liveGitDir } from './workspace-git.ts';
 import { readIdentityFile, readReceipt, receiptLocation } from './workspace-record.ts';
 import { WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
@@ -275,6 +276,84 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
 
     await reclaimWorktrees(root, store, 10, { home });
     expect(store.getRun(inFlight.run.id)?.workspaceRemoval).toEqual(intent);
+  });
+
+  it('retention reclaims a switched checkout without moving either local branch', async () => {
+    const { run, workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'switch', '-c', 'topic');
+    git(workspace.path, 'commit', '--allow-empty', '-m', 'only on topic');
+    const tip = git(workspace.path, 'rev-parse', 'HEAD');
+    const newer = await seedOwnedTask();
+    store.updateRun(newer.run.id, { finishedAt: '2026-12-02T10:00:00.000Z' });
+
+    expect(await reclaimWorktrees(root, store, 1, { home })).toEqual([run.id]);
+    expect(existsSync(newer.workspace.path)).toBe(true);
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(git(root, 'worktree', 'list', '--porcelain')).not.toContain(workspace.path);
+    expect(git(root, 'rev-parse', workspace.branch)).toBe(baseSha);
+    expect(git(root, 'rev-parse', 'topic')).toBe(tip);
+    expect(store.getRun(run.id)?.worktreeReclaimedAt).toEqual(expect.any(String));
+  });
+
+  it('reclaims a renamed branch only once its checkout is clean', async () => {
+    const { run, workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'branch', '-m', 'renamed');
+    const file = join(workspace.path, 'untracked.txt');
+    writeFileSync(file, 'keep me');
+    expect(await reclaimWorktree(root, store, run, { home })).toBeNull();
+    expect(readFileSync(file, 'utf8')).toBe('keep me');
+    rmSync(file);
+    expect(await reclaimWorktree(root, store, run, { home })).toEqual(expect.any(String));
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(git(root, 'rev-parse', 'renamed')).toBe(baseSha);
+    expect(branchExists(root, workspace.branch)).toBe(false);
+  });
+
+  it.each(['detached', 'unborn', 'teardown'] as const)('keeps a checkout without a verified local branch: %s', async mode => {
+    const { run, workspace } = await seedOwnedTask();
+    const marker = join(root, 'teardown-ran');
+    writeTeardownConfig([`git switch --detach HEAD && echo ran > "${marker}"`]);
+    if (mode === 'detached') git(workspace.path, 'switch', '--detach', 'HEAD');
+    if (mode === 'unborn') git(workspace.path, 'symbolic-ref', 'HEAD', 'refs/heads/missing');
+    expect(await reclaimWorktree(root, store, run, { home })).toBeNull();
+    expect(existsSync(marker)).toBe(mode === 'teardown');
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(store.getRun(run.id)?.worktreeReclaimedAt).toBeUndefined();
+  });
+
+  it.each(['detach', 'write'] as const)('protects a switched checkout when release hooks %s', async mode => {
+    const { workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'switch', '-c', 'topic');
+    const lateFile = join(workspace.path, 'late.txt');
+    const result = await removeOwnedWorkspace(root, workspace, undefined, async () => {
+      if (mode === 'detach') git(workspace.path, 'switch', '--detach', 'HEAD');
+      else writeFileSync(lateFile, 'late work');
+    }, undefined, { removeBranch: false });
+    expect(result.state).toBe('incomplete');
+    if (mode === 'detach') expect(result.error).toContain('no verified local branch');
+    else {
+      expect(result.work?.uncommittedFiles).toBe(1);
+      expect(readFileSync(lateFile, 'utf8')).toBe('late work');
+    }
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(git(root, 'rev-parse', 'topic')).toBe(baseSha);
+    expect((await readReceipt(await receiptLocation(root, workspace)))?.reclaimedAt).toBeUndefined();
+  });
+
+  it('recovers a missing switched checkout only after Git registration is gone and stamps it once', async () => {
+    const { workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'switch', '-c', 'topic');
+    const path = await receiptLocation(root, workspace);
+    const retry = (reclaimedAt: string) => removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, { removeBranch: false, reclaimedAt });
+    rmSync(workspace.path, { recursive: true });
+    const stamp = '2026-12-03T12:00:00.000Z';
+    expect((await retry(stamp)).error).toContain('registration or admin directory remains');
+    expect((await readReceipt(path))?.reclaimedAt).toBeUndefined();
+    git(root, 'worktree', 'prune', '--expire', 'now');
+    expect((await retry(stamp)).state).toBe('complete');
+    expect((await retry('2026-12-04T12:00:00.000Z')).state).toBe('complete');
+    expect((await readReceipt(path))?.reclaimedAt).toBe(stamp);
+    expect(git(root, 'rev-parse', 'topic')).toBe(baseSha);
   });
 
   it('refuses a detached HEAD on no branch during receipted reclaim before running worktreeTeardown', async () => {

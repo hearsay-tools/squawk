@@ -259,7 +259,8 @@ export class StepLoop {
     // hand an in-place run straight back, re-wedging the queue the rescue had just freed.
     // `dropActive` retires the entry on every terminal path, so the set still cleans itself up.
     const finishHeld = executionBlockedByRootFinish(this.context.store, run);
-    if (!finishHeld && (this.peers.line.isForced(runId) ||
+    const capacity = this.peers.line.capacityReason(true);
+    if (!finishHeld && !capacity && (this.peers.line.isForced(runId) ||
       !atTaskHead.heldAccount(run, runner, () => this.context.semaphore.accountHolds(), this.context))) return false;
     state?.liveSession.releaseRepoRoot?.();
     if (state) { state.liveSession.clearRepoRootRelease(); clearAutosaveTimer(state); }
@@ -267,7 +268,7 @@ export class StepLoop {
     this.context.store.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'note',
-      message: finishHeld ? 'held in the queue — parent finish is pending' : 'held in the queue — this agent account is waiting out a usage limit',
+      message: capacity ? `held in the queue — ${capacity}` : finishHeld ? 'held in the queue — parent finish is pending' : 'held in the queue — this agent account is waiting out a usage limit',
     });
     this.facade.dropActive(runId);
     return true;

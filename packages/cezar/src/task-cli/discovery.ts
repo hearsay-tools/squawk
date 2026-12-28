@@ -2,12 +2,6 @@ import { productIdentity } from '../home/identity.ts';
 import { productEnv } from '../core/product-env.ts';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { capabilitiesSchema, healthResponseSchema, pluginsHealthSchema } from '@open-mercato/cezar-contract/health';
-
-/** Health from any cockpit version: a running cockpit can predate capabilities and the plugin report
- *  added since its build, and discovery reads none of them. Same tolerance as the cockpit's
- *  `healthPayloadSchema`. */
-const cockpitHealthSchema = healthResponseSchema.extend({ capabilities: capabilitiesSchema.partial(), plugins: pluginsHealthSchema.optional() });
 import { projectsResponseSchema } from '@open-mercato/cezar-contract/projects';
 import { cockpitForProject, fetchJson, TaskCliError, type Cockpit, type FetchFn } from './http.ts';
 import { runGit } from '../git-command.ts';
@@ -21,7 +15,10 @@ import { runGit } from '../git-command.ts';
 
 /** Retain discovery of older auto-port cockpits and explicitly selected nearby ports. */
 export const COCKPIT_PORTS: readonly number[] = Array.from({ length: 50 }, (_, index) => 4321 + index);
-const PROBE_TIMEOUT_MS = 1_500;
+/** How long a silent port may hold back a match that another port gave. */
+const SILENT_PORT_GRACE_MS = 1_500;
+/** Hang guard: a port that accepts and never answers. A refused connection never waits for it. */
+const ANSWER_LIMIT_MS = 5_000;
 
 function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string | undefined> {
   return runGit(['-C', cwd, ...args], { timeout: 5_000, ...(signal ? { signal } : {}) }).then(({ stdout }) => stdout.trim(), () => undefined);
@@ -51,19 +48,112 @@ export async function checkoutRoot(dir: string, signal?: AbortSignal): Promise<s
 
 interface Candidate { origin: string; projects: Array<{ id: string; root: string }>; bootProject: string | null }
 
-/** Health first (cheap, and it proves this is a Squawk), then the registry with its roots. */
-async function probe(origin: string, timeoutMs: number, signal?: AbortSignal, fetchImpl?: FetchFn): Promise<Candidate | undefined> {
-  try {
-    const health = await fetchJson(`${origin}/api/v1/health`, { timeoutMs, ...(signal ? { signal } : {}), ...(fetchImpl ? { fetch: fetchImpl } : {}) });
-    if (health.status !== 200 || !cockpitHealthSchema.safeParse(health.data).success) return undefined;
-    const registry = await fetchJson(`${origin}/api/v1/projects`, { timeoutMs, ...(signal ? { signal } : {}), ...(fetchImpl ? { fetch: fetchImpl } : {}) });
-    const parsed = projectsResponseSchema.safeParse(registry.data);
-    if (registry.status !== 200 || !parsed.success) return undefined;
-    const projects = await Promise.all(parsed.data.projects.map(async (entry) => ({ id: entry.id, root: await realpathOr(entry.root) })));
-    return { origin, projects, bootProject: parsed.data.bootProject };
-  } catch {
+/** The registry with its roots, which only a cockpit answers. `/health` can wait for Git and names no root. */
+async function readCockpit(origin: string, signal: AbortSignal, fetchImpl?: FetchFn): Promise<Candidate | undefined> {
+  const registry = await fetchJson(`${origin}/api/v1/projects`, { signal, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
+  const parsed = projectsResponseSchema.safeParse(registry.data);
+  if (registry.status !== 200 || !parsed.success) return undefined;
+  const projects = await Promise.all(parsed.data.projects.map(async (entry) => ({ id: entry.id, root: await realpathOr(entry.root) })));
+  return { origin, projects, bootProject: parsed.data.bootProject };
+}
+
+export interface OriginScan<T> {
+  /** The match on the first origin that has one. */
+  match: T | undefined;
+  /** Every cockpit that answered, in origin order. */
+  live: T[];
+  /** Origins that had not answered when the scan ended: neither a cockpit nor absent. */
+  silent: string[];
+}
+
+/**
+ * Ask every origin at once. The scan ends when all have answered or refused, when a match is known
+ * and no earlier origin can still take precedence, or at the limit. `read` gives undefined, or
+ * rejects, for an origin that is not a cockpit.
+ */
+export async function scanOrigins<T extends object>(
+  origins: readonly string[],
+  read: (origin: string, signal: AbortSignal) => Promise<T | undefined>,
+  options: { isMatch?: (found: T) => boolean; limitMs?: number | undefined; signal?: AbortSignal | undefined } = {},
+): Promise<OriginScan<T>> {
+  // undefined: no answer yet. null: not a cockpit.
+  const answers = origins.map((): T | null | undefined => undefined);
+  let graceOver = false;
+  const findMatch = (): T | undefined => {
+    for (const answer of answers) {
+      if (answer === undefined && !graceOver) return undefined;
+      if (answer && options.isMatch?.(answer)) return answer;
+    }
     return undefined;
+  };
+  let end = () => {};
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  const endIfKnown = () => { if (!answers.includes(undefined) || findMatch()) end(); };
+  const endGrace = () => { graceOver = true; endIfKnown(); };
+  const abandon = new AbortController();
+  const signal = options.signal ? AbortSignal.any([abandon.signal, options.signal]) : abandon.signal;
+  const grace = setTimeout(endGrace, SILENT_PORT_GRACE_MS);
+  const limit = setTimeout(() => { endGrace(); end(); }, options.limitMs ?? ANSWER_LIMIT_MS);
+  try {
+    origins.forEach((origin, index) => {
+      void read(origin, signal).catch(() => undefined).then((found) => { answers[index] = found ?? null; endIfKnown(); });
+    });
+    endIfKnown();
+    await ended;
+    return {
+      match: findMatch(),
+      live: answers.filter((answer): answer is T => !!answer),
+      silent: origins.filter((_, index) => answers[index] === undefined),
+    };
+  } finally {
+    clearTimeout(grace);
+    clearTimeout(limit);
+    abandon.abort();
   }
+}
+
+/** The loopback origins of `ports`, lowest port first. */
+export function loopbackOrigins(ports: readonly number[] = COCKPIT_PORTS): string[] {
+  return ports.map((port) => `http://127.0.0.1:${port}`);
+}
+
+function scanCockpits(
+  origins: readonly string[],
+  options: Pick<DiscoverOriginOptions, 'timeoutMs' | 'signal' | 'fetch'>,
+  root?: string,
+): Promise<OriginScan<Candidate>> {
+  return scanOrigins(origins, (origin, signal) => readCockpit(origin, signal, options.fetch), {
+    isMatch: (candidate) => candidate.projects.some((entry) => entry.root === root),
+    limitMs: options.timeoutMs,
+    signal: options.signal,
+  });
+}
+
+/** The loopback ports a cockpit answers on, lowest first. */
+export async function runningCockpitPorts(ports?: readonly number[]): Promise<number[]> {
+  const { live } = await scanCockpits(loopbackOrigins(ports), {});
+  return live.map(({ origin }) => Number(new URL(origin).port));
+}
+
+/** A silent server may be the cockpit, so this never says that none runs or to start one. */
+function silentError(unknown: string, silent: readonly string[], timeoutMs = ANSWER_LIMIT_MS): TaskCliError {
+  return new TaskCliError(2, { code: 'unavailable', error: `${unknown}: ${silent.join(', ')} did not answer within ${timeoutMs / 1000} s` });
+}
+
+/** The cockpit at an explicit URL. `hint` helps when nothing answers there. */
+async function explicitCockpit(
+  origin: string,
+  options: Pick<DiscoverOriginOptions, 'urlSource' | 'timeoutMs' | 'signal' | 'fetch'>,
+  hint: string,
+): Promise<Candidate> {
+  const { live: [found], silent } = await scanCockpits([origin], options);
+  if (found) return found;
+  if (silent.length > 0) throw silentError(`cannot reach the cockpit${sourceSuffix(options.urlSource)}`, silent, options.timeoutMs);
+  throw new TaskCliError(2, {
+    code: 'no-cockpit',
+    error: `no Squawk cockpit answered at ${origin}${sourceSuffix(options.urlSource)}`,
+    hint,
+  });
 }
 
 export type UrlOverrideSource = '--url' | 'HSQ_URL';
@@ -91,6 +181,7 @@ export interface DiscoverOptions {
   requireRepoForLocalDiscovery?: boolean | undefined;
   repoDir: string;
   ports?: readonly number[];
+  /** How long to wait for a server that accepts the connection and does not answer. */
   timeoutMs?: number;
   /** Abandons discovery: in-flight probes and git children end, and the call rejects. */
   signal?: AbortSignal;
@@ -130,19 +221,11 @@ function parseCockpitOrigin(url: string, urlSource?: UrlOverrideSource): string 
 
 export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit> {
   const root = await checkoutRoot(options.repoDir, options.signal);
-  const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const hint = `start the cockpit in ${root} with: ${productIdentity().command}`;
   if (options.url) {
     const origin = parseCockpitOrigin(options.url, options.urlSource);
-    const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
     const urlHint = explicitUrlHint(options.urlSource, origin, hint, root, options.requireRepoForLocalDiscovery);
-    if (!found) {
-      throw new TaskCliError(2, {
-        code: 'no-cockpit',
-        error: `no Squawk cockpit answered at ${origin}${sourceSuffix(options.urlSource)}`,
-        hint: urlHint,
-      });
-    }
+    const found = await explicitCockpit(origin, options, urlHint);
     // A remote cockpit's roots are its own paths, so no match is the ordinary case there.
     const match = found.projects.find((entry) => entry.root === root);
     const id = match?.id ?? found.bootProject;
@@ -155,13 +238,10 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
     }
     return cockpitForProject(origin, id, options.fetch);
   }
-  const ports = options.ports ?? COCKPIT_PORTS;
-  const candidates = await Promise.all(ports.map((port) => probe(`http://127.0.0.1:${port}`, timeoutMs, options.signal, options.fetch)));
-  // `ports` is ascending, so the first match is the lowest port serving this checkout.
-  for (const candidate of candidates) {
-    const match = candidate?.projects.find((entry) => entry.root === root);
-    if (candidate && match) return cockpitForProject(candidate.origin, match.id, options.fetch);
-  }
+  const { match, silent } = await scanCockpits(loopbackOrigins(options.ports), options, root);
+  const project = match?.projects.find((entry) => entry.root === root);
+  if (match && project) return cockpitForProject(match.origin, project.id, options.fetch);
+  if (silent.length > 0) throw silentError(`cannot tell whether a cockpit serves ${root}`, silent, options.timeoutMs);
   throw new TaskCliError(2, { code: 'no-cockpit', error: `no running cockpit serves ${root}`, hint });
 }
 
@@ -186,34 +266,23 @@ export interface DiscoverOriginOptions {
  * `repoDir`, and falling back to the single running local cockpit when `--repo` was not explicitly set.
  */
 export async function discoverCockpitOrigin(options: DiscoverOriginOptions): Promise<{ origin: string }> {
-  const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const cmd = productIdentity().command;
   if (options.url) {
     const origin = parseCockpitOrigin(options.url, options.urlSource);
-    const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
-    if (!found) {
-      throw new TaskCliError(2, {
-        code: 'no-cockpit',
-        error: `no Squawk cockpit answered at ${origin}${sourceSuffix(options.urlSource)}`,
-        hint: explicitUrlHint(options.urlSource, origin, `start the cockpit with: ${cmd}`),
-      });
-    }
+    await explicitCockpit(origin, options, explicitUrlHint(options.urlSource, origin, `start the cockpit with: ${cmd}`));
     return { origin };
   }
-  const ports = options.ports ?? COCKPIT_PORTS;
-  const candidates = await Promise.all(ports.map((port) => probe(`http://127.0.0.1:${port}`, timeoutMs, options.signal, options.fetch)));
-  const live = candidates.filter((candidate): candidate is Candidate => candidate !== undefined);
   const root = options.repoDir ? await checkoutRoot(options.repoDir, options.signal) : undefined;
-  if (root) {
-    const matched = live.find((candidate) => candidate.projects.some((entry) => entry.root === root));
-    if (matched) return { origin: matched.origin };
-    if (options.explicitRepo) {
-      throw new TaskCliError(2, {
-        code: 'no-cockpit',
-        error: `no running cockpit serves ${root}`,
-        hint: `start the cockpit in ${root} with: ${cmd}`,
-      });
-    }
+  const { match, live, silent } = await scanCockpits(loopbackOrigins(options.ports), options, root);
+  if (match) return { origin: match.origin };
+  const unknown = root ? `cannot tell whether a cockpit serves ${root}` : 'cannot tell whether a cockpit is running';
+  if (silent.length > 0 && (live.length === 0 || (root && options.explicitRepo))) throw silentError(unknown, silent, options.timeoutMs);
+  if (root && options.explicitRepo) {
+    throw new TaskCliError(2, {
+      code: 'no-cockpit',
+      error: `no running cockpit serves ${root}`,
+      hint: `start the cockpit in ${root} with: ${cmd}`,
+    });
   }
   if (live.length === 1) return { origin: live[0]!.origin };
   if (live.length > 1) {

@@ -1,47 +1,56 @@
-/* Centered Clear skies empty state and interactive task radar: running tasks inside the dial, holding tasks on the dashed outer orbit (hearsay-tools/squawk#5455). */
+/* Tower side column and interactive task radar: running tasks inside the dial, holding tasks on the dashed outer orbit (hearsay-tools/squawk#5455). */
 
-.clear-skies-empty {
-  display: flex;
-  flex: 1 1 auto;
+.tower-page {
+  container: tower / inline-size;
+  width: 100%;
+}
+
+.tower-columns {
+  display: grid;
+  grid-template-columns: minmax(0, var(--measure));
+  gap: 2rem;
+  align-items: start;
+}
+
+.tower-side {
+  display: none;
+  min-width: 0;
   flex-direction: column;
   align-items: center;
-  justify-content: safe center;
   gap: 12px;
-  inline-size: 100%;
-  padding-block: clamp(1.25rem, 4dvh, 3rem);
-  padding-inline: 0;
-  text-align: center;
 }
 
-.clear-skies-title {
-  margin-block: 0;
-  font-size: 20px;
-  line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--foreground);
-  text-wrap: balance;
-}
-
-.clear-skies-description {
-  margin-block: 0;
-  max-inline-size: 36ch;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--muted-foreground);
-  text-wrap: pretty;
-}
-
-.clear-skies-actions {
+.tower-columns[data-calm='true'] .tower-side {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-block-start: 4px;
 }
 
-.clear-skies-radar-figure {
+@container tower (min-width: 1100px) {
+  .tower-columns:has(.tower-side) {
+    grid-template-columns: minmax(0, 3fr) minmax(304px, 2fr);
+  }
+
+  .tower-side {
+    display: flex;
+  }
+}
+
+.tower-facts {
+  width: min(100%, 28rem);
+  font-size: 0.875rem;
+}
+
+.tower-facts > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.tower-facts dt {
+  color: var(--muted-foreground);
+}
+
+.tower-scope-figure {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -50,7 +59,7 @@
   margin-block-end: 4px;
 }
 
-.clear-skies-radar {
+.tower-scope {
   --radar-size: 304px;
   --radar-zone-size: 212px;
   --radar-inner-size: 100px;
@@ -62,7 +71,7 @@
   isolation: isolate;
 }
 
-.clear-skies-radar-dial {
+.tower-scope-dial {
   position: relative;
   display: grid;
   place-items: center;
@@ -79,19 +88,19 @@
   );
 }
 
-.clear-skies-radar-ring,
-.clear-skies-radar-sweep,
-.clear-skies-radar-center {
+.tower-scope-ring,
+.tower-scope-sweep,
+.tower-scope-center {
   grid-area: 1 / 1;
   border-radius: 50%;
 }
 
-.clear-skies-radar-ring {
+.tower-scope-ring {
   box-sizing: border-box;
   border: 1px solid color-mix(in oklch, var(--accent-text) 28%, var(--border));
 }
 
-.clear-skies-radar-ring--holding {
+.tower-scope-ring--holding {
   inline-size: 100%;
   block-size: 100%;
   border-style: dashed;
@@ -103,17 +112,17 @@
   );
 }
 
-.clear-skies-radar-ring--outer {
+.tower-scope-ring--outer {
   inline-size: var(--radar-zone-size);
   block-size: var(--radar-zone-size);
 }
 
-.clear-skies-radar-ring--inner {
+.tower-scope-ring--inner {
   inline-size: var(--radar-inner-size);
   block-size: var(--radar-inner-size);
 }
 
-.clear-skies-radar-sweep {
+.tower-scope-sweep {
   inline-size: 100%;
   block-size: 100%;
   background: conic-gradient(
@@ -126,14 +135,14 @@
   rotate: 35deg;
 }
 
-.clear-skies-radar-center {
+.tower-scope-center {
   inline-size: 6px;
   block-size: 6px;
   background: var(--accent-strong);
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-strong) 18%, transparent);
 }
 
-@keyframes clear-skies-radar-rotate {
+@keyframes tower-scope-rotate {
   from {
     rotate: 0deg;
   }
@@ -143,18 +152,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .clear-skies-radar-sweep {
-    animation: clear-skies-radar-rotate 12s linear infinite;
+  .tower-scope-sweep {
+    animation: tower-scope-rotate 12s linear infinite;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clear-skies-radar-sweep {
+  .tower-scope-sweep {
     animation: none;
   }
 }
 
-.clear-skies-radar-dots {
+.tower-scope-dots {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -163,18 +172,18 @@
   pointer-events: none;
 }
 
-.clear-skies-radar-item {
+.tower-scope-item {
   position: absolute;
   inset-inline-start: calc(50% + var(--dot-x));
   inset-block-start: calc(50% + var(--dot-y));
   z-index: 1;
 }
 
-.clear-skies-radar-item:focus-within {
+.tower-scope-item:focus-within {
   z-index: 3;
 }
 
-.clear-skies-radar-dot {
+.tower-scope-dot {
   position: relative;
   display: grid;
   place-items: center;
@@ -187,18 +196,18 @@
   color: var(--accent-text);
 }
 
-.clear-skies-radar-dot:focus-visible {
+.tower-scope-dot:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-.clear-skies-radar-dot:focus-visible .clear-skies-dot-label {
+.tower-scope-dot:focus-visible .tower-dot-label {
   border-color: var(--ring);
   box-shadow: 0 0 0 2px color-mix(in oklch, var(--ring) 35%, transparent);
   background: var(--task-brand-selected);
 }
 
-.clear-skies-radar-point {
+.tower-scope-point {
   display: block;
   inline-size: 8px;
   block-size: 8px;
@@ -209,7 +218,7 @@
     0 0 0 4px color-mix(in oklch, var(--status-running) 22%, transparent);
 }
 
-.clear-skies-dot-label {
+.tower-dot-label {
   position: absolute;
   inset-inline-start: calc(50% + var(--label-dx));
   inset-block-start: calc(50% + var(--label-dy));
@@ -231,65 +240,65 @@
   white-space: nowrap;
 }
 
-.clear-skies-radar-dot[data-state='holding'] .clear-skies-radar-point {
+.tower-scope-dot[data-state='holding'] .tower-scope-point {
   box-sizing: border-box;
   background: var(--background);
   border: 1.5px solid var(--status-running);
   box-shadow: 0 0 0 2px var(--background);
 }
 
-.clear-skies-radar-dot[data-state='holding'] .clear-skies-dot-label {
+.tower-scope-dot[data-state='holding'] .tower-dot-label {
   border-color: var(--border);
   color: var(--muted-foreground);
 }
 
-.clear-skies-radar-dot:active .clear-skies-radar-point {
+.tower-scope-dot:active .tower-scope-point {
   scale: 0.92;
 }
 
-.clear-skies-radar-dot:active .clear-skies-dot-label {
+.tower-scope-dot:active .tower-dot-label {
   background: var(--task-brand-selected);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .clear-skies-radar-item:hover {
+  .tower-scope-item:hover {
     z-index: 2;
   }
 
-  .clear-skies-radar-dot:hover .clear-skies-radar-point {
+  .tower-scope-dot:hover .tower-scope-point {
     scale: 1.2;
     box-shadow:
       0 0 0 2px var(--background),
       0 0 0 5px color-mix(in oklch, var(--status-running) 34%, transparent);
   }
 
-  .clear-skies-radar-dot[data-state='holding']:hover .clear-skies-radar-point {
+  .tower-scope-dot[data-state='holding']:hover .tower-scope-point {
     box-shadow:
       0 0 0 2px var(--background),
       0 0 0 4px color-mix(in oklch, var(--status-running) 34%, transparent);
   }
 
-  .clear-skies-radar-dot:hover .clear-skies-dot-label {
+  .tower-scope-dot:hover .tower-dot-label {
     border-color: var(--accent-text);
     background: var(--task-brand-selected);
   }
 
-  .clear-skies-radar-dot[data-state='holding']:hover .clear-skies-dot-label {
+  .tower-scope-dot[data-state='holding']:hover .tower-dot-label {
     border-color: var(--muted-foreground);
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .clear-skies-radar-point {
+  .tower-scope-point {
     transition: scale 160ms var(--ease-out, ease-out), box-shadow 160ms var(--ease-out, ease-out);
   }
 
-  .clear-skies-dot-label {
+  .tower-dot-label {
     transition: border-color 160ms var(--ease-out, ease-out), background-color 160ms var(--ease-out, ease-out);
   }
 }
 
-.clear-skies-radar-legend {
+.tower-scope-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -301,26 +310,26 @@
   color: var(--muted-foreground);
 }
 
-.clear-skies-radar-legend-entry {
+.tower-scope-legend-entry {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.clear-skies-radar-legend dt {
+.tower-scope-legend dt {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.clear-skies-radar-legend dd {
+.tower-scope-legend dd {
   margin: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--foreground);
 }
 
-.clear-skies-radar-legend-point {
+.tower-scope-legend-point {
   inline-size: 8px;
   block-size: 8px;
   box-sizing: border-box;
@@ -328,12 +337,12 @@
   background: var(--status-running);
 }
 
-.clear-skies-radar-legend-entry[data-state='holding'] .clear-skies-radar-legend-point {
+.tower-scope-legend-entry[data-state='holding'] .tower-scope-legend-point {
   background: var(--background);
   border: 1.5px solid var(--status-running);
 }
 
-.clear-skies-radar-more {
+.tower-scope-more {
   padding-inline: 4px;
   border-radius: 4px;
   font-weight: 600;
@@ -341,13 +350,13 @@
   text-decoration: none;
 }
 
-.clear-skies-radar-more:focus-visible {
+.tower-scope-more:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .clear-skies-radar-more:hover {
+  .tower-scope-more:hover {
     background: var(--task-brand-selected);
   }
 }

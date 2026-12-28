@@ -32,7 +32,7 @@ describe('cez task', () => {
       const argv = position === 'before' ? [...globals, ...command] : [...command, ...globals];
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       try {
-        expect(await runTaskCommand(argv, flag === 'url' ? { HSQ_URL: 'http://127.0.0.1:1' } : {}, {
+        const exitCode = await runTaskCommand(argv, flag === 'url' ? { HSQ_URL: 'http://127.0.0.1:1' } : {}, {
           ...io(),
           discover: async (options) => {
             expect(options).toEqual({
@@ -44,7 +44,8 @@ describe('cez task', () => {
             expect(found.api).toBe(api);
             return found;
           },
-        })).toBe(0);
+        });
+        expect(exitCode, ctx.out.join('\n')).toBe(0);
         const requests = fetchSpy.mock.calls
           .filter(([url]) => String(url).startsWith(api + '/'))
           .map(([url, init]) => ({ url: String(url), method: init?.method ?? 'GET' }));

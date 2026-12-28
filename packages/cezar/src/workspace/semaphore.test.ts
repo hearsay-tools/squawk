@@ -1,3 +1,4 @@
+import { hostFeed, sample } from './admission.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -254,7 +255,7 @@ describe('WorkspaceSemaphore', () => {
     }
   });
 
-  it('a failed load keeps the last good cache (never degrades to defaults) and still pumps', async () => {
+  it('a failed load keeps the last good cache (never degrades to defaults) without pumping', async () => {
     let fail = false;
     const sem = new WorkspaceSemaphore({ home: testHome(),
       load: () =>
@@ -270,6 +271,173 @@ describe('WorkspaceSemaphore', () => {
     await sem.refresh();
     expect(sem.maxParallel()).toBe(9); // last good snapshot survives
     expect(sem.memoryLimitMb()).toBe(256);
-    expect(a.pumped.length).toBe(2);
+    expect(a.pumped.length).toBe(1);
   });
+});
+
+describe('host admission', () => {
+  it('reads one cached sample without subscribing or changing hysteresis', () => {
+    const host = hostFeed(sample(.95, .4, 5999));
+    const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });
+    expect(sem.resourceStatus()).toEqual({ state: 'held', reason: 'host-cpu', cpuPct: 95, memoryPct: 40, freshForMs: 1 });
+    host.publish(sample(.75, .4));
+    expect(sem.admission().mode).toBe('load-aware-normal');
+    host.publish(sample(.9, .4));
+    sem.admission();
+    host.publish(sample(.3, .4, 6000));
+    expect(sem.resourceStatus()).toEqual({ state: 'unavailable' });
+    host.publish(sample(.5, .75));
+    expect(sem.resourceStatus()).toMatchObject({ state: 'held', reason: 'host-memory' });
+    expect(host.listeners.size).toBe(0);
+  });
+
+  it('subscribes only on demand and releases on both lows, invalid data or disable', async () => {
+    const host = hostFeed(sample(.85, .85));
+    let loadAware = false;
+    let fail = false;
+    const sem = new WorkspaceSemaphore({ home: testHome(), host, load: async () => {
+      if (fail) throw new Error('unreadable');
+      return { maxParallel: 2, memoryLimitMb: null, loadAware };
+    } });
+    let pumps = 0;
+    const off = sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump: () => { pumps++; } });
+    expect(host.listeners.size).toBe(0);
+    expect(sem.admission().mode).toBe('disabled');
+    loadAware = true;
+    await sem.refresh();
+    expect(host.listeners.size).toBe(1);
+    expect(sem.admission()).toEqual({ mode: 'load-aware-held', reason: 'host-cpu', cpu: .85, memory: .85 });
+    host.publish(sample(.65, .71));
+    fail = true;
+    await sem.refresh();
+    expect(sem.admission().reason).toBe('host-memory');
+    expect(pumps).toBe(1);
+    host.publish(sample(.66, .7));
+    expect(sem.admission().reason).toBe('host-cpu');
+    host.publish(sample(.65, .7));
+    expect(pumps).toBe(2);
+    expect(sem.admission().mode).toBe('load-aware-normal');
+    host.publish(sample(.7, .75));
+    expect(sem.admission().reason).toBeUndefined();
+    host.publish(sample(.5, .85));
+    expect(sem.admission().reason).toBe('host-memory');
+    fail = false;
+    loadAware = false;
+    await sem.refresh();
+    expect(sem.admission().mode).toBe('disabled');
+    expect(host.listeners.size).toBe(0);
+    off();
+  });
+
+  it('falls back on partial, invalid, unknown, negative-age and expired samples, and rebuilds without a hold', () => {
+    const host = hostFeed(sample(1, .2));
+    const create = () => new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });
+    const sem = create();
+    const off = sem.register({ busySlots: () => 1, oldestQueuedAt: () => null, pump: () => {} });
+    const missing = { kind: 'unavailable', reason: 'read failed' } as const;
+    for (const invalid of [
+      { ...sample(1, 1), availability: 'partial' as const, cpu: missing },
+      { ...sample(1, 1), availability: 'partial' as const, memory: missing },
+      { ...sample(1, 1), availability: 'unknown' as const, ageMs: null, sampledAtMs: null },
+      { ...sample(1, 1), availability: 'stale' as const }, sample(1, 1, -1), sample(1, 1, 6000),
+      sample(NaN, 1), sample(1, Infinity),
+    ]) {
+      host.publish(sample(1, 1, 5999));
+      expect(sem.admission().mode).toBe('load-aware-held');
+      host.publish(invalid);
+      expect(sem.admission()).toEqual({ mode: 'count-only' });
+    }
+    host.publish(sample(1, .2));
+    host.publish(sample(.75, .2));
+    expect(sem.admission().reason).toBe('host-cpu');
+    off();
+    expect(host.listeners.size).toBe(0);
+    const restarted = create();
+    expect(restarted.busy()).toBe(0);
+    expect(restarted.admission().mode).toBe('load-aware-normal');
+  });
+
+  it('releases remaining managers once when a busy manager unregisters', () => {
+    const sem = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
+    const off = sem.register({ busySlots: () => 1, oldestQueuedAt: () => null, pump: () => {} });
+    const counts: number[] = [];
+    sem.register({ busySlots: () => 0, oldestQueuedAt: () => 0, pump: () => { counts.push(sem.busy()); } });
+    off();
+    off();
+    expect(counts).toEqual([0]);
+  });
+
+  it('uses configured highs and lows and honors count and project limits before pressure', () => {
+    const host = hostFeed(sample(.6, .2));
+    const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: {
+      loadAware: true, cpuWatermarks: { high: .6, low: .3 }, memoryWatermarks: { high: .5, low: .4 },
+    } });
+    const off = sem.register({ busySlots: () => 2, oldestQueuedAt: () => null, pump: () => {} });
+    expect(sem.capacityReason(1, 1)).toBe('count-cap');
+    off();
+    expect(sem.capacityReason(1, 1)).toBe('project-cap');
+    expect(sem.capacityReason(0, 1)).toBe('host-cpu');
+    host.publish(sample(.31, .4));
+    expect(sem.capacityReason(0, 1)).toBe('host-cpu');
+    host.publish(sample(.3, .4));
+    expect(sem.capacityReason(0, 1)).toBeUndefined();
+    host.publish(sample(.2, .5));
+    expect(sem.capacityReason(0, 1)).toBe('host-memory');
+  });
+});
+
+it('prepares again before a fresh claim when a wake arrives in an already prepared manager', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  const started: string[] = [];
+  let wake = false;
+  let resume!: () => void;
+  let entered!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const preparing = new Promise<void>(resolve => { entered = resolve; });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump: async () => {
+    if (!wake) return;
+    return () => wake ? { at: 1, order: 2, wake: true, claim() { wake = false; started.push('wake'); } } : undefined;
+  } });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump: async () => {
+    entered();
+    await gate;
+    return () => started.includes('fresh') ? undefined : { at: 1, order: 1, wake: false, claim() { started.push('fresh'); } };
+  } });
+  const release = sem.release();
+  await preparing;
+  wake = true;
+  await sem.release();
+  resume();
+  await release;
+  expect(started).toEqual(['wake', 'fresh']);
+});
+
+it('still claims another project after a rejected preparation', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  let started = false;
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => 0, pump: async () => { throw new Error('offline'); } });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => 1, pump: async () => () => started ? undefined : {
+    at: 1, order: 1, wake: false, claim() { started = true; },
+  } });
+  await sem.release();
+  expect(started).toBe(true);
+});
+
+it('takes tied wakes before fresh entries and preserves workspace FIFO within each class', async () => {
+  const sem = new WorkspaceSemaphore({ home: testHome() });
+  const claimed: string[] = [];
+  function manager() {
+    const entries: Array<{ order: number; wake: boolean; name: string }> = [];
+    sem.register({ busySlots: () => 0, oldestQueuedAt: () => 10, pump: async () => () => {
+      const head = entries.find(entry => entry.wake) ?? entries[0];
+      if (!head) return;
+      return { ...head, at: 10, claim() { entries.splice(entries.indexOf(head), 1); claimed.push(head.name); } };
+    } });
+    return (name: string, wake = false) => entries.push({ name, wake, order: sem.nextArrival() });
+  }
+  const a = manager();
+  const b = manager();
+  a('first'); b('second'); b('wake1', true); a('last'); a('wake2', true);
+  await sem.release();
+  expect(claimed).toEqual(['wake1', 'wake2', 'first', 'second', 'last']);
 });

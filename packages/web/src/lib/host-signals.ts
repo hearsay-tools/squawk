@@ -1,3 +1,4 @@
+import { inFlightDelta } from '@open-mercato/cezar-api-client/contract/project-signal'
 import type { HostRunIndexEntry, HostsRunsIndexResponse, HostsSignalsResponse } from '@open-mercato/cezar-api-client'
 
 import { changeProjectSignal, isZeroProjectSignal, projectSignalsEqual, type ProjectSignal } from './project-signal'
@@ -12,6 +13,8 @@ import { changeProjectSignal, isZeroProjectSignal, projectSignalsEqual, type Pro
  * excluded when projecting into `HostSignalsSnapshot`.
  */
 export interface HostSignalsSnapshot {
+  /** Indexed roots in flight, independent of the exclusive project counts. */
+  inFlight?: ReadonlyMap<string, number>
   /** Per-host, per-project signals for connected, loaded, non-stale hosts (only non-zero projects). */
   byHost: ReadonlyMap<string, ReadonlyMap<string, ProjectSignal>>
   /** Host ids that are connected, loaded, and not stale (activity known). */
@@ -19,6 +22,7 @@ export interface HostSignalsSnapshot {
   /** Main server ("This server") per-project signals when viewing a remote host (`/h/<hostId>/…`). */
   local?: {
     known: boolean
+    inFlight?: number | undefined
     byProject: ReadonlyMap<string, ProjectSignal>
   } | undefined
 }
@@ -32,7 +36,7 @@ export interface HostSignalRowDelta {
 
 type RawHostSignals = Map<string, Map<string, ProjectSignal>>
 
-const rawSignalsByRuns = new WeakMap<readonly HostRunIndexEntry[], RawHostSignals>()
+const rawSignalsByRuns = new WeakMap<readonly HostRunIndexEntry[], { projects: RawHostSignals; counts: Map<string, number> }>()
 
 /** Apply one run's change to its project's entry. `projectRuns` are the project's runs after it. */
 function changeProject(
@@ -55,14 +59,16 @@ function buildHostProjectMap(runs: readonly HostRunIndexEntry[]): Map<string, Pr
   return projects
 }
 
-function buildRawSignals(runs: readonly HostRunIndexEntry[]): RawHostSignals {
+function buildRawSignals(runs: readonly HostRunIndexEntry[]) {
+  const counts = new Map<string, number>()
   const raw: RawHostSignals = new Map()
   for (const run of runs) {
+    counts.set(run.hostId, (counts.get(run.hostId) ?? 0) + inFlightDelta(undefined, run))
     const projects = raw.get(run.hostId) ?? new Map<string, ProjectSignal>()
     changeProject(projects, run.projectId, undefined, run, noRuns)
     if (projects.size > 0) raw.set(run.hostId, projects)
   }
-  return raw
+  return { projects: raw, counts }
 }
 
 /** Carry cached raw host signals forward in O(1) when a batch only mutated non-signal fields (e.g. `usage`). */
@@ -90,11 +96,12 @@ export function updateHostSignalsForDeltas(
     return
   }
 
+  const counts = new Map(existing.counts)
   let nextRaw: RawHostSignals | null = null
   const clonedHosts = new Set<string>()
 
   const mutableHostMap = (hostId: string): Map<string, ProjectSignal> => {
-    if (!nextRaw) nextRaw = new Map(existing)
+    if (!nextRaw) nextRaw = new Map(existing.projects)
     if (!clonedHosts.has(hostId)) {
       const prior = nextRaw.get(hostId)
       const cloned = prior ? new Map(prior) : new Map<string, ProjectSignal>()
@@ -108,9 +115,10 @@ export function updateHostSignalsForDeltas(
   // `nextRuns` holds the whole batch, so a recounted project already has its later deltas.
   const recounted = new Set<string>()
   for (const { hostId, projectId, previous, next } of deltas) {
+    counts.set(hostId, (counts.get(hostId) ?? 0) + inFlightDelta(previous, next))
     const scope = `${hostId}\u0000${projectId}`
     if (recounted.has(scope)) continue
-    const current = ((nextRaw as RawHostSignals | null) ?? existing).get(hostId)?.get(projectId)
+    const current = ((nextRaw as RawHostSignals | null) ?? existing.projects).get(hostId)?.get(projectId)
     const signal = changeProjectSignal(current, previous, next, () => {
       recounted.add(scope)
       return nextRuns.filter((run) => run.hostId === hostId && run.projectId === projectId)
@@ -127,7 +135,7 @@ export function updateHostSignalsForDeltas(
     }
   }
 
-  rawSignalsByRuns.set(nextRuns, nextRawFinal ?? existing)
+  rawSignalsByRuns.set(nextRuns, { projects: nextRawFinal ?? existing.projects, counts })
 }
 
 /** Replace one host's cached raw signals after a per-host slice merge, leaving other hosts untouched. */
@@ -140,11 +148,13 @@ export function replaceHostSignalsForSlice(
   if (previousRuns === nextRuns) return
   const existing = rawSignalsByRuns.get(previousRuns)
   if (!existing) return
-  const nextRaw = new Map(existing)
+  const nextRaw = new Map(existing.projects)
   const hostMap = buildHostProjectMap(sliceRuns)
   if (hostMap.size === 0) nextRaw.delete(hostId)
   else nextRaw.set(hostId, hostMap)
-  rawSignalsByRuns.set(nextRuns, nextRaw)
+  const counts = new Map(existing.counts)
+  counts.set(hostId, sliceRuns.reduce((total, run) => total + inFlightDelta(undefined, run), 0))
+  rawSignalsByRuns.set(nextRuns, { projects: nextRaw, counts })
 }
 
 /**
@@ -160,13 +170,15 @@ export function deriveHostSignals(index: HostsRunsIndexResponse): HostSignalsSna
 
   const byHost = new Map<string, ReadonlyMap<string, ProjectSignal>>()
   const knownHosts = new Set<string>()
+  const inFlight = new Map<string, number>()
   for (const host of index.hosts) {
     if (host.state !== 'connected' || !host.loaded || host.stale) continue
     knownHosts.add(host.id)
-    const projects = raw.get(host.id)
+    inFlight.set(host.id, raw.counts.get(host.id) ?? 0)
+    const projects = raw.projects.get(host.id)
     if (projects && projects.size > 0) byHost.set(host.id, projects)
   }
-  return { byHost, knownHosts }
+  return { byHost, knownHosts, inFlight }
 }
 
 function signalsMapFromRecord(record: Readonly<Record<string, ProjectSignal>>): Map<string, ProjectSignal> {
@@ -181,17 +193,21 @@ function signalsMapFromRecord(record: Readonly<Record<string, ProjectSignal>>): 
 export function hostSignalsFromResponse(response: HostsSignalsResponse): HostSignalsSnapshot {
   const byHost = new Map<string, ReadonlyMap<string, ProjectSignal>>()
   const knownHosts = new Set<string>()
+  const inFlight = new Map<string, number>()
   for (const host of response.hosts) {
     if (host.state !== 'connected' || !host.known) continue
     knownHosts.add(host.id)
+    if (host.inFlight !== undefined) inFlight.set(host.id, host.inFlight)
     const projects = signalsMapFromRecord(host.signals)
     if (projects.size > 0) byHost.set(host.id, projects)
   }
   return {
     byHost,
     knownHosts,
+    inFlight,
     local: {
       known: response.local.known,
+      inFlight: response.local.known ? response.local.inFlight : undefined,
       byProject: response.local.known ? signalsMapFromRecord(response.local.signals) : new Map(),
     },
   }
@@ -218,11 +234,13 @@ export function hostSignalsEqual(
   if (!a || !b) return false
   if (Boolean(a.local) !== Boolean(b.local)) return false
   if (a.local && b.local) {
-    if (a.local.known !== b.local.known) return false
+    if (a.local.known !== b.local.known || a.local.inFlight !== b.local.inFlight) return false
     if (!projectSignalMapsEqual(a.local.byProject, b.local.byProject)) return false
   }
   if (a.knownHosts.size !== b.knownHosts.size || a.byHost.size !== b.byHost.size) return false
-  for (const hostId of a.knownHosts) if (!b.knownHosts.has(hostId)) return false
+  for (const hostId of a.knownHosts) {
+    if (!b.knownHosts.has(hostId) || a.inFlight?.get(hostId) !== b.inFlight?.get(hostId)) return false
+  }
   for (const [hostId, projectsA] of a.byHost) {
     const projectsB = b.byHost.get(hostId)
     if (!projectsB || !projectSignalMapsEqual(projectsA, projectsB)) return false

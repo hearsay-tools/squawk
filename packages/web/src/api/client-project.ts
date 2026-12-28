@@ -204,7 +204,7 @@ export async function createRepoBranch(
 export async function getRepoChanges(opts?: ReadOptions): Promise<ChangesPayload> {
   return unwrap(
     await cez.api.v1.p[':projectId'].repo.changes.$get(
-      { param: { projectId: queryScope() } },
+      { param: { projectId: opts?.projectId ?? queryScope() } },
       init(opts),
     ),
     '/repo/changes',
@@ -383,10 +383,10 @@ export async function postSessionContextPreview(body: SessionContextPreviewReque
 
 /** Chain-from-prompt: the planner proposes 1–5 steps for the task. Degraded answers come back
  *  as a one-step plan with `fallback: true`, never as an error — only transport/validation fail. */
-export async function postPlan(task: string, agentProfile?: string | null): Promise<PlanResponse> {
+export async function postPlan(task: string, projectId: string, agentProfile?: string | null): Promise<PlanResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].plan.$post({
-      param: { projectId: queryScope() },
+      param: { projectId },
       json: { task, ...(agentProfile ? { agentProfile } : {}) },
     }),
     '/plan',
@@ -415,10 +415,10 @@ export async function getCockpitScreenEntity(
 
 /** Save an approved plan as a reusable chain. A 409 carries `exists: true` on the ApiError —
  *  ask the user, then retry with `overwrite: true`. */
-export async function createWorkflow(input: SaveWorkflowInput): Promise<SaveWorkflowResponse> {
+export async function createWorkflow(input: SaveWorkflowInput, projectId: string): Promise<SaveWorkflowResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].workflows.$post({
-      param: { projectId: queryScope() },
+      param: { projectId },
       json: input,
     }),
     '/workflows',

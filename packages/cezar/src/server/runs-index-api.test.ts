@@ -111,6 +111,67 @@ describe('workspace runs index API', () => {
     seedRuns(join(root, '.ai/squawk'), runs);
   };
 
+  describe('finished since local midnight', () => {
+    beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 1), toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+    const since = '2026-12-01T00:00:00.000Z';
+    const earlier = '2026-11-30T23:59:59.999Z';
+    const path = '/api/v1/workspace/finished-since?since=';
+    const read = async (projectId?: string) => {
+      const res = await apiRequest(makeApp(), path + since + (projectId ? `&projectId=${projectId}` : ''));
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it('counts done roots beyond the archive window and adds all worker costs once', async () => {
+      const boot = await registerProject(repoRoot, undefined, testHome());
+      await registerProject(otherRoot, undefined, testHome());
+      const root = crypto.randomUUID();
+      const child = crypto.randomUUID();
+      const worker = (id: string, parentRunId: string, finishedAt: string, costUsd: number) => storedRun({
+        id, title: 'Worker', finishedAt, costUsd, archived: true,
+        delegation: { role: 'worker', parentRunId, permissions: [], workspace: {
+          ownerRunId: id, resourceId: id, kind: 'owned-isolated', path: `/managed/${id}`, branch: `cez/${id}`, baselineSha: '0'.repeat(40),
+        } },
+      });
+      seedColdProject(otherRoot, [
+        storedRun({ id: root, title: 'Old root', archived: true, createdAt: '2020-01-01T00:00:00Z', finishedAt: since, costUsd: 1 }),
+        worker(child, root, earlier, 2), worker(crypto.randomUUID(), child, since, 4),
+        ...Array.from({ length: 201 }, (_, i) => storedRun({ id: `old-${i}`, title: 'Earlier', archived: true, finishedAt: earlier })),
+        ...[RUN_STATUS.review, RUN_STATUS.failed, RUN_STATUS.cancelled].map(status => storedRun({ id: status, title: status, status, finishedAt: since })),
+      ]);
+      const live = store.createRun({ title: 'Open project', workflow: 'build', task: 't', steps: [] });
+      setRunStatus(store, live.id, RUN_STATUS.done, { finishedAt: since });
+      expect(await read(boot.id)).toEqual({ count: 1 });
+      expect(await read()).toEqual({ count: 2, costUsd: 7 });
+      setRunStatus(store, live.id, RUN_STATUS.running);
+      expect(await read()).toEqual({ count: 1, costUsd: 7 });
+    });
+
+    it('reads legacy history without importing and never reports partial totals', async () => {
+      const boot = await registerProject(repoRoot, undefined, testHome());
+      await registerProject(otherRoot, undefined, testHome());
+      const dir = join(otherRoot, '.ai/squawk');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'runs.json');
+      writeFileSync(file, JSON.stringify([storedRun({ id: 'legacy', title: 'Legacy', finishedAt: since, costUsd: 0 })]));
+      expect(await read()).toEqual({ count: 1, costUsd: 0 });
+      expect(existsSync(join(dir, 'runs.db'))).toBe(false);
+      writeFileSync(file, 'broken');
+      expect(await read()).toEqual({ unavailable: true });
+      expect(await read('unknown')).toEqual({ unavailable: true });
+      expect(await read(boot.id)).toEqual({ count: 0 });
+    });
+
+    it('accepts five minutes of clock skew but refuses local, later and unbounded dates', async () => {
+      const app = makeApp();
+      expect((await apiRequest(app, path + '2026-12-01T01:05:00Z')).status).toBe(200);
+      for (const date of [since.slice(0, -1), '2026-12-01T02:00:00Z', '2020-01-01T00:00:00Z']) {
+        expect((await apiRequest(app, path + date)).status).toBe(400);
+      }
+    });
+  });
+
   it('answers an empty index for an empty registry — never a 404', async () => {
     const body = await getIndex();
     expect(body).toEqual({

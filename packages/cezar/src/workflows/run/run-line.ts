@@ -3,7 +3,8 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import { atTaskHead } from './launch-read-resolver.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { getRepoInfo } from '../../core/git.ts';
-import type { AccountHolds } from '../../workspace/semaphore.ts';
+import type { QueueStatus } from '@open-mercato/cezar-contract/workspace';
+import type { AccountHolds, PreparedQueue, QueueOffer, QueueReason } from '../../workspace/semaphore.ts';
 import { nextLineEntry } from '../line-order.ts';
 import { executionBlockedByRootFinish, historyDeletionPending } from './run-guards.ts';
 import { type RunModuleContext, type PendingContinuation, type StartRunInput } from './types.ts';
@@ -68,17 +69,15 @@ export class RunLine {
   /** The configured default runner as `pump()` last read it, so the sync `oldestWakeAt()` resolves
    *  a runnerless record's account the same way (hearsay-tools/cezarion#1236). */
   private configuredDefaultRunner: string | undefined;
-  private pumping = false;
+  private readonly arrivals = new Map<string, number>();
+  private readonly continuationArrival = new Map<string, number>();
+  private readonly rootWaiters = new Set<string>();
   /** The scheduler only needs repo presence. Cache the promise (including null) so every sweep
    * doesn't spawn Git (hearsay-tools/cezarion#364); only `rediscoverRepo()` drops a null result.
    * execute() still reads fresh branch/remote metadata for each run. */
   private pumpRepoInfo?: ReturnType<typeof getRepoInfo> | undefined;
   /** The cached probe found no usable repository: the one-task fallback applies. */
   private repoMissing = false;
-  /** A pump that arrived while one was in flight — replayed by `pump()`'s own
-   *  loop so a slot freed mid-sweep is never a lost wakeup. */
-  private pumpAgain = false;
-
   // The scheduler indexes below stay in RunLine, not in `RunMemory`: `busySlots` and `pump` order
   // and count them, and `dropActive` releases a run from them through `forget` (ADR 0064).
   // `dispose` keeps `monitoring`, `waitWakeQueuedAt` and `waitWakeAdmitted`: a disposed manager
@@ -202,94 +201,101 @@ export class RunLine {
     void this.context.semaphore.release();
   }
 
-  /**
-   * Start queued runs while parallel slots are free. A run starts only under
-   * BOTH ceilings: the WORKSPACE `resources.maxParallel` (default 2, counted
-   * across every manager — spec 2026-07-20, step 2.5) AND this project's own
-   * per-project `maxParallel` when the registry sets one (spec 2026-07-22,
-   * inherits the workspace cap when unset). Legacy per-repo `maxParallel` keys
-   * are ignored. A non-git directory degrades to 1 sequential run in the repo
-   * root (spec 006 degradation rule), which is always the tighter bound.
-   */
+  /** Local arrivals also compete with the other managers; never drain one project first. */
   async pump(): Promise<void> {
-    return this.context.work.track('pump', this.pumpWork());
+    return this.context.work.track('pump', this.context.disposed() ? Promise.resolve() : this.context.semaphore.release());
   }
 
-  private async pumpWork(): Promise<void> {
-    // Any recovery, scoped or not: each ends with a pump of its own, so nothing waits for long.
+  private projectLimit(): number {
+    const cap = this.context.semaphore.projectMaxParallel(this.context.repoRoot);
+    return this.repoMissing ? Math.min(1, cap) : cap;
+  }
+
+  capacityReason(alreadyCounted = false): QueueReason | undefined {
+    return this.context.semaphore.capacityReason(this.busySlots(), this.projectLimit(), alreadyCounted);
+  }
+
+  startBlocked(run: RunRecord, runner: string): boolean {
+    return !!this.capacityReason(true) || (!this.isForced(run.id) &&
+      atTaskHead.heldAccount(run, runner, () => this.context.semaphore.accountHolds(), this.context));
+  }
+
+  deferContinuation(run: RunRecord, runner: string): boolean {
+    const semaphore = this.context.semaphore;
+    return semaphore.admission().mode !== 'disabled' || !!this.capacityReason() || semaphore.hasQueuedWake() ||
+      atTaskHead.heldAccount(run, runner, () => semaphore.accountHolds(), this.context);
+  }
+
+  queueStatus(id: string): QueueStatus {
+    if (this.rootWaiters.has(id)) return { reason: 'root-lease' };
+    if (!this.hasQueued(id)) return { reason: null };
+    const run = this.context.store.getRun(id);
+    if (!run) return { reason: null };
+    const holds = this.context.semaphore.accountHolds();
+    if (atTaskHead.heldFor(this.host.withExecutionAccount(run), holds, this.configuredDefaultRunner ?? DEFAULT_RUNNER_ID, this.context)) return { reason: 'account-hold' };
+    const semaphore = this.context.semaphore;
+    const count = this.poolWakeQueued(id) ? undefined : semaphore.countReason(this.busySlots(), this.projectLimit());
+    if (count) return { reason: count };
+    const status = semaphore.resourceStatus();
+    return status.state === 'held' ? { reason: status.reason, freshForMs: status.freshForMs } : { reason: null };
+  }
+
+  parkRoot(id: string): void { this.rootWaiters.add(id); this.park(id); }
+  unparkRoot(id: string): void { this.rootWaiters.delete(id); this.unpark(id); }
+
+  prepare(): Promise<PreparedQueue | undefined> {
+    return this.context.work.track('pump', this.prepareWork());
+  }
+
+  private async prepareWork(): Promise<PreparedQueue | undefined> {
     if (this.context.disposed() || this.host.recovering()) return;
     this.host.reconcileAutoResumes();
-    // A pump requested while one is in flight can't just be dropped: the
-    // in-flight pass may already have read capacity (it awaits `getRepoInfo`
-    // before the first check), so a slot freed in that window would be lost
-    // until the next unrelated event. Re-run the sweep instead.
-    if (this.pumping) {
-      this.pumpAgain = true;
-      return;
+    const repo = await (this.pumpRepoInfo ??= getRepoInfo(this.context.repoRoot).catch(error => {
+      this.pumpRepoInfo = undefined;
+      throw error;
+    }));
+    this.repoMissing = repo === null;
+    if (this.context.disposed() || !this.entries().length) return;
+    const forced = this.forceNextPump;
+    const holds = this.context.semaphore.accountHolds();
+    if (!forced && (holds.deadline.size || holds.inFlight.size)) {
+      this.configuredDefaultRunner = atTaskHead.defaultRunner(await atTaskHead.config(this.context.repoRoot, this.context.home));
     }
-    this.pumping = true;
-    try {
-      do {
-        this.pumpAgain = false;
-        const repo = await (this.pumpRepoInfo ??= getRepoInfo(this.context.repoRoot));
-        this.repoMissing = repo === null;
-        const maxParallel = this.context.semaphore.maxParallel();
-        // Per-project ceiling (spec 2026-07-22-per-project-concurrency): this
-        // project never runs more than its own configured `maxParallel`; absent
-        // an override it equals the workspace cap, so behavior is unchanged.
-        const projectMax = this.context.semaphore.projectMaxParallel(this.context.repoRoot);
-        // `waiting` runs don't hold a slot (#347) — see busySlots(). The check
-        // below is the only slot gate: resumes never pass through it. A run
-        // starts only under BOTH the workspace cap and this project's ceiling.
-        const capacity = () =>
-          this.context.semaphore.busy() < maxParallel &&
-          this.busySlots() < projectMax &&
-          (repo !== null || this.busySlots() < 1);
-        // The usage-limit hold (spec 2026-08-03-auto-resume-after-usage-limit).
-        //
-        // A limit closes an ACCOUNT, not a run — so starting the next queued task walks it into
-        // the same wall. Measured before this gate existed: eight tasks under `maxParallel: 2`
-        // all failed within 517 ms, each spawning a CLI (and, outside worktree-opt-out mode, a
-        // worktree and a branch) only to be marked `scheduled`. The cap was respected at every
-        // instant and was no brake at all, because a doomed run lives ~200 ms.
-        //
-        // So: while any run on an account is waiting out a limit, nothing new starts on THAT
-        // account. Other accounts (a second login, a different backend) keep running — the hold
-        // is keyed, not global. The set is derived from the durable records rather than tracked
-        // separately, which is what makes it survive a restart, expire on its own, and lift the
-        // instant a user cancels a resume.
-        // The watchdog's one-shot override — read and cleared here, so a forced sweep never
-        // leaks into the next ordinary one.
-        const forced = this.takeForced();
-        const holds = this.entries().length > 0 && !forced ? this.context.semaphore.accountHolds() : NO_HOLDS;
-        const anyHold = holds.deadline.size > 0 || holds.inFlight.size > 0;
-        // Only pay for the config read when something is actually held: a queued record may name
-        // no runner, and then the account it would use is the configured default.
-        const defaultRunner = anyHold ? atTaskHead.defaultRunner(await atTaskHead.config(this.context.repoRoot, this.context.home)) : undefined;
-        if (defaultRunner !== undefined) this.configuredDefaultRunner = defaultRunner;
-        while (this.entries().length > 0) {
-          // Recovery may have begun while this pump awaited repository/config discovery.
-          if (this.context.disposed() || this.host.recovering()) return;
-          // Wakes first, then unstarted runs, each FIFO among the entries that CAN start
-          // (hearsay-tools/cezarion#1236); a held one keeps its place in the queue rather than
-          // being dequeued and re-queued (which would churn its position and its record).
-          const next = nextLineEntry(this.entries(), (id) => this.wakeJoinedAt(id),
-            (id) => (capacity() || this.poolWakeQueued(id)) && this.canLeaveLine(id, anyHold ? holds : NO_HOLDS, defaultRunner ?? DEFAULT_RUNNER_ID));
-          if (next === -1) break; // every queued run has a durable reason to remain held
-          const candidate = this.entries()[next]!;
-          if (this.host.workerExecutionStopped(candidate)) { this.host.cancel(candidate); continue; }
-          if (!this.checkpointQueuedWorker(candidate, next)) continue;
-          const runId = this.takeAt(next);
-          if (!runId) break;
-          const wake = this.host.admitQueuedWaitWake(runId);
-          if (wake === 'deferred') break;
-          if (wake === 'handled') continue;
-          this.launchQueuedRun(runId, forced);
-        }
-      } while (this.pumpAgain);
-    } finally {
-      this.pumping = false;
-    }
+    let deferred = false;
+    return () => {
+      if (deferred || this.context.disposed() || this.host.recovering() || !this.entries().length) return;
+      if (forced) this.takeForced();
+      return this.offer(forced, () => { deferred = true; });
+    };
+  }
+
+  private offer(forced: boolean, defer: () => void): QueueOffer | undefined {
+    const semaphore = this.context.semaphore;
+    const capacity = !this.capacityReason();
+    if (!capacity && !this.poolSize()) return;
+    const holds = forced ? NO_HOLDS : semaphore.accountHolds();
+    const next = nextLineEntry(this.entries(), id => this.wakeJoinedAt(id), id =>
+      (capacity || (this.poolWakeQueued(id) && !semaphore.admission().reason)) &&
+      this.canLeaveLine(id, holds, this.configuredDefaultRunner ?? DEFAULT_RUNNER_ID));
+    if (next < 0) return;
+    const candidate = this.queue[next]!;
+    const wake = this.wakeJoinedAt(candidate);
+    const at = wake ?? Date.parse(this.context.store.getRun(candidate)?.createdAt ?? '');
+    return {
+      wake: wake !== undefined,
+      order: this.arrivals.get(candidate)!,
+      at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
+      claim: () => {
+        if (this.host.workerExecutionStopped(candidate)) { if (!this.host.cancel(candidate)) defer(); return; }
+        if (!this.checkpointQueuedWorker(candidate, next)) return;
+        const runId = this.queue.splice(next, 1)[0];
+        if (!runId) return;
+        const result = this.host.admitQueuedWaitWake(runId);
+        if (result === 'deferred') defer();
+        if (result === 'handled') this.arrivals.delete(runId);
+        if (result === 'none') this.launchQueuedRun(runId, forced);
+      },
+    };
   }
 
   /**
@@ -330,6 +336,7 @@ export class RunLine {
     if (forced) this.markForced(runId);
     const { job, continuation } = this.takePending(runId);
     if (!job && !continuation) return;
+    if (continuation) this.continuationArrival.set(runId, continuation.lineJoinedAt);
     this.markStarting(runId);
     this.host.launchQueuedRun(runId, job, continuation);
   }
@@ -402,29 +409,50 @@ export class RunLine {
   hasContinuation(id: string): boolean { return this.pendingContinuations.has(id); }
   continuation(id: string): PendingContinuation | undefined { return this.pendingContinuations.get(id); }
 
-  enqueueJob(id: string, job: PendingJob): void { this.pendingJobs.set(id, job); this.queue.push(id); }
+  /** A failed late check returns the original entry, not a fresh arrival. */
+  private append(id: string): void {
+    const order = this.arrivals.get(id);
+    if (order === undefined) {
+      this.arrivals.set(id, this.context?.semaphore.nextArrival() ?? 0);
+      this.queue.push(id);
+      return;
+    }
+    const later = this.queue.findIndex(other => this.arrivals.get(other)! > order);
+    this.queue.splice(later < 0 ? this.queue.length : later, 0, id);
+  }
+  enqueueJob(id: string, job: PendingJob): void { this.pendingJobs.set(id, job); this.append(id); }
   enqueueContinuation(id: string, continuation: PendingContinuation, onlyIfAbsent = false): void {
+    const original = this.continuationArrival.get(id);
+    if (original !== undefined) continuation.lineJoinedAt = original;
     this.pendingContinuations.set(id, continuation);
-    if (!onlyIfAbsent || !this.queue.includes(id)) this.queue.push(id);
+    if (!onlyIfAbsent || !this.queue.includes(id)) this.append(id);
   }
   enqueueWake(id: string, at: number, onlyIfAbsent = true): void {
+    if (onlyIfAbsent && !this.hasQueued(id)) this.arrivals.delete(id);
     this.waitWakeQueuedAt.set(id, at);
-    if (!onlyIfAbsent || !this.queue.includes(id)) this.queue.push(id);
+    if (!onlyIfAbsent || !this.queue.includes(id)) this.append(id);
   }
   markWake(id: string, at: number): void { this.waitWakeQueuedAt.set(id, at); }
   removeWake(id: string, removeEntry = true): boolean {
     const removed = this.waitWakeQueuedAt.delete(id);
-    if (removed && removeEntry) { const index = this.queue.indexOf(id); if (index >= 0) this.queue.splice(index, 1); }
+    if (removed && removeEntry) { const index = this.queue.indexOf(id); if (index >= 0) this.takeAt(index); }
     return removed;
   }
-  takeAt(index: number): string | undefined { return this.queue.splice(index, 1)[0]; }
+  takeAt(index: number): string | undefined {
+    const id = this.queue.splice(index, 1)[0];
+    if (id) this.arrivals.delete(id);
+    return id;
+  }
   takePending(id: string): { job: PendingJob | undefined; continuation: PendingContinuation | undefined } {
     const job = this.pendingJobs.get(id); const continuation = this.pendingContinuations.get(id);
     this.pendingJobs.delete(id); this.pendingContinuations.delete(id);
     return { job, continuation };
   }
   markStarting(id: string): void { this.starting.add(id); }
-  unmarkStarting(id: string): void { this.starting.delete(id); }
+  unmarkStarting(id: string): void {
+    this.starting.delete(id);
+    if (!this.host.activeHas(id) && !this.hasQueued(id)) this.arrivals.delete(id);
+  }
   park(id: string): void { this.waiting.add(id); }
   unpark(id: string): void { this.waiting.delete(id); }
   joinPool(id: string): void { this.monitoring.add(id); }
@@ -436,10 +464,14 @@ export class RunLine {
   markForced(id: string): void { this.memory.write(id, 'forceStarted', true); }
   isForced(id: string): boolean { return this.memory.read(id, 'forceStarted') === true; }
   forget(id: string): void {
+    if (!this.hasQueued(id)) this.arrivals.delete(id);
+    this.continuationArrival.delete(id);
     this.waiting.delete(id); this.monitoring.delete(id); this.waitWakeAdmitted.delete(id); this.removeWake(id);
   }
   dispose(): void {
-    this.waiting.clear(); this.starting.clear(); this.queue.length = 0;
+    this.arrivals.clear();
+    this.continuationArrival.clear();
+    this.rootWaiters.clear(); this.waiting.clear(); this.starting.clear(); this.queue.length = 0;
     this.pendingJobs.clear(); this.pendingContinuations.clear();
   }
 }

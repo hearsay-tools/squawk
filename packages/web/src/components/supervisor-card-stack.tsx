@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useStartDecisionWrite } from '@/lib/decision-write'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
@@ -14,11 +15,10 @@ import {
   type CardViewDefinition,
   type CardViewHost,
   type CardViewProps,
-  type CardValueAuthor,
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
-import type { EnginePick } from '@/components/engine-pills'
-import { StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
+import { useCardForm } from './use-card-form'
+import { defaultTabTitle, tabCreatedAt, tabKindText, StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
@@ -32,7 +32,6 @@ import {
 } from '@/lib/card-dock-state'
 import {
   barrierCounterLabel,
-  cardFormValues,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
@@ -41,13 +40,14 @@ import {
   isCardChangedError,
   submitButtonLabel,
   submittingButtonLabel,
-  type CardFieldEdit,
 } from '@/lib/supervisor-cards'
+import { runTitle } from '@/lib/task-groups'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
+import type { useDecisionDraft } from '@/lib/decision-drafts'
 import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
-import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
+import { ChecklistHeading, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
@@ -117,7 +117,6 @@ function resolveStackSelection(
   const panelDomId = panelTab !== undefined ? `${dockId}-panel` : undefined
   const hidesStrip = needsYou && !host?.besideNeedsYou && tabs.length <= 1
   const activeTabDomId = !hidesStrip && effectiveActiveTab ? `${dockId}-tab-${effectiveActiveTab.id}` : undefined
-  const hideHeader = needsYou && tabs.length > 1
   const selectNeedsYouTab = (tab: DockTab) => {
     if (tab.id !== effectiveActiveTab?.id || host?.besideNeedsYou) dock.clickTab(tab)
   }
@@ -127,7 +126,6 @@ function resolveStackSelection(
     panelTab,
     panelDomId,
     activeTabDomId,
-    hideHeader,
     selectNeedsYouTab,
   }
 }
@@ -161,7 +159,7 @@ export function SupervisorCardStack({
       projectId={projectId}
       compact={compact}
       host={host}
-      hideHeader={sel.hideHeader}
+      tabs={tabs}
       totalItemCount={totalItemCount}
       renderCard={renderCard}
     />
@@ -225,19 +223,19 @@ function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard
 
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
-  run, projectId, hostId, compact, host, settleCard, onActionError,
+  run, projectId, hostId, compact, host, settleCard, onActionError, tower,
 }: SupervisorCardStackProps & {
   compact: boolean
   settleCard: (cardId: string) => void
-  onActionError?: (error: unknown) => void
+  tower?: ReturnType<typeof useDecisionDraft> | undefined
+  onActionError?: (error: unknown, message: string) => void
 }) {
+  const start = useStartDecisionWrite()
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [changed, setChanged] = useState<Record<string, true>>({})
-  const [edits, setEdits] = useState<Record<string, Record<string, CardFieldEdit>>>({})
-  const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
   const activeRunIdRef = useRef(run.id)
   activeRunIdRef.current = run.id
@@ -246,32 +244,13 @@ export function useCardControls({
     setInFlight({})
     setErrors({})
     setChanged({})
-    setEdits({})
-    setEnginePicks({})
     setNotices([])
   }, [run.id])
 
   const noteChanged = useCallback((cardId: string) => setChanged((prev) => ({ ...prev, [cardId]: true })), [])
   const clearChanged = useCallback((cardId: string) => setChanged((prev) => withoutKey(prev, cardId)), [])
 
-  const setEnginePick = useCallback((key: string, next: EnginePick) => {
-    clearChanged(key.slice(0, key.indexOf(':')))
-    setEnginePicks((prev) => ({ ...prev, [key]: next }))
-  }, [clearChanged])
-  const engineDraftStore = useMemo(
-    () => ({ picks: enginePicks, setPick: setEnginePick }),
-    [enginePicks, setEnginePick],
-  )
-
-  const getValues = (card: SupervisorCard, fields: readonly CardField[]) => cardFormValues(fields, edits[card.id])
-  const setFieldValue = (card: SupervisorCard, field: CardField, value: unknown, by: CardValueAuthor = 'person') => {
-    // An engine field also reports what its pills resolved to; the person's own pick is `setEnginePick`.
-    if (by === 'person' && field.type !== 'engine') clearChanged(card.id)
-    setEdits((prev) => ({
-      ...prev,
-      [card.id]: { ...prev[card.id], [field.id]: { field, value } },
-    }))
-  }
+  const { engineDraftStore, getValues, setFieldValue } = useCardForm(run.id, clearChanged, tower)
 
   const clearInFlight = (cardId: string) => setInFlight((prev) => withoutKey(prev, cardId))
   const clearError = (cardId: string) => setErrors((prev) => withoutKey(prev, cardId))
@@ -286,6 +265,9 @@ export function useCardControls({
     if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
       return 'This item is already being submitted.'
     }
+    const release = start()
+    if (!release) return 'This item is already being submitted.'
+    let failure: string | undefined
     clearError(card.id)
     clearChanged(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
@@ -298,6 +280,7 @@ export function useCardControls({
     const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, updatedAt: readUpdatedAt, ...(values !== undefined ? { values } : {}) })
+      tower?.clear()
       if (activeRunIdRef.current !== originRunId) return undefined
       settleCard(card.id)
       toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
@@ -309,30 +292,39 @@ export function useCardControls({
       return undefined
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return undefined
-      onActionError?.(error)
       const message = describeCardActionError(error, 'submit')
+      failure = message
+      onActionError?.(error, message)
       if (isCardChangedError(error)) noteChanged(card.id)
       else setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
+      release(failure)
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
 
   const handleDismiss = async (card: SupervisorCard) => {
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
+    const release = start()
+    if (!release) return
+    let failure: string | undefined
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
     const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
+      tower?.clear()
       if (activeRunIdRef.current !== originRunId) return
       settleCard(card.id)
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return
-      onActionError?.(error)
-      setErrors((prev) => ({ ...prev, [card.id]: describeCardActionError(error, 'dismiss') }))
+      const message = describeCardActionError(error, 'dismiss')
+      failure = message
+      onActionError?.(error, message)
+      setErrors((prev) => ({ ...prev, [card.id]: message }))
     } finally {
+      release(failure)
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
@@ -392,7 +384,7 @@ function CardDockPanel({
   projectId,
   compact,
   host,
-  hideHeader,
+  tabs,
   totalItemCount,
   renderCard,
 }: {
@@ -403,7 +395,7 @@ function CardDockPanel({
   projectId: string | undefined
   compact: boolean
   host: CardViewHost | undefined
-  hideHeader: boolean
+  tabs: readonly DockTab[]
   totalItemCount: number
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
@@ -424,7 +416,7 @@ function CardDockPanel({
       {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
     </div>
   ) : tab.kind === 'card' ? (
-    <SingleCardPanel tab={tab} renderCard={renderCard} />
+    <SingleCardPanel tab={tab} renderCard={renderCard} framed={!!host?.needsYou} />
   ) : null
   const panelClass = cn(
     'flex min-w-0 flex-col',
@@ -443,7 +435,11 @@ function CardDockPanel({
       className={panelClass}
     >
       {host?.needsYou ? (
-        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} hideHeader={hideHeader}>
+        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} frame={{
+          runId: run.id, task: runTitle(run), title: tab.kind === 'todo' ? tab.label : defaultTabTitle(tab),
+          kind: tabKindText(tab), since: tabCreatedAt(tab, host.ask), blocking: tab.blocking,
+          position: tabs.findIndex(item => item.id === tab.id) + 1, count: tabs.length,
+        }}>
           {body}
         </ActionView>
       ) : body}
@@ -457,14 +453,16 @@ function panelScrollsItself(tab: DockTab): boolean {
 }
 
 export function SingleCardPanel({
+  framed,
   tab,
   renderCard,
 }: {
+  framed: boolean
   tab: DockCardTab
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
   const variant = cardVariantOf(tab.card)
-  if (tab.view.frame === 'own') {
+  if (framed || tab.view.frame === 'own') {
     return <>{renderCard(tab.card, variant)}</>
   }
   return (
@@ -595,7 +593,7 @@ function CardShellHead({ view, cardViewProps, variant, busy, link, actions, draw
   if (inActionView(host)) {
     return (
       <>
-        {variant === 'checklist' ? <ActionHeader card={card} /> : null}
+        {variant === 'checklist' ? <ChecklistHeading card={card} /> : null}
         {context ? <div data-slot="card-context"><Markdown breaks sentAt={card.createdAt}>{context}</Markdown></div> : null}
       </>
     )
@@ -677,7 +675,7 @@ function DockCardShell({
       <TaskFileScope runId={run.id} projectId={cardViewProps.projectId}>
       <article
         {...cardArticleAttrs(card, view.id, busy)}
-        className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
+        className={cn('flex min-w-0 flex-col gap-2', (!actionView || variant === 'checklist') && 'px-3 py-2.5')}
       >
         <CardShellHead view={view} cardViewProps={cardViewProps} variant={variant} busy={submitting} link={link}
           actions={actionsBelow ? null : actions} drawContext={!view.drawsContent && (!actionView || replacesContentView || variant === 'checklist')} />

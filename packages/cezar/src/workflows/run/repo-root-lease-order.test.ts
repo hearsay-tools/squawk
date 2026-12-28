@@ -35,7 +35,7 @@ it('installs the waiter interrupt before park/release and restores it before unp
   });
   try {
     expect(await lease.acquireRepoRoot('owner', owner)).toBe(true);
-    log.length = 0;
+    expect(log).toEqual([]); // No slot release for an uncontended lease.
     const pending = lease.acquireRepoRoot('waiter', waiter);
     expect(log).toEqual(['park', 'release']);
     waiter.liveSession.cancel();

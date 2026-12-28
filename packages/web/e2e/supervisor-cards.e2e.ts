@@ -384,7 +384,7 @@ afterAll(async () => {
 })
 
 describe('Supervisor Cards S1b', () => {
-  it('orders Needs you by 5 tiers with amber section dot, honest done dots and urgent tint', () => {
+  it('orders Needs you by 5 tiers with amber section dot, amber decision diamonds and urgent tint', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const shownRunIds = Object.entries(shown.run)
       .filter(([key]) => key !== 'questionStack')
@@ -395,20 +395,22 @@ describe('Supervisor Cards S1b', () => {
       const completed = new Set(${JSON.stringify(completedRunIds)});
       const pageGroups = [...document.querySelectorAll('[data-slot="needs-you-group"]')]
         .map(g => {
-          const href = g.querySelector('[data-slot="needs-you-group-header"] a[href]')?.getAttribute('href') ?? '';
-          const match = href.match(/\\/tasks\\/(?<id>[^/?#]+)/);
-          return { id: match?.groups?.id ? decodeURIComponent(match.groups.id) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
+          const rows = [...g.querySelectorAll('[data-slot="needs-you-row"]')];
+          const amber = rows.length > 0 && rows.every(row => row.querySelector('[data-slot="decision-diamond"][data-tone="pending"]'));
+          return { id: g.dataset.runId, amber };
         })
         .filter(g => own.has(g.id));
       if (pageGroups.length < own.size) return null;
       return {
         pageIds: pageGroups.map(g => g.id),
-        doneDotCount: pageGroups.filter(g => completed.has(g.id) && g.doneDot).length,
+        allAmber: pageGroups.every(g => g.amber),
+        doneDiamondCount: pageGroups.filter(g => completed.has(g.id) && g.amber).length,
       };
-    })()`) as { pageIds: string[]; doneDotCount: number }
+    })()`) as { pageIds: string[]; allAmber: boolean; doneDiamondCount: number }
 
     expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
-    expect(order.doneDotCount).toBe(4)
+    expect(order.allAmber).toBe(true)
+    expect(order.doneDiamondCount).toBe(4)
 
     browser.setViewport(1440, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${attached.run}`)
@@ -509,7 +511,7 @@ describe('Supervisor Cards S1b', () => {
     browser.click(tab)
     const view = '[data-route="task-needs-you"] [data-slot="action-view"]'
     settleVisual(browser, `${view} [data-slot="action-view-card"] [data-slot="execution-options"]`, { idle: true })
-    expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('does not block the task')
+    expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('Optional')
   })
 
   it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {

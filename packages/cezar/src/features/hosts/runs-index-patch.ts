@@ -9,6 +9,7 @@
 import type { HostRunIndexEntry } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
   changeProjectSignal,
+  inFlightDelta,
   type ProjectSignal,
 } from '@hearsay-tools/squawk/plugin/contract/project-signal';
 import {
@@ -94,6 +95,7 @@ export class HostIndexStore {
   private readonly keysByProject = new Map<string, Set<string>>();
   private readonly archivedCountByProject = new Map<string, number>();
   private readonly liveUsageKeysByProject = new Map<string, Set<string>>();
+  private readonly inFlightByProject = new Map<string, number>();
   private readonly signalsByProject = new Map<string, ProjectSignal>();
   private readonly truncatedSet = new Set<string>();
   private referenceStatusesMap: RunsIndexResponse['referenceStatuses'] = {};
@@ -130,6 +132,12 @@ export class HostIndexStore {
 
   get referenceStatuses(): RunsIndexResponse['referenceStatuses'] {
     return this.referenceStatusesMap;
+  }
+
+  get inFlight(): number {
+    let total = 0;
+    for (const count of this.inFlightByProject.values()) total += count;
+    return total;
   }
 
   /** Non-zero per-project signals maintained incrementally on row mutations (O(projects)). */
@@ -175,12 +183,7 @@ export class HostIndexStore {
   replaceFromPrepared(prepared: PreparedHostSnapshot): boolean {
     const changed = this.differsFromPrepared(prepared);
 
-    this.rowsByKey.clear();
-    this.keysByProject.clear();
-    this.archivedCountByProject.clear();
-    this.liveUsageKeysByProject.clear();
-    this.signalsByProject.clear();
-    this.truncatedSet.clear();
+    this.clear();
 
     for (const projectId of prepared.truncated) {
       this.truncatedSet.add(projectId);
@@ -209,6 +212,7 @@ export class HostIndexStore {
     this.keysByProject.clear();
     this.archivedCountByProject.clear();
     this.liveUsageKeysByProject.clear();
+    this.inFlightByProject.clear();
     this.signalsByProject.clear();
     this.truncatedSet.clear();
     this.referenceStatusesMap = {};
@@ -363,6 +367,7 @@ export class HostIndexStore {
     }
     this.archivedCountByProject.delete(project);
     this.liveUsageKeysByProject.delete(project);
+    this.inFlightByProject.delete(project);
     this.signalsByProject.delete(project);
     const hadTruncated = this.truncatedSet.delete(project);
     const hadStatuses = Object.prototype.hasOwnProperty.call(this.referenceStatusesMap, project);
@@ -474,6 +479,9 @@ export class HostIndexStore {
 
   /** Call it after the row maps changed: a recount reads the project's current rows. */
   private changeSignal(projectId: string, previous: HostRunIndexEntry | undefined, next: HostRunIndexEntry | undefined): void {
+    const count = (this.inFlightByProject.get(projectId) ?? 0) + inFlightDelta(previous, next);
+    if (count) this.inFlightByProject.set(projectId, count);
+    else this.inFlightByProject.delete(projectId);
     const signal = changeProjectSignal(this.signalsByProject.get(projectId), previous, next, () => this.projectRows(projectId));
     if (signal) this.signalsByProject.set(projectId, signal);
     else this.signalsByProject.delete(projectId);

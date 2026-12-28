@@ -30,6 +30,7 @@
 
 import { useEffect } from 'react'
 import { hostStorageKey } from './host-storage'
+import { holdsNewTaskContent } from './new-task-content'
 
 export const RELOADED_FOR_KEY = 'hsq:reloaded-for-version'
 
@@ -148,10 +149,11 @@ function holdsEdit(element: HTMLElement): boolean {
 
 /** True when a reload would lose input: a self-reported draft, or a typed field's edit. */
 export function hasUnsentInput(root: ParentNode = document): boolean {
-  return unsentDrafts.size > 0 || hasTypedField(root)
+  return unsentDrafts.size > 0 || holdsNewTaskContent() || hasTypedField(root)
 }
 
-/** True when leaving the page would lose input. Unlike a reload, it keeps the drafts of a store. */
+/** True when leaving the page would lose input. Unlike a reload, it keeps the drafts of a store,
+ *  and what the New task form holds. */
 export function hasUnsavedPageInput(root: ParentNode = document): boolean {
   return pageDrafts.size > 0 || hasTypedField(root)
 }

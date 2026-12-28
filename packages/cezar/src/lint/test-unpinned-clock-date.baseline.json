@@ -147,7 +147,6 @@
     "packages/cezar/src/server/run-checkout.test.ts": 2,
     "packages/cezar/src/server/run-relationships.test.ts": 1,
     "packages/cezar/src/server/run-summaries-api.test.ts": 2,
-    "packages/cezar/src/server/runs-index-api.test.ts": 22,
     "packages/cezar/src/server/workspace-projects.test.ts": 1,
     "packages/cezar/src/server/workspace-run-feed.test.ts": 2,
     "packages/cezar/src/server/worktrees-api-engine.test.ts": 3,

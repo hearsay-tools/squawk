@@ -3,14 +3,16 @@
  * text before they reach disk or the live wire. `RunStore` keeps one of these as `store.redaction`.
  */
 import { productEnv } from '../core/product-env.ts';
-import { activeMcpSecretValues, collectSecretValues, redactDeep, redactDeepWith, redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
+import { activeMcpSecretValues, collectSecretValues, redactDeep, redactDeepWith, redactMcpTokenPattern, redactSecrets, secretRegistryRevision } from '../core/secret-redaction.ts';
 import type { RunRedaction as RunRedactionPort } from './ports.ts';
 import { redactText } from './record-write-rules.ts';
 import type { RunEvent } from './store.ts';
 
 export class RunRedaction implements RunRedactionPort {
-  /** Lazily-collected concrete secret values from the host env (#427). */
-  private secretValues: readonly string[] | null = null;
+  /** Concrete secret values from the host env (#427), refreshed when runtime redaction values
+   * are registered or evicted. */
+  private secretValues: readonly string[] = [];
+  private secretValuesRevision = -1;
   /** Controller-issued tokens never persist, including when host-secret redaction is disabled. */
   private readonly sessionSecrets = new Set<string>();
   /** `sessionSecrets` in insertion order; rebuilt only when a new secret is registered. */
@@ -53,7 +55,11 @@ export class RunRedaction implements RunRedactionPort {
   }
 
   private hostSecrets(): readonly string[] {
-    if (this.secretValues === null) this.secretValues = collectSecretValues();
+    const revision = secretRegistryRevision();
+    if (revision !== this.secretValuesRevision) {
+      this.secretValues = collectSecretValues();
+      this.secretValuesRevision = revision;
+    }
     return this.secretValues;
   }
 }

@@ -24,6 +24,8 @@ export function pageShellDensity(count: number, sparseLimit = 3): PageShellDensi
 }
 
 export interface PageShellHeaderProps {
+  /** Optional station name and scope shown above the page heading. */
+  eyebrow?: ReactNode
   /** Primary page heading rendered in the single `<h1>`. */
   title: ReactNode
   /** Optional scope qualifier: the one header scope grammar, `Title · scope`. PageShell renders
@@ -111,6 +113,7 @@ export function PageShellActionButton({
 }
 
 function PageShellHeader({
+  eyebrow,
   title,
   scope,
   subtitle,
@@ -138,6 +141,7 @@ function PageShellHeader({
       <div data-slot={headerSlot} className="flex min-w-0 flex-col">
         <div data-slot="page-shell-header-row">
           <div data-slot="page-shell-header-title-block">
+            {eyebrow ? <p data-slot="page-shell-header-eyebrow" className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{eyebrow}</p> : null}
             <h1 data-slot="page-shell-header-title" className="min-w-0 break-words">
               {title}
               {scope ? (

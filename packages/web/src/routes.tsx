@@ -22,11 +22,11 @@ import { rememberedPageAvailability, useCockpitScreens, useSettingsSections, use
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
+import { StationTableLoading } from './routes/station-table-loading'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { GithubLayout } from './routes/github/github-sidebar'
 import { NewTaskRoute } from './routes/new-task'
-import { migrateLegacyBootDraft } from './routes/new-task-draft'
 import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
 import { GitLayout } from './routes/repo-git/git-sidebar'
@@ -213,9 +213,6 @@ function ProjectScopeRoute() {
     return <ScopeResolving />
   }
 
-  const bootProject = projects.data !== undefined ? projects.data.bootProject : health.data?.bootProject
-  if (bootProject !== undefined) migrateLegacyBootDraft(bootProject)
-
   return (
     <ProjectScopeProvider projectId={projectId}>
       {/* React Router keeps the matched child mounted when only this parent param changes.
@@ -379,9 +376,9 @@ function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
     <Route path="/p/:projectId" element={<ProjectScopeRoute />}>
       <Route index element={<ProjectIndexRedirect />} />
       <Route path="new" element={<NewTaskProjectRoute />} />
-      <Route path="needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><ProjectNeedsYouRoute /></Suspense>} />
+      <Route path="needs-you" element={<Suspense fallback={<StationTableLoading route="needs-you" />}><ProjectNeedsYouRoute /></Suspense>} />
       <Route path="working" element={<Suspense fallback={<ActivityLoading />}><ProjectWorkingRoute /></Suspense>} />
-      <Route path="finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><ProjectFinishedRoute /></Suspense>} />
+      <Route path="finished" element={<Suspense fallback={<StationTableLoading route="finished" />}><ProjectFinishedRoute /></Suspense>} />
       {/* Every task tab shares one layout (hearsay-tools/squawk#4695): it renders the run header,
           Session and Preview itself, so Session stays mounted beside the side tab. The other
           tabs render through its outlet. */}
@@ -709,9 +706,9 @@ export function appRouteTree(settings?: ReturnType<typeof useSettingsSections>) 
       <Route path="/" element={<RootLanding />} />
       {projectScopeRoute(settings)}
 
-      <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
+      <Route path="/needs-you" element={<Suspense fallback={<StationTableLoading route="needs-you" />}><WorkspaceNeedsYouRoute /></Suspense>} />
       <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
-      <Route path="/finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><WorkspaceFinishedRoute /></Suspense>} />
+      <Route path="/finished" element={<Suspense fallback={<StationTableLoading route="global-finished" />}><WorkspaceFinishedRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
 
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}

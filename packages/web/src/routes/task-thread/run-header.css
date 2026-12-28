@@ -63,9 +63,9 @@
   [data-slot='run-title-row'] > span:last-child { margin-inline-start: 0; }
 }
 
-/* At high zoom the title keeps its own readable row instead of being crushed next to the actions. */
+/* At high zoom, and beside the New task panel at 1280 px, the title keeps its own readable row instead of being crushed next to the actions. */
 [data-slot='run-header'] { container-type: inline-size; }
-@container (max-width: 560px) {
+@container (max-width: 600px) {
   [data-slot='run-tabs']:not([data-phone-bar]) { margin-block-start: 6px; }
   [data-slot='run-title-row'] { flex-wrap: wrap; gap: 6px 8px; }
   [data-slot='run-title-row'] > .group { flex: 1 1 100%; }

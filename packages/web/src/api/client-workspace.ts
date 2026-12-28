@@ -25,7 +25,9 @@ import type {
   UpdateProjectResponse,
   WorkspaceConfigResponse,
   WorkspaceUiState,
+  WorkspaceResourceStatus,
 } from '@open-mercato/cezar-api-client'
+import { workspaceResourceStatusSchema } from '@open-mercato/cezar-api-client/contract/workspace'
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { githubOwnersResponseSchema } from '@open-mercato/cezar-api-client/contract/projects'
 import { parseProviderStatusResponse } from '@/lib/provider-status'
@@ -303,6 +305,10 @@ export async function putWorkspaceUiState(
     ),
     '/workspace/ui-state',
   )
+}
+
+export async function getWorkspaceResources(opts?: ReadOptions): Promise<WorkspaceResourceStatus> {
+  return unwrapValidated(await cez.api.v1.workspace.resources.$get({}, init(opts)), '/workspace/resources', workspaceResourceStatusSchema)
 }
 
 /**

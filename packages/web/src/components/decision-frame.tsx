@@ -1,0 +1,78 @@
+import './decision-frame.css'
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import { useProjectScope } from '@/api/project-scope-context'
+import { RelativeTime } from '@/components/data-primitives'
+import { ArrowUpRightIcon } from '@/components/design-icons'
+import { Button } from '@/components/ui/button'
+import { scopeTo } from '@/lib/project-router'
+import { cn } from '@/lib/utils'
+import { PeekSession } from './peek-session'
+
+export interface DecisionFrameProps {
+  runId: string
+  task: string
+  title: string | undefined
+  kind: string
+  since: string | undefined
+  blocking: boolean
+  position: number
+  count: number
+  tower?: { projectId: string; focus: boolean | undefined; failed: boolean; project?: string | undefined }
+}
+
+export function DecisionTime({ since, failed, compactRow }: { since: string | undefined; failed: boolean; compactRow?: boolean }) {
+  if (compactRow && !failed) return <><span className="hidden md:inline">waiting </span><RelativeTime iso={since} /></>
+  return <RelativeTime iso={since} ago={failed} prefix={failed ? undefined : 'waiting '} />
+}
+
+export function DecisionDiamond({ failed }: { failed?: boolean }) {
+  return <span data-slot="decision-diamond" data-tone={failed ? 'danger' : 'pending'} aria-hidden="true" className={cn('inline-block size-2 shrink-0 rotate-45 rounded-[1px] forced-colors:bg-[CanvasText]', failed ? 'bg-danger' : 'bg-pending')} />
+}
+
+/** Only an arrow on the frame itself enters the question. The answer list owns the mark. */
+function enterQuestion(event: KeyboardEvent<HTMLElement>) {
+  if (event.target !== event.currentTarget || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return
+  const question = event.currentTarget.querySelector<HTMLElement>('[data-slot="ask-question"]')
+  if (question && !question.dispatchEvent(new KeyboardEvent('keydown', { key: event.key, bubbles: true, cancelable: true }))) {
+    event.preventDefault()
+  }
+}
+
+export function DecisionFrame({ task, title, kind, since, blocking, position, count, runId, tower, children }: DecisionFrameProps & { children: ReactNode }) {
+  const scope = useProjectScope()
+  const failed = tower?.failed ?? false
+  const projectId = tower?.projectId ?? scope.projectId
+  const frame = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (tower?.focus) frame.current?.focus({ preventScroll: true })
+  }, [tower?.focus])
+  return (
+    <section ref={frame} data-slot="decision-frame" aria-label={title ? `${task}: ${title}` : task} tabIndex={-1} onKeyDown={enterQuestion}
+      className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:p-5',
+        blocking ? 'border-pending' : 'border-border')}>
+      <header data-slot="action-header" className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <DecisionDiamond failed={failed} />
+            {tower?.project ? <span>{tower.project}</span> : null}
+          </span>
+          <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
+          <DecisionTime since={since} failed={failed} />
+          {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
+          {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
+        </div>
+        <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>
+        {title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}
+      </header>
+      {children}
+      <footer className="flex flex-wrap items-center justify-between gap-2">
+        {projectId ? <PeekSession projectId={projectId} runId={runId} /> : null}
+        {tower ? <Button asChild size="sm" variant="ghost"><Link to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
+          Open task <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
+        </Link></Button> : null}
+      </footer>
+    </section>
+  )
+}

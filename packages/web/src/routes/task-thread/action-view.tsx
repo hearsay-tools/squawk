@@ -5,35 +5,16 @@ import { toSupervisorCardSummary, type CardPullRequestIdentity } from '@open-mer
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 
 import { matchesQuestionCardAsk } from '@/components/card-views'
-import { RelativeTime } from '@/components/data-primitives'
-import { Pill } from '@/components/pill'
+import { DecisionFrame, type DecisionFrameProps } from '@/components/decision-frame'
 import { ReferenceChip } from '@/components/reference-chip'
 import { Button } from '@/components/ui/button'
 import type { DockStandaloneAskTab, DockTab } from '@/lib/card-dock-state'
-import { cardKindLabel, cardLinkPill } from '@/lib/supervisor-cards'
+import { cardLinkPill } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
 import { AskContext } from './ask-card'
 import { firstAnswerControl } from './pending-ask-navigation'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
-
-function HeaderLine({ title, kind, blocking, createdAt, children }: {
-  title: string
-  kind?: string | undefined
-  blocking: boolean
-  createdAt: string | undefined
-  children?: ReactNode
-}) {
-  return (
-    <header data-slot="action-header" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      <h3 className="min-w-0 text-base font-semibold wrap-anywhere text-foreground">{title}</h3>
-      {kind ? <span data-slot="action-header-kind">{kind}</span> : null}
-      {children}
-      <RelativeTime iso={createdAt} ago />
-      {blocking ? <Pill className="bg-inbox-count text-inbox-count-foreground">Required</Pill> : <span>does not block the task</span>}
-    </header>
-  )
-}
 
 /** The pull request a card names, as the shared reference chip. */
 export function CardPullRequestChip({ title, pr }: { title: string; pr: CardPullRequestIdentity }) {
@@ -57,12 +38,11 @@ function ActionCardLink({ card }: { card: SupervisorCard }) {
   )
 }
 
-export function ActionHeader({ card }: { card: SupervisorCard }) {
-  return (
-    <HeaderLine title={card.title} kind={cardKindLabel(card.kind)} blocking={card.blocking} createdAt={card.createdAt}>
-      <ActionCardLink card={card} />
-    </HeaderLine>
-  )
+export function ChecklistHeading({ card }: { card: SupervisorCard }) {
+  return <header data-slot="action-header" className="flex flex-wrap items-center gap-2 text-sm font-medium">
+    <h3>{card.title}</h3>
+    <ActionCardLink card={card} />
+  </header>
 }
 
 function ActionLinksOnly({ card }: { card: SupervisorCard }) {
@@ -76,35 +56,26 @@ function ActionLinksOnly({ card }: { card: SupervisorCard }) {
   )
 }
 
-function StandaloneIntro({ tab, ask, hideHeader }: {
+function StandaloneIntro({ tab, ask }: {
   tab: DockStandaloneAskTab
   ask: ThreadAsk | undefined
-  hideHeader: boolean
 }) {
-  const question = tab.ask.questions[0]
   const live = ask?.id === tab.ask.id ? ask : undefined
   const context = live?.context ?? tab.ask.context
-  const ts = live?.ts ?? tab.ask.ts
-  return (
-    <>
-      {hideHeader ? null : <HeaderLine title={question?.header || question?.question || tab.label} kind="Question" blocking createdAt={ts} />}
-      {context ? <AskContext text={context} ts={ts} /> : null}
-    </>
-  )
+  return context ? <AskContext text={context} ts={live?.ts ?? tab.ask.ts} /> : null
 }
 
-function ActionIntro({ tab, ask, hideHeader }: {
+function ActionIntro({ tab, ask }: {
   tab: DockTab
   ask: ThreadAsk | undefined
-  hideHeader: boolean
 }) {
   if (tab.kind === 'todo') return null
-  if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} hideHeader={hideHeader} />
+  if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
   const context = tab.view.drawsContent ? undefined : tab.card.context
   return (
     <>
-      {hideHeader ? <ActionLinksOnly card={tab.card} /> : <ActionHeader card={tab.card} />}
+      <ActionLinksOnly card={tab.card} />
       {context ? <AskContext text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
     </>
   )
@@ -140,14 +111,13 @@ function scrollToItem(view: HTMLElement, item: HTMLElement) {
   view.scrollTop += item.getBoundingClientRect().top - view.getBoundingClientRect().top - 12
 }
 
-export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeader = false, children }: {
+export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, children }: {
   tab: DockTab
   runId: string
   projectId?: string | undefined
+  frame?: DecisionFrameProps
   linkedCardId: string | null
   ask?: ThreadAsk | undefined
-  /** Omit the repeated title header when a selected row or card selector already heads this card. */
-  hideHeader?: boolean | undefined
   children: ReactNode
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
@@ -156,7 +126,8 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeade
   const targetId = tab.kind === 'todo' ? linkedCardId : null
 
   useLayoutEffect(() => {
-    const view = viewRef.current!
+    const view = viewRef.current
+    if (!view) return
     const panel = panelRef.current!
     view.scrollTop = 0
     const linked = linkedItem(panel)
@@ -199,21 +170,25 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, hideHeade
     control.focus({ preventScroll: true })
   }
 
+  const content = (
+    <TaskFileScope runId={runId} projectId={projectId}>
+      <ActionIntro tab={tab} ask={ask} />
+      <div
+        ref={panelRef}
+        data-slot="action-view-card"
+        data-linked-card-id={targetId ?? undefined}
+        className="@container/question-card-dock"
+      >
+        {children}
+      </div>
+    </TaskFileScope>
+  )
+  if (!frame) return <div data-slot="action-view" className="flex min-w-0 flex-col gap-3">{content}</div>
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div ref={viewRef} data-slot="action-view" className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-        <div className={cn('mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 wrap-break-word md:px-6', hideHeader ? 'pt-2 pb-4' : 'py-4')}>
-          <TaskFileScope runId={runId} projectId={projectId}>
-            <ActionIntro tab={tab} ask={ask} hideHeader={hideHeader} />
-            <div
-              ref={panelRef}
-              data-slot="action-view-card"
-              data-linked-card-id={targetId ?? undefined}
-              className="@container/question-card-dock"
-            >
-              {children}
-            </div>
-          </TaskFileScope>
+        <div className="mx-auto flex w-full max-w-[var(--measure)] flex-col gap-4 px-3.5 py-4 wrap-break-word md:px-6">
+          <DecisionFrame {...frame}>{content}</DecisionFrame>
         </div>
         {/* Always mounted and sticky inside the scroller: showing or hiding it must not resize the
             scroller or move its content under a pointer. */}

@@ -149,12 +149,12 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
   };
   // Identity precedes the lazy context supplier; createApp binds its completed contexts once.
   let boundBoot: ProjectContext | undefined;
-  let boundContexts: Pick<ProjectContexts, 'context'>;
-  const bindContexts = (boot: ProjectContext | undefined, contexts: Pick<ProjectContexts, 'context'>): void => {
+  let boundContexts: Pick<ProjectContexts, 'context'> & Partial<Pick<ProjectContexts, 'peek'>>;
+  const bindContexts = (boot: ProjectContext | undefined, contexts: Pick<ProjectContexts, 'context'> & Partial<Pick<ProjectContexts, 'peek'>>): void => {
     boundBoot = boot;
     boundContexts = contexts;
   };
-  const resolveProject = async (raw: string | undefined): Promise<ProjectContext> => {
+  const resolveProject = async (raw: string | undefined, cachedOnly = false): Promise<ProjectContext> => {
     if (raw === undefined) {
       if (!boundBoot) throw new ProjectContextError('no-boot-project', 'default');
       return boundBoot;
@@ -166,7 +166,11 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     }
     const bootId = await resolveBootProject();
     if (boundBoot && bootId !== null && raw === bootId) return boundBoot;
-    return boundContexts.context(raw);
+    if (!cachedOnly) return boundContexts.context(raw);
+    const existing = boundContexts.peek?.(raw);
+    if (!existing) throw new ProjectContextError('unknown-project', raw);
+    assertProjectAdmitted(existing.dataDir);
+    return existing;
   };
   const lookupProject = async (raw: string | undefined) => {
     // Upgrades suppress all build failures; HTTP and live feeds answer them through projectFailure.

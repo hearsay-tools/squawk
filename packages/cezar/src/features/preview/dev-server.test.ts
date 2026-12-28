@@ -186,12 +186,24 @@ describe('DevServer', () => {
     expect(seen).toEqual(['stalled', 'starting', 'stalled']);
   });
 
-  it('keepWaiting is a no-op outside stalled', async () => {
-    const port = 0;
-    const supervisor = supervise(port, ['--delay', '60000']);
+  it('keepWaiting while starting neither reports a change nor extends the wait window', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const supervisor = supervise(0, ['--delay', '600000'], { probeMs: 2_000, waitMs: 10_000 });
+    const seen = stateChanges(supervisor);
     supervisor.start();
+    await vi.advanceTimersByTimeAsync(5_000);
     supervisor.keepWaiting();
-    expect(supervisor.state).toBe('starting');
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(seen).toEqual(['stalled']);
+  });
+
+  it('keepWaiting does not revive an exited server', async () => {
+    const supervisor = supervise(0, ['--exit-code', '1'], { probeMs: 50 });
+    supervisor.start();
+    await reached(supervisor, 'exited');
+    supervisor.keepWaiting();
+    expect(supervisor.state).toBe('exited');
   });
 
   it('goes to exited with the exit code, and logTail returns the last lines', async () => {

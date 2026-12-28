@@ -169,9 +169,11 @@ function bootProjectPath(bootProject: string) {
 }
 
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
-export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads') {
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
-  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3 }[mode])
+  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 2 }[mode])
+  if (mode === 'capture') records.push(radarTaskRecord(1))
+  if (mode === 'wide') records.push({ ...threadsTask(), status: RUN_STATUS.running })
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
@@ -180,10 +182,17 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
     window.writes = [];
     window.fetch = async (input, init = {}) => {
       const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (${mode === 'wide'} && path === '/api/v1/projects') {
+        const body = await (await nativeFetch(input, init)).json();
+        const project = body.projects.find(p => p.id === ${JSON.stringify(bootProject)});
+        project.name = 'Billing exports and international subscriptions — Europe';
+        body.projects.push({ ...project, id: 'billing-asia', name: 'Billing exports and international subscriptions — Asia' });
+        return Response.json(body);
+      }
       const local = projectPath(path);
       if (local === '/run-summaries') return Response.json(rows.map(row => row.summary));
       if (path === '/api/v1/workspace/runs-index') return Response.json({
-        runs: rows.map(row => ({ ...row.summary, projectId: ${JSON.stringify(bootProject)} })),
+        runs: rows.map(row => ({ ...row.summary, projectId: ${mode === 'wide'} && row.run.id === '${ids.question}' ? 'billing-asia' : ${JSON.stringify(bootProject)} })),
         unread: ${JSON.stringify(mode === 'partial' ? [bootProject] : [])}, referenceStatuses: {},
         generation: 'fixture', eventSeq: 0, perProjectLimit: 20, truncated: [],
       });
@@ -227,6 +236,7 @@ export interface RadarFixtureOptions {
   waitingCount?: number
   /** Root tasks waiting in the queue: they hold on the radar's outer orbit. */
   queuedCount?: number
+  failed?: boolean
   configError?: boolean
   live?: boolean
 }
@@ -256,6 +266,7 @@ export function radarTaskRecord(index: number, extra: Partial<ApiRun> = {}): Api
 
 export function radarApi(bootProject: string, options: RadarFixtureOptions) {
   const records: ApiRun[] = Array.from({ length: options.runningCount }, (_, i) => radarTaskRecord(i + 1))
+  if (options.failed) records.push(radarTaskRecord(80, { status: RUN_STATUS.failed, finishedAt: ago(5) }))
   if (options.includeWorker && records[0]) {
     records.push(radarTaskRecord(90, {
       squawkCode: '0801.1',

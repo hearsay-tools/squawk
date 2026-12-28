@@ -516,6 +516,16 @@ export class RunDatabase {
     return this.run(() => this.statements.getMany.all(JSON.stringify(ids))).map(toRunRow);
   }
 
+  /** One snapshot, without the archive window. UNION visits each id once even for a cycle. */
+  finishedFamilies(since: number, held: string[]): RunSummaryRow[] {
+    const sql = `WITH RECURSIVE family(id) AS (
+      SELECT id FROM runs WHERE parent_run_id IS NULL AND status = 'done' AND unixepoch(finished_at, 'subsec') >= ?
+      UNION SELECT value FROM json_each(?)
+      UNION SELECT runs.id FROM runs JOIN family ON runs.parent_run_id = family.id
+    ) ${SUMMARY_SELECT} WHERE id IN (SELECT id FROM family)`;
+    return this.run(() => this.db.prepare(sql).all(since / 1000, JSON.stringify(held))).map(toSummaryRow);
+  }
+
   /** Summaries newest first (`created_at` descending, then insertion order). Archived runs are included,
    *  as every list route includes them. Without a limit, every row. */
   listSummaries(options: { limit?: number } = {}): RunSummaryRow[] {

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ApiRun, CardField, RunEvent, SupervisorCard, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { cardBriefDecisionCount, cardPullRequestFromRecord, isOpenCardPhase, toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { isLiveStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError, getRunHistoryContext } from '@/api/client'
 import { useProjectRun } from '@/api/queries'
@@ -11,11 +12,14 @@ import { CardChangedNotice, useCardContentChange } from '@/components/card-views
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
-import { buildDockModel } from '@/lib/card-dock-state'
+import { useDecisionDraft } from '@/lib/decision-drafts'
+import { buildDockModel, type DockStandaloneAskTab } from '@/lib/card-dock-state'
+import { runTitle } from '@/lib/task-groups'
 import { initialCardValues, submitButtonLabel, submittingButtonLabel } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ActionView } from '@/routes/task-thread/action-view'
-import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { DecisionWrite } from '@/lib/decision-write'
+import { useDecisionDelivery } from './decision-delivery'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 export interface CardDecisionProps {
@@ -81,14 +85,16 @@ function DecisionRow(props: RowProps) {
   const card = run.cards?.find(item => item.id === cardId && isOpenCardPhase(item.phase))
   if (!card) return <Stale onStale={onStale} />
   const item = { ...props, run, card, onResolved: settle, onStale: stale }
-  return props.quick ? <QuickAction {...item} {...props.quick} /> : <OpenCard {...item} />
+  return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, card.id]}>
+    {props.quick ? <QuickAction {...item} {...props.quick} /> : <OpenCard {...item} />}
+  </DecisionWrite>
 }
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
 
-function useRowControls({ run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useAskAnswer>) {
+function useRowControls({ run, projectId, onResolved, onStale }: CardProps, replyDelivery?: ReturnType<typeof useDecisionDelivery>, tower?: ReturnType<typeof useDecisionDraft>) {
   return useCardControls({
-    run, projectId, compact: !useIsDesktop(), settleCard: onResolved,
+    run, projectId, tower, compact: !useIsDesktop(), settleCard: onResolved,
     host: { inlineDecision: true, replyDelivery },
     onActionError: error => {
       if (error instanceof ApiError && (error.status === 404 || error.code === 'card_already_submitted')) onStale()
@@ -157,7 +163,7 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
       {offered ? (
-        <Button type="button" size="sm" variant={review ? 'outline' : 'primary'} data-action={review ? 'card-review' : 'card-submit'}
+        <Button type="button" size="sm" variant="outline" data-action={review ? 'card-review' : 'card-submit'}
           aria-label={`${label}: ${card.title}`} disabled={!review && busy}
           onClick={review ? onReview : () => void handleSubmit(card, fields, undefined, read)}>{label}</Button>
       ) : null}
@@ -169,8 +175,9 @@ function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickPro
 
 function OpenCard(props: CardProps) {
   const { run, projectId, card } = props
-  const delivery = useAskAnswer(run, projectId)
-  const { renderCard, engineDraftStore } = useRowControls(props, delivery)
+  const delivery = useDecisionDelivery(run, projectId)
+  const tower = useDecisionDraft(projectId, run.id, card.id)
+  const { renderCard, engineDraftStore } = useRowControls(props, delivery, tower)
   const ui = run.cardUis?.[card.id]
   // A checklist entry is its own decision here, not a tab containing every manual item.
   const resolved = cardViewFor(card, ui)
@@ -180,8 +187,8 @@ function OpenCard(props: CardProps) {
   }
   return (
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
-        <SingleCardPanel tab={tab} renderCard={renderCard} />
+      <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
+        <SingleCardPanel framed tab={tab} renderCard={renderCard} />
       </ActionView>
     </CardEngineDraftContext.Provider>
   )
@@ -196,22 +203,31 @@ function standaloneAsk(events: RunEvent[]): ThreadAsk | undefined {
 }
 
 function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisionProps & { run: ApiRun }) {
-  const compact = !useIsDesktop()
-  const replyDelivery = useAskAnswer(run, projectId)
   const sequences = run.waits?.flatMap(wait => wait.kind === 'human' && questionWaits({ waits: [wait] }) ? [wait.askSeq] : [])
   const history = useQuery({
     queryKey: [projectId, 'runs', 'standalone-ask', run.id, sequences],
     queryFn: ({ signal }) => getRunHistoryContext(run.id, { projectId, signal }),
     staleTime: 0, gcTime: 0, refetchOnMount: 'always',
   })
+  if (!sequences?.length && !isLiveStatus(run.status)) return <Stale onStale={onStale} />
   if (history.isError) return <ReadError retry={() => void history.refetch()} />
   if (!history.data || !history.isFetchedAfterMount) return <span role="status">Loading question…</span>
   const ask = standaloneAsk(history.data.contextEvents as RunEvent[])
-  const host = { ask, inlineDecision: true, replyDelivery }
+  const host = { ask, inlineDecision: true }
   const tab = buildDockModel(run, host).tabs.find(item => item.kind === 'standalone-ask')
   if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
+  return <DecisionWrite title={runTitle(run)} identity={[projectId, run.id, 'question', tab.ask.id]}>
+    <StandaloneBody run={run} projectId={projectId} tab={tab} onResolved={onResolved} />
+  </DecisionWrite>
+}
+
+function StandaloneBody({ run, projectId, tab, onResolved }: {
+  run: ApiRun; projectId: string; tab: DockStandaloneAskTab; onResolved: () => void
+}) {
+  const compact = !useIsDesktop()
+  const host = { ask: tab.ask, inlineDecision: true, replyDelivery: useDecisionDelivery(run, projectId) }
   return (
-    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
+    <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null}>
       <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} compact={compact} onAnswered={onResolved} />
     </ActionView>
   )

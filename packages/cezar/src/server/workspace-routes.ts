@@ -1,3 +1,5 @@
+import { setImmediate } from 'node:timers/promises';
+import { addFinished, type FinishedTotal } from '../runs/finished-since.ts';
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { Hono } from 'hono';
@@ -8,7 +10,7 @@ import { browseQuerySchema } from '@open-mercato/cezar-contract/query-requests';
 import { refNumberFromUrl, searchTokens } from '@open-mercato/cezar-contract/run-search';
 import { RUNS_SEARCH_PER_PROJECT_MAX, runsSearchQuerySchema, type RunIndexEntry } from '@open-mercato/cezar-contract/runs';
 import { setWorkspaceConfigInputSchema as workspaceConfigUpdateSchema, setWorkspaceUiStateInputSchema } from '@open-mercato/cezar-contract/workspace';
-import { workspaceEventsQuerySchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
+import { finishedSinceQuerySchema, type FinishedSinceResponse, workspaceEventsQuerySchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { resolveGlobalArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import type { CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import { isAbsoluteHostPath } from '../core/host-path.ts';
@@ -17,7 +19,7 @@ import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { projectPaths } from '../project-paths.ts';
 import { REMOVED_RUNNER_IDS } from '../runs/legacy-run-rows.ts';
-import { ARCHIVED_WINDOW, type ColdRunIndex, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
+import { ARCHIVED_WINDOW, type ColdRunIndex, readFinishedSince, readRunIndexFromDisk, searchRunIndexFromDisk } from '../runs/run-index.ts';
 import type { RepoHandle, RunStore } from '../runs/store.ts';
 import {
   effectiveComposerDefault,
@@ -78,6 +80,9 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
       ),
     },
     resources: {
+      loadAware: config.resources.loadAware,
+      cpuWatermarks: config.resources.cpuWatermarks,
+      memoryWatermarks: config.resources.memoryWatermarks,
       maxParallel: config.resources.maxParallel,
       maxMonitoringSessions: config.resources.maxMonitoringSessions,
       monitoringWakeIntervalMinutes: config.resources.monitoringWakeIntervalMinutes,
@@ -93,6 +98,10 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
 
   return new Hono<ProjectApiEnv>()
     .get('/workspace/config', async (c) => c.json(workspaceConfigBody(await loadWorkspaceConfig(home.workspaceConfig))))
+
+    .get('/workspace/resources', (c) => deps.semaphore
+      ? c.json(deps.semaphore.resourceStatus())
+      : c.json({ error: 'scheduler unavailable' }, 503))
 
     .put('/workspace/config', jsonZodValidator(() => workspaceConfigUpdateSchema, { runners: { ids: ['agentDefaults.runner'], keys: ['agentDefaults.models'] } }), async (c) => {
       const parsed = { data: c.req.valid('json') };
@@ -248,10 +257,11 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
 
   const projectRunSources = async () => {
     let projects: ProjectListEntry[] = [];
+    let registryFailed = false;
     try {
       projects = await workspaceProjects.listProjects();
     } catch {
-      // unreadable workspace — no rows, never a 500
+      registryFailed = true;
     }
     const bootId = await resolveBootProject(projects);
     coldRepoHandles.retainRoots(new Set(projects
@@ -269,7 +279,26 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
       sources.push({ project, store: owned?.store, dataDir: owned?.dataDir ?? projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
     }
-    return { sources, unread, projects };
+    return { sources, unread, projects, registryFailed };
+  };
+
+  const finishedSince = async (since: number, projectId?: string): Promise<FinishedSinceResponse> => {
+    const unavailable = { unavailable: true } as const;
+    try {
+      const { sources, unread, projects, registryFailed } = await projectRunSources();
+      const scope = projectId ? sources.filter(source => source.project.id === projectId) : sources;
+      if (registryFailed || (projectId ? scope.length !== 1 : unread.length || scope.length !== projects.length)) return unavailable;
+      const total: FinishedTotal = { count: 0 };
+      for (const { store, dataDir } of scope) {
+        await setImmediate();
+        const part = store ? store.queries.finishedSince(since) : readFinishedSince(dataDir, since);
+        if (!part) return unavailable;
+        addFinished(total, part);
+      }
+      return total;
+    } catch {
+      return unavailable;
+    }
   };
 
   const readProjectRuns = (projectId: string, read: () => ColdRunIndex) => {
@@ -282,6 +311,10 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
   };
 
   return new Hono()
+    .get('/workspace/finished-since', queryZodValidator(finishedSinceQuerySchema), async (c) => {
+      const { since, projectId } = c.req.valid('query');
+      return c.json(await finishedSince(Date.parse(since), projectId));
+    })
     // Hash the full snapshot before compression: CLI writes and forge updates can bypass eventSeq.
     // A weak validator covers all content codings. Never reuse a snapshot without checking it.
     .get('/workspace/runs-index', etag({ weak: true, generateDigest: (bytes) => crypto.subtle.digest('SHA-256', bytes) }), async (c) => {

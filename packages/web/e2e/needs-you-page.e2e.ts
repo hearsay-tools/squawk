@@ -7,14 +7,14 @@ import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { withFiniteLive } from './finite-live'
 import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
-import { settleVisual } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/needs-you-page')
 const page = '[data-slot="needs-you-page"]'
 const group = `${page} [data-slot="needs-you-group"]`
 const row = `${page} [data-slot="needs-you-row"]`
 const kind = (name: string) => `${row}[data-kind="${name}"]`
-const expanded = '> div > button[aria-expanded="true"]'
+const expanded = '[data-slot="decision-frame"]'
 const permission = `${kind('permission')} [data-slot="permission-card"][data-state="pending"]`
 let browser: AgentBrowser
 let base: string
@@ -31,7 +31,7 @@ afterAll(() => browser?.close())
 
 async function open(mode: Parameters<typeof needsYouApi>[1], width = 1440, height = 1000) {
   browser.setViewport(width, height)
-  const url = mode === 'partial' ? `${base}/needs-you` : `${base}/p/${project}/needs-you`
+  const url = mode === 'partial' || mode === 'wide' ? `${base}/needs-you` : `${base}/p/${project}/needs-you`
   await withFiniteLive(browser, () => browser.goto(url), needsYouApi(project, mode))
   browser.waitForFunction(`document.querySelector('${page}') !== null`)
   return url
@@ -56,7 +56,43 @@ function expectOpen(name: string) {
   expect(browser.count(`${row} ${expanded}`)).toBe(1)
 }
 
-it('settles every decision in order without leaving the project page', async () => {
+function tabTo(selector: string, label?: string) {
+  const target = `[...document.querySelectorAll('${selector}')].find(el => !el.disabled && el.checkVisibility() && ${label ? `el.textContent.trim() === ${JSON.stringify(label)}` : 'true'})`
+  browser.waitForFunction(`Boolean(${target})`)
+  for (let i = 0; i < 40; i++) {
+    if (browser.evaluate(`document.activeElement === ${target}`)) return
+    browser.press('Tab')
+  }
+  throw new Error(`Tab did not reach ${label ?? selector}`)
+}
+
+// Record the first destination. Retrying Tab could skip an extra stop and hide a wrong order.
+function expectNextTab(selector: string) {
+  browser.evaluate(`(() => {
+    window.nextTab = null;
+    document.addEventListener('focusin', event => { window.nextTab = event.target.matches(${JSON.stringify(selector)}) }, { once: true });
+  })()`)
+  browser.press('Tab')
+  browser.waitForFunction('window.nextTab !== null')
+  expect(browser.evaluate('window.nextTab')).toBe(true)
+  expect(browser.evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`)).toBe(true)
+}
+
+function keyboardAction(name: string, label: string) {
+  if (name === 'question') {
+    const frame = `${kind(name)} ${expanded}`
+    browser.waitForFunction(`document.querySelector('${frame} [data-slot="ask-options"]') !== null`)
+    expect(browser.evaluate(`document.activeElement === document.querySelector('${frame}')`)).toBe(true)
+    expect(browser.count(`${frame} [data-marked="true"]`)).toBe(0)
+    browser.press('Enter')
+    browser.press('ArrowDown')
+    browser.waitForFunction(`document.querySelector('${frame} [data-marked="true"]')?.innerText.includes('${label}')`)
+    expect(browser.evaluate('window.writes.length')).toBe(1)
+  } else tabTo(`${kind(name)} button`, label)
+  browser.press('Enter')
+}
+
+it.each(['keyboard', 'pointer'])('settles every decision in order by %s without leaving the project page', async input => {
   const url = await open('settle')
   browser.waitForFunction(`document.querySelectorAll('${row}').length === 6`)
   expect(browser.count(group)).toBe(5)
@@ -64,7 +100,8 @@ it('settles every decision in order without leaving the project page', async () 
   const prefix = `/api/v1/p/${project}/runs/`
   const writes: unknown[] = []
   function settle(name: string, label: string, path: string, body: unknown) {
-    clickAction(name, label)
+    if (input === 'keyboard') keyboardAction(name, label)
+    else clickAction(name, label)
     browser.waitForFunction(`document.querySelector('${kind(name)}') === null`)
     writes.push({ path: prefix + path, body })
     expect(browser.evaluate('window.writes')).toEqual(writes)
@@ -74,8 +111,11 @@ it('settles every decision in order without leaving the project page', async () 
   expectOpen('question')
   settle('question', 'Dublin', `${ids.question}/cards/${ids.target}/submit`, { updatedAt: expect.any(String), values: { q_0: 'Dublin' } })
   expectOpen('reply')
-  const text = 'Include the escalation contacts.'
-  browser.fill(`${kind('reply')} textarea`, text)
+  const text = input === 'keyboard' ? 'y' : 'Include the escalation contacts.'
+  if (input === 'keyboard') {
+    tabTo(`${kind('reply')} textarea`)
+    browser.press(text)
+  } else browser.fill(`${kind('reply')} textarea`, text)
   settle('reply', 'Send reply', `${ids.reply}/messages`, { text, images: [] })
   expectOpen('review')
   settle('review', 'Accept', `${ids.review}/finish`, null)
@@ -90,7 +130,7 @@ it('settles every decision in order without leaving the project page', async () 
   settle('merge_pr', 'Merge', `${ids.release}/cards/${ids.merge}/submit`, expect.any(Object))
   expectOpen('manual')
   settle('manual', 'Done', `${ids.release}/cards/${ids.manual}/submit`, expect.any(Object))
-  browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Clear skies')`)
+  browser.waitForFunction(`document.querySelector('${page} [data-slot="tower-scope"]')?.checkVisibility() && document.querySelector('${page} [data-calm="true"]') !== null`)
   expect(browser.count(row)).toBe(0)
 }, 90_000)
 
@@ -110,8 +150,11 @@ it.each([[1440, 1000], [360, 640]])('opens the merge card from Review when its b
 it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its own link to GitHub (%i × %i)', async (width, height) => {
   await open('threads', width, height)
   const card = kind('review_threads')
+  // The pending reply comes before this optional card. The thread count is in its frame.
+  expectOpen('reply')
+  browser.click(`${card} [data-action="open-decision"]`)
+  expectOpen('review_threads')
   browser.waitForFunction(`document.querySelector('${card}')?.innerText.includes('2 threads to decide')`)
-  if (browser.count(`${card} ${expanded}`) === 0) browser.click(`${card} button[aria-expanded]`)
   browser.waitForFunction(`document.querySelectorAll('${card} [data-slot="review-thread-comment"]').length === 3`)
   const links = browser.evaluate(`[...document.querySelectorAll('${card} [data-slot="review-thread"] a')].map(el => ({ text: el.textContent, href: el.href, height: el.getBoundingClientRect().height }))`) as { text: string; href: string; height: number }[]
   const pull = 'https://github.com/example/billing/pull/87'
@@ -134,6 +177,39 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
   } } }])
 })
 
+it.each([1440, 390, 360])('links a closed pull request before Merge without opening or submitting at %i px', async width => {
+  await open('capture', width, 844)
+  const merge = kind('merge_pr')
+  browser.waitForFunction(`document.querySelector('${merge} [data-action="card-submit"]') !== null`)
+  checkPullRequestLink(merge, true)
+})
+
+it('links the pull request beside Open without activating the review row', async () => {
+  await open('wide')
+  const target = kind('review_threads')
+  browser.waitForFunction(`document.querySelector('${target} [data-action="open-decision"]')?.innerText.includes('Open')`)
+  checkPullRequestLink(target, false)
+  browser.click(`${target} [data-action="open-decision"]`)
+  browser.waitForFunction(`document.querySelector('${target} [data-slot="review-threads-view"]') !== null`)
+  expectOpen('review_threads')
+  expect(browser.evaluate('window.writes')).toEqual([])
+})
+
+function checkPullRequestLink(target: string, quick: boolean) {
+  const link = `${target} a[data-slot="pr-chip"]`
+  expect(browser.evaluate(`document.querySelector('${link}').href`)).toBe('https://github.com/example/billing/pull/87')
+  expect(browser.count(`${target} button a`)).toBe(0)
+  tabTo(`${target} [data-action="open-decision"]`)
+  expectNextTab(link)
+  if (quick) expectNextTab(`${target} [data-action="card-submit"]`)
+  // Cancel only the external navigation, not the event's path through the row.
+  browser.evaluate(`document.querySelector('${link}').addEventListener('click', event => { event.preventDefault(); window.linkClicked = true }, { once: true })`)
+  browser.click(link)
+  browser.waitForFunction('window.linkClicked === true')
+  expectOpen('permission')
+  expect(browser.evaluate('window.writes')).toEqual([])
+}
+
 it('merges from the closed row in one click when the brief leaves nothing to decide', async () => {
   await open('capture')
   browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-action="card-submit"]') !== null`)
@@ -144,17 +220,85 @@ it('merges from the closed row in one click when the brief leaves nothing to dec
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.merge}/submit`, body: expect.any(Object) }])
 })
 
+it.each([360, 390, 768, 1440])('keeps the complete review kind and project name in a closed workspace row at %i px', async width => {
+  await open('wide', width, 844)
+  const target = kind('review_threads')
+  browser.waitForFunction(`document.querySelector('${target}')?.innerText.includes('Billing exports and international subscriptions')`)
+  const sample = waitForSettledSample<{ names: string[]; label: string; overflow: number[] }>(browser, `(() => {
+    const row = document.querySelector('${target}');
+    const kind = row.querySelector('[data-slot="decision-kind"]');
+    const projects = [...document.querySelectorAll('${page} [data-slot="decision-project"]')];
+    return {
+      names: projects.map(el => el.innerText), label: kind.innerText.replace(/^· /, '').trim(),
+      overflow: [row.getBoundingClientRect().right - innerWidth, document.documentElement.scrollWidth - innerWidth,
+        ...[kind, row, ...projects].map(el => el.scrollWidth - el.clientWidth)],
+    };
+  })()`, undefined, target)
+  expect(sample.names).toEqual(['Europe', 'Asia'].map(region => `Billing exports and international subscriptions — ${region}`))
+  expect(sample.label).toBe('Review threads')
+  expect(Math.max(...sample.overflow)).toBeLessThanOrEqual(1)
+})
+
+it('keeps the page scroll offset when the next decision takes focus', async () => {
+  await open('settle', 390, 640)
+  browser.waitForFunction(`document.querySelector('${permission} button:enabled') !== null`)
+  const scroller = `document.querySelector('[data-slot="main"]')`
+  browser.evaluate(`${scroller}.scrollTop = 64`)
+  browser.waitForFunction(`${scroller}.scrollTop === 64`)
+  browser.click(`${permission} button:first-child`)
+  expectOpen('question')
+  browser.waitForFunction(`document.querySelector('${kind('question')} [data-slot="ask-options"]') !== null`)
+  expect(browser.waitForStable(`${scroller}.scrollTop === 64`, { holdMs: 200 })).toBe(true)
+})
+
+it('opens the first decision on a phone and cannot allow permission from a closed row', async () => {
+  await open('capture', 390, 844)
+  expectOpen('permission')
+  browser.press('j')
+  expectOpen('question')
+  browser.waitForFunction(`document.querySelector('${kind('permission')} [data-slot="permission-card"]') === null`)
+  browser.click(`${kind('permission')} [data-action="open-decision"]`)
+  expectOpen('permission')
+  browser.waitForFunction(`document.querySelector('${permission} button:enabled') !== null`)
+  expect(browser.evaluate('window.writes')).toEqual([])
+  clickAction('permission', 'Decline')
+  browser.waitForFunction(`document.querySelector('${kind('permission')}') === null`)
+  expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.permission}/permissions`, body: { requestId: 'native-17', optionId: 'deny-17' } }])
+})
+
+it('keeps keyboard focus in the permission frame after a refusal', async () => {
+  await open('capture')
+  const allow = `${permission} button:first-child`
+  tabTo(allow)
+  browser.evaluate(`(() => {
+    const previous = window.fetch;
+    window.fetch = (input, init) => String(input).endsWith('/permissions') && init?.method === 'POST'
+      ? new Promise(resolve => { window.refuse = () => resolve(Response.json({error: 'Refused'}, {status: 400})) })
+      : previous(input, init);
+  })()`)
+  browser.press('Enter')
+  browser.waitForFunction(`typeof window.refuse === 'function' && document.querySelector('${kind('permission')} fieldset:disabled') !== null`)
+  browser.evaluate('window.refuse()')
+  browser.waitForFunction(`document.querySelector('${permission} [role="alert"]') !== null`)
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${allow}')`)).toBe(true)
+  expectNextTab(`${permission} button:last-child`)
+})
+
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
   const url = await open('capture')
   browser.waitForFunction(`document.querySelector('${permission}') !== null`)
+  const previous = browser.evaluate(`localStorage.getItem('cez-last-threads')`)
   clickAction('permission', 'Peek at session')
   const readOnly = '[role="dialog"] [data-slot="permission-card"][data-state="read-only"]'
   browser.waitForFunction(`document.querySelector('${readOnly}')?.innerText.includes('Read the staging deployment log?')`)
   expect(browser.count(`${readOnly} button`)).toBe(0)
-  expect(browser.count(`[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`)).toBe(1)
+  const link = `[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`
+  expect(browser.count(link)).toBe(1)
+  browser.hover(link)
   dismissWithEscape(browser, { content: '[role="dialog"]', focus: `${kind('permission')} :focus` })
   expectOpen('permission')
   browser.waitForFunction(`document.querySelector('${permission}') !== null`)
+  expect(browser.evaluate(`localStorage.getItem('cez-last-threads')`)).toBe(previous)
   expect(browser.evaluate('window.writes')).toEqual([])
   expect(browser.url()).toBe(url)
 })
@@ -163,8 +307,23 @@ it('does not claim the workspace is clear when a project could not be read', asy
   const url = await open('partial')
   browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Could not read 1 project')`)
   expect(browser.evaluate(`document.querySelector('${page}').innerText`)).not.toContain('Clear skies')
-  expect(browser.count('[data-slot="clear-skies-radar"]')).toBe(0)
+  expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
+  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
   expect(browser.url()).toBe(url)
+})
+
+it('hides the side column and its focus targets below 1100px of page width', async () => {
+  await open('capture', 1100, 900)
+  const side = '[data-slot="tower-side"]'
+  browser.waitForFunction(`document.querySelector('${side}')?.checkVisibility()`)
+  expect(browser.evaluate(`document.querySelector('.tower-page').clientWidth`)).toBe(1100)
+  browser.setViewport(1099, 900)
+  browser.waitForFunction(`getComputedStyle(document.querySelector('${side}')).display === 'none'`)
+  expect(browser.evaluate(`(() => {
+    const links = [...document.querySelectorAll('${side} a')];
+    links.forEach(link => link.focus());
+    return links.length > 0 && !document.querySelector('${side}').contains(document.activeElement);
+  })()`)).toBe(true)
 })
 
 async function openRadar(scope: 'project' | 'workspace', options: RadarFixtureOptions, width = 1440, height = 1000) {
@@ -173,6 +332,32 @@ async function openRadar(scope: 'project' | 'workspace', options: RadarFixtureOp
   await withFiniteLive(browser, () => browser.goto(url), radarApi(project, options))
   return url
 }
+
+function expectLegend(running: number, holding: number) {
+  expect(browser.evaluate(`Array.from(document.querySelectorAll('[data-slot="tower-scope-legend"] dt'),
+    term => [term.innerText, term.nextElementSibling.innerText])`)).toEqual([['Running', String(running)], ['Holding', String(holding)]])
+}
+
+it.each([[1440, 900], [390, 844]] as const)('returns to the last opened thread on calm Tower at %i × %i with or without a failure', async (width, height) => {
+  for (const failed of [false, true]) {
+    const fixture = radarApi(project, { runningCount: 1, workspaceMax: 4, waitingCount: 1, failed })
+    browser.setViewport(width, height)
+    const id = radarTaskRecord(1).id
+    const thread = `/p/${project}/tasks/${id}`
+    await withFiniteLive(browser, () => browser.goto(base + thread), fixture)
+    browser.waitForFunction(`JSON.parse(localStorage.getItem('cez-last-threads') ?? '[]')[0]?.runId === '${id}'`)
+    await withFiniteLive(browser, () => browser.goto(`${base}/p/${project}/needs-you`), fixture)
+    browser.waitForFunction(`document.querySelector('[aria-label="No remaining decisions"] a')?.innerText.includes('Back to Radar task 0801')`)
+    expect(browser.count(`[aria-label="No remaining decisions"] a[href="${thread}"]`)).toBe(1)
+    expect(browser.count(kind('failed'))).toBe(Number(failed))
+    expect(browser.evaluate(`document.querySelector('h1').innerText`)).toBe('Nothing needs you')
+    for (const theme of ['dark', 'light'] as const) {
+      browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+      settleVisual(browser, page, { theme, idle: true })
+      browser.screenshot(resolve(artifacts, `calm-${failed ? 'failed' : 'return'}-${width}x${height}-${theme}.png`))
+    }
+  }
+}, 90_000)
 
 it('shows the centered 304px radar, enforces caps, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
   const url = await openRadar('project', {
@@ -183,16 +368,16 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     queuedCount: 1,
     live: true,
   })
-  browser.waitForFunction(`document.querySelector('[data-slot="clear-skies-radar"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="tower-scope"]') !== null`)
   browser.evaluate(`window.__noReloadToken = 'alive'`)
 
   const metrics = browser.evaluate(`(() => {
-    const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]');
+    const dial = document.querySelector('[data-slot="tower-scope-dial"]');
     const dialRect = dial.getBoundingClientRect();
-    const pageRect = document.querySelector('${page}').getBoundingClientRect();
-    const headingRect = document.querySelector('[data-slot="clear-skies-empty"] h2').getBoundingClientRect();
-    const sweep = document.querySelector('[data-slot="clear-skies-radar-sweep"]');
-    const dots = document.querySelectorAll('[data-slot="clear-skies-radar-dot"]');
+    const pageRect = document.querySelector('[data-slot="tower-side"]').getBoundingClientRect();
+    const headingRect = document.querySelector('[data-slot="tower-side"] h2').getBoundingClientRect();
+    const sweep = document.querySelector('[data-slot="tower-scope-sweep"]');
+    const dots = document.querySelectorAll('[data-slot="tower-scope-dot"]');
     const pageCenter = pageRect.left + pageRect.width / 2;
     const headingCenter = headingRect.left + headingRect.width / 2;
     return {
@@ -202,7 +387,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
       dotCount: dots.length,
       headingCentered: Math.abs(pageCenter - headingCenter) <= 2,
       sweepAnimation: getComputedStyle(sweep).animationName,
-      text: document.querySelector('[data-slot="clear-skies-empty"]').innerText,
+      text: document.querySelector('[data-route="needs-you"]').innerText,
       firstAriaLabel: dots[0]?.getAttribute('aria-label') ?? null,
     };
   })()`) as {
@@ -215,8 +400,9 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
   expect(metrics.ariaHidden).toBe('true')
   expect(metrics.headingCentered).toBe(true)
   expect(metrics.dotCount).toBe(5)
-  expect(metrics.text).toContain('Clear skies')
-  expect(metrics.text).toContain('7 tasks in flight: 6 running, 1 holding. You get a notification when one needs you.')
+  expect(metrics.text).toContain('Tasks in flight')
+  expect(metrics.text).toContain('7 tasks are in flight. You get a notification when one needs you.')
+  expectLegend(6, 1)
   expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
   expect(metrics.sweepAnimation).not.toBe('none')
 
@@ -227,7 +413,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
     try {
       await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId)
-      const reducedAnim = browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="clear-skies-radar-sweep"]')).animationName`) as string
+      const reducedAnim = browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="tower-scope-sweep"]')).animationName`) as string
       expect(reducedAnim).toBe('none')
     } finally {
       await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
@@ -240,21 +426,21 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     const doneSummary = toRunSummary(radarTaskRecord(idx, { status: RUN_STATUS.done }))
     browser.evaluate(`window.__pushRunSummary(${JSON.stringify(doneSummary)})`)
   }
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 4`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('4 tasks in flight: 3 running, 1 holding.')
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"]').length === 4`)
+  expectLegend(3, 1)
 
   // Live SSE start: add a new running task -> a fifth dot appears without reload
   const liveAdded = toRunSummary(radarTaskRecord(99, { squawkCode: '0899', title: 'Live started task', titleSummary: 'Live started task' }))
   browser.evaluate(`window.__pushRunSummary(${JSON.stringify(liveAdded)})`)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 5`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('0899')
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"]').length === 5`)
+  expect(browser.evaluate(`document.querySelector('${page}').innerText`)).toContain('0899')
   expect(browser.evaluate(`window.__noReloadToken`)).toBe('alive')
 
   // Click the 0801 dot link to open its task
   const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
-    const link = document.querySelector('[data-slot="clear-skies-radar-dot"][aria-label="0801 Radar task 0801"]');
+    const link = document.querySelector('[data-slot="tower-scope-dot"][aria-label="0801 Radar task 0801"]');
     if (!link) return null;
-    const label = link.querySelector('[data-slot="clear-skies-dot-label"]');
+    const label = link.querySelector('[data-slot="tower-dot-label"]');
     const box = (label || link).getBoundingClientRect();
     const x = box.left + box.width / 2, y = box.top + box.height / 2;
     return link.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
@@ -266,22 +452,23 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
 it('never shows the radar or Clear skies when workspace config fails to load', async () => {
   await openRadar('project', { runningCount: 2, workspaceMax: 4, configError: true })
   browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
-  expect(browser.count('[data-slot="clear-skies-radar"]')).toBe(0)
+  expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
+  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('Clear skies')
 })
 
 it.each([[1440, 1000], [360, 640]] as const)('plots 16 running and 12 holding radar dots without overlap or clipping at %i × %i in both themes', async (width, height) => {
   await openRadar('workspace', { runningCount: 16, waitingCount: 6, queuedCount: 8, workspaceMax: 16 }, width, height)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"][data-state="running"]').length === 16
-    && document.querySelectorAll('[data-slot="clear-skies-radar-dot"][data-state="holding"]').length === 12`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-radar-more"]').getAttribute('aria-label')`)).toBe('2 more holding tasks')
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"][data-state="running"]').length === 16
+    && document.querySelectorAll('[data-slot="tower-scope-dot"][data-state="holding"]').length === 12`)
+  expect(browser.evaluate(`document.querySelector('[data-slot="tower-scope-more"]').getAttribute('aria-label')`)).toBe('2 more holding tasks')
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })
     const layout = browser.evaluate(`(() => {
       const box = el => el.getBoundingClientRect();
-      const labels = Array.from(document.querySelectorAll('[data-slot="clear-skies-dot-label"]')).map(box);
-      const points = Array.from(document.querySelectorAll('.clear-skies-radar-point')).map(box);
+      const labels = Array.from(document.querySelectorAll('[data-slot="tower-dot-label"]')).map(box);
+      const points = Array.from(document.querySelectorAll('.tower-scope-point')).map(box);
       const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
       const overlaps = [];
       for (let i = 0; i < labels.length; i += 1) {
@@ -290,10 +477,10 @@ it.each([[1440, 1000], [360, 640]] as const)('plots 16 running and 12 holding ra
           if (i !== j && gap(labels[i], points[j]) <= 0) overlaps.push(['point', i, j]);
         }
       }
-      const dial = box(document.querySelector('[data-slot="clear-skies-radar-dial"]'));
+      const dial = box(document.querySelector('[data-slot="tower-scope-dial"]'));
       const cx = dial.left + dial.width / 2, cy = dial.top + dial.height / 2, radius = dial.width / 2 + 0.5;
       const outside = [...labels, ...points].filter(r => [r.left, r.right].some(x => [r.top, r.bottom].some(y => Math.hypot(x - cx, y - cy) > radius)));
-      const empty = document.querySelector('[data-slot="clear-skies-empty"]');
+      const empty = document.querySelector('[data-slot="tower-side"]');
       const clipped = labels.some(r => r.left < 0 || r.right > window.innerWidth)
         || (empty ? empty.scrollWidth > empty.clientWidth + 1 : true);
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
@@ -308,11 +495,8 @@ it.each([[1440, 1000], [360, 640]] as const)('shows three task groups at %i × %
   await open('capture', width, height)
   browser.waitForFunction(`document.querySelectorAll('${row}').length === 4`)
   expect(browser.count(group)).toBe(3)
-  if (width === 360) expect(browser.count(`${row} ${expanded}`)).toBe(0)
-  else {
-    expectOpen('permission')
-    browser.waitForFunction(`document.querySelector('${permission}') !== null`)
-  }
+  expectOpen('permission')
+  browser.waitForFunction(`document.querySelector('${permission}') !== null`)
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })

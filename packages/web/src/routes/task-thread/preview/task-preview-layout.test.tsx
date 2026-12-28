@@ -9,6 +9,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigat
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
+import { lastThread } from '@/lib/last-thread'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 
 const state = vi.hoisted(() => ({
@@ -52,6 +53,7 @@ vi.mock('@/api/queries', () => ({
   useRun: (id: string) => ({
     data: state.runLoading || state.runError ? undefined : state.runs[id] ?? { id, worktreePath: '/w', previewServers: [] },
     isError: state.runError,
+    isSuccess: !state.runLoading && !state.runError,
   }),
   useHealth: () => ({ data: { capabilities: { preview: state.preview } }, isError: false }),
   useRunRelationships: (_runId: string, options: { enabled?: boolean } = {}) => {
@@ -461,6 +463,42 @@ beforeEach(() => {
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
+})
+
+describe('Tower return record', () => {
+  const task = '/p/demo/tasks/r1'
+  it.each(['', '/preview', '/overview', `/report/${REPORT_ID}`])('records the addressed task on %s', async tab => {
+    renderAt(task + tab)
+    await screen.findByTestId('header')
+    expect(path()).toBe(task + tab)
+    expect(lastThread(['demo'])?.runId).toBe('r1')
+  })
+
+  it.each([true, false])('records only the host task for Activity with a nested agent, side pane %s', async on => {
+    rememberSidePane(on)
+    renderAt(`${task}/overview/agent/agent-1`)
+    await screen.findByTestId('header')
+    expect(lastThread(['demo'])?.runId).toBe('r1')
+  })
+
+  it.each(['/preview', '/needs-you', `/report/${DELETED_REPORT}`])('writes once at the target of a %s redirect', async tab => {
+    state.preview = false
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      renderAt(task + tab)
+      await waitFor(() => expect(path()).toBe(task))
+      expect(lastThread(['demo'])?.runId).toBe('r1')
+      expect(writes.mock.calls.filter(([key]) => key === 'cez-last-threads')).toHaveLength(1)
+    } finally { writes.mockRestore() }
+  })
+
+  it.each(['loading', 'error', 'reader'])('does not record a %s visit', async mode => {
+    state.runLoading = mode === 'loading'
+    state.runError = mode === 'error'
+    renderAt(mode === 'reader' ? `${task}/report?path=a.html` : task)
+    await screen.findByTestId('path')
+    expect(lastThread(['demo'])).toBeUndefined()
+  })
 })
 
 describe('TaskPreviewLayout', () => {
@@ -1268,7 +1306,8 @@ describe('the Needs you tab (hearsay-tools/squawk#4711)', () => {
   it('Open /tasks/:id/needs-you, a question waits, side pane off: the Needs you view on the whole page, bounded like Session, under the Needs you tab', async () => {
     asking()
     const setOwner = vi.fn()
-    renderAt('/tasks/r1/needs-you', setOwner)
+    renderAt('/p/demo/tasks/r1/needs-you', setOwner)
+    expect(lastThread(['demo'])?.runId).toBe('r1')
     expect((await screen.findByTestId('tab')).textContent).toBe('needs-you')
     expect(header().dataset.tab).toBe('needs-you')
     expect(header().dataset.needsYouTab).toBe('true')

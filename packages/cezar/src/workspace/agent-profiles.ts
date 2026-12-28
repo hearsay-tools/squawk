@@ -1,11 +1,15 @@
 import type { Home } from '../home/home.ts';
 import { readdir, realpath } from 'node:fs/promises';
+import { relative, isAbsolute, sep } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { runnerDefinition } from '../core/runner-registry.ts';
 import { profileEnv, looksLikeProfileDir } from '../core/agent-profiles.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
 import { agentHomeDir, expandTilde } from '../paths.ts';
 import {
   DEFAULT_AGENT_ACCOUNT_ID,
   loadAgentAccounts,
+  readAgentAccountSource,
   selectionFor,
   type AgentAccount,
   type AgentAccountStore,
@@ -115,18 +119,58 @@ export async function resolveProfileEnvForRoot(
   profileId: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
   home: Home,
-): Promise<{ profile: ResolvedAgentProfile; env: Record<string, string> }> {
+): Promise<{ profile: ResolvedAgentProfile; env: Record<string, string>; accountHome?: string }> {
   let store: AgentAccountStore;
   try {
     store = await loadAgentAccounts(home);
   } catch {
     return { profile: defaultAgentProfile(provider, env), env: {} };
   }
+  const chosen = profileId ?? selectionFor(store, repoRoot, provider);
   const profile = selectProfile(store, { provider, repoRoot, profileId, env });
-  // The default account contributes nothing: `agentHomePaths()` already reflects whatever the host
-  // env says, so re-exporting it would be a no-op at best and a surprise at worst.
-  if (profile.isDefault) return { profile, env: {} };
-  return { profile, env: profileEnv(provider, profile.path) };
+  // An explicitly named account that is missing or ambiguous must not silently regain the default
+  // account's trusted provider declarations. Keep the existing default env fallback, but withhold
+  // the discovery identity so the launch remains least privilege.
+  const trustedDefault = chosen === undefined || chosen === DEFAULT_AGENT_ACCOUNT_ID;
+  const canDiscover = (!profile.isDefault || trustedDefault) && runnerDefinition(provider).env.providerKeyFiles?.length;
+  return {
+    profile,
+    env: profile.isDefault ? {} : profileEnv(provider, profile.path),
+    ...(canDiscover && isTrustedAccountHome(profile.path, repoRoot) && unambiguousAccount(home, profile) ? { accountHome: profile.path } : {}),
+  };
+}
+
+// Account loading salvages damaged files for launch compatibility. That fallback must not
+// authorize new environment grants, nor may the first of two duplicate rows decide them.
+function unambiguousAccount(home: Home, profile: ResolvedAgentProfile): boolean {
+  try {
+    const stat = lstatSync(home.agentAccounts);
+    if (!stat.isFile()) return false;
+    const { rows, value } = readAgentAccountSource(home);
+    if (!value) return false;
+    if (profile.isDefault) return true;
+    const matching = rows.filter(row => row && typeof row === 'object' && 'id' in row && row.id === profile.id);
+    const row = matching[0];
+    return matching.length === 1 && !!row && typeof row === 'object' && 'configDir' in row && row.configDir === profile.configDir;
+  } catch (error) {
+    return profile.isDefault && (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
+export function isTrustedAccountHome(accountHome: string, repoRoot: string | undefined): boolean {
+  if (!isAbsolute(accountHome)) return false;
+  try {
+    if (!repoRoot || !isAbsolute(repoRoot)) return false;
+    const linkStat = lstatSync(accountHome);
+    if (!linkStat.isDirectory() || linkStat.isSymbolicLink()) return false;
+    const realAccountHome = realpathSync(accountHome);
+    const realRepoRoot = realpathSync(repoRoot);
+    if (realAccountHome !== accountHome || !lstatSync(realRepoRoot).isDirectory()) return false;
+    const rel = relative(realRepoRoot, realAccountHome);
+    return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  } catch {
+    return false;
+  }
 }
 
 /** Whether an account's directory exists and looks like the agent wrote it. Never throws. */

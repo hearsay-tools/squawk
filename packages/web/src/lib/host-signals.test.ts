@@ -1,6 +1,7 @@
 // @vitest-environment node
 // real-clock: finishedAt timestamps are static fixture metadata compared only against seenAt, never wall-clock time.
 import { describe, expect, it } from 'vitest'
+import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import {
@@ -9,6 +10,8 @@ import {
   createIndexOverlay,
   mergeHostIndexSlice,
 } from '@/api/runs-index-cache'
+import { toGlobalTasks } from '@/lib/global-tasks'
+import { isWorkingRoot, workingRoots } from '@/lib/working-run'
 import { deriveHostSignals, hostSignalsEqual, hostSignalsFromResponse } from '@/lib/host-signals'
 import {
   makeHostRunEntry,
@@ -19,6 +22,30 @@ import {
 } from '@/test/multi-host.testkit'
 
 describe('host-signals', () => {
+  it('counts the same indexed roots as In flight even when only an optional card becomes blocking', () => {
+    const optional = { id: 'check', kind: 'manual', title: 'Check', authority: 'supervisor', blocking: false, phase: cardOpenPhaseSchema.enum.open, notify: 'while-open' } as const
+    const parent = makeHostRunEntry('alpha', 'api', 'parent', { status: RUN_STATUS.done })
+    const worker = makeHostRunEntry('alpha', 'api', 'child', { delegation: { role: 'worker', parentRunId: parent.id } })
+    expect(workingRoots([parent, worker])).toEqual([parent])
+    // The host index carries the finished parent but not its worker.
+    const index = makeHostsRunsIndexResponse({
+      hosts: [makeHostRunsIndexState('alpha')],
+      runs: [parent, makeHostRunEntry('alpha', 'api', 'live', { openCards: [optional] })],
+    })
+    const rows = toGlobalTasks([], [], { ...index, projectsByHost: new Map() }).filter(task => isWorkingRoot(task.run))
+    expect(rows.map(task => task.run.id)).toEqual(['live'])
+    const before = deriveHostSignals(index)
+    expect(before.inFlight?.get('alpha')).toBe(rows.length)
+    expect(before.byHost.get('alpha')?.get('api')).toMatchObject({ needsYou: 1, inMotion: 0 })
+    const run = makeHostRunSummary('live', { openCards: [{ ...optional, blocking: true }] })
+    const after = deriveHostSignals(applyHostsIndexBatch(index, [
+      { type: 'change', change: { type: 'run', hostId: 'alpha', project: 'api', seq: 11, run } },
+    ]).index)
+    expect(after.byHost).toEqual(before.byHost)
+    expect(after.inFlight?.get('alpha')).toBe(0)
+    expect(hostSignalsEqual(before, after)).toBe(false)
+  })
+
   it('counts only connected, loaded, non-stale hosts and skips archived and worker runs', () => {
     const index = makeHostsRunsIndexResponse({
       hosts: [
@@ -111,6 +138,7 @@ describe('host-signals', () => {
     })
     const merged = mergeHostIndexSlice(afterDelete, slice, 'beta', createIndexOverlay()).index
     const snap4 = deriveHostSignals(merged)
+    expect(snap4.inFlight?.get('beta')).toBe(0)
     expect(snap4.byHost.get('beta')?.get('web')?.needsYou).toBe(2)
     expect(snap4.byHost.has('alpha')).toBe(false)
   })

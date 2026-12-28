@@ -281,13 +281,14 @@ async function preCheckWork(
 ): Promise<{ error: string; work?: WorkerDestroyWork } | undefined> {
   if (options.discardWork || options.skipPreWorkCheck) return undefined;
   if (target.kind === 'receipted-owned') {
-    if (!options.allowHeadOffTaskBranch && await entryExists(target.path)) {
-      const offBranch = await headLeftTaskBranch(target.path, target.branch).catch(() => undefined);
-      if (offBranch) return { error: offBranch };
-    }
-    if (options.mode === 'reclaim' && await entryExists(target.path)) {
-      const kept = await headKeptByRef(workspaceGit, repoRoot, target.path).catch(() => false);
-      if (!kept) return { error: `worktree ${target.path} is on a detached HEAD whose commit is on no branch` };
+    if (await entryExists(target.path)) {
+      if (options.mode === 'reclaim' && !removeBranch) {
+        const kept = await headKeptByRef(workspaceGit, repoRoot, target.path).catch(() => false);
+        if (!kept) return { error: `worktree ${target.path} has no verified local branch at HEAD` };
+      } else if (!options.allowHeadOffTaskBranch) {
+        const offBranch = await headLeftTaskBranch(target.path, target.branch).catch(() => undefined);
+        if (offBranch) return { error: offBranch };
+      }
     }
     const work = await workspaceWork(repoRoot, target.owned, { removeBranch }).catch(() => undefined);
     if (work) return { error: describeWork(target.owned.ownerRunId, work), work };

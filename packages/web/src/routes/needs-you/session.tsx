@@ -1,16 +1,12 @@
+import { runTitle } from '@/lib/task-groups'
+import { DecisionWrite } from '@/lib/decision-write'
 import { useEffect, useRef, useState } from 'react'
 import { subscribeLive, onLiveReconcile } from '@/api/live-coordinator'
 import { useQuery } from '@tanstack/react-query'
 import type { RunEvent } from '@open-mercato/cezar-api-client'
-import { apiBase } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { getRunHistoryContext } from '@/api/client'
-import { ProjectScopeContext } from '@/api/project-scope-context'
 import { useProjectRun } from '@/api/queries'
-import { useRunHistory } from '@/api/run-history'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { Link } from '@/lib/project-router'
-import { TaskTranscript } from '../task-thread/task-transcript'
 import { PermissionCard } from '../task-thread/permission-card'
 import { hasLiveSession } from '../task-thread/run-actions'
 import { reduceThreadOnce } from '../task-thread/shared-thread'
@@ -57,7 +53,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
   const [sending, setSending] = useState<string>()
   const decisionRef = useRef<{ requestId?: string; settled: boolean }>({ settled: false })
   const ready = run.isSuccess && run.isFetchedAfterMount && context.isSuccess && context.isFetchedAfterMount
-  const permission = ready ? pendingPermissions(context.data.contextEvents as RunEvent[])[0] : undefined
+  const permission = ready && hasLiveSession(run.data) ? pendingPermissions(context.data.contextEvents as RunEvent[])[0] : undefined
   const requestId = permission?.requestId
   useEffect(() => {
     if (!ready) return
@@ -96,46 +92,20 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
     if (decision.settled) settle()
   }
   return (
-    <PermissionCard
-      key={`${projectId}/${runId}/${permission.requestId}`}
-      permission={permission}
-      runId={runId}
-      projectId={projectId}
-      sessionOpen
-      onSendingChange={active => {
-        if (active) setSending(permission.requestId)
-        else setSending(current => current === permission.requestId ? undefined : current)
-      }}
-      onResolved={() => void finish(onResolved)}
-      onStale={() => void finish(onStale)}
-    />
+    <DecisionWrite title={runTitle(run.data)} ownStatus identity={[projectId, runId, 'permission', permission.requestId]}>
+      <PermissionCard
+        key={`${projectId}/${runId}/${permission.requestId}`}
+        permission={permission}
+        runId={runId}
+        projectId={projectId}
+        sessionOpen
+        onSendingChange={active => {
+          if (active) setSending(permission.requestId)
+          else setSending(current => current === permission.requestId ? undefined : current)
+        }}
+        onResolved={() => void finish(onResolved)}
+        onStale={() => void finish(onStale)}
+      />
+    </DecisionWrite>
   )
-}
-
-export function PeekSession({ projectId, runId }: Session) {
-  // Scope links inside the transcript without changing the workspace's API scope.
-  return (
-    <Sheet>
-      <SheetTrigger asChild><Button type="button" variant="outline" size="sm">Peek at session</Button></SheetTrigger>
-      <SheetContent size="task" className="gap-0" aria-describedby={undefined}>
-        <ProjectScopeContext.Provider value={{ projectId, apiBase: apiBase(projectId) }}>
-          <SheetHeader className="flex-row items-center justify-between border-be pe-14">
-            <SheetTitle>Session</SheetTitle>
-            <Button asChild size="sm" variant="outline"><Link to={`/tasks/${encodeURIComponent(runId)}`}>Open task</Link></Button>
-          </SheetHeader>
-          <PeekTranscript key={`${projectId}/${runId}`} projectId={projectId} runId={runId} />
-        </ProjectScopeContext.Provider>
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-function PeekTranscript({ projectId, runId }: Session) {
-  const run = useProjectRun(projectId, runId)
-  const history = useRunHistory(runId, projectId)
-  if (run.isError) return <p role="alert" className="p-4">Could not load this task.</p>
-  if (!run.data || history.isPending) return <p role="status" className="p-4">Loading session…</p>
-  const active = run.data.status === 'running'
-  return <TaskTranscript run={run.data} projectId={projectId} history={history}
-    thread={reduceThreadOnce(history.visibleEvents, active)} currentThread={reduceThreadOnce(history.currentEvents, active)} />
 }

@@ -39,7 +39,7 @@ export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Ar
     isSyntheticContinuation: (run, step) => isSyntheticContinuation(run, step),
   });
   const claims = unused<Args[2]>('MaintenanceClaims', { autosaveStartBlocker: () => undefined, blocksStart: () => false });
-  const line = unused<Args[3]>('RunLine', { enqueueJob: vi.fn(), enqueueContinuation: vi.fn(), markStarting: vi.fn(), unmarkStarting: vi.fn() });
+  const line = unused<Args[3]>('RunLine', { deferContinuation: () => false, enqueueJob: vi.fn(), enqueueContinuation: vi.fn(), markStarting: vi.fn(), unmarkStarting: vi.fn() });
   const workerExecutions = unused<Args[4]>('WorkerExecutions', { beginWorkerExecution: vi.fn() });
   const queuedInput = new QueuedInput(context, unused<ConstructorParameters<typeof QueuedInput>[1]>('QueuedInput.host', { persistPastedAttachments: () => [] }), unused('RunMemory'));
   const autoResume = unused<Args[6]>('AutoResumeScheduler', { clearAutoResume: vi.fn() });

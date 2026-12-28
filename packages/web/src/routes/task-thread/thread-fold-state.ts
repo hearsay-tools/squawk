@@ -27,6 +27,8 @@ export interface DraftEntry {
   entry: ThreadEntry
   /** The seq of the event that placed this entry in its turn. */
   firstSeq: number
+  /** Original event clock, even for tools that do not display a timestamp. */
+  firstAt?: string
   /** The seq of the latest event that changed this entry. */
   lastSeq: number
   /** A v2 message or reasoning item that started and has not completed yet. */
@@ -415,18 +417,74 @@ export function attachRequestOutcome(fold: FoldState, requestId: string): void {
   }
 }
 
+/** Skewed clocks are real receipts for history and batching, not placement anchors. */
+export function placementReceipt(entry: ThreadConversationMessage): string | undefined {
+  const at = entry.deliveredAt
+  return at && Date.parse(at) < Date.parse(entry.createdAt ?? '') ? undefined : at
+}
+
+/** Use the first event for ordinary entries, never a tool update or a replay's recording time. */
+function placementTime(draft: DraftEntry): number {
+  const entry = draft.entry
+  const at = entry.kind === 'conversation' ? placementReceipt(entry) ?? entry.createdAt : draft.firstAt
+  return Date.parse(at ?? '')
+}
+
+function destination(fold: FoldState, at: number): DraftTurn {
+  for (let i = fold.turns.length - 1; i > 0; i--) {
+    const turn = fold.turns[i]!
+    if (Date.parse(turn.startedAt ?? '') <= at) return turn
+  }
+  return fold.turns[0]!
+}
+
+/** A delayed projection may be the first copy in loaded history. Compare delivery with
+ * send, not with the position at which that projection was recorded. */
+function placeConversation(fold: FoldState, entry: ThreadConversationMessage, deliveredAt: string, hadSend: boolean): void {
+  const delivered = Date.parse(deliveredAt)
+  const sent = Date.parse(entry.createdAt ?? '')
+  if (!Number.isFinite(delivered)) return
+  if (delivered < sent) {
+    entry.deliveredAt ??= deliveredAt
+    return
+  }
+  entry.deliveredAt = deliveredAt
+  const source = fold.turnOfEntry.get(entry)!
+  const index = source.entries.findIndex(item => item.entry === entry)
+  const draft = source.entries[index]!
+  const target = destination(fold, delivered)
+  source.entries.splice(index, 1)
+  const next = target.entries.findIndex(other => {
+    const time = placementTime(other)
+    return time > delivered || (time === delivered && other.firstSeq > draft.firstSeq)
+  })
+  const position = next < 0 ? target.entries.length : next
+  const sendTurn = hadSend ? source : destination(fold, sent)
+  if (sendTurn !== target && Number.isFinite(sent)) entry.moved = true
+  target.entries.splice(position, 0, draft)
+  fold.turnOfEntry.set(entry, target)
+  touchTurn(source)
+  if (target !== source) touchTurn(target)
+}
+
 function mergeConversation(
   existing: ThreadConversationMessage,
   message: ConversationUpsert,
   delivery: ThreadConversationDelivery,
   timing: ConversationTiming,
 ): void {
-  if (DELIVERY_RANK[existing.delivery] < DELIVERY_RANK.delivered || DELIVERY_RANK[delivery] > DELIVERY_RANK[existing.delivery]) existing.delivery = delivery
+  const acknowledged = DELIVERY_RANK[existing.delivery] >= DELIVERY_RANK.delivered
+  if (acknowledged && DELIVERY_RANK[delivery] < DELIVERY_RANK.delivered) {
+    // An agent input can precede its richer envelope. Only backfill absent metadata.
+    if (message.requestHash) existing.requestHash ??= message.requestHash
+    existing.deadline ??= message.deadline
+    return
+  }
+  if (!acknowledged || DELIVERY_RANK[delivery] > DELIVERY_RANK[existing.delivery]) existing.delivery = delivery
   if (message.text !== '') existing.text = message.text
   Object.assign(existing, definedMessageFields(message))
-  if (timing.deliveredAt !== undefined) existing.deliveredAt = timing.deliveredAt
-  if (timing.consumedAt !== undefined) existing.consumedAt = timing.consumedAt
-  if (timing.recordedAt !== undefined && (delivery === 'delivered' || existing.delivery !== 'delivered')) existing.recordedAt = timing.recordedAt
+  existing.consumedAt ??= timing.consumedAt
+  if (timing.recordedAt !== undefined && (!acknowledged || !existing.deliveredAt)) existing.recordedAt = timing.recordedAt
 }
 
 export function upsertConversation(
@@ -435,26 +493,26 @@ export function upsertConversation(
   delivery: ThreadConversationDelivery,
   timing: ConversationTiming,
 ): void {
-  const existing = fold.conversationEntries.get(message.id)
-  if (existing) {
-    mergeConversation(existing, message, delivery, timing)
-    attachOutcome(fold, existing)
-    touchEntryTurn(fold, existing)
-    return
+  let entry = fold.conversationEntries.get(message.id)
+  const hadSend = entry !== undefined
+  if (!entry) {
+    entry = {
+      kind: 'conversation',
+      id: `conversation-message:${message.id}`,
+      messageId: message.id,
+      text: message.text,
+      senderRunId: message.senderRunId,
+      recipientRunId: message.recipientRunId,
+      messageKind: message.kind,
+      delivery,
+    }
+    fold.conversationEntries.set(message.id, entry)
+    pushMeta(fold, entry)
   }
-  const entry: ThreadConversationMessage = {
-    kind: 'conversation',
-    id: `conversation-message:${message.id}`,
-    messageId: message.id,
-    text: message.text,
-    senderRunId: message.senderRunId,
-    recipientRunId: message.recipientRunId,
-    messageKind: message.kind,
-    delivery,
-    ...timing,
-    ...definedMessageFields(message),
-  }
+  mergeConversation(entry, message, delivery, timing)
   attachOutcome(fold, entry)
-  fold.conversationEntries.set(message.id, entry)
-  pushMeta(fold, entry)
+  touchEntryTurn(fold, entry)
+  if (!placementReceipt(entry) && DELIVERY_RANK[delivery] >= DELIVERY_RANK.delivered && timing.deliveredAt) {
+    placeConversation(fold, entry, timing.deliveredAt, hadSend)
+  }
 }

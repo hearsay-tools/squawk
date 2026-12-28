@@ -56,17 +56,51 @@ it.each([
 })
 
 describe('the GitHub tab lists', () => {
+  it('keeps the PageShell gutter while the Intake list loads', () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => new Promise<Response>(() => {}) })
+    renderAt('/github')
+    const title = screen.getByRole('heading', { level: 1 })
+    expect(title.textContent).toBe('Issues and pull requests · Loading')
+    expect(screen.getByRole('heading', { level: 2, name: 'Loading GitHub…' })).toBeTruthy()
+    const shell = title.closest('[data-slot="page-shell"]')
+    expect(shell).not.toBeNull()
+    expect(shell?.hasAttribute('data-flush-padding')).toBe(false)
+  })
+
+  it('keeps the Intake heading on the first list error', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ error: 'Offline' }, 500) })
+    renderAt('/github')
+    expect(await screen.findByRole('heading', { level: 2, name: 'Could not load GitHub' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
+  })
+
+  it('keeps a detail error as the only heading without an Intake masthead', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ error: 'Offline' }, 500) })
+    renderAt('/github/issues/142')
+    await screen.findByText('Could not load GitHub')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Could not load GitHub')
+  })
+
+  it('keeps one Intake heading on an empty list', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [], prs: [] }) })
+    renderAt('/github')
+    expect(await screen.findByText('No open issues.')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
+  })
+
   it('/github renders the header, both count tabs and one column of issue rows, with no detail', async () => {
     stubFetch()
     renderAt('/github')
 
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues · All open')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
     // The view qualifier is muted and regular weight, like "Activity · acme-api".
     const qualifier = document.querySelector('[data-slot="gh-title-qualifier"]')!
     expect(qualifier.textContent).toBe('· All open')
     expect(qualifier.className).toContain('font-normal')
     expect(qualifier.className).toContain('text-muted-foreground')
+    const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
+    expect(subtitle.textContent).toContain('acme/demo')
     expect(document.querySelector('[data-slot="gh-repo"]')?.textContent).toBe('acme/demo')
     // Refresh is a page action on the title row, like the Tasks and Automations headers; the tab
     // row holds only the two tabs.
@@ -1156,8 +1190,9 @@ describe('the unavailable forge state', () => {
     renderAt('/github')
 
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'GitHub is unavailable here' })).toBeTruthy(),
+      expect(screen.getByRole('heading', { level: 2, name: 'GitHub is unavailable here' })).toBeTruthy(),
     )
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
     expect(screen.getByText('gh not installed')).toBeTruthy()
     // One fast fetch now (#664): the single limit=50 load is what proved the forge unreachable.
     expect(sent.some((request) => request.path === '/api/v1/github?limit=50')).toBe(true)
@@ -1175,7 +1210,7 @@ describe('the unavailable forge state', () => {
       'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(unavailable),
     })
     const client = renderAt('/github')
-    await screen.findByRole('heading', { level: 1, name: 'GitHub is unavailable here' })
+    await screen.findByRole('heading', { level: 2, name: 'GitHub is unavailable here' })
     const issueThread = queryKeys.githubComments('issue', 142)
     const prThread = queryKeys.githubComments('pr', 137)
     const otherProject = ['another-project', 'github', 'comments', 'issue', 142] as const
