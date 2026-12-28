@@ -59,6 +59,7 @@ if (unknownFlags.length > 0) {
   startupError(2, `Error: unknown flag${unknownFlags.length === 1 ? '' : 's'}: ${unknownFlags.join(', ')}`);
 }
 
+const lifecycleTools = ['squawk_wait', 'squawk_ask', 'squawk_done'];
 let tools = flags.has('--no-tools') ? [] : DEFAULT_TOOLS;
 if (typeof flags.get('--tools') === 'string') {
   tools = flags.get('--tools').split(',');
@@ -85,7 +86,7 @@ if (typeof flags.get('--tools') === 'string') {
   const TASK_SESSION_TOOLS = ['task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start'];
   const registered = (name) => (BUILTIN_TOOLS.includes(name) && !GATED_TOOLS.has(name) && !disabled.includes(name))
     || mcpTools.includes(name)
-    || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && [undefined, '1'].includes(productEnv('PREVIEW')))
+    || (extensions.length > 0 && ([...lifecycleTools, 'squawk_cancel_wait', 'squawk_action', 'squawk_report'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && [undefined, '1'].includes(productEnv('PREVIEW')))
       || ((name === 'squawk_schedule_task' || name === 'squawk_scheduled_tasks' || name === 'squawk_automation') && productEnv('AUTOMATIONS') !== '0')
       || (hasTaskSession && TASK_SESSION_TOOLS.includes(name))));
   // Mirrors v18.4.11 `emt()`: every missing name in ONE error, unknown names first, then the
@@ -101,6 +102,8 @@ if (typeof flags.get('--tools') === 'string') {
   if (unavailable.length > 0) lines.push(`Built-in tool${unavailable.length === 1 ? '' : 's'} unavailable in this session: ${unavailable.join(', ')}.`);
   if (lines.length > 0) startupError(2, `Error: ${lines.join('\n')}`);
 }
+
+if (extensions.length && !process.env.HSQ_MOCK_OMP_EXTENSION_FAILED) tools = [...tools, ...lifecycleTools];
 
 if (process.env.HSQ_MOCK_OMP_NO_AUTH === '1') {
   process.stderr.write('No models available. Use /login or set an API key environment variable. Then use /model to select a model.\n\nSet an API key environment variable:\n  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, etc.\n\nOr create ~/.omp/agent/models.yml\n');
