@@ -12,6 +12,7 @@ import { ArchiveIcon } from '@/components/design-icons'
 import { TitleEditInput } from '@/components/editable-title'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { TaskRowLabelGroup, TaskRowLabelPill } from '@/components/task-row-labels'
+import { TaskRowLink } from '@/components/task-row-link'
 export { TaskRowLabelPill }
 import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
@@ -27,7 +28,7 @@ import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-tel
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { Link as ScopedLink, useNavigate as useScopedNavigate } from '@/lib/project-router'
+import { useNavigate as useScopedNavigate } from '@/lib/project-router'
 import { PENDING_FINISH_LABEL, watchingPrLabel } from '@/lib/pr-watch-display'
 import { isUnread } from '@/lib/read-state'
 import {
@@ -190,35 +191,6 @@ function ProjectBadge({ name, href, fullPage = false }: { name: string; href?: s
   )
 }
 
-function TaskLink({ scoped, fullPage = false, to, className, title, children, ...props }: {
-  scoped: boolean
-  fullPage?: boolean | undefined
-  to: string
-  className?: string | undefined
-  title?: string | undefined
-  children: React.ReactNode
-} & Record<string, unknown>) {
-  if (fullPage) {
-    return (
-      <a href={to} title={title} className={className} {...props}>
-        {children}
-      </a>
-    )
-  }
-  if (scoped) {
-    return (
-      <ScopedLink to={to} title={title} className={className} {...props}>
-        {children}
-      </ScopedLink>
-    )
-  }
-  return (
-    <RouterLink to={to} title={title} className={className} {...props}>
-      {children}
-    </RouterLink>
-  )
-}
-
 export function EditableRunTitle({
   run,
   to,
@@ -270,9 +242,9 @@ export function EditableRunTitle({
     <span className={cn('flex min-w-0 items-center gap-1.5', compact || lines === 1 ? 'h-[18px]' : 'min-h-[18px]')}>
       {isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
       <SquawkCode code={run.squawkCode} tone={tone} />
-      <TaskLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
+      <TaskRowLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
-      </TaskLink>
+      </TaskRowLink>
       <TaskRowLabelGroup labels={rowLabels} />
       {isUnread(run) ? <UnreadMark /> : null}
       <button
@@ -331,9 +303,9 @@ function StaticTaskTitle({ model, scoped, onQuickArchive, onTogglePin, clamp }: 
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
       <SquawkCode code={model.run.squawkCode} tone={model.status.tone} />
-      <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
+      <TaskRowLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
-      </TaskLink>
+      </TaskRowLink>
       {!clamp ? <TaskRowLabelGroup labels={model.rowLabels} /> : null}
       {model.unread ? <UnreadMark /> : null}
       {!clamp ? <span aria-hidden="true" className="flex-1" /> : null}
@@ -535,9 +507,9 @@ function RowTelemetryControl({
       className={className}
       openLink={
         <TelemetryOpenButton>
-          <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
+          <TaskRowLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
             Open task<span className="sr-only">: {model.title}</span>
-          </TaskLink>
+          </TaskRowLink>
         </TelemetryOpenButton>
       }
       extraActions={<PopoverRowActions model={model} onSetRead={onSetRead} onArchive={onArchive} busy={busy} />}
@@ -837,9 +809,9 @@ export const TaskTableCard = React.memo(function TaskTableCard({
             liveUsageSource={liveUsageSource}
             openLink={
               <TelemetryOpenButton>
-                <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
+                <TaskRowLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
                   Open task<span className="sr-only">: {model.title}</span>
-                </TaskLink>
+                </TaskRowLink>
               </TelemetryOpenButton>
             }
             extraActions={<PopoverRowActions model={model} onSetRead={onSetRead} onArchive={onArchive} busy={busy} />}

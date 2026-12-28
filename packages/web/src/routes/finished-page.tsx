@@ -83,7 +83,7 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
   const list: FinishedList = { desktop, resources, groups, showReferences: referencesVisible(source, groups) }
   const ready = load.state === 'ready'
   const [settled, setSettled] = React.useState<readonly string[]>([])
-  const markAll = useMarkAllRead(ready && view === 'active' ? source.unread.shown.filter((result) => !settled.includes(result.key)) : NO_RESULTS)
+  const markAll = useMarkAllRead(ready && view === 'active' ? source.unread.shown.filter((result) => !settled.includes(result.key)) : NO_RESULTS, source.unread.all)
 
   return (
     <TablePage

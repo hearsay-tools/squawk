@@ -256,6 +256,19 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect((await note()).value).toBe('Keep this')
   })
 
+  it('puts the text back when Undo brings back the task but not its pin', async () => {
+    startCockpit([failed({ pinned: true }), ...three().slice(1)])
+    open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this' } })
+    press('e')
+    gate = url => url.endsWith('/pin') ? jsonResponse({ error: 'Not now' }, 409) : undefined
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText(/Migrate the table: .*Not now/)).toBeTruthy()
+    await waitFor(() => expect(row('bad')).toBeTruthy())
+    fireEvent.click(row('bad'))
+    expect((await note()).value).toBe('Keep this')
+  })
+
   it('takes E in the note as a letter', async () => {
     startCockpit(three())
     open(name)
@@ -427,6 +440,72 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(tasks.every(item => item.seenAt === SEEN)).toBe(true)
   })
 
+  it('marks no new failure of a task that finished again while its read mark waited', async () => {
+    startCockpit(Array.from({ length: 6 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
+    const page = open(name)
+    await waitFor(() => expect(closedRows()).toHaveLength(5))
+    const waiting: (() => void)[] = []
+    gate = () => new Promise(resolve => { waiting.push(() => resolve(jsonResponse({}))) })
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 6' }))
+    await waitFor(() => expect(waiting).toHaveLength(4))
+    patch('t0', undefined, { status: RUN_STATUS.failed, error: 'Failed again', finishedAt: '2026-12-27T12:00:00.000Z' })
+    await page.refresh()
+    await waitFor(() => expect(row('t0').textContent).toContain('Failed again'))
+    gate = undefined
+    await act(async () => waiting.forEach(answer => answer()))
+    await waitFor(() => expect(find('t1')?.seenAt).toBe(SEEN))
+    await screen.findByRole('button', { name: 'Mark all read 1' })
+    expect(posts()).toHaveLength(5)
+    expect(find('t0')?.seenAt).toBeUndefined()
+    expect(screen.queryByText(/Mark all read failed/)).toBeNull()
+  })
+
+  it('marks no result that finished again while the question was open', async () => {
+    startCockpit(three())
+    const page = open(name)
+    await note()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Mark 3 results as read?' })
+    patch('old', undefined, { status: RUN_STATUS.failed, error: 'Failed again', finishedAt: '2026-12-27T12:00:00.000Z' })
+    tasks = [...tasks, task('late', 'Just finished', 12)]
+    await page.refresh()
+    await waitFor(() => expect(row('late')).toBeTruthy())
+    expect(dialog.textContent).toContain('Mark 3 results as read?1 of them failed.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark all read' }))
+    await screen.findByRole('button', { name: 'Mark all read 2' })
+    expect(posts().sort()).toEqual(['bad', 'new'].map(id => `/p/acme/runs/${id}/read`))
+  })
+
+  it.each(['Mark read', 'Archive', 'Retry'])('sends a slow %s once, and its late refusal keeps the text and the open result', async (action) => {
+    startCockpit(three())
+    open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this' } })
+    const answer = hold(/\/bad\//)
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    fireEvent.click(button(action))
+    press('e')
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(true))
+    fireEvent.click(button(action))
+    press('j')
+    expect(openId()).toBe('new')
+    await answer(jsonResponse({ error: 'Not now' }, 409))
+    expect(await screen.findByText(/Migrate the table: .*Not now/)).toBeTruthy()
+    expect(openId()).toBe('new')
+    expect(posts()).toHaveLength(1)
+    fireEvent.click(row('bad'))
+    expect((await note()).value).toBe('Keep this')
+  })
+
+  it('opens the thread and a new task in the project of the task', async () => {
+    startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    open(name)
+    await note()
+    const href = (label: string) => screen.getByRole('link', { name: label }).getAttribute('href')
+    expect(href('Open task')).toBe('/p/acme/tasks/bad')
+    expect(href('New task')).toBe('/p/acme/new')
+    expect(href(name === 'project' ? 'Start another task' : 'Start a task')).toBe('/p/acme/new')
+  })
+
   it('shows the state of a pull request on the row and in the open frame', async () => {
     startCockpit([failed(), task('new', 'Checkout fix', 11, { pullRequestUrl: 'https://github.com/acme/app/pull/412' })])
     api.prepend({ path: /\/p\/acme\/github\/ref-status/, respond: () => jsonResponse({ available: true, prs: { 412: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: null }) })
@@ -464,6 +543,25 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await page.refresh()
     await waitFor(() => expect(openId()).toBe('bad'))
     expect((await note()).value).toBe('')
+  })
+
+  it.each(['list', 'detail'])('takes no action for a result that finished again, as soon as the %s says so', async (source) => {
+    startCockpit(three())
+    const page = open(name)
+    await note()
+    if (source === 'detail') press('j')
+    patch('bad', undefined, { error: 'Failed again', finishedAt: '2026-12-27T12:00:00.000Z' })
+    if (source === 'detail') press('k')
+    else await page.refresh()
+    expect(await screen.findByText('This result is no longer unread.')).toBeTruthy()
+    for (const action of ['Mark read', 'Archive', 'Retry']) expect(within(frame()!).queryByRole('button', { name: action })).toBeNull()
+    press('e')
+    expect(posts()).toEqual([])
+    await page.refresh()
+    await waitFor(() => expect(row('bad')?.textContent).toContain('Failed again'))
+    fireEvent.click(button('Next'))
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(find('bad')?.seenAt).toBeUndefined()
   })
 
   it('names a project that could not be read and never says that nothing is unread', async () => {
@@ -533,6 +631,14 @@ describe('the open frame', () => {
     await waitFor(() => expect(shown().textContent?.replaceAll('\n', '')).toBe(text))
   })
 
+  it('links only the web addresses of a summary, because the page has no files of the task', async () => {
+    startCockpit([task('new', 'Checkout fix', 11, { doneAccepted: { summary: 'See [the pull request](https://github.com/acme/app/pull/7) and [the notes](docs/notes.md).', at: SEEN } } as Partial<Task>)])
+    open()
+    await waitFor(() => expect(document.querySelector('[data-slot="result-summary"]')?.textContent).toContain('the notes'))
+    const links = [...document.querySelectorAll('[data-slot="result-summary"] a')]
+    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([['the pull request', 'https://github.com/acme/app/pull/7']])
+  })
+
   it('names the failed step of a workflow with several steps only', async () => {
     startCockpit([failed({ steps: [step('a', 'Work', STEP_STATUS.done), { ...step('b', 'Verify', STEP_STATUS.failed), sessionId: 'b' }] }), failed({ id: 'one', finishedAt: '2026-12-27T08:00:00.000Z' })])
     open()
@@ -579,6 +685,7 @@ describe('the results of another host', () => {
     expect(heading.compareDocumentPosition(frame()!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(heading.compareDocumentPosition(row('far')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(row('far'))
+    expect(within(frame()!).getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/h/lab/p/acme/tasks/far')
     for (const [id, action, path] of [['far', 'Mark read', 'read'], ['far2', 'Archive', 'archive'], ['far3', 'Retry', 'continue']] as const) {
       await waitFor(() => expect(openId()).toBe(id))
       await note()

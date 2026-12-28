@@ -10,7 +10,7 @@ import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import recordJson from './fixtures/thread-run.record.json'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
-import { waitForStatus } from './poll'
+import { pollFor, waitForStatus } from './poll'
 import { recordedRun, seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 2
@@ -222,7 +222,20 @@ it('puts the results of another host under their own heading, and turns their ac
   }
 }, 120_000)
 
+it('opens the thread of a result from its project, which marks it read', async () => {
+  browser.setViewport(1440, 900)
+  browser.goto(`${origin}/p/${project}/finished`)
+  browser.waitForFunction(`document.querySelector('${row}[data-run-id="${DOCS}"]') !== null`)
+  browser.click(`${row}[data-run-id="${DOCS}"]`)
+  openIs(DOCS)
+  browser.click(`${frame} a[href="/p/${project}/tasks/${DOCS}"]`)
+  browser.waitForFunction(`location.pathname === '/p/${project}/tasks/${DOCS}' && document.querySelector('[data-slot="main"]')?.innerText.includes('Correct the setup guide')`)
+  await pollFor(() => seen(DOCS), () => 'the opened result stayed unread')
+}, 60_000)
+
 it('says that nothing is unread after the last action', async () => {
+  // An unread failure would ask first.
+  expect((await fetch(`${origin}/api/v1/p/${project}/runs/${VERIFY}/read`, { method: 'POST' })).ok).toBe(true)
   browser.setViewport(1440, 900)
   browser.goto(`${origin}/p/${project}/finished`)
   browser.click('[data-slot="mark-all-read"]')

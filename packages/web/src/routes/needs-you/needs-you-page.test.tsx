@@ -294,6 +294,7 @@ describe('Tower scope', () => {
     expect(within(holds).getAllByRole('link').map(link => link.textContent)).toEqual([
       expect.stringMatching(/Task 12.*in 12m/), expect.stringMatching(/Task 15.*in 15m/), expect.stringMatching(/Task 1.*workers/i),
     ])
+    expect(within(holds).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([12, 15, 1].map(index => `/p/one/tasks/run-${index}`))
     expect(holds.textContent).toContain('Monitoring, next checkin 12m')
     const next = () => screen.queryByText('Next')?.nextElementSibling?.textContent
     expect(next()).toBe('Task 12, in 12m')

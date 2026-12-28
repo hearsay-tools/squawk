@@ -1,10 +1,10 @@
 import * as React from 'react'
-import { Link } from 'react-router'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { useProjectRun } from '@/api/queries'
 import { RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
+import { TaskRowLink } from '@/components/task-row-link'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
@@ -91,7 +91,7 @@ function ResultActions({ row, offline, writes }: { row: Result; offline: boolean
   return <div data-slot="result-actions" className="mt-3 flex flex-wrap gap-2">
     {offline
       ? <Button size="sm" variant="outline" disabled>Open task</Button>
-      : <Button size="sm" variant="outline" asChild><Link reloadDocument={row.fullPageNav === true} to={row.href}>Open task</Link></Button>}
+      : <Button size="sm" variant="outline" asChild><TaskRowLink scoped fullPage={row.fullPageNav} to={row.href}>Open task</TaskRowLink></Button>}
     <Button size="sm" variant="outline" disabled={offline} onClick={writes.markRead}>Mark read</Button>
     <Button size="sm" variant="outline" disabled={offline} onClick={writes.archive}><ArchiveIcon aria-hidden="true" className="size-3.5" />Archive</Button>
   </div>

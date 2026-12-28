@@ -80,6 +80,10 @@ describe('undoArchive', () => {
     expect(await undoArchive(address, ['a'], ['a'], 'Fix the thing')).toBe(true)
     expect(api.archiveRun).toHaveBeenCalledWith(runAddress('a', address), false)
     expect(api.pinRun).toHaveBeenCalledWith(runAddress('a', address), true)
+    // The task is back without its pin.
+    api.pinRun.mockRejectedValueOnce(new Error('No pin'))
+    expect(await undoArchive(address, ['a'], ['a'], 'Fix the thing')).toBe(true)
+    expect(toastMock).toHaveBeenCalledWith('Fix the thing: No pin', { tone: 'danger' })
     api.archiveRun.mockRejectedValueOnce(new Error('No connection'))
     expect(await undoArchive(address, ['a'], [], 'Fix the thing')).toBe(false)
     expect(toastMock).toHaveBeenCalledWith('Fix the thing: No connection', { tone: 'danger' })
