@@ -313,11 +313,15 @@ describe('keyboardOpen — resizes-content keyboard (layout viewport shrinks)', 
 })
 
 describe('useKeyboardOpen — the React binding', () => {
-  it('follows window resize + focus and removes every listener on unmount', () => {
-    const originalHeight = window.innerHeight
-    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true })
-    Object.defineProperty(window, 'visualViewport', { value: null, configurable: true })
+  it('follows window resize + focus and removes every listener on unmount', ({ onTestFinished }) => {
     const area = document.createElement('textarea')
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      area.remove()
+    })
+    vi.stubGlobal('innerHeight', 800)
+    vi.stubGlobal('visualViewport', null)
     document.body.append(area)
     const add = vi.spyOn(window, 'addEventListener')
     const addDoc = vi.spyOn(document, 'addEventListener')
@@ -328,7 +332,7 @@ describe('useKeyboardOpen — the React binding', () => {
     expect(result.current).toBe(false)
     act(() => {
       area.focus()
-      ;(window as { innerHeight: number }).innerHeight = 480
+      vi.stubGlobal('innerHeight', 480)
       window.dispatchEvent(new Event('resize'))
     })
     expect(result.current).toBe(true)
@@ -338,14 +342,17 @@ describe('useKeyboardOpen — the React binding', () => {
     })
     expect(result.current).toBe(false)
 
+    remove.mockClear()
+    removeDoc.mockClear()
     unmount()
-    for (const [spy, type] of [[remove, 'resize'], [removeDoc, 'focusin'], [removeDoc, 'focusout']] as const) {
-      expect(spy.mock.calls.some((c) => c[0] === type)).toBe(true)
+    for (const [registered, removed, type] of [
+      [add, remove, 'resize'],
+      [addDoc, removeDoc, 'focusin'],
+      [addDoc, removeDoc, 'focusout'],
+    ] as const) {
+      const listeners = registered.mock.calls.filter(([event]) => event === type)
+      expect(listeners.length, type).toBeGreaterThan(0)
+      for (const args of listeners) expect(removed).toHaveBeenCalledWith(...args)
     }
-    expect(add.mock.calls.some((c) => c[0] === 'resize')).toBe(true)
-    expect(addDoc.mock.calls.some((c) => c[0] === 'focusin')).toBe(true)
-    vi.restoreAllMocks()
-    area.remove()
-    Object.defineProperty(window, 'innerHeight', { value: originalHeight, configurable: true, writable: true })
   })
 })

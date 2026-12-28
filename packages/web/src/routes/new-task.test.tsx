@@ -315,7 +315,7 @@ describe('submit', () => {
     expect(postedBody()).toMatchObject({ runner: 'codex' })
   })
 
-  it('uses workspace defaults without a skill hint and keeps both controls overridable', async () => {
+  it('uses workspace defaults for a skill and submits both overrides', async () => {
     draftSource({ source: 'skill', ref: 'om-fix' })
     serve()
     renderNewTask()
@@ -326,18 +326,21 @@ describe('submit', () => {
       fireEvent.click(control)
       expect(control.getAttribute('aria-checked')).toBe('false')
     }
-    expect(screen.queryByText(/recommends an interactive run/i)).toBeNull()
+    fireEvent.change(textarea(), { target: { value: 'Run in place' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ worktree: false })
+    expect(postedBody()).not.toHaveProperty('autonomous')
   })
 
-  it('draws its toggles with the shared Switch, role switch', async () => {
+  it('exposes the Worktree switch and its checked state', async () => {
     serve()
     renderNewTask()
-    const control = await waitFor(() => document.querySelector('[data-slot="worktree-toggle"]')!)
-    expect(control.getAttribute('role')).toBe('switch')
+    const control = await screen.findByRole('switch', { name: 'Worktree' })
+    expect(control.getAttribute('aria-checked')).toBe('true')
     expect(control.getAttribute('data-state')).toBe('checked')
     fireEvent.click(control)
+    expect(control.getAttribute('aria-checked')).toBe('false')
     expect(control.getAttribute('data-state')).toBe('unchecked')
-    expect(document.querySelector('[data-slot="toggle-track"]')).toBeNull()
   })
 
   it('mutes Base branch while Worktree is off', async () => {
