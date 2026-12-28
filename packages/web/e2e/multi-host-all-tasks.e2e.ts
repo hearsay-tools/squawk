@@ -110,7 +110,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
       for (const keyboard of [false, true]) {
         browser.goto(`${mainOrigin}/working?host=remote-b`)
         browser.waitForFunction(`document.querySelector('${row} [data-slot="flight-last"]')?.textContent === 'Running'`)
-        expect(browser.text('[data-slot="flight-list"]')).toContain('On other hosts')
+        expect(browser.text('[data-slot="flight-list"] h2')).toMatch(/^On other hosts · 1$/i)
         expect(browser.count(`${row} [data-slot="flight-stage"]`)).toBe(0)
         if (keyboard) {
           focusWithKeyboard(browser, `${row} a`)
