@@ -90,7 +90,7 @@ describe('owned worker image answer across restart', { timeout: 45_000 }, () => 
     const { id, notice, saved, row, wire } = await interruptedWorker('receipt');
     // Distinct from a live interrupted turn: the saved worker was already parked.
     row.status = RUN_STATUS.waiting;
-    const timer = makeTimerWait({ deadline: new Date(Date.now() + 3_600_000).toISOString() });
+    const timer = makeTimerWait({ deadline: new Date(Date.parse(row.createdAt) + 3_600_000).toISOString() });
     if (otherTimer) row.waits.push(timer);
     await restart(false, saved.disk, saved.events);
     expect(store.getRun(id)?.status).toBe(otherTimer ? RUN_STATUS.waiting : RUN_STATUS.done);
