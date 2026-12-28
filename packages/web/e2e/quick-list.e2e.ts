@@ -732,7 +732,9 @@ describe('the tasks table under worst-case row content', () => {
   beforeAll(async () => {
     worstRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-worst-'))
     mkdirSync(join(worstRoot, '.ai/squawk'), { recursive: true })
-    seedRuns(worstRoot, WORST)
+    // Same wrapping title and metadata, once archived (Rename), once on Hangar (Pin and Archive).
+    const wrapping = WORST.find(run => run.id === 'worst-table-wrapping')!
+    seedRuns(worstRoot, [...WORST, { ...wrapping, id: 'worst-read', archived: false }])
 
     worstServer = spawnFixtureServer([squawkCli, 'serve', '--repo', worstRoot, '--port', '0', '--no-open'],
       { env: fixtureServeEnv(worstRoot), stdio: 'ignore' }
@@ -809,7 +811,7 @@ describe('the tasks table under worst-case row content', () => {
       delegation?: { role: string; wait?: { phase: string } } | undefined
       waits?: Array<{ kind: string; phase: string }>
     }>
-    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-table-wrapping', 'worst-unbroken', 'worst-wrapping'])
+    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-read', 'worst-table-wrapping', 'worst-unbroken', 'worst-wrapping'])
     const parked = runs.find((r) => r.id === 'worst-wrapping')
     expect(parked?.status).toBe('waiting')
     expect(parked?.delegation?.role).toBe('root')
@@ -818,16 +820,20 @@ describe('the tasks table under worst-case row content', () => {
     expect(parked?.workflow).toBe('workflow-name-that-is-deliberately-too-long-for-its-column')
   })
 
+  function setAppearance(theme: string, density: string) {
+    browser.setViewport(1116, 900)
+    browser.evaluate(`(() => {
+      document.documentElement.classList.toggle('light', ${theme === 'light'})
+      ${density === 'ultra'
+        ? "document.documentElement.dataset.density = 'ultra'"
+        : "delete document.documentElement.dataset.density"}
+    })()`)
+  }
+
   it('allocates two contained title lines without crowding desktop metadata or actions', () => {
     for (const theme of ['light', 'dark'] as const) {
       for (const density of ['comfortable', 'ultra'] as const) {
-        browser.setViewport(1116, 900)
-        browser.evaluate(`(() => {
-          document.documentElement.classList.toggle('light', ${theme === 'light'})
-          ${density === 'ultra'
-            ? "document.documentElement.dataset.density = 'ultra'"
-            : "delete document.documentElement.dataset.density"}
-        })()`)
+        setAppearance(theme, density)
         // The density switch relays out the whole table; measure the settled layout, not the
         // frame between the class change and it.
         browser.waitForFunction(
@@ -991,10 +997,44 @@ describe('the tasks table under worst-case row content', () => {
             }
           })
         })()`) as Array<{ label: string; active: boolean; focusVisible: boolean; opacity: string; contained: boolean }>
-        expect(actions.map(({ label }) => label)).toEqual(['Rename task', 'Pin task', `Archive ${WRAPPING}`])
+        expect(actions.map(({ label }) => label)).toEqual(['Rename task'])
         expect(actions.every(({ opacity, contained }) => opacity === '1' && contained), JSON.stringify(actions)).toBe(true)
 
         browser.screenshot(`${artifactsDir}/issue-167-tasks-1440-${theme}-${density}.png`, { viewport: true })
+      }
+    }
+  })
+
+  it('keeps Pin and Archive visible and in order for the same long title on the read list', () => {
+    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
+    const row = '[data-slot="hangar-read-row"][data-run-id="worst-read"]'
+    const trigger = `${row} [data-task-control="menu"]`
+    browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
+    for (const theme of ['light', 'dark'] as const) {
+      for (const density of ['comfortable', 'ultra'] as const) {
+        setAppearance(theme, density)
+        focusWithKeyboard(browser, trigger)
+        expect(waitForSettledSample(browser, `(() => {
+          const button = document.querySelector('${trigger}')
+          const box = button.getBoundingClientRect(), bounds = document.querySelector('${row}').getBoundingClientRect()
+          return { label: button.getAttribute('aria-label'), opacity: getComputedStyle(button).opacity,
+            contained: box.left >= bounds.left && box.right <= bounds.right }
+        })()`)).toEqual({ label: `Actions for ${WRAPPING}`, opacity: '1', contained: true })
+        browser.press('Enter')
+        browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
+        browser.press('Home')
+        browser.waitForFunction(`document.querySelector('[role="menuitem"]:focus')?.innerText === 'Pin'`)
+        browser.press('ArrowDown')
+        browser.waitForFunction(`document.querySelector('[role="menuitem"]:focus')?.innerText === 'Archive'`)
+        expect(waitForSettledSample(browser, `(() => {
+          const menu = document.querySelector('[role="menu"]'), bounds = menu.getBoundingClientRect()
+          return [...menu.querySelectorAll('[role="menuitem"]')].map(item => {
+            const box = item.getBoundingClientRect()
+            return { label: item.innerText, opacity: getComputedStyle(item).opacity,
+              contained: box.left >= bounds.left && box.right <= bounds.right && box.left >= 0 && box.right <= innerWidth }
+          })
+        })()`)).toEqual(['Pin', 'Archive'].map(label => ({ label, opacity: '1', contained: true })))
+        dismissWithEscape(browser, { content: '[role="menu"]', focus: trigger })
       }
     }
   })
