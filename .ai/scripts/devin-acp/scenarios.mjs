@@ -33,12 +33,13 @@ const skill = (name, reply) => `---\nname: ${name}\ndescription: Recording probe
 
 /** Starts one agent, opens one session, runs `body` and closes the agent. */
 async function session(ctx, options, body) {
-  const client = ctx.launch(options);
+  const { closeOptions, ...launchOptions } = options;
+  const client = ctx.launch(launchOptions);
   try {
     await client.initialize();
-    const opened = await openSession(client, ctx.cwd, options.mcpServers);
+    const opened = await openSession(client, ctx.cwd, launchOptions.mcpServers);
     return await body(client, opened.sessionId, opened);
-  } finally { ctx.note('exit', await client.close()); }
+  } finally { ctx.note('exit', await client.close(closeOptions)); }
 }
 
 export const SCENARIOS = {
@@ -178,7 +179,7 @@ export const SCENARIOS = {
   } },
 
   shutdown: { turns: 1, about: 'what closing the agent leaves running', async run(ctx) {
-    await session(ctx, {}, async (client, id) => {
+    await session(ctx, { closeOptions: { killGroup: false } }, async (client, id) => {
       await setMode(client, id, 'bypass');
       ctx.note('prompt', outcome(await prompt(client, id, `Start this shell command in the background and do not wait for it: sleep ${ctx.marker}\nThen reply DONE.`)));
       ctx.note('command running before close', ctx.running(`sleep ${ctx.marker}`));

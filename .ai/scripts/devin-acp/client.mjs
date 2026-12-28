@@ -26,6 +26,7 @@ export class WireClient {
   #pending = new Map();
   #watchers = new Set();
   #started = performance.now();
+  #exitCode;
 
   constructor({ command, args, cwd, env, permission = 'allow_once', capabilities = {} }) {
     this.permission = permission;
@@ -38,7 +39,10 @@ export class WireClient {
       this.child.on('error', error => { this.stderr += error.message; resolve(-1); });
       this.child.on('exit', resolve);
     });
-    void this.exited.then(code => this.#fail(new Error(`the agent exited with code ${code}`)));
+    void this.exited.then(code => {
+      this.#exitCode = code;
+      this.#fail(new Error(`the agent exited with code ${code}`));
+    });
     createInterface({ input: this.child.stdout }).on('line', line => this.#read(line));
   }
 
@@ -79,6 +83,7 @@ export class WireClient {
 
   /** Resolves with the whole response frame, error responses included. */
   request(method, params, timeoutMs = REQUEST_TIMEOUT_MS) {
+    if (this.#exitCode !== undefined) return Promise.reject(new Error(`the agent exited with code ${this.#exitCode}`));
     const id = ++this.#next;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.#pending.delete(id); reject(new Error(`${method} got no answer in ${timeoutMs / 1000} s`)); }, timeoutMs);
@@ -112,11 +117,11 @@ export class WireClient {
     }, 30_000);
   }
 
-  /** Closes stdin, then stops the process group. Returns how the agent left. */
-  async close() {
+  /** Closes stdin, waits for exit, and optionally stops the process group. Returns how the agent left. */
+  async close({ killGroup = true } = {}) {
     this.child.stdin.end();
     const code = await Promise.race([this.exited, delay(EXIT_GRACE_MS, 'timeout', { ref: false })]);
-    this.killGroup();
+    if (killGroup) this.killGroup();
     return code === 'timeout' ? 'stopped by a signal' : `exit ${code}`;
   }
 
