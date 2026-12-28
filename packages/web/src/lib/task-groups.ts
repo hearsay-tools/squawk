@@ -127,7 +127,9 @@ export function isFinishedOrArchived(run: Parameters<typeof needsYou>[0]): boole
  *
  * `titleSummary ?? title`, per the server's contract (`api/types.ts`), except (#623) for malformed
  * auto/legacy summaries whose sentence punctuation was persisted without following whitespace.
- * Those fall back to the honest raw title at display time; persisted state is never rewritten.
+ * Those and missing summaries use the saved title, stripping the old generated GitHub wrapper.
+ * All display readers, including the rename editor, start with the same visible text. Opening or
+ * accepting an unchanged draft does not write it back. Tower adds collision codes separately.
  * User and marker titles remain byte-for-byte authoritative.
  *
  * `??`, not `||`: the server never stores an empty summary (trimmed, 1–300 chars), so only
