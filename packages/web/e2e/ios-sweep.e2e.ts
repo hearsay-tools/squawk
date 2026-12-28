@@ -128,9 +128,9 @@ describe('iOS sweep — every primary view at 390×844', () => {
     browser.goto(`${baseUrl}/p/${await bootProjectId(baseUrl)}/finished`)
     browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null`)
     browser.evaluate(`localStorage.removeItem('cez-last-location')`)
-    // Ready = the view answered /api/v1/runs: the cards/table for a filled list, the empty
-    // state otherwise — both are real content, either settles the view.
-    sweep('finished', '/finished', '[data-slot="tasks-table"], [data-slot="task-cards"], [data-slot="tasks-empty"]')
+    // Ready = the view answered /api/v1/runs: an open unread result, the cards/table of read
+    // ones, or the empty state. Each is real content, so any of them settles the view.
+    sweep('finished', '/finished', '[data-slot="tasks-table"], [data-slot="task-cards"], [data-slot="tasks-empty"], [data-slot="hangar-result-frame"]')
   })
 
 
