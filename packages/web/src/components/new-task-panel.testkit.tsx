@@ -131,5 +131,6 @@ export function setUpPanel() {
     resetToasts()
     resetDraft()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 }
