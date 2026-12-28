@@ -145,7 +145,11 @@ it('opens the report tab with the keyboard, and the tab has no back control', ()
   focusWithKeyboard(browser, READ)
   browser.press('Enter')
   browser.waitForFunction(`document.querySelector('${FRAME}') !== null && location.pathname === ${JSON.stringify(reportPath())}`)
-  expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="report-bar"] button')].map(el => el.getAttribute('aria-label') ?? el.textContent.trim())`)).not.toEqual(expect.arrayContaining(['Back', 'Conversation']))
+  const controls = browser.evaluate(`[...document.querySelectorAll('${READER} [data-slot="report-bar"] button')]
+    .map(el => el.getAttribute('aria-label') ?? el.textContent.trim())`)
+  expect(controls).toContain('Source')
+  expect(controls).not.toContain('Back')
+  expect(controls).not.toContain('Conversation')
   expectReturned()
 })
 

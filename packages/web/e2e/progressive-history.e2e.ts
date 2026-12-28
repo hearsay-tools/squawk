@@ -466,10 +466,11 @@ describe('progressive long-session history', () => {
       })()`) as boolean
     }
     expect(fetchRestored).toBe(true)
+    expect(browser.evaluate(`Object.hasOwn(window, '__historyCycle')`)).toBe(false)
+    expect(browser.evaluate(`Object.hasOwn(window, '__historyFetchBefore')`)).toBe(false)
   })
 
   it('retains loaded pages and jumps straight back to the tail without reloading or refetching', () => {
-    expect(browser.evaluate(`window.__historyCycle === undefined && window.__historyFetchBefore === undefined`)).toBe(true)
     // Capture the live tail's last row before paging up (the recovered dry-run continuation appends
     // rows past the seeded tail, so virtualized mode mounts the true live end rather than the older marker).
     const tailRowKey = String(browser.evaluate(
@@ -520,6 +521,8 @@ describe('progressive long-session history', () => {
     } finally {
       browser.evaluate(`window.__stopReloadObserver?.(); delete window.__stopReloadObserver; delete window.__sawThreadReload`)
     }
+    expect(browser.evaluate(`Object.hasOwn(window, '__stopReloadObserver')`)).toBe(false)
+    expect(browser.evaluate(`Object.hasOwn(window, '__sawThreadReload')`)).toBe(false)
   })
 
   it('switches between cached and live-tail threads without a near-zero destination frame', () => {
