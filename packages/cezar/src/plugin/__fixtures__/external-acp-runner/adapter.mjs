@@ -55,8 +55,8 @@ async function startMcpBridge(spec, env) {
 }
 
 export class ExternalAcpAdapter {
-  constructor({ facts, specSupport, mock }) {
-    this.backend = 'ext-acp-runner';
+  constructor({ backend = 'ext-acp-runner', facts, specSupport, mock }) {
+    this.backend = backend;
     this.facts = facts;
     this.specSupport = specSupport;
     this.mock = mock;

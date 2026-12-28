@@ -5,7 +5,7 @@
 const ACCOUNT_KEY = /^(?:e-?mail|user_?(?:id|name)?|org(?:anization)?_?(?:id|name|slug)?|team_?(?:id|name)?|account_?(?:id|name)?|customer_?id|installation_?id|(?:access_?|refresh_?|session_?|auth_?)?token|api_?key|secret|credentials?|authorization|requesterEmail|hostname)$/i;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const SAFE_EMAIL = /@(?:example\.(?:invalid|com|org)|users\.noreply\.github\.com)$/;
-const ACCOUNT_ID = /\b(?:org|user|account|acct|team|ent|enterprise|cus)[-_](?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{8,}/g;
+const ACCOUNT_ID = /\b(?:devin-team\$)?(?:org|user|account|acct|team|ent|enterprise|cus)[-_](?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{8,}/g;
 const KEY_PREFIX = /\b(?:sk|cog|apk|ghp|gho|ghs|devin-session-token)[-_$][\w.$-]{12,}/g;
 const OPAQUE = /[A-Za-z0-9_+=-]{40,}(?:\.[A-Za-z0-9_+=-]{10,})*/g;
 // Extension notifications may carry account status, so only these strings survive in them.
@@ -29,9 +29,21 @@ export function createScrubber({ paths, values = [] }) {
     return opaque.get(match);
   };
 
+  const truncated = [...ordered]
+    .reverse()
+    .filter(([from]) => from.length >= 12)
+    .map(([from, to]) => ({ from, to, min: Math.min(12, from.length) }));
+
   const text = input => {
     let out = input;
     for (const [from, to] of ordered) out = out.replaceAll(from, to);
+    for (const { from, to, min } of truncated) {
+      out = out.replace(/\/[^\s"'`…]+(?:…|\.\.\.)/g, match => {
+        const ellipsis = match.endsWith('…') ? '…' : '...';
+        const stem = match.slice(0, -ellipsis.length);
+        return stem.length >= min && from.startsWith(stem) ? `${to}/${ellipsis}` : match;
+      });
+    }
     for (const value of hidden) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escape(value)}(?![A-Za-z0-9])`, 'gi'), REDACTED);
     return out
       .replace(EMAIL, match => SAFE_EMAIL.test(match) ? match : 'user@example.invalid')
@@ -53,22 +65,53 @@ export function createScrubber({ paths, values = [] }) {
     return { ...(jsonrpc && { jsonrpc }), ...(method && { method }), ...walk(rest, '', strict) };
   };
 
-  const leaks = output => [
+  const chunkOf = row => {
+    const update = row?.frame?.method === 'session/update' ? row.frame.params?.update : undefined;
+    if ((update?.sessionUpdate === 'agent_message_chunk' || update?.sessionUpdate === 'agent_thought_chunk') && typeof update.content?.text === 'string') return update;
+    return undefined;
+  };
+
+  const rows = inputRows => {
+    const out = inputRows.map(row => row?.frame ? { ...row, frame: frame(row.frame) } : frame(row));
+    for (let i = 0; i < out.length; ) {
+      const first = chunkOf(out[i]);
+      if (!first) { i++; continue; }
+      const kind = first.sessionUpdate;
+      let j = i + 1;
+      while (j < out.length && chunkOf(out[j])?.sessionUpdate === kind) j++;
+      if (j - i > 1) {
+        const joined = out.slice(i, j).map(row => chunkOf(row).content.text).join('');
+        const cleaned = text(joined);
+        if (cleaned !== joined) {
+          chunkOf(out[i]).content.text = cleaned;
+          for (let k = i + 1; k < j; k++) chunkOf(out[k]).content.text = '';
+        }
+      }
+      i = j;
+    }
+    return out;
+  };
+
+  const leaks = output => [...new Set([
     ...ordered.filter(([from]) => output.includes(from)).map(() => 'a host path'),
     ...hidden.filter(value => new RegExp(`(?<![A-Za-z0-9])${escape(value)}(?![A-Za-z0-9])`, 'i').test(output)).map(() => 'an account value'),
     ...(output.match(EMAIL) ?? []).filter(match => !SAFE_EMAIL.test(match)).map(() => 'an email address'),
     ...(output.match(KEY_PREFIX) ?? []).map(() => 'an API key'),
-  ];
+  ])];
 
-  return { text, frame, leaks };
+  return { text, frame, rows, leaks };
 }
 
 /** The account values that `devin auth status` prints. The caller hides them and never prints them. */
 export function accountValues(statusText) {
-  return statusText.split('\n')
+  return [...new Set(statusText.split('\n')
     .map(line => /^\s*(?<label>[^:]{2,40}):\s*(?<value>.+?)\s*$/.exec(line)?.groups)
-    .filter(row => row && /user|name|mail|org|team|account|\bid\b/i.test(row.label) && !/path/i.test(row.label))
-    .flatMap(({ value }) => [value, ...value.split(/\s+[(<]|[)>]/)])
+    .filter(row => row && /user|name|mail|org|team|account|\bid\b/i.test(row.label) && !/path|file|membership|status|tier|plan|setting/i.test(row.label))
+    .flatMap(({ label, value }) => [
+      value,
+      ...value.split(/\s+[(<]|[)>]/),
+      ...(/\bname\b/i.test(label) ? value.split(/\s+/) : []),
+    ])
     .map(value => value.trim())
-    .filter(value => value.length >= 3);
+    .filter(value => value.length >= 3))];
 }

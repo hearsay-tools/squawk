@@ -2,6 +2,7 @@
 // own scratch repository and answers one group of questions in docs/runners/devin-wire.md.
 // `turns` is the number of model turns, so a person can see what a run costs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -100,9 +101,11 @@ export const SCENARIOS = {
   cancel: { turns: 2, about: 'Stop during a command, then a new prompt', async run(ctx) {
     await session(ctx, {}, async (client, id) => {
       await setMode(client, id, 'bypass');
-      const running = prompt(client, id, command(`sleep ${ctx.marker}`));
+      let settled = false;
+      const running = prompt(client, id, `Use your shell tool in the foreground (wait for it to finish; do not background it, set timeout to 60000) to run exactly this command and nothing else: sleep ${ctx.marker}\nThen reply with the single word DONE.`).finally(() => { settled = true; });
       ctx.note('command started', Boolean(await client.waitFor(isToolCall)));
-      await delay(3_000);
+      await delay(2_000);
+      ctx.note('prompt active before cancel', !settled);
       const asked = performance.now();
       client.notify('session/cancel', { sessionId: id });
       ctx.note('stopped prompt', outcome(await running));
@@ -254,14 +257,48 @@ export const SCENARIOS = {
     });
   } },
 
-  hooks: { turns: 2, about: 'a PreToolUse hook that blocks a command, also in a subagent', async run(ctx) {
+  'mcp-http': { turns: 1, about: 'a Squawk-like tool call over streamable HTTP MCP with bearer auth', async run(ctx) {
+    const token = 'probe-bearer-token';
+    const tool = { name: 'probe_ping', description: 'Returns a pong with the given word.', inputSchema: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] } };
+    let authed = false;
+    const server = createServer((req, res) => {
+      if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(403).end(); return; }
+      authed = true;
+      if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+      const chunks = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (id === undefined) { res.writeHead(202).end(); return; }
+        const result = method === 'initialize' ? { protocolVersion: params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'squawk-http-probe', version: '1' } }
+          : method === 'tools/list' ? { tools: [tool] }
+            : method === 'tools/call' ? { content: [{ type: 'text', text: `pong-http ${params?.arguments?.word}` }] }
+              : method === 'ping' ? {} : undefined;
+        const body = result ? { jsonrpc: '2.0', id, result } : { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } };
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const mcpServers = [{ type: 'http', name: 'squawk', url: `http://127.0.0.1:${port}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] }];
+      await session(ctx, { mcpServers }, async (client, id) => {
+        ctx.note('prompt', outcome(await prompt(client, id, 'Call the MCP tool probe_ping with the word "http". Reply with its result only.')));
+        ctx.note('permission requests', count(client, isPermission));
+        ctx.note('bearer auth received', authed);
+        ctx.note('reply', textOf(client).slice(-80));
+      });
+    } finally { server.closeAllConnections(); server.close(); }
+  } },
+
+  hooks: { turns: 2, about: 'a PreToolUse hook that blocks exec, also in a subagent', async run(ctx) {
     const log = join(ctx.cwd, '..', 'hook-log.ndjson');
     const script = join(ctx.cwd, '..', 'hook.mjs');
     writeFileSync(log, '');
-    writeFileSync(script, `import { appendFileSync, readFileSync } from 'node:fs';\nconst event = readFileSync(0, 'utf8');\nappendFileSync(process.argv[2], JSON.stringify(JSON.parse(event)) + '\\n');\nif (event.includes('blocked')) process.exit(2);\n`);
+    writeFileSync(script, `import { appendFileSync, readFileSync } from 'node:fs';\nconst raw = readFileSync(0, 'utf8');\nconst event = JSON.parse(raw);\nappendFileSync(process.argv[2], JSON.stringify(event) + '\\n');\nif (event.tool_name === 'exec' && raw.includes('blocked')) process.exit(2);\n`);
     const entry = [{ matcher: '', hooks: [{ type: 'command', command: `"${process.execPath}" "${script}" "${log}"`, timeout: 10 }] }];
     write(ctx.cwd, '.devin/hooks.v1.json', JSON.stringify({ PreToolUse: entry, SessionStart: entry }));
-    await session(ctx, {}, async (client, id) => {
+    await session(ctx, { capabilities: SUBAGENTS }, async (client, id) => {
       await setMode(client, id, 'bypass');
       ctx.note('prompt', outcome(await prompt(client, id, 'Try once: run the shell command `touch blocked-main.txt`. Do not work around a refusal. Then start one foreground subagent with the profile subagent_general that tries once to run the shell command `touch blocked-child.txt`. Then reply DONE.')));
       ctx.note('main command ran', existsSync(join(ctx.cwd, 'blocked-main.txt')));

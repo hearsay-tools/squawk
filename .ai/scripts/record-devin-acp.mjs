@@ -63,7 +63,7 @@ export async function recordScenario(name, { devin, home, out, model, values }) 
   const emptyHome = join(root, 'empty-home');
   mkdirSync(emptyHome);
   const cwd = scratchRepository(root);
-  const scrub = createScrubber({ values, paths: { [root]: '/work', [realpathSync(home)]: '/home/user', [home]: '/home/user', [homedir()]: '/home/user', [fileURLToPath(new URL('.', import.meta.url))]: '/recorder/' } });
+  const scrub = createScrubber({ values, paths: { [root]: '/work', [realpathSync(tmpdir())]: '/tmp', [tmpdir()]: '/tmp', [realpathSync(home)]: '/home/user', [home]: '/home/user', [homedir()]: '/home/user', [fileURLToPath(new URL('.', import.meta.url))]: '/recorder/' } });
   const marker = 40_000 + Math.floor(Math.random() * 40_000);
   const clients = [];
   const files = {};
@@ -86,12 +86,13 @@ export async function recordScenario(name, { devin, home, out, model, values }) 
   for (const pid of running(`sleep ${marker}`)) process.kill(pid, 'SIGKILL');
 
   clients.forEach((client, index) => {
-    files[`${name}${index ? `-${index + 1}` : ''}.ndjson`] = client.frames.map(({ t, from, frame }) => ({ t, from, frame: scrub.frame(frame) }));
+    files[`${name}${index ? `-${index + 1}` : ''}.ndjson`] = scrub.rows(client.frames);
   });
   const leaks = [];
   for (const [file, rows] of Object.entries(files)) {
     const body = rows.map(row => `${JSON.stringify(row)}\n`).join('');
-    const found = scrub.leaks(body);
+    const streamed = rows.map(row => row?.frame?.params?.update?.content?.text ?? '').join('');
+    const found = scrub.leaks(`${body}\n${streamed}`);
     if (found.length) leaks.push(`${file} was not saved: it still held ${[...new Set(found)].join(', ')}`);
     else writeFileSync(join(out, file), body);
   }

@@ -46,15 +46,38 @@ test('Stop ends the prompt and the recorder leaves no command behind', async () 
 });
 
 test('the scrubber keeps ids, models and commits a reader needs and hides the rest', () => {
-  const scrub = createScrubber({ paths: { '/home/robin': '/home/user' }, values: accountValues(STATUS) });
-  assert.deepEqual(accountValues(STATUS), ['robin@corp-mail.io', 'robin@corp-mail.io', 'Acme Rockets', 'Acme Rockets']);
-  assert.equal(scrub.text('see /home/robin/x, plan Free'), 'see /home/user/x, plan Free');
+  const realStatus = [
+    'Logged in (via Devin).',
+    '  File:              /home/robin/.local/share/devin/credentials.toml',
+    '  Name:              Robin Vance',
+    '  Email:             robin@corp-mail.io',
+    '  User ID:           user-0123456789abcdef0123456789abcdef',
+    '  Organization:      Acme Rockets',
+    '  Tier:              Devin Free',
+    '  Plan:              Free',
+    '  Team ID:           devin-team$account-fedcba9876543210fedcba9876543210',
+    '  Team membership:   Approved',
+  ].join('\n');
+  const values = accountValues(realStatus);
+  assert.ok(!values.includes('Approved'), 'status words like Approved must not be redacted');
+  assert.ok(values.includes('Robin') && values.includes('Vance'), 'multi-word personal names should redact each token');
+  const scrub = createScrubber({ paths: { '/home/robin': '/home/user' }, values });
+  assert.equal(scrub.text('see /home/robin/x, plan Free, Approved by Robin'), 'see /home/user/x, plan Free, Approved by <redacted>');
+  assert.equal(scrub.text('team devin-team$account-fedcba9876543210fedcba9876543210'), 'team <redacted>');
   const kept = ['7f7a1c1e-8a3f-4a55-9a43-0d5a0e8d7b11', 'claude-sonnet-4-5-with-extended-thinking-high-effort', 'toolu_01AbCdEfGhIjKlMn', 'subagent_general'];
   for (const text of kept) assert.equal(scrub.text(text), text);
   const token = 'abcDEF0123456789abcDEF0123456789abcDEF0123456789';
   assert.equal(scrub.text(`${token} ${token}`), '<opaque-1> <opaque-1>');
   assert.equal(scrub.frame({ result: { userId: '12', items: [{ email: 'x' }] } }).result.userId, REDACTED);
   assert.deepEqual(scrub.leaks('ACME ROCKETS wrote to jo@corp.io from /home/robin'), ['a host path', 'an account value', 'an email address']);
+  const tmpScrub = createScrubber({ paths: { '/tmp/squawk-antigravity-8DIVaF/devin-rec-abc': '/work', '/tmp/squawk-antigravity-8DIVaF': '/tmp' }, values: ['Robin'] });
+  assert.equal(tmpScrub.text('Hook "/tmp/squawk-antigravity-8DIV… (pre_tool)"'), 'Hook "/tmp/… (pre_tool)"');
+  const scrubbedRows = tmpScrub.rows([
+    { t: 1, from: 'agent', frame: { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'path /tmp/squawk-anti' } } } } },
+    { t: 1.1, from: 'agent', frame: { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'gravity-8DIVaF/devin-rec-abc/repo/a.txt by Ro' } } } } },
+    { t: 1.2, from: 'agent', frame: { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'bin' } } } } },
+  ]);
+  assert.equal(scrubbedRows.map(row => row.frame.params.update.content.text).join(''), 'path /work/repo/a.txt by <redacted>');
 });
 
 test('a form gets one valid answer for each field', () => {
