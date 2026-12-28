@@ -36,6 +36,7 @@ const PHONE = { width: 360, height: 640 }
 const DESKTOP = { width: 1440, height: 900 }
 
 const SECTION_LIST = '[data-slot="section-page-list"]'
+const SET_UP = '[data-slot="gh-list-links"] a[href$="/automations/new"]'
 const PREVIEW = '[data-slot="gh-preview"]'
 const PILLS = '[data-slot="gh-filter-pills"]'
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
@@ -196,7 +197,7 @@ beforeAll(async () => {
     run('task-pr-only', { pullRequestUrl: `https://github.com/${REPO}/pull/201` }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    // HSQ_AUTOMATIONS=1 adds Automations, so the view tabs carry their most crowded set: a More menu beside six views.
+    // The enabled plugin contributes its link below the pull requests.
     env: { ...fixtureServeEnv(root), HSQ_AUTOMATIONS: '1' }, stdio: 'ignore',
   })
   base = await waitForFixtureServer(server)
@@ -226,6 +227,7 @@ describe('GitHub filter chips', () => {
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     checkChips(browser, ISSUE_PILLS, ISSUE_COUNTS)
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])
+    expect(browser.text(`${PREVIEW} ${SET_UP}`)).toBe('Set up automations')
     browser.screenshot(`${artifactsDir}/github-sidebar-counts.png`, { viewport: true })
     clickInView(browser, `${PREVIEW} a[href="${scoped('/github/prs')}"]`)
     checkChips(browser, PR_PILLS, PR_COUNTS)
@@ -582,10 +584,12 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
 
   it('the Pull requests tab swaps the pills; a PR filter keeps through detail and Back', () => {
     openList()
+    expect(browser.count(SET_UP)).toBe(0)
     browser.click(`[data-slot="gh-tabs"] a[href="${scoped('/github/prs')}"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
     expect(browser.waitForValue(pillIdsJs, sameJson(PR_PILLS))).toEqual(PR_PILLS)
     expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
+    expect(browser.text(SET_UP)).toBe('Set up automations')
     browser.click(`${PILLS} [data-gh-filter="review"]`)
     const listUrl = `${scoped('/github/prs')}?filter=review`
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)

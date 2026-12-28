@@ -923,8 +923,10 @@ control-character-free plain text rendered as text.
   (`text` <= 80 chars, `icon` <= 80 chars, `title` <= 160 chars, `searchText` <= 160 chars). Labels
   power task-table pills, marks in the task list beside a thread (`sidebarMark: true`), and list search text. Call
   `context.notifyCockpitTaskRowLabelsChanged(projectId)` to refresh open lists after entity renames.
-- **`registerCockpitPageAction({ id, page, label, order, target, enabled? })`** adds masthead
-  action links published in `health.cockpitPageActions` (max 8 per page, sorted by `(order, id)`).
+- **`registerCockpitPageAction({ id, page, label, order, target, enabled? })`** adds action
+  links published in `health.cockpitPageActions` (max 8 per page, sorted by `(order, id)`).
+  The page decides where they appear. Intake shows them below the pull requests, on the
+  Pull requests tab when the page has one column.
   `page` is a lowercase route path such as `/github`, `label` <= 60 chars, and `target` (`page` or
   `route`) must be owned by the same plugin.
 

@@ -192,6 +192,55 @@ const linkedTask = async (place: 'header' | 'row', row = '') => {
   return getJson<{ id: string; task: string; issueNumber?: number }>(`${baseUrl}/api/v1/runs/${id}`)
 }
 
+it('Intake follows the panel entry across reload and Back, and J/K work beside the panel, not inside it', () => {
+  const search = `?filter=all&q=${ISSUE}`
+  const row = (n: number) => `[data-slot="gh-row"][data-number="${n}"]`
+  const action = (n: number) => `${row(n)} + [data-slot="gh-row-actions"] [data-action="gh-row-start"]`
+  const onTab = (name: string) => browser.waitForFunction(`document.querySelector('[data-slot="gh-tabs"] a[aria-current="page"]')?.textContent.startsWith('${name}')`)
+  const split = () => {
+    waitForPanel(false)
+    browser.waitForFunction(`document.querySelector('[data-slot="gh-preview"] ${row(124)}') !== null && document.querySelector('${action(ISSUE)}')?.disabled === false`)
+    expect(browser.evaluate('location.search')).toBe(search)
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe(String(ISSUE))
+  }
+  browser.goto(`${baseUrl}${project}/github${search}`)
+  split()
+  // The dry-run draft has failing checks. Enter on its button opens the panel, not the detail.
+  browser.waitForFunction(`document.querySelector('${action(124)}')?.disabled === false`)
+  browser.evaluate(`document.querySelector('${action(124)}').focus()`)
+  browser.press('Enter')
+  promptFocused()
+  onTab('Pull requests')
+  browser.press('j')
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${prompt}')`)).toBe(true)
+  browser.evaluate(`document.querySelector('${close}').focus()`)
+  browser.press('k')
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${close}')`)).toBe(true)
+  browser.evaluate(`document.querySelector('${row(PR)}').focus()`)
+  browser.press('Shift+j')
+  expect(browser.evaluate(`document.activeElement === document.querySelector('${row(PR)}')`)).toBe(true)
+  browser.press('j')
+  browser.waitForFunction(`document.activeElement === document.querySelector('${row(124)}')`)
+  browser.press('k')
+  browser.waitForFunction(`document.activeElement === document.querySelector('${row(PR)}')`)
+  browser.evaluate(`document.documentElement.dataset.beforeReload = 'yes'; location.reload()`)
+  browser.waitForFunction(`!document.documentElement.dataset.beforeReload`)
+  waitForPanel(true)
+  onTab('Pull requests')
+  expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe('')
+  browser.click(close)
+  split()
+  clickInView(browser, action(ISSUE))
+  promptFocused()
+  onTab('Issues')
+  browser.evaluate('history.back()')
+  split()
+  openPanel()
+  onTab('Issues')
+  browser.press('Escape')
+  split()
+}, 90_000)
+
 it('the issue page scrolls beside the panel, and a task that starts there shows on the issue', async () => {
   browser.setViewport(1440, 500)
   browser.goto(`${baseUrl}${project}/github/issues/${ISSUE}`)
