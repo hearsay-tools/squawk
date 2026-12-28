@@ -118,7 +118,7 @@ describe('request validation bounds (#429)', () => {
   // answers guard the shared bounds, nested refinements and unknown-key stripping.
   const inlineBody = { ...stepsBody, task: 'work' };
   const agentStep = { id: 'work', prompt: '{{task}}' };
-  const validationCases: { name: string; body: unknown; status: number; schemaValid?: boolean }[] = [
+  const validationCases: { name: string; body: unknown; status: number; schemaValid?: boolean; forwarded?: Partial<StartRunInput> }[] = [
     { name: 'minimal inline chain', body: inlineBody, status: 201 },
     { name: 'catalog workflow', body: { workflow: 'quick-task', task: 'work' }, status: 201 },
     { name: 'neither workflow nor steps', body: { task: 'work' }, status: 400 },
@@ -153,7 +153,7 @@ describe('request validation bounds (#429)', () => {
     { name: 'empty attachment data', body: { ...inlineBody, images: [{ mediaType: 'text/plain', data: '' }] }, status: 400 },
     { name: 'too many attachments', body: { ...inlineBody, images: Array.from({ length: 5 }, () => ({ mediaType: 'text/plain', data: 'eA==' })) }, status: 400 },
     { name: 'unknown keys stripped', body: { ...inlineBody, unknown: true }, status: 201 },
-    { name: 'a timer wake-up limit', body: { ...inlineBody, wakeLimit: 'none' }, status: 201 },
+    { name: 'a timer wake-up limit', body: { ...inlineBody, wakeLimit: 'none' }, status: 201, forwarded: { wakeLimit: 'none' } },
     { name: 'timer wake-up limit over the maximum', body: { ...inlineBody, wakeLimit: 10_001 }, status: 400 },
     { name: 'invalid option value type', body: { ...inlineBody, pluginOptions: { pager: 1 } }, status: 400 },
     ...['model', 'worktree', 'autonomous', 'archiveWhenDone', 'autoMergePr', 'allowWorkers', 'allowMessaging', 'pluginOptions'].map((key) => ({
@@ -161,7 +161,7 @@ describe('request validation bounds (#429)', () => {
     })),
   ];
 
-  it.each(validationCases)('POST /runs preserves $name', async ({ body, status, schemaValid }) => {
+  it.each(validationCases)('POST /runs preserves $name', async ({ body, status, schemaValid, forwarded }) => {
     const response = await postJson('/api/v1/runs', body);
     expect(response.status).toBe(status);
     expect(createRunInputSchema.safeParse(body).success).toBe(schemaValid ?? (status === 201));
@@ -169,7 +169,7 @@ describe('request validation bounds (#429)', () => {
       expect(await response.json()).toHaveProperty('error');
       expect(captured).toBeUndefined();
     } else {
-      expect(captured?.task).toBe('work');
+      expect(captured).toMatchObject({ task: 'work', ...forwarded });
     }
   });
 

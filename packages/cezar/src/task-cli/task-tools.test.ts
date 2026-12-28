@@ -41,6 +41,7 @@ import { createRunManager } from '../server/engine-run-manager.testkit.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { createSessionRunsRouter } from '../server/session-runs-mount.ts';
+import * as taskWait from '../server/task-wait.ts';
 import { registerProject, removeProject } from '../workspace/projects.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
@@ -666,7 +667,9 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     // with a 2 s deadline; an immediate repeat arrives with < 2 s left and must deduplicate BEFORE entering
     // holdTaskWait so it returns the exact open waitId & deadline unconditionally without expiring it.
     const beforePrompts = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
+    const hold = vi.spyOn(taskWait, 'holdTaskWait');
     const deadlineWait = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
+    expect(hold).toHaveBeenCalledOnce();
     expect(deadlineWait.isError).toBe(false);
     const deadlineParsed = taskWaitHttpResponseSchema.parse(deadlineWait.json);
     expect(deadlineParsed).toMatchObject({ done: false, timedOut: false, parked: true, for: ['settled'], mode: 'any' });
@@ -680,10 +683,10 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     h.store.persistence.flush();
     expect(readRawWaitsJson(h.dataDir, h.parentId).find((w) => w.id === deadlineParsed.waitId)?.via).toBe('cezar_wait');
 
-    // Immediate repeat must return the open wait immediately without holding (deduplicated: true unconditionally).
-    const repeatStartedAt = Date.now();
+    // The repeat must reuse the parked wait without entering another hold.
+    hold.mockClear();
     const repeat = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
-    expect(Date.now() - repeatStartedAt).toBeLessThan(1_000);
+    expect(hold).not.toHaveBeenCalled();
     expect(repeat.isError, repeat.text).toBe(false);
     expect(repeat.json).toMatchObject({ done: false, timedOut: false, parked: true, deduplicated: true, waitId: deadlineParsed.waitId, deadline: deadlineParsed.deadline });
     expect(repeat.text).toContain('Existing wait retained');
