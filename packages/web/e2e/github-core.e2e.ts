@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { clickInView, waitForSettledSample } from './visual-ready'
-import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
+import { artifactsDir, createGitHubFixture, DESKTOP, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 import { pathShown } from './route-shown'
-import { station, waitForBar } from './desktop-bar.testkit'
+import { NEW_TASK_PANEL, station, waitForBar } from './desktop-bar.testkit'
+import { openItemPanel, openSourceMenu, PANEL_PROMPT } from './new-task-panel.testkit'
 
 /**
  * The GitHub tab (R6 Step 1.1) end-to-end against the shared dry-run environment.
@@ -87,7 +88,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     browser.screenshot(`${artifactsDir}/github-desktop.png`)
   })
 
-  it('opens an issue’s detail: meta, labels, markdown body, hand-to-agent dropdowns', async () => {
+  it('opens an issue’s detail: meta, labels, markdown body, Start task', async () => {
     expect(forgeAvailable).toBe(true)
     const gh = await api<GithubPayload>('/api/v1/github')
     const first = gh.issues[0]
@@ -117,17 +118,18 @@ describe('the GitHub tab against the live dry-run server', () => {
       `(document.querySelector('[data-slot="gh-body"]')?.textContent ?? '').length > 0`,
     )
 
-    // The #385 dropdowns: the workflow cmdk menu opens and filters (read-only — nothing run).
-    const workflows = await api<{ workflows: Array<{ name: string }> }>('/api/v1/workflows')
+    // Start task opens the New task panel with the reference to the issue. Its menu of skills and
+    // workflows opens and filters (read-only: nothing run).
     waitForThread(browser)
-    openWorkflowMenu(browser)
-    browser.waitForFunction(
-      `document.querySelectorAll('[data-slot="gh-workflow-option"]').length === ${workflows.workflows.length}`,
-    )
-    browser.fill('[data-slot="command-input"]', 'quick')
-    browser.waitForFunction(
-      `document.querySelectorAll('[data-slot="gh-workflow-option"]').length === 1`,
-    )
+    openItemPanel(browser)
+    expect(browser.text(`${NEW_TASK_PANEL} header`)).toContain(`For issue #${first.number}`)
+    expect(browser.evaluate(`document.querySelector('${PANEL_PROMPT}').value`)).toContain(`/issues/${first.number}`)
+    openSourceMenu(browser)
+    // Besides what the menu has, it offers a skill by the typed text. quick-task is the row No skill.
+    const option = `[...document.querySelectorAll('[data-slot="source-menu"] [cmdk-item]')].filter(item => !item.textContent.includes('Use skill id'))`
+    browser.waitForFunction(`${option}.length > 1`)
+    browser.fill('[data-slot="command-input"]', 'quick-task')
+    browser.waitForFunction(`${option}.length === 1 && ${option}[0].textContent.includes('No skill')`)
 
     // Same settle rule as above: the screenshot must show the whole truth, nav item included.
     browser.waitForFunction(`document.querySelector('${station('github')}[href="${scoped('/github')}"]') !== null`)

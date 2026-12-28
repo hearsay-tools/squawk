@@ -7,7 +7,7 @@ const groups = [
   [[], `agent-browser-tabs assistant-line-breaks assistant-reply-copy automations-absent
     chat-code-fence commit-list composer composer-defaults diff-scroll empty-states
     fixture-home-isolation good-css markdown-preview mobile-task-controls new-task-hierarchy
-    new-task-panel new-task-picker-layout phone-composer phone-sheet-swipe plan-mode
+    new-task-picker-layout phone-composer phone-sheet-swipe plan-mode
     queued-stack removed-project-root repo-git-diff reports-webhooks-absent screenshot-element
     search-focus settings-monitoring skill-search-ranking station-bar task-thread-transcript worktree-setup`],
   [['reports'], 'reports html-report-cards html-report-reader artifact-project-links files-publication-link'],
@@ -19,6 +19,7 @@ const groups = [
   [['automations', 'hosts'], 'task-status-groups'],
   [['hosts'], 'phone-task-list-swipe multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin hangar'],
   [['hosts', 'preview'], 'multi-host-cockpit'],
+  [['github'], 'new-task-panel'],
   [['hosts', 'github'], 'github-local-store'],
   [['activity', 'workers', 'conversations', 'github'], 'supervised-task-activity'],
   [['workers', 'conversations'], 'peer-conversation worker-conversation'],

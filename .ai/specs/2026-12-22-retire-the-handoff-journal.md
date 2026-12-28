@@ -42,8 +42,8 @@ What replaces each job:
   spec's removal starts after the brief ships.
 - Session context rules (`context.yaml`, `docs/context-injection.md`). Only the built-in `handoff`
   block goes.
-- Everything else named "handoff": the webhooks notify hand-off (ADR 0075/0085), "hand to agent" in
-  the GitHub view, `HostDraftHandoff`, `capabilities.localHandoff`, the terminal hand-off (ADR 0031),
+- Everything else named "handoff": the webhooks notify hand-off (ADR 0075/0085),
+  `HostDraftHandoff`, `capabilities.localHandoff`, the terminal hand-off (ADR 0031),
   the `handoffCard`/`handoffWait` guidance strings, and the lint rule
   `agent-session-send-outside-handoff`.
 - Autosave itself (spec 006). Only how its report reaches the agent changes.

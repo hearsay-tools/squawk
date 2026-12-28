@@ -6,13 +6,12 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import type { GithubItem, ProjectsResponse } from '@open-mercato/cezar-api-client'
+import type { GithubItem, ProjectsResponse, RunRecord } from '@open-mercato/cezar-api-client'
 import { AppearanceProvider } from '@/components/appearance-provider'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ThemeProvider } from '@/components/theme-provider'
-import { githubRunBody } from '@/lib/github-task'
 import { AppRoutes } from '@/routes'
-import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { summaryOf } from '@/test/run-summary-fixture'
 
 /**
  * `/p/:projectId/tasks/:id/{issue,pr}/:n` (#692), one case per row of the spec's States table,
@@ -82,6 +81,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 let paths: string[] = []
+let run: Partial<RunRecord>
 /** What the item route answers; `undefined` leaves it pending forever. */
 let item: ((path: string) => Response) | undefined
 /** What the lazy checks route answers; `undefined` leaves it pending forever. */
@@ -91,6 +91,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   paths = []
+  run = RUN
   item = undefined
   checks = undefined
   localStorage.clear()
@@ -101,7 +102,7 @@ beforeEach(() => {
       paths.push(path)
       if (path === '/api/v1/health') return json(HEALTH)
       if (path === '/api/v1/projects') return json(REGISTRY)
-      if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(RUN)
+      if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(run)
       if (path.includes('/github/items/') && item) return item(path)
       if (path.includes('/github/checks') && checks) return checks(path)
       // Everything else stays pending: this file is about the item route, not the shell's data.
@@ -183,78 +184,46 @@ describe('TaskGithubItemRoute', () => {
     expect(chip.style.backgroundColor).toBe('')
   })
 
-  it('shares the real hand-to-agent panel and prompt draft across the GitHub and task issue routes', async () => {
-    const issue = { ...PR_5, kind: 'issue', number: 7, url: `${REPO}/issues/7` }
-    item = () => json({ available: true, item: issue })
-    const originalFetch = globalThis.fetch
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = String(input)
-      if (path.includes('/github?')) return json({ available: true, repo: 'hearsay-tools/cezarion', syncedAt: '', issues: [issue], prs: [] })
-      if (path.endsWith('/workflows')) return json({ workflows: [{ name: 'quick-task', steps: [], source: 'built-in' }], issues: [] })
-      if (path.includes('/runner-skills?')) return json({ runner: 'claude', skills: [], problems: [], source: 'live' })
-      if (path.endsWith('/ui-state')) return json({})
-      return originalFetch(input, init)
-    }))
-    renderAt('/p/other/tasks/r1/issue/7')
-    const prompt = await screen.findByRole('textbox', { name: 'Custom prompt' }, { timeout: 10_000 })
-    expect(screen.queryByRole('link', { name: /Open queued task/ })).toBeNull()
-    fireEvent.change(prompt, { target: { value: 'Keep this draft across surfaces' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Choose a workflow' }))
-    fireEvent.click(await screen.findByRole('option', { name: 'quick-task' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Open GitHub issue' }))
-    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Custom prompt' }) as HTMLTextAreaElement).value).toBe('Keep this draft across surfaces'))
-    expect(screen.getByRole('button', { name: 'Choose a workflow' }).textContent).toContain('quick-task')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Custom prompt' }), { target: { value: 'Edited in GitHub' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Open task issue' }))
-    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Custom prompt' }) as HTMLTextAreaElement).value).toBe('Edited in GitHub'))
-    expect(screen.getByRole('button', { name: 'Choose a workflow' }).textContent).toContain('quick-task')
-  }, 20_000)
-
-  it.each(['task', 'github'])('submits from the %s surface to the active project and keeps failed drafts for retry', async (surface) => {
+  describe('Start task', () => {
     const issue: GithubItem = { ...PR_5, kind: 'issue', number: 7, url: `${REPO}/issues/7` }
-    item = () => json({ available: true, item: issue })
-    const sent: { path: string; body: unknown }[] = []
-    let fail = true
-    const originalFetch = globalThis.fetch
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const path = String(input)
-      if (init?.method === 'POST' && path.endsWith('/runs')) {
-        sent.push({ path, body: JSON.parse(String(init.body)) })
-        return fail ? json({ error: 'Try again' }, 500) : json({ ...RUN, id: 'new-run', status: RUN_STATUS.queued })
-      }
-      if (path.includes('/github?')) return json({ available: true, repo: 'hearsay-tools/cezarion', syncedAt: '', issues: [issue], prs: [] })
-      if (path.endsWith('/workflows')) return json({ workflows: [], issues: [] })
-      if (path.includes('/runner-skills?')) return json({ runner: 'claude', skills: [], problems: [], source: 'live' })
-      if (path.endsWith('/ui-state')) return json({})
-      if (path === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
-      if (path.endsWith('/providers/status')) return json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })
-      if (path.includes('/models?')) return json({ runner: 'claude', models: [], source: 'unavailable', stale: false })
-      if (path.endsWith('/config')) return json({})
-      if (path.includes('/agent-accounts')) return json({ accounts: [] })
-      return originalFetch(input, init)
-    }))
-    renderAt(surface === 'task' ? '/p/other/tasks/r1/issue/7' : '/p/other/github/issues/7')
-    const prompt = await screen.findByRole('textbox', { name: 'Custom prompt' }, { timeout: 10_000 })
-    fireEvent.change(prompt, { target: { value: 'Ship this fix' } })
-    const start = await screen.findByRole('button', { name: /Run agent/ })
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(start)
-    await waitFor(() => expect(sent).toHaveLength(1))
-    await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
-    expect((prompt as HTMLTextAreaElement).value).toBe('Ship this fix')
-    expect(screen.queryByRole('link', { name: /Open queued task/ })).toBeNull()
-    fail = false
-    fireEvent.click(start)
-    await screen.findAllByRole('link', { name: /Open queued task/ })
-    expect(document.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/p/other/tasks/new-run')
-    // The task tab has no list to return to; the GitHub page does.
-    expect(within(document.querySelector('[data-slot="gh-handoff-actions"]') as HTMLElement).queryAllByRole('link', { name: 'Back to the list' })).toHaveLength(surface === 'github' ? 1 : 0)
-    expect(sent).toEqual([
-      { path: '/api/v1/p/other/runs', body: githubRunBody(issue, null, [], 'Ship this fix', { runner: 'claude' }) },
-      { path: '/api/v1/p/other/runs', body: githubRunBody(issue, null, [], 'Ship this fix', { runner: 'claude' }) },
-    ])
-    fireEvent.click(screen.getByRole('button', { name: surface === 'task' ? 'Open GitHub issue' : 'Open task issue' }))
-    await waitFor(() => expect(document.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/p/other/tasks/new-run'))
+    const action = (name: string) => inRoute(`[data-slot="gh-header-action"] [data-action="gh-header-${name}"]`)
+    /** The tasks of the project, as the server lists them. */
+    const serveTasks = (...tasks: Partial<RunRecord>[]) => {
+      const originalFetch = globalThis.fetch
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (/\/run-summaries(\?|$)/.test(String(input))) return json(tasks.map((task) => summaryOf({ ...RUN, ...task })))
+        if (String(input).includes('/github?')) return json({ available: true, repo: REPO.replace('https://github.com/', ''), syncedAt: '', issues: [issue], prs: [] })
+        return originalFetch(input, init)
+      }))
+    }
+
+    it.each([['issue', 7], ['pr', 5]] as const)('is on the %s tab, and the task of the tab does not count', async (kind, number) => {
+      item = () => json({ available: true, item: kind === 'issue' ? issue : PR_5 })
+      serveTasks({})
+      renderAt(`/p/other/tasks/r1/${kind}/${number}`)
+      await waitFor(() => expect((action('start') as HTMLButtonElement | null)?.disabled).toBe(false), { timeout: 10_000 })
+      expect(action('view-task')).toBeNull()
+      expect(paths.some((path) => path.endsWith('/workflows'))).toBe(false)
+    })
+
+    it.each([[RUN_STATUS.running, 'outline'], [RUN_STATUS.done, 'primary']])('with the task of the tab %s is a button of the kind %s', async (status, variant) => {
+      run = { ...RUN, status }
+      item = () => json({ available: true, item: issue })
+      serveTasks(run)
+      renderAt('/p/other/tasks/r1/issue/7')
+      await waitFor(() => expect((action('start') as HTMLButtonElement | null)?.disabled).toBe(false), { timeout: 10_000 })
+      expect((action('start') as HTMLElement).dataset.variant).toBe(variant)
+    })
+
+    it('shows another task that works on the issue', async () => {
+      item = () => json({ available: true, item: issue })
+      serveTasks({}, { id: 'r2', status: RUN_STATUS.running })
+      renderAt('/p/other/tasks/r1/issue/7')
+      await waitFor(() => expect(action('view-task')?.getAttribute('href')).toBe('/p/other/tasks/r2'), { timeout: 10_000 })
+      expect(action('start')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Open GitHub issue' }))
+      await waitFor(() => expect(document.querySelector('[data-slot="gh-back-row"] [data-action="gh-header-view-task"]')).not.toBeNull(), { timeout: 10_000 })
+    }, 20_000)
   })
 
   it('shows the detail skeleton under the header while the item loads', async () => {

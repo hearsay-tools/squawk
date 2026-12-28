@@ -1,25 +1,61 @@
-import { useCallback, useMemo } from 'react'
-import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubItem } from '@open-mercato/cezar-api-client'
+import { useMemo } from 'react'
+import type { GithubItem, RunSummary } from '@open-mercato/cezar-api-client'
 
+import { useQueryScope } from '@/api/project-scope-context'
 import { useProjectRuns } from '@/api/queries'
+import { newTaskContentKey, useNewTaskContent, type StartedTask } from '@/lib/new-task-content'
+import { newTaskDraftId } from '@/lib/new-task-item'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
+import { isFinishedOrArchived } from '@/lib/task-groups'
 
 import { newestIssueTasks } from './github-sidebar-model'
 
-/** The state of the newest live task that names an issue, as the task lists present it. */
-export type GithubRowTask = { runId: string; status: StatusPresentation }
+/** The task of an item: the newest live one that names it, or the one that just started from it. */
+export interface GithubRowTask {
+  runId: string
+  /** As the task lists present it. Null: the list of tasks does not have it yet. */
+  status: StatusPresentation | null
+  /** Done, failed or cancelled: the item can start the next one. */
+  finished: boolean
+}
+
+/** Null: the item has no task. `unknown`: nobody read the list of tasks yet, or it did not load. */
+export type ItemTaskState = GithubRowTask | null | 'unknown'
+
+/** The item can start a task: it has none, or its task is over. */
+export const canStartTask = (task: ItemTaskState): boolean => task === null || (task !== 'unknown' && task.finished)
+
+export interface GithubTasks {
+  runs: readonly RunSummary[] | undefined
+  newest: ReadonlyMap<number, RunSummary>
+}
 
 /**
- * The task state each issue row shows. It reads the project's runs, the cache the sidebar and the
- * detail page's linked tasks already fill, so the list makes no request of its own for it.
+ * The tasks of the issues of a list or a page. It reads the project's runs, the cache the sidebar and
+ * the detail page's linked tasks already fill, so the list makes no request of its own for it.
+ * `except` is the task whose own page shows the item.
  */
-export function useGithubRowTasks(repo: string | undefined): (item: GithubItem) => GithubRowTask | null {
-  const scope = queryScope()
-  const runs = useProjectRuns(scope, true).data
-  const newest = useMemo(() => (runs ? newestIssueTasks(runs, repo, scope) : null), [runs, repo, scope])
-  return useCallback((item: GithubItem) => {
-    const run = item.kind === 'issue' ? newest?.get(item.number) : undefined
-    return run ? { runId: run.id, status: runStatusPresentation(run) } : null
-  }, [newest])
+export function useGithubTasks(repo: string | undefined, except?: string): GithubTasks {
+  const scope = useQueryScope()
+  const runs = useProjectRuns(scope, true, undefined, true).data
+  return useMemo(() => {
+    const others = runs?.filter(({ id }) => id !== except)
+    return { runs: others, newest: newestIssueTasks(others ?? [], repo, scope) }
+  }, [runs, except, repo, scope])
+}
+
+/** What a row, a page or a tab shows for an item. One rule for every place that offers Start task. */
+export function useItemTask(item: Pick<GithubItem, 'kind' | 'number' | 'title' | 'url'>, tasks: GithubTasks): ItemTaskState {
+  const projectId = useQueryScope()
+  const { started } = useNewTaskContent(newTaskContentKey(newTaskDraftId(projectId, item)))
+  return itemTask(item, tasks, started)
+}
+
+function itemTask({ kind, number }: Pick<GithubItem, 'kind' | 'number'>, { runs, newest }: GithubTasks, started: StartedTask | null): ItemTaskState {
+  const mine = started ? runs?.find(({ id }) => id === started.runId) : undefined
+  if (started && !mine && !started.listed) return { runId: started.runId, status: null, finished: false }
+  // Only an issue has its tasks in the list. A pull request shows the task that started from its page.
+  if (kind === 'issue' && runs === undefined) return 'unknown'
+  const run = (kind === 'issue' ? newest.get(number) : undefined) ?? (mine?.archived ? undefined : mine)
+  return run ? { runId: run.id, status: runStatusPresentation(run), finished: isFinishedOrArchived(run) } : null
 }

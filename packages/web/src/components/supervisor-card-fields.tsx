@@ -207,7 +207,7 @@ export function CardEngineField({
   return (
     <div data-slot="card-engine" className="flex min-w-0 flex-col gap-1">
       <span className="sr-only">{field.label}</span>
-      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} layout="row" projectId={projectId} />
+      <EnginePills pick={pick} onChange={setTouched} disabled={disabled} projectId={projectId} />
     </div>
   )
 }

@@ -6,11 +6,13 @@ import { useHealth, useProjects } from '@/api/queries'
 import { resetNewTaskContent, showNewTaskForm } from '@/lib/new-task-content'
 import {
   NewTaskPanelRouter,
+  useNewTaskPanelItem,
   useNewTaskPanelNavigation,
   useNewTaskPanelProject,
   usePageEntryKey,
   type NewTaskPanelNavigation,
 } from '@/lib/new-task-panel'
+import type { NewTaskItem } from '@/lib/new-task-item'
 import { Link, Redirect } from '@/lib/project-router'
 
 vi.mock('@/api/queries', () => ({ useHealth: vi.fn(), useProjects: vi.fn() }))
@@ -34,6 +36,7 @@ function Probe() {
     <>
       <output data-testid="at">{location.pathname + location.search + location.hash}</output>
       <output data-testid="panel">{useNewTaskPanelProject() ?? 'closed'}</output>
+      <output data-testid="item">{useNewTaskPanelItem()?.number ?? 'general'}</output>
       <output data-testid="key">{usePageEntryKey()}</output>
       <output data-testid="state">{JSON.stringify(location.state)}</output>
       <Link to="/p/a/new">New task</Link>
@@ -46,6 +49,7 @@ function Probe() {
 
 const text = (id: string) => screen.getByTestId(id).textContent
 const view = () => `${text('at')} | ${text('panel')}`
+const shown = () => `${view()} ${text('item')}`
 const step = (run: () => void) => act(async () => { run() })
 /** A history step lands in a task of its own. */
 const travel = (run: () => void) => act(async () => {
@@ -404,17 +408,17 @@ describe('the answer to a start', () => {
     start('/p/a/needs-you')
     await step(() => go('/p/a/new'))
     await step(() => go('/p/a/working'))
-    await step(() => panel.close('a'))
+    await step(() => panel.close({ project: 'a', item: null }))
     expect(view()).toBe('/p/a/working | closed')
   })
 
   it('leaves a closed panel, another page and the panel of another project alone', async () => {
     start('/p/a/needs-you')
-    await step(() => panel.close('a'))
+    await step(() => panel.close({ project: 'a', item: null }))
     expect(view()).toBe('/p/a/needs-you | closed')
     await step(() => go('/p/b/needs-you'))
     await step(() => go('/p/b/new'))
-    await step(() => panel.close('a'))
+    await step(() => panel.close({ project: 'a', item: null }))
     expect(view()).toBe('/p/b/needs-you | b')
   })
 })
@@ -428,4 +432,95 @@ it('works below the address of another host', async () => {
   expect(view()).toBe('/p/a/working | a')
   await step(() => panel.openPage('b'))
   expect(view()).toBe('/p/b/new | closed')
+})
+
+describe('the draft of an item', () => {
+  const item = (number: number): NewTaskItem => ({ kind: 'issue', number, title: `Issue ${number}`, url: `https://github.com/acme/shop/issues/${number}` })
+  const [A, B] = [item(1), item(2)]
+  const opened = async (at = '/p/a/github') => {
+    start(at)
+    await step(() => panel.open('a', A))
+    expect(shown()).toBe(`${at} | a 1`)
+  }
+
+  it('opens beside the page, Back closes it, and Forward and a reload show the same item', async () => {
+    await opened()
+    await travel(() => go(-1))
+    expect(shown()).toBe('/p/a/github | closed general')
+    await travel(() => go(1))
+    expect(shown()).toBe('/p/a/github | a 1')
+    cleanup()
+    app()
+    expect(shown()).toBe('/p/a/github | a 1')
+  })
+
+  it('another item changes the entry: one step back closes the panel', async () => {
+    await opened()
+    const entries = window.history.length
+    await step(() => panel.open('a', B))
+    expect(shown()).toBe('/p/a/github | a 2')
+    expect(window.history.length).toBe(entries)
+    await travel(() => panel.close())
+    expect(shown()).toBe('/p/a/github | closed general')
+  })
+
+  it('stays over a change of the page, and an earlier entry keeps its own item', async () => {
+    await opened()
+    await step(() => go('/p/a/github/issues/2'))
+    expect(shown()).toBe('/p/a/github/issues/2 | a 1')
+    await step(() => panel.open('a', B))
+    expect(shown()).toBe('/p/a/github/issues/2 | a 2')
+    await travel(() => go(-1))
+    expect(shown()).toBe('/p/a/github | a 1')
+    await travel(() => go(1))
+    expect(shown()).toBe('/p/a/github/issues/2 | a 2')
+    await travel(() => go(-1))
+    await travel(() => go(-1))
+    expect(shown()).toBe('/p/a/github | closed general')
+  })
+
+  it('a filter of the page keeps the item, and close keeps the filter', async () => {
+    await opened()
+    await step(() => search({ q: 'x' }, { replace: true }))
+    expect(shown()).toBe('/p/a/github?q=x | a 1')
+    await step(() => panel.open('a', B))
+    await travel(() => panel.close())
+    expect(shown()).toBe('/p/a/github?q=x | closed general')
+  })
+
+  it('New task and the way back show the general draft in the same entry', async () => {
+    await opened()
+    const entries = window.history.length
+    await step(() => fireEvent.click(screen.getByText('New task')))
+    expect(shown()).toBe('/p/a/github | a general')
+    await step(() => panel.open('a', A))
+    await step(() => panel.open('a', null))
+    expect(shown()).toBe('/p/a/github | a general')
+    expect(window.history.length).toBe(entries)
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it('the same item puts the focus in the prompt', async () => {
+    await opened()
+    await step(() => panel.open('a', { ...A, title: 'A new title' }))
+    expect(focus).toHaveBeenCalledOnce()
+  })
+
+  it('an answer closes only the panel that shows the draft it was for', async () => {
+    await opened()
+    await step(() => panel.close({ project: 'a', item: null }))
+    await step(() => panel.close({ project: 'a', item: B }))
+    await step(() => panel.close({ project: 'b', item: A }))
+    expect(shown()).toBe('/p/a/github | a 1')
+    await travel(() => panel.close({ project: 'a', item: A }))
+    expect(shown()).toBe('/p/a/github | closed general')
+  })
+
+  it.each(['/p/b/needs-you', '/p/a/new'])('from %s, opens on the page of the item', async (at) => {
+    start(at)
+    await step(() => panel.open('a', A))
+    expect(shown()).toBe('/p/a/github/issues/1 | a 1')
+    await step(() => panel.close())
+    expect(shown()).toBe('/p/a/github/issues/1 | closed general')
+  })
 })

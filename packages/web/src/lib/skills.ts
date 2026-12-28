@@ -17,11 +17,6 @@ export function skillKey(skill: Pick<RunnerSkill, 'id' | 'path'>): string {
   return JSON.stringify([skill.id, skill.path ?? null])
 }
 
-export type PickedSkill = Pick<RunnerSkill, 'id' | 'path'>
-export function pickSkill(skill: PickedSkill): PickedSkill {
-  return { id: skill.id, ...(skill.path !== undefined ? { path: skill.path } : {}) }
-}
-
 /** The sort is stable, so within each half the server's own order (alphabetical —
  *  `src/skills.ts` sorts the merged catalog by name) is preserved. */
 export function orderSkills(skills: readonly RunnerSkill[]): RunnerSkill[] {

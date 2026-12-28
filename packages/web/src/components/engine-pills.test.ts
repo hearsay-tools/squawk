@@ -519,17 +519,17 @@ describe('EnginePills presentation and choices', () => {
   })
 })
 
-describe('EnginePills layout="row" (#724)', () => {
+describe('the EnginePills row (#724)', () => {
   const bothProviders = { providers: [
     { provider: 'claude', status: 'connected', enabled: true },
     { provider: 'codex', status: 'connected', enabled: true },
   ] }
   const pick: EnginePick = { runner: 'claude', model: null, effort: null, account: null }
 
-  function setup(props: Record<string, unknown> = {}) {
+  function setup() {
     stubResolverFetch({ providers: bothProviders })
     return render(createElement(QueryClientProvider, { client: createQueryClient() },
-      createElement(EnginePills, { pick, onChange: vi.fn(), ...props })))
+      createElement(EnginePills, { pick, onChange: vi.fn() })))
   }
   const order = (root: ParentNode) =>
     [...root.querySelectorAll('[data-slot$="pill"]')].map((el) => el.getAttribute('data-slot'))
@@ -542,7 +542,7 @@ describe('EnginePills layout="row" (#724)', () => {
 
   it.each([1280, 767, 360])('keeps Runner, Model, Effort in the DOM at a %ipx viewport, so focus order is the visual order (#492)', async (innerWidth) => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
-    const { container } = setup({ layout: 'row' })
+    const { container } = setup()
     await screen.findByRole('button', { name: /^Runner · / })
     const row = container.querySelector('[data-slot="engine-row"]')!
     expect(order(row)).toEqual(['runner-pill', 'model-pill', 'effort-pill'])

@@ -6,9 +6,10 @@ import { BesideProjectScope } from '@/api/project-scope-context'
 import { Button } from '@/components/ui/button'
 import { isOverlayOpen } from '@/lib/bare-keys'
 import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
-import { useNewTaskPanelBeside, useNewTaskPanelNavigation, useNewTaskPanelProject } from '@/lib/new-task-panel'
+import { useNewTaskPanelBeside, useNewTaskPanelItem, useNewTaskPanelNavigation, useNewTaskPanelProject } from '@/lib/new-task-panel'
+import { itemName, newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 
-export type NewTaskPanelFormProps = { projectId: string; onPickProject: (projectId: string) => void }
+export type NewTaskPanelFormProps = { projectId: string; item: NewTaskItem | null; onPickProject: (projectId: string) => void }
 
 interface NewTaskPanelProps {
   form: ComponentType<NewTaskPanelFormProps>
@@ -22,6 +23,7 @@ interface NewTaskPanelProps {
  *  history entry says whether it is open: lib/new-task-panel.tsx. */
 export function NewTaskPanel(props: NewTaskPanelProps) {
   const project = useNewTaskPanelProject()
+  const item = useNewTaskPanelItem()
   const navigation = useNewTaskPanelNavigation()
   const heldFocus = useRef(false)
   const { main } = props
@@ -35,8 +37,9 @@ export function NewTaskPanel(props: NewTaskPanelProps) {
   if (project === null || !navigation) return null
   return (
     <OpenPanel
-      key={project} {...props} project={project} heldFocus={heldFocus}
+      key={newTaskDraftId(project, item)} {...props} project={project} item={item} heldFocus={heldFocus}
       onClose={() => navigation.close()}
+      onGeneral={() => navigation.open(project, null)}
       onPickProject={(next) => { if (next !== project) navigation.openPage(next) }}
     />
   )
@@ -50,10 +53,12 @@ function focusRegion(region: HTMLElement | null) {
   region.focus({ preventScroll: true })
 }
 
-function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPickProject }: NewTaskPanelProps & {
+function OpenPanel({ form: Form, allProjects, project, item, heldFocus, onClose, onGeneral, onPickProject }: NewTaskPanelProps & {
   project: string
+  item: NewTaskItem | null
   heldFocus: RefObject<boolean>
   onClose: () => void
+  onGeneral: () => void
   onPickProject: (projectId: string) => void
 }) {
   const beside = useNewTaskPanelBeside()
@@ -75,16 +80,29 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
           data-slot="new-task-panel"
           role={beside ? 'region' : 'dialog'}
           aria-modal={beside ? undefined : true}
-          aria-label="New task"
+          aria-label={item ? `New task for ${itemName(item)}` : 'New task'}
           // `!`: the focus rule of styles/accessibility.css is in no layer. The panel has the focus only while it has no field.
           className={beside
             ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none!'
             : 'fixed inset-y-0 end-0 z-50 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none! md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
         >
           <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
-            <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
-              New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
-            </h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-lg font-semibold">
+                New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
+              </h2>
+              {item ? (
+                <p data-slot="new-task-item" className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                  <span title={item.title}>For {itemName(item)} ·</span>
+                  <button
+                    type="button" onClick={onGeneral}
+                    className="relative font-medium text-foreground underline decoration-dotted underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring after:absolute after:inset-x-0 after:inset-y-[min(0px,calc((100%-44px)/2))] after:content-['']"
+                  >
+                    Go to your general draft
+                  </button>
+                </p>
+              ) : null}
+            </div>
             <Button type="button" variant="outline" size="sm" aria-label="Close" onClick={onClose}>
               Close
               <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground max-md:hidden">Esc</kbd>
@@ -94,10 +112,10 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
             {project === 'default' ? <ProjectLoading /> : (
               <>
                 <BesideProjectScope projectId={project}>
-                  <Form projectId={project} onPickProject={onPickProject} />
+                  <Form projectId={project} item={item} onPickProject={onPickProject} />
                 </BesideProjectScope>
                 <p className="pt-4 text-xs text-muted-foreground">
-                  Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
+                  {item ? 'The number and the link of the item always go with the task. ' : null}Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
                 </p>
               </>
             )}

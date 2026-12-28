@@ -13,15 +13,17 @@ import {
   deriveHostIdFromApiBase, getActiveHostId, getMainApiBaseUrl, getRouterBasename,
   hostHomeHref, hostProjectHref, initHostContext, isHostPrefixed, parseHostFromPathname, resetHostContextForTests,
 } from '@/lib/host-context'
+import { githubTaskRef } from '@/lib/github-task'
 import { hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import {
   LAST_LOCATION_STORAGE_KEY, PROJECT_LOCATIONS_STORAGE_KEY,
   readStoredLastLocation, readStoredProjectLocation, writeStoredLastLocation, writeStoredProjectLocation,
 } from '@/lib/last-location'
+import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { readStoredFolds, TASK_LIST_FOLDS_STORAGE_KEY, writeStoredFolds } from '@/lib/use-task-list-folds'
 import { alreadyReloadedFor, reloadForVersion } from '@/lib/version-reload'
-import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from '@/routes/github/hand-to-agent-draft'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
+import { openFormDraft } from '@/routes/new-task-item-draft'
 import { FileEntryView } from '@/routes/task-git/file-preview'
 import { TaskLink } from '@/routes/task-thread/task-link'
 
@@ -73,21 +75,23 @@ describe('host-storage isolation', () => {
   })
 
   it('isolates per-server client state across local, host a, and host b', () => {
+    const item: NewTaskItem = { kind: 'issue', number: 1, title: 'One', url: 'https://github.com/o/r/issues/1' }
+    const itemForm = { id: newTaskDraftId('demo', item), projectId: 'demo', item }
     // Local
     writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/git' }); writeStoredProjectLocation({ projectId: 'demo', pathname: '/p/demo/skills' })
     writeDraft({ ...readDraft('demo'), text: 'local draft', runner: 'claude', planFirst: true }, 'demo')
     writeStoredFolds({ review: true })
-    writeFollowupSelection({ workflow: 'local-wf', skills: [] }); writeFollowupPrompt('https://github.com/o/r/issues/1', 'local prompt'); reloadForVersion('0.19.0', () => {})
+    writeDraft({ ...readDraft('demo'), text: 'local item draft' }, itemForm.id); reloadForVersion('0.19.0', () => {})
 
     // Host A
     setApiBaseUrl('/api/v1/hosts/host-a')
     expect(readStoredLastLocation()).toBeNull(); expect(readStoredProjectLocation('demo')).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', planFirst: false })
     expect(readStoredFolds()).toEqual({})
-    expect(readFollowupSelection().workflow).toBeNull(); expect(readFollowupPrompt('https://github.com/o/r/issues/1')).toBe(''); expect(alreadyReloadedFor('0.19.0')).toBe(false)
+    expect(openFormDraft(itemForm).text).toBe(githubTaskRef(item)); expect(alreadyReloadedFor('0.19.0')).toBe(false)
     writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/tasks/a1' })
     writeDraft({ ...readDraft('demo'), text: 'draft on a', runner: 'codex', model: 'gpt-5' }, 'demo')
     writeStoredFolds({ done: true })
-    writeFollowupSelection({ workflow: 'wf-a', skills: [{ id: 's-a' }] })
+    writeDraft({ ...readDraft('demo'), text: 'item draft on a' }, itemForm.id)
     const client = createQueryClient()
     const ref = { hostId: 'host-a', projectId: 'shop', kind: 'PR' as const, number: 7 }
     client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, { hosts: [
@@ -108,7 +112,7 @@ describe('host-storage isolation', () => {
     expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/demo/git'); expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain('/p/demo/skills')
     expect(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)).toContain('"review":true'); expect(readDraft('demo').text).toBe('local draft')
     setApiBaseUrl('/api/v1/hosts/host-a')
-    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' }); expect(readStoredFolds()).toEqual({ done: true }); expect(readFollowupSelection().workflow).toBe('wf-a')
+    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' }); expect(readStoredFolds()).toEqual({ done: true }); expect(openFormDraft(itemForm).text).toBe('item draft on a')
   })
 })
 

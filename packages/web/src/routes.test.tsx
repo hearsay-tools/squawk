@@ -1,3 +1,5 @@
+import { installApiRoutes, jsonResponse, pendingResponse } from '@/test/fetch-routes'
+import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
 import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -773,6 +775,31 @@ describe('the /p/default alias', () => {
     await waitFor(() => expect(routeName()).toBe('needs-you'), { timeout: 4000 })
     expect(currentPathname()).toBe('/p/default/needs-you')
   })
+})
+
+it.each(['default', BOOT])('keeps the failed project list stable on /p/%s/ until Tower retries', async project => {
+  const projects = vi.fn(() => jsonResponse({ error: 'Unavailable' }, 403))
+  const runs = vi.fn(() => jsonResponse([]))
+  const api = installApiRoutes([
+    { path: '/api/v1/projects', respond: projects },
+    { path: '/api/v1/workspace/config', respond: () => jsonResponse(WORKSPACE_CONFIG) },
+    { path: /^\/api\/v1\/p\/[^/]+\/run-summaries/, respond: runs },
+  ], { unmatched: pendingResponse })
+  try {
+    renderAt(`/p/${project}/`, { registry: null, health: null })
+    // The run list is read by the child, not the gate. Its mount must not retry the registry.
+    await waitFor(() => expect(runs).toHaveBeenCalled())
+    expect(projects).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert').textContent).toContain('Could not load decisions.')
+
+    projects.mockImplementation(() => jsonResponse(REGISTRY))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('region', { name: 'No remaining decisions' })
+    expect(currentPathname()).toBe(`/p/${BOOT}/needs-you`)
+    expect(projects).toHaveBeenCalledTimes(2)
+  } finally {
+    api.restore()
+  }
 })
 
 /** A deep link to a project this server never registered: the cockpit twin of the API's 404 —

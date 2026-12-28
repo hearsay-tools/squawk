@@ -153,7 +153,7 @@ Extend `packages/cezar/src/lint/no-plugin-feature-in-cockpit.ts` and `packages/c
 - **Capabilities:** `capabilities.webhooks` reads/destructuring and `useCapabilityAvailability('webhooks')` / `useCapabilityAvailable('webhooks')`.
 - **Paths, events, identifiers:** `/webhooks`, `/webhook/test`, `/agent-webhooks`, `/runs/:id/notify` (`/notify` run path), `'webhook.failed'`, `'webhook.dry-run'`, `'webhook.report'`, `webhooksAvailability`, `webhooksAvailable`, `useWebhooksAvailability`, `useNotifyRun`, `notifyRun`, `useNotifyWebhook`, `taskWebhooks`, `webhookLabel`, `webhookNames`, `ProjectWebhooksField`, `NotifyingStatus`, `HandoffDialog`, `run.notify` (`.notify` on run objects; keep `card.notify` allowed!).
 - **CSS:** `[data-slot="project-webhooks"]`, `[data-slot="webhook-card"]`, `[data-slot="handoff-dialog"]`, `[data-slot="notifying-status"]`, `[data-slot="task-row-notify"]`, `[data-slot="notify-webhook-toggle"]`.
-- **Explicitly allowed:** Core task handoff journal (`getRunHandoff`, `useRunHandoff`, `/runs/:id/handoff`, `Notes / handoff`), GitHub issue hand-to-agent (`gh-handoff-*`), and Supervisor Card `card.notify`.
+- **Explicitly allowed:** Core task handoff journal (`getRunHandoff`, `useRunHandoff`, `/runs/:id/handoff`, `Notes / handoff`) and Supervisor Card `card.notify`.
 
 ## Plan
 

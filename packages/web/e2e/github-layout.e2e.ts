@@ -3,10 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { clickInView, settleVisual, waitForSettledSample } from './visual-ready'
 import { dismissWithEscape } from './contrast'
 import { clearWithKeyboard } from './clear-field'
-import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
+import { artifactsDir, createGitHubFixture, DESKTOP, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 import { pathShown } from './route-shown'
-import { station } from './desktop-bar.testkit'
+import { NEW_TASK_PANEL, station } from './desktop-bar.testkit'
+import { openItemPanel, openSourceMenu, PANEL_PROMPT } from './new-task-panel.testkit'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
@@ -76,14 +77,14 @@ const ROW_SUMMARY = (number: number) => `(() => {
   const list = document.querySelector('[data-slot="gh-list"]');
   if (!row || !summary || summary.getAttribute('data-slot') !== 'gh-row-summary' || !list) return null;
   const open = summary.querySelector('[data-action="gh-row-open"]');
-  const handoff = summary.querySelector('[data-action="gh-row-handoff"], [data-action="gh-row-view-task"]');
-  if (!open || !handoff) return null;
+  const task = summary.querySelector('[data-action="gh-row-start"], [data-action="gh-row-view-task"]');
+  if (!open || !task) return null;
   const s = summary.getBoundingClientRect(), l = list.getBoundingClientRect();
   const main = document.querySelector('[data-slot="main"]');
   return {
     expanded: row.getAttribute('aria-expanded') === 'true',
     insideList: s.left >= l.left - 1 && s.right <= l.right + 1,
-    actionsTall: [open, handoff].every(el => el.getBoundingClientRect().height >= (innerWidth < 768 ? 44 : 28)),
+    actionsTall: [open, task].every(el => el.getBoundingClientRect().height >= (innerWidth < 768 ? 44 : 28)),
     overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
   };
 })()`
@@ -300,13 +301,15 @@ describe('the GitHub tab against the live dry-run server', () => {
   }, 60_000)
 })
 
-// #724: GitHub hand-off pills follow the Runner · Model · Effort layout New Task and Continue share.
+// #724: the New task panel of an item has the Runner · Model · Effort row that New Task and Continue share.
+/** The row is sized against this box, not the viewport. */
+const ROW_BOX = '[data-slot="composer-agent-options"]'
 const ENGINE_ROW_FACTS = `(() => {
-  const box = document.querySelector('[data-slot="engine-row-box"]');
-  const hand = document.querySelector('[data-slot="gh-hand"]');
+  const panel = document.querySelector('${NEW_TASK_PANEL}');
+  const box = panel?.querySelector('${ROW_BOX}');
   const slots = ['runner-pill', 'model-pill', 'effort-pill'];
   const rects = Object.fromEntries(slots.map(slot => [slot, document.querySelector('[data-slot="' + slot + '"]')?.getBoundingClientRect()]));
-  if (!box || !hand || slots.some(slot => !rects[slot])) return null;
+  if (!panel || !box || slots.some(slot => !rects[slot])) return null;
   const { 'runner-pill': runner, 'model-pill': model, 'effort-pill': effort } = rects;
   const near = (a, b) => Math.abs(a - b) <= 2;
   return {
@@ -320,7 +323,7 @@ const ENGINE_ROW_FACTS = `(() => {
     fullWidth: near(model.left, runner.left) && near(model.right, runner.right) && near(effort.left, runner.left) && near(effort.right, runner.right),
     labelsShown: slots.every(slot => /^(Runner|Model|Effort) · /.test(document.querySelector('[data-slot="' + slot + '"] [data-slot="picker-label"]')?.textContent ?? '')),
     minHeight: Math.min(runner.height, model.height, effort.height),
-    panelOverflow: hand.scrollWidth > hand.clientWidth,
+    panelOverflow: panel.scrollWidth > panel.clientWidth,
     pageOverflow: document.documentElement.scrollWidth > innerWidth,
   };
 })()`
@@ -352,13 +355,15 @@ const isStackedRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
 const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts => isStackedRow(f) && f.labelsShown
 
-async function openHandoffAt(viewport: { width: number; height: number }, theme: 'light' | 'dark') {
+async function openItemPanelAt(viewport: { width: number; height: number }, theme: 'light' | 'dark') {
   const gh = await api<GithubPayload>('/api/v1/github')
   const first = gh.issues[0]!
   browser.setViewport(viewport.width, viewport.height)
   await openGitHub(`/github/issues/${first.number}`)
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-hand"]') !== null`)
-  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.querySelector('[data-slot="gh-hand"]').scrollIntoView({block:'start'})`)
+  waitForThread(browser)
+  openItemPanel(browser)
+  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+  return first
 }
 
 // #795: observe settled layout independently of the expected row arrangement.
@@ -366,8 +371,8 @@ async function openHandoffAt(viewport: { width: number; height: number }, theme:
 const settledEngineRow = (expected: (f: EngineRowFacts | null) => f is EngineRowFacts): EngineRowFacts => {
   const facts = waitForSettledSample<EngineRowFacts>(browser, ENGINE_ROW_FACTS)
   browser.recordLayout('engine-row', {
-    hand: '[data-slot="gh-hand"]',
-    box: '[data-slot="engine-row-box"]',
+    panel: NEW_TASK_PANEL,
+    box: ROW_BOX,
     runner: '[data-slot="runner-pill"]',
     model: '[data-slot="model-pill"]',
     effort: '[data-slot="effort-pill"]',
@@ -376,15 +381,15 @@ const settledEngineRow = (expected: (f: EngineRowFacts | null) => f is EngineRow
   return facts
 }
 
-it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one row on a wide handoff panel, %s (#724)', async (theme) => {
-  await openHandoffAt(DESKTOP, theme)
+it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one row on a wide item panel, %s (#724)', async (theme) => {
+  await openItemPanelAt(DESKTOP, theme)
   const facts = settledEngineRow(isWideRow)
   expect(facts.domOrder).toEqual(WIDE_ORDER)
   browser.screenshot(`${artifactsDir}/github-engine-row-wide-${theme}.png`, { viewport: true })
 }, 60_000)
 
-it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one labelled full-width line each on a phone handoff panel, %s (#724)', async (theme) => {
-  await openHandoffAt(REVIEW_PHONE, theme)
+it.each(['light', 'dark'] as const)('puts Runner, Model and Effort on one labelled full-width line each on a phone item panel, %s (#724)', async (theme) => {
+  await openItemPanelAt(REVIEW_PHONE, theme)
   // DOM order is the visual order at every width, so Tab goes Runner, Model, Effort (#492).
   const facts = settledEngineRow(isCompactRow)
   expect(facts.domOrder).toEqual(WIDE_ORDER)
@@ -401,7 +406,7 @@ const LONG_RUNNER_LABEL = `(() => {
   return spans.length;
 })()`
 const EFFORT_FACTS = `(() => {
-  const box = document.querySelector('[data-slot="engine-row-box"]')?.getBoundingClientRect();
+  const box = document.querySelector('${ROW_BOX}')?.getBoundingClientRect();
   const effort = document.querySelector('[data-slot="effort-pill"]');
   const value = effort?.querySelector('[data-slot="picker-label"]');
   if (!box || !effort || !value) return null;
@@ -413,7 +418,7 @@ const EFFORT_FACTS = `(() => {
 })()`
 
 it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort value whole with a long runner label on a phone, %s', async (theme) => {
-  await openHandoffAt(REVIEW_PHONE, theme)
+  await openItemPanelAt(REVIEW_PHONE, theme)
   settledEngineRow(isCompactRow)
   expect(browser.evaluate(LONG_RUNNER_LABEL)).toBe(2)
   const facts = waitForSettledSample<{ insideBox: boolean; valueShown: boolean } | null>(browser, EFFORT_FACTS)
@@ -424,39 +429,29 @@ it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort val
 }, 60_000)
 
 // The phone case cannot tell the container query from the phone media query: both give the same
-// geometry. A desktop viewport whose handoff box is under 550px can: only the container query
+// geometry. A desktop viewport whose row box is under 550px can: only the container query
 // applies there. No desktop window makes the panel that narrow, so the test narrows it.
-it.each(['light', 'dark'] as const)('compacts the row when the handoff box is under 550px on a desktop-sized viewport, %s (#724)', async (theme) => {
-  await openHandoffAt(DESKTOP, theme)
-  browser.evaluate(`document.querySelector('[data-slot="gh-hand"]').style.maxWidth = '520px'`)
+it.each(['light', 'dark'] as const)('compacts the row when the box of the row is under 550px on a desktop-sized viewport, %s (#724)', async (theme) => {
+  await openItemPanelAt(DESKTOP, theme)
+  browser.evaluate(`document.querySelector('${ROW_BOX}').style.maxWidth = '520px'`)
   const facts = settledEngineRow((f): f is EngineRowFacts => isCompactRow(f) && f.innerWidth > 767)
   expect(facts.boxWidth).toBeLessThan(550)
   expect(facts.innerWidth).toBeGreaterThan(767)
   browser.screenshot(`${artifactsDir}/github-engine-row-narrow-box-${theme}.png`, { viewport: true })
 }, 60_000)
 
-it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ width, theme }))))('keeps handoff fields usable at $width / $theme', async ({ width, theme }) => {
-  const gh = await api<GithubPayload>('/api/v1/github')
-  const first = gh.issues[0]!
-  browser.setViewport(width, 1000)
-  await openGitHub(`/github/issues/${first.number}`)
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-hand"]') !== null`)
-  // The thread mounts after its own request and pushes the hand-off box down; its image grows it
-  // again when it loads. Scroll, measure and click only the final layout
-  // (hearsay-tools/squawk#3762, hearsay-tools/squawk#4561).
-  waitForThread(browser)
-  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.width = 'wide'; delete document.documentElement.dataset.density; document.querySelector('[data-slot="gh-hand"]').scrollIntoView({block:'start'})`)
-  // #724: the engine pills share New Task's row, so the geometry depends on the row's own width
-  // (>= 550px: one row; narrower, or a phone viewport: one labelled full-width pill per line).
+it.each([1440, 402, 360].flatMap(width => (['light', 'dark'] as const).map(theme => ({ width, theme }))))('keeps the fields of the item panel usable at $width / $theme', async ({ width, theme }) => {
+  const first = await openItemPanelAt({ width, height: 1000 }, theme)
+  browser.evaluate(`document.documentElement.dataset.width = 'wide'; delete document.documentElement.dataset.density`)
   const facts = browser.waitForStable<Record<string, boolean> | null>(`(() => {
-    const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
-    const prompt = rect('[data-slot="gh-custom-prompt"]'), workflow = rect('[data-slot="gh-workflow-trigger"]'), runner = rect('[data-slot="runner-pill"]'), model = rect('[data-slot="model-pill"]'), effort = rect('[data-slot="effort-pill"]'), account = rect('[aria-label="Account"]');
-    if (!prompt || !workflow || !runner || !model || !effort || !account) return null;
-    const compact = innerWidth <= 767 || rect('[data-slot="engine-row-box"]').width < 550;
+    const rect = selector => document.querySelector('${NEW_TASK_PANEL}')?.querySelector(selector)?.getBoundingClientRect();
+    const prompt = rect('textarea'), source = rect('[data-slot="source-pill"]'), runner = rect('[data-slot="runner-pill"]'), model = rect('[data-slot="model-pill"]'), effort = rect('[data-slot="effort-pill"]'), settings = rect('[data-slot="composer-execution-panel"]');
+    if (!prompt || !source || !runner || !model || !effort || !settings) return null;
+    const compact = innerWidth <= 767 || rect('${ROW_BOX}').width < 550;
     // Judged from geometry: Model sits below Runner exactly when the rule says the row is compact.
     return {
-      promptFirst: prompt.bottom < workflow.top,
-      rowBeforeAccount: Math.max(model.bottom, effort.bottom) < account.top,
+      promptFirst: prompt.bottom <= source.top,
+      rowBeforeSettings: Math.max(model.bottom, effort.bottom) < settings.top,
       // Model takes the row's flexible track, so it is wider than every sibling pill. A fixed ratio
       // to Effort would hang on the length of Effort's label, not on the layout.
       modelFillsRow: compact ? model.width >= Math.max(effort.width, runner.width) - 1 : model.width > Math.max(effort.width, runner.width),
@@ -467,7 +462,7 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
     holdMs: 200,
     matcher: (f) => f !== null,
   })
-  expect(facts).toEqual({ promptFirst: true, rowBeforeAccount: true, modelFillsRow: true, layoutMatchesWidth: true, overflow: false })
+  expect(facts).toEqual({ promptFirst: true, rowBeforeSettings: true, modelFillsRow: true, layoutMatchesWidth: true, overflow: false })
   expect(browser.evaluate(`(() => {
     const page = document.querySelector('[data-route="github"]');
     document.documentElement.dataset.width = 'narrow';
@@ -476,30 +471,20 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
     return Math.abs(page.getBoundingClientRect().width - narrow);
   })()`)).toBeLessThan(1)
 
-  // The page restores the previous case's draft, or the untouched pre-fill, which stores none.
-  // Type a key first so this item holds a stored draft in every case: the box drops it only when
-  // its state is empty (or the pre-fill), so the clear's wait cannot pass before the clear.
-  // Then clear with trusted keys so React state observes the clear, and type the draft.
-  const storedDraft = `Object.keys(localStorage).some(key => key.includes('cez-followup-prompt:') && localStorage.getItem(key) === 'Review this issue and keep this draft')`
-  const itemDraft = `Object.keys(localStorage).some(key => key.includes('cez-followup-prompt:') && key.endsWith('/issues/${first.number}'))`
-  browser.evaluate(`document.querySelector('[data-slot="gh-custom-prompt"]').focus()`)
-  browser.waitForFunction(`document.activeElement === document.querySelector('[data-slot="gh-custom-prompt"]')`)
+  // The draft of the previous case can be here. Empty it with trusted keys, so that the form's state
+  // sees the clear: the stored text shows that state. Then type the text.
+  const text = 'Review this issue and keep this draft'
+  const stored = (value: string) => `Object.entries(localStorage).some(([key, draft]) => key.includes('cez-new-task-draft:') && key.endsWith('/issues/${first.number}') && draft.includes(${JSON.stringify(value)}))`
   browser.press('x')
-  browser.waitForFunction(itemDraft)
-  clearWithKeyboard(browser, '[data-slot="gh-custom-prompt"]', `!${itemDraft}`)
-  browser.fill('[data-slot="gh-custom-prompt"]', 'Review this issue and keep this draft')
-  // The hand-off box stores what it holds as this item's draft: the stored draft shows that the
-  // box's state, not only the DOM, took the text.
-  browser.waitForFunction(storedDraft)
-  settleVisual(browser, '[data-route="github"]', { theme, width: 'wide', idle: true })
-  browser.screenshot(`${artifactsDir}/revised-github-handoff-${width}-${theme}.png`, { viewport: true })
-  openWorkflowMenu(browser)
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-workflow-menu"]') !== null`)
-  dismissWithEscape(browser, { content: '[data-slot="gh-workflow-menu"]', focus: '[data-slot="gh-workflow-trigger"]' })
-  expect(browser.waitForValue(
-    `document.querySelector('[data-slot="gh-custom-prompt"]').value`,
-    (value: string) => value === 'Review this issue and keep this draft',
-  )).toBe('Review this issue and keep this draft')
+  browser.waitForFunction(stored('x'))
+  clearWithKeyboard(browser, PANEL_PROMPT, stored('"text":""'))
+  browser.fill(PANEL_PROMPT, text)
+  browser.waitForFunction(stored(text))
+  settleVisual(browser, NEW_TASK_PANEL, { theme, width: 'wide', idle: true })
+  browser.screenshot(`${artifactsDir}/item-panel-${width}-${theme}.png`, { viewport: true })
+  openSourceMenu(browser)
+  dismissWithEscape(browser, { content: '[data-slot="source-menu"]', focus: `${NEW_TASK_PANEL} [data-slot="source-pill"]` })
+  expect(browser.waitForValue(`document.querySelector('${PANEL_PROMPT}')?.value`, (value: string) => value === text)).toBe(text)
 }, 90_000)
 
 // A refresh changes only the header's Refresh button. One sample per animation frame, across the

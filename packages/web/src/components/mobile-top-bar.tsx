@@ -59,7 +59,7 @@ export function useShellBack(): () => void {
 
 /** The pushed screen's bar: back, the tasks that wait elsewhere in the project, then whatever the
  *  routed view publishes into the slot (a task's title, state line and run actions, a GitHub
- *  item's title and its hand-off — see `mobile-run-bar.tsx`). */
+ *  item's title and its action — see `mobile-run-bar.tsx`). */
 export function PushedTopBar({ onSlot, othersWaiting }: {
   onSlot: (slot: HTMLElement | null) => void
   /** How many other tasks of the project need the user. Zero draws no chip. */

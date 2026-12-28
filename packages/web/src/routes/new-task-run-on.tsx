@@ -180,7 +180,7 @@ function targetOptionDesc(target: RunOnTarget): string | undefined {
 
 /** Controller for the root composer's Run on picker and draft-handoff start. */
 export function useRunOnHost(input: {
-  draftProjectId: string | null
+  draftId: string | null
   urlProjectId: string | undefined
   localProjects: readonly ProjectListEntry[]
   bootProject: string | null | undefined
@@ -214,7 +214,7 @@ export function useRunOnHost(input: {
   draftTextRef.current = input.draftText
   const targetsRef = useRef(targets)
   targetsRef.current = targets
-  const { draftProjectId, urlProjectId, submissionPending } = input
+  const { draftId, urlProjectId, submissionPending } = input
 
   const executeMove = useCallback(
     (target: RunOnTarget) => {
@@ -222,10 +222,10 @@ export function useRunOnHost(input: {
       setMoveError(null)
       const text = draftTextRef.current
       if (text.trim() !== '') {
-        const rootStored = persistDraft({ ...readDraft(draftProjectId), text }, draftProjectId)
+        const rootStored = persistDraft({ ...readDraft(draftId), text }, draftId)
         const persisted = rootStored && writeVerifiedHostDraftHandoff(target.hostId, target.project.id, {
           text,
-          rootProjectId: draftProjectId,
+          rootProjectId: draftId,
           rootUrlProjectId: urlProjectId ?? null,
         })
         if (!persisted) {
@@ -237,7 +237,7 @@ export function useRunOnHost(input: {
       }
       navigateToHost(hostNewTaskHref(target.hostId, target.project.id))
     },
-    [draftProjectId, submissionPending, urlProjectId],
+    [draftId, submissionPending, urlProjectId],
   )
 
   const selectHost = useCallback(

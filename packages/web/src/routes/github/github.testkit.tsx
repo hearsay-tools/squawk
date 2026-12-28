@@ -2,7 +2,7 @@ import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contra
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { expect, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
@@ -10,7 +10,6 @@ import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import type { GithubComment, GithubCommentsData, GithubData, GithubItem, HealthResponse, ProviderStatusResponse, Runner, WorkflowsResponse } from '@open-mercato/cezar-api-client'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { Toaster } from '@/components/ui/toaster'
-import { githubTaskRef } from '@/lib/github-task'
 import { GithubRoute } from './github'
 
 export const ISSUE_142: GithubItem = {
@@ -110,31 +109,6 @@ export const PROVIDERS_CONNECTED: ProviderStatusResponse = {
   providers: [
     { provider: 'claude', status: 'connected', enabled: true },
     { provider: 'codex', status: 'not-installed', enabled: true },
-    { provider: 'opencode', status: 'not-installed', enabled: true },
-  ],
-}
-
-/** One connected runner, the others disabled: the runner pill has nothing to choose or link to. */
-export const PROVIDERS_NONE_MISSING: ProviderStatusResponse = {
-  providers: [
-    { provider: 'claude', status: 'connected', enabled: true },
-    { provider: 'codex', status: 'disconnected', enabled: false },
-    { provider: 'opencode', status: 'disconnected', enabled: false },
-  ],
-}
-
-export const PROVIDERS_MULTI: ProviderStatusResponse = {
-  providers: [
-    { provider: 'claude', status: 'connected', enabled: true },
-    { provider: 'codex', status: 'connected', enabled: true },
-    { provider: 'opencode', status: 'disconnected', enabled: true },
-  ],
-}
-
-export const PROVIDERS_NONE: ProviderStatusResponse = {
-  providers: [
-    { provider: 'claude', status: 'disconnected', enabled: true },
-    { provider: 'codex', status: 'unknown', enabled: true },
     { provider: 'opencode', status: 'not-installed', enabled: true },
   ],
 }
@@ -290,23 +264,9 @@ export const detail = () => document.querySelector('[data-slot="gh-detail-inner"
 
 export const ghList = () => document.querySelector<HTMLElement>('[data-slot="gh-list"]')!
 
-export const promptField = () =>
-  document.querySelector<HTMLTextAreaElement>('[data-slot="gh-custom-prompt"]')!
-
-export const promptValue = () => promptField().value
-
 export async function changesRequested(sent: SentRequest[], n: number) {
   // bound: the lazy route chunk and its list queries load before the changes request goes out.
   await waitFor(() => expect(sent.map((request) => request.path)).toContain(`/api/v1/github/prs/${n}/changes`), { timeout: 10_000 })
-}
-
-export const BASE = githubTaskRef(ISSUE_142)
-
-export const baseWith = (extra: string) => `${BASE}\n\n${extra}`
-
-export async function openDetail(entry = '/github/issues/142') {
-  renderAt(entry)
-  await waitFor(() => expect(document.querySelector('[data-slot="gh-hand"]')).not.toBeNull())
 }
 
 export const health = (backends: readonly Runner[]): HealthResponse => ({
@@ -321,46 +281,6 @@ export const health = (backends: readonly Runner[]): HealthResponse => ({
   forge: null,
   capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations: false, preview: false },
 })
-
-export const MULTI_BACKEND = () => jsonResponse(health(['claude', 'codex']))
-
-export const SINGLE_BACKEND = () => jsonResponse(health(['claude']))
-
-export async function pickPill(slot: string, label: string) {
-  fireEvent.pointerDown(document.querySelector(`[data-slot="${slot}"]`)!)
-  // A discovery runner's options arrive with its catalog (#794), so wait for the labelled
-  // option rather than merely for the menu to open.
-  let option: HTMLElement | undefined
-  await waitFor(() => {
-    option = screen.getAllByRole('menuitemradio').find((o) => o.textContent?.includes(label))
-    expect(option).toBeDefined()
-  })
-  fireEvent.click(option as HTMLElement)
-}
-
-export const postedRun = (sent: readonly SentRequest[]) =>
-  sent.find((request) => request.method === 'POST' && request.path === '/api/v1/runs')?.body
-
-export const waitForAgentRunEnabled = () =>
-  waitFor(() =>
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: /Run agent on this/ }).disabled,
-    ).toBe(false),
-  )
-
-export async function selectSkill(name: string): Promise<void> {
-  const chip = `[data-slot="gh-skill-chip"][data-skill="${name}"]`
-  const opt = `[data-slot="gh-skill-option"][data-skill="${name}"]`
-  if (!document.querySelector(chip) && !document.querySelector(opt)) {
-    fireEvent.click(document.querySelector('[data-slot="gh-skills-trigger"]')!)
-  }
-  await waitFor(() => {
-    if (document.querySelector(chip)) return
-    const node = document.querySelector<HTMLElement>(opt)
-    if (node) fireEvent.click(node)
-    throw new Error(`skill "${name}" not selected yet`)
-  })
-}
 
 /** Open item #`number`'s detail page from wherever the route is: Back to the list when a detail
  *  is open, then the row's summary, then its Open link. */

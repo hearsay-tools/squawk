@@ -14,12 +14,13 @@ import { CenteredState } from '@/components/centered-state'
 import { GithubItemDetail } from '@/components/github-item-detail'
 import { ReadingPage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
+import { isFinishedOrArchived } from '@/lib/task-groups'
 import { taskItemTabs, taskReferences } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
 import { GitTabLoadError } from '../task-git/git-tab-loading'
-import { HandToAgent } from '../github/hand-to-agent'
-import { useHandToAgentState } from '../github/use-hand-to-agent-state'
+import { ItemStartAction } from '../github/item-start-action'
+import { useGithubTasks, useItemTask } from '../github/use-github-row-tasks'
 import { TaskGithubItemLoading } from './task-github-loading'
 
 const KIND_LABEL = { issue: 'Issue', pr: 'Pull request' } as const
@@ -183,23 +184,27 @@ function ItemNotFound({ label, repoBase }: { label: string; repoBase: string | u
       icon={<SearchXIcon />}
       tone="neutral"
       heading="h2"
-      title={`${label} was not found in ${repoName(repoBase)}`}
+      title={`${label} was not found in ${repoPath(repoBase) ?? 'this repository'}`}
       subtitle="It may have been deleted, or the number points at a different repository."
     />
   )
 }
 
 function ItemLoaded({
-  kind,
+  run,
+  repo,
   item,
   labelColors,
   checks,
 }: {
-  kind: 'issue' | 'pr'
+  run: ApiRun
+  repo: string | undefined
   item: GithubItem
   labelColors: Record<string, string> | undefined
   checks: GithubItem['checks']
 }) {
+  // This page is the page of its own task, so only another one counts.
+  const task = useItemTask(item, useGithubTasks(repo, run.id))
   return (
     // The detail's own padding is the GitHub pane's; nudged so its edge lines up with the header's.
     <div className="min-w-0 px-0.5 md:px-2">
@@ -209,9 +214,8 @@ function ItemLoaded({
         checks={checks}
         backLink={null}
         subNav={null}
-      >
-        {kind === 'issue' ? <IssueHandToAgent key={item.url} item={item} /> : null}
-      </GithubItemDetail>
+        headerAction={<ItemStartAction item={item} task={task} quiet={!isFinishedOrArchived(run)} />}
+      />
     </div>
   )
 }
@@ -277,7 +281,8 @@ function ItemBody({
     {hasPr && checksQuery.data?.sync?.status !== 'fresh' && <GithubSync label="Checks" sync={checksQuery.data?.sync} pending={checksQuery.isFetching}
       retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })} />}
     <ItemLoaded
-      kind={kind}
+      run={run}
+      repo={repoPath(repoBase)}
       item={data.item}
       labelColors={data.labelColors}
       checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
@@ -286,31 +291,12 @@ function ItemBody({
   )
 }
 
-/** `owner/repo` of the project's repository, for the not-found sentence. */
-function repoName(repoBase: string | undefined): string {
-  if (!repoBase) return 'this repository'
+/** `owner/repo` of the project's repository. */
+function repoPath(repoBase: string | undefined): string | undefined {
+  if (!repoBase) return undefined
   try {
-    return new URL(repoBase).pathname.split('/').filter(Boolean).slice(0, 2).join('/') || 'this repository'
+    return new URL(repoBase).pathname.split('/').filter(Boolean).slice(0, 2).join('/') || undefined
   } catch {
-    return 'this repository'
+    return undefined
   }
-}
-
-/** Mount catalogs only for a successfully loaded issue, never a PR or an unavailable item. */
-function IssueHandToAgent({ item }: { item: GithubItem }) {
-  const state = useHandToAgentState()
-  return <HandToAgent
-    key={item.url}
-    item={item}
-    workflows={state.workflows.data?.workflows ?? []}
-    skills={state.skillList}
-    workflow={state.workflow}
-    onWorkflowChange={state.setWorkflow}
-    selectedSkills={state.selectedSkills}
-    onSkillsChange={state.setSelectedSkills}
-    engine={state.engine}
-    onEngineChange={state.setEngine}
-    queuedRunId={state.queued.get(item.url) ?? null}
-    onQueued={state.onQueued}
-  />
 }

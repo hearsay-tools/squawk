@@ -52,7 +52,7 @@ function TemplateRowSummary({ template }: { template: PromptTemplate }) {
 /**
  * Settings → Prompt templates (#413): "add the settings pane for editing these prompt templates
  * so I can make sure it always start as I wanted" — the issue's own words. The list here is
- * exactly the one task creation and GitHub hand-over read
+ * exactly the one New task and the start_task card read
  * (`PromptTemplateMenu` / `normalizePromptTemplates`), so an edit here reshapes both at once.
  *
  * Zero-config: an untouched repo shows `DEFAULT_PROMPT_TEMPLATES` with nothing persisted yet.
@@ -284,7 +284,7 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
 /**
  * "Apply automatically with…" — assigns a template to skills. Multi-select (toggling keeps the
  * popover open, because wiring a template to a few skills is several toggles), searchable, and
- * grouped Project-first (#377) — the same cmdk grammar as the GitHub hand-over's skills picker,
+ * grouped Project-first (#377) — the same cmdk grammar as New task's skill picker,
  * so this reads as the same control rather than a second dialect of it.
  *
  * Renders a disabled trigger, not nothing, when no skills are discovered: "there are no skills to

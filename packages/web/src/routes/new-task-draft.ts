@@ -13,8 +13,8 @@ import type { DraftTaskSource as TaskSource } from './new-task-form'
  * fresher `lastTask` from the server. Images are deliberately NOT persisted (multi-MB base64
  * would blow the ~5 MB localStorage quota); everything the pickers hold is.
  *
- * Every entry point takes the project the draft belongs to (multi-project spec, step 3.4) —
- * see `storageKey` below for what scopes what.
+ * Every entry point takes the id of the draft (`newTaskDraftId`): the project, or an issue or a pull
+ * request in it — see `storageKey` below for what scopes what.
  */
 export interface NewTaskDraft {
   text: string
@@ -538,6 +538,39 @@ export function claimMountedDraft(
     }
   }
   writeDraft(next, projectId)
+}
+
+/** Did the last write not reach localStorage? Then the draft is in this page only. */
+export function draftUnsaved(projectId: string | null = null): boolean {
+  return stored.get(storageKey(projectId)) === false
+}
+
+/** Was this draft ever written, here or in another window? */
+export function hasDraft(projectId: string | null): boolean {
+  if (draftUnsaved(projectId)) return true
+  try {
+    return localStorage.getItem(storageKey(projectId)) !== null
+  } catch {
+    return false
+  }
+}
+
+/** Show a draft that the user did not change yet. It leaves nothing in the storage. */
+export function cacheDraft(next: NewTaskDraft, projectId: string | null): void {
+  cache.set(storageKey(projectId), { ...next })
+}
+
+/** Remove a draft. */
+export function dropDraft(projectId: string | null): void {
+  const key = storageKey(projectId)
+  revisions.set(key, draftRevision(projectId) + 1)
+  cache.delete(key)
+  stored.delete(key)
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // Storage disabled: there was only the cache.
+  }
 }
 
 export function writeDraft(next: NewTaskDraft, projectId: string | null = null): void {

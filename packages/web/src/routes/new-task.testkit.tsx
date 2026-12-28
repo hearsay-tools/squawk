@@ -8,7 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import type { AgentProfilesResponse, ConfigResponse, HealthResponse, ProviderStatusResponse, RepoResponse, WorkspaceConfigResponse, WorkflowsResponse } from '@open-mercato/cezar-api-client'
 import { Toaster } from '@/components/ui/toaster'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
-import { answerFixture, answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
+import { answerFixture, answerFromRoutes, jsonResponse, type FetchRoute, type JsonFixture } from '@/test/fetch-routes'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { readDraft, writeDraft } from './new-task-draft'
@@ -179,6 +179,13 @@ export function deferredJson<T>() {
   }
 }
 
+/** An answer that lands only when the test releases it, for every request that waits for it. */
+export function heldJson(payload: unknown) {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => { release = resolve })
+  return { fetch: async () => { await released; return jsonResponse(payload) }, release }
+}
+
 export function serve(overrides: {
   health?: HealthResponse | (() => Promise<Response>)
   /** `GET /api/v1/runners`, or a delayed answer for the pickers' loading state. */
@@ -191,10 +198,10 @@ export function serve(overrides: {
   providerStatusStatus?: number
   models?: unknown
   skills?: Skill[]
-  workflows?: WorkflowsResponse
+  workflows?: JsonFixture<WorkflowsResponse>
   /** `GET /api/v1/repo` — a payload, or a handler for a delayed answer. */
   repo?: RepoResponse | (() => Promise<Response>) | undefined
-  uiState?: Record<string, unknown>
+  uiState?: JsonFixture<Record<string, unknown>>
   /** Non-2xx `GET /api/v1/ui-state` answers (the query-errored path: `data` stays undefined). */
   uiStateStatus?: number
   createRun?: unknown
@@ -250,7 +257,7 @@ export function serve(overrides: {
     { path: '/api/v1/models?runner=claude', respond: () => jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false }) },
     { path: '/api/v1/models?runner=codex', respond: () => jsonResponse(data.models) },
     { path: /\/api\/v1\/runner-skills\?runner=/, respond: () => jsonResponse({ runner: 'claude', skills: data.skills, problems: [], source: 'live' }) },
-    { method: 'GET', path: '/api/v1/workflows', respond: () => jsonResponse(data.workflows) },
+    { method: 'GET', path: '/api/v1/workflows', respond: () => answerFixture(data.workflows) },
     {
       method: 'POST',
       path: '/api/v1/workflows',
@@ -262,7 +269,7 @@ export function serve(overrides: {
     },
     { method: 'POST', path: '/api/v1/plan', respond: () => answerFixture(data.plan) },
     { path: '/api/v1/repo', respond: () => answerFixture(data.repo) },
-    { method: 'GET', path: '/api/v1/ui-state', respond: () => jsonResponse(data.uiState, data.uiStateStatus) },
+    { method: 'GET', path: '/api/v1/ui-state', respond: () => answerFixture(data.uiState, data.uiStateStatus) },
     { method: 'PUT', path: '/api/v1/ui-state', respond: ({ body }) => jsonResponse(body ?? {}) },
     { method: 'POST', path: '/api/v1/runs', respond: () => answerFixture(data.createRun, data.createRunStatus) },
     {

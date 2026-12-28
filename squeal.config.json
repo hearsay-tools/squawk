@@ -389,6 +389,7 @@
     "packages/web/e2e/{hangar,multi-host-all-tasks,multi-host-run-on,multi-host-search-signals,phone-task-list-swipe,remote-settings-admin}.e2e.ts": ["packages/cezar/src/features/hosts/**"],
     "packages/web/e2e/{live-preview,preview-agent-cdp,preview-density,preview-graphics,preview-leak-detection}.e2e.ts": ["packages/cezar/src/features/preview/**"],
     "packages/web/e2e/multi-host-cockpit.e2e.ts": ["packages/cezar/src/features/hosts/**","packages/cezar/src/features/preview/**"],
+    "packages/web/e2e/new-task-panel.e2e.ts": ["packages/cezar/src/features/github/**"],
     "packages/web/e2e/new-task.e2e.ts": ["packages/cezar/src/features/github/**","packages/cezar/src/features/pull-requests/**","plugins/reports/{build.mjs,src/**}"],
     "packages/web/e2e/{peer-conversation,worker-conversation}.e2e.ts": ["packages/cezar/src/features/conversations/**","packages/cezar/src/features/workers/**"],
     "packages/web/e2e/pending-question.e2e.ts": ["packages/cezar/src/features/activity/**","packages/cezar/src/features/workers/**"],

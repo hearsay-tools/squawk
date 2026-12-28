@@ -41,6 +41,7 @@ import {
   useNewTaskContent,
   type NewTaskContent,
 } from '@/lib/new-task-content'
+import type { NewTaskItem } from '@/lib/new-task-item'
 import { orderProjects } from '@/lib/project-order'
 import { useProjectOrder } from '@/lib/use-project-order'
 import { cn } from '@/lib/utils'
@@ -50,7 +51,7 @@ import {
   routeRunMode,
   useAccountSelection,
   useEngineSelection,
-  useFormContentKey,
+  useFormDraft,
   useNewTaskDeepLink,
   useNewTaskDraft,
   useNewTaskSubmit,
@@ -58,10 +59,12 @@ import {
   usePromptTemplates,
   takeFiles,
   useFocusAfterRequest,
+  useFormUse,
   useProviderReadyFocus,
   useSourceSelection,
 } from './new-task-controller'
-import { composerRunModeNote, draftStored, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
+import { composerRunModeNote, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
+import { isFormDraftKept, taskText } from './new-task-item-draft'
 import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
 import { parseNewTaskParams } from './new-task-params'
 import {
@@ -76,7 +79,7 @@ import './new-task.css'
 
 const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
 
-/** What the composer says and does in each run mode (`Start | Plan first`, #383). */
+/** What the composer says and does in each run mode (`Start | Plan first`, open-mercato/cezar#383). */
 const COMPOSER_MODE = {
   start: {
     pendingLabel: 'Starting task…',
@@ -97,6 +100,8 @@ interface NewTaskFormProps {
   surface: 'page' | 'panel'
   /** The project by name. Undefined only in a test of the form without one. */
   projectId: string | undefined
+  /** The issue or pull request that the task is for. Null for the general draft. */
+  item: NewTaskItem | null
   /** The query of `/new?skill=&ref=`. It prefills the composer; it never starts a task. */
   link: URLSearchParams
   onPickProject: (projectId: string) => void
@@ -107,7 +112,7 @@ export function NewTaskRoute() {
   const [search] = useSearchParams()
   const { projectId } = useParams()
   const navigate = useNavigate()
-  const { plan } = useNewTaskContent(useFormContentKey(projectId))
+  const { plan } = useNewTaskContent(useFormDraft(projectId).contentKey)
   return (
     <FormPage
       route="new"
@@ -119,6 +124,7 @@ export function NewTaskRoute() {
       <NewTaskForm
         surface="page"
         projectId={projectId}
+        item={null}
         link={search}
         // An explicit `/p/<id>` target: the scoped navigate wrapper passes already
         // scoped paths through untouched, so this is a genuine cross-project jump.
@@ -131,8 +137,8 @@ export function NewTaskRoute() {
 const NO_LINK = new URLSearchParams()
 
 /** The form beside the page. The host gives it the scope of `projectId`. */
-export function NewTaskPanelForm({ projectId, onPickProject }: Pick<NewTaskFormProps, 'onPickProject'> & { projectId: string }) {
-  return <NewTaskForm surface="panel" projectId={projectId} link={NO_LINK} onPickProject={onPickProject} />
+export function NewTaskPanelForm({ projectId, item, onPickProject }: Pick<NewTaskFormProps, 'item' | 'onPickProject'> & { projectId: string }) {
+  return <NewTaskForm surface="panel" projectId={projectId} item={item} link={NO_LINK} onPickProject={onPickProject} />
 }
 
 /** The focus of the form: on the plan while the user reviews it, else on the prompt. */
@@ -149,13 +155,13 @@ function useFormFocus(contentKey: string) {
 
 /**
  * The New task form: the editor with its model and effort, and the execution settings, beside it
- * where the width allows. In plan-first mode (#383, the `Start | Plan first` segment) submit runs
+ * where the width allows. In plan-first mode (open-mercato/cezar#383, the `Start | Plan first` segment) submit runs
  * `POST /api/plan` and opens the review (plan-review.tsx) instead of starting a run.
  *
  * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx, and
  * what outlives the form in lib/new-task-content.ts.
  */
-function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: NewTaskFormProps) {
+function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProject }: NewTaskFormProps) {
   const agentOptionsRef = useRef<HTMLDivElement>(null)
 
   // The form's project (multi-project spec, step 3.4):
@@ -164,9 +170,12 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   //    unmounted in a standalone component test. It keys the draft
   //    (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const draftProjectId = useProjectScope().projectId
-  const contentKey = useFormContentKey(urlProjectId)
+  //  - `form` is the draft that the two show: the general one, or that of the item.
+  const form = useFormDraft(urlProjectId, item)
+  const { contentKey } = form
   const { attachments, task } = useNewTaskContent(contentKey)
   const { composerRef, planRef, focusPrompt } = useFormFocus(contentKey)
+  const { used, onUse } = useFormUse()
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -185,6 +194,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   const {
     draft,
     update,
+    edits,
     clearStarted,
     submissionPending,
     submittingDraft,
@@ -195,25 +205,27 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
     clearArrivalError,
     confirmArrival,
     cancelArrival,
-  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId, contentKey, useNewTaskContent(contentKey))
+  } = useNewTaskDraft(form, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey))
   // `update` writes the draft before it sets state, so this render sees the latest write.
-  const persisted = draftStored(draftProjectId)
+  const persisted = isFormDraftKept(form)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
-  const composer = useComposerOptions(urlProjectId, draft.planFirst)
+  const composer = useComposerOptions(urlProjectId, draft.planFirst, item)
+  // The other host does not know the item, so its reference goes with the text.
+  const movedText = taskText(item, draft.text)
   const runOn = useRunOnHost({
-    draftProjectId,
+    draftId: form.id,
     urlProjectId,
     localProjects: composer.projectList,
     bootProject: composer.bootProject,
-    draftText: draft.text,
+    draftText: movedText,
     draftSource: source,
     attachmentCount: attachments.length,
     submissionPending,
   })
-  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, submissionPending, update })
+  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
   useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
@@ -221,10 +233,9 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
   const { plan, setPlan, running, error, clearError, submit, startPlanned } = useNewTaskSubmit({
-    contentKey,
+    form,
     surface,
     draft,
-    draftProjectId,
     engine,
     agentProfile: accounts.agentProfile,
     accountsSettled: accounts.accountsSettled,
@@ -237,7 +248,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
     clearStarted,
   })
   useFocusAfterRequest(running)
-  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
+  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
 
   const { providers, providersReady } = engine
   const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
@@ -247,7 +258,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
 
   return (
-    <div data-new-task-form={surface}>
+    <div data-new-task-form={surface} {...onUse}>
       <OptionReview {...composer.review} locked={running !== null} />
       <NoAnswerYet running={running} />
       <div
@@ -284,10 +295,8 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
           skillRunner={engine.displayRunner}
           skillAccount={accounts.agentProfile}
           // The project pill leads the row (mockup new-task-project.html): everything to its right is
-          // resolved against it. With one project it offers nothing.
-          footerScope={composer.projectList.length > 1 && urlProjectId !== undefined ? (
-            <ProjectPill projects={composer.projectList} projectId={urlProjectId} onPick={onPickProject} />
-          ) : null}
+          // resolved against it. With one project it offers nothing, and an item has one project.
+          footerScope={item === null ? <ProjectPill projects={composer.projectList} projectId={urlProjectId} onPick={onPickProject} /> : null}
           footerStart={
             <ComposerFooterStart
               templates={templates}
@@ -361,7 +370,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
       ) : null}
       <RunOnLeaveBehindDialog
         pending={runOn.pendingLeaveBehind}
-        draftText={draft.text}
+        draftText={movedText}
         attachmentCount={attachments.length}
         draftSource={source}
         onCancel={runOn.cancelLeaveBehind}
@@ -548,13 +557,14 @@ function ProjectPill({
   onPick,
 }: {
   projects: readonly ProjectListEntry[]
-  projectId: string
+  projectId: string | undefined
   onPick: (projectId: string) => void
 }) {
   const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const { order } = useProjectOrder()
   const selected = projects.find((project) => project.id === projectId)
   const matched = matchProjects(orderProjects(projects, order), search)
+  if (projects.length <= 1 || projectId === undefined) return null
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -823,8 +833,7 @@ function GlobalGroup({ global, skillItem }: {
  *
  * `null` — no skill, no workflow — is a first-class state rather than a hidden default. It is
  * what a fresh `/new` opens on, and there are three ways back to it: the "No skill" row at the
- * head of the list, picking the selected row again (the toggle the GitHub hand-off's workflow
- * row already had — this picker was the one that swallowed the second click), and Backspace or
+ * head of the list, picking the selected row again, and Backspace or
  * Delete on the focused pill. Before that the only exit was picking the `quick-task`
  * WORKFLOW, which reads as a third mode to learn rather than as "none of the above" — the
  * report this fixes was a user hunting for it. The pill has no clear button of its own: like

@@ -17,8 +17,8 @@ import { multiWordFilter } from '@/lib/skills'
 import { cn } from '@/lib/utils'
 
 /**
- * "Insert a template" — the trigger shared by the GitHub hand-over
- * (`routes/github/hand-to-agent.tsx`) and New task (`routes/new-task.tsx`). Picking one calls
+ * "Insert a template" — the trigger shared by New task (`routes/new-task.tsx`)
+ * and the start_task card (`components/card-views/task-launch-view.tsx`). Picking one calls
  * `onInsert` with the snippet text; the composer decides where it lands (caret position via
  * `lib/prompt-templates.ts#insertTemplate`).
  *

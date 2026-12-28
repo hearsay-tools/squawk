@@ -38,7 +38,7 @@ import {
   SHARED_IDENTITY,
   waitForRunOnPill,
 } from './new-task-run-on.testkit'
-import { pillReady, PROVIDERS_NONE, textarea } from './new-task.testkit'
+import { heldJson, pillReady, PROVIDERS_NONE, sourcePill, textarea, WORKFLOWS } from './new-task.testkit'
 
 beforeEach(() => {
   resetDraft()
@@ -409,6 +409,30 @@ describe('Run on arrival at the host composer', () => {
     await waitFor(() => expect(textarea().value).toContain('Moved text'))
     expect(screen.queryAllByRole('button', { name: 'Remove notes.txt' })).toHaveLength(files)
     expect(screen.queryAllByText('The file of your earlier task was removed.')).toHaveLength(1 - files)
+  })
+
+  it.each([
+    ['cleared', ''],
+    ['typed', 'My own text'],
+  ])('a moved text that the user %s stays so when the skills and workflows land late', async (_name, text) => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    seedDraftStorage('remote-b', null, { text: 'Live host draft', source: { source: 'skill', ref: 'om-fix' } })
+    writeVerifiedHostDraftHandoff('remote-b', 'remote-proj', { text: 'Moved text', rootProjectId: null, rootUrlProjectId: 'local-app' })
+    const workflows = heldJson(WORKFLOWS)
+    serveRunOn({
+      hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')], workflows: workflows.fetch,
+      uiState: { promptTemplates: [{ id: 'fix', label: 'Fix rules', text: 'Follow the fix rules.', skills: ['om-fix'] }] },
+    })
+    renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: null })
+    fireEvent.click((await screen.findByRole('alertdialog')).querySelector('[data-slot="run-on-append"]')!)
+    await waitFor(() => expect(textarea().value).toBe('Live host draft\n\nMoved text'))
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    fireEvent.change(textarea(), { target: { value: text } })
+    expect((sourcePill() as HTMLButtonElement).disabled).toBe(true)
+    workflows.release()
+    await pillReady('om-fix')
+    expect(textarea().value).toBe(text)
+    expect(readDraftStorage('remote-b', null)?.text).toBe(text)
   })
 
   it('keeps handoff and root draft and shows an error when host localStorage write fails on arrival', async () => {

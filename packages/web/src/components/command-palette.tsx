@@ -13,7 +13,7 @@ import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
-import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
+import { isNewTaskPanelCovered, useNewTaskPanelNavigation } from '@/lib/new-task-panel'
 import { scopeTo, useActiveProjectId, useIsOpen, useNavigate, useProjectPath } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
@@ -41,7 +41,7 @@ import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
-import { isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
+import { useBareKeys } from '@/lib/bare-keys'
 import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
@@ -337,14 +337,6 @@ export function orderProjects(
   ]
 }
 
-/** Would the New task panel open behind a dialog or a menu? Not counted: the panel itself, which takes
- *  the focus, and the palette, which closes first. */
-const newTaskIsCovered = () => isOverlayOpen(
-  document,
-  document.querySelector('[data-slot="new-task-panel"]'),
-  document.querySelector('[data-slot="dialog-content"]:has([cmdk-root])'),
-)
-
 export function CommandPalette({
   canCreateTask = true,
   onNavigateHostHref = (href: string) => window.location.assign(href),
@@ -362,7 +354,7 @@ export function CommandPalette({
   const newTask = React.useCallback(() => {
     if (!canCreateTask) return
     setOpen(false)
-    if (newTaskIsCovered()) return
+    if (isNewTaskPanelCovered()) return
     const leaves = !atNewTask && (panel?.leavesPage(toScoped('/new')) ?? true)
     if (!leaves || !unsavedInputBlocksKey()) navigate('/new')
   }, [canCreateTask, navigate, atNewTask, panel, toScoped])
@@ -754,7 +746,7 @@ function paletteResults({ search, answeredSearch, searching, recentlyFinished, g
             value="new task"
             data-slot="palette-view"
             data-nav-to="/new"
-            onSelect={() => { if (newTaskIsCovered()) close(); else go('/new') }}
+            onSelect={() => { if (isNewTaskPanelCovered()) close(); else go('/new') }}
           >
             <PlusIcon aria-hidden="true" />
             New task

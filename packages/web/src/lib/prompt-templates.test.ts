@@ -9,7 +9,6 @@ import {
   makeTemplateId,
   normalizePromptTemplates,
   resolveAutoApply,
-  resolveInsertCaret,
   templatesForSkills,
   type PromptTemplate,
 } from './prompt-templates'
@@ -172,83 +171,6 @@ describe('insertTemplate', () => {
   })
 })
 
-describe('resolveInsertCaret', () => {
-  const base = 'Fix GitHub issue #1'
-  const edited = `${base}\n\nAlso add tests.`
-
-  it('an untouched pre-filled box appends, even when the textarea reports caret 0', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: base,
-        base,
-        selectionStart: 0,
-        focused: false,
-        remembered: null,
-      }),
-    ).toBe(base.length)
-  })
-
-  it('a focused box uses the live caret', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: edited,
-        base,
-        selectionStart: 5,
-        focused: true,
-        remembered: edited.length,
-      }),
-    ).toBe(5)
-  })
-
-  it('an unfocused box with a mid-text live caret keeps it (#524)', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: 'ALPHA OMEGA',
-        base,
-        selectionStart: 5,
-        focused: false,
-        remembered: null,
-      }),
-    ).toBe(5)
-  })
-
-  it('an unfocused box that reports caret 0 uses the caret remembered from the last insert (#221)', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: edited,
-        base,
-        selectionStart: 0,
-        focused: false,
-        remembered: edited.length,
-      }),
-    ).toBe(edited.length)
-  })
-
-  it('an unfocused edited box with caret 0 and no remembered caret appends', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: edited,
-        base,
-        selectionStart: 0,
-        focused: false,
-        remembered: null,
-      }),
-    ).toBe(edited.length)
-  })
-
-  it('a remembered caret of 0 is honoured as an intentional start insert', () => {
-    expect(
-      resolveInsertCaret({
-        prompt: edited,
-        base,
-        selectionStart: 0,
-        focused: false,
-        remembered: 0,
-      }),
-    ).toBe(0)
-  })
-})
-
 // ---- skill assignment + auto-apply (#413 follow-up) ---------------------------------------------
 
 const ADD_TESTS: PromptTemplate = { id: 'a', label: 'A', text: 'Add tests.', skills: ['om-fix'] }
@@ -347,7 +269,7 @@ describe('resolveAutoApply', () => {
     expect(resolveAutoApply('', typed.applied, 'AUTO')).toEqual({ text: 'AUTO', applied: 'AUTO' })
   })
 
-  // `base` — the GitHub hand-off's pre-filled item reference (#524).
+  // `base` — the reference of an issue or a pull request (#524).
   describe('with a pre-filled base', () => {
     it('stacks auto-applied text BELOW the base instead of wiping it', () => {
       expect(resolveAutoApply('BASE', '', 'AUTO', 'BASE')).toEqual({

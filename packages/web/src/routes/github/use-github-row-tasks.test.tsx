@@ -1,0 +1,149 @@
+import { focusManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import type { RunRecord } from '@open-mercato/cezar-api-client'
+import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { useProjectRuns } from '@/api/queries'
+import { newTaskContentKey, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
+import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
+import { runStatusPresentation } from '@/lib/status-semantics'
+import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
+import { summaryOf } from '@/test/run-summary-fixture'
+
+import { canStartTask, useGithubTasks, useItemTask } from './use-github-row-tasks'
+
+const REPO = 'acme/shop'
+const ISSUE: NewTaskItem = { kind: 'issue', number: 7, title: 'Header jumps', url: `https://github.com/${REPO}/issues/7` }
+const PR: NewTaskItem = { ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr, url: `https://github.com/${REPO}/pull/7` }
+const LIST = ['default', 'runs', 'list']
+
+const run = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
+  id, title: id, task: id, workflow: 'quick-task', status: RUN_STATUS.running, createdAt: new Date(Date.UTC(2026, 9, 1)).toISOString(),
+  tokensUsed: 0, archived: false, steps: [], ...over,
+})
+const ofIssue = (id: string, over: Partial<RunRecord> = {}) => run(id, { issueNumber: 7, ...over })
+const shown = (record: RunRecord, finished: boolean) => ({ runId: record.id, status: runStatusPresentation(record), finished })
+const queued = { runId: 'new', status: null, finished: false }
+
+let client: QueryClient
+let routes: InstalledApiRoutes
+beforeEach(() => {
+  client = createQueryClient()
+  routes = installApiRoutes([], { unmatched: pendingResponse })
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  resetNewTaskContent()
+  routes.restore()
+})
+
+const list = (...runs: RunRecord[]) => act(async () => {
+  client.setQueryData(LIST, runs.map(summaryOf))
+  // bound: the query cache tells its readers in a timer of 0 ms.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+})
+const started = (item: NewTaskItem, listed: boolean) => act(() => updateNewTaskContent(newTaskContentKey(newTaskDraftId('default', item)), { started: { runId: 'new', listed } }))
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+const show = (item: NewTaskItem, except?: string) => renderHook(() => useItemTask(item, useGithubTasks(REPO, except)), { wrapper }).result
+
+it('is the newest live task of an issue, and can start the next one when it is over', async () => {
+  const old = ofIssue('old')
+  const done = ofIssue('done', { status: RUN_STATUS.done, createdAt: new Date(Date.UTC(2026, 9, 2)).toISOString() })
+  await list(old, done, ofIssue('archived', { archived: true, createdAt: new Date(Date.UTC(2026, 9, 3)).toISOString() }))
+  const task = show(ISSUE)
+  expect(task.current).toEqual(shown(done, true))
+  await list(old)
+  expect(task.current).toEqual(shown(old, false))
+})
+
+it('does not count the task whose page shows the issue', async () => {
+  const other = ofIssue('other')
+  await list(ofIssue('own', { createdAt: new Date(Date.UTC(2026, 9, 2)).toISOString() }), other)
+  expect(show(ISSUE, 'own').current).toEqual(shown(other, false))
+})
+
+it('is unknown for an issue until the list of tasks is read', async () => {
+  const task = show(ISSUE)
+  expect(task.current).toBe('unknown')
+  expect(canStartTask(task.current)).toBe(false)
+  await list()
+  expect(task.current).toBeNull()
+  expect(show(PR).current).toBeNull()
+})
+
+it('reads a list that failed again by itself, but not one that the server refused', async () => {
+  vi.useFakeTimers()
+  const runsPath = /\/run-summaries(\?|$)/
+  const answers = [jsonResponse({ error: 'down' }, 500), jsonResponse({ error: 'down' }, 500), jsonResponse([])]
+  const reads = () => routes.requests.filter(({ url }) => runsPath.test(url)).length
+  routes.prepend({ path: runsPath, respond: () => answers.shift() ?? jsonResponse({ error: 'no' }, 403) })
+  const task = show(ISSUE)
+  // The client tries a failed read once more after a second.
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  expect(client.getQueryState(LIST)?.status).toBe('error')
+  expect(task.current).toBe('unknown')
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  expect(task.current).toBeNull()
+  expect(reads()).toBe(3)
+  await act(() => client.invalidateQueries({ queryKey: LIST }))
+  expect(client.getQueryState(LIST)?.status).toBe('error')
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  expect(reads()).toBe(4)
+})
+
+it.each<[string, () => unknown, boolean]>([
+  ['a page that only shows the list', () => useProjectRuns('default'), true],
+  ['a GitHub page in a hidden tab', () => useGithubTasks(REPO), false],
+])('does not read a failed list again for %s', async (_name, read, shownTab) => {
+  vi.useFakeTimers()
+  focusManager.setFocused(shownTab)
+  onTestFinished(() => focusManager.setFocused(undefined))
+  routes.prepend({ path: /\/run-summaries(\?|$)/, respond: () => jsonResponse({ error: 'down' }, 500) })
+  renderHook(read, { wrapper })
+  const reads = () => routes.requests.filter(({ url }) => url.includes('/run-summaries')).length
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  const first = reads()
+  expect(first).toBeGreaterThan(0)
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  expect(reads()).toBe(first)
+})
+
+it.each([['an issue', ISSUE], ['a pull request', PR]])('is the task that just started from %s, until the list decides', async (_name, item) => {
+  const task = show(item)
+  started(item, false)
+  expect(task.current).toEqual(queued)
+  await list()
+  expect(task.current).toEqual(queued)
+  // A live event brings the task. The list decides from here, also about its end and its removal.
+  const listed = item === ISSUE ? ofIssue('new') : run('new')
+  await list(listed)
+  started(item, true)
+  expect(task.current).toEqual(shown(listed, false))
+  const done = { ...listed, status: RUN_STATUS.done }
+  await list(done)
+  expect(task.current).toEqual(shown(done, true))
+  await list({ ...done, archived: true })
+  expect(task.current).toBeNull()
+  await list()
+  expect(task.current).toBeNull()
+})
+
+it('keeps the link to the task that just started while the list of tasks does not load', async () => {
+  const task = show(ISSUE)
+  started(ISSUE, false)
+  await act(async () => { await client.cancelQueries({ queryKey: LIST }) })
+  await act(async () => { await client.prefetchQuery({ queryKey: LIST, queryFn: () => Promise.reject(new Error('offline')), retry: false }) })
+  expect(client.getQueryState(LIST)?.status).toBe('error')
+  expect(task.current).toEqual(queued)
+})
+
+it('is not the task that started from another item', async () => {
+  await list()
+  started(PR, false)
+  expect(show(ISSUE).current).toBeNull()
+})

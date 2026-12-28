@@ -107,7 +107,7 @@ export interface QuickListBucket {
  *
  * Pins change ordering within the status section, never the section itself (#811).
  */
-export function bucketOf(run: RunSummary, view: ListView): BucketLabel {
+export function bucketOf(run: Parameters<typeof needsYou>[0], view: ListView): BucketLabel {
   if (view === 'archived') return 'Archived'
   if (needsYou(run)) return 'Needs you'
   if (run.status === 'waiting') return 'Working'
@@ -117,8 +117,8 @@ export function bucketOf(run: RunSummary, view: ListView): BucketLabel {
 
 /** Whether a run belongs on a Finished page: finished work, and every archived run whatever its
  *  status. */
-export function isFinishedOrArchived(run: RunSummary): boolean {
-  return run.archived || bucketOf(run, 'active') === 'Finished'
+export function isFinishedOrArchived(run: Parameters<typeof needsYou>[0]): boolean {
+  return run.archived === true || bucketOf(run, 'active') === 'Finished'
 }
 
 /**

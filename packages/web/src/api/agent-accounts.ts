@@ -21,7 +21,7 @@ import {
  *
  * Every surface that offers "which agent, and which of its logins" asks the same two questions —
  * what logins exist, and which one this project falls back to — and answering them separately is
- * how the /new composer, the GitHub hand-off and the thread's Continue drift into three pills that
+ * how the /new composer and the thread's Continue drift into two pills that
  * look alike and pick differently.
  */
 export interface AgentAccountChoices {

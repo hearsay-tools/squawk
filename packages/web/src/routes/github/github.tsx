@@ -6,7 +6,7 @@ import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocation, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { Navigate } from '@/lib/project-router'
 
@@ -35,7 +35,7 @@ import { allLabels, labelDotStyle } from './github-filter'
 import { GithubFilterPills } from './github-filter-list'
 import { GithubLoading, GithubPageState } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected, GithubPageActions } from './github-masthead'
-import { GithubRow, type GithubDetailLinkState } from './github-row'
+import { GithubRow } from './github-row'
 import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
@@ -46,11 +46,9 @@ import {
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { GithubItemBar, useGithubItemBarSlot } from './github-item-bar'
-import { HandToAgent } from './hand-to-agent'
-import { focusHandToAgentPrompt, HandoffHeaderAction } from './handoff-header-action'
-import { useHandToAgentState } from './use-hand-to-agent-state'
+import { ItemStartAction, StartTaskButton, useStartTask } from './item-start-action'
 import { useGithubBadges, type GithubBadges } from './use-github-badges'
-import { useGithubRowTasks, type GithubRowTask } from './use-github-row-tasks'
+import { canStartTask, useGithubTasks, useItemTask, type GithubTasks } from './use-github-row-tasks'
 import {
   useGithubFilterParam, useGithubListFilters, useGithubSidebarFilter,
   type GithubFilterGate, type GithubListFilters, type GithubSidebarFilter,
@@ -64,8 +62,7 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
 
 /**
  * `/github` — the forge tab: issues/PRs lists, a detail page with markdown body + label chips +
- * checks badge, drag-to-composer, hand-to-agent — with searchable cmdk dropdowns (#385) and every
- * surface a URL: `/github` (issues), `/github/prs`, `/github/issues/:n`, `/github/prs/:n`.
+ * checks badge, drag-to-composer, Start task — with every surface a URL: `/github` (issues), `/github/prs`, `/github/issues/:n`, `/github/prs/:n`.
  *
  * The list is one full-width column inside `TablePage`, like Skills
  * (hearsay-tools/squawk#4417): a row opens a compact summary in place, and the full detail and
@@ -122,7 +119,6 @@ export function GithubRoute({
   // Paged (hearsay-tools/cezarion#1183): `list` is the infinite query, `gh` every loaded page.
   const { pages: list, data: gh } = useGithubPages(GITHUB_PAGE_SIZE)
   const saveGithubView = useSaveGithubView()
-  const handToAgent = useHandToAgentState()
   const uiState = useUiState()
   const restorePrs = restoresPrs({ index, isDesktop, listInUrl, rememberedView: uiState.data?.githubView })
   // The one row whose summary is open, by URL; a list opens one row at a time, like Skills.
@@ -138,7 +134,7 @@ export function GithubRoute({
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, search.searchHits, sidebar.openItems)
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
-  const taskOf = useGithubRowTasks(gh?.available ? gh.repo : undefined)
+  const tasks = useGithubTasks(gh?.available ? gh.repo : undefined)
 
   // The bare `/github` restores the remembered sub-tab (#417). It lives HERE rather than in a
   // wrapper component so `/github` and `/github/issues/:n` render the same element type: React
@@ -191,10 +187,9 @@ export function GithubRoute({
     colors: labelColors,
     expandedUrl: expanded?.url ?? null,
     onToggle: (item) => setExpandedUrl((current) => (current === item.url ? null : item.url)),
-    queued: handToAgent.queued,
     checksMap: badges.checksMap,
     commentsOf: badges.commentsOf,
-    taskOf,
+    tasks,
     referenceWidth: referenceColumnWidth([...search.items, ...search.searchHits]),
   }
   const verdict = githubListVerdict(view, filters, sidebar.filterGate, search)
@@ -229,9 +224,8 @@ export function GithubRoute({
           rows={rows}
           listPath={listPath}
           changes={changes}
-          handToAgent={handToAgent}
           // The detail keeps only a quiet icon Refresh on its Back line at every width: list-level
-          // actions stay on the list, so Hand to agent is the one strong action.
+          // actions stay on the list, so Start task is the one strong action.
           pageActions={<GithubPageActions refreshing={refresh.isPending} onRefresh={onRefresh} compact />}
         />
       </TablePage>
@@ -526,11 +520,9 @@ type GithubRowContext = {
   /** The row whose summary is open. */
   expandedUrl: string | null
   onToggle: (item: GithubItem) => void
-  queued: ReadonlyMap<string, string>
   checksMap: GithubBadges['checksMap']
   commentsOf: GithubBadges['commentsOf']
-  /** The newest live task that names an issue (`useGithubRowTasks`). */
-  taskOf: (item: GithubItem) => GithubRowTask | null
+  tasks: GithubTasks
   /** The number-chip column's width, one for the whole list (`referenceColumnWidth`). */
   referenceWidth: number
 }
@@ -553,11 +545,10 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = 
       colors={rows.colors}
       expanded={rows.expandedUrl === item.url}
       onToggle={() => rows.onToggle(item)}
-      queuedRunId={rows.queued.get(item.url) ?? null}
       checks={resolvedChecks(item, rows.checksMap)}
       comments={rows.commentsOf(item)}
       status={rowReferenceStatus(item, crossState)}
-      task={rows.taskOf(item)}
+      tasks={rows.tasks}
       referenceWidth={rows.referenceWidth}
     />
   )
@@ -747,7 +738,7 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
 }
 
 /** The detail page: the selected item, or what the tab knows about the item the URL names. */
-function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, listPath, changes, handToAgent, pageActions }: {
+function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, listPath, changes, pageActions }: {
   view: GithubView
   selected: GithubItem | null
   selectedNumber: number | null
@@ -756,7 +747,6 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   rows: GithubRowContext
   listPath: string
   changes: boolean
-  handToAgent: ReturnType<typeof useHandToAgentState>
   /** The icon Refresh, drawn on the Back to the list line. */
   pageActions: ReactNode
 }) {
@@ -783,7 +773,6 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
           rows={rows}
           listPath={listPath}
           changes={changes}
-          handToAgent={handToAgent}
           pageActions={pageActions}
         />
       ) : exactWanted && exactItem.isPending ? (
@@ -805,35 +794,30 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   )
 }
 
-/** The selected item's thread, with its linked tasks and the hand-to-agent box. A row's
- *  "Hand to agent" arrives with router state asking for the prompt, which takes focus once. */
-function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent, pageActions }: {
+/** The selected item's thread, with its linked tasks. */
+function GithubSelectedDetail({ item, repo, rows, listPath, changes, pageActions }: {
   item: GithubItem
   repo: string | undefined
   rows: GithubRowContext
   listPath: string
   changes: boolean
-  handToAgent: ReturnType<typeof useHandToAgentState>
   pageActions: ReactNode
 }) {
-  const { workflows, skillList, workflow, setWorkflow, selectedSkills, setSelectedSkills,
-    engine, setEngine, queued, onQueued } = handToAgent
-  const focusHandoff = (useLocation().state as GithubDetailLinkState | null)?.focusHandoff === true
-  useEffect(() => {
-    if (focusHandoff) focusHandToAgentPrompt()
-  }, [focusHandoff, item.url])
-  // On a phone inside the shell the top bar carries Back, the hand-off and Refresh, so the page
+  const task = useItemTask(item, rows.tasks)
+  const startTask = useStartTask(item)
+  // On a phone inside the shell the top bar carries Back, one action and Refresh, so the page
   // draws no Back line of its own, and its PR tabs replace one another in the history.
   const barSlot = useGithubItemBarSlot()
-  const queuedRunId = queued.get(item.url) ?? null
-  const task = rows.taskOf(item)
+  // The bar has room for one button. Next to a finished task, the page has Start task.
+  const again = task !== null && canStartTask(task) ? <StartTaskButton item={item} task={task} place="header" /> : undefined
+  const headerAction = barSlot ? again : <ItemStartAction item={item} task={task} />
   return (
     <>
     {barSlot ? (
       <GithubItemBar
         slot={barSlot}
         item={item}
-        action={<HandoffHeaderAction item={item} task={task} queuedRunId={queuedRunId} compact />}
+        action={<ItemStartAction item={item} task={task} compact />}
         pageActions={pageActions}
       />
     ) : null}
@@ -848,28 +832,11 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
       backLink={barSlot ? null : { to: listPath }}
       pageActions={barSlot ? undefined : pageActions}
       subNav={{ filter: rows.filter, narrows: rows.narrows, changes, replace: barSlot !== null }}
-      onRunAgent={focusHandToAgentPrompt}
-      headerAction={barSlot ? undefined : <HandoffHeaderAction item={item} task={task} queuedRunId={queuedRunId} />}
+      onRunAgent={canStartTask(task) ? startTask : undefined}
+      headerAction={headerAction}
       colors={rows.colors}
       checks={resolvedChecks(item, rows.checksMap)}
-    >
-      <HandToAgent
-        key={item.url}
-        item={item}
-        workflows={workflows.data?.workflows ?? []}
-        skills={skillList}
-        workflow={workflow}
-        onWorkflowChange={setWorkflow}
-        selectedSkills={selectedSkills}
-        onSkillsChange={setSelectedSkills}
-        engine={engine}
-        onEngineChange={setEngine}
-        queuedRunId={queuedRunId}
-        onQueued={onQueued}
-        listPath={listPath}
-        task={task}
-      />
-    </GithubItemDetail>
+    />
     </>
   )
 }

@@ -271,7 +271,7 @@ describe('ThreadView', () => {
   })
 
   it('renders USER messages as markdown too, not raw text (#524)', async () => {
-    // A GitHub hand-off prompt is markdown — a `#N` line, a bare link, a `---` rule — so the
+    // The prompt from a dragged GitHub row is markdown — a `#N` line, a bare link, a `---` rule — so the
     // bubble that echoes it back must parse it, exactly as the assistant side does. Rendering
     // one side raw made the same document look broken going in and fine coming out.
     const events = [
