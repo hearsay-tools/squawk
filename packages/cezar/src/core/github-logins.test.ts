@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,13 +26,13 @@ describe('GitHub Agents login store', () => {
     writeFileSync(hostsPath, `github.com:
   user: alice
   users:
-    alice:
-      oauth_token: gho_alice_secret
     bob:
       oauth_token: gho_bob_secret
+    alice:
+      oauth_token: gho_alice_secret
 `);
-    expect(githubLoginToken(configDir)).toMatchObject({ user: 'alice' });
-    expect(githubLoginToken(configDir).fingerprint).toHaveLength(16);
+    const fingerprint = createHash('sha256').update('gho_alice_secret').digest('hex').slice(0, 16);
+    expect(githubLoginToken(configDir)).toMatchObject({ user: 'alice', fingerprint });
   });
 
   it('refuses corrupt stores and dangling project selections', async () => {

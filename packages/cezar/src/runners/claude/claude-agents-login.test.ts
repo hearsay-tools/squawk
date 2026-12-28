@@ -94,8 +94,10 @@ describe('a session of Claude Code', () => {
   });
 
   it('stops when Claude Code gives an error in place of its settings, and does not show it', async () => {
-    const { failure, answered } = await drive({ error: 'private-value' });
+    const { failure, observed, answered } = await drive({ error: 'private-value' });
     expect(failure?.message ?? 'no refusal').toMatch(/did not return its settings.*correct the error in its settings$/);
+    expect(failure!.message).not.toContain('private-value');
+    expect(JSON.stringify([observed.v1, observed.v2])).not.toContain('private-value');
     expect(answered).toBe(false);
   });
 });

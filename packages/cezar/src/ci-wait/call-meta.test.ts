@@ -74,15 +74,18 @@ describe('squawk_done from a native subagent', () => {
   });
 
   it('gets the calling agent from an extension context, and nothing from a context without one', async () => {
-    const { env, refuseSubagentDone } = await session();
+    const { env, finishTurn, refuseSubagentDone } = await session();
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
     const tools: Parameters<Parameters<typeof registerRemoteSquawkTools>[0]['registerTool']>[0][] = [];
     await registerRemoteSquawkTools({ registerTool: tool => { tools.push(tool); } });
     const done = tools.find(tool => tool.name === 'squawk_done')!;
     await done.execute('call-1', {}, undefined, undefined, { agent: { kind: 'sub', depth: 1, parentId: 'Main' } });
     expect(refuseSubagentDone.mock.calls).toEqual([[{ agent: { kind: 'sub', depth: 1, parentId: 'Main' } }]]);
+    finishTurn.mockClear();
     await done.execute('call-2', {}, undefined, undefined, {});
+    expect(finishTurn).toHaveBeenCalledOnce();
     await done.execute('call-3', {});
+    expect(finishTurn).toHaveBeenCalledTimes(2);
     expect(refuseSubagentDone).toHaveBeenCalledOnce();
   });
 });

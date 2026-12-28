@@ -173,14 +173,17 @@ test('a missing author or a cut comment page is insufficient, also under a fix t
 
 test('an unknown app or nobody named as the resolver never leaves a trusted group', async () => {
   const copilot = { __typename: 'User', login: 'copilot-pull-request-reviewer[bot]' };
-  const replies = { fix: FIXED, defer: note('Left undone here.'), decline: note('No change needed.') };
-  for (const [kind, body] of Object.entries(replies)) {
+  for (const [kind, body, expected] of [
+    ['fix', FIXED, 'verified-fix'],
+    ['defer', note('Left undone here.'), 'deferred-small'],
+    ['decline', note('No change needed.'), 'invalid'],
+  ]) {
     const comments = () => [comment(RABBIT, MINOR), comment(OWNER, body, ROCKET), comment(RABBIT, 'I withdraw this finding.')].slice(0, kind === 'decline' ? 3 : 2);
     assert.equal(await bucket(comments(), { resolvedBy: copilot }), 'human-or-unknown', kind);
     const unnamed = thread(comments());
     unnamed.isResolved = true;
     assert.equal((await classify({ threads: [unnamed] })).threads[0].bucket, 'insufficient-evidence', kind);
-    assert.notEqual(await bucket(comments(), { resolvedBy: OWNER }), 'insufficient-evidence', kind);
+    assert.equal(await bucket(comments(), { resolvedBy: OWNER }), expected, kind);
   }
 });
 

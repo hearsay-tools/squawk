@@ -6,7 +6,7 @@ import { ALL_PERMISSIONS, APP_BOT, APP_ID, APP_KEYS, githubAppServer, INSTALLATI
 import { deleteGithubApp, githubAppState, saveGithubApp } from './github-app-store.ts';
 import { githubAppSupport } from './github-login-folder.ts';
 import { clearGithubLoginVerificationCache, githubCockpitProjectLogin, resolveGithubAgentsLogin } from './github-login-runtime.ts';
-import { githubLoginFixture } from './github-login.testkit.ts';
+import { BOT, githubLoginFixture } from './github-login.testkit.ts';
 import { mergeWriteGithubLogins } from './github-logins.ts';
 import { githubCallLogin, repeatRefused, runGh, runGithubRequest } from './github-request-gate.ts';
 import type { SessionToken } from './github-session-token.ts';
@@ -183,8 +183,10 @@ describe('the token of a session', () => {
 
   it('does not exist for a folder login', async () => {
     f.select();
-    f.answers('proxied', { login: 'acme-bot[bot]', id: 1234 });
-    expect(await resolveGithubAgentsLogin(f.repo, f.dataDir, f.home)).not.toHaveProperty('keepValid');
+    f.answers('proxied', BOT);
+    const login = await resolveGithubAgentsLogin(f.repo, f.dataDir, f.home);
+    expect(login?.identity).toEqual(BOT);
+    expect(login).not.toHaveProperty('keepValid');
   });
 });
 

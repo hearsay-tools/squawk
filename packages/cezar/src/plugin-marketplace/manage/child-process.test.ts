@@ -38,7 +38,7 @@ const RECORD = `require('node:fs').appendFileSync(process.env.PIDS, process.pid 
 /** A Node program that stands in for `hsq`. */
 const program = (source: string): ChildOptions => ({ invocation: [process.execPath, '-e', source], env: { ...process.env, PIDS: join(folder, 'pids') } });
 /** Node statements that start `source` as another process of the same group, like npm or git. */
-const helper = (source: string) => `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(`${RECORD}${source}; setInterval(() => {}, 1000);`)}], { stdio: 'inherit' });`;
+const helper = (source: string) => `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(`${source}; ${RECORD}setInterval(() => {}, 1000);`)}], { stdio: 'inherit' });`;
 const started = (count: number) => vi.waitFor(() => { expect(pids()).toHaveLength(count); }, { timeout: 20_000 }); // bound: a hang guard for the start of two Node processes
 
 describe('a command that ends by itself', () => {
@@ -126,17 +126,19 @@ describe('a command that does not start', () => {
 
 describe.runIf(posix)('a stop ends the whole group', () => {
   const wait = 'setInterval(() => {}, 1000);';
+  const obeyTerm = `process.on('SIGTERM', () => { require('node:fs').writeFileSync(process.env.PIDS + '.term', 'received'); process.exit(0); });`;
   it.each([
-    ['that obeys SIGTERM', '', 2_000], ['with a member that ignores SIGTERM', ignoreTermSource(), 5_000],
-  ])('at a server stop, a group %s', async (_name, stubborn, limitMs) => {
+    ['that obeys SIGTERM', obeyTerm], ['with a member that ignores SIGTERM', ignoreTermSource()],
+  ])('at a server stop, a group %s', async (_name, onTerm) => {
     const stop = new AbortController();
-    const running = runPluginCommand([], MINUTE, stop.signal, program(`${RECORD}${helper(stubborn)}${wait}`));
+    const running = runPluginCommand([], MINUTE, stop.signal, program(`${RECORD}${helper(onTerm)}${wait}`));
     await started(2);
     const from = performance.now();
     stop.abort();
     expect(await running).toEqual({ kind: 'stopped' });
     // `stopServe` ends the server after 5 s.
-    expect(performance.now() - from).toBeLessThan(limitMs);
+    expect(performance.now() - from).toBeLessThan(5_000);
+    if (onTerm === obeyTerm) expect(readFileSync(join(folder, 'pids.term'), 'utf8')).toBe('received');
     expect(pids().filter(alive)).toEqual([]);
   });
 

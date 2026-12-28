@@ -62,11 +62,13 @@ describe('discoverProviderKeyNames', () => {
     expect(discoverProviderKeyNames('codex', root)).toEqual([]);
   });
 
-  it('returns no names for malformed or pattern-mismatched files', () => {
+  it('rejects malformed JSON and requires the environment marker on a direct apiKey', () => {
     const root = home();
     writeFileSync(join(root, 'opencode.json'), '{ not json');
     expect(discoverProviderKeyNames('opencode', root)).toEqual([]);
-    writeFileSync(join(root, 'opencode.json'), `{"provider":{"custom":{"apiKey":"literal"}}}`);
+    writeFileSync(join(root, 'opencode.json'), `{"provider":{"custom":{"apiKey":"{env:CUSTOM_KEY}"}}}`);
+    expect(discoverProviderKeyNames('opencode', root)).toEqual(['CUSTOM_KEY']);
+    writeFileSync(join(root, 'opencode.json'), `{"provider":{"custom":{"apiKey":"CUSTOM_KEY"}}}`);
     expect(discoverProviderKeyNames('opencode', root)).toEqual([]);
   });
 });
