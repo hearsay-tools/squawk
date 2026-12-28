@@ -349,13 +349,17 @@ it.each([[1440, 900], [390, 844]] as const)('returns to the last opened thread o
     await withFiniteLive(browser, () => browser.goto(`${base}/p/${project}/needs-you`), fixture)
     browser.waitForFunction(`document.querySelector('[aria-label="No remaining decisions"] a')?.innerText.includes('Back to Radar task 0801')`)
     expect(browser.count(`[aria-label="No remaining decisions"] a[href="${thread}"]`)).toBe(1)
-    expect(browser.count(kind('failed'))).toBe(Number(failed))
+    // A failed task without an open card is not a decision: Hangar shows it (checked last).
+    expect(browser.count(kind('failed'))).toBe(0)
     expect(browser.evaluate(`document.querySelector('h1').innerText`)).toBe('Nothing needs you')
     for (const theme of ['dark', 'light'] as const) {
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       settleVisual(browser, page, { theme, idle: true })
       browser.screenshot(resolve(artifacts, `calm-${failed ? 'failed' : 'return'}-${width}x${height}-${theme}.png`))
     }
+    await withFiniteLive(browser, () => browser.goto(`${base}/p/${project}/finished`), fixture)
+    browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null && window.__cezIdle === true`)
+    browser.waitForFunction(`(document.querySelector('[data-slot="hangar-unread"]')?.innerText.includes('Radar task 0880') ?? false) === ${failed}`)
   }
 }, 90_000)
 
