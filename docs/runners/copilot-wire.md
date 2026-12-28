@@ -143,6 +143,8 @@ printf '%s\n' '{"version":1,"hooks":{"userPromptSubmitted":[{"type":"command","b
 node .ai/scripts/record-copilot-acp.mjs "$state/home" "$state/out"
 ```
 
+A failed probe saves scrubbed frames with `incomplete: true`, continues to the next probe and sets exit code 1. A scrub or write error stops the run.
+
 Append scenario names to run a subset. Run `skills` before `settings` on a fresh
 home. The hook was added for `hooks`, `allowlist`, `mid-skill` and subsequent
 probes in this capture. The recorder reuses Devin's client, scrubber and stream

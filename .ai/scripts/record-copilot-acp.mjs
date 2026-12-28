@@ -73,10 +73,21 @@ async function record(name, scenario, home, out) {
       frames.push({ args, exit, signedOut: !!options.signedOut }, ...client.frames);
     }
   };
-  try { await scenario(run, home); } finally { rmSync(root, { recursive: true, force: true }); }
+  let failed = false;
+  try {
+    await scenario(run, home);
+  } catch {
+    failed = true;
+    frames.push({ incomplete: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
   const paths = { [cwd]: '/repo', [root]: '/scratch', [home]: '/home/probe', [resolve(fileURLToPath(new URL('../..', import.meta.url)))]: '/source', [process.execPath]: '/bin/node', [homedir()]: '/host' };
   writeFileSync(join(out, `${name}.ndjson`), serialize(frames, paths), { mode: 0o600 });
-  console.log(name, frames.length);
+  if (failed) {
+    console.error(`${name}: incomplete recording`);
+    process.exitCode = 1;
+  } else console.log(name, frames.length);
 }
 
 if (import.meta.main) {
@@ -87,5 +98,7 @@ if (import.meta.main) {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   skill(home, 'wire-probe', 'SKILL-OK');
   skill(home, 'wire-disabled', 'DISABLED-OK');
-  for (const name of only.length ? only : Object.keys(scenarios)) await record(name, scenarios[name], home, out);
+  const names = only.length ? only : Object.keys(scenarios);
+  if (names.some(name => !Object.hasOwn(scenarios, name))) throw new Error('Unknown scenario');
+  for (const name of names) await record(name, scenarios[name], home, out);
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scenarios } from '../.ai/scripts/copilot-acp/scenarios.mjs';
@@ -62,4 +63,24 @@ test('each skills run adds the late skill only after opening the session', async
   };
   await scenarios.skills(run, home);
   await scenarios.skills(run, home);
+});
+
+test('a symlinked recorder saves partial evidence and continues without exposing the checkout', t => {
+  const root = scratch(t);
+  const home = join(root, 'home');
+  const out = join(root, 'out');
+  mkdirSync(home);
+  symlinkSync(process.execPath, join(root, 'node'));
+  symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(root, 'git'));
+  symlinkSync(new URL('./fixtures/fake-devin.mjs', import.meta.url), join(root, 'copilot'));
+  const entry = join(root, 'record.mjs');
+  symlinkSync(new URL('../.ai/scripts/record-copilot-acp.mjs', import.meta.url), entry);
+  const result = spawnSync(process.execPath, [entry, home, out, 'steering', 'squawk'], {
+    cwd: root, env: { PATH: root, HOME: root }, encoding: 'utf8', timeout: 15_000,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const partial = readFileSync(join(out, 'steering.ndjson'), 'utf8');
+  assert.match(partial, /session\/prompt/);
+  assert.match(partial, /"incomplete":true/);
+  assert.match(readFileSync(join(out, 'squawk.ndjson'), 'utf8'), /\/source\/packages\/cezar\/scripts\/mock-wire-tools.mjs/);
 });
