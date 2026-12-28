@@ -14,6 +14,7 @@ import {
   formatCount,
   githubFilterPath,
   githubListNarrows,
+  githubTaskRepo,
   issueNumbersWithTask,
   linkedIssueTasks,
   newestItemTasks,
@@ -174,6 +175,14 @@ describe('filterCounts', () => {
   })
 })
 
+
+it('keeps one project address unless GitHub reports a different name on that host', () => {
+  const base = 'https://git.example.com:8443/Acme/Demo'
+  expect(githubTaskRepo(base, 'acme/demo')).toBe(base)
+  expect(githubTaskRepo(base, undefined)).toBe(base)
+  expect(githubTaskRepo(undefined, 'acme/demo')).toBeUndefined()
+  expect(githubTaskRepo(base, 'team/new')).toEqual(['https://git.example.com:8443/team/new', base])
+})
 
 describe('newestItemTasks', () => {
   const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString()

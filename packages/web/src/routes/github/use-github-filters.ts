@@ -11,6 +11,7 @@ import { parseGithubFilter, type GithubFilter } from './github-filter-names'
 import type { GithubView } from './github'
 import {
   appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
+  type GithubTaskRepo,
 } from './github-sidebar-model'
 
 /**
@@ -148,7 +149,7 @@ export function useGithubSidebarFilter(
   view: GithubView,
   gh: GithubData | undefined,
   { filter, activeFilter }: GithubFilterParam,
-  repo: string | undefined,
+  repo: GithubTaskRepo,
 ) {
   // Task join (Has a task / No task yet): this project's live runs, read through `taskReferences`.
   // Fetched only while such a filter is on; the sidebar asks for the same cache entry anyway.

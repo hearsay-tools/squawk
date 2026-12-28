@@ -98,6 +98,20 @@ export const appLoginReason = (viewerLogin: string | undefined): string | null =
 const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
+/** Task URLs can predate a rename. Keep the remote alongside GitHub's current name. */
+export type GithubTaskRepo = string | readonly [current: string, remote: string] | undefined
+
+export function githubTaskRepo(base: string | undefined, repo: string | undefined): GithubTaskRepo {
+  if (!base || !repo) return base
+  try {
+    const remote = new URL(base)
+    if (remote.pathname.toLowerCase() === `/${repo.toLowerCase()}`) return base
+    return [`${remote.origin}/${repo}`, base]
+  } catch {
+    return base
+  }
+}
+
 /**
  * Numbers of this repo's issues that a live task references: non-archived runs of THIS project,
  * read through `taskReferences` (the same rule the chips use), Issue references only.
@@ -110,19 +124,21 @@ const sameLogin = (a: string | undefined, b: string | undefined) =>
  */
 export function issueNumbersWithTask(
   runs: readonly RunSummary[],
-  repo: string | undefined,
+  repo: GithubTaskRepo,
   projectId: string | undefined,
 ): Set<number> {
   return new Set(runs.filter((run) => !run.archived)
     .flatMap((run) => ownIssueNumbers(run, repo, projectId)))
 }
 
-function ownIssueNumbers(run: RunSummary, repo: string | undefined, projectId: string | undefined): number[] {
+function ownIssueNumbers(run: RunSummary, repo: GithubTaskRepo, projectId: string | undefined): number[] {
   return ownReferences(run, repo, projectId).filter(ref => ref.kind === 'Issue').map(ref => ref.number)
 }
 
-function ownReferences(run: RunSummary, repo: string | undefined, projectId: string | undefined) {
-  return taskReferences(run, undefined, projectId).filter(ref => isOwnRepoReference(ref, repo))
+function ownReferences(run: RunSummary, repo: GithubTaskRepo, projectId: string | undefined) {
+  return taskReferences(run, undefined, projectId).filter(ref =>
+    typeof repo === 'object' ? repo.some(base => isOwnRepoReference(ref, base)) : isOwnRepoReference(ref, repo),
+  )
 }
 
 /** Parent and ordinary task history for an issue, including archived runs. Input is the project's runs
@@ -130,7 +146,7 @@ function ownReferences(run: RunSummary, repo: string | undefined, projectId: str
 export function linkedIssueTasks(
   runs: readonly RunSummary[],
   number: number,
-  repo: string | undefined,
+  repo: GithubTaskRepo,
   projectId: string | undefined,
 ): RunSummary[] {
   const tasks = new Map<string, RunSummary>()
@@ -150,7 +166,7 @@ export function preferredTask(current: RunSummary | undefined, other: RunSummary
 }
 
 /** Join the project's tasks once, not once per row. A task may name several items. */
-export function newestItemTasks(runs: readonly RunSummary[], repo: string | undefined, projectId: string | undefined) {
+export function newestItemTasks(runs: readonly RunSummary[], repo: GithubTaskRepo, projectId: string | undefined) {
   const newest = { issue: new Map<number, RunSummary>(), pr: new Map<number, RunSummary>() }
   for (const run of runs) {
     if (run.archived || isOwnedWorker(run)) continue

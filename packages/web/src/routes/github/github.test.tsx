@@ -1351,16 +1351,16 @@ describe('issue linked tasks (#750)', () => {
     expect(await screen.findByText('Task destination')).toBeTruthy()
   })
 
-  it('lists diagnosis and fix separately, newest first, with archived history and no duplicate or foreign tasks', async () => {
+  it.each(['demo', 'old'])('lists diagnosis and fix separately, newest first, including history saved under acme/%s but no duplicate or foreign tasks', async (name) => {
     stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([
-      task('diagnosis', { archived: true, referencedIssueUrl: ISSUE_142.url }),
+      task('diagnosis', { archived: true, referencedIssueUrl: ISSUE_142.url.replace('/demo/', `/${name}/`) }),
       task('fix', { status: RUN_STATUS.running, createdAt: '2026-10-01T12:00:00Z' }),
       task('fix', { status: RUN_STATUS.running, createdAt: '2026-10-01T12:00:00Z' }),
       task('foreign', { referencedIssueUrl: 'https://github.com/other/repo/issues/142' }),
       task('pr-only', { issueNumber: undefined, prNumber: 142 }),
     ]) })
     const client = renderAt('/github/issues/142')
-    client.setQueryData(queryKeys.health, { ...health(['claude']), repo: { remote: 'git@github.com:acme/demo.git' } })
+    client.setQueryData(queryKeys.health, { ...health(['claude']), repo: { remote: `git@github.com:acme/${name}.git` } })
     await expand()
     await screen.findByRole('heading', { name: 'Linked tasks (2)' })
     const links = within(linked()).getAllByRole('link')

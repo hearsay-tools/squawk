@@ -8,7 +8,7 @@ import { newTaskDraftId } from '@/lib/new-task-item'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 
-import { newestItemTasks, preferredTask } from './github-sidebar-model'
+import { newestItemTasks, preferredTask, type GithubTaskRepo } from './github-sidebar-model'
 
 /** The task of an item: the newest live one that names it, or the one that just started from it. */
 export interface GithubRowTask {
@@ -39,7 +39,7 @@ export interface GithubTasks {
  * the detail page's linked tasks already fill, so the list makes no request of its own for it.
  * `except` is the task whose own page shows the item.
  */
-export function useGithubTasks(repo: string | undefined, except?: string): GithubTasks {
+export function useGithubTasks(repo: GithubTaskRepo, except?: string): GithubTasks {
   const scope = useQueryScope()
   const { data, retry, retrying } = useProjectRunsForStart(scope)
   const runs = useMemo(() => data?.filter(run => run.id !== except && !isOwnedWorker(run)), [data, except])

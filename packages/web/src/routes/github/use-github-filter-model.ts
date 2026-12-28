@@ -9,6 +9,7 @@ import {
   appLoginReason,
   filterCounts,
   issueNumbersWithTask,
+  type GithubTaskRepo,
 } from './github-sidebar-model'
 
 /**
@@ -21,7 +22,7 @@ import {
  * (capped at 50 hits) — never a request per PR. Searches wait for the list to say the forge is
  * available, so a repo without `gh` costs nothing.
  */
-export function useGithubFilterModel(scope: string, repo: string | undefined) {
+export function useGithubFilterModel(scope: string, repo: GithubTaskRepo) {
   // Every loaded page, flattened: presets count what is loaded and say `N+` until a side is done.
   const gh = useProjectGithubPages(scope, GITHUB_PAGE_SIZE).data
   const forge = gh?.available === true

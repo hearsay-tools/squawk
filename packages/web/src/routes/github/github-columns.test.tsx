@@ -275,26 +275,41 @@ it('takes the forge host from the page, not another task with the same repositor
 })
 
 it.each([
-  ['has-task', '142', 'Open task'],
-  ['no-task', '139', 'Start task'],
-] as const)('after a rename, %s counts only tasks on the project host at the current path', async (filter, number, action) => {
-  const own = summaryOf({
-    id: 'own', title: 'Review', task: 'Review', workflow: 'quick-task', status: RUN_STATUS.running,
+  ['has-task', ['142', '139', '137', '205']],
+  ['no-task', ['1', '137', '205']],
+] as const)('after a rename, %s counts both repository paths only on the project host', async (filter, numbers) => {
+  const current = summaryOf({
+    id: 'current', title: 'Review', task: 'Review', workflow: 'quick-task', status: RUN_STATUS.running,
     createdAt: PR_137.createdAt, tokensUsed: 0, archived: false, steps: [],
-    referencedIssueUrl: ISSUE_142.url, pullRequestUrl: PR_137.url,
+    referencedIssueUrl: ISSUE_142.url, pullRequestUrl: prs[0]!.url,
   })
-  const foreign = { ...own, id: 'foreign', referencedIssueUrl: ISSUE_139.url.replace('github.com', 'git.example.com'), pullRequestUrl: undefined }
-  stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([foreign, own]) })
+  const before = (url: string) => url.replace('/acme/demo/', '/acme/old/')
+  const saved = { ...current, id: 'saved', referencedIssueUrl: before(ISSUE_139.url), pullRequestUrl: before(PR_137.url) }
+  const foreign = { ...current, id: 'foreign', pullRequestUrl: undefined, referencedIssueUrl: hit.url.replace('github.com', 'git.example.com') }
+  const foreignSaved = { ...foreign, id: 'foreign-saved', referencedIssueUrl: before(foreign.referencedIssueUrl) }
+  stubFetch({
+    'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [...GITHUB.issues, hit], prs: [PR_137, prs[0]!] }),
+    'GET /api/v1/run-summaries': () => jsonResponse([foreign, foreignSaved, saved, current]),
+  })
   const client = renderAt(`/github?filter=${filter}`)
   client.setQueryData(workspaceQueryKeys.projects, { projects: [{ id: 'default', repoUrl: 'https://github.com/acme/old' }] })
   const count = (id: string) => document.querySelector(`[data-gh-filter="${id}"] [data-slot="gh-filter-count"]`)?.textContent
   await waitFor(() => expect(count('has-task')).toBeDefined())
-  expect(rows().map(row => row.dataset.number)).toEqual([number, '137'])
-  expect(count('has-task')).toBe('1')
+  expect(rows().map(row => row.dataset.number)).toEqual(numbers)
+  expect(count('has-task')).toBe('2')
   expect(count('no-task')).toBe('1')
-  expect(rowLink(number).nextElementSibling?.textContent).toBe(action)
-  expect(rowLink(137).nextElementSibling?.textContent).toBe('Open task')
-  const taskLink = (n: string) => rowLink(n).nextElementSibling?.querySelector('a')?.getAttribute('href')
-  expect(taskLink('137')).toBe('/tasks/own')
-  expect(taskLink(number)).toBe(filter === 'has-task' ? '/tasks/own' : undefined)
+  const action = (n: number) => rowLink(n).nextElementSibling!
+  const expectOpen = (n: number, id: string) => {
+    expect(action(n).textContent).toBe('Open task')
+    expect(action(n).querySelector('a')?.getAttribute('href')).toBe(`/tasks/${id}`)
+  }
+  expectOpen(137, 'saved')
+  expectOpen(205, 'current')
+  if (filter === 'has-task') {
+    expectOpen(142, 'current')
+    expectOpen(139, 'saved')
+  } else {
+    expect(action(1).textContent).toBe('Start task')
+    expect(action(1).querySelector('a')).toBeNull()
+  }
 })

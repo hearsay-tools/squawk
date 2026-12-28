@@ -5,7 +5,7 @@ import './github-layout.css'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { pageEntryKey, useNewTaskPanelItem } from '@/lib/new-task-panel'
 import { useLocation, useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -38,7 +38,7 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  countTitle, formatCount, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
+  countTitle, formatCount, githubTaskRepo, type GithubTaskRepo, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -111,16 +111,6 @@ function previewPrs(preview: boolean, gh: GithubData | undefined) {
   return preview && gh?.available ? gh.prs.slice(0, 10) : []
 }
 
-// A Git remote can keep the old path after a rename. GitHub knows the current owner/name.
-function githubTaskRepo(base: string | undefined, repo: string | undefined) {
-  if (!base || !repo) return base
-  try {
-    return `${new URL(base).origin}/${repo}`
-  } catch {
-    return base
-  }
-}
-
 function GithubPage({ view, changes, preview, fromPreview }: {
   view: GithubView
   changes: boolean
@@ -142,7 +132,8 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   const filters = useGithubListFilters(filterParam)
   // The shell already reads the project host, even when both open lists are empty.
   const base = useProjectRepoBase(undefined, { enabled: false })
-  const repo = githubTaskRepo(base, gh?.repo)
+  const currentRepo = gh?.repo
+  const repo = useMemo(() => githubTaskRepo(base, currentRepo), [base, currentRepo])
   const sidebar = useGithubSidebarFilter(view, gh, filterParam, repo)
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
@@ -436,7 +427,7 @@ function GithubTabs({ view, gh }: {
 }
 
 /** The active view’s chips at every width. */
-function GithubFilterPicker({ view, activeFilter, narrows, repo }: { view: GithubView; activeFilter: GithubFilter; narrows: string; repo: string | undefined }) {
+function GithubFilterPicker({ view, activeFilter, narrows, repo }: { view: GithubView; activeFilter: GithubFilter; narrows: string; repo: GithubTaskRepo }) {
   const model = useGithubFilterModel(queryScope(), repo)
   return <GithubFilterPills model={model} view={view} activeId={rowIdOf(view, activeFilter)} narrows={narrows} />
 }
@@ -740,7 +731,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   selected: GithubItem | null
   selectedNumber: number | null
   exact: ExactGithubItem
-  repo: string | undefined
+  repo: GithubTaskRepo
   rows: GithubRowContext
   listPath: string
   changes: boolean
@@ -794,7 +785,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
 /** The selected item's thread, with its linked tasks. */
 function GithubSelectedDetail({ item, repo, rows, listPath, changes, pageActions }: {
   item: GithubItem
-  repo: string | undefined
+  repo: GithubTaskRepo
   rows: GithubRowContext
   listPath: string
   changes: boolean
