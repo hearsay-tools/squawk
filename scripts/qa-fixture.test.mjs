@@ -9,6 +9,7 @@ import { test } from 'node:test';
 
 import { down, parseUpArgs, up } from '../.ai/scripts/qa-fixture.mjs';
 import { identity } from '../.ai/scripts/test-env-lease.mjs';
+import { shellQuote } from '../packages/cezar/src/core/shell-env.ts';
 import { ignoreTermSource } from '../packages/cezar/src/stubborn-child.testkit.ts';
 
 // A stand-in for the e2e build: `dist/index.js` answers like `hsq serve` does for the checks
@@ -263,7 +264,7 @@ test('no git command of the fixture starts automatic maintenance, which would ou
   mkdirSync(bin);
   const git = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   // up strips GIT_* from the environment, so the trace is set behind it.
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\nGIT_TRACE='${trace}' exec '${git}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nGIT_TRACE=${shellQuote(trace)} exec ${shellQuote(git)} "$@"\n`, { mode: 0o755 });
   await up(f.options({ env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }));
   const traced = readFileSync(trace, 'utf8');
   assert.match(traced, /built-in: git commit/);
@@ -277,11 +278,19 @@ test('up removes the whole root while another process deletes entries in it', as
     const dir = join(dirname(logPath), 'shared');
     mkdirSync(dir);
     for (let i = 0; i < 5000; i++) writeFileSync(join(dir, String(i)), '');
+    // It starts once up has listed the folder and removed the first entry, and deletes from the
+    // other end, so up meets listed entries that are gone.
     const deleter = spawn(process.execPath, ['-e', `
-      const { readdirSync, rmSync, writeSync } = require('node:fs');
-      const files = readdirSync(process.argv[1]);
-      writeSync(1, 'deleting');
-      for (const file of files) rmSync(process.argv[1] + '/' + file, { force: true });
+      const { existsSync, opendirSync, rmSync, writeSync } = require('node:fs');
+      const listing = opendirSync(process.argv[1]);
+      const files = [];
+      for (let entry; (entry = listing.readSync());) files.push(process.argv[1] + '/' + entry.name);
+      listing.closeSync();
+      writeSync(1, 'ready');
+      // bound: hang guard only, for an up that never removes the folder.
+      const deadline = performance.now() + 20_000;
+      while (existsSync(files[0])) if (performance.now() > deadline) process.exit(1);
+      for (const file of files.reverse()) rmSync(file, { force: true });
     `, dir], { stdio: ['ignore', 'pipe', 'inherit'] });
     deleted = once(deleter, 'close');
     await once(deleter.stdout, 'data');
