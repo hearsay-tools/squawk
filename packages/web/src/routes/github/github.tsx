@@ -111,6 +111,16 @@ function previewPrs(preview: boolean, gh: GithubData | undefined) {
   return preview && gh?.available ? gh.prs.slice(0, 10) : []
 }
 
+// A Git remote can keep the old path after a rename. GitHub knows the current owner/name.
+function githubTaskRepo(base: string | undefined, repo: string | undefined) {
+  if (!base || !repo) return base
+  try {
+    return `${new URL(base).origin}/${repo}`
+  } catch {
+    return base
+  }
+}
+
 function GithubPage({ view, changes, preview, fromPreview }: {
   view: GithubView
   changes: boolean
@@ -130,9 +140,9 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
   const filters = useGithubListFilters(filterParam)
-  // The shell owns both reads. Only its registry and health identify the repository,
-  // even when a search has hits but neither open list has a row.
-  const repo = useProjectRepoBase(undefined, { enabled: false })
+  // The shell already reads the project host, even when both open lists are empty.
+  const base = useProjectRepoBase(undefined, { enabled: false })
+  const repo = githubTaskRepo(base, gh?.repo)
   const sidebar = useGithubSidebarFilter(view, gh, filterParam, repo)
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
