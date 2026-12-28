@@ -17,9 +17,8 @@ export const OMP_SESSION_WIRE: SessionWire = {
   expectCiWire: (rows) => {
     expect(wireArgv(rows[0]!)!.filter(item => item === '--extension')).toHaveLength(1);
   },
-  expectSquawkToolAdmission: (rows, { expectedTools, exact }) => {
-    const argv = wireArgv(rows[0]!)!;
-    const actual = argv[argv.indexOf('--tools') + 1]!.split(',').filter(name => name.startsWith('squawk_'));
-    expect(actual).toEqual(exact ? expectedTools : expect.arrayContaining([...expectedTools]));
+  expectSquawkToolAdmission: rows => {
+    expect(flagValues(rows, '--extension')).toContainEqual(expect.stringMatching(/omp-ci-wait\.mjs$/));
+    for (const tools of flagValues(rows, '--tools')) expect(tools).not.toMatch(/(?:^|,)(?:squawk_|task_)/);
   },
 };

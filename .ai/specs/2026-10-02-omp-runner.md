@@ -155,7 +155,7 @@ omp --mode rpc
 
 | Field | Honored | Via / reason |
 |---|---|---|
-| `cezarTools` | yes | explicit CI `--extension`; `cezar_wait_for_ci` admitted when `--tools` is set |
+| `cezarTools` | yes | explicit `--extension` only; verify lifecycle tools via `get_state.dumpTools` |
 | `systemPrompt` | yes | `--append-system-prompt` |
 | `userPrompt` | yes | RPC `prompt.message` |
 | `images` | yes | RPC `prompt.images` (`{type:'image', data, mimeType}`) |
@@ -218,10 +218,9 @@ unknown name (a built-in, a cezar tool, an MCP name cezar never passed) stays fa
 | any other `mcp__*` (already OMP's spelling) | itself; validated against the registry OMP discovered, so an unregistered one is dropped by the Ruling 13 / Ruling 20 respawn |
 | anything else | dropped, with one v1 `note` naming the dropped tools |
 
-Rules: dedupe; `bash` dropped under `bashAllowlist`; `task`, `wait` and `eval` dropped under D1;
-names the Ruling 13 respawn excludes removed; append `cezar_wait_for_ci` (and, under `CEZ_PREVIEW=1`,
-`cezar_preview_serve`: exactly the names `omp-ci-wait.mjs` registers, Ruling 11) when `cezarTools` is
-set and the list is non-empty. The flag itself:
+Rules: dedupe; drop `bash` under a non-empty `bashAllowlist` and remove names excluded on retry.
+Keep Squawk tool names out of `--tools`: OMP 19.8 can reject them before registration.
+Only `--extension` loads them. The flag itself:
 
 | `spec.allowedTools` | Flag |
 |---|---|
@@ -234,7 +233,9 @@ set and the list is non-empty. The flag itself:
 
 Startup writes, in order: `get_state` (id `cezar-state`), `set_steering_mode all`,
 `set_subagent_subscription events`, `set_event_filter {events:null, messageUpdates:"delta"}`,
-then the first `prompt`. OMP queues commands until it is ready.
+then the first `prompt`. With `squawkTools`, request `dumpTools: true` and hold the opening and
+queued prompts until the startup response lists `squawk_wait`, `squawk_ask` and `squawk_done`.
+Fail startup if any are missing: OMP can report `ready` after an extension error.
 
 | OMP frame | v1 (`AgentEvent`) | v2 (`UiEvent`) |
 |---|---|---|
@@ -538,7 +539,7 @@ differs from the approved text above, the ruling wins and the cost of being wron
 | Ruling 7 | The mapper ignores `extension_ui_request`, `advisor_cost_changed`, `available_commands_update` (unsolicited at startup in plain rpc mode) | An interactive extension UI request goes unanswered; OMP times it out |
 | Ruling 10 | A failed `prompt` response (pre-admission, no `prompt_result` follows) emits a non-fatal `session.error`; the mapper remembers its id so a later `prompt_result` does not duplicate it; the runner closes the turn only when the failed prompt **opened** it | One extra error line |
 | steer-local | A local `agentInvoked:false` completion ends the turn only for the opening prompt's id; a steer handled locally never ends a running turn | A steer would end a live turn |
-| Ruling 11 | The CI tool list is whatever `omp-ci-wait.mjs` registers (`cezarToolNames`, including `cezar_preview_serve` under `CEZ_PREVIEW=1`) | R35 preview row red |
+| Ruling 11 | `omp-ci-wait.mjs` registers the session catalog independently of `--tools` | R35 preview row red |
 | Ruling 13 | Exit 2 before any frame naming settings-disabled built-ins: respawn once without them, one v1 `note`, stdin outbox until the first frame replayed to the respawned child, `session.pid` follows the live child | One extra spawn on startup |
 | Ruling 14 | D1 with `allowedTools` undefined passes an explicit `--tools` list (fail closed; deviates from "no flag") | D1 runs lack OMP default extras such as `web_search` |
 | Ruling 15 | A9 exemption reason: plain `--mode rpc` never constructs the ask tool (`sessionOptions.hasUI` is true only for interactive or `rpc-ui`; `AskTool.createIf` returns null); a wire limitation, not "not implemented" | A9 row hides a gap |
