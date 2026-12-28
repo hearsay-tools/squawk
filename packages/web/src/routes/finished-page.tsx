@@ -105,7 +105,7 @@ function Hangar({ source }: { source: FinishedSource }) {
               <div className="order-last hidden md:block @min-[24rem]/read:order-none">
                 <TaskBulkActions surface="desktop" {...source.bulk} />
               </div>
-              {scopeReady && <HangarViewLink source={source} />}
+              {scopeReady ? <HangarViewLink source={source} /> : <span data-slot="archive-link-placeholder" aria-busy="true" className="w-24" />}
             </div>
             <ReadControls source={source} />
             {ready && (rows.length ? <ReadResults source={source} desktop={desktop} /> : <EmptyResults source={source} />)}
@@ -163,7 +163,11 @@ function Archive({ source }: { source: FinishedSource }) {
       headerSpacing="compact"
       rootProps={rootProps(source, resources)}
       bodyClassName="gap-3"
-      header={{ ...header, ...taskListHeader({ ready: scopeReady, status: <><HangarViewLink source={source} /><ResultCount source={source} /></> }) }}
+      header={{ ...header, ...taskListHeader({ ready: scopeReady, status: <>
+        <HangarViewLink source={source} />
+        <span data-slot="archive-total" aria-current="page" className="text-sm font-medium text-foreground tabular-nums">Archived {source.viewCounts.archived}</span>
+        <ResultCount source={source} />
+      </> }) }}
       sparseFooter={ready && rows.length > 0 ? <FinishedFooter source={source} /> : undefined}
     >
       <TaskListFocusBoundary

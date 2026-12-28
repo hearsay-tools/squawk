@@ -68,7 +68,7 @@ describe('the report headline on Finished rows', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
-    const headlines = () => [...document.querySelectorAll('[data-slot="task-report-headline"]')].map((line) => line.textContent)
+    const headlines = () => [...document.querySelectorAll('[data-slot="hangar-read-row"] [data-slot="result-facts"] .truncate')].map((line) => line.textContent)
     expect(headlines()).toEqual([])
 
     // The summary frame of the workspace stream lands in this cache entry.
@@ -77,7 +77,7 @@ describe('the report headline on Finished rows', () => {
       act(() => { client.setQueryData<RunSummary[]>(queryKeys.runs.list('acme'), (rows) => applyRunSummary(rows, done)) })
       await waitFor(() => expect(headlines()).toEqual([headline]))
     }
-    const row = document.querySelector('[data-slot="task-report-headline"]')!.closest('[data-run-id]')
+    const row = document.querySelector('[data-slot="hangar-read-row"] [data-slot="result-facts"] .truncate')!.closest('[data-run-id]')
     expect(row?.getAttribute('data-run-id')).toBe('r-done')
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs/r-'))).toEqual([])
   })

@@ -78,7 +78,7 @@ export function LocationProbe() {
 
 export function renderOverview(
   props: Partial<ComponentProps<typeof TasksOverview>> = {},
-  detailed = true,
+  detailed = props.view === 'archived',
   repo?: { projectId: string; repoBase: string },
 ) {
   if (typeof window.matchMedia !== 'function') setOverviewDesktop(true)
@@ -132,3 +132,9 @@ export const tableRow = (id: string) => document.querySelector(`[data-slot="task
 export const card = (id: string) => document.querySelector(`[data-slot="task-card"][data-run-id="${id}"]`)
 
 export const cellsOf = (id: string): string[] => [...(tableRow(id)?.querySelectorAll('[role=cell]') ?? [])].map((td) => td.textContent ?? '')
+
+/** The two table layouts and the phone cards live in the archive. */
+export function renderArchive(props: Parameters<typeof renderOverview>[0] = {}, detailed = true, repo?: Parameters<typeof renderOverview>[2]) {
+  const runs = props.runs?.map(row => ({ ...row, archived: true }))
+  return renderOverview({ ...props, runs, view: 'archived' }, detailed, repo)
+}
