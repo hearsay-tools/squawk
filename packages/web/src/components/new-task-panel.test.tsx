@@ -35,8 +35,9 @@ function Scoped({ children }: { children: ReactNode }) {
 
 let client: QueryClient
 
-async function open(at = '/p/acme/needs-you') {
-  window.history.pushState({ usr: null, key: 'page', idx: 0 }, '', at)
+/** `usr` is the state of the history entry: with a panel in it, this is a reload. */
+async function open(at = '/p/acme/needs-you', usr: unknown = null) {
+  window.history.pushState({ usr, key: 'page', idx: 0 }, '', at)
   client = createQueryClient()
   render(
     <QueryClientProvider client={client}>
@@ -82,15 +83,23 @@ async function closePanel() {
 }
 
 const type = (text: string) => fireEvent.change(textarea(), { target: { value: text } })
-const paste = (name = 'notes.txt') => fireEvent.paste(textarea(), {
-  clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['notes'], name, { type: 'text/plain' }) }] },
+const paste = (name = 'notes.txt', mediaType = 'text/plain') => fireEvent.paste(textarea(), {
+  clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['notes'], name, { type: mediaType }) }] },
 })
+const fileNames = () => readNewTaskContent(newTaskContentKey('acme')).attachments.map(({ name }) => name)
 const attached = () => screen.queryByRole('button', { name: 'Remove notes.txt' })
 async function fill() {
   type('Fix the header')
   paste()
   await waitFor(() => expect(attached()).not.toBeNull())
 }
+/** From a text in the prompt to the reviewed plan. */
+async function reviewPlan() {
+  fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+  return screen.findByText('Proposed chain')
+}
+const startPlan = () => fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
 const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
 const starts = () => requests.filter(({ method, url }) => method === 'POST' && url.endsWith('/runs'))
 const refusal = (error: string) => new Response(JSON.stringify({ error }), { status: 503, headers: { 'content-type': 'application/json' } })
@@ -160,11 +169,19 @@ describe('what the panel keeps', () => {
       // The queries ask twice.
       await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
       expect(within(panel()!).getByText('The project did not load.')).not.toBeNull()
+      // The project gate reads a failed list again: failed, loading, failed.
+      act(() => { void client.refetchQueries({ predicate: ({ queryKey }) => queryKey.includes('projects') }) })
+      await act(async () => {})
+      expect(within(panel()!).queryByText('The project did not load.')).not.toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(within(panel()!).queryByText('The project did not load.')).not.toBeNull()
       const again = within(panel()!).getByRole('button', { name: 'Try again' })
       again.focus()
       fireEvent.click(again)
       await act(async () => {})
+      // The queries are pending again. The message and the button stay.
       expect(document.activeElement).toBe(again)
+      expect(within(panel()!).getByText('The project did not load.')).not.toBeNull()
       await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
       expect(within(panel()!).getByText('The project did not load.')).not.toBeNull()
       serve({ scoped: true, projects: fail, health: fail, ...answer })
@@ -503,9 +520,9 @@ describe('a link that opens during a request', () => {
 
 describe('a request without an answer', () => {
   const answers: { answer: (id: string) => void; refuse: () => void }[] = []
-  const held = () => new Promise<Response>((resolve) => {
+  const held = (body?: unknown) => new Promise<Response>((resolve) => {
     answers.push({
-      answer: (id) => resolve(new Response(JSON.stringify({ id }), { status: 201, headers: { 'content-type': 'application/json' } })),
+      answer: (id) => resolve(new Response(JSON.stringify(body ?? { id }), { status: 201, headers: { 'content-type': 'application/json' } })),
       refuse: () => resolve(refusal('No free slot')),
     })
   })
@@ -526,7 +543,7 @@ describe('a request without an answer', () => {
   beforeEach(async () => {
     answers.length = 0
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    serve({ scoped: true, projects: PROJECTS, createRun: held })
+    serve({ scoped: true, projects: PROJECTS, createRun: () => held() })
     await open()
     await openPanel()
   })
@@ -574,6 +591,57 @@ describe('a request without an answer', () => {
     expect(attached()).toBeNull()
   })
 
+  describe.each(['a start', 'a plan', 'a start of a plan'])('%s', (kind) => {
+    it.each([
+      ['with files', 'open', true, false],
+      ['without files', 'open', false, false],
+      ['with files', 'closed and opened again', true, true],
+      ['without files', 'closed and opened again', false, true],
+    ])('lands late in an unchanged form %s, %s', async (_files, _panel, files, again) => {
+      if (kind === 'a plan') serve({ scoped: true, projects: PROJECTS, plan: () => held(PLAN) })
+      if (files) await fill()
+      else type('Fix the header')
+      if (kind === 'a start of a plan') {
+        await reviewPlan()
+        startPlan()
+      } else if (kind === 'a plan') {
+        fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+      } else start()
+      await waitFor(() => expect(answers).toHaveLength(1))
+      act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+      fireEvent.click(await stop())
+      await waitFor(() => expect(readNewTaskContent(newTaskContentKey('acme')).running).toBeNull())
+      if (again) {
+        await closePanel()
+        fireEvent.click(newTaskButton())
+        await waitFor(() => expect(panel()).not.toBeNull())
+      }
+      expect(fileNames()).toEqual(files ? ['notes.txt'] : [])
+      await act(async () => { answers[0]!.answer('r1') })
+      if (kind === 'a plan') {
+        expect(within(panel()!).getByText('Proposed chain')).not.toBeNull()
+        return
+      }
+      expect(screen.queryByText('Proposed chain')).toBeNull()
+      expect(textarea().value).toBe('')
+      expect(fileNames()).toEqual([])
+    })
+  })
+
+  it('keeps a form whose plan the user discarded when the answer comes late', async () => {
+    type('Fix the header')
+    await reviewPlan()
+    startPlan()
+    await waitFor(() => expect(answers).toHaveLength(1))
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    fireEvent.click(await stop())
+    await waitFor(() => expect(readNewTaskContent(newTaskContentKey('acme')).running).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Discard the plan' }))
+    await act(async () => { answers[0]!.answer('r1') })
+    expect(textarea().value).toBe('Fix the header')
+  })
+
   it('keeps the same text when it is a new task', async () => {
     type('Fix the header')
     await giveUp()
@@ -587,6 +655,11 @@ describe('a request without an answer', () => {
   it.each([
     ['text', () => { type('Something else') }],
     ['files', () => { fireEvent.click(attached()!) }],
+    ['type of a file', async () => {
+      fireEvent.click(attached()!)
+      paste('notes.md', 'text/markdown')
+      await waitFor(() => expect(fileNames()).toEqual(['notes.md']))
+    }],
     ['skill', async () => {
       fireEvent.click(sourcePill())
       fireEvent.click(await screen.findByText('om-fix'))
@@ -598,9 +671,9 @@ describe('a request without an answer', () => {
     await giveUp()
     await act(async () => { await edit() })
     const draft = readDraft('acme')
-    const files = attached() !== null
+    const files = fileNames()
     await act(async () => { answers[0]!.answer('r1') })
-    expect([textarea().value, readDraft('acme'), attached() !== null]).toEqual([draft.text, draft, files])
+    expect([textarea().value, readDraft('acme'), fileNames()]).toEqual([draft.text, draft, files])
     expect(panel()).not.toBeNull()
     expect(screen.getByText('Task started')).not.toBeNull()
   })
@@ -738,6 +811,20 @@ describe('the project of the panel', () => {
     }
   })
 
+  it.each([
+    ['the list', { projects: PROJECTS }],
+    ['health, when the list fails', { projects: () => Promise.resolve(refusal('Not now')), health: { ...HEALTH, bootProject: 'acme' } }],
+  ])('has the draft of an old version on All projects when %s names the boot project', async (_name, answer) => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'Written before the update' }))
+    serve({ scoped: true, ...answer })
+    await open('/needs-you', { newTaskPanel: { project: 'acme' } })
+    await ready()
+    expect(textarea().value).toBe('Written before the update')
+    type('Written after the update')
+    expect(readDraft('acme').text).toBe('Written after the update')
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+  })
+
   it('changes through the full page of the other project', async () => {
     await open()
     await openPanel()
@@ -785,6 +872,30 @@ describe('keys and focus', () => {
     expect(panel()).not.toBeNull()
     fireEvent.keyDown(textarea(), { key: 'Escape' })
     await closed()
+  })
+
+  it.each([1440, 1024])('Escape discards the reviewed plan, but in a dialog of the plan closes only that dialog, at %i px', async (px) => {
+    width = px
+    serve({ scoped: true, projects: PROJECTS, saveWorkflow: [{ status: 409, body: { error: 'exists', exists: true } }] })
+    await open()
+    await openPanel()
+    type('Plan this')
+    const review = await reviewPlan()
+    fireEvent.click(screen.getByRole('button', { name: 'Save as chain' }))
+    fireEvent.change(screen.getByLabelText('Chain name'), { target: { value: 'mine' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save chain' }))
+    await waitFor(() => expect(screen.getByRole('alertdialog').contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(review.isConnected).toBe(true)
+    // The Save dialog is still there.
+    fireEvent.keyDown(screen.getByLabelText('Chain name'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByLabelText('Chain name')).toBeNull())
+    expect(review.isConnected).toBe(true)
+    fireEvent.keyDown(review, { key: 'Escape' })
+    expect(review.isConnected).toBe(false)
+    expect(panel()).not.toBeNull()
+    expect(textarea().value).toBe('Plan this')
   })
 
   it('keeps Tab inside below 1280 px, and lets it go on to the page beside the panel', async () => {

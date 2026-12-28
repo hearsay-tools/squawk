@@ -1,5 +1,5 @@
 import { FocusScope } from 'radix-ui/internal'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType, type RefObject } from 'react'
 
 import { useHealth, useProjects } from '@/api/queries'
 import { BesideProjectScope } from '@/api/project-scope-context'
@@ -111,14 +111,13 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
 function ProjectLoading() {
   const projects = useProjects({ retryOnMount: false })
   const health = useHealth()
-  const [asked, setAsked] = useState(false)
-  const failed = projects.isError && health.isError
+  // Not `isError`: that goes while a query is read again, and the page can do so without end.
+  const failed = projects.errorUpdateCount > 0 && health.errorUpdateCount > 0
   return (
     <div className="flex flex-col items-center gap-3 py-6 text-center text-xs text-soft-foreground">
       <p role="status">{failed ? 'The project did not load.' : 'Loading…'}</p>
-      {/* The button stays while it asks again, so that the focus stays in the panel. */}
-      {failed || asked ? (
-        <Button type="button" variant="outline" size="sm" onClick={() => { setAsked(true); void projects.refetch(); void health.refetch() }}>Try again</Button>
+      {failed ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => { void projects.refetch(); void health.refetch() }}>Try again</Button>
       ) : null}
     </div>
   )

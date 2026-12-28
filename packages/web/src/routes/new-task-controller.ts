@@ -809,6 +809,8 @@ interface SentTask {
   owner: TaskOwner
   text: string
   images: AttachmentInput[]
+  /** The list of files and the plan of the form. A change by the user makes a new one. */
+  files: NewTaskContent['attachments']
   plan: PendingPlan | null
   /** The choices and the saved draft as text. A form that closes and opens again keeps both. */
   options: string
@@ -816,8 +818,8 @@ interface SentTask {
 }
 
 function sentTask(contentKey: string, draftProjectId: string | null, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
-  const { task, options } = readNewTaskContent(contentKey)
-  return { owner: { key: contentKey, task }, text, images, plan, options: userChoices(options), draft: JSON.stringify(readDraft(draftProjectId)) }
+  const { task, attachments, options } = readNewTaskContent(contentKey)
+  return { owner: { key: contentKey, task }, text, images, files: attachments, plan, options: userChoices(options), draft: JSON.stringify(readDraft(draftProjectId)) }
 }
 
 /** What the user chose, also when the page took it back for a review. */
@@ -833,9 +835,8 @@ function holdsOnlySent(draftProjectId: string | null, sent: SentTask): boolean {
   return JSON.stringify(draft) === sent.draft
     && draft.text.trim() === sent.text.trim()
     && userChoices(options) === sent.options
-    && (plan === null || plan === sent.plan)
-    && attachments.length === sent.images.length
-    && attachments.every(({ data }, index) => data === sent.images[index]?.data)
+    && plan === sent.plan
+    && attachments === sent.files
 }
 
 /** Plan mode (#383 + spec 008) and the two ways the form starts a run. */

@@ -103,10 +103,10 @@ export function PlanReview({
         data-slot="plan-review"
         className="flex flex-col outline-none"
         onKeyDown={(event) => {
-          // Nested Save/Overwrite dialogs own Escape; their portal events must not
-          // discard the reviewed plan when the user only meant to close that dialog.
+          // The Save and Overwrite dialogs own Escape. They are in a portal, so React sends their
+          // events here, but they are not inside this element.
           if (starting || event.key !== 'Escape' || event.defaultPrevented ||
-            (event.target as HTMLElement).closest('[role="dialog"], [role="alertdialog"]')) return
+            !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           onDiscard()
         }}

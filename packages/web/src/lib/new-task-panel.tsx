@@ -6,6 +6,7 @@ import { defaultNewTaskProject } from '@/lib/default-new-task-project'
 import { focusNewTaskPrompt } from '@/lib/new-task-content'
 import { pathnameProjectId } from '@/lib/project-router'
 import { useMediaQuery } from '@/lib/use-media-query'
+import { migrateLegacyBootDraft } from '@/routes/new-task-draft'
 
 /**
  * The New task panel, beside the page (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
@@ -195,6 +196,8 @@ export function NewTaskPanelRouter({ children }: { children: ReactNode }) {
   // The first of the two that answers. The registry can fail and load again: the name must not go then.
   const bootProject = registry ? registry.bootProject : health?.bootProject
   const panel = useMemo(() => new NewTaskPanelNavigation(navigation.basename, navigation.navigator), [navigation])
+  // Before any form reads its draft, on every page.
+  migrateLegacyBootDraft(bootProject)
   panel.bootProject = bootProject
   panel.defaultProject = defaultNewTaskProject(registry) ?? null
   const value = useMemo(() => ({ ...navigation, navigator: panel.navigator }), [navigation, panel])

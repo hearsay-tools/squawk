@@ -13,6 +13,7 @@ import type {
   WorkflowsResponse,
 } from '@open-mercato/cezar-api-client'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
+import { NewTaskPanelRouter } from '@/lib/new-task-panel'
 import { AppRoutes } from '@/routes'
 
 import { resetDraft } from './new-task-draft'
@@ -223,9 +224,11 @@ function renderAt(entry: string, client = createQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <AppRoutes />
-        <LocationProbe />
-        <Toaster />
+        <NewTaskPanelRouter>
+          <AppRoutes />
+          <LocationProbe />
+          <Toaster />
+        </NewTaskPanelRouter>
       </MemoryRouter>
     </QueryClientProvider>,
   )
