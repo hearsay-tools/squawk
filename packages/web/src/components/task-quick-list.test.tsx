@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
@@ -237,15 +237,21 @@ describe('TaskQuickList', () => {
   })
 
   it('shows every row and its full count, without cut links or Archive all', () => {
+    const finished = run({ id: 'pin-done', title: 'Done task', pinned: true })
     const runs = [
       ...Array.from({ length: 12 }, (_, i) => run({ id: `need-${i}`, status: RUN_STATUS.waiting, pinned: false, createdAt: ago(60_000 + i) })),
-      run({ id: 'pin-done', pinned: true }),
+      finished,
     ]
-    renderList({ runs, onArchiveRun: vi.fn() })
+    const onArchiveRun = vi.fn()
+    renderList({ runs, onArchiveRun })
     expect(bucket('Needs you').querySelectorAll('[data-slot="task-row"]')).toHaveLength(12)
     expect(headings()).toEqual(['Needs you 12', 'Finished 1'])
-    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
-    expect(document.querySelector('[data-action="archive-group"]')).toBeNull()
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+    expect(links.sort()).toEqual(runs.map(({ id }) => `/tasks/${id}`).sort())
+    const archive = within(bucket('Finished')).getByRole('button', { name: 'Archive Done task' })
+    expect(screen.getAllByRole('button')).toEqual([archive])
+    fireEvent.click(archive)
+    expect(onArchiveRun).toHaveBeenCalledExactlyOnceWith(finished)
   })
 
   it('shows one fact and the squawk code as secondary text', () => {
@@ -318,6 +324,7 @@ describe('TaskQuickList', () => {
     const rowEl = row('pad') as HTMLElement
     const outside = document.createElement('div')
     document.body.appendChild(outside)
+    onTestFinished(() => outside.remove())
     const click = createEvent.click(rowEl)
     Object.defineProperty(click, 'target', { value: outside })
     fireEvent(rowEl, click)
@@ -1135,7 +1142,11 @@ describe('row archive (#780)', () => {
     expect(archiveButtons().map((b) => b.closest('[data-slot="task-row"]')?.getAttribute('data-run-id'))).toEqual(['fin', 'pinned-fin', 'unpinned-fin'])
     expect(archiveButtons()[0]!.getAttribute('aria-label')).toBe('Archive Done one')
     expect(within(row('fin') as HTMLElement).getByRole('button', { name: 'Unpin task' })).toBeTruthy()
-    expect(document.querySelectorAll('[data-action="archive-group"]')).toHaveLength(0)
+    expect(screen.getAllByRole('button', { name: /^Archive/ })).toEqual([
+      screen.getByRole('button', { name: 'Archive Done one' }),
+      screen.getByRole('button', { name: 'Archive Pinned done' }),
+      screen.getByRole('button', { name: 'Archive Unpinned done' }),
+    ])
   })
 
   it('archives on click with no dialog and without opening the row', () => {

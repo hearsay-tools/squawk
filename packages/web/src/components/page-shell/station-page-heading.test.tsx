@@ -99,11 +99,20 @@ describe('station page headings', () => {
     expect(screen.getByText('3 more unread results on other hosts.')).toBeTruthy()
   })
 
-  it('does not add a gap before an other-host line when no existing subtitle exists', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
-    expect(screen.getByText('1 more task in flight on other hosts.').className).not.toContain('ml-2')
+  it.each([
+    { subtitle: undefined, gap: false },
+    { subtitle: 'Live', gap: true },
+  ])('puts a gap before other-host work only after an existing subtitle ($subtitle)', ({ subtitle, gap }) => {
+    const otherHosts = { workspace: true, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 }
+    const counts = { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 }
+    render(<Fixture value={{ ...data({ counts }), scopeName: 'All projects', otherHosts }} station="working" subtitle={subtitle} />)
+    const text = '1 more task in flight on other hosts.'
+    const line = screen.getByText(text)
+    expect(document.querySelector('[data-slot="page-header-subtitle"]')?.textContent).toBe(`${subtitle ?? ''}${text}`)
+    expect(line.previousSibling?.textContent).toBe(subtitle)
+    // jsdom has no layout. Check for leading space, not its exact size.
+    expect([...line.classList].some((token) => /^(ml|ms)-[1-9]/.test(token))).toBe(gap)
   })
-
 
   it('uses each Tower sentence state', () => {
     const since = '1970-01-01T00:00:00.000Z'
