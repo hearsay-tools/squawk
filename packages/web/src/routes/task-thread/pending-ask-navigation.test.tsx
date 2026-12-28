@@ -102,11 +102,14 @@ describe('firstAnswerControl (#1495)', () => {
       wrapper.setAttribute('inert', '')
       const group = document.createElement('div')
       group.dataset.slot = kind === 'listbox' ? 'ask-options' : 'ask-question'
-      const candidate = document.createElement(kind === 'listbox' ? 'div' : kind)
-      group.append(candidate)
+      const candidate = kind === 'listbox' ? group : document.createElement(kind)
+      candidate.tabIndex = 0
+      if (candidate !== group) group.append(candidate)
       wrapper.append(group)
       host.append(wrapper)
       expect(firstAnswerControl(host)).toBe(host)
+      wrapper.removeAttribute('inert')
+      expect(firstAnswerControl(host)).toBe(candidate)
     }
   })
 

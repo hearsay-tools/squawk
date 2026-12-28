@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { historyPaths } from './history-file.ts';
 import { TranscriptFactsQueue } from './transcript-facts-queue.ts';
-import { RunQueriesTopic } from './run-queries.ts';
-import { RunStore, type RunRecord } from './store.ts';
+import { ColdReadCache } from './cold-reads.ts';
+import { RUNS_DB_FILE, RunDatabase } from './run-database.ts';
+import { RunQueriesTopic, type QueriesState } from './run-queries.ts';
+import { RunStore } from './store.ts';
 import { countTranscriptReads, restoreTranscriptReads } from './transcript-reads.testkit.ts';
 import { seedSettledFamily } from '../workflows/delegation-reconcile.testkit.ts';
 import { setRunStatus, hasPendingAsk } from './run-store.testkit.ts';
@@ -272,15 +274,25 @@ describe('off-loop store readiness (hearsay-tools/cezarion#906)', () => {
     const { dir, store } = openStore();
     const [a, b] = [seedSettledFamily(store, dir), seedSettledFamily(store, dir)];
     store.persistence.flush();
-    // A held record ahead of its row moves worker a to root b; worker b awaits deletion.
-    const held = Reflect.get(store, 'held') as Map<string, RunRecord>;
     const moved = store.getRun(a.workerId)!;
     if (moved.delegation?.role !== 'worker') throw new Error('expected worker');
-    held.set(a.workerId, { ...moved, delegation: { ...moved.delegation, parentRunId: b.parentId } });
-    (Reflect.get(store, 'deleted') as Set<string>).add(b.workerId);
-    const expected = [[a.parentId], [b.parentId, a.workerId]];
-    expect([a.parentId, b.parentId].map(root => store.queries.listFamilyRunIds(root))).toEqual(expected);
-    expect(store.queries.listFamiliesRunIds([a.parentId, b.parentId])).toEqual(expected);
+    const db = RunDatabase.openReadOnly(join(dir, RUNS_DB_FILE))!;
+    try {
+      const state: QueriesState = {
+        dataDir: dir, db: () => db, held: new Map(), pins: new Map(), deleted: new Set(), unreadable: new Set(), base: new Map(),
+        coldReads: new ColdReadCache(), getRun: id => store.getRun(id),
+        rows: { coldBase: new Map(), loadCold: vi.fn(), decodeCold: vi.fn(), fromRow: vi.fn() },
+      };
+      const queries = new RunQueriesTopic(state);
+      const roots = [a.parentId, b.parentId];
+      expect(queries.listFamiliesRunIds(roots)).toEqual([[a.parentId, a.workerId], [b.parentId, b.workerId]]);
+      // A held record ahead of its row moves worker a to root b; worker b awaits deletion.
+      state.held.set(a.workerId, { ...moved, delegation: { ...moved.delegation, parentRunId: b.parentId } });
+      state.deleted.add(b.workerId);
+      const expected = [[a.parentId], [b.parentId, a.workerId]];
+      expect(roots.map(root => queries.listFamilyRunIds(root))).toEqual(expected);
+      expect(queries.listFamiliesRunIds(roots)).toEqual(expected);
+    } finally { db.close(); }
   });
 
   it('enumerates a large store across event-loop turns, after open, and skips runs deleted meanwhile (hearsay-tools/cezarion#949)', async () => {

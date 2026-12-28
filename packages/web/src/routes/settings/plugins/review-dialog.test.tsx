@@ -1,8 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { PluginOperationRequest, PluginReview } from '@open-mercato/cezar-api-client/contract/plugin-management'
+import { TRUST_WARNING as CLI_TRUST_WARNING } from '../../../../../cezar/src/plugin/installer.ts'
 import { jsonResponse } from '@/test/fetch-routes'
 import { digestOf, NOTES, NOTES_REVIEW, OFFICIAL_REVIEW, WEBHOOKS_INSTALLED } from './installed.testkit'
 import { SOURCE_ONLY, TOO_NEW, UNCHECKED, WEBHOOKS } from './marketplace.testkit'
@@ -144,9 +143,12 @@ describe('a review for an install', () => {
     expect(screen.getByText("hsq plugins install 'git@example.test:ann/my notes'").tagName).toBe('CODE')
   })
 
-  it('uses the warning of the command line', () => {
-    const installer = readFileSync(resolve(import.meta.dirname, '../../../../../cezar/src/plugin/installer.ts'), 'utf8')
-    expect(installer.replace(/"\n\s*\+ '/, '')).toContain(TRUST_WARNING)
+  it('uses the warning of the command line', async () => {
+    await openMarketplace()
+    await reviewSource('@ann/notes')
+    await finish()
+    expect(TRUST_WARNING).toBe(CLI_TRUST_WARNING)
+    expect(dialog().querySelector('[data-slot="plugin-trust-warning"]')?.textContent).toBe(`Warning: ${CLI_TRUST_WARNING}`)
   })
 })
 
@@ -328,7 +330,13 @@ describe('an open review', () => {
     await reviewSource('@ann/notes')
     await finish()
     fireEvent.click(trust())
-    const reveal = Element.prototype.scrollIntoView = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    const reveal = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: reveal })
+    onTestFinished(() => {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    })
     server.refusal = jsonResponse({ error: 'another operation runs' }, 409)
     await press('Install')
     expect(reveal.mock.contexts).toEqual([inDialog().getByText('another operation runs').closest('div')!.parentElement])

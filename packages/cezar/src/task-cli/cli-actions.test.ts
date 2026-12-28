@@ -96,8 +96,7 @@ describe('cez task', () => {
     it('passes the finish refusal reason through verbatim with exit 2', async () => {
       const id = await start();
       expect(await run(['finish', id])).toBe(2);
-      expect(last()).toMatchObject({ code: 'refused', status: 409 });
-      expect(typeof last().error).toBe('string');
+      expect(last()).toMatchObject({ code: 'refused', status: 409, error: 'no open session' });
     });
 
     it('prints the diff as JSON even when the run has no worktree', async () => {

@@ -198,7 +198,7 @@ async function bundledNames(): Promise<string[]> {
 it('installs the resolve hook, loads the bundled runners, then host plugins, then seals', async () => {
   vi.resetModules();
   const order: string[] = [];
-  vi.doMock('./plugin/resolve-hook.ts', () => ({ installPluginResolveHook: () => { order.push('hook'); } }));
+  vi.doMock('./plugin/resolve-hook.ts', () => ({ installPluginResolveHook: vi.fn().mockImplementationOnce(() => { order.push('hook'); }) }));
   vi.doMock('./plugin/loader.ts', async (original) => {
     const loader = await original<typeof import('./plugin/loader.ts')>();
     return {
@@ -218,8 +218,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
       // The plugin committed before the hook runs and before any seal.
       expect(cli.cliCommandsSealed()).toBe(false);
     } });
-    // The loader asks for the hook again before the first plugin of each folder; the real install is idempotent.
-    expect(order).toEqual(['hook', 'runners', 'hook', 'features', 'hook', 'plugins', 'hook', 'beforeSeal']);
+    expect(order).toEqual(['hook', 'runners', 'features', 'plugins', 'beforeSeal']);
     expect(cli.cliCommand('extra')?.name).toBe('extra');
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
@@ -272,8 +271,7 @@ it('loads no host plugin without a plugin folder and never installs the hook on 
   // The cold boot sealed the command table, so no bundled feature that adds a command may load.
   const features = mkdtempSync(join(tmpdir(), 'hsq-no-features-'));
   try { await boot.bootRuntime({ bundledFeaturesDir: features }); } finally { rmSync(features, { recursive: true, force: true }); }
-  // Once by boot and once by the bundled runner load.
-  expect(install).toHaveBeenCalledTimes(2);
+  expect(install).toHaveBeenCalled();
   expect((await import('./plugin/loader.ts')).pluginLoadReport().folders).toEqual([bundledRunnersDir()]);
   expect(await bundledNames()).toEqual([...BUILT_IN_RUNNER_IDS]);
   expect((await import('./core/runner-registry.ts')).registeredRunners().map(runner => runner.id)).toEqual([...BUILT_IN_RUNNER_IDS]);

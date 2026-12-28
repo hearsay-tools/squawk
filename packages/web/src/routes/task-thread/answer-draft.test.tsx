@@ -234,11 +234,15 @@ describe('Write a reply and the task\'s plain composer (hearsay-tools/squawk#473
 
   it('never holds the page for a typed reply: the task keeps it', () => {
     const stop = trackTyping()
-    render(page(seedRunners(createQueryClient()), viewCard(singleAsk)))
-    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
-    fireEvent.input(replyField(), { target: { value: 'Keep both rows' } })
-    expect([replyField().textContent, hasUnsavedPageInput()]).toEqual(['Keep both rows', false])
-    stop()
+    try {
+      render(page(seedRunners(createQueryClient()), viewCard(singleAsk)))
+      fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+      fireEvent.input(replyField(), { target: { value: 'Keep both rows' } })
+      expect(replyField()).toHaveProperty('value', 'Keep both rows')
+      expect(hasUnsavedPageInput()).toBe(false)
+    } finally {
+      stop()
+    }
   })
 
   it('Send reply delivers the question reply text and clears only that question draft', async () => {

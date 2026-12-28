@@ -604,6 +604,7 @@ describe('ThreadView', () => {
         requestId: 'shortcut-ask',
         questions: [{ header: 'Choice', question: 'Pick a path?', options: [{ label: 'Alpha' }, { label: 'Beta' }] }],
       }),
+      line(11, 'note', { message: 'later work' }),
     ])
     renderView(<ThreadView run={run('waiting', { waits: [openHumanWait(10)], finishBlocked: null } as unknown as Partial<ApiRun>)} thread={askThread} />)
 
@@ -615,11 +616,11 @@ describe('ThreadView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     const replyTextarea = screen.getByRole('textbox', { name: 'Reply to this question' }) as HTMLTextAreaElement
     await waitFor(() => expect(replyTextarea.disabled).toBe(false))
-    const goToButton = document.querySelector<HTMLButtonElement>('[data-slot="ask-go-to-question"]')
-    if (goToButton) {
-      fireEvent.click(goToButton)
-      expect(document.activeElement).toBe(replyTextarea)
-    }
+    const goToButton = screen.getByRole('button', { name: 'Go to the question' })
+    goToButton.focus()
+    expect(document.activeElement).toBe(goToButton)
+    fireEvent.click(goToButton)
+    expect(document.activeElement).toBe(replyTextarea)
   })
 
   it('closed but resumable → the action row holds exactly Continue; Archive stays in the header (#281)', async () => {

@@ -442,22 +442,39 @@ describe('a rate limit', () => {
 
 it('sends at most 4 requests at a time to one source, and a new search before waiting details', async () => {
   registries.repositories = Array.from({ length: 12 }, (_, index) => ({ full_name: `ann/tool-${index}` }));
+  const { githubApi, githubRaw } = registries.endpoints;
+  const dispatch = fetch;
+  let active = 0;
+  let peak = 0;
+  using _requests = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (!url.startsWith(githubApi) && !url.startsWith(githubRaw)) return dispatch(input, init);
+    active += 1;
+    peak = Math.max(peak, active);
+    try { return await dispatch(input, init); } finally { active -= 1; }
+  });
   const waiting: Array<() => void> = [];
   registries.replace('raw', async (_request, response) => { await new Promise<void>(resolve => waiting.push(resolve)); response.writeHead(404).end(); });
   const marketplace = discovery();
   const first = marketplace.browse('', false);
-  // bound: a hang guard only; the fixture server records each request.
-  await vi.waitFor(() => expect(waiting).toHaveLength(4), { timeout: 10_000 });
-  const second = marketplace.browse('tool-3', false);
-  registries.take();
-  waiting.shift()!();
-  // bound: a hang guard only; the fixture server records each request.
-  await vi.waitFor(() => expect(registries.requests.length).toBeGreaterThan(1), { timeout: 10_000 });
-  const arrived = registries.requests.filter(request => !request.startsWith('GET npm/'));
-  expect(arrived[0]).toBe('GET api/search/repositories?q=topic:squawk-plugin tool-3&per_page=100');
-  registries.replace('raw');
-  for (const answer of waiting) answer();
-  await Promise.all([first, second]);
+  let second: typeof first;
+  try {
+    // bound: wait for four detail requests to occupy all the slots.
+    await vi.waitFor(() => expect(waiting.length).toBeGreaterThanOrEqual(4), { timeout: 10_000 });
+    registries.take();
+    second = marketplace.browse('tool-3', false);
+    waiting.shift()!();
+    // bound: wait for the next GitHub request, regardless of npm progress.
+    await vi.waitFor(() => expect(registries.requests.find(request => !request.startsWith('GET npm/')))
+      .toBe('GET api/search/repositories?q=topic:squawk-plugin tool-3&per_page=100'), { timeout: 10_000 });
+  } finally {
+    registries.replace('raw');
+    for (const answer of waiting) answer();
+  }
+  const results = await Promise.all([first, second]);
+  for (const result of results) expect(result.sources.github).toMatchObject({ state: 'ok', refreshing: false });
+  expect(active).toBe(0);
+  expect(peak).toBe(4);
 });
 
 describe('saved answers', () => {
@@ -579,10 +596,12 @@ describe('saved answers', () => {
     expect(existsSync(file())).toBe(false);
   });
 
-  it('keeps the file private', async () => {
+  it.skipIf(process.platform === 'win32')('keeps the file private', async () => {
     mkdirSync(cache);
-    writeFileSync(file(), '', { mode: 0o644 });
+    writeFileSync(file(), '');
+    chmodSync(file(), 0o644); // Do not let a private umask satisfy the check.
+    expect(statSync(file()).mode & 0o777).toBe(0o644);
     await browse(discovery());
-    if (process.platform !== 'win32') expect(statSync(file()).mode & 0o777).toBe(0o600);
+    expect(statSync(file()).mode & 0o777).toBe(0o600);
   });
 });

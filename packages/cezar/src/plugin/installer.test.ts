@@ -194,16 +194,20 @@ describe('hsq plugins install: refusals', () => {
     expect(pluginTreeDigest(releasePath(home, before))).toBe(before.digest);
   });
 
-  it.each([
-    ['lists @hearsay-tools/squawk in dependencies', () => writePlugin(join(work, 'p'), { packageJson: { dependencies: { '@hearsay-tools/squawk': '^0.19.0' } } }), /dependencies lists @hearsay-tools\/squawk/],
+  it.for([
+    ['lists @hearsay-tools/squawk in dependencies', () => writePlugin(join(work, 'p'), { packageJson: { dependencies: { '@hearsay-tools/squawk': '^0.19.0' } } }), /dependencies lists @hearsay-tools\/squawk; put it in devDependencies/],
     ['bundles node_modules/@hearsay-tools/squawk', () => {
-      const folder = writePlugin(join(work, 'p'), { files: { 'node_modules/@hearsay-tools/squawk/package.json': '{}' } });
-      return packFolder(folder, join(work, 'bundled.tgz'));
+      // packFolder needs POSIX cp. A folder ships node_modules only with a runtime dependency.
+      const folder = writePlugin(join(work, 'p'), {
+        packageJson: { dependencies: { shipped: '1.0.0' } },
+        files: { 'node_modules/shipped/package.json': '{}', 'node_modules/@hearsay-tools/squawk/package.json': '{}' },
+      });
+      return process.platform === 'win32' ? folder : packFolder(folder, join(work, 'bundled.tgz'));
     }, /bundles a copy of Squawk/],
-    ['contains an escaping symlink', () => { const folder = writePlugin(join(work, 'p')); symlinkSync('/etc/hostname', join(folder, 'leak')); return folder; }, /leak is a symlink/],
-    ['contains a non-regular file', () => { const folder = writePlugin(join(work, 'p')); spawnSync('mkfifo', [join(folder, 'pipe')]); return folder; }, /pipe is not a regular file/],
-  ])('refuses a package that %s before the trust prompt, and writes no entry or release', async (_label, source, message) => {
-    if (process.platform === 'win32') return;
+    ['contains an escaping symlink', () => { const folder = writePlugin(join(work, 'p')); symlinkSync('/etc/hostname', join(folder, 'leak')); return folder; }, /leak is a symlink/, 'symlink'],
+    ['contains a non-regular file', () => { const folder = writePlugin(join(work, 'p')); spawnSync('mkfifo', [join(folder, 'pipe')]); return folder; }, /pipe is not a regular file/, 'mkfifo'],
+  ] as const)('refuses a package that %s before the trust prompt, and writes no entry or release', async ([_label, source, message, needs], { skip }) => {
+    if (needs && process.platform === 'win32') skip(`requires ${needs}`);
     const home = Home.sandbox(storeRoot());
     const ctx = context(home, { io: terminal({ isTTY: true, answer: async () => true }) });
     await expect(installPlugin(source(), {}, ctx)).rejects.toThrow(message);

@@ -69,9 +69,9 @@ describe('autonomous nudge priority and lifecycle guards', () => {
   const count = vi.fn(() => 0);
   const stopped = vi.fn(() => false);
   const queued = vi.fn(() => false);
+  const queuedInputId = randomUUID();
   const settle = vi.fn<InputDeliveryPeers['turnSettler']['settleTurn']>(() => true);
-  const canContinue = vi.fn(() => true);
-  const readySubmit = vi.fn(() => true);
+  const readySubmit = vi.fn<InputDelivery['submitAgentInput']>(() => true);
   function fakeState() {
     const value = createActiveRun({ cwd: root, pendingHumanAsk: false, autonomous: true });
     value.liveSession.attachSession(session);
@@ -84,7 +84,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       wakeAdmission: unused<InputDeliveryPeers['wakeAdmission']>('wakeAdmission', {
         automaticWakes: count, pendingConversationWakes: () => [], routedAnswer: () => undefined,
       }),
-      turnNudges: unused<InputDeliveryPeers['turnNudges']>('turnNudges', { canAutoContinue: canContinue }),
+      turnNudges: nudges,
       turnSettler: unused<InputDeliveryPeers['turnSettler']>('turnSettler', {
         settleTurn: settle,
         boundaryTurn: () => ({ stepId: 'task', humanGate: false, ask: null, done: false, monitoring: false, nudgedLastTurn: false }),
@@ -113,7 +113,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     vi.resetAllMocks();
     submit.mockReturnValue(true); charge.mockReturnValue(40); count.mockReturnValue(0);
     stopped.mockReturnValue(false); queued.mockReturnValue(false);
-    settle.mockReturnValue(true); canContinue.mockReturnValue(true); readySubmit.mockReturnValue(true);
+    settle.mockReturnValue(true); readySubmit.mockReturnValue(true);
     context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => disposed };
     nudges = new TurnNudges(
@@ -139,7 +139,6 @@ describe('autonomous nudge priority and lifecycle guards', () => {
   afterEach(() => { clearIdleTimer(state); disposed = true; vi.useRealTimers(); store.close(); rmSync(root, { recursive: true, force: true }); });
 
   function applyGuard(guard: typeof guards[number]): void {
-    canContinue.mockReturnValue(false);
     switch (guard) {
       case 'disabled': transitionTurnBoundary(state, { kind: 'mode-disabled', phase: 'disable', session: state.liveSession.session }); break; // includes the memory-limit pause
       case 'cancelled': state.liveSession.cancel(); break;
@@ -150,7 +149,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       case 'native-ask': transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: true }); break;
       case 'persisted-ask': store.eventLog.appendEvent(id, { type: 'ask.requested', requestId: randomUUID(), ...ask }); break;
       case 'closed': state.liveSession.attachSession({ ...session, open: false }); break;
-      case 'queued-input': queued.mockReturnValue(true); store.commitAgentInputs(id, [{ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: 'Read this first', createdAt: new Date().toISOString() }]); break;
+      case 'queued-input': queued.mockReturnValue(true); store.commitAgentInputs(id, [{ id: queuedInputId, source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: 'Read this first', createdAt: new Date().toISOString() }]); break;
       case 'unread-input': state.inputState.resetUnreadInputs(); state.inputState.recordUnreadInput(randomUUID()); break;
       case 'input-flight': state.inputState.attachFlight(new InputFlight(session, [randomUUID()])); break;
       // A worker wait is a list entry (hearsay-tools/cezarion#1235, #1301).
@@ -195,6 +194,12 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     active.set(id, state);
   }
 
+  it('retries a refused autonomous nudge at the same ready boundary without a guard', () => {
+    pendingBoundary();
+    readiness().handleAgentInputReady(id, state, session);
+    expect(settle).toHaveBeenCalledWith(id, state, 'ready', expect.objectContaining({ stepId: 'task' }));
+  });
+
   it.each(guards)('%s blocks a readiness retry', guard => {
     pendingBoundary();
     applyGuard(guard);
@@ -203,7 +208,8 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     expect(store.getRun(id)?.automaticWakes ?? 0).toBe(0);
     if (guard === 'queued-input') {
       expect(readySubmit).toHaveBeenCalledOnce();
-      expect(readySubmit).not.toHaveBeenCalledWith([{ type: 'text', text: AUTONOMOUS_NUDGE }], []);
+      expect(readySubmit.mock.calls[0]?.[2]).toEqual([{ type: 'text', text: expect.stringContaining('Read this first') }]);
+      expect(readySubmit.mock.calls[0]?.[3]).toEqual([queuedInputId]);
     } else expect(readySubmit).not.toHaveBeenCalled();
   });
 

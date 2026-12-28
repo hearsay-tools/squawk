@@ -1,18 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { advancePendingHumanAsk } from './ask.ts';
-import { askRequestSchema } from './ask-schema.ts';
+import type { AskRequest } from './ask-schema.ts';
 import type { RunEvent } from './events.ts';
 import {
   advancePendingAsk, askCardOf, askOf, askPayloadOf, askRequestOf, askStatusFields, openQuestionCardAskSeqs, pendingAskOf, pinnedAskOf,
   type AskCardFields, type PendingAsk,
 } from './pending-ask.ts';
 
-/**
- * hearsay-tools/cezarion#1808: one projection replaced the copies in the transcript facts, the
- * status command, the webhook, the cockpit card and the worker request. Each table below keeps the
- * deleted copy as its oracle, as it was on `main` at a53a37d0e, and asserts the projection answers
- * the same for every transcript.
- */
 const choice = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner', description: 'The executor' }] }];
 
 it('carries the option-only flag to the status, parent and cockpit projections', () => {
@@ -29,93 +22,126 @@ let seq = 0;
 const ev = (type: string, fields: Record<string, unknown> = {}): RunEvent => ({ seq: ++seq, ts: '2026-10-26T00:00:00.000Z', type, ...fields });
 const ask = (fields: Record<string, unknown>) => ev('ask.requested', { requestId: 'ask', questions: choice, ...fields });
 
-/** Each case is a transcript; `pending` names the ask index, if any, that the run still waits on. */
-const transcripts: Array<{ name: string; events: () => RunEvent[] }> = [
-  { name: 'an ask with context', events: () => [ask({ context: '## Findings' })] },
-  { name: 'an ask without context', events: () => [ask({})] },
-  { name: 'open and multiSelect questions', events: () => [ask({ context: 'Two.', questions: open })] },
-  { name: 'an empty context', events: () => [ask({ context: '' })] },
-  { name: 'a context that is not a string', events: () => [ask({ context: 42 })] },
-  { name: 'a newer ask replacing the first', events: () => [ask({ requestId: 'a', context: 'old', questions: open }), ask({ requestId: 'b' })] },
-  { name: 'an ask a human answered', events: () => { const a = ask({ context: 'ctx' }); return [a, ev('human-input-delivered', { askSeq: a.seq, source: 'human' })]; } },
-  { name: 'an ask its parent answered', events: () => { const a = ask({}); return [a, ev('human-input-delivered', { askSeq: a.seq, source: 'parent' })]; } },
-  { name: 'an ask Finish closed', events: () => { const a = ask({}); return [a, ev('human-ask-closed', { askSeq: a.seq, reason: 'finish' })]; } },
-  { name: 'a delivery that names another ask', events: () => { const a = ask({ context: 'ctx' }); return [a, ev('human-input-delivered', { askSeq: a.seq + 99 })]; } },
-  { name: 'an ask the questions schema rejects', events: () => [ask({ questions: rejected })] },
-  { name: 'a valid ask then a rejected one', events: () => [ask({ context: 'kept' }), ask({ requestId: 'bad', questions: rejected })] },
-  { name: 'an ask with no requestId', events: () => [ev('ask.requested', { questions: choice })] },
-  { name: 'an ask with a requestId that is not a string', events: () => [ev('ask.requested', { requestId: 7, questions: choice })] },
-  { name: 'no ask', events: () => [ev('text', { text: 'hello' }), ev('turn.completed', {})] },
-  { name: 'an ask after unrelated events', events: () => [ev('text', {}), ask({ context: 'late' }), ev('text', {}), ev('worker-question-routed', { askSeq: 1, messageId: 'm' })] },
+// A transcript starts at seq 1. Each step names the pending ask *after* that event.
+// A rejected or retired ask can still have a historical card but no worker request.
+const initialAsk = { seq: 1, requestId: 'ask', questions: choice };
+const firstCard = { askSeq: 1, id: 'ask', questions: choice };
+const valid = { ...initialAsk, context: 'kept' };
+const late = { ...initialAsk, seq: 2, context: 'late' };
+const transcripts: Array<{
+  name: string;
+  events: RunEvent[];
+  steps: (PendingAsk | undefined)[];
+  request: AskRequest | undefined;
+  cards: AskCardFields[];
+}> = [
+  {
+    name: 'an ask with context', events: [ask({ context: '## Findings' })],
+    steps: [{ ...initialAsk, context: '## Findings' }], request: { questions: choice, context: '## Findings' },
+    cards: [{ ...firstCard, context: '## Findings' }],
+  },
+  {
+    name: 'an ask without context', events: [ask({})],
+    steps: [initialAsk], request: { questions: choice }, cards: [firstCard],
+  },
+  {
+    name: 'open and multiSelect questions', events: [ask({ context: 'Two.', questions: open })],
+    steps: [{ ...initialAsk, questions: open, context: 'Two.' }], request: { questions: open, context: 'Two.' },
+    cards: [{ ...firstCard, questions: open, context: 'Two.' }],
+  },
+  {
+    name: 'an empty context', events: [ask({ context: '' })],
+    steps: [{ ...initialAsk, context: '' }], request: undefined, cards: [firstCard],
+  },
+  {
+    name: 'a context that is not a string', events: [ask({ context: 42 })],
+    steps: [{ ...initialAsk, context: 42 }], request: undefined, cards: [firstCard],
+  },
+  {
+    name: 'a newer ask replacing the first', events: [ask({ requestId: 'a', context: 'old', questions: open }), ask({ requestId: 'b' })],
+    steps: [{ seq: 1, requestId: 'a', questions: open, context: 'old' }, { seq: 2, requestId: 'b', questions: choice }],
+    request: { questions: choice }, cards: [{ askSeq: 1, id: 'a', questions: open, context: 'old' }, { askSeq: 2, id: 'b', questions: choice }],
+  },
+  {
+    name: 'an ask a human answered', events: [ask({ context: 'ctx' }), ev('human-input-delivered', { askSeq: 1, source: 'human' })],
+    steps: [{ ...initialAsk, context: 'ctx' }, undefined], request: undefined, cards: [{ ...firstCard, context: 'ctx' }],
+  },
+  {
+    name: 'an ask its parent answered', events: [ask({}), ev('human-input-delivered', { askSeq: 1, source: 'parent' })],
+    steps: [initialAsk, undefined], request: undefined, cards: [firstCard],
+  },
+  {
+    name: 'an ask Finish closed', events: [ask({}), ev('human-ask-closed', { askSeq: 1, reason: 'finish' })],
+    steps: [initialAsk, undefined], request: undefined, cards: [firstCard],
+  },
+  {
+    name: 'a delivery that names another ask', events: [ask({ context: 'ctx' }), ev('human-input-delivered', { askSeq: 100 })],
+    steps: [{ ...initialAsk, context: 'ctx' }, { ...initialAsk, context: 'ctx' }], request: { questions: choice, context: 'ctx' },
+    cards: [{ ...firstCard, context: 'ctx' }],
+  },
+  {
+    name: 'an ask the questions schema rejects', events: [ask({ questions: rejected })],
+    steps: [undefined], request: undefined, cards: [{ ...firstCard, questions: rejected }],
+  },
+  {
+    name: 'a valid ask then a rejected one', events: [ask({ context: 'kept' }), ask({ requestId: 'bad', questions: rejected })],
+    steps: [valid, valid], request: { questions: choice, context: 'kept' },
+    cards: [{ ...firstCard, context: 'kept' }, { askSeq: 2, id: 'bad', questions: rejected }],
+  },
+  {
+    name: 'an ask with no requestId', events: [ev('ask.requested', { questions: choice })],
+    steps: [undefined], request: undefined, cards: [],
+  },
+  {
+    name: 'an ask with a requestId that is not a string', events: [ev('ask.requested', { requestId: 7, questions: choice })],
+    steps: [undefined], request: undefined, cards: [],
+  },
+  {
+    name: 'no ask', events: [ev('text', { text: 'hello' }), ev('turn.completed')],
+    steps: [undefined, undefined], request: undefined, cards: [],
+  },
+  {
+    name: 'an ask after unrelated events',
+    events: [ev('text'), ask({ context: 'late' }), ev('text'), ev('worker-question-routed', { askSeq: 1, messageId: 'm' })],
+    steps: [undefined, late, late, late], request: { questions: choice, context: 'late' },
+    cards: [{ ...firstCard, askSeq: 2, context: 'late' }],
+  },
 ];
 
-/** The deleted copies. */
-const old = {
-  // packages/cezar/src/runs/transcript-facts-fold.ts `foldEvent`, the lines that held `pendingAsk`
-  facts(events: RunEvent[]) {
-    let pending: { seq: number; requestId: string; questions: unknown; context?: unknown } | undefined;
-    for (const event of events) {
-      const marker = pending && ({ type: 'ask.requested', seq: pending.seq, ts: '' } as RunEvent);
-      const next = advancePendingHumanAsk(marker, event);
-      if (next === event) pending = { seq: event.seq, requestId: event.requestId as string, questions: event.questions, ...(event.context !== undefined ? { context: event.context } : {}) };
-      else if (next === undefined && pending) pending = undefined;
-    }
-    return pending;
-  },
-  // packages/cezar/src/task-cli/cli.ts and packages/cezar/src/runs/webhook.ts `pendingQuestion`, over the
-  // context events the server derives: the one pending ask and nothing else of that type.
-  question(events: RunEvent[]) {
-    let pending: RunEvent | undefined;
-    for (const event of events) pending = advancePendingHumanAsk(pending, event);
-    const ask = [...(pending ? [pending] : [])].reverse().find((event) => event.type === 'ask.requested');
-    return ask ? { questions: ask.questions, context: ask.context } : undefined;
-  },
-  // packages/web/src/routes/task-thread/thread-fold-reducers.ts `reduceAskRequested`, without the fold
-  card(event: RunEvent) {
-    const requestId = typeof event.requestId === 'string' ? event.requestId : undefined;
-    const questions = Array.isArray(event.questions)
-      ? event.questions.filter((q) => typeof q === 'object' && q !== null && !Array.isArray(q) && typeof q.header === 'string' && (q.options === undefined || Array.isArray(q.options)))
-      : [];
-    if (requestId === undefined || questions.length === 0) return undefined;
-    const context = typeof event.context === 'string' && event.context !== '' ? event.context : undefined;
-    return { id: requestId, questions, ...(context ? { context } : {}), askSeq: event.seq };
-  },
-  // packages/cezar/src/workflows/run.ts `routeWorkerQuestion`
-  request(ask: { questions: unknown; context?: unknown }) {
-    const parsed = askRequestSchema.safeParse({ questions: ask.questions, ...(ask.context !== undefined ? { context: ask.context } : {}) });
-    return parsed.success ? parsed.data : undefined;
-  },
-};
-
 describe('the pending ask', () => {
-  describe.each(transcripts)('for $name', ({ events: build }) => {
+  describe.each(transcripts)('for $name', ({ events: entries, steps, request, cards }) => {
+    // Read fresh transcript data so a projection cannot mutate its own expected questions.
+    const transcript = JSON.stringify(entries.map((event, index) => ({ ...event, seq: index + 1 })));
+    const build = (): RunEvent[] => JSON.parse(transcript);
+    const expected = steps.at(-1);
+
     it('folds to the facts the transcript index kept, and to the same object on the fold step by step', () => {
       const events = build();
-      expect(pendingAskOf(events)).toStrictEqual(old.facts(events));
+      expect(pendingAskOf(events)).toStrictEqual(expected);
       let pending: PendingAsk | undefined;
-      for (const event of events) pending = advancePendingAsk(pending, event) as PendingAsk | undefined;
-      expect(pending).toStrictEqual(old.facts(events));
+      expect(events.map(event => {
+        pending = advancePendingAsk<PendingAsk>(pending, event);
+        return pending;
+      })).toStrictEqual(steps);
     });
 
     it('gives the task projection the questions and context the server derived', () => {
-      const events = build();
-      const pending = pendingAskOf(events);
-      const expected = old.question(events);
-      expect(pending && { questions: pending.questions, ...(pending.context !== undefined ? { context: pending.context } : {}) })
-        .toStrictEqual(expected && { questions: expected.questions, ...(expected.context !== undefined ? { context: expected.context } : {}) });
-      expect(askStatusFields(pending)).toStrictEqual(pending ? { question: expected!.questions, questionContext: expected!.context } : {});
+      const pending = pendingAskOf(build());
+      expect(pending).toStrictEqual(expected);
+      expect(askStatusFields(pending)).toStrictEqual(expected ? { question: expected.questions, questionContext: expected.context } : {});
     });
 
     it('gives every ask event the card the reducer built', () => {
-      for (const event of build().filter((candidate) => candidate.type === 'ask.requested')) {
+      const actual = build().flatMap(event => {
         const found = askOf(event);
-        expect(found && askCardOf(found)).toStrictEqual(old.card(event));
-      }
+        return found ? askCardOf(found) ?? [] : [];
+      });
+      expect(actual).toStrictEqual(cards);
     });
 
     it('gives the worker the request it was sent', () => {
       const pending = pendingAskOf(build());
-      if (pending) expect(askRequestOf(pending)).toStrictEqual(old.request(pending));
+      expect(pending && askRequestOf(pending)).toStrictEqual(request);
     });
   });
 

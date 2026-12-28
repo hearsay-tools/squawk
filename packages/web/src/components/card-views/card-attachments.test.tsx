@@ -165,8 +165,9 @@ describe('card attachments', () => {
       const { container, unmount } = draw(card(attachments ? { attachments } : {}), manualUi)
       expect(container.querySelector('[data-slot="card-actions"]')).toBeNull()
       const title = screen.getByRole('heading', { name: 'Check the page' })
+      const titleLine = within(title.closest<HTMLElement>('article > *')!)
       for (const name of [/^Dismiss/, /^Done/]) {
-        expect(screen.getByRole('button', { name }).closest('.justify-between')?.contains(title)).toBe(true)
+        expect(titleLine.queryByRole('button', { name })).not.toBeNull()
       }
       unmount()
     }

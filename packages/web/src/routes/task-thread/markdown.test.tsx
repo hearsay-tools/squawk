@@ -386,10 +386,22 @@ describe('Markdown', () => {
       expect(container.innerHTML).not.toContain('onerror')
     })
 
-    it('never emits a javascript: href', () => {
-      const { container } = render(<Markdown breaks>{'[x](javascript:pwn(1))'}</Markdown>)
-      const hrefs = [...container.querySelectorAll('a, button')].map((el) => el.getAttribute('href'))
-      expect(hrefs.some((href) => href?.startsWith('javascript:'))).toBe(false)
+    it('keeps a javascript: destination inert while a safe link still asks for confirmation', () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null)
+      try {
+        const { container } = render(<Markdown breaks>{'[unsafe](javascript:pwn(1)) and [safe](https://example.com/docs)'}</Markdown>)
+        const safe = screen.getByRole('button', { name: 'safe' })
+        expect([...container.querySelectorAll('a[href], button')]).toEqual([safe])
+        fireEvent.click(screen.getByText(/^unsafe/))
+        expect(screen.queryByRole('alertdialog')).toBeNull()
+        expect(open).not.toHaveBeenCalled()
+
+        fireEvent.click(safe)
+        expect(screen.getByRole('alertdialog').textContent).toContain('https://example.com/docs')
+        fireEvent.click(screen.getByRole('button', { name: 'Open link' }))
+        expect(open).toHaveBeenCalledTimes(1)
+        expect(open).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noreferrer')
+      } finally { open.mockRestore() }
     })
 
     it('an unknown bare tag is dropped — the accepted cost of parsing user text as markdown', () => {

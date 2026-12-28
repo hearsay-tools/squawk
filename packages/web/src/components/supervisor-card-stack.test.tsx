@@ -249,6 +249,7 @@ describe('SupervisorCardStack', () => {
         ],
       },
       [manualId]: {
+        view: { id: 'checklist' },
         submitLabel: 'Done',
         fields: [{ id: 'link', type: 'display', label: 'Dashboard', value: 'https://status.example.com', href: 'https://status.example.com' }],
       },
@@ -258,7 +259,11 @@ describe('SupervisorCardStack', () => {
 
     expect(screen.getByText('Fast')).toBeTruthy()
     expect(screen.getByRole('link', { name: /Incident #9/ })).toBeTruthy()
-    expect(container.querySelectorAll('[data-card-id="00000000-0000-4000-8000-000000000042"] [data-slot="card-fields"]')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('tab', { name: /To do/ }))
+    const manual = container.querySelector<HTMLElement>(`[data-slot="supervisor-card"][data-card-id="${manualId}"]`)!
+    expect(within(manual).getByRole('link', { name: 'Dashboard' }).getAttribute('href')).toBe('https://status.example.com')
+    expect(manual.querySelector('[data-slot="card-fields"]')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Launch triage' }))
 
     const [singleCustom, multiCustom] = screen.getAllByPlaceholderText('Custom value…') as [HTMLInputElement, HTMLInputElement]
     // Typing text that temporarily matches preset "high" keeps the custom draft intact
@@ -677,13 +682,18 @@ describe('SupervisorCardStack start_task layout', () => {
     expect(tab()).toBe('Epic phase coordinator')
   })
 
-  it('puts Worktree and Autonomous side by side from the sm breakpoint and stacks them below it', async () => {
+  it('lets the operator change Worktree and Autonomous independently in Execution settings', () => {
     stubStartFetch()
-    const { container } = renderStartCard()
-    const toggles = container.querySelector('[data-slot="card-toggles"]') as HTMLElement
-    expect(toggles.className).toContain('grid-cols-1')
-    expect(toggles.className).toContain('sm:grid-cols-2')
-    expect(container.querySelector('[data-slot="execution-options"] .sm\\:grid-cols-2')).not.toBeNull()
+    renderStartCard()
+    fireEvent.click(screen.getByText('Execution settings'))
+    const worktree = screen.getByRole('switch', { name: 'Worktree', checked: true })
+    const autonomous = screen.getByRole('switch', { name: 'Autonomous', checked: false })
+    fireEvent.click(worktree)
+    expect(worktree.getAttribute('aria-checked')).toBe('false')
+    expect(autonomous.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(autonomous)
+    expect(autonomous.getAttribute('aria-checked')).toBe('true')
+    expect(worktree.getAttribute('aria-checked')).toBe('false')
   })
 
   it('offers the prompt templates of the card\'s project, not of the active one', async () => {

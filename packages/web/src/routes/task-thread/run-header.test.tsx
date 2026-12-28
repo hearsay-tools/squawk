@@ -20,16 +20,18 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cssRules } from '@/test/css-rules'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import type { ApiRun, Capabilities, RunStatus, StepState } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
 import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { previewTabLabel, RunHeader, type RunTab } from './run-header'
+import { TaskPreviewLayout } from './preview/task-preview-layout'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
@@ -178,20 +180,27 @@ it('retains the parent link after lookup failure and retries the parent record',
   expect(screen.queryByText('Parent record unavailable or deleted')).toBeNull()
 })
 
+function phoneSlot() {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  const slot = document.createElement('div')
+  document.body.append(slot)
+  onTestFinished(() => slot.remove())
+  return slot
+}
+
+function openPhoneActions(record: ApiRun) {
+  stubFetch()
+  const slot = phoneSlot()
+  renderHeader(record, undefined, 'session', null, slot)
+  fireEvent.click(within(slot).getByRole('button', { name: 'Run actions' }))
+  const sheet = screen.getByRole('dialog', { name: 'Task' })
+  return within(within(sheet).getByRole('menu', { name: 'Task actions' }))
+}
+
 describe('fixed mobile parent navigation', () => {
-  function phoneSlot() {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
-    const slot = document.createElement('div')
-    document.body.append(slot)
-    return slot
-  }
-
-  afterEach(() => document.querySelector('[data-slot="test-mobile-bar"]')?.remove())
-
   it.each<RunTab>(['session', 'changes', 'commits', 'files', { kind: 'issue', number: 751 }, { kind: githubItemSchema.shape.kind.enum.pr, number: 752 }])('portals a compact scoped parent link on %j before lookup and after failure', async tab => {
     stubFetch({ [`/api/v1/p/sample/runs/${parentId}`]: () => jsonResponse({ error: 'not found' }, 404) })
     const slot = phoneSlot()
-    slot.dataset.slot = 'test-mobile-bar'
     renderHeader(workerRun(), undefined, tab, 'sample', slot)
     const bar = within(slot)
     const link = bar.getByRole('link', { name: `Parent task ${parentId}` })
@@ -208,7 +217,6 @@ describe('fixed mobile parent navigation', () => {
   it.each([undefined, { role: 'root', permissions: [], receipts: [] }] satisfies ApiRun['delegation'][])('omits the mobile parent link for nonworkers: %j', delegation => {
     stubFetch()
     const slot = phoneSlot()
-    slot.dataset.slot = 'test-mobile-bar'
     renderHeader(run('done', { delegation }), undefined, 'session', null, slot)
     expect(within(slot).queryByRole('link', { name: /Parent task/ })).toBeNull()
     expect(within(slot).getByRole('heading', { level: 1 })).toBeTruthy()
@@ -270,13 +278,18 @@ describe('simplified header (hearsay-tools/cezarion#1333)', () => {
 
   it('has the task list button before the title on desktop, and says if the list is open', () => {
     stubFetch()
+    const previous = localStorage.getItem(THREAD_TASK_LIST_STORAGE_KEY)
+    onTestFinished(() => {
+      if (previous === null) localStorage.removeItem(THREAD_TASK_LIST_STORAGE_KEY)
+      else localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, previous)
+    })
+    localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, 'closed')
     renderHeader(run('done'))
     const toggle = screen.getByRole('button', { name: 'Task list' })
     expect(toggle.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const before = toggle.getAttribute('aria-expanded')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(toggle)
-    expect([before, toggle.getAttribute('aria-expanded')].sort()).toEqual(['false', 'true'])
-    localStorage.clear()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('names the branch of the task, and nothing for a task without one', () => {
@@ -305,21 +318,51 @@ describe('simplified header (hearsay-tools/cezarion#1333)', () => {
   })
 })
 
-describe('Session-only activity controls (#751)', () => {
-  const tabs: RunTab[] = ['changes', 'commits', 'files', { kind: 'issue', number: 751 }, { kind: githubItemSchema.shape.kind.enum.pr, number: 752 }]
-
-  it.each(tabs)('omits workers and workflow controls on %j', async (tab) => {
-    stubFetch({ '/api/v1/runs/r1/relationships': () => jsonResponse({ workers: [] }) })
-    renderHeader(run('running', {
+describe('Activity on non-Session tabs', () => {
+  function renderTab(path: string, mobileSlot: HTMLElement | null = null) {
+    const record = run('running', {
       delegation: { role: 'root', permissions: [], receipts: [] },
+      currentStepId: 'task',
       steps: [step({ status: STEP_STATUS.running })],
-    }), undefined, tab)
+    })
+    stubFetch({
+      '/api/v1/runs/r1': () => jsonResponse(record),
+      '/api/v1/runs/r1/history': () => jsonResponse({ events: [], itemCount: 0, liveCursor: 'live-0', asOfSeq: 0, hasOlder: false }),
+      '/api/v1/runs/r1/history-context': () => jsonResponse({ contextEvents: [], asOfSeq: 0 }),
+      '/api/v1/runs/r1/relationships': () => jsonResponse({ workers: [] }),
+      '/api/v1/runs/r1/cockpit-items': () => jsonResponse({ actions: [], badges: [], lines: [], tabGroups: [] }),
+    })
+    const client = createQueryClient()
+    seedHealthCapabilities(client, BUNDLED_FEATURE_CAPABILITIES)
+    render(
+      <QueryClientProvider client={client}>
+        <MobileRunBarSlotContext.Provider value={mobileSlot}>
+          <MemoryRouter initialEntries={[`/tasks/r1/${path}`]}>
+            <Routes><Route path="/tasks/:id/*" element={<TaskPreviewLayout />} /></Routes>
+          </MemoryRouter>
+        </MobileRunBarSlotContext.Provider>
+      </QueryClientProvider>,
+    )
+  }
 
-    await act(async () => {})
-    expect.soft(screen.queryByRole('region', { name: 'Task relationships' })).toBeNull()
-    expect.soft(screen.queryByText('No workers')).toBeNull()
-    expect.soft(screen.queryByRole('button', { name: /Workflow: Do the task/ })).toBeNull()
-    expect.soft(document.querySelector('[data-slot="workflow-steps"]')).toBeNull()
+  it.each(['changes', 'commits', 'files', 'issue/751', 'pr/752'])('opens Workflow and Workers from Activity on %s', async path => {
+    renderTab(path)
+    const trigger = await screen.findByRole('button', { name: /^Session activity: Running/ })
+    expect(screen.queryByRole('group', { name: 'Task relationships' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Workflow/ })).toBeNull()
+    fireEvent.click(trigger)
+    const panel = within(await screen.findByRole('dialog'))
+    expect(panel.getByRole('button', { name: /^Workflow/ }).textContent).toContain('Do the task')
+    expect(panel.getByRole('button', { name: /^Workers/ }).getAttribute('aria-expanded')).toBe('true')
+    const relationships = panel.getByRole('group', { name: 'Task relationships' })
+    expect(await within(relationships).findByText('No workers')).toBeTruthy()
+  })
+
+  it('opens Activity from the phone bar on Changes', async () => {
+    const slot = phoneSlot()
+    renderTab('changes', slot)
+    fireEvent.click(await within(slot).findByRole('button', { name: /^Session activity: Running/ }))
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Workflow/ })).toBeTruthy()
   })
 })
 
@@ -425,16 +468,13 @@ describe('action bar visibility per status (the legacy rules, rendered)', () => 
     expect(menu.textContent).not.toMatch(/Archive when Done|Auto-merge PR|Allow Squawk workers|Allow task messaging/)
   })
 
-  it('VS Code is absent everywhere — the open-in-editor endpoint does not exist yet (R5)', () => {
-    stubFetch()
-    renderHeader(run('done'))
-    expect(screen.queryByRole('button', { name: /vs code/i })).toBeNull()
-  })
-
-  it('the mobile kebab is there for every status, holding the same actions', () => {
-    stubFetch()
-    renderHeader(run('running'))
-    expect(screen.getByRole('button', { name: 'Run actions' })).not.toBeNull()
+  it.each(matrix)('opens the phone action sheet for $status with Rename and the available task actions', ({ status, visible }) => {
+    const menu = openPhoneActions(run(status))
+    const rows = menu.getAllByRole('menuitem').map(row => row.textContent?.trim())
+    const expected = visible.includes('Delete task…')
+      ? ['Rename', 'Pin task', 'Open in…', 'Task settings', 'Archive task', 'Delete task…']
+      : ['Rename', 'Pin task', 'Task settings']
+    expect(rows).toEqual(expected)
   })
 })
 
@@ -502,11 +542,8 @@ describe('Mark unread (#775)', () => {
     await waitFor(() => expect(screen.getByText('not found')).not.toBeNull())
   })
 
-  it('is in the mobile kebab too, under the same rule', async () => {
-    stubFetch()
-    renderHeader(readDone())
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
-    const menu = within(await screen.findByRole('menu'))
+  it('offers Mark unread for a read, finished run in the phone action sheet', () => {
+    const menu = openPhoneActions(readDone())
     expect(menu.getByRole('menuitem', { name: 'Mark unread' })).not.toBeNull()
   })
 })
@@ -568,11 +605,8 @@ describe('actions hit their endpoints', () => {
     expect(document.querySelector('[data-slot="run-actions-menu"] [data-action="pin-run"]')).toBeNull()
   })
 
-  it('Pin is in the mobile kebab too', async () => {
-    stubFetch()
-    renderHeader(run('running'))
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
-    const menu = within(await screen.findByRole('menu'))
+  it('identifies Pin in the phone action sheet', () => {
+    const menu = openPhoneActions(run('running'))
     expect(menu.getByRole('menuitem', { name: 'Pin task' }).getAttribute('data-action')).toBe('pin-run')
   })
 
@@ -614,6 +648,7 @@ describe('actions hit their endpoints', () => {
   })
 
   it('the delete confirm button stays "Delete task" even for a long task name, which appears in the description instead (#403)', async () => {
+    stubFetch()
     const longTitle = 'create a github issue for saving unsuccessfully finished tasks automatically'
     renderHeader(run('failed', { titleSummary: longTitle }))
     fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
@@ -748,6 +783,16 @@ describe('Open in… menu — agent CLI resume labeling (#402)', () => {
     fireEvent.click(trigger)
     return screen.findByRole('region', { name: 'Open task worktree in…' })
   }
+
+  it.each([true, false])('offers VS Code in the worktree chooser only when advertised: %s', async advertised => {
+    const targets = [{ id: 'idea', label: 'IntelliJ IDEA', icon: 'idea' }]
+    if (advertised) targets.push({ id: 'vscode', label: 'VS Code', icon: 'vscode' })
+    stubFetch({ '/api/v1/open-targets': () => jsonResponse({ targets }) })
+    renderHeader(run('done', { worktreePath: '/tmp/wt' }))
+    const chooser = within(await openMenu())
+    await chooser.findByRole('button', { name: 'IntelliJ IDEA' })
+    expect(chooser.queryByRole('button', { name: 'VS Code' }) !== null).toBe(advertised)
+  })
 
   it('labels the CLI matching the run\'s own runner "(resume)"; a foreign CLI stays plain', async () => {
     stubFetch({
