@@ -8,8 +8,9 @@ export function githubTaskIntent(task: string): string | undefined {
   const header = githubTaskTitle(line ?? '');
   if (!header) return undefined;
   const { number, subject } = header;
-  const action = instruction?.trim();
-  const custom = action && action !== '---' && action !== subject && /^https:\/\/\S+\/(?:issues|pulls?)\/\d+$/.test(url ?? '') && url?.endsWith(`/${number}`);
+  const link = /^https:\/\/\S+\/(?:issues|pulls?)\/(\d+)(?:\s+(.+))?$/.exec(url?.trim() ?? '');
+  const action = link?.[1] === number ? (link[2] ?? instruction)?.trim() : undefined;
+  const custom = action && action !== '---' && action !== subject;
   return `${number}: ${custom ? `${action} — ` : ''}${subject}`;
 }
 
