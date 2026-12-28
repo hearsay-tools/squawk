@@ -102,8 +102,10 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
   it.each([
     ['new', {}], ['resumed', { resume: true, sessionId: 'saved' }], ['replaced', { resume: true, sessionId: 'registry-session' }],
   ] as const)('asks once for the system prompt of a %s session', async (opening, spec) => {
-    const { run, openings, frames } = await plainAgent();
-    await run(spec).result;
+    const checked: string[] = [];
+    const { run, openings, frames } = await plainAgent({ beforeConfigure: async (_, id) => { checked.push(id); } });
+    const result = await run(spec).result;
+    expect(checked).toEqual([result.sessionId]);
     expect(openings).toEqual([opening]);
     expect(await frames('session/prompt')).toMatchObject([{ prompt: [{ type: 'text', text: expect.stringMatching(new RegExp(`^prompt for ${opening}\\b`)) }] }]);
   });
@@ -119,6 +121,30 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     await run({}, { executable: await bareAgent(cwd) }).result;
     expect(await frames('session/set_mode')).toEqual([{ sessionId: 'bare', modeId: 'plan' }]);
     expect(await frames('session/set_config_option')).toEqual([]);
+  });
+
+  it('refuses the opening prompt when the agent fails its startup check', async () => {
+    const { run, frames } = await plainAgent({ beforeConfigure: async () => { throw new Error('policy inactive'); } });
+    await expect(run().result).rejects.toThrow('policy inactive');
+    expect(await frames('session/prompt')).toEqual([]);
+  });
+
+  it.each([true, false])('stops before mode or prompt during startup (handles abort: %s)', async handlesAbort => {
+    let notify!: () => void;
+    const entered = new Promise<void>(resolve => { notify = resolve; });
+    const { run, frames } = await plainAgent({
+      beforeConfigure: signal => {
+        notify();
+        return new Promise<void>(resolve => { if (handlesAbort) signal.addEventListener('abort', () => resolve(), { once: true }); });
+      },
+      startMode: () => 'plan',
+    });
+    const session = run();
+    await Promise.race([entered, session.result]);
+    session.interrupt();
+    await session.result;
+    expect(await frames('session/set_mode')).toEqual([]);
+    expect(await frames('session/prompt')).toEqual([]);
   });
 
   it('composes effort into a single model without an ignored-effort note', async () => {

@@ -779,6 +779,11 @@ gate, start options, a start note, and functions that run when the process exits
 method of `AgentSession`, extend `AcpAgentSession`, as
 `packages/cezar/src/runners/antigravity/antigravity-session.ts` does.
 
+If the CLI opens a session before it finishes setup, implement `beforeConfigure(signal, sessionId)`.
+Squawk waits for this check on new and resumed sessions before it sets the mode or sends input.
+Check the actual session ID, set a time limit and release resources when the signal aborts. Reject
+if setup fails. If the check enforces a tool grant, also refuse to start on older hosts that skip it.
+
 `facts.ts` and `spec-support.ts` load when Squawk starts, so they must not import `/acp`. Spread
 `ACP_SESSION_FACTS` and `ACP_SESSION_SPEC_SUPPORT` from `@hearsay-tools/squawk/plugin` there.
 

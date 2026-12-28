@@ -34,6 +34,9 @@ export interface AcpAgent {
   readonly loadFallback?: boolean;
   /** The system prompt to put before the text of the opening turn, unless the wire carries it. */
   openingSystemPrompt(opening: AcpOpening): string | undefined;
+  /** Wait for agent startup after open, before configuration or prompts. Reject to refuse the session.
+   *  Bound the wait and release resources on abort (stop or process exit). */
+  beforeConfigure?(signal: AbortSignal, sessionId: string): Promise<void>;
   /** Select a mode via session/set_mode before applying start options. */
   startMode?(offered: unknown): string | undefined;
   /** Session options to set before the model and effort, given the `configOptions` of the open session. */
@@ -82,6 +85,7 @@ export class AcpAgentSession implements AgentSession {
   private bridge: AcpMcpBridge | undefined;
   private opening: AcpOpening = 'new';
   private configOptions: unknown;
+  private readonly startup = new AbortController();
   private ready = false;
   /** Human input that arrived before the opening turn. */
   private readonly queue: ContentBlock[][] = [];
@@ -202,7 +206,13 @@ export class AcpAgentSession implements AgentSession {
     this.bridge = await acpMcpBridge(this.spec, this.agent.launch.env, this.agent.mcpName);
     if (!this.open) return;
     await this.acp.initialize();
-    await this.openSession(this.bridge ? [this.bridge.descriptor] : []);
+    const id = await this.openSession(this.bridge ? [this.bridge.descriptor] : []);
+    if (!this.open) return;
+    if (this.agent.beforeConfigure) {
+      await Promise.race([this.agent.beforeConfigure(this.startup.signal, id), this.process.exited]);
+      if (this.startup.signal.aborted) throw new Error('ACP session closed during startup');
+      if (!this.open) return;
+    }
     await this.configureSession();
     if (!this.open) return;
     if (this.agent.startNote) this.emit({ type: 'note', message: this.agent.startNote });
@@ -234,21 +244,21 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** A session the agent cannot reopen continues in a fresh one. */
-  private async openSession(mcpServers: Record<string, unknown>[]): Promise<void> {
+  private async openSession(mcpServers: Record<string, unknown>[]): Promise<string> {
     const { cwd, resume } = this.spec;
     const sessionId = resume ? this.spec.sessionId : undefined;
     if (sessionId) {
       try {
         await this.acp.open({ cwd, sessionId, mcpServers, loadFallback: this.agent.loadFallback ?? false });
         this.opening = 'resumed';
-        return;
+        return sessionId;
       } catch (error) {
         if (!(error instanceof AcpRpcError)) throw error;
         this.opening = 'replaced';
         this.emit({ type: 'note', message: `${this.agent.label} could not resume session ${sessionId} (${error.message}); continuing in a new session.` });
       }
     }
-    await this.acp.open({ cwd, mcpServers });
+    return this.acp.open({ cwd, mcpServers });
   }
 
   private openingTurn(): ContentBlock[] {
@@ -278,7 +288,7 @@ export class AcpAgentSession implements AgentSession {
 
   /** No prompt runs: send what waits, else tell the caller that the session can take input. */
   private resumeInput(): void {
-    if (this.busy || !this.open) return;
+    if (!this.ready || this.busy || !this.open) return;
     this.gate?.release();
     if (this.busy) return;
     if (this.queue.length) { void this.submit(this.queue.shift()!).catch(error => this.fail(error)); return; }
@@ -386,6 +396,7 @@ export class AcpAgentSession implements AgentSession {
   private beginClose(): void {
     this.process.captureTree();
     this.requestedClose = true; this.accepting = false;
+    this.startup.abort();
     this.dropInput();
   }
   private closeInput(): void { this.acp.close(); this.process.endInput(); }
@@ -423,6 +434,7 @@ export class AcpAgentSession implements AgentSession {
 
   private async settle(boot: Promise<void>): Promise<AgentRunResult> {
     const code = await this.process.exited;
+    this.startup.abort();
     try { await this.agent.exited?.(); } catch (error) { this.failure ??= asError(error); }
     this.accepting = false;
     this.discardQueuedMessages();
