@@ -621,7 +621,7 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(form()).not.toBeNull())
 
     const toggle = screen.getByLabelText('Live title updates')
-    expect(toggle.getAttribute('aria-checked') ?? toggle.getAttribute('data-state')).toBeTruthy()
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ liveTitleUpdates: false })
