@@ -175,11 +175,14 @@ The owner approved these, and the table of differences from the drawings, on 202
 | Paragraph | Disposition |
 | --- | --- |
 | [Tower spec](2026-12-25-tower-page.md), Out of scope and §3: the card dock of a thread keeps its layout | Replaced by §3 where the column fits. |
-| Card views spec: one card strip over the message field at every width | Replaced by §3 where the column fits; it stays in the dock. |
-| Needs you spec: beside the Needs you tab the dock shows only its strip | Stays. |
+| [Card views spec](2026-12-09-supervisor-card-views.md) §3: one card strip over the message field at every width | Replaced by §3 where the column fits; it stays in the dock. |
+| [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 "Card dock": a task draws its open cards in the dock above the composer | Replaced by §3 where the column fits; it stays in the dock. |
+| Card views spec §2: form values stay in the dock, by card id | Extended by §3: they are stored for the page, so they also stay when the card moves. |
+| [Needs you spec](2026-12-15-needs-you-page.md) §3: beside the Needs you tab the dock shows only its strip | Stays. |
 | Shell spec §6, D21 and its case "A thread at 1440 px": the reading column is 820 px | Stays with the facts. With a decision in the column the box is at least 728 px and the text stays 692 px. |
 | In flight spec §2: check states are read while somebody watches In flight or Tower | Gains a thread that shows the stage. |
 | Card views spec, D5: the active tab of the strip is the one fold control | Stays in the dock; the column has its own fold control. |
-| Shell spec §9: the table of keys | Gains `]`. |
-| Shell spec, Plan row 5: "a decision card beside the evidence it refers to" | Refined by §3 and §4: beside the conversation, with links that open other evidence. |
+| Shell spec §9: the table of keys and the list of bare keys | Both gain `]`. |
+| [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: the review and merge screens are slice 5 | Refined by "Out of scope", §3 and §4: a merge card shows in the column; the strip "Ready for review" stays where it is. |
+| Shell spec, Plan row 5: "a decision card beside the evidence it refers to" | Changed there with this spec (§3, §4): beside the conversation, with links that open other evidence. |
 | Doc comment of `run-activity-header.tsx`: the Activity control opens the popover at every desktop width | Replaced by §1. |
