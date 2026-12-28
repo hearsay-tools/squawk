@@ -693,6 +693,8 @@ describe('the tasks table under worst-case row content', () => {
       status: RUN_STATUS.done,
       createdAt: ago(45 * 60_000),
       finishedAt: ago(40 * 60_000),
+      // Read, so its row is in the table and not in the unread results above it.
+      seenAt: ago(40 * 60_000),
       tokensUsed: 4_000,
       archived: false,
       steps: [],
