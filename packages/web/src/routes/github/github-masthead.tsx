@@ -8,7 +8,6 @@ import { usePageActions } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import type { StationPageContextValue } from '@/components/shell-contexts'
 import type { GithubView } from './github'
-import { ACTIVE_FILTER_LABEL, type GithubFilter } from './github-sidebar-model'
 
 type GithubPageActionsProps = {
   refreshing: boolean
@@ -19,8 +18,7 @@ type GithubPageActionsProps = {
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps(context: StationPageContextValue, { activeFilter, isDesktop, gh, actions }: {
-  activeFilter: GithubFilter
+export function githubHeaderProps(context: StationPageContextValue, { isDesktop, gh, actions }: {
   isDesktop: boolean
   gh: GithubData
   actions: GithubPageActionsProps
@@ -28,7 +26,6 @@ export function githubHeaderProps(context: StationPageContextValue, { activeFilt
   const syncedAt = gh.sync?.syncedAt ?? gh.syncedAt
   return stationPageHeading(context, {
     station: 'github',
-    titleScope: ACTIVE_FILTER_LABEL[activeFilter],
     subtitle: gh.repo ? (
       <span className="block min-w-0 truncate">
         {gh.sync?.status === 'refreshing' && 'Updating… · '}
@@ -42,22 +39,23 @@ export function githubHeaderProps(context: StationPageContextValue, { activeFilt
   })
 }
 
-function PageActionLinks({ page }: { page: string }) {
-  const actions = usePageActions(page)
+/** Registered actions belong under the pull requests, including on a phone. */
+export function GithubListLinks({ preview = false }: { preview?: boolean }) {
+  const actions = usePageActions('/github')
+  if (!preview && !actions.length) return null
+  const link = 'inline-flex min-h-tap items-center text-xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground'
   return (
-    <>
+    <div data-slot="gh-list-links" className="flex flex-wrap items-center justify-between gap-x-3">
+      {preview ? <CockpitLink to="/github/prs" className={link}>All pull requests</CockpitLink> : null}
       {actions.map((action) => (
-        <PageShellActionButton key={action.id} variant="outline" asChild>
-          <CockpitLink to={action.target.path} external={action.target.kind === 'route'}>
-            {action.label}
-          </CockpitLink>
-        </PageShellActionButton>
+        <CockpitLink key={action.id} to={action.target.path} external={action.target.kind === 'route'} className={link}>
+          {action.label}
+        </CockpitLink>
       ))}
-    </>
+    </div>
   )
 }
 
-/** Registered page actions and Refresh: page-level actions on the shared header row. */
 export function GithubPageActions({ refreshing, onRefresh, compact = false }: GithubPageActionsProps) {
   if (compact) {
     return (
@@ -76,7 +74,6 @@ export function GithubPageActions({ refreshing, onRefresh, compact = false }: Gi
   }
   return (
     <div data-slot="gh-page-actions" className="flex shrink-0 flex-wrap items-center gap-2">
-      <PageActionLinks page="/github" />
       <PageShellActionButton
         type="button"
         variant="outline"

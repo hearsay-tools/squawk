@@ -10,13 +10,12 @@ import { summaryOf } from '@/test/run-summary-fixture'
 import type { GithubData, GithubItem, GithubSearchData, HealthResponse, RunRecord } from '@open-mercato/cezar-api-client'
 
 import { GithubRoute } from './github'
-import { GithubSidebar } from './github-sidebar'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { rowLink } from './github.testkit'
 
 /**
- * The GitHub view's sidebar filters (#622) through the real route: URL state, the task join,
- * the search-backed PR filters, the phone's filter screen and the sidebar list itself.
+ * The GitHub view's filter chips through the real route: URL state, the task join,
+ * the search-backed PR filters, their counts and reasons.
  */
 
 beforeEach(() => {
@@ -105,7 +104,7 @@ function Where() {
   return <output data-testid="where">{pathname}{search}</output>
 }
 
-function renderAt(entry: string, extra?: React.ReactNode) {
+function renderAt(entry: string) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
@@ -116,7 +115,6 @@ function renderAt(entry: string, extra?: React.ReactNode) {
           <Route path="/github/prs/:n" element={<GithubRoute view="prs" />} />
         </Routes></main>
         <Where />
-        {extra}
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -331,16 +329,16 @@ describe('a qualifier-selected PR stays open after it leaves the results', () =>
 })
 
 describe('filter list (#622)', () => {
-  it('desktop: a named region and a pull-request All open row', async () => {
-    setDesktop(true)
+  it('desktop: named navigation with all four chips of each list', async () => {
     stub()
-    renderAt('/github?filter=all', <GithubSidebar scope="default" />)
-    await waitFor(() => expect(document.querySelector('[data-slot="github-sidebar"]')).not.toBeNull())
-    const sidebar = document.querySelector('[data-slot="github-sidebar"]')!
-    expect(screen.getByRole('region', { name: 'GitHub' })).toBe(sidebar)
-    // The board's three pull-request rows plus All open, kept on purpose as the Issues row's twin.
-    expect([...sidebar.querySelectorAll('[data-gh-filter]')].map((row) => row.getAttribute('data-gh-filter')))
-      .toEqual(['assigned', 'no-task', 'has-task', 'all', 'review', 'mine', 'failing', 'all-prs'])
+    renderAt('/github?filter=all')
+    const ids = async (name: string) => {
+      const group = await screen.findByRole('navigation', { name })
+      return [...group.querySelectorAll('[data-gh-filter]')].map(row => row.getAttribute('data-gh-filter'))
+    }
+    expect(await ids('Issue filters')).toEqual(['all', 'assigned', 'no-task', 'has-task'])
+    showPrs()
+    expect(await ids('Pull request filters')).toEqual(['all-prs', 'review', 'mine', 'failing'])
   })
 
   it('phone: the title row refresh button reloads the list from GitHub', async () => {
@@ -400,7 +398,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     stub()
     renderAt('/github?filter=all')
     await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
-    expect(document.querySelector('[data-slot="gh-filter-pills"]')?.className.split(/\s+/)).toContain('section-picker')
+    expect(document.querySelector('[data-slot="gh-filter-pills"]')?.className.split(/\s+/)).not.toContain('section-picker')
   })
 
   it('the phone list header names the list and holds an icon Refresh; the search box and Labels share one line', async () => {
@@ -408,7 +406,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     stub()
     renderAt('/github?filter=no-task')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · No task yet')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
     // Issues | Pull requests, then the view's filter pills, above the search line.
     const header = document.querySelector('[data-slot="gh-header"]')!
     expect([...header.children].map((child) => child.getAttribute('data-slot'))).toEqual(['gh-tabs', 'gh-filter-pills', 'gh-filter-toolbar'])
@@ -453,12 +451,11 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
   })
 })
 
-describe('GithubSidebar', () => {
-  const sidebarAt = (entry: string) => render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[entry]}><GithubSidebar scope="default" /></MemoryRouter>
-    </QueryClientProvider>,
-  )
+function showPrs() {
+  fireEvent.click(document.querySelector('[data-slot="gh-tabs"] a[href="/github/prs"]')!)
+}
+
+describe('Filter chips', () => {
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-gh-filter="${id}"]`)!
   const count = (id: string) => row(id).querySelector('[data-slot="gh-filter-count"]')?.textContent
 
@@ -469,17 +466,18 @@ describe('GithubSidebar', () => {
         ? { available: true, items: [pr(12)] }
         : { available: false, reason: 'nope', items: [] }),
     })
-    sidebarAt('/github?filter=all')
-    await waitFor(() => expect(count('review')).toBe('1'))
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(count('no-task')).toBe('3'))
     expect(count('assigned')).toBe('1')
     expect(count('has-task')).toBe('1')
-    expect(count('no-task')).toBe('3')
     expect(count('all')).toBe('4')
+    expect(row('all').getAttribute('aria-current')).toBe('page')
+    expect(row('assigned').getAttribute('href')).toBe('/github?filter=assigned')
+    showPrs()
+    await waitFor(() => expect(count('review')).toBe('1'))
     expect(count('mine')).toBe('1')
     // A failed search is unknown, not zero.
     expect(count('failing')).toBeUndefined()
-    expect(row('all').getAttribute('aria-current')).toBe('page')
-    expect(row('assigned').getAttribute('href')).toBe('/github?filter=assigned')
     expect(row('review').getAttribute('href')).toBe('/github/prs?filter=review')
   })
 
@@ -492,9 +490,10 @@ describe('GithubSidebar', () => {
         ? { available: true, items: [] }
         : { available: false, reason: 'nope', items: [] }),
     })
-    sidebarAt('/github?filter=all')
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(count('has-task')).toBe('0'))
+    showPrs()
     await waitFor(() => expect(count('review')).toBe('0'))
-    expect(count('has-task')).toBe('0')
     const unknown = row('failing').querySelector('[data-slot="gh-filter-count-unknown"]')
     expect(count('failing')).toBeUndefined()
     expect(unknown?.getAttribute('title')).toContain('Count not known')
@@ -505,7 +504,7 @@ describe('GithubSidebar', () => {
   it('reads N+ with an explanation when the search hit its cap', async () => {
     const hits = Array.from({ length: 50 }, (_, i) => pr(100 + i))
     stub({ search: () => ({ available: true, items: hits, truncated: true }) })
-    sidebarAt('/github/prs?filter=failing')
+    renderAt('/github/prs?filter=failing')
     await waitFor(() => expect(count('failing')).toBe('50+'))
     expect(row('failing').querySelector('[data-slot="gh-filter-count"]')?.getAttribute('title')).toContain('at most 50')
     expect(row('failing').getAttribute('aria-current')).toBe('page')
@@ -513,23 +512,25 @@ describe('GithubSidebar', () => {
 
   it('disables the identity rows without a login and the task rows without runs', async () => {
     stub({ gh: { ...GITHUB, viewerLogin: undefined }, runs: 'error' })
-    sidebarAt('/github')
+    renderAt('/github')
     await waitFor(() => expect(row('assigned').getAttribute('aria-disabled')).toBe('true'))
-    expect(row('mine').getAttribute('aria-disabled')).toBe('true')
     await waitFor(() => expect(row('has-task').getAttribute('aria-disabled')).toBe('true'))
+    showPrs()
+    await waitFor(() => expect(row('mine').getAttribute('aria-disabled')).toBe('true'))
     expect(row('review').getAttribute('aria-disabled')).toBeNull()
   })
 
   it('disables only Assigned to me for a GitHub App login', async () => {
     stub({ gh: { ...GITHUB, viewerLogin: 'acme-bot[bot]' } })
-    sidebarAt('/github')
+    renderAt('/github')
     await waitFor(() => expect(row('assigned').getAttribute('aria-disabled')).toBe('true'))
-    expect(row('mine').getAttribute('aria-disabled')).toBeNull()
+    showPrs()
+    await waitFor(() => expect(row('mine').getAttribute('aria-disabled')).toBeNull())
   })
 
   it('shares the list request with the routed view instead of asking again', async () => {
     const sent = stub()
-    sidebarAt('/github')
+    renderAt('/github')
     await waitFor(() => expect(count('all')).toBe('4'))
     expect(sent.filter((p) => p.startsWith('/api/v1/github?')).length).toBe(1)
     // No request per PR: only the list, the runs, and the two qualifier searches.

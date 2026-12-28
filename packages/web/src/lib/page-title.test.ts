@@ -81,3 +81,18 @@ describe('pageTitleContext for GitHub detail', () => {
 it.each(['/needs-you', '/p/acme-api/needs-you'])('labels %s without an Activity plugin', pathname => {
   expect(pageTitleContext(pathname, [])).toEqual({ pageLabel: 'Needs you', taskId: null })
 })
+
+describe('GitHub filter titles', () => {
+  it.each([
+    ['/github', 'assigned', 'GitHub / Assigned to me'],
+    ['/github/prs', 'all', 'GitHub / All open'],
+    ['/github/prs', 'review', 'GitHub / Review requested'],
+    ['/github', 'review', 'GitHub'],
+    ['/github/prs', 'assigned', 'GitHub'],
+    ['/github', 'unknown', 'GitHub'],
+    ['/github/issues/5', 'assigned', 'GitHub / #5'],
+    ['/working', 'all', 'Working'],
+  ])('%s?filter=%s names %s', (path, filter, label) => {
+    expect(pageTitleContext(`/p/demo${path}`, undefined, undefined, undefined, `?filter=${filter}`).pageLabel).toBe(label)
+  })
+})

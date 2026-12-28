@@ -10,28 +10,16 @@ import { GITHUB_PAGE_SIZE, githubSideExhausted } from '@/api/github-pages'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 import { taskReferences } from '@/lib/tasks-table'
 
+import type { GithubFilter, GithubListView, GithubRowId } from './github-filter-names'
+export type { GithubFilter } from './github-filter-names'
+
 /**
- * The GitHub view's own sidebar list (#622): which filters exist, what URL each one is, and how
- * its count is derived. Pure and React-free on purpose — the desktop sidebar, the mobile filter
- * screen and the main list all read the SAME rules from here, so a row's count and the list it
- * opens can never disagree about what "Has a task" or "Review requested" means.
- *
+ * A chip and its list share the rules for the URL, the task join and the counts.
  * Nothing here invents data. A count is `null` (unknown) when its source has not answered, and a
  * lower bound (`atLeast`) when its source is incomplete: a list preset while its side still has
  * pages to load (hearsay-tools/cezarion#1183), and a qualifier search at the server's
  * `GITHUB_SEARCH_MAX` hits. The two tab totals are the server's exact open counts.
  */
-
-export type GithubListView = 'issues' | 'prs'
-
-export const ISSUE_FILTERS = ['assigned', 'no-task', 'has-task', 'all'] as const
-export const PR_FILTERS = ['review', 'mine', 'failing', 'all'] as const
-export type IssueFilter = (typeof ISSUE_FILTERS)[number]
-export type PrFilter = (typeof PR_FILTERS)[number]
-export type GithubFilter = IssueFilter | PrFilter
-
-/** The row ids (`data-gh-filter`): `all` is the Issues row, `all-prs` its pull-request twin. */
-export type GithubRowId = 'assigned' | 'no-task' | 'has-task' | 'all' | 'review' | 'mine' | 'failing' | 'all-prs'
 
 /** Rows per side per list page (hearsay-tools/cezarion#1183). */
 export { GITHUB_PAGE_SIZE }
@@ -47,13 +35,6 @@ export function isSearchBackedFilter(view: GithubListView, filter: GithubFilter 
 
 export function searchQueryFor(filter: GithubFilter | null): string | null {
   return filter === 'review' ? REVIEW_QUERY : filter === 'failing' ? FAILING_QUERY : null
-}
-
-/** `null` = no `filter` param at all; an unknown or foreign-view value falls back to `all`. */
-export function parseGithubFilter(view: GithubListView, raw: string | null): GithubFilter | null {
-  if (raw === null) return null
-  const allowed: readonly string[] = view === 'issues' ? ISSUE_FILTERS : PR_FILTERS
-  return allowed.includes(raw) ? (raw as GithubFilter) : 'all'
 }
 
 /** The list narrows the URL carries beside `?filter=` (hearsay-tools/squawk#4390): the search
@@ -88,26 +69,6 @@ export function filterForRow(id: GithubRowId): { view: GithubListView; filter: G
   if (id === 'all-prs') return { view: 'prs', filter: 'all' }
   return { view: id === 'review' || id === 'mine' || id === 'failing' ? 'prs' : 'issues', filter: id }
 }
-
-export const ISSUE_ROWS: readonly { id: GithubRowId; label: string }[] = [
-  { id: 'assigned', label: 'Assigned to me' },
-  { id: 'no-task', label: 'No task yet' },
-  { id: 'has-task', label: 'Has a task' },
-  { id: 'all', label: 'All open' },
-]
-/** The board draws three pull-request filters; "All open" is kept on purpose (owner's call,
- *  2026-10-01) as the PR twin of the Issues row, so every open PR is also a sidebar row. */
-export const PR_ROWS: readonly { id: GithubRowId; label: string }[] = [
-  { id: 'review', label: 'Review requested' },
-  { id: 'mine', label: 'Mine' },
-  { id: 'failing', label: 'Checks failing' },
-  { id: 'all-prs', label: 'All open' },
-]
-
-/** The filter's name as the main header's title says it ("Issues · No task yet"). */
-export const ACTIVE_FILTER_LABEL: Record<GithubFilter, string> = Object.fromEntries(
-  [...ISSUE_ROWS, ...PR_ROWS].map((row) => [row.id, row.label]),
-) as Record<GithubFilter, string>
 
 export interface FilterCount {
   value: number
@@ -233,6 +194,15 @@ function fromSearch(data: GithubSearchData | undefined): FilterCount | null {
   return { value: data.items.length, bound: data.truncated ? 'atLeast' : 'exact' }
 }
 
+/** Unlike a preset, All open can use the server total even before the last page. */
+export function openCount(gh: GithubData, view: GithubListView): FilterCount {
+  const total = view === 'prs' ? gh.prsTotal : gh.issuesTotal
+  return {
+    value: total ?? gh[view].length,
+    bound: total === undefined && !githubSideExhausted(gh, view) ? 'atLeast' : 'exact',
+  }
+}
+
 export function filterCounts({ gh, tasks, review, failing }: CountInputs): Record<GithubRowId, FilterCount | null> {
   const none: Record<GithubRowId, FilterCount | null> = {
     assigned: null, 'no-task': null, 'has-task': null, all: null, review: fromSearch(review),
@@ -246,8 +216,8 @@ export function filterCounts({ gh, tasks, review, failing }: CountInputs): Recor
   const withTask = tasks ? gh.issues.filter((issue) => tasks.has(issue.number)).length : null
   return {
     ...none,
-    all: listed(gh.issuesTotal ?? gh.issues.length, false),
-    'all-prs': listed(gh.prsTotal ?? gh.prs.length, false),
+    all: openCount(gh, 'issues'),
+    'all-prs': openCount(gh, 'prs'),
     assigned: gh.viewerLogin
       ? listed(gh.issues.filter((issue) => issue.assignees?.some((login) => sameLogin(login, gh.viewerLogin))).length, issuesCapped)
       : null,

@@ -42,3 +42,17 @@
   [data-route='github'] [data-slot='gh-filter-toolbar'] :is(input, button:not([data-button-size])) { min-height: 36px; height: 36px; }
   [data-route='github'] [data-slot='gh-filter-toolbar'] [data-slot='gh-search'] { padding-inline-start: 32px; color: var(--foreground); }
 }
+
+/* The page shrinks beside the task panel. Its viewport does not. */
+[data-slot='gh-page'] { container: intake / inline-size; }
+@container intake (min-width: 1100px) {
+  [data-slot='gh-columns'][data-split] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(380px, 1fr);
+    column-gap: 4cqi;
+    align-items: start;
+  }
+}
+@container intake (min-width: 768px) {
+  [data-slot='gh-filter-pills'] [data-gh-filter] { min-height: 32px; }
+}

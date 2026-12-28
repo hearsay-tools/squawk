@@ -15,7 +15,6 @@ import { TablePage, useStationPageHeading } from '@/components/page-shell'
 export function GithubLoading() {
   return (
     <GithubPageState
-      titleScope="Loading"
       density="sparse"
       icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
       tone="neutral"
@@ -25,12 +24,11 @@ export function GithubLoading() {
   )
 }
 
-export function GithubPageState({ titleScope, density = 'empty', ...state }: ComponentProps<typeof CenteredState> & {
-  titleScope: string
+export function GithubPageState({ density = 'empty', ...state }: ComponentProps<typeof CenteredState> & {
   density?: 'sparse' | 'empty'
 }) {
   const { n } = useParams()
-  const header = useStationPageHeading({ station: 'github', titleScope })
+  const header = useStationPageHeading({ station: 'github' })
   return (
     <TablePage route="github" density={density} headerSpacing="compact" header={n === undefined ? header : undefined}>
       <CenteredState {...state} heading={n === undefined ? 'h2' : 'h1'} />

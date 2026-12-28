@@ -253,7 +253,7 @@ function useOpenTask(projectId: string | null, taskId: string | null, listsProje
  * health subscription remains the live source, with reconnect/visibility HTTP reconciliation.
  */
 export function AppShellContainer({ children, newTaskForm }: { children: ReactNode; newTaskForm?: AppShellProps['newTaskForm'] }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const projectId = useActiveProjectId()
   const hostPrefixed = isHostPrefixed()
   const health = useHealth()
@@ -284,7 +284,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections)
+  const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections, search)
   const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const hasProjects = sidebarProjectId !== null

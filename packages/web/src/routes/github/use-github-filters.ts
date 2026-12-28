@@ -4,11 +4,13 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { useGithubSearch, useProjectRuns } from '@/api/queries'
 import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
+import { useNavigate } from '@/lib/project-router'
 import { useSearchParamsWriter, type SearchParamsUpdate } from '@/lib/use-search-params-writer'
 
+import { parseGithubFilter, type GithubFilter } from './github-filter-names'
 import type { GithubView } from './github'
 import {
-  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, parseGithubFilter, rowsFromSearch, searchQueryFor, type GithubFilter,
+  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
 } from './github-sidebar-model'
 
 /**
@@ -27,8 +29,16 @@ export type GithubSidebarFilter = ReturnType<typeof useGithubSidebarFilter>
 
 /** The address names the view's filter, search text and labels. One writer serves every key,
  *  so writes made in one render compose. */
-export function useGithubFilterParam(view: GithubView) {
-  const [searchParams, writeSearchParams] = useSearchParamsWriter()
+export function useGithubFilterParam(view: GithubView, fromPreview = false) {
+  const [address, write] = useSearchParamsWriter()
+  const navigate = useNavigate()
+  // The PR tab shown beside its draft does not inherit the issue list's narrows. Editing a
+  // filter here navigates to the full PR address, just like choosing a chip.
+  const searchParams = fromPreview ? new URLSearchParams() : address
+  const writeSearchParams = useCallback((update: SearchParamsUpdate) => {
+    if (!fromPreview) return write(update)
+    void navigate(`/github/prs?${update(new URLSearchParams())}`, { replace: true })
+  }, [fromPreview, navigate, write])
   const rawFilterParam = searchParams.get('filter')
   const filter: GithubFilter | null = parseGithubFilter(view, rawFilterParam)
   const activeFilter: GithubFilter = filter ?? 'all'

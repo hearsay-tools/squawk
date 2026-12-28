@@ -68,7 +68,7 @@ describe('the GitHub tab lists', () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => new Promise<Response>(() => {}) })
     renderAt('/github')
     const title = screen.getByRole('heading', { level: 1 })
-    expect(title.textContent).toBe('Issues and pull requests · Loading')
+    expect(title.textContent).toBe('Issues and pull requests')
     expect(screen.getByRole('heading', { level: 2, name: 'Loading GitHub…' })).toBeTruthy()
     const shell = title.closest('[data-slot="page-shell"]')
     expect(shell).not.toBeNull()
@@ -79,7 +79,7 @@ describe('the GitHub tab lists', () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ error: 'Offline' }, 500) })
     renderAt('/github')
     expect(await screen.findByRole('heading', { level: 2, name: 'Could not load GitHub' })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
   })
 
   it('keeps a detail error as the only heading without an Intake masthead', async () => {
@@ -93,7 +93,7 @@ describe('the GitHub tab lists', () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [], prs: [] }) })
     renderAt('/github')
     expect(await screen.findByText('No open issues.')).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
   })
 
   it('/github renders the header, both count tabs and one column of issue rows, with no detail', async () => {
@@ -101,12 +101,8 @@ describe('the GitHub tab lists', () => {
     renderAt('/github')
 
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
-    // The view qualifier is muted and regular weight, like "Activity · acme-api".
-    const qualifier = document.querySelector('[data-slot="gh-title-qualifier"]')!
-    expect(qualifier.textContent).toBe('· All open')
-    expect(qualifier.className).toContain('font-normal')
-    expect(qualifier.className).toContain('text-muted-foreground')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
+    expect(document.querySelector('[data-gh-filter="all"]')?.getAttribute('aria-current')).toBe('page')
     const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
     expect(subtitle.textContent).toContain('acme/demo')
     expect(document.querySelector('[data-slot="gh-repo"]')?.textContent).toBe('acme/demo')
@@ -156,13 +152,14 @@ describe('the GitHub tab lists', () => {
     expect(sent.filter(({ method }) => method === 'POST')).toEqual([])
   })
 
-  // Page actions registered for `/github` render in the desktop masthead and disappear when absent.
+  // Page actions registered for `/github` render in the pull request footer and disappear when absent.
   it('renders registered /github page actions only when health publishes them', async () => {
     stubFetch()
-    renderAt('/github')
+    renderAt('/github/prs')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
     expect(screen.queryByRole('link', { name: 'Set up automations' })).toBeNull()
 
+    expect(document.querySelector('[data-slot="gh-list-links"]')).toBeNull()
     cleanup()
     stubFetch({
       'GET /api/v1/health': () => jsonResponse({
@@ -175,6 +172,9 @@ describe('the GitHub tab lists', () => {
       }),
     })
     renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    expect(screen.queryByRole('link', { name: 'Set up automations' })).toBeNull()
+    fireEvent.click(document.querySelector('[data-slot="gh-tabs"] a[href="/github/prs"]')!)
     const setupLink = await screen.findByRole('link', { name: 'Set up automations' })
     expect(setupLink.getAttribute('href')).toBe('/automations/new')
     const exportLink = screen.getByRole('link', { name: 'Export JSON' })
@@ -388,7 +388,9 @@ describe('the GitHub tab lists', () => {
     await waitFor(() => expect(rows()).toHaveLength(2))
 
     const setData = vi.fn()
-    fireEvent.dragStart(rows()[0]!, { dataTransfer: { setData, effectAllowed: 'none' } })
+    const clearData = vi.fn()
+    fireEvent.dragStart(rows()[0]!, { dataTransfer: { setData, clearData, effectAllowed: 'none' } })
+    expect(clearData).toHaveBeenCalledBefore(setData)
     expect(setData).toHaveBeenCalledWith(
       'text/plain',
       expect.stringContaining('Fix GitHub issue #142: Login form drops session on refresh'),
@@ -1108,7 +1110,7 @@ describe('the unavailable forge state', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 2, name: 'GitHub is unavailable here' })).toBeTruthy(),
     )
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
     expect(screen.getByText('gh not installed')).toBeTruthy()
     // One fast fetch now (#664): the single limit=50 load is what proved the forge unreachable.
     expect(sent.some((request) => request.path === '/api/v1/github?limit=50')).toBe(true)

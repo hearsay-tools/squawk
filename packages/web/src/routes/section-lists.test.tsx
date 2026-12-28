@@ -13,12 +13,13 @@ import { AppRoutes } from '@/routes'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
-import { filterForRow, githubFilterPath, ISSUE_ROWS, PR_ROWS } from './github/github-sidebar-model'
+import { ISSUE_ROWS, PR_ROWS } from './github/github-filter-names'
+import { filterForRow, githubFilterPath } from './github/github-sidebar-model'
 import { GIT_SECTION_PATH } from './repo-git/git-sections'
 import { settingsEntries, settingsSectionPath } from './settings/registry'
 
 /**
- * The section lists inside the Settings, Git and GitHub pages (hearsay-tools/squawk#5570), through
+ * The Settings and Git section lists and GitHub chips (hearsay-tools/squawk#5570), through
  * the real route table: no registered section may be missing from the list of its page.
  */
 
@@ -129,22 +130,28 @@ describe('no section is lost (hearsay-tools/squawk#5570)', () => {
     expect(document.querySelector('[data-slot="git-worktree-row"]')).toBeNull()
   })
 
-  it('lists every GitHub filter, read for the URL project', async () => {
-    renderPage('/p/shop/github/prs?filter=review')
-    const rows = [...ISSUE_ROWS, ...PR_ROWS].map(({ id }) => {
+  it.each([
+    ['/github?filter=assigned', ISSUE_ROWS],
+    ['/github/prs?filter=review', PR_ROWS],
+  ] as const)('shows all filters as chips and no section list on %s, read for the URL project', async (path, filters) => {
+    renderPage(`/p/shop${path}`)
+    const chips = '[data-slot="gh-filter-pills"]'
+    const rows = filters.map(({ id }) => {
       const { view, filter } = filterForRow(id)
       return `/p/shop${githubFilterPath(view, filter)}`
     })
-    await waitFor(() => expect(listHrefs()).toEqual(rows))
-    expect(current()).toEqual(['/p/shop/github/prs?filter=review'])
+    await waitFor(() => expect([...document.querySelectorAll(`${chips} a`)].map(link => link.getAttribute('href')).sort()).toEqual(rows.sort()))
+    expect(document.querySelector(`${chips} [aria-current="page"]`)?.getAttribute('href')).toBe(`/p/shop${path}`)
+    expect(document.querySelector(LIST)).toBeNull()
     const asked = () => api!.requests.map(({ url }) => url)
     await waitFor(() => expect(asked()).toContain('/api/v1/p/shop/github?limit=50'))
     expect(asked().filter((url) => url.startsWith('/api/v1/github?'))).toEqual([])
   })
 
   it('draws no GitHub filters for a project on no forge', async () => {
-    renderPage('/p/bare/github')
-    await waitFor(() => expect(document.querySelector('[data-slot="section-page-content"] [data-route]')).not.toBeNull())
+    renderPage('/p/bare/github', { '/api/v1/p/bare/github?limit=50': { available: false, reason: 'No forge', issues: [], prs: [] } })
+    await screen.findByText('GitHub is unavailable here')
+    expect(document.querySelector('[data-slot="gh-filter-pills"]')).toBeNull()
     expect(document.querySelector(LIST)).toBeNull()
   })
 })
@@ -162,7 +169,6 @@ describe('the list and the picker of one page', () => {
   it.each([
     ['/p/shop/settings/agent-defaults', '[data-slot="settings-sidebar"]'],
     ['/p/shop/git', '[data-slot="git-sidebar"]'],
-    ['/p/shop/github', '[data-slot="github-sidebar"]'],
   ])('%s keeps both, so the page width alone decides which one shows', async (entry, list) => {
     renderPage(entry)
     await waitFor(() => expect(document.querySelector(`${LIST} ${list}`)).not.toBeNull())

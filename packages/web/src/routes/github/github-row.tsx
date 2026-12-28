@@ -13,8 +13,9 @@ import { Link } from '@/lib/project-router'
 import { REFERENCE_CONFLICT, referenceStatusPresentation } from '@/lib/reference-status'
 import type { GithubView } from './github'
 import { RowActions } from './item-start-action'
-import { splitTitlePrefix } from './github-row-model'
-import { githubFilterPath, type GithubFilter } from './github-sidebar-model'
+import { prNeedsTask, splitTitlePrefix } from './github-row-model'
+import type { GithubFilter } from './github-filter-names'
+import { githubFilterPath } from './github-sidebar-model'
 import { useItemTask, type GithubTasks, type ItemTaskState } from './use-github-row-tasks'
 
 /** How many assignee avatars a row draws before it counts the rest. */
@@ -34,6 +35,7 @@ export function GithubRow({
   status,
   tasks,
   referenceWidth,
+  preview,
 }: {
   item: GithubItem
   view: GithubView
@@ -54,6 +56,7 @@ export function GithubRow({
   tasks: GithubTasks
   /** Width of the number-chip column in px (`referenceColumnWidth`), shared by the whole list. */
   referenceWidth: number
+  preview: boolean
 }) {
   const queryClient = useQueryClient()
   const task = useItemTask(item, tasks)
@@ -80,6 +83,7 @@ export function GithubRow({
   // the item; a textarea accepts the text/plain payload natively.
   const onDragStart = (event: DragEvent) => {
     try {
+      event.dataTransfer.clearData()
       event.dataTransfer.setData('text/plain', githubTaskPrompt(item))
       event.dataTransfer.effectAllowed = 'copy'
     } catch {
@@ -105,7 +109,7 @@ export function GithubRow({
         data-number={item.number}
         data-kind={item.kind}
         title="Drag into the composer to prefill a task"
-        className="grid min-h-tap min-w-0 flex-1 grid-cols-[var(--gh-ref-width)_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-sm py-2.5 active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2"
+        className="grid min-h-tap min-w-0 flex-1 grid-cols-[var(--gh-ref-width)_minmax(0,1fr)] items-start gap-x-4 gap-y-1 rounded-sm py-2.5 active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2"
       >
         {/* 18px tall like the title's first line; the 22px chip centres on it. */}
         <span data-slot="gh-row-ref" title={stateLabel} className="flex h-[18px] items-center">
@@ -119,15 +123,7 @@ export function GithubRow({
           {title.prefix ? <span data-slot="gh-row-title-prefix" className="font-normal text-soft-foreground">{title.prefix} </span> : null}
           {title.rest}
         </span>
-        {item.labels.length > 0 ? (
-          <span data-slot="gh-row-labels" className="col-start-2 flex min-w-0 flex-wrap gap-1">
-            {item.labels.map((label) => (
-              // A label longer than the row is cut with an ellipsis; its `title` keeps the name.
-              <LabelChip key={label} label={label} color={colors[label]} className="max-w-full truncate" />
-            ))}
-          </span>
-        ) : null}
-        <GithubRowFacts item={item} view={view} task={task} checks={checks} comments={comments}>
+        <GithubRowFacts item={item} view={view} task={task} checks={checks} comments={comments} colors={preview ? null : colors}>
           {item.kind === 'pr' ? (
             <>
               <span data-slot="gh-row-author" className="max-w-full truncate" title={item.author}>{item.author}</span>
@@ -138,13 +134,14 @@ export function GithubRow({
           ) : null}
         </GithubRowFacts>
       </Link>
-      <RowActions onOpen={onOpen} item={item} task={task} detailPath={detailPath} blocked={conflicting || observed === 'checks-failing'} />
+      <RowActions onOpen={onOpen} item={item} task={task} detailPath={detailPath} blocked={prNeedsTask(observed, checks, conflicting)} />
     </div>
   )
 }
 
-function GithubRowFacts({ item, view, task, checks, comments, children }: {
+function GithubRowFacts({ item, view, task, checks, comments, colors, children }: {
   children: React.ReactNode
+  colors: Record<string, string> | null
   item: GithubItem
   view: GithubView
   task: ItemTaskState
@@ -156,9 +153,16 @@ function GithubRowFacts({ item, view, task, checks, comments, children }: {
   return (
     <span
       data-slot="gh-row-meta"
-      className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+      className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
     >
       {children}
+      {colors && item.labels.length ? (
+        <span data-slot="gh-row-labels" className="flex min-w-0 max-w-full flex-wrap gap-1">
+          {item.labels.map((label) => (
+            <LabelChip key={label} label={label} color={colors[label]} className="max-w-full truncate" />
+          ))}
+        </span>
+      ) : null}
       <span data-slot="gh-row-task" className="flex min-w-0 max-w-full empty:hidden">
         {known?.status ? (
           <Pill dot={known.status.tone} shape={known.status.shape} pulse={known.status.pulse} title={`Newest task: ${known.status.label}`} className="max-w-full py-0.5">

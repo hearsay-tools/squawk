@@ -29,3 +29,10 @@ export function referenceColumnWidth(items: readonly GithubItem[]): number {
   const digits = items.reduce((most, item) => Math.max(most, String(item.number).length), 1)
   return Math.ceil(28 + (digits + 1) * 7.2)
 }
+
+/** Draft and requested changes can mask a red check in the reference state. Other states
+ * already account for checks and take precedence over a possibly older checks glyph. */
+export function prNeedsTask(status: ReferenceStatus | undefined, checks: GithubItem['checks'], conflicting: boolean): boolean {
+  if (conflicting || status === 'checks-failing') return true
+  return checks === 'failing' && (status === undefined || status === 'draft' || status === 'changes-requested')
+}

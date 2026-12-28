@@ -1,3 +1,4 @@
+import { ACTIVE_FILTER_LABEL, parseGithubFilter } from '@/routes/github/github-filter-names'
 import { matchScreen } from './plugin-screens'
 import type { CockpitScreen, HealthResponse } from '@open-mercato/cezar-api-client'
 import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } from '@/components/nav-items'
@@ -37,16 +38,15 @@ export function pageTitleContext(
   navigation?: Navigation,
   screens?: HealthResponse['cockpitScreens'],
   sections?: HealthResponse['cockpitSettingsSections'],
+  search = '',
 ): PageTitleContext {
   if (PROJECT_ONLY.test(pathname)) return { pageLabel: null, taskId: null }
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
   if (task) return { pageLabel: null, taskId: task.params.id ?? null }
 
-  const githubItem = ['/github/issues/:n', '/github/prs/:n', '/github/prs/:n/changes']
-    .map((path) => matchPath({ path, end: true }, projectPath))
-    .find((match) => match !== null)
-  if (githubItem) return { pageLabel: `GitHub / #${githubItem.params.n}`, taskId: null }
+  const github = githubPageLabel(projectPath, search)
+  if (github !== null) return { pageLabel: github, taskId: null }
 
   const settings = settingsPageLabel(projectPath, sections)
   if (settings !== null) return { pageLabel: settings, taskId: null }
@@ -86,4 +86,19 @@ function settingsPageLabel(projectPath: string, sections: HealthResponse['cockpi
 
 function sectionTitle(scope: SettingsScope, id: string | undefined, sections: HealthResponse['cockpitSettingsSections']): string | null {
   return settingsEntries(scope, sections).find((section) => section.id === id)?.title ?? null
+}
+
+function githubPageLabel(projectPath: string, search: string): string | null {
+  const githubItem = ['/github/issues/:n', '/github/prs/:n', '/github/prs/:n/changes']
+    .map((path) => matchPath({ path, end: true }, projectPath))
+    .find((match) => match !== null)
+  if (githubItem) return `GitHub / #${githubItem.params.n}`
+
+  if (matchPath('/github', projectPath) || matchPath('/github/prs', projectPath)) {
+    const raw = new URLSearchParams(search).get('filter')
+    const filter = parseGithubFilter(matchPath('/github', projectPath) ? 'issues' : 'prs', raw)
+    if (filter && filter === raw) return `GitHub / ${ACTIVE_FILTER_LABEL[filter]}`
+  }
+
+  return null
 }

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 
-import type { GithubFilter } from './github-sidebar-model'
+import type { GithubFilter } from './github-filter-names'
 import { useGithubListFilters, type GithubFilterParam } from './use-github-filters'
 
 // The hook reads the URL through `GithubFilterParam`, so the URL here is whatever the test says.

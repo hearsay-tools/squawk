@@ -19,21 +19,20 @@ import { canStartTask, type GithubTasks, type GithubRowTask, type ItemTaskState 
  * to `Open task` where the width is short (the phone top bar), keeping the full words in its
  * accessible name.
  */
-function ItemTaskButton({ task: { runId, status }, compact, action }: {
+function ItemTaskButton({ task: { runId, status }, compact, place }: {
   task: GithubRowTask
   compact: boolean
-  /** `data-action` of the link. */
-  action: string
+  place: 'header' | 'row'
 }) {
   const full = status ? `${status.label} · Open task` : 'Open queued task'
   return (
-    <Button asChild variant="outline" size="sm">
+    <Button asChild variant={place === 'row' ? 'ghost' : 'outline'} size="sm">
       <Link
         to={`/tasks/${runId}`}
-        data-action={action}
+        data-action={`gh-${place}-view-task`}
         {...(compact ? { 'aria-label': full, title: full } : {})}
       >
-        {status ? (
+        {place === 'row' ? null : status ? (
           <StatusDot tone={status.tone} shape={status.shape} pulse={status.pulse} aria-hidden="true" />
         ) : (
           <CheckIcon size={16} aria-hidden="true" className="size-3.5 text-success" />
@@ -60,15 +59,16 @@ const START_UNAVAILABLE = 'Waits for the tasks of this project. If the read fail
 export function StartTaskButton({ item, task, place, quiet = false }: { item: NewTaskItem; task: ItemTaskState; place: 'header' | 'row'; quiet?: boolean }) {
   const start = useStartTask(item)
   const disabled = !canStartTask(task)
+  const row = place === 'row'
   return (
     <Button
-      type="button" variant={task === null && !quiet ? 'primary' : 'outline'} size="sm" data-action={`gh-${place}-start`}
+      type="button" variant={row ? 'ghost' : task === null && !quiet ? 'primary' : 'outline'} size="sm" data-action={`gh-${place}-start`}
       disabled={disabled}
-      className="disabled:pointer-events-auto"
+      className={row ? 'text-accent-text disabled:pointer-events-auto' : 'disabled:pointer-events-auto'}
       title={disabled ? START_UNAVAILABLE : `Write a task for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
       onClick={start}
     >
-      <PlayIcon aria-hidden="true" className="size-3.5" />
+      {row ? null : <PlayIcon aria-hidden="true" className="size-3.5" />}
       Start task
     </Button>
   )
@@ -87,7 +87,7 @@ export function ItemStartAction({ item, task, place = 'header', compact = false,
   const known = task === 'unknown' ? null : task
   return (
     <>
-      {known ? <ItemTaskButton task={known} compact={compact} action={`gh-${place}-view-task`} /> : null}
+      {known ? <ItemTaskButton task={known} compact={compact} place={place} /> : null}
       {known === null || (known.finished && !compact) ? <StartTaskButton item={item} task={task} place={place} quiet={quiet} /> : null}
     </>
   )

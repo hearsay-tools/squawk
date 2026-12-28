@@ -106,6 +106,7 @@ describe('one primary action per row', () => {
   ])('issue with %s', (_case, task, action, menu) => {
     const { container } = render(<MemoryRouter><RowActions item={ISSUE} task={task} detailPath="/github/issues/5067" /></MemoryRouter>)
     expect(container.textContent).toBe(action)
+    expect(container.querySelector('[data-slot="status-dot"]')).toBeNull()
     expect(container.querySelector('button:disabled') !== null).toBe(task === 'unknown')
     expect(container.querySelector('[aria-haspopup="menu"]') !== null).toBe(menu)
   })
@@ -121,6 +122,7 @@ describe('one primary action per row', () => {
   ])('PR: %s', (_case, task, blocked, action, menu) => {
     const { container } = render(<MemoryRouter><RowActions item={{ ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr }} task={task} blocked={blocked} detailPath="/github/prs/5067" /></MemoryRouter>)
     expect(container.textContent).toBe(action)
+    expect(container.querySelector('[data-slot="status-dot"]')).toBeNull()
     expect(container.querySelector('button:disabled') !== null).toBe(task === 'unknown')
     if (action === 'Review') expect(container.querySelector('a')?.getAttribute('href')).toBe('/github/prs/5067')
     expect(container.querySelector('[aria-haspopup="menu"]') !== null).toBe(menu)

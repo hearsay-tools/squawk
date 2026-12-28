@@ -3,7 +3,7 @@ import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/car
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { Link, MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -124,7 +124,7 @@ function serve(routes: Record<string, unknown>): void {
 /** No project memory is stored here, so the project switch never consults the route table. */
 const noRoutes = () => null
 
-function renderShell(entry = '/', client: QueryClient = createQueryClient()) {
+function renderShell(entry = '/', client: QueryClient = createQueryClient(), content = <p>route content</p>) {
   return {
     client,
     ...render(
@@ -133,7 +133,7 @@ function renderShell(entry = '/', client: QueryClient = createQueryClient()) {
         <MemoryRouter initialEntries={[entry]}>
           <ProjectRouteMatcherContext.Provider value={noRoutes}>
             <AppShellContainer>
-              <p>route content</p>
+              {content}
             </AppShellContainer>
           </ProjectRouteMatcherContext.Provider>
         </MemoryRouter>
@@ -645,6 +645,14 @@ describe('document title wiring', () => {
 
     renderShell('/tasks/missing')
     await waitFor(() => expect(document.title).toBe("Squawk"))
+  })
+
+  it('updates the GitHub title when only the filter changes', async () => {
+    serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
+    renderShell('/p/cezar/github?filter=all', undefined, <Link to="?filter=assigned">Assigned to me</Link>)
+    await waitFor(() => expect(document.title).toBe('cezar — GitHub / All open · Squawk'))
+    fireEvent.click(screen.getByText('Assigned to me'))
+    await waitFor(() => expect(document.title).toBe('cezar — GitHub / Assigned to me · Squawk'))
   })
 
   it('updates after in-app navigation without remounting the shell', async () => {

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { GithubData, GithubItem, GithubSearchData, RunSummary } from '@open-mercato/cezar-api-client'
 
+import { parseGithubFilter } from './github-filter-names'
 import {
   FAILING_QUERY,
   REVIEW_QUERY,
@@ -16,7 +17,6 @@ import {
   issueNumbersWithTask,
   linkedIssueTasks,
   newestItemTasks,
-  parseGithubFilter,
   rowsFromSearch,
 } from './github-sidebar-model'
 

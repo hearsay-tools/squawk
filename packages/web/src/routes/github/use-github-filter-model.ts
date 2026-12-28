@@ -12,7 +12,7 @@ import {
 } from './github-sidebar-model'
 
 /**
- * What the filter list and the filter pills both read: the shared open list, the
+ * What the filter chips read: the shared open list, the
  * project's runs (for the task join) and the two qualifier searches, reduced to counts.
  *
  * `scope` is the EXPLICIT project scope, so these reads share the entries the GitHub view fills.

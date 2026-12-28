@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 export const SECTION_PICKER_CLASS = 'section-picker'
 
 /**
- * A page that draws its own section list: Settings, Git and GitHub. A layout route renders it
+ * A page that draws its own section list: Settings and Git. A layout route renders it
  * around the page's routes, so the list keeps its place and its scroll position from one section
  * to the next, and shows while a section still loads. Without a `list` the page takes the full
  * width and its picker always shows.

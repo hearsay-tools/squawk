@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GithubItem } from '@open-mercato/cezar-api-client'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 
-import { referenceColumnWidth, rowReferenceStatus, splitTitlePrefix } from './github-row-model'
+import { prNeedsTask, referenceColumnWidth, rowReferenceStatus, splitTitlePrefix } from './github-row-model'
 
 const PR = githubItemSchema.shape.kind.enum.pr
 
@@ -52,5 +52,25 @@ describe('referenceColumnWidth', () => {
     expect(referenceColumnWidth([item({ number: 7 }), item({ number: 989 })])).toBe(Math.ceil(28 + 4 * 7.2))
     expect(referenceColumnWidth([item({ number: 12345 })])).toBe(Math.ceil(28 + 6 * 7.2))
     expect(referenceColumnWidth([])).toBe(Math.ceil(28 + 2 * 7.2))
+  })
+})
+
+describe('prNeedsTask', () => {
+  // Expected decisions with a failing, passing or absent glyph, respectively.
+  it.each([
+    [undefined, true, false, false],
+    ['draft', true, false, false],
+    ['changes-requested', true, false, false],
+    ['checks-failing', true, true, true],
+    ['checks-pending', false, false, false],
+    ['review-required', false, false, false],
+    ['ready', false, false, false],
+    ['merged', false, false, false],
+    ['closed', false, false, false],
+  ] as const)('combines %s with checks and conflict', (state, failing, passing, absent) => {
+    expect(prNeedsTask(state, 'failing', false)).toBe(failing)
+    expect(prNeedsTask(state, 'passing', false)).toBe(passing)
+    expect(prNeedsTask(state, undefined, false)).toBe(absent)
+    expect(prNeedsTask(state, 'passing', true)).toBe(true)
   })
 })

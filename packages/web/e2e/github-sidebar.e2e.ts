@@ -570,8 +570,6 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     openList()
     browser.click(`[data-slot="gh-tabs"] a[href="${scoped('/github/prs')}"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
-    browser.goto(`${base}${scoped('/github')}`)
-    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(pillIdsJs, sameJson(PR_PILLS))).toEqual(PR_PILLS)
     expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
     browser.click(`${PILLS} [data-gh-filter="review"]`)
@@ -591,6 +589,10 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['review']))).toEqual(['review'])
+
+    // A new visit starts on issues, even after the Pull requests tab.
+    browser.goto(`${base}${scoped('/github')}`)
+    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
   }, 90_000)
 
   it('scrolls the last pill into its row, clear of the page edge, and it stays clickable', () => {
