@@ -213,7 +213,18 @@ describe('redactDeep', () => {
 
 it('redacts nonstandard discovered provider variable values', () => {
   const value = 'synthetic-provider-secret-12345';
-  const secrets = collectSecretValues({ 'CUSTOM_PROVIDER_KEY': value });
-  expect(secrets).toContain(value);
-  expect(redactSecrets(`provider=${value}`, secrets)).toBe(`provider=${REDACTED}`);
+  const env = { CUSTOM_PROVIDER_VALUE: value };
+  const line = `provider=${value}`;
+  const unregistered = collectSecretValues(env);
+  expect(unregistered).not.toContain(value);
+  expect(redactSecrets(line, unregistered)).toBe(line);
+
+  try {
+    registerProviderSecret(value);
+    const secrets = collectSecretValues(env);
+    expect(secrets).toContain(value);
+    expect(redactSecrets(line, secrets)).toBe(`provider=${REDACTED}`);
+  } finally {
+    clearRuntimeSecrets();
+  }
 });

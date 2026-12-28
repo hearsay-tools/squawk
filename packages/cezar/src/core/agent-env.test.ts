@@ -592,18 +592,35 @@ describe('selected provider credentials and certificate paths', () => {
     const pi = join(root, 'pi'); mkdirSync(pi); writeFileSync(join(pi, 'models.json'), '{"providers":{"custom":{"apiKey":"CUSTOM_PI_PROVIDER"}}}');
     const omp = join(root, 'omp'); mkdirSync(omp); writeFileSync(join(omp, 'models.yml'), 'providers:\n  custom:\n    apiKey: CUSTOM_OMP_PROVIDER\n');
     const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:CUSTOM_OPENCODE_PROVIDER}","note":"comma,} stays"}}}}');
-    writeFileSync(join(oc, 'opencode.json'), '{"provider":{"wrong":{"options":{"apiKey":"literal-secret"}}}}');
-    const piSource = { PATH: '/bin', PI_CODING_AGENT_DIR: pi, CUSTOM_PI_PROVIDER: 'pi-provider-value-long' }; const piOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: pi }; registerTrustedAccountEnv(piOverlay, 'pi', pi);
-    const ompSource = { PATH: '/bin', PI_CODING_AGENT_DIR: omp, CUSTOM_OMP_PROVIDER: 'omp-provider-value-long' }; const ompOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: omp }; registerTrustedAccountEnv(ompOverlay, 'omp', omp);
-    const ocSource = { PATH: '/bin', XDG_CONFIG_HOME: oc, CUSTOM_OPENCODE_PROVIDER: 'opencode-provider-value-long', 'literal-secret': 'wrong' }; const ocOverlay = { PATH: '/bin', XDG_CONFIG_HOME: oc }; registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
-    expect(buildChildEnv({ backend: 'pi', source: piSource, extraEnv: piOverlay }).CUSTOM_PI_PROVIDER).toBe('pi-provider-value-long');
-    expect(buildChildEnv({ backend: 'omp', source: ompSource, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBe('omp-provider-value-long');
-    expect(buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay }).CUSTOM_OPENCODE_PROVIDER).toBe('opencode-provider-value-long');
-    const opencodeEnv = buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay });
+    // A literal can be a valid variable name, but only {env:...} grants access.
+    writeFileSync(join(oc, 'opencode.json'), JSON.stringify({ provider: {
+      selected: { options: { apiKey: '{env:CUSTOM_JSON_PROVIDER}' } },
+      wrong: { options: { apiKey: 'CUSTOM_LITERAL_PROVIDER' } },
+    } }));
+    const source = {
+      PATH: '/bin', CUSTOM_PI_PROVIDER: 'pi-provider-value-long', CUSTOM_OMP_PROVIDER: 'omp-provider-value-long',
+      CUSTOM_OPENCODE_PROVIDER: 'opencode-provider-value-long', CUSTOM_JSON_PROVIDER: 'json-provider-value-long',
+      CUSTOM_LITERAL_PROVIDER: 'literal-provider-value-long',
+    };
+    const piOverlay = { PI_CODING_AGENT_DIR: pi };
+    const ompOverlay = { PI_CODING_AGENT_DIR: omp };
+    const ocOverlay = { XDG_CONFIG_HOME: oc };
+    registerTrustedAccountEnv(piOverlay, 'pi', pi);
+    registerTrustedAccountEnv(ompOverlay, 'omp', omp);
+    registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
+
+    const piEnv = buildChildEnv({ backend: 'pi', source, extraEnv: piOverlay });
+    expect(piEnv.CUSTOM_PI_PROVIDER).toBe('pi-provider-value-long');
+    expect(piEnv.CUSTOM_OMP_PROVIDER).toBeUndefined();
+    expect(buildChildEnv({ backend: 'omp', source, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBe('omp-provider-value-long');
+    expect(buildChildEnv({ backend: 'pi', source, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBeUndefined();
+
+    const opencodeEnv = buildChildEnv({ backend: 'opencode', source, extraEnv: ocOverlay });
+    expect(opencodeEnv.CUSTOM_OPENCODE_PROVIDER).toBe('opencode-provider-value-long');
+    expect(opencodeEnv.CUSTOM_JSON_PROVIDER).toBe('json-provider-value-long');
+    expect(opencodeEnv.CUSTOM_LITERAL_PROVIDER).toBeUndefined();
     const redacted = redactSecrets(`provider=${opencodeEnv.CUSTOM_OPENCODE_PROVIDER}`, collectSecretValues(opencodeEnv));
     expect(redacted).toBe(`provider=${REDACTED}`);
-    expect(buildChildEnv({ backend: 'opencode', source: { PATH: '/bin', XDG_CONFIG_HOME: oc, 'literal-secret': 'wrong' } })['literal-secret']).toBeUndefined();
-    expect(buildChildEnv({ backend: 'pi', source: { PATH: '/bin', PI_CODING_AGENT_DIR: pi, CUSTOM_OMP_PROVIDER: 'wrong' } }).CUSTOM_OMP_PROVIDER).toBeUndefined();
   });
 
   it('does not widen a selected provider name to a case twin on case-sensitive hosts', () => {
