@@ -68,15 +68,16 @@ export function useMarkAllRead(shown: readonly Result[]) {
 /** It asks first when a failed result is among them. */
 export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: ReturnType<typeof useMarkAllRead> }) {
   const [asking, setAsking] = React.useState(false)
+  const button = React.useRef<HTMLButtonElement>(null)
   if (rows.length === 0) return null
   const failed = rows.filter(row => row.run.status === 'failed').length
   return <>
-    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-my-px -mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
+    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-my-px -mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
       onClick={() => { if (failed > 0) setAsking(true); else mark() }}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>
     <AlertDialog open={asking} onOpenChange={setAsking}>
-      <AlertDialogContent data-slot="mark-all-read-dialog">
+      <AlertDialogContent data-slot="mark-all-read-dialog" onCloseAutoFocus={(event) => { event.preventDefault(); button.current?.focus() }}>
         <AlertDialogHeader>
           <AlertDialogTitle>Mark {results(rows.length)} as read?</AlertDialogTitle>
           <AlertDialogDescription>{failed === rows.length ? (failed === 1 ? 'It failed.' : 'All of them failed.') : `${failed} of them failed.`} You find read results in the list on this page.</AlertDialogDescription>

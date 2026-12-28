@@ -369,6 +369,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(dialog.textContent).toContain('1 of them failed.')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(posts()).toEqual([])
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Mark all read 3' })))
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
     // A result that finishes while the question is open is not in the answer.
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Mark all read' }))
