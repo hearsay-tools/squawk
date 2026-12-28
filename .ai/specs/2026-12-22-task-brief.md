@@ -75,6 +75,7 @@ const oneLine = /^[^\r\n\u2028\u2029]*$/;           // no line breaks
 const line = z.string().trim().min(1).max(200).regex(oneLine);
 taskReportSchema = z.object({
   headline: z.string().trim().min(1).max(120).regex(oneLine),   // one line: rows, peers
+  stage: z.enum(['plan', 'build', 'verify', 'deliver']).optional(),
   state: z.string().trim().max(800).optional(),  // where it stands, a short paragraph
   done: z.array(line).max(8).optional(),
   next: z.array(line).max(8).optional(),
@@ -87,7 +88,8 @@ taskReportSchema = z.object({
 - Stored on the run as `report: { ...fields, updatedAt, fingerprint }` (fingerprint in §3), one
   store write that commits at once, before the tool answers: `report` joins the patches that
   `runs/store.ts:852–858` commits immediately. Each accepted report
-  replaces the earlier one whole. History needs no extra event: the transcript already holds each
+  replaces the earlier one whole. A report without `stage` leaves the last declaration and its
+  time intact ([In flight §2](2026-12-28-in-flight-page.md#2-the-stage)). History needs no extra event: the transcript already holds each
   `squawk_report` tool call with its input.
 - Inline Markdown (code, links, emphasis) in `state` and lines; no headings, images or HTML. `href`
   takes `http(s)` URLs, cockpit artifact links and project-relative paths; anything else is refused.
@@ -101,10 +103,10 @@ taskReportSchema = z.object({
   other Squawk lifecycle tools (`tool-grant-parity-cells.testkit.ts` gains its cells). Input: the
   report fields. Transport cap 16 KiB.
 - Answer: `{ ok: true, updatedAt }`; `{ ok: true, unchanged: true }` when the fields equal the
-  stored ones; `{ ok: false, code: 'invalid_report', issues }`; or `{ ok: false, code: 'unavailable' }`
+  stored ones and no newer stage change superseded a repeated declaration; `{ ok: false, code: 'invalid_report', issues }`; or `{ ok: false, code: 'unavailable' }`
   when the store write fails, with the earlier report kept.
 - No retry key. The tool answers only after the commit, so a retry after an unknown outcome sends
-  the same fields and gets `unchanged`. A report is the agent's latest view; the agent decides what
+  the same fields and gets `unchanged` unless it declares a superseded stage again. A report is the agent's latest view; the agent decides what
   it sends, so "newer" is simply the last accepted call.
 - It never ends a turn and never changes a wait, card or run state.
 - The session instructions get one paragraph: "Call `squawk_report` when the task reaches a
@@ -212,7 +214,7 @@ runner gets a new flag. The golden cells pin each case on each runner; a session
 | Transition | Persisted writes in order | Interruption | State left | Recovery |
 | --- | --- | --- | --- | --- |
 | Accept a report | 1. run row: `report` with `updatedAt` and fingerprint, committed at once | Before 1 | Old report | The tool answered nothing; the agent's retry writes it. |
-| | | After 1, before the answer | New report | The agent's retry gets `unchanged`. |
+| | | After 1, before the answer | New report | The retry gets `unchanged` unless it declares a superseded stage again. |
 | Repeated recovery | — | — | — | Not needed: one write, no recovery step. |
 | No live session | — | — | — | Readers use the run row; no session is needed. |
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { decodeRunRecord, runRecordSchema } from './run-decode.ts';
 
@@ -34,6 +35,13 @@ describe('RunRecord fields', () => {
 });
 
 describe('stage history', () => {
+  it('uses the facts of an old record without history until its first declaration', () => {
+    const old = makeRunRecord({ worktreePath: '/work', diffStat: { files: 1, adds: 1, dels: 0 } });
+    const run = decodeRunRecord(JSON.stringify(old))!;
+    expect(taskStage(run)).toBe('build');
+    expect(taskStage({ ...run, stageHistory: { declared: { value: 'plan', at: 1 } } })).toBe('plan');
+  });
+
   it('keeps an old task and workflow readable, and the history off its summary', () => {
     const run = makeRunRecord({ workflowDef: { name: 'two', source: 'file', steps: [
       { id: 'one', prompt: 'plan' }, { id: 'two', command: 'check' },

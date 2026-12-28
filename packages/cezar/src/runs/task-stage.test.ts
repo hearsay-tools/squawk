@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
-import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
+import { declarationWins, taskStage } from '@open-mercato/cezar-contract/run-predicates';
 
 it('moves from a staged step to no stage, then keeps a report across two unstaged steps', () => {
   const { store, run } = boundaryOrderFixture();
@@ -47,4 +47,32 @@ it('drives Plan → Build → Verify → Deliver and back through review entered
   checks('failing');
   expect(taskStage(store.getRun(run.id)!), 'checks pending to failed with a newer Build').toBe('build');
   expect(store.getRun(run.id)!.stageHistory?.derived).toEqual(pending);
+});
+
+it('dates Build before the first file, Verify before a PR, checks passing then failing, and Build while holding', () => {
+  const { store, run, root } = boundaryOrderFixture();
+  let tick = Date.parse(run.createdAt);
+  function declare(stage: 'build' | 'verify') {
+    const updatedAt = new Date(++tick).toISOString();
+    store.updateRun(run.id, { report: { headline: 'Work', stage, updatedAt, fingerprint: { pullRequests: [], workers: [] } } });
+    expect(taskStage(run)).toBe(stage);
+    expect(declarationWins(run)).toBe(true);
+  }
+  store.updateRun(run.id, { worktreePath: root });
+  declare('build');
+  store.updateRun(run.id, { diffStat: { files: 1, adds: 1, dels: 0 } });
+  expect(declarationWins(run), 'first file after Build').toBe(false);
+  declare('verify');
+  store.updateRun(run.id, { pullRequests: [{ number: 7, source: 'created' }] });
+  const remote = { host: 'github.com', owner: 'acme', repo: 'repo' };
+  for (const checks of ['pending', 'passing', 'failing'] as const) {
+    store.stagePrs.observe(run.id, remote, 7, { checks, at: ++tick });
+    expect(declarationWins(run), checks).toBe(false);
+    expect(taskStage(run), checks).toBe(checks === 'passing' ? 'deliver' : 'verify');
+  }
+  declare('build');
+  const before = run.stageHistory;
+  setRunStatus(store, run.id, RUN_STATUS.waiting);
+  expect(taskStage(run)).toBe('build');
+  expect(run.stageHistory).toEqual(before);
 });
