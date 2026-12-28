@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WireClient } from './devin-acp/client.mjs';
 import { compactStreamChunks, createScrubber } from './devin-acp/scrub.mjs';
@@ -74,7 +74,7 @@ async function record(name, scenario, home, out) {
     }
   };
   try { await scenario(run, home); } finally { rmSync(root, { recursive: true, force: true }); }
-  const paths = { [cwd]: '/repo', [root]: '/scratch', [home]: '/home/probe', [process.cwd()]: '/source', [process.execPath]: '/bin/node', [homedir()]: '/host' };
+  const paths = { [cwd]: '/repo', [root]: '/scratch', [home]: '/home/probe', [resolve(fileURLToPath(new URL('../..', import.meta.url)))]: '/source', [process.execPath]: '/bin/node', [homedir()]: '/host' };
   writeFileSync(join(out, `${name}.ndjson`), serialize(frames, paths), { mode: 0o600 });
   console.log(name, frames.length);
 }
