@@ -22,10 +22,21 @@ test('Copilot fixtures keep session links but omit paths, identities and split e
 
 function recording(name) {
   const file = new URL(`../docs/runners/copilot-fixtures/${name}.ndjson`, import.meta.url);
-  const text = readFileSync(file, 'utf8');
-  assert.doesNotMatch(text, /cez-agent-|copilot-wire-|\/srv\/|\/tmp\/|agent_thought_chunk|github_pat_|gh[ops]_|[\w.+-]+@[\w.-]+\.[a-z]+/i);
-  return text.trim().split('\n').map(line => JSON.parse(line));
+  return parseRecording(name, readFileSync(file, 'utf8'));
 }
+
+function parseRecording(name, text) {
+  assert.doesNotMatch(text, /cez-agent-|copilot-wire-|\/srv\/|\/tmp\/|agent_thought_chunk|github_pat_|gh[ops]_|[\w.+-]+@[\w.-]+\.[a-z]+/i);
+  const rows = text.trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(!rows.some(row => row.incomplete), `incomplete recording: ${name}`);
+  return rows;
+}
+
+test('a clean handshake and exit cannot mask an incomplete recording', () => {
+  const rows = [...recording('steering').slice(0, 3), { incomplete: true }];
+  const partial = rows.map(row => JSON.stringify(row)).join('\n');
+  assert.throws(() => parseRecording('steering', partial), /incomplete recording: steering/);
+});
 
 test('each live probe has a parseable ACP handshake and a clean exit', () => {
   for (const name of Object.keys(scenarios)) {
