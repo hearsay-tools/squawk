@@ -25,6 +25,7 @@ it('ignores a single spike but holds on fresh critical memory even without CPU',
   expect(sem.admission().reason).toBeUndefined();
   host.publish({ ...sample(0, .95), availability: 'partial', cpu: { kind: 'unavailable', reason: 'warming up' } });
   expect(sem.admission().reason).toBe('host-memory');
+  expect(sem.resourceStatus()).toEqual({ state: 'memory-only', reason: 'host-memory', memoryPct: 95, freshForMs: 6000 });
   expect(sem.loadQueueStatus()).toEqual({ reason: 'host-memory', freshForMs: 6000 });
 });
 

@@ -14,6 +14,7 @@ function statusText(status: WorkspaceResourceStatus | undefined) {
   switch (status?.state) {
     case 'disabled': return 'Load checks off'
     case 'unavailable': return 'No fresh readings. Count limits still apply.'
+    case 'memory-only': return 'Waiting for memory use to fall'
     case 'normal': return 'Load is within limits'
     case 'held': return status.reason === 'host-cpu' ? 'Waiting for CPU use to fall' : 'Waiting for memory use to fall'
     default: return 'Load status unavailable'
@@ -25,6 +26,9 @@ function LiveStatus() {
   return (
     <div data-slot="resources-live" className="text-[13px]">
       <p className="font-medium">{statusText(status)}</p>
+      {status?.state === 'memory-only' && (
+        <p className="text-muted-foreground tabular-nums">Memory {status.memoryPct.toFixed(1)}% · CPU unavailable</p>
+      )}
       {status && 'cpuPct' in status && (
         <p className="text-muted-foreground tabular-nums">CPU {status.cpuPct.toFixed(1)}% · Memory {status.memoryPct.toFixed(1)}%</p>
       )}

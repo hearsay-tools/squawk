@@ -269,7 +269,12 @@ export class WorkspaceSemaphore {
     if (!this.limits.loadAware) return { state: 'disabled' };
     const snapshot = this.host.current();
     const pair = freshPair(snapshot);
-    if (!pair || snapshot.ageMs === null) return { state: 'unavailable' };
+    if (snapshot.ageMs === null) return { state: 'unavailable' };
+    if (!pair) {
+      if (!criticalMemory(snapshot) || snapshot.memory.kind !== 'available') return { state: 'unavailable' };
+      return { state: 'memory-only', reason: 'host-memory', memoryPct: snapshot.memory.utilization * 100,
+        freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
+    }
     const readings = { cpuPct: pair.cpu * 100, memoryPct: pair.memory * 100, freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
     const reason = this.loadReason(snapshot);
     return reason ? { state: 'held', reason, ...readings } : { state: 'normal', ...readings };

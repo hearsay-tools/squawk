@@ -19,6 +19,7 @@ export type QueueReason = NonNullable<QueueStatus['reason']>;
 export const workspaceResourceStatusSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('disabled') }),
   z.object({ state: z.literal('unavailable') }),
+  z.object({ state: z.literal('memory-only'), reason: z.literal('host-memory'), memoryPct: z.number().min(95).max(100), freshForMs }),
   z.object({ state: z.literal('normal'), ...readings }),
   z.object({ state: z.literal('held'), reason: loadReason, ...readings }),
 ]);
