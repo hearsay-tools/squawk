@@ -191,7 +191,7 @@ list in `squawkNames` (`tool-grant-parity-cells.testkit.ts:81–84`), so the `{s
 | TG4 a hand-written copy of the default | Each runner's TG4 golden, same addition | Wherever `squawk_wait` is |
 | TG5 the default plus a built-in | Each runner's TG5 golden, same addition | Wherever `squawk_wait` is |
 | TG6 the default plus an `mcp__` name | Each runner's TG6 golden, same addition | Wherever `squawk_wait` is |
-| TG7 a narrowed list | Claude `--allowedTools Read,Grep,{squawk-mcp}`; OMP `--tools read,grep,{squawk}`; others per their TG7 golden | Wherever `squawk_wait` is; antigravity denies per its golden |
+| TG7 a narrowed list | Claude `--allowedTools Read,Grep,{squawk-mcp}`; OMP `--extension omp-ci-wait.mjs --tools read,grep`; others per their TG7 golden | Wherever `squawk_wait` is; antigravity denies per its golden |
 | TG8 an empty list | Claude `--tools "" --allowedTools {squawk-mcp}`; OMP `--no-tools` (no Squawk tools, `omp-runner.test.ts:182`); others per their TG8 golden | Claude: yes. OMP: no, as `squawk_wait` |
 | TG9 the step default with a `bashAllowlist` | Each runner's TG9 golden (Bash restricted), same addition | Wherever `squawk_wait` is |
 | TG10 an unset grant with a `bashAllowlist` | Each runner's TG10 golden, same addition | Wherever `squawk_wait` is |
