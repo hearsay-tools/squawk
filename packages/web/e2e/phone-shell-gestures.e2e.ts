@@ -76,6 +76,16 @@ function inMain(dy: number): { x: number; y: number } {
   return { x: PHONE.width / 2, y: top + dy }
 }
 
+function linkPoint(link: string) {
+  return browser.waitForStable<{ x: number; y: number }>(`(() => {
+    const a = document.querySelector('${link}')
+    if (!a) return null
+    a.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    return a.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })()`, { holdMs: 150, failure: 'No visible task link' })
+}
+
 /** Finger moves from `from`, `dx`/`dy` in `steps` even steps. */
 function path(from: { x: number; y: number }, dx: number, dy: number, steps = 8) {
   return [from, ...Array.from({ length: steps }, (_, step) => ({ x: from.x + (dx * (step + 1)) / steps, y: from.y + (dy * (step + 1)) / steps }))]
@@ -95,6 +105,7 @@ describe('phone shell gestures', () => {
     // This project has no GitHub remote: Hangar is the last station.
     await browser.touchDrag(path(inMain(320), -140, 0))
     expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    expect(browser.evaluate(`getComputedStyle(document.querySelector("main")).touchAction`)).toBe('pan-y pinch-zoom')
     // Approach the axis lock in 3 px steps. The browser must not take over the swipe.
     const slowStart = path(inMain(320), 12, 0, 4)
     await browser.touchDrag([...slowStart, ...path(inMain(320), 140, 0).slice(1)])
@@ -102,17 +113,32 @@ describe('phone shell gestures', () => {
     await browser.touchDrag(path(inMain(320), 140, 0))
     pathShown(browser, station('needs-you'))
     const link = '[data-slot="decision-frame"] footer a[href$="/tasks/gesture-other"]'
-    const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
-      const a = document.querySelector('${link}')
-      if (!a) return null
-      a.scrollIntoView({ block: 'center', behavior: 'instant' })
-      const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
-      return a.contains(document.elementFromPoint(x, y)) ? { x, y } : null
-    })()`, { holdMs: 150, failure: 'No visible task link in the Tower decision' })
+    const point = linkPoint(link)
     await browser.touchDrag(path(point, -110, 0))
     pathShown(browser, station('working'))
     await browser.touchDrag(path(inMain(320), -140, 0))
     pathShown(browser, station('finished'))
+  })
+
+  it('keeps native horizontal scrolling inside the station page', async () => {
+    await openList('light')
+    // Hangar has no wide table in this fixture. Give it a nested overflow area.
+    browser.evaluate(`(() => {
+      const strip = document.createElement('div')
+      strip.id = 'scroll-strip'
+      strip.style.cssText = 'height:80px;overflow-x:auto'
+      const content = document.createElement('div')
+      content.style.cssText = 'height:60px;width:900px'
+      strip.append(content)
+      document.querySelector('main').prepend(strip)
+      strip.scrollLeft = 300
+    })()`)
+    const strip = `document.getElementById('scroll-strip')`
+    const from = inMain(30)
+    browser.waitForFunction(`${strip}.contains(document.elementFromPoint(${from.x}, ${from.y})) && ${strip}.scrollLeft === 300`)
+    await browser.touchDrag(path(from, 120, 0))
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    expect(waitForSettledSample<number>(browser, `${strip}.scrollLeft`)).toBeLessThan(300)
   })
 
   it('returns from a short drag but opens the same neighbor with a quick flick', async () => {
@@ -172,7 +198,8 @@ describe('phone shell gestures', () => {
   it('goes back with a left-edge swipe on a pushed task screen, only in standalone mode', async () => {
     await openList('dark')
     const onTask = `location.pathname.includes('/tasks/${RUN_ID}') && document.querySelector('[data-slot="mobile-back"]') !== null`
-    browser.click(CARD)
+    // Small sideways drift must not eat the tap that opens the task.
+    await browser.touchDrag(path(linkPoint(CARD), 3, 0, 1))
     browser.waitForFunction(onTask)
     // A browser tab: the same swipe is the browser's own back, so the shell leaves it.
     await browser.touchDrag(path({ x: 3, y: 420 }, 160, 4))

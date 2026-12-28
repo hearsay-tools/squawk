@@ -88,13 +88,13 @@ export function usePullToRefresh({ scrollerRef, enabled, onRefresh }: {
         if (!g) return
         if (g.axis === null) {
           // Down and mostly vertical: keep the browser off this pan from the first move.
-          const { axis, locked } = gestureAxis(dx, dy)
-          if ((locked && axis === 'x') || dy < 0) {
+          const axis = gestureAxis(dx, dy)
+          if (axis === 'x' || dy < 0) {
             gesture = null
             return
           }
-          if (!locked) {
-            if (dy > 0 && axis === 'y' && event.cancelable) event.preventDefault()
+          if (axis === null) {
+            if (dy > 0 && dy >= Math.abs(dx) && event.cancelable) event.preventDefault()
             return
           }
           g.axis = 'y'

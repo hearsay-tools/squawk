@@ -74,14 +74,9 @@ export function useHorizontalSwipe({ rootRef, enabled, startsAt, left, right, on
         const g = gesture
         if (!g) return
         if (g.direction === null) {
-          const { axis, locked } = gestureAxis(dx, dy)
-          const canSwipe = axis === 'x' && (dx < 0 ? left : right)
-          if (!locked) {
-            // The browser can take the pan before the page starts to move.
-            if (canSwipe && event.cancelable) event.preventDefault()
-            return
-          }
-          if (!canSwipe) {
+          const axis = gestureAxis(dx, dy)
+          if (!axis) return
+          if (axis !== 'x' || !(dx < 0 ? left : right)) {
             gesture = null
             return
           }

@@ -111,6 +111,7 @@ describe('phone station gestures', () => {
     media(mode === 'desktop')
     viewport(mode === 'desktop' ? 844 : 500, mode === 'zoom' ? 2 : 1)
     open()
+    expect(main().style.touchAction).not.toBe('pan-y pinch-zoom')
     swipe()
     expect(path()).toBe('/p/demo/working')
   })
@@ -128,13 +129,33 @@ describe('phone station gestures', () => {
     expect(path()).toBe('/p/demo/working')
   })
 
-  it('keeps a slow start for a possible swipe without locking before 10 px', () => {
+  it('reserves the horizontal pan only at normal zoom and releases it on a pushed screen', () => {
+    viewport(844, 1)
+    open()
+    const page = main()
+    const zoom = (scale: number) => act(() => {
+      Object.assign(window.visualViewport!, { scale })
+      window.visualViewport!.dispatchEvent(new Event('resize'))
+    })
+    expect(page.style.touchAction).toBe('pan-y pinch-zoom')
+    zoom(2)
+    expect(page.style.touchAction).toBe('')
+    zoom(1)
+    expect(page.style.touchAction).toBe('pan-y pinch-zoom')
+    cleanup()
+    expect(page.style.touchAction).toBe('')
+    open('/p/demo/tasks/one')
+    expect(main().style.touchAction).not.toBe('pan-y pinch-zoom')
+  })
+
+  it('does not cancel drift before the 10 px lock or take over a vertical scroll', () => {
     open('/needs-you')
     const move = (dx: number, dy: number) => touch(main(), 'touchmove', [{ x: from.x + dx, y: from.y + dy }]).defaultPrevented
     act(() => {
       touch(main(), 'touchstart', [from])
       expect(move(9, 0)).toBe(false) // Tower has no previous station.
-      expect(move(-9, 1)).toBe(true)
+      expect(move(-3, 0)).toBe(false)
+      expect(move(-9, 1)).toBe(false)
       expect(move(-9, -9)).toBe(false)
     })
     expect(hint()).toBeNull()

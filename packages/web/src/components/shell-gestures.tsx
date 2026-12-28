@@ -104,7 +104,8 @@ function EdgeIndicator({ edge }: { edge: EdgeSwipeState }) {
   )
 }
 
-const stationBlocked = () => (window.visualViewport?.scale ?? 1) !== 1 || isOverlayOpen()
+const zoomed = () => (window.visualViewport?.scale ?? 1) !== 1
+const stationBlocked = () => zoomed() || isOverlayOpen()
 const startsInsidePage = (_root: HTMLElement, x: number) => x > EDGE_PX && x < window.innerWidth - EDGE_PX && !stationBlocked()
 
 function StationSwipe({ mainRef, tabs, activeTo }: {
@@ -118,8 +119,25 @@ function StationSwipe({ mainRef, tabs, activeTo }: {
   const current = stations.findIndex(item => item.to === activeTo)
   const next = stations[current + 1]
   const previous = stations[current - 1]
+  const enabled = current >= 0
+
+  // Reserve sideways pans before the first move. Cancelling even a small drift in JS
+  // can cost Safari the whole scroll. A zoomed page needs both pan directions back.
+  React.useEffect(() => {
+    const main = mainRef.current
+    if (!enabled || !main) return
+    const viewport = window.visualViewport
+    const update = () => { main.style.touchAction = zoomed() ? '' : 'pan-y pinch-zoom' }
+    update()
+    viewport?.addEventListener('resize', update)
+    return () => {
+      viewport?.removeEventListener('resize', update)
+      main.style.touchAction = ''
+    }
+  }, [enabled, mainRef])
+
   const { offset, past } = useHorizontalSwipe({
-    rootRef: mainRef, enabled: current >= 0, page: pathname, startsAt: startsInsidePage,
+    rootRef: mainRef, enabled, page: pathname, startsAt: startsInsidePage,
     left: Boolean(next), right: Boolean(previous),
     onSwipe: direction => {
       const target = direction < 0 ? next : previous
