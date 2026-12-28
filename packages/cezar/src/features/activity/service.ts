@@ -1,6 +1,7 @@
 import type { ActivitySnapshot } from '@hearsay-tools/squawk/plugin/contract';
 import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
+import { StageRefresh } from './stage-refresh.ts';
 import { ActivityDemand } from './demand.ts';
 import { projectEventOf, type ProjectEvent } from './project-topic.ts';
 import type { ActivityChangeSource, ActivityPublisherDeps } from './publisher.ts';
@@ -45,6 +46,7 @@ export function ciProgressPlugs() {
 
 export interface ActivityServiceDeps {
   projects: ActivityProjects;
+  resolveCachedProjectForge?: ServerPluginContext['resolveCachedProjectForge'];
   /** Project added, removed or built (the workspace event bus). */
   workspaceEvents?: { on(listener: (event: string, data: unknown) => void): () => void } | undefined;
   /** The tool activity of every run; the process's tracker by default. */
@@ -79,7 +81,7 @@ export interface ActivityService {
  * The activity view of one server (spec 2026-11-05-live-activity-view, Live transport). The HTTP
  * route and the topics `activity:workspace` and `activity:project:<id>` read the same sources, hold
  * the same demand, wake on the same changes (the tool tracker, every plugged CI registry, store run
- * changes) and coalesce and tear down in the same publisher. It adds no poll of its own.
+ * changes) and coalesce and tear down in the same publisher. A separate timer refreshes created PRs only while there is demand.
  */
 export function createActivityService(deps: ActivityServiceDeps): ActivityService {
   const tools = deps.tools ?? activityTracker();
@@ -87,7 +89,11 @@ export function createActivityService(deps: ActivityServiceDeps): ActivityServic
   const base: ActivityDeps = { ...deps.activity, tools, onUnreadable: unreadableLogger() };
   // An explicit `activity.ci` replaces every project's registry.
   const ci = ciProgressPlugs();
-  const sources = createActivitySources({ projects: deps.projects, ciOf: (project) => (deps.activity?.ci ? undefined : ci.progressOf(project)) });
+  const refresh = deps.resolveCachedProjectForge && new StageRefresh(demand, deps.resolveCachedProjectForge);
+  const sources = createActivitySources({ projects: deps.projects, ciOf: (project) => {
+    refresh?.loaded(project);
+    return deps.activity?.ci ? undefined : ci.progressOf(project);
+  } });
   const changes: ActivityChangeSource[] = [...(deps.changes ?? []), tools, ci.changes];
   const events = deps.workspaceEvents;
   return {
@@ -108,7 +114,7 @@ export function createActivityService(deps: ActivityServiceDeps): ActivityServic
       const change = projectEventOf(event, data);
       if (change) listener(change.event, change.projectId);
     }) ?? (() => undefined),
-    release: ci.release,
+    release() { refresh?.release(); ci.release(); },
     stopped: ci.closed,
   };
 }
@@ -119,7 +125,7 @@ const services = new WeakMap<ServerPluginContext, ActivityService>();
 export function activityServiceFor(context: ServerPluginContext): ActivityService {
   let service = services.get(context);
   if (!service) {
-    service = createActivityService({ projects: context.projects, workspaceEvents: context.workspaceEvents });
+    service = createActivityService({ projects: context.projects, workspaceEvents: context.workspaceEvents, resolveCachedProjectForge: context.resolveCachedProjectForge });
     services.set(context, service);
   }
   return service;

@@ -14,15 +14,26 @@ export class ActivityDemand {
 
   constructor(private readonly now: () => number = Date.now) {}
 
+  private readonly listeners = new Set<(id?: string) => void>();
+
+  onChange(listener: (id?: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private changed(id: string | undefined): void { for (const listener of this.listeners) listener(id); }
+
   /** An HTTP snapshot read of the project. */
   markRead(projectId: string): void {
     this.readUntil.set(projectId, this.now() + HTTP_DEMAND_MS);
+    this.changed(projectId);
   }
 
   /** A topic publisher watches the project, or every project when `projectId` is absent, until the
    *  returned release runs. Releasing twice releases once. */
   watch(projectId?: string): () => void {
     this.watchers.set(projectId, (this.watchers.get(projectId) ?? 0) + 1);
+    this.changed(projectId);
     let released = false;
     return () => {
       if (released) return;
@@ -30,6 +41,7 @@ export class ActivityDemand {
       const left = (this.watchers.get(projectId) ?? 1) - 1;
       if (left > 0) this.watchers.set(projectId, left);
       else this.watchers.delete(projectId);
+      this.changed(projectId);
     };
   }
 
