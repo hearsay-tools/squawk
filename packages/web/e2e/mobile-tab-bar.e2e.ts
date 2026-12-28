@@ -92,6 +92,8 @@ afterAll(async () => {
 function openList(): void {
   browser.goto(`${base}${scoped('/finished')}`)
   browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
+  // The unread result above the cards grows when its details load: a click before that misses its card.
+  browser.waitForFunction(`document.querySelector('[data-slot="hangar-result-frame"]:not(:has([role="status"]))') !== null`)
 }
 
 /** Every listed control's rect must clear the 44px touch floor. */
