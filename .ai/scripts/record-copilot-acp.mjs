@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WireClient } from './devin-acp/client.mjs';
 import { compactStreamChunks, createScrubber } from './devin-acp/scrub.mjs';
@@ -79,7 +79,7 @@ async function record(name, scenario, home, out) {
   console.log(name, frames.length);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (import.meta.main) {
   const [, , state, out, ...only] = process.argv;
   if (!out) throw new Error('Expected: <isolated home> <output folder> [scenario ...]');
   const home = realpathSync(state);
