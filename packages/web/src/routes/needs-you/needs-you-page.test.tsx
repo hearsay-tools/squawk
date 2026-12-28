@@ -307,6 +307,9 @@ describe('Tower scope', () => {
     const back = screen.getByRole('link', { name: /Back to last task broken/ })
     expect(back.getAttribute('href')).toBe('/p/one/tasks/broken')
     expect(screen.queryByText('Holding now')).toBeNull()
+    for (const index of [1, 2, 12, 15]) {
+      expect(document.querySelectorAll(`a[href="/p/one/tasks/run-${index}"]`)).toHaveLength(1)
+    }
     expectInFlight(0, 4)
     const next = () => screen.queryByText('Next')?.nextElementSibling?.textContent
     expect(next()).toBe('Task 12, in 12m')
