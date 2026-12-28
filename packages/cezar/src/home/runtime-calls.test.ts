@@ -27,7 +27,7 @@ it('uses the selected config and account for task naming', async () => {
   Home.seed(selected, selected.workspaceConfig, { agentDefaults: { runner: 'claude' } });
   run.mockResolvedValue({ text: '{"title":"testing home isolation"}' });
   expect(await generateRunName(root, { task: 'Test home isolation' }, selected, createRunner, resolveProfileEnvForRoot)).toMatchObject({ titleSummary: 'testing home isolation' });
-  expect(run).toHaveBeenCalledWith(expect.objectContaining({ env: expect.objectContaining({ CLAUDE_CONFIG_DIR: join(root, 'selected-account') }) }));
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({ env: expect.objectContaining({ CLAUDE_CONFIG_DIR: join(root, 'selected-account') }) }), expect.any(Function));
 });
 
 it('chooses the selected machine runner for planner and namer', async () => {
