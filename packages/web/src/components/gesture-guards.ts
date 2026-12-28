@@ -6,10 +6,11 @@
  * it. Both checks walk from the touch target up to the gesture's root, the root included.
  */
 
-/** Pull and swipe decide on the same move. A diagonal tie belongs to vertical scrolling. */
-export function gestureAxis(dx: number, dy: number): 'x' | 'y' | null {
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return null
-  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+/** Claim a pan from its first move, but lock only once either axis reaches 10 px.
+ *  Pull and swipe decide on the same move. A tie belongs to vertical scrolling. */
+export function gestureAxis(dx: number, dy: number): { axis: 'x' | 'y'; locked: boolean } {
+  const x = Math.abs(dx), y = Math.abs(dy)
+  return { axis: x > y ? 'x' : 'y', locked: Math.max(x, y) >= 10 }
 }
 
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'

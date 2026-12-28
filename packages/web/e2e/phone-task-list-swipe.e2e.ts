@@ -225,7 +225,9 @@ describe('phone gestures on Hangar', () => {
       return (el ?? document.scrollingElement).scrollTop
     })()`
     const before = waitForSettledSample<number>(browser, scrollTop)
-    await browser.touchDrag([{ x: r.right - 30, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
+    // A little sideways drift before the first vertical move must not stop native scrolling.
+    const x = r.right - 60, y = r.cy
+    await browser.touchDrag([{ x, y }, { x: x + 3, y }, { x, y: y - 40 }, { x: x - 30, y: y - 120 }], { stepMs: 80 })
     expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(`/p/${project}/finished`)
     // The drag was the browser's own pan: the list scrolled.
     expect(waitForSettledSample<number>(browser, scrollTop)).toBeGreaterThan(before)

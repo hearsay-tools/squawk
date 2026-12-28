@@ -95,7 +95,9 @@ describe('phone shell gestures', () => {
     // This project has no GitHub remote: Hangar is the last station.
     await browser.touchDrag(path(inMain(320), -140, 0))
     expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
-    await browser.touchDrag(path(inMain(320), 140, 0))
+    // Approach the axis lock in 3 px steps. The browser must not take over the swipe.
+    const slowStart = path(inMain(320), 12, 0, 4)
+    await browser.touchDrag([...slowStart, ...path(inMain(320), 140, 0).slice(1)])
     pathShown(browser, station('working'))
     await browser.touchDrag(path(inMain(320), 140, 0))
     pathShown(browser, station('needs-you'))

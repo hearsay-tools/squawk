@@ -128,6 +128,24 @@ describe('phone station gestures', () => {
     expect(path()).toBe('/p/demo/working')
   })
 
+  it('keeps a slow start for a possible swipe without locking before 10 px', () => {
+    open('/needs-you')
+    const move = (dx: number, dy: number) => touch(main(), 'touchmove', [{ x: from.x + dx, y: from.y + dy }]).defaultPrevented
+    act(() => {
+      touch(main(), 'touchstart', [from])
+      expect(move(9, 0)).toBe(false) // Tower has no previous station.
+      expect(move(-9, 1)).toBe(true)
+      expect(move(-9, -9)).toBe(false)
+    })
+    expect(hint()).toBeNull()
+    act(() => {
+      expect(move(-9, -10)).toBe(false)
+      expect(move(-90, -10)).toBe(false)
+      touch(main(), 'touchend', [])
+    })
+    expect(path()).toBe('/needs-you')
+  })
+
   it('locks one axis for the whole drag, with ties going to pull', () => {
     open()
     const pull = () => document.querySelector('[data-slot="pull-refresh"]')?.getAttribute('data-phase')
