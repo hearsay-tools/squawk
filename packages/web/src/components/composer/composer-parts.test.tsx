@@ -267,3 +267,22 @@ describe('composer skill cue', () => {
     expect(document.body.textContent).not.toMatch(/Type \/ for/)
   })
 })
+
+it('allows native insertion of dragged text only over the editable textarea, never for files', () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <Composer onSubmit={vi.fn()} />
+    </QueryClientProvider>,
+  )
+  const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+  const drag = (target: Element, types = ['text/plain']) => fireEvent.dragOver(target, { dataTransfer: { types } })
+  expect(drag(textarea)).toBe(true)
+  expect(drag(textarea, ['Files', 'text/plain'])).toBe(false)
+  expect(drag(textarea, ['text/uri-list'])).toBe(false)
+  expect(drag(textarea.closest('[data-slot="composer"]')!)).toBe(false)
+  textarea.readOnly = true
+  expect(drag(textarea)).toBe(false)
+  textarea.readOnly = false
+  textarea.disabled = true
+  expect(drag(textarea)).toBe(false)
+})

@@ -667,6 +667,15 @@ function ComposerNewTaskPanels({
   )
 }
 
+/** Cancelling dragover accepts files, but also stops the browser inserting dragged text at
+ *  the caret. Leave native editing to an editable textarea for a text-only drag. */
+function composerDragOver(event: React.DragEvent) {
+  const { target, dataTransfer } = event
+  if (target instanceof HTMLTextAreaElement && !target.disabled && !target.readOnly &&
+      dataTransfer.types.includes('text/plain') && !dataTransfer.types.includes('Files')) return
+  event.preventDefault()
+}
+
 /** The popover shell. Children are the editor and the menu, in that order. */
 export function ComposerFrame({
   open,
@@ -698,7 +707,7 @@ export function ComposerFrame({
           data-disabled={disabled || undefined}
           data-rest={atRest || undefined}
           onDrop={onDrop}
-          onDragOver={(event) => event.preventDefault()}
+          onDragOver={composerDragOver}
           className={className}
         >
           {children}
