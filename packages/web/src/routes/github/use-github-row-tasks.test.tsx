@@ -77,6 +77,42 @@ it('is unknown for an issue until the list of tasks is read', async () => {
   expect(show(PR).current).toBeNull()
 })
 
+it.each([403, 503])('a summary patch after a %s cannot reopen starts before a full read succeeds', async code => {
+  const done = ofIssue('done', { status: RUN_STATUS.done })
+  await list(done)
+  vi.useFakeTimers()
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  let failed = true
+  routes.prepend({ path: /\/run-summaries(\?|$)/, respond: () => failed ? jsonResponse({ error: 'down' }, code) : pending })
+  const { result } = renderHook(() => {
+    const tasks = useGithubTasks(REPO)
+    return { task: useItemTask(ISSUE, tasks), retry: tasks.retry, retrying: tasks.retrying }
+  }, { wrapper })
+  void client.invalidateQueries({ queryKey: LIST })
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  const checkBlocked = () => {
+    expect(result.current.task).toEqual({ ...shown(done, true), readFailed: true })
+    expect(canStartTask(result.current.task)).toBe(false)
+    expect(result.current.retry).not.toBeNull()
+  }
+  checkBlocked()
+  // The stream adds another task, not a complete list.
+  client.setQueryData(LIST, [summaryOf(done), summaryOf(run('other'))])
+  await act(() => vi.advanceTimersByTimeAsync(10))
+  checkBlocked()
+  failed = false
+  // The transient error still recovers automatically. A refusal needs a click.
+  if (code === 403) result.current.retry!()
+  await act(() => vi.advanceTimersByTimeAsync(code === 403 ? 10 : 5_000))
+  expect(result.current.retrying).toBe(true)
+  checkBlocked()
+  finish(jsonResponse([summaryOf(done)]))
+  await act(() => vi.advanceTimersByTimeAsync(10))
+  expect(result.current.retry).toBeNull()
+  expect(canStartTask(result.current.task)).toBe(true)
+})
+
 it('reads a list that failed again by itself, but not one that the server refused', async () => {
   vi.useFakeTimers()
   const runsPath = /\/run-summaries(\?|$)/

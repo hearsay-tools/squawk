@@ -9,8 +9,8 @@ import { projectAddress } from './run-address'
 const FAILED_READ_MS = 5_000
 
 /** A list that could not be read is read again. The server's own no (4xx) stays, as in the query client. */
-const failedRunsInterval = ({ state: { status, error } }: { state: { status: string; error: Error | null } }): number | false =>
-  status === 'error' && !(error instanceof ApiError && error.status >= 400 && error.status < 500) && FAILED_READ_MS
+const failedRunsInterval = ({ state: { fetchFailureReason: error } }: { state: { fetchFailureReason: Error | null } }): number | false =>
+  error !== null && !(error instanceof ApiError && error.status >= 400 && error.status < 500) && FAILED_READ_MS
 
 /**
  * One project's run list by EXPLICIT id — the sidebar's per-group task lists (step 3.3), which

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { GithubItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { useQueryScope } from '@/api/project-scope-context'
@@ -41,10 +41,17 @@ export interface GithubTasks {
  */
 export function useGithubTasks(repo: string | undefined, except?: string): GithubTasks {
   const scope = useQueryScope()
-  const { data, isError, isFetching, refetch } = useProjectRuns(scope, true, undefined, true)
+  const { data, isError, failureReason, fetchStatus, refetch } = useProjectRuns(scope, true, undefined, true)
+  // A stream patch clears isError but keeps failureReason. Starting Retry clears that too,
+  // so keep the failed project until its read finishes, not just until it starts.
+  const [failedScope, setFailedScope] = useState<string>()
+  const retrying = fetchStatus !== 'idle'
+  const failed = isError || failureReason !== null || (retrying && failedScope === scope)
+  const next = failed ? scope : undefined
+  if (next !== failedScope) setFailedScope(next)
   const runs = useMemo(() => data?.filter(run => run.id !== except && !isOwnedWorker(run)), [data, except])
   const newest = useMemo(() => newestItemTasks(runs ?? [], repo, scope), [runs, repo, scope])
-  return { runs, newest, retry: isError ? () => void refetch() : null, retrying: isFetching }
+  return { runs, newest, retry: failed ? () => void refetch() : null, retrying }
 }
 
 /** What a row, a page or a tab shows for an item. One rule for every place that offers Start task. */
