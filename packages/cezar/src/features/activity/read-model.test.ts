@@ -56,6 +56,16 @@ describe('the activity snapshot', () => {
     expect(snapshot.projects.map((project) => [project.projectId, project.loaded, project.tasks.length])).toEqual([['shop', true, 1], ['docs', false, 0]]);
   });
 
+  it('shows saved output on a finished parent with a live worker, without a local tracker', () => {
+    const root = makeRoot({ status: RUN_STATUS.done, lastOutput: { at: iso(-120_000), lines: ['Parent'] } });
+    const worker = makeWorker(root, { lastOutput: { at: iso(-1_000), lines: [] } });
+    const shown = card([root, worker], root.id);
+    expect(shown).toMatchObject({ lastOutputAt: iso(-120_000), outputs: ['Parent'], workers: [{ lastOutputAt: iso(-1_000) }] });
+    expect(shown.workers[0]).not.toHaveProperty('outputs');
+    expect(shown).not.toHaveProperty('stage');
+    expect(shown.workers[0]).not.toHaveProperty('stage');
+  });
+
   it('gives a root the headline of its report, and no field to a root without one or to a worker', () => {
     const report = { headline: 'Half done', updatedAt: iso(-1_000), fingerprint: { pullRequests: [], workers: [] } };
     const [reported, silent] = [makeRoot({ report }), makeRoot()];

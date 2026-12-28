@@ -23,6 +23,19 @@ describe('the activity contract', () => {
     expect(activityRunSchema.safeParse({ ...run, rate: [0] }).success).toBe(false);
   });
 
+  it('bounds the same output lines and stages on roots and workers', () => {
+    const task = { runId: 'r', title: 't', status: RUN_STATUS.running, rung: 'running', rate: Array.from({ length: 30 }, () => 0),
+      lastOutputAt: '2026-11-23T10:01:00Z', outputs: ['x'.repeat(160), 'two', 'one'], stage: 'plan' };
+    const worker = { ...task, runId: 'w', revision: 1, collected: false };
+    const run = { ...task, workers: [worker] };
+    for (const stage of ['plan', 'build', 'verify', 'deliver']) expect(activityRunSchema.parse({ ...run, stage }).stage).toBe(stage);
+    expect(activityRunSchema.safeParse({ ...run, stage: 'ready' }).success).toBe(false);
+    for (const outputs of [['a', 'b', 'c', 'd'], ['x'.repeat(161)], ['a\nb'], ['a\rb'], ['  ']]) {
+      expect(activityRunSchema.safeParse({ ...run, outputs }).success).toBe(false);
+      expect(activityRunSchema.safeParse({ ...run, workers: [{ ...worker, outputs }] }).success).toBe(false);
+    }
+  });
+
   it('accepts optional createdAt and finishedAt timestamps for decision-queue age', () => {
     const run = {
       runId: 'r', title: 't', status: RUN_STATUS.review, rung: 'needs-review',

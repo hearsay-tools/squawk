@@ -25,6 +25,7 @@ import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitDisplaySchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, questionWaits, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
+import { lastOutputSchema } from './task-output.ts';
 import { storedTaskReportSchema } from './task-report.ts';
 import {
   cardPullRequestIdentitySchema,
@@ -40,7 +41,7 @@ import { completionControlsShape, taskAccessShape, wakeLimitShape } from './task
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
 import { commitShaSchema, taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
 
-export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, stepKindSchema, type StepKind } from './run-status.ts';
+export { taskStageSchema, type TaskStage, runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, stepKindSchema, type StepKind } from './run-status.ts';
 
 /**
  * The RUNS family of `/api/v1` — a task's record, its lifecycle mutations, and the artifacts
@@ -506,6 +507,8 @@ export const runRecordSchema = z.object({
   handoffRetiredNoticeAt: z.string().optional(),
   /** The agent's last accepted `squawk_report`; absent until the task sends one. */
   report: storedTaskReportSchema.optional(),
+  /** Activity's last turn checkpoint, not part of the run summary. */
+  lastOutput: lastOutputSchema.optional(),
   /** Supervisor Cards attached to this run (optional; omitted when empty to avoid write amplification). */
   cards: z.array(supervisorCardSchema).optional(),
 });

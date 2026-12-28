@@ -171,6 +171,11 @@ function activityRoot(store: ActivityStore, root: RunRecord, context: RunContext
 const validSquawkCode = (code: string | undefined): string | undefined =>
   code && SQUAWK_CODE_PATTERN.test(code) ? code : undefined;
 
+function outputFields(output: RunRecord['lastOutput']) {
+  if (!output) return {};
+  return { lastOutputAt: output.at, ...(output.lines.length ? { outputs: [...output.lines] } : {}) };
+}
+
 function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMessage | undefined, context: RunContext): Omit<ActivityRun, 'workers'> {
   // Only a live run shows tool activity: a session can still report a tool after its run stopped,
   // and a stopped run never looks busy, whatever the tracker holds.
@@ -192,6 +197,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
     ...(run.createdAt === undefined ? {} : { createdAt: run.createdAt }),
     ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
     ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
+    ...outputFields(run.lastOutput),
     ...(wait === undefined ? {} : { wait }),
     ...(activity?.tool === undefined ? {} : { tool: activity.tool }),
     rate: activity?.rate.length === ACTIVITY_RATE_SECONDS ? [...activity.rate] : Array.from({ length: ACTIVITY_RATE_SECONDS }, () => 0),

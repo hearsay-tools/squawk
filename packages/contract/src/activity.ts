@@ -7,7 +7,8 @@ import { workerWaitModeSchema } from './worker-outcome.ts';
 import { runnerSchema } from './runner.ts';
 import { PROJECT_ID_PATTERN } from './project-limits.ts';
 import { SQUAWK_CODE_PATTERN } from './run-limits.ts';
-import { runStatusSchema } from './run-status.ts';
+import { lastOutputSchema, OUTPUT_LINE_MAX } from './task-output.ts';
+import { runStatusSchema, taskStageSchema } from './run-status.ts';
 import { storedTaskReportSchema } from './task-report.ts';
 import type { ToolKind } from './tool-display.ts';
 
@@ -24,7 +25,8 @@ export const ACTIVITY_TEXT_MAX = 500;
 /** One line of a run's error. */
 export const ACTIVITY_ERROR_MAX = 200;
 /** A tool call's title, as the task thread shows it. */
-export const ACTIVITY_TOOL_TITLE_MAX = 160;
+export const ACTIVITY_TOOL_TITLE_MAX = OUTPUT_LINE_MAX;
+export { OUTPUT_LINES_MAX } from './task-output.ts';
 /** The checks a PR wait lists, and the length of one check name. */
 export const ACTIVITY_CHECKS_MAX = 100;
 export const ACTIVITY_CHECK_NAME_MAX = 100;
@@ -164,6 +166,10 @@ const activityRunShape = {
   finishedAt: z.string().optional(),
   wait: activityWaitSchema.optional(),
   tool: activityToolSchema.optional(),
+  lastOutputAt: lastOutputSchema.shape.at.optional(),
+  /** Newest first. Absent when there is no line, even if reasoning moved the time. */
+  outputs: lastOutputSchema.shape.lines.optional(),
+  stage: taskStageSchema.optional(),
   /** Tool calls started per second, oldest first. */
   rate: z.array(count).length(ACTIVITY_RATE_SECONDS),
   /** One line of `RunRecord.error`. */

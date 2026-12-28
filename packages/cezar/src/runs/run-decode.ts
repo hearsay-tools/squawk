@@ -90,6 +90,7 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   autosaveNoticeSha: contractRunRecordSchema.shape.autosaveNoticeSha.catch(undefined),
   handoffRetiredNoticeAt: contractRunRecordSchema.shape.handoffRetiredNoticeAt.catch(undefined),
   report: contractRunRecordSchema.shape.report.catch(undefined),
+  lastOutput: contractRunRecordSchema.shape.lastOutput.catch(undefined),
   cards: z.preprocess((value) => {
     if (!Array.isArray(value)) return undefined;
     const valid = value.flatMap((entry) => {

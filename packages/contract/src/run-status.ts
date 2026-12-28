@@ -30,3 +30,7 @@ export type StepStatus = z.infer<typeof stepStatusSchema>;
 
 export const stepKindSchema = z.enum(['agent', 'check', 'plugin']);
 export type StepKind = z.infer<typeof stepKindSchema>;
+
+/** In flight progress, independent of lifecycle status. */
+export const taskStageSchema = z.enum(['plan', 'build', 'verify', 'deliver']);
+export type TaskStage = z.infer<typeof taskStageSchema>;
