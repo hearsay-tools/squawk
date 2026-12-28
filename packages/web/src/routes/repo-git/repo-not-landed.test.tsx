@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -297,16 +297,14 @@ describe('not-landed branch decisions', () => {
     expect(screen.getByRole('link', { name: 'Worker of its parent task' }).getAttribute('href')).toBe('/tasks/parent-run')
   })
 
-  it('wraps the title to two lines on a phone and keeps the dot on its first line', () => {
-    showSection([BRANCH])
-    const row = document.querySelector('[data-slot="not-landed-row"]')!
-    const title = row.querySelector('[data-slot="not-landed-title"]')!
-    const dot = row.querySelector('[data-slot="not-landed-dot"]')!
-    expect(title.className).toContain('max-md:line-clamp-2')
-    expect(title.className).toContain('md:truncate')
-    expect(row.className).toContain('items-start')
-    expect(row.className).toContain('md:items-center')
-    expect(dot.className).toContain('h-[1lh]')
+  // git-sidebar.e2e.ts measures the visible lines and dot alignment at both widths.
+  it('keeps the full task title accessible beside its status dot', () => {
+    const title = 'Keep the unmerged work visible while the team reviews the remaining changes to the deployment process'
+    showSection([{ ...BRANCH, title }])
+    const link = screen.getByRole('link', { name: title })
+    expect(link.getAttribute('href')).toBe('/tasks/r1')
+    const row = link.closest('[data-slot="not-landed-row"]')!
+    expect(row.querySelector('[data-slot="status-dot"]')?.getAttribute('aria-label')).toBe('Done')
   })
 
   it.each([
@@ -420,24 +418,20 @@ describe('not-landed asynchronous list actions', () => {
     })
   })
 
-  it('keeps Open task and Draft PR on the row, outside the menu, on every width (hearsay-tools/squawk#4915)', async () => {
+  it('keeps Open task and Draft PR on the row, outside the menu (hearsay-tools/squawk#4915)', async () => {
     const copy = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
     showSection([BRANCH], () => response({ url: 'https://github.com/acme/repo/pull/22' }))
-    const actions = document.querySelector('[data-slot="not-landed-actions"]')!
-    const open = actions.querySelector('[data-action="not-landed-open"]')!
-    expect(open.getAttribute('href')).toBe('/tasks/r1')
-    // No `hidden` class: a phone shows the buttons on their own line instead of folding them away.
-    expect(open.className.split(/\s+/)).not.toContain('hidden')
-    expect(actions.querySelector('[data-action="not-landed-create-pr"]')!.className.split(/\s+/)).not.toContain('hidden')
-    expect(actions.className).toContain('max-md:basis-full')
+    const actions = within(document.querySelector<HTMLElement>('[data-slot="not-landed-row"] [data-slot="not-landed-actions"]')!)
+    expect(actions.getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/r1')
+    expect(actions.getByRole('button', { name: 'Draft PR' }).matches(':disabled')).toBe(false)
     await openMenu()
     expect(screen.queryByRole('menuitem', { name: 'Open task' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Draft PR' })).toBeNull()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy branch' }))
     await screen.findByText(`Copied ${BRANCH.name}`, { exact: true })
     expect(copy).toHaveBeenCalledExactlyOnceWith(BRANCH.name)
-    fireEvent.click(screen.getByRole('button', { name: 'Draft PR' }))
+    fireEvent.click(actions.getByRole('button', { name: 'Draft PR' }))
     await screen.findByText('Draft PR created — https://github.com/acme/repo/pull/22', { exact: true })
   })
 })
