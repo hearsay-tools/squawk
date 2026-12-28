@@ -3,7 +3,7 @@ import { DecisionFrame } from '@/components/decision-frame'
 import { Button } from '@/components/ui/button'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
 import { cardKindLabel } from '@/lib/supervisor-cards'
-import { runTitle } from '@/lib/task-groups'
+import { useTowerTitle } from './tower-titles'
 import { ClosedDecision } from './closed-decision'
 import { CardDecision } from './card-decision'
 import type { useSelection } from './use-selection'
@@ -38,6 +38,7 @@ function ExpandedBody({ item, cardProps, selection }: {
 }
 
 function DecisionRow({ item, selection, refresh, workspace }: Controls & { item: Decision; workspace: boolean }) {
+  const runTitle = useTowerTitle()
   const { projectId, group, row } = item
   const active = selection.open?.key === item.key
   // A permission row can represent a new request without ever leaving the summary.

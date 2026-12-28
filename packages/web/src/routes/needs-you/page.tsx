@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { effectiveDotLimit, RUNNING_SLOTS } from './tower-scope'
+import { duplicateTitles, TowerDuplicates } from './tower-titles'
 import { useFlight } from './flight'
 import { TowerSide } from './tower-side'
 import { Calm, type Project } from './calm'
@@ -74,8 +75,10 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
     >
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
-        <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-          projects={projects} dotLimit={dotLimit} complete={complete} />
+        <TowerDuplicates.Provider value={duplicateTitles(projects)}>
+          <DecisionQueue items={items} workspace={workspace} refresh={refresh}
+            projects={projects} dotLimit={dotLimit} complete={complete} />
+        </TowerDuplicates.Provider>
       </div>
     </TablePage></div>
   )

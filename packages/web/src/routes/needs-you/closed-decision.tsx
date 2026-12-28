@@ -2,6 +2,7 @@ import { DecisionDiamond, DecisionTime } from '@/components/decision-frame'
 import { SquawkCode } from '@/components/squawk-code'
 import { buttonVariants } from '@/components/ui/button'
 import { cardKindLabel } from '@/lib/supervisor-cards'
+import { useTowerTitle } from './tower-titles'
 import { runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 import { CardPullRequestChip } from '@/routes/task-thread/action-view'
@@ -16,7 +17,7 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
 }) {
   const { group, row } = item
   const failed = row.kind === 'failed'
-  const title = runTitle(group.run)
+  const title = useTowerTitle()(group.run)
   const quick = row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
   const label = row.kind === 'permission' || row.kind === 'review' ? 'Review' : 'Open'
   return (
@@ -32,7 +33,7 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
               <span data-slot="decision-kind" className="max-w-full shrink-0 wrap-anywhere">{cardKindLabel(row.kind)}</span>
               {row.card ? <span className="min-w-0 truncate">· {row.title}</span> : null}
               {item.since ? <span className="shrink-0">· <DecisionTime compactRow since={item.since} failed={failed} /></span> : null}
-              <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} />
+              {title === runTitle(group.run) ? <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} /> : null}
             </span>
           </span>
         </span>

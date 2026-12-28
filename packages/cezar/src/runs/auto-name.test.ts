@@ -27,6 +27,11 @@ describe('buildNamerPrompt', () => {
     expect(prompt).toContain('pr 437');
   });
 
+  it('puts a specific GitHub instruction before a long issue title', () => {
+    const task = `Fix GitHub issue #8: ${'x'.repeat(510)}\n\nhttps://github.com/o/r/issues/8\n\nReview retry limits`;
+    expect(buildNamerPrompt({ task })).toContain('8: Review retry limits — ');
+  });
+
   it('includes turn context and diff stat only when given (live refresh)', () => {
     const base = buildNamerPrompt({ task: 't' });
     expect(base).not.toContain('Latest progress');
@@ -94,6 +99,7 @@ describe('composeNameResult', () => {
   });
 
   it('returns null on junk (caller retries, then keeps the heuristic)', () => {
+    expect(composeNameResult('{"title": "437"}', ctx)).toBeNull();
     expect(composeNameResult('I cannot help with that.', ctx)).toBeNull();
     expect(composeNameResult('{"nope": true}', ctx)).toBeNull();
   });
@@ -157,6 +163,17 @@ describe('generateRunName runner spec', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('naming diagnostics', () => {
+  it.each([['timed out: private', 'timeout'], ['private', 'runner unavailable'], ['', 'invalid response']])('reports only a fixed reason: %s', async (message, failure) => {
+    const { generateRunName } = await import('./auto-name.ts');
+    const runner = { run: async () => {
+      if (message) throw new Error(message);
+      return { text: 'private' };
+    } } as unknown as AgentRunner;
+    await expect(generateRunName('.', { task: 'private' }, testHome(), async () => runner, resolveProfileEnvForRoot)).resolves.toEqual({ failure });
   });
 });
 

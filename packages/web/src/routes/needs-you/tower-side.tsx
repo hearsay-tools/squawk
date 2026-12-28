@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { runTitle } from '@/lib/task-groups'
+import { useTowerTitle } from './tower-titles'
 import type { Project } from './calm'
 import { TimeLeft, type useFlight } from './flight'
 import { Today } from './today'
@@ -9,6 +9,7 @@ import { TowerScope } from './tower-scope'
 export function TowerSide({ projects, workspace, flight, dotLimit, calm }: {
   projects: Project[]; workspace: boolean; flight: ReturnType<typeof useFlight>; dotLimit: number; calm: boolean
 }) {
+  const runTitle = useTowerTitle()
   const { running, holding, first, at } = flight
   const next = first[0]
   return <aside data-slot="tower-side" aria-label="Tasks in flight" className="tower-side">

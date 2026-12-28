@@ -8,7 +8,7 @@ import { returnTask } from '@/lib/last-thread'
 import { scopeTo } from '@/lib/project-router'
 import { deriveAttention } from '@/lib/attention'
 import { canonicalRungLabel } from '@/lib/status-semantics'
-import { runTitle } from '@/lib/task-groups'
+import { useTowerTitle } from './tower-titles'
 import type { RadarTask } from './tower-scope'
 
 export type Project = { id: string; name: string; runs: readonly RunSummary[] }
@@ -24,6 +24,7 @@ function waitWord({ run, stateWord }: RadarTask) {
 }
 
 function Holding({ first }: { first: RadarTask[] }) {
+  const runTitle = useTowerTitle()
   if (!first.length) return null
   return <section>
     <h2 className="text-sm font-semibold">Holding now</h2>
@@ -44,6 +45,7 @@ function Holding({ first }: { first: RadarTask[] }) {
 export function Calm({ projects, answered, flight }: {
   projects: Project[]; answered: Parameters<typeof returnTask>[1]; flight: ReturnType<typeof useFlight>
 }) {
+  const runTitle = useTowerTitle()
   const back = returnTask(projects, answered)
   const state = back && deriveAttention(back.run)
   return <div className="flex flex-col gap-5">

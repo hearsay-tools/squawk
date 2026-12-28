@@ -60,12 +60,17 @@ export class TurnBookkeeper {
         skillDescription = skills.find((s) => s.id === skillName)?.description;
       }
       const result = await generateRunName(this.context.repoRoot, { task, skillName, skillDescription, ...live }, this.context.home, this.context.createRunner, namingProfileEnv);
-      if (!result || isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
+      if (isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
       const run = this.context.store.getRun(runId);
       // Marker-owned state outranks the namer (spec 2026-07-18-task-ref-markers):
       // a declared title blocks the whole apply (this call raced the marker),
       // and a declared pr/issue kind blocks that kind field-by-field.
       if (!run || run.titleOrigin === 'user' || run.titleOrigin === 'marker') return;
+      if ('failure' in result) {
+        // Report once at launch, never on every turn. Never log the prompt or runner output.
+        if (!live) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `Automatic naming failed: ${result.failure}` });
+        return;
+      }
       this.context.store.updateRun(runId, {
         titleSummary: result.titleSummary,
         titleOrigin: 'auto',

@@ -1,5 +1,17 @@
+import { githubTaskTitle } from '@open-mercato/cezar-contract/github-task-title';
 import { stepKind, type WorkflowDef } from '../workflows/types.ts';
 import { extractTaskRefs, refineTaskRefs, titleRefNumber } from './task-refs.ts';
+
+/** Only a composer URL separates an instruction from the subject. Dragged bodies follow a rule. */
+export function githubTaskIntent(task: string): string | undefined {
+  const [line, url, instruction] = task.trim().split(/\r?\n(?:[ \t]*\r?\n)*/, 3);
+  const header = githubTaskTitle(line ?? '');
+  if (!header) return undefined;
+  const { number, subject } = header;
+  const action = instruction?.trim();
+  const custom = action && action !== '---' && action !== subject && /^https:\/\/\S+\/(?:issues|pulls?)\/\d+$/.test(url ?? '') && url?.endsWith(`/${number}`);
+  return `${number}: ${custom ? `${action} — ` : ''}${subject}`;
+}
 
 /**
  * Immediate title shown while a run is queued. The namer's `titleSummary`
@@ -8,6 +20,10 @@ import { extractTaskRefs, refineTaskRefs, titleRefNumber } from './task-refs.ts'
  * the task references a PR/issue, the number leads: `469: /om-auto-review-pr`.
  */
 export function makeRunTitle(task: string, workflow: WorkflowDef): string {
+  return truncateTitle(githubTaskIntent(task) ?? defaultTitle(task, workflow));
+}
+
+function defaultTitle(task: string, workflow: WorkflowDef): string {
   const firstLine = task.trim().split('\n')[0] ?? '';
   const skill = workflow.steps.find((step) => stepKind(step) === 'agent' && step.skill)?.skill?.trim();
   const contextual = skill && !firstLine.startsWith(`/${skill}`)
@@ -20,10 +36,12 @@ export function makeRunTitle(task: string, workflow: WorkflowDef): string {
   const body = refNumber !== undefined && skill && (skillArg === '' || /^#?\d+$/.test(skillArg ?? ''))
     ? `/${skill}`
     : contextual;
-  const prefixed =
-    refNumber !== undefined && !body.trimStart().replace(/^#/, '').startsWith(String(refNumber))
-      ? `${refNumber}: ${body}`
-      : body;
-  const chars = [...(prefixed || '(untitled task)')];
+  return refNumber !== undefined && !body.trimStart().replace(/^#/, '').startsWith(String(refNumber))
+    ? `${refNumber}: ${body}`
+    : body;
+}
+
+function truncateTitle(title: string): string {
+  const chars = [...(title || '(untitled task)')];
   return chars.length > 80 ? `${chars.slice(0, 79).join('').trimEnd()}…` : chars.join('');
 }

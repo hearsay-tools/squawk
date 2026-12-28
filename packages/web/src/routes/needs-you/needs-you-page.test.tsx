@@ -59,6 +59,23 @@ it('ignores a saved kind filter, separates matching IDs by project and advances 
   expect(screen.getByText('Resolve two')).toBeTruthy()
 })
 
+it('qualifies matching open and closed names until the other task is archived, within one project', () => {
+  const title = '1350: /apptension-sdlc:dev-flow Fix GitHub issue #1350: [Task]: Review the plan…'
+  const first = { ...review, title, squawkCode: '0814' }
+  const second = { ...review, id: 'other', titleSummary: '1350: review the plan…', squawkCode: '0712' }
+  const page = (archived: boolean) => <MemoryRouter><NeedsYouPage projects={[
+    { id: 'one', name: 'First', runs: [first, { ...second, archived }] },
+    { id: 'two', name: 'Second', runs: [{ ...first, squawkCode: '9123' }] },
+  ]} workspace refresh={vi.fn()} /></MemoryRouter>
+  const view = render(page(false))
+  expect(screen.getByText('@0814 · 1350: Review the plan…')).toBeTruthy()
+  expect(screen.getByText('@0712 · 1350: review the plan…')).toBeTruthy()
+  expect(screen.getByText('1350: Review the plan…')).toBeTruthy()
+  view.rerender(page(true))
+  expect(screen.queryByText(/@0814/)).toBeNull()
+  expect(screen.getAllByText('1350: Review the plan…')).toHaveLength(2)
+})
+
 it('leaves an unknown filter and other parameters alone', async () => {
   render(<MemoryRouter initialEntries={['/needs-you?kind=bogus&keep=1']}>
     <Search />
