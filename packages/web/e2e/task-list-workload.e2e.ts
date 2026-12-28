@@ -19,7 +19,7 @@ it('runs the task-list workload matrix with tiny fixtures and clean shutdown', a
     for (const sample of report.cases) {
       const perProject = sample.view === 'active' ? 3 : 5
       expect(sample.mountedRows).toBe(perProject * (sample.scope === 'global' ? 2 : 1))
-      const representation = sample.width === 360
+      const representation = sample.view === 'active' ? 'results' : sample.width === 360
         ? 'cards'
         : sample.scope === 'global'
           ? (sample.setting === 'grouped' ? 'cards' : 'summary')
