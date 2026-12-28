@@ -745,14 +745,14 @@ it('requeues a root lease waiter on late pressure and releases its provisional c
   const target = manager.startRun(acceptedWorkflow, { task: 'target', worktree: false });
   // bound: wait for the real lease to park the second execution.
   await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'root-lease');
-  host.publish(sample(.85, .5));
+  host.repeat(sample(.85, .5), 15);
   manager.cancel(head);
   // bound: wait for the parked task to return to the line after losing capacity.
   await waitForProduct(manager, store, () => manager.queueReason(target.id) === 'host-cpu' && semaphore.busy() === 0);
   // bound: the queue reason proves the waiter has rejoined the line.
   expect(store.getRun(target.id)?.status).toBe('queued');
   expect(opened).toHaveLength(1);
-  host.publish(sample(.65, .7));
+  host.repeat(sample(.65, .7), 20);
   await waitForOpen(target.id, 2);
 });
 
@@ -770,11 +770,11 @@ it('requeues a Continue when pressure rises during a lease wait without losing i
   expect(manager.continueRun(target, { text: 'retain this message', images })).toEqual({ ok: true });
   // bound: wait until the resume actually waits on the root lease.
   await waitForProduct(manager, store, () => manager.queueReason(target) === 'root-lease');
-  host.publish(sample(.4, .9));
+  host.repeat(sample(.4, .9), 5);
   manager.cancel(blocker.id);
   // bound: check the stable line state after relinquishing the provisional slot.
   await waitForProduct(manager, store, () => manager.queueReason(target) === 'host-memory' && semaphore.busy() === 0);
-  host.publish(sample(.2, .2));
+  host.repeat(sample(.2, .2), 20);
   const resumed = await waitForOpen(target, 3);
   expect(resumed.images).toEqual(images);
   expect(resumed.userPrompt).toContain('retain this message');
@@ -805,11 +805,11 @@ it('retains a human Continue and gives it the first slot after host pressure cle
   manager = createFixtureManager(store, root, { home: testHome(), semaphore });
   const target = await heldHead();
   await finishInitial(target);
-  host.publish(sample(.3, .9));
+  host.repeat(sample(.3, .9), 5);
   const fresh = manager.startRun(acceptedWorkflow, { task: 'fresh', worktree: false });
   expect(manager.continueRun(target, { text: 'human follow up' })).toEqual({ ok: true });
   expect(manager.queueReason(target)).toBe('host-memory');
-  host.publish(sample(.2, .5));
+  host.repeat(sample(.2, .5), 20);
   const resumed = await waitForOpen(target, 2);
   expect(resumed.userPrompt).toContain('human follow up');
   expect(manager.queueReason(fresh.id)).toBe('count-cap');

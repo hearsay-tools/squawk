@@ -223,6 +223,7 @@ export class RunManager {
     this.#offSemaphore = this.#semaphore.register({
       busySlots: () => this.#modules.line.busySlots(),
       oldestWakeAt: () => this.#modules.line.oldestWakeAt(),
+      hasQueuedStart: () => this.#modules.line.hasQueuedStart(),
       pump: () => this.#modules.line.prepare(),
       oldestQueuedAt: () => this.#modules.line.oldestQueuedAt(),
       accountHolds: () => this.accountHolds(),

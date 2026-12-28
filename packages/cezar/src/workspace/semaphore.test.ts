@@ -287,7 +287,7 @@ describe('host admission', () => {
     host.publish(sample(.3, .4, 6000));
     expect(sem.resourceStatus()).toEqual({ state: 'unavailable' });
     host.publish(sample(.5, .75));
-    expect(sem.resourceStatus()).toMatchObject({ state: 'held', reason: 'host-memory' });
+    expect(sem.resourceStatus()).toMatchObject({ state: 'normal' });
     expect(host.listeners.size).toBe(0);
   });
 
@@ -307,19 +307,19 @@ describe('host admission', () => {
     await sem.refresh();
     expect(host.listeners.size).toBe(1);
     expect(sem.admission()).toEqual({ mode: 'load-aware-held', reason: 'host-cpu', cpu: .85, memory: .85 });
-    host.publish(sample(.65, .71));
+    host.repeat(sample(.65, .71), 15);
     fail = true;
     await sem.refresh();
     expect(sem.admission().reason).toBe('host-memory');
     expect(pumps).toBe(1);
     host.publish(sample(.66, .7));
     expect(sem.admission().reason).toBe('host-cpu');
-    host.publish(sample(.65, .7));
+    host.repeat(sample(.65, .7), 20);
     expect(pumps).toBe(2);
     expect(sem.admission().mode).toBe('load-aware-normal');
     host.publish(sample(.7, .75));
     expect(sem.admission().reason).toBeUndefined();
-    host.publish(sample(.5, .85));
+    host.repeat(sample(.5, .85), 5);
     expect(sem.admission().reason).toBe('host-memory');
     fail = false;
     loadAware = false;
@@ -336,11 +336,11 @@ describe('host admission', () => {
     const off = sem.register({ busySlots: () => 1, oldestQueuedAt: () => null, pump: () => {} });
     const missing = { kind: 'unavailable', reason: 'read failed' } as const;
     for (const invalid of [
-      { ...sample(1, 1), availability: 'partial' as const, cpu: missing },
+      { ...sample(1, .94), availability: 'partial' as const, cpu: missing },
       { ...sample(1, 1), availability: 'partial' as const, memory: missing },
       { ...sample(1, 1), availability: 'unknown' as const, ageMs: null, sampledAtMs: null },
       { ...sample(1, 1), availability: 'stale' as const }, sample(1, 1, -1), sample(1, 1, 6000),
-      sample(NaN, 1), sample(1, Infinity),
+      sample(NaN, .94), sample(1, Infinity),
     ]) {
       host.publish(sample(1, 1, 5999));
       expect(sem.admission().mode).toBe('load-aware-held');
@@ -375,13 +375,14 @@ describe('host admission', () => {
     const off = sem.register({ busySlots: () => 2, oldestQueuedAt: () => null, pump: () => {} });
     expect(sem.capacityReason(1, 1)).toBe('count-cap');
     off();
+    sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump() {} });
     expect(sem.capacityReason(1, 1)).toBe('project-cap');
     expect(sem.capacityReason(0, 1)).toBe('host-cpu');
     host.publish(sample(.31, .4));
     expect(sem.capacityReason(0, 1)).toBe('host-cpu');
-    host.publish(sample(.3, .4));
+    host.repeat(sample(.3, .4), 20);
     expect(sem.capacityReason(0, 1)).toBeUndefined();
-    host.publish(sample(.2, .5));
+    host.repeat(sample(.2, .5), 5);
     expect(sem.capacityReason(0, 1)).toBe('host-memory');
   });
 });

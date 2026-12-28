@@ -236,8 +236,7 @@ export class RunLine {
     const semaphore = this.context.semaphore;
     const count = this.poolWakeQueued(id) ? undefined : semaphore.countReason(this.busySlots(), this.projectLimit());
     if (count) return { reason: count };
-    const status = semaphore.resourceStatus();
-    return status.state === 'held' ? { reason: status.reason, freshForMs: status.freshForMs } : { reason: null };
+    return semaphore.loadQueueStatus() ?? { reason: null };
   }
 
   parkRoot(id: string): void { this.rootWaiters.add(id); this.park(id); }
@@ -269,12 +268,20 @@ export class RunLine {
     };
   }
 
+  // Workers have wake priority but still need their first start.
+  private newStart(id: string): boolean {
+    return this.hasJob(id) && this.wakeAt(id) === undefined && !this.hasContinuation(id);
+  }
+
+  hasQueuedStart(): boolean { return this.queue.some(id => this.newStart(id)); }
+
   private offer(forced: boolean, defer: () => void): QueueOffer | undefined {
     const semaphore = this.context.semaphore;
     const capacity = !this.capacityReason();
     if (!capacity && !this.poolSize()) return;
     const holds = forced ? NO_HOLDS : semaphore.accountHolds();
     const next = nextLineEntry(this.entries(), id => this.wakeJoinedAt(id), id =>
+      (!semaphore.startDelayed() || !this.newStart(id)) &&
       (capacity || (this.poolWakeQueued(id) && !semaphore.admission().reason)) &&
       this.canLeaveLine(id, holds, this.configuredDefaultRunner ?? DEFAULT_RUNNER_ID));
     if (next < 0) return;
@@ -330,6 +337,7 @@ export class RunLine {
   }
 
   private launchQueuedRun(runId: string, forced: boolean): void {
+    if (this.newStart(runId)) this.context.semaphore.claimStart();
     if (this.removeWake(runId, false)) this.admitWake(runId);
     // A forced sweep has to reach the spawn: the gate inside `execute` asks the same
     // question and would send this run straight back to the queue.
