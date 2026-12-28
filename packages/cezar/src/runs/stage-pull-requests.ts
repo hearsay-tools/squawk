@@ -42,6 +42,12 @@ function merge(previous: StagePr, observation: Observation): StagePr {
   return next;
 }
 
+/** A scoped result can disprove a pass, never prove one. Older waits with no scope
+ * watched every check. Live reads publish the full set independently of the wait. */
+function storedChecks(wait: PrWaitEntry, checks: StagePr['checks']): StagePr['checks'] {
+  return checks === 'passing' && (wait.checks === 'required' || wait.result?.truncated) ? undefined : checks;
+}
+
 function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
   const facts: Observation[] = [];
   if (!wait.callerHead) facts.push({ headSha: wait.headSha, at: Date.parse(wait.registeredAt) });
@@ -50,7 +56,7 @@ function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
     const counts = summary.checks;
     const checks = !counts ? undefined : counts.failed || counts.cancelled ? 'failing' : counts.pending ? 'pending' : 'passing';
     const state = summary.state === 'MERGED' ? 'merged' : summary.state === 'CLOSED' ? 'closed' : 'open';
-    facts.push({ headSha: summary.headSha, at: Date.parse(summary.observedAt), state, checks });
+    facts.push({ headSha: summary.headSha, at: Date.parse(summary.observedAt), state, checks: storedChecks(wait, checks) });
   }
   const result = wait.result;
   if (result) {
@@ -61,7 +67,8 @@ function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
     else if (outcome === 'head_changed') facts.push({ at, headSha });
     else if (previous?.headAt && previous.headSha !== headSha && Date.parse(wait.registeredAt) < previous.headAt) return facts;
     else if (['failed', 'startup_failure', 'stuck', 'passed', 'no_checks', 'skipped'].includes(outcome)) {
-      facts.push({ at, headSha, state: 'open', checks: ['failed', 'startup_failure', 'stuck'].includes(outcome) ? 'failing' : 'passing' });
+      const checks = ['failed', 'startup_failure', 'stuck'].includes(outcome) ? 'failing' : 'passing';
+      facts.push({ at, headSha, state: 'open', checks: storedChecks(wait, checks) });
     }
   }
   return facts;

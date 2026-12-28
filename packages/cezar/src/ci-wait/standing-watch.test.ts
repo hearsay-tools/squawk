@@ -362,6 +362,24 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     expect(FEEDBACK_COALESCE_MAX_MS).toBe(120_000);
   });
 
+  it.each(['pending', 'fail'] as const)('reports an optional %s to the stage without changing a required-only watch', async bucket => {
+    vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
+    const fake = makeFakePort();
+    fake.setChecks(() => [
+      { name: 'ci', state: 'SUCCESS', bucket: 'pass', link: '', required: true },
+      { name: 'lint', state: bucket === 'pending' ? 'IN_PROGRESS' : 'FAILURE', bucket, link: '' },
+    ]);
+    const progress = new CiProgressRegistry();
+    const wait = makeStandingWait(['checks_settled']);
+    const stage = vi.fn();
+    progress.onRead(wait.watchId!, stage);
+    const supervisor = track(new CiWatcherSupervisor({ port: fake.port, progress }));
+    const out = await settleWithin(supervisor.watchStanding(wait, signal()));
+    expect(out?.result.outcome).toBe('passed');
+    expect(out?.nextState.lastObservationSummary?.checks).toMatchObject({ total: 1, passed: 1 });
+    expect(stage).toHaveBeenCalledWith(expect.objectContaining({ checks: bucket === 'pending' ? 'pending' : 'failing' }));
+  });
+
   it('suppresses check_failed while isInMergeQueue is true and fires with startup_failure URL when not queued', async () => {
     vi.useFakeTimers(); vi.setSystemTime(BASE_TIME);
     const fake = makeFakePort();

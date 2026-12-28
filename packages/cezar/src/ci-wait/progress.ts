@@ -98,11 +98,13 @@ export class CiProgressRegistry {
   }
 
   /** A checks read of an open wait (keyed by `wait.id` for one-shot waits, `watchId` for standing watches). */
-  publish(key: string, rows: readonly ForgeCheck[], read?: CheckRead): void {
+  publish(key: string, rows: readonly ForgeCheck[], read?: CheckRead & { allRows?: readonly ForgeCheck[] }): void {
     if (read) {
-      const failed = rows.some(row => row.bucket === 'fail' || row.bucket === 'cancel');
-      const checks = failed ? 'failing' : rows.some(row => row.bucket === 'pending') ? 'pending' : 'passing';
-      try { this.reads.get(key)?.({ ...read, checks, state: 'open' }); } catch { /* Stage is best effort, never part of wait settlement. */ }
+      // A watch can wait on a subset. Its label stays scoped; the task stage never is.
+      const { at, headSha, allRows = rows } = read;
+      const failed = allRows.some(row => row.bucket === 'fail' || row.bucket === 'cancel');
+      const checks = failed ? 'failing' : allRows.some(row => row.bucket === 'pending') ? 'pending' : 'passing';
+      try { this.reads.get(key)?.({ at, headSha, checks, state: 'open' }); } catch { /* Stage is best effort, never part of wait settlement. */ }
     }
     const existing = this.entries.get(key)?.progress;
     this.setProgress(key, { ...preservedWatchFields(existing), ...checkProgress(rows) });

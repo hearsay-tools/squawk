@@ -141,3 +141,29 @@ it('a push on a merged pull request sends no frame', () => {
   store.stagePrs.pushed(run.id, remote, [12], 30);
   expect(changed).not.toHaveBeenCalled();
 });
+
+it('takes pending and failing from partial waits, but only full reads can declare a pass', () => {
+  const { store, run, stage, wait, read } = fixture();
+  const scoped = { ...wait, checks: 'required' as const };
+  const counts = { total: 1, passed: 1, failed: 0, pending: 0, cancelled: 0, skipped: 0 };
+  function summary(at: number, checks: typeof counts) {
+    const lastObservationSummary = {
+      state: 'OPEN' as const, isDraft: false, headSha: a, baseRefName: 'main', reviewDecision: 'NONE' as const,
+      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false,
+      observedAt: new Date(at).toISOString(), checks,
+    };
+    seedWaits(store, run.id, { waits: [{ ...scoped, lastObservationSummary }] });
+  }
+  summary(20, counts);
+  expect(stage(), 'required-only success is not a PR-wide pass').toBe('verify');
+  read('passing', 30);
+  expect(stage()).toBe('deliver');
+  summary(40, { ...counts, passed: 0, pending: 1 });
+  expect(stage()).toBe('verify');
+  const result = { outcome: 'passed' as const, observedAt: new Date(50).toISOString(), headSha: a, checks: [], totalChecks: 1, truncated: false };
+  seedWaits(store, run.id, { lastWaits: [{ ...scoped, phase: WAIT_PHASE.delivered, result }] });
+  expect(stage(), 'a scoped settlement cannot overwrite full progress').toBe('verify');
+  read('passing', 60);
+  summary(70, { ...counts, passed: 0, failed: 1 });
+  expect(stage()).toBe('verify');
+});
