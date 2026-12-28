@@ -130,13 +130,18 @@ describe('opening and closing', () => {
       back.mockRestore()
     })
     vi.useFakeTimers()
-    await step(() => { panel.close(); go('/p/a/working') })
-    expect(view()).toBe('/p/a/needs-you | a')
-    await step(() => { vi.advanceTimersByTime(500) })
-    expect(view()).toBe('/p/a/working | closed')
-    const entries = window.history.length
-    // The step lands late: the link does not run again.
-    await step(() => { window.dispatchEvent(new PopStateEvent('popstate')) })
+    let entries: number
+    try {
+      await step(() => { panel.close(); go('/p/a/working') })
+      expect(view()).toBe('/p/a/needs-you | a')
+      await step(() => { vi.advanceTimersByTime(500) })
+      expect(view()).toBe('/p/a/working | closed')
+      entries = window.history.length
+    } finally {
+      // Land the late step even on failure so its once-only listener cannot take the next test's Back.
+      await step(() => { window.dispatchEvent(new PopStateEvent('popstate')) })
+    }
+    // The link does not run again.
     expect(window.history.length).toBe(entries)
   })
 
