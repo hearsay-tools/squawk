@@ -167,13 +167,16 @@ describe('generateRunName runner spec', () => {
 });
 
 describe('naming diagnostics', () => {
-  it('recognizes a timeout event even when the runner resolves', async () => {
+  it.each(['timeout', 'invalid response'])('reports the final attempt after a timeout event: %s', async failure => {
+    let attempts = 0;
     const { generateRunName } = await import('./auto-name.ts');
     const runner: Pick<AgentRunner, 'run'> = { run: async (_spec, onEvent) => {
-      onEvent?.({ type: 'error', message: 'claude CLI timed out after 0.3m and was killed' });
+      attempts++;
+      if (attempts === 1 || failure === 'timeout') onEvent?.({ type: 'error', message: 'claude CLI timed out after 0.3m and was killed' });
       return { text: '', toolCalls: [], tokensUsed: 0 };
     } };
-    await expect(generateRunName('.', { task: 'private' }, testHome(), async () => runner as AgentRunner, resolveProfileEnvForRoot)).resolves.toEqual({ failure: 'timeout' });
+    await expect(generateRunName('.', { task: 'private' }, testHome(), async () => runner as AgentRunner, resolveProfileEnvForRoot)).resolves.toEqual({ failure });
+    expect(attempts).toBe(2);
   });
 
   it.each([['timed out: private', 'timeout'], ['private', 'runner unavailable'], ['', 'invalid response']])('reports only a fixed reason: %s', async (message, failure) => {

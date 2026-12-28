@@ -160,7 +160,6 @@ export type ResolveProfileEnv = (repoRoot: string, provider: ProviderId, profile
  * to a runner that takes Claude model aliases (the `plannerModel` precedent).
  */
 export async function generateRunName(repoRoot: string, ctx: NamerContext, home: Home, createRunner: RunnerFactory, resolveProfileEnvForRoot: ResolveProfileEnv): Promise<NameResult | { failure: 'timeout' | 'runner unavailable' | 'invalid response' }> {
-  let failure: 'timeout' | 'runner unavailable' | 'invalid response' = 'invalid response';
   try {
     const config = await loadConfig(repoRoot, home);
     // A preserved unknown default names as the registered runner. The stored id stays.
@@ -171,7 +170,8 @@ export async function generateRunName(repoRoot: string, ctx: NamerContext, home:
     // a model call like any other, and billing it to the personal subscription for a work
     // project is the exact confusion accounts exist to remove.
     const { env: profileEnv } = await resolveProfileEnvForRoot(repoRoot, namer, undefined, process.env, home);
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; ; attempt++) {
+      let failure: 'timeout' | 'runner unavailable' | 'invalid response' = 'invalid response';
       const result = await runner.run({
         systemPrompt: NAMER_SYSTEM_PROMPT,
         userPrompt: buildNamerPrompt(ctx),
@@ -190,12 +190,12 @@ export async function generateRunName(repoRoot: string, ctx: NamerContext, home:
       });
       const composed = composeNameResult(result.text, ctx);
       if (composed) return composed;
+      if (attempt === 1) return { failure };
     }
   } catch (error) {
     const timeout = error instanceof Error && /timed out|timeout/i.test(error.message);
     return { failure: timeout ? 'timeout' : 'runner unavailable' };
   }
-  return { failure };
 }
 
 /**
