@@ -93,9 +93,9 @@ describe('task status groups and origin filter', () => {
       browser.click(chip('automations'))
       expect(browser.waitForValue(`document.querySelectorAll('[data-slot="task-status-group"]').length`, (count: number) => count === 1)).toBe(1)
       searchShown(browser, search => search.includes('origin=automations'))
-      // On a phone the list starts under the fold, and it draws only the rows in view.
+      // On a phone the list starts under the fold. A row there is in the page, but it has no text until it is in view.
       browser.evaluate(`document.querySelector('${group('Finished')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-      browser.waitForFunction(`document.querySelector('${group('Finished')} [data-run-id="nightly"]') !== null`)
+      browser.waitForFunction(`document.querySelector('${group('Finished')}').innerText.includes('Groups nightly')`)
       expect(browser.text(group('Finished'))).toContain('Groups nightly')
       expect(browser.text(group('Finished'))).not.toContain('Groups done')
 
