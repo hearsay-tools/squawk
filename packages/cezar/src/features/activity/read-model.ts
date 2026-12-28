@@ -1,4 +1,4 @@
-import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract';
+import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract/github-task-title';
 import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, ActivityWorker, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk/plugin/contract/activity';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';

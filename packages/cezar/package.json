@@ -155,6 +155,10 @@
       "types": "./dist/contract/github-requests.d.ts",
       "default": "./dist/contract/index.js"
     },
+    "./plugin/contract/github-task-title": {
+      "types": "./dist/contract/github-task-title.d.ts",
+      "default": "./dist/contract/index.js"
+    },
     "./plugin/contract/health": {
       "types": "./dist/contract/health.d.ts",
       "default": "./dist/contract/index.js"

@@ -1,4 +1,4 @@
-import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract';
+import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract/github-task-title';
 import type { ActivityRequest, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@hearsay-tools/squawk/plugin/contract/activity';
 import { SQUAWK_CODE_PATTERN } from '@hearsay-tools/squawk/plugin/contract/run-limits';

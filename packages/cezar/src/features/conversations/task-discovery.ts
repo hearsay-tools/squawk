@@ -1,4 +1,4 @@
-import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract';
+import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract/github-task-title';
 import type { DiscoveredTasks, DiscoveryRequest } from '@hearsay-tools/squawk/plugin/contract/discovery';
 import { messagingAllowed } from '@hearsay-tools/squawk/plugin/contract/task-options';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
