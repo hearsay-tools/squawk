@@ -79,7 +79,9 @@ describe('measurePhoneToastPlacement', () => {
     doc.body.append(header, dock)
 
     const style = measurePhoneToastPlacement(doc, win)
-    expect(style.bottom).toContain('516px')
+    // Header ends at 75, dock starts at 340. Leave 12 px on both sides of the 241 px band.
+    expect(style.bottom).toBe('max(516px, var(--toast-safe-bottom))')
+    expect(style['--toast-room']).toBe('calc(844px - max(87px, var(--toast-safe-top)) - max(516px, var(--toast-safe-bottom)))')
     expect(style.maxHeight).toBe('var(--toast-room)')
   })
 
