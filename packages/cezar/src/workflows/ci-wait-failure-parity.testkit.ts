@@ -1,6 +1,6 @@
 import type { CiWatchPort } from '../ci-wait/watch-port.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
-import { observationClock } from '../core/observation-clock.testkit.ts';
+import { livenessClock } from './liveness-clock.testkit.ts';
 import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -110,8 +110,7 @@ export function registerCiFailureGroup(group: CiFailureGroup): void {
       const failedGeneration = toolGenerationOf(run.id);
       const retryDelay = retryDelayMs(0, WAKE_RETRY_BACKOFF, noJitter);
       // Keep native process drains on real time when the wake backoff advances.
-      const retryClock = observationClock(delay => delay === retryDelay &&
-        /\bat (?:[^ (\n]+\.)?backoff \(/.test(new Error().stack ?? ''));
+      const retryClock = livenessClock({ kind: 'wake-backoff', runId: run.id, delayMs: retryDelay });
       wire.release();
       await until(() => store.eventLog.readEvents(run.id).some(event => event.type === 'error' && event.stepId === failedStepId));
       await until(() => !manager.isActive(run.id) || toolGenerationOf(run.id) !== failedGeneration);
@@ -126,6 +125,7 @@ export function registerCiFailureGroup(group: CiFailureGroup): void {
       expect(ciWaitOf(run.id)?.id).toBe(wait.id);
       expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt).toBeUndefined();
       if (mode === 'fresh') settle();
+      else expect(retryClock.pending).toBe(1);
       await retryClock.advance(retryDelay);
       await until(() => !!lastCiWaitOf(run.id)?.deliveredAt);
       retryClock.restore();
