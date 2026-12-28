@@ -160,6 +160,7 @@ export type ResolveProfileEnv = (repoRoot: string, provider: ProviderId, profile
  * to a runner that takes Claude model aliases (the `plannerModel` precedent).
  */
 export async function generateRunName(repoRoot: string, ctx: NamerContext, home: Home, createRunner: RunnerFactory, resolveProfileEnvForRoot: ResolveProfileEnv): Promise<NameResult | { failure: 'timeout' | 'runner unavailable' | 'invalid response' }> {
+  let failure: 'timeout' | 'runner unavailable' | 'invalid response' = 'invalid response';
   try {
     const config = await loadConfig(repoRoot, home);
     // A preserved unknown default names as the registered runner. The stored id stays.
@@ -184,6 +185,8 @@ export async function generateRunName(repoRoot: string, ctx: NamerContext, home:
         // through HSQ_MOCK_ARGS_FILE; the namer's bookkeeping call must not
         // interleave lines into that file.
         env: { ...profileEnv, HSQ_MOCK_ARGS_FILE: '' },
+      }, event => {
+        if (event.type === 'error') failure = /timed out|timeout/i.test(event.message) ? 'timeout' : 'runner unavailable';
       });
       const composed = composeNameResult(result.text, ctx);
       if (composed) return composed;
@@ -192,7 +195,7 @@ export async function generateRunName(repoRoot: string, ctx: NamerContext, home:
     const timeout = error instanceof Error && /timed out|timeout/i.test(error.message);
     return { failure: timeout ? 'timeout' : 'runner unavailable' };
   }
-  return { failure: 'invalid response' };
+  return { failure };
 }
 
 /**
