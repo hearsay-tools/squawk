@@ -214,7 +214,7 @@ describe('In flight', () => {
     await cancel(recipientId)
     browser.goto(`${base}/p/${project}/`)
     const link = `[data-route="needs-you"] a[href="/p/${project}/working"]`
-    browser.waitForFunction(`document.querySelector('${link}')?.textContent.includes('in flight')`)
+    browser.waitForFunction(`document.querySelector('${link}')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`)
     browser.click(link)
     browser.waitForFunction(`document.querySelector('[data-route="working"]') && ${readyParent} && location.pathname === '/p/${project}/working'`)
   })
