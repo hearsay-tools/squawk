@@ -171,6 +171,9 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Shell spec §3: Scope and Lock are words for later slices | Part d puts both in the table of words in use. "Scope" is the picture of the tasks in flight and "Lock" is the selected task; "map" and "details" would each fit other things on the page. |
 | Shell spec §9: `J` and `K` do nothing on In flight; `↑`, `↓` and `Enter` serve a list of choices or a menu | Extended by §6 to the rows of In flight. |
 | Shell spec §10: an absent `diffStat` means Plan; the check state is a summary fact | Changed there with this spec: a task needs its own worktree, and the check state comes from the forge cache (§2). |
+| Shell spec §10: the stage is a function over the task summary only | Changed there with this spec: it also uses the check state, which is not in the summary (§1, §2). |
+| Shell spec §10: a report with a `stage` first reads all facts again | Changed there with this spec: it reads the changed files again and uses the last known check state (§2). |
+| Shell spec, Plan: slice 4 starts with a `stage` on every step of every bundled workflow | Changed there with this spec: only a bundled workflow with more than one step needs it (§2). |
 | Shell spec D13: In flight lists the quietest task first | Changed there with this spec: tasks under one minute keep their order (§4). |
 
 ## Decisions
