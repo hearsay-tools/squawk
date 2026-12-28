@@ -3,17 +3,23 @@ import { matchPath, parsePath, UNSAFE_NavigationContext, useLocation, type Locat
 
 import { useHealth, useProjects } from '@/api/queries'
 import { defaultNewTaskProject } from '@/lib/default-new-task-project'
+import { isOverlayOpen } from '@/lib/bare-keys'
 import { focusNewTaskPrompt } from '@/lib/new-task-content'
+import { isSameItem, newTaskItemOf, type NewTaskItem } from '@/lib/new-task-item'
 import { pathnameProjectId } from '@/lib/project-router'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { migrateLegacyBootDraft } from '@/routes/new-task-draft'
+import { moveOldItemChoice } from '@/routes/new-task-item-draft'
 
 /**
  * The New task panel, beside the page (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
  *
  * THE RULE, for every navigation of the app (link, `navigate`, search params):
  *  - A push to `/new` without a query, for the project that New task uses on this page, opens the
- *    panel. On `/new`, or with the panel open, it puts the focus in the prompt.
+ *    panel. On `/new`, or with the panel open, it puts the focus in the prompt. A panel that shows the
+ *    draft of an item goes to the general draft.
+ *  - `open` shows the draft of an item, or the general one. With the panel open it changes the entry:
+ *    Back closes the panel, and an entry before a change of the page has the item it had.
  *  - A push or replace to a page of the panel's project, or to a page without a project, keeps the
  *    panel. Any other target, and `/new` itself, goes without it.
  *  - A replace, such as a filter, changes the entry that opened the panel. Close then goes back and
@@ -35,11 +41,15 @@ const STEP_BACK_MS = 500
 interface PanelState {
   /** The project of the open panel. Absent while it is closed. */
   project?: string
+  /** The issue or pull request of the open draft. Absent for the general draft. */
+  item?: NewTaskItem
   /** The panel opened with this entry, so Back removes the panel and nothing else. */
   opened?: boolean
   /** The key of the page's own entry, when opening or closing the panel made this one. A replace
    *  gives the page a new key, as it does without a panel. */
   page?: string
+  /** The page replaced the entry after the panel opened with it. */
+  replaced?: boolean
 }
 
 type Navigation = NonNullable<ContextType<typeof UNSAFE_NavigationContext>>
@@ -89,12 +99,38 @@ export class NewTaskPanelNavigation {
     })
   }
 
-  /** Close the panel. With `project`, only the panel of that project. */
-  close(project?: string): void {
+  /** Show the draft of an item, or the general draft of the project. */
+  open(project: string, item: NewTaskItem | null): void {
     this.afterClose(() => {
       const here = this.here()
-      const open = panelProject(here)
-      if (open === null || (project !== undefined && !this.same(project, open))) return
+      const page = this.place(here)
+      const panel = panelState(here)
+      if (!document.activeElement?.closest('[data-slot="new-task-panel"]')) this.opener = document.activeElement
+      if (page.newTask || (page.project !== null && !this.same(page.project, project))) return this.openElsewhere(project, item)
+      if (panel.project === undefined) return this.openBeside(here, project, item)
+      if (this.same(panel.project, project) && isSameItem(newTaskItemOf(panel.item), item)) return focusNewTaskPrompt()
+      const { item: _, ...rest } = panel
+      this.history.replace(address(here), withPanel(here.state, { ...rest, project, page: pageEntryKey(here), ...(item ? { item } : {}) }))
+    })
+  }
+
+  private openBeside(here: Location, project: string, item: NewTaskItem | null): void {
+    this.history.push(address(here), withPanel(here.state, { project, ...(item ? { item } : {}), opened: true, page: pageEntryKey(here) }))
+  }
+
+  /** The present page can have no panel for this project: go to the page of the item, or to the full form. */
+  private openElsewhere(project: string, item: NewTaskItem | null): void {
+    if (item === null) return this.openPage(project)
+    const page = `${this.projectPath(project)}/github/${item.kind === 'pr' ? 'prs' : 'issues'}/${item.number}`
+    this.history.push(page, withPanel(null, { project, item }))
+  }
+
+  /** Close the panel. With a draft, only the panel that shows that draft. */
+  close(draft?: { project: string; item: NewTaskItem | null }): void {
+    this.afterClose(() => {
+      const here = this.here()
+      const { project: open, item = null } = panelState(here)
+      if (open === undefined || (draft && !(this.same(draft.project, open) && isSameItem(draft.item, item)))) return
       if (!panelState(here).opened) {
         this.withoutPanel(here)
         return
@@ -102,8 +138,8 @@ export class NewTaskPanelNavigation {
       const waiting: (() => void)[] = this.waiting = []
       const landed = () => {
         if (this.waiting !== waiting) return
-        // No key of the page: a replace changed the entry. The entry before it is still as it was.
-        if (panelState(here).page === undefined) this.withoutPanel(here)
+        // The entry before it is still as it was.
+        if (panelState(here).replaced) this.withoutPanel(here)
         this.closed(waiting)
       }
       window.addEventListener('popstate', landed, { once: true })
@@ -127,8 +163,11 @@ export class NewTaskPanelNavigation {
 
   /** Leave for the full page of another project: the picker of the form names it. */
   openPage(project: string): void {
-    const base = this.basename === '/' ? '' : this.basename
-    this.afterClose(() => this.history.push(`${base}/p/${encodeURIComponent(project)}/new`))
+    this.afterClose(() => this.history.push(`${this.projectPath(project)}/new`))
+  }
+
+  private projectPath(project: string): string {
+    return `${this.basename === '/' ? '' : this.basename}/p/${encodeURIComponent(project)}`
   }
 
   private withoutPanel(here: Location): void {
@@ -189,15 +228,13 @@ export class NewTaskPanelNavigation {
       const act = this.newTask(target, panel)
       // A link to the open page is a replace. A redirect is one too, and goes on.
       const plain = method === 'push' || (here.pathname === target.full && here.search === '')
-      if (act === 'focus' && plain) return focusNewTaskPrompt()
-      if (act !== null && act !== 'focus' && method === 'push') {
-        this.opener = document.activeElement
-        return this.history.push(address(here), withPanel(here.state, { project: act.open, opened: true, page: pageEntryKey(here) }))
-      }
+      if (act === 'focus' && plain) return panel === null ? focusNewTaskPrompt() : this.open(panel, null)
+      if (act !== null && act !== 'focus' && method === 'push') return this.open(act.open, null)
     }
     const keeps = panel !== null && !target.newTask && (target.project === null || this.same(target.project, panel))
-    const opened = method === 'replace' && panelState(here).opened === true
-    this.history[method](to, keeps ? withPanel(state, { project: panel, ...(opened ? { opened } : {}) }) : state, options)
+    const { item, opened } = panelState(here)
+    const next = { ...(panel === null ? {} : { project: panel }), ...(item ? { item } : {}), ...(method === 'replace' && opened ? { opened, replaced: true } : {}) }
+    this.history[method](to, keeps ? withPanel(state, next) : state, options)
   }
 }
 
@@ -214,6 +251,7 @@ export function NewTaskPanelRouter({ children }: { children: ReactNode }) {
   const panel = useMemo(() => new NewTaskPanelNavigation(navigation.basename, navigation.navigator), [navigation])
   // Before any form reads its draft, on every page.
   migrateLegacyBootDraft(bootProject)
+  if (registry) moveOldItemChoice(registry.projects.map(({ id }) => id))
   panel.bootProject = bootProject
   panel.defaultProject = defaultNewTaskProject(registry) ?? null
   const value = useMemo(() => ({ ...navigation, navigator: panel.navigator }), [navigation, panel])
@@ -233,6 +271,19 @@ export function useNewTaskPanelProject(): string | null {
   const bootProject = useContext(BootProjectContext)
   return project === 'default' && bootProject !== undefined ? bootProject : project
 }
+
+/** The item of the open panel, or null for the general draft. */
+export function useNewTaskPanelItem(): NewTaskItem | null {
+  return newTaskItemOf(panelState(useLocation()).item)
+}
+
+/** Would the panel open behind a dialog or a menu? Not counted: the panel itself, which takes the
+ *  focus, and the command palette, which closes first. */
+export const isNewTaskPanelCovered = (): boolean => isOverlayOpen(
+  document,
+  document.querySelector('[data-slot="new-task-panel"]'),
+  document.querySelector('[data-slot="dialog-content"]:has([cmdk-root])'),
+)
 
 /** From this window width the panel stands beside the page, and the page stays in use. */
 const BESIDE_MIN_WIDTH = 1280

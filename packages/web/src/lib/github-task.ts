@@ -1,4 +1,5 @@
 import type { PickedSkill } from './skills'
+import type { NewTaskItem } from './new-task-item'
 import type { CreateRunInput, GithubItem, WorkflowStepDef } from '@open-mercato/cezar-api-client'
 
 /**
@@ -21,7 +22,7 @@ export const MAX_CHAIN_STEPS = 8
  * match "Address GitHub pull request #N" / "Fix GitHub issue #N" verbatim. Rewording this without
  * updating those regexes silently costs every run its PR/issue chip and its `#N` title prefix.
  */
-export function githubTaskRef(item: GithubItem): string {
+export function githubTaskRef(item: NewTaskItem): string {
   return `${item.kind === 'pr' ? 'Address GitHub pull request' : 'Fix GitHub issue'} #${item.number}: ${item.title}\n\n${item.url}`
 }
 
@@ -35,7 +36,7 @@ export function githubTaskRef(item: GithubItem): string {
  * `githubTaskRef` alone, per #524: a wall of quoted issue body is unreadable in a textarea the
  * user is meant to edit, and the agent can read the item itself from the URL.
  */
-export function githubTaskPrompt(item: GithubItem, skillNames: readonly string[] = []): string {
+export function githubTaskPrompt(item: NewTaskItem & Partial<Pick<GithubItem, 'body'>>, skillNames: readonly string[] = []): string {
   let task = githubTaskRef(item)
   if (item.body?.trim()) task += `\n\n---\n\n${item.body.trim()}`
   if (skillNames.length) task += skillsHint(skillNames)
@@ -53,7 +54,7 @@ function skillsHint(skillNames: readonly string[]): string {
  * attaches the ref block regardless, because a user who was never told a token exists cannot be
  * expected to reach for one (#524).
  */
-export function applyItemTokens(text: string, item: GithubItem): string {
+export function applyItemTokens(text: string, item: NewTaskItem): string {
   // Replacer FUNCTIONS, not replacement strings: a `$` sequence in a replacement string is
   // special (`$&`, `` $` ``, `$'`, `$$`, `$1`), and an issue title is arbitrary user text — a
   // title like "Cost $$ doubled" would otherwise substitute as "Cost $ doubled".
@@ -76,7 +77,7 @@ export function applyItemTokens(text: string, item: GithubItem): string {
  * `\b` after the digits keeps `#142` from being satisfied by `#1420` (digits are word characters,
  * so there is no boundary between "142" and "0").
  */
-export function mentionsItem(text: string, item: GithubItem): boolean {
+export function mentionsItem(text: string, item: NewTaskItem): boolean {
   if (text.includes(item.url)) return true
   const worded =
     item.kind === 'pr'
@@ -98,7 +99,7 @@ export function mentionsItem(text: string, item: GithubItem): boolean {
  * A blank or whitespace-only prompt yields byte-for-byte the previous default text.
  */
 export function composeGithubTask(
-  item: GithubItem,
+  item: NewTaskItem & Partial<Pick<GithubItem, 'body'>>,
   skillNames: readonly string[],
   customPrompt?: string,
 ): string {

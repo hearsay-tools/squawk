@@ -17,6 +17,7 @@ import {
   useWorkspaceConfig,
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
+import { nextProjectRuns } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
@@ -45,6 +46,8 @@ import {
   type TaskOwner,
 } from '@/lib/new-task-content'
 import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
+import { githubTaskRef } from '@/lib/github-task'
+import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
@@ -54,7 +57,6 @@ import {
   clearHostDraftHandoff,
   clearRootDraftIfUnchanged,
   clearSentText,
-  clearStartedDraft,
   draftRevision,
   draftStored,
   isHostDraftHandoffClaimed,
@@ -70,6 +72,13 @@ import {
   type HostDraftHandoffMode,
   type NewTaskDraft,
 } from './new-task-draft'
+import {
+  clearSentDraft,
+  openFormDraft,
+  taskText,
+  writeFormDraft,
+  type FormDraft,
+} from './new-task-item-draft'
 import { navigateBackToRoot } from './new-task-run-on'
 import {
   QUICK_TASK,
@@ -97,7 +106,8 @@ import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task
  */
 
 type Navigate = ReturnType<typeof useNavigate>
-type DraftUpdate = (patch: Partial<NewTaskDraft>) => void
+/** `byUser` is false for a change that the page makes by itself. */
+type DraftUpdate = (patch: Partial<NewTaskDraft>, byUser?: boolean) => void
 type ProviderStatusQuery = ReturnType<typeof useProviderStatus>
 type ConfigQuery = ReturnType<typeof useConfig>
 type WorkspaceConfigQuery = ReturnType<typeof useWorkspaceConfig>
@@ -216,7 +226,7 @@ function applyDeepLinkOverlay(
 }
 
 function initialDraft(
-  draftProjectId: string | null,
+  form: FormDraft,
   urlProjectId: string | undefined,
   deepLink: NewTaskParams,
 ): {
@@ -226,8 +236,10 @@ function initialDraft(
   pendingArrival: PendingHostArrival | null
   discardArrival: PendingHostArrival | null
 } {
+  // A draft from another host is a general one.
+  if (form.item !== null) return { draft: openFormDraft(form), autoTake: null, claimedArrival: null, pendingArrival: null, discardArrival: null }
   const { base, autoTake, claimedArrival, pendingArrival, discardArrival } = resolveInitialArrival(
-    draftProjectId,
+    form.id,
     urlProjectId,
     deepLink.ref !== '',
   )
@@ -247,16 +259,16 @@ const hasLink = ({ ref, skill, runner, account }: NewTaskParams) => ref !== '' |
  *  `linkedRunner` is the link's runner once the runners list names it: when the list answers
  *  after mount, the runner applies then. The runner pickers stay disabled until that answer. */
 export function useNewTaskDraft(
-  draftProjectId: string | null,
+  form: FormDraft & { contentKey: string },
   deepLink: NewTaskParams,
   linkedRunner: Runner | undefined,
   urlProjectId: string | undefined,
-  contentKey: string,
   /** The request that is on its way for this draft, from this form or an earlier one. */
   { running, emptied }: NewTaskContent,
 ) {
+  const { id: draftProjectId, item, contentKey } = form
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
-    initialDraft(draftProjectId, urlProjectId, deepLink),
+    initialDraft(form, urlProjectId, deepLink),
   )
   const [draft, setDraft] = useState<NewTaskDraft>(initial)
   const [pendingArrival, setPendingArrival] = useState<PendingHostArrival | null>(initialArrival)
@@ -285,6 +297,8 @@ export function useNewTaskDraft(
   useEffect(() => {
     clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
     discardStaleArrival(discardArrival)
+    // The draft of an item is stored when the user changes it. Its request locks it by its content.
+    if (item !== null) return
     if (autoTake !== null) {
       if (autoTakeDone.current) return
       startAnotherTask(contentKey)
@@ -319,7 +333,7 @@ export function useNewTaskDraft(
           applyDeepLinkOverlay(base, deepLink, appliedLinkedRunner.current))
       }
     }
-  }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
+  }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, item, urlProjectId])
 
   const userEdited = useRef(false)
   const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
@@ -337,9 +351,9 @@ export function useNewTaskDraft(
     })
   }, [autoTake, draftProjectId, initialArrival])
   const readAgain = useCallback(() => {
-    currentDraft.current = readDraft(draftProjectId)
+    currentDraft.current = openFormDraft(form)
     setDraft(currentDraft.current)
-  }, [draftProjectId])
+  }, [form])
   useEffect(() => {
     if (running !== null) return
     submissionPending.current = false
@@ -351,13 +365,13 @@ export function useNewTaskDraft(
   useEffect(() => {
     if (emptied !== emptiedOnMount.current) readAgain()
   }, [emptied, readAgain])
-  const update: DraftUpdate = (patch) => {
+  const update: DraftUpdate = (patch, byUser = true) => {
     if (!mounted.current || submissionPending.current) return
     userEdited.current = true
     const next = { ...currentDraft.current, ...patch }
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
-    writeDraft(next, draftProjectId)
+    writeFormDraft(next, form, patch, byUser)
     if (unpersistedArrival.current && draftStored(draftProjectId)) {
       finalizeHandoff(unpersistedArrival.current)
       unpersistedArrival.current = null
@@ -388,8 +402,8 @@ export function useNewTaskDraft(
       unpersistedArrival.current = null
       autoTakeDone.current = true
     }
-    clearStartedDraft(draftProjectId, expectedRevision)
-    const next = readDraft(draftProjectId)
+    clearSentDraft(form, expectedRevision)
+    const next = openFormDraft(form)
     currentDraft.current = next
     if (mounted.current) setDraft(next)
   }
@@ -472,7 +486,7 @@ export function useSourceSelection(draftSource: TaskSource | null, uiState: UiSt
 }
 
 /**
- * Prompt templates (#413 follow-up): the same list the GitHub hand-over composer reads. The
+ * Prompt templates (#413 follow-up). The
  * footer's icon trigger inserts one by hand at the caret, and a skill whose templates are
  * assigned to it applies them on selection — but only into a box the user has not typed in
  * (`resolveAutoApply`).
@@ -482,10 +496,11 @@ export function usePromptTemplates(input: {
   source: TaskSource | null
   sourcesReady: boolean
   draftText: string
+  item: NewTaskItem | null
   submissionPending: RefObject<boolean>
   update: DraftUpdate
 }) {
-  const { uiState, source, sourcesReady, draftText, submissionPending, update } = input
+  const { uiState, source, sourcesReady, draftText, item, submissionPending, update } = input
   const promptTemplates = uiState.data?.promptTemplates
   const templates = useMemo(
     () => normalizePromptTemplates(promptTemplates),
@@ -499,9 +514,9 @@ export function usePromptTemplates(input: {
     // Wait for the pickers' data: before it lands `source` is still a provisional guess, and
     // auto-applying against it would flash text in for a skill the user may not end up on.
     if (!sourcesReady || submissionPending.current) return
-    const resolved = resolveAutoApply(draftTextRef.current, autoAppliedRef.current, autoText)
+    const resolved = resolveAutoApply(draftTextRef.current, autoAppliedRef.current, autoText, item ? githubTaskRef(item) : '')
     autoAppliedRef.current = resolved.applied
-    if (resolved.text !== draftTextRef.current) update({ text: resolved.text })
+    if (resolved.text !== draftTextRef.current) update({ text: resolved.text }, false)
     // `autoText` is a derived STRING — this fires when the assigned set changes, not every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoText, sourcesReady])
@@ -639,10 +654,11 @@ export function routeRunMode(input: {
   })
 }
 
-/** The content that a form of this project shows: of the host and project it is for. */
-export function useFormContentKey(projectId: string | undefined): string {
+/** The draft and the content that a form shows: of the host and project it is for, and of its item. */
+export function useFormDraft(projectId: string | undefined, item: NewTaskItem | null = null): FormDraft & { contentKey: string } {
   const scope = useProjectScope().projectId
-  return newTaskContentKey(projectId ?? scope)
+  const contentKey = newTaskContentKey(newTaskDraftId(projectId ?? scope, item))
+  return useMemo(() => ({ id: newTaskDraftId(scope, item), projectId: scope, item, contentKey }), [scope, item, contentKey])
 }
 
 type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
@@ -661,9 +677,9 @@ function reconcileChoices(values: ReadonlyMap<string, Choice>, options: OptionDe
   return result ?? values
 }
 
-/** Choices belong to the content of one host and project, never to the saved draft. */
-export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
-  const contentKey = useFormContentKey(urlProjectId)
+/** Choices belong to the content of one form, never to the saved draft. */
+export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean, item: NewTaskItem | null = null) {
+  const { contentKey } = useFormDraft(urlProjectId, item)
   // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
   // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
   const projects = useProjects({ retryOnMount: false })
@@ -817,9 +833,9 @@ interface SentTask {
   draft: string
 }
 
-function sentTask(contentKey: string, draftProjectId: string | null, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
+function sentTask({ contentKey, id }: { contentKey: string; id: string | null }, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
   const { task, attachments, options } = readNewTaskContent(contentKey)
-  return { owner: { key: contentKey, task }, text, images, files: attachments, plan, options: userChoices(options), draft: JSON.stringify(readDraft(draftProjectId)) }
+  return { owner: { key: contentKey, task }, text, images, files: attachments, plan, options: userChoices(options), draft: JSON.stringify(readDraft(id)) }
 }
 
 /** What the user chose, also when the page took it back for a review. */
@@ -827,25 +843,33 @@ const userChoices = (options: NewTaskContent['options']) =>
   JSON.stringify([...options].map(([id, choice]) => [id, choice.state === 'review' ? choice.was : choice]))
 
 /** Does the form still hold just what a request sent? Then its late answer may take that away. */
-function holdsOnlySent(draftProjectId: string | null, sent: SentTask): boolean {
+function holdsOnlySent({ id, item }: FormDraft, sent: SentTask): boolean {
   const state = ownerState(sent.owner)
   if (state === 'requested' || state === 'replaced') return false
   const { attachments, plan, options } = readNewTaskContent(sent.owner.key)
-  const draft = readDraft(draftProjectId)
+  const draft = readDraft(id)
   return JSON.stringify(draft) === sent.draft
-    && draft.text.trim() === sent.text.trim()
+    && taskText(item, draft.text).trim() === sent.text.trim()
     && userChoices(options) === sent.options
     && plan === sent.plan
     && attachments === sent.files
 }
 
-/** Plan mode (#383 + spec 008) and the two ways the form starts a run. */
+/** Remember the new task until the list of tasks has it, or a read that began after the start shows that
+ *  it is gone: archived, removed or on another host. */
+async function keepStartedTask(queryClient: QueryClient, projectId: string, contentKey: string, runId: string): Promise<void> {
+  const isLast = () => readNewTaskContent(contentKey).started?.runId === runId
+  updateNewTaskContent(contentKey, { started: { runId, listed: false } })
+  const runs = await nextProjectRuns(queryClient, projectId)
+  if (isLast()) updateNewTaskContent(contentKey, { started: runs.some(({ id }) => id === runId) ? { runId, listed: true } : null })
+}
+
+/** Plan mode (open-mercato/cezar#383 + spec 008) and the two ways the form starts a run. */
 export function useNewTaskSubmit(input: {
-  contentKey: string
+  form: FormDraft & { contentKey: string }
   /** The full page opens the thread. The panel closes and the page beside it stays. */
   surface: 'page' | 'panel'
   draft: NewTaskDraft
-  draftProjectId: string | null
   engine: ReturnType<typeof useEngineSelection>
   agentProfile: string | null
   accountsSettled: boolean
@@ -861,7 +885,8 @@ export function useNewTaskSubmit(input: {
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
   const panel = useNewTaskPanelNavigation()
-  const { contentKey, draft, draftProjectId, engine, mounted } = input
+  const { form, draft, engine, mounted } = input
+  const { contentKey, id: draftId, item } = form
   const { plan, running, error } = useNewTaskContent(contentKey)
   const { providers, providersReady, runner } = engine
   const setPlan = (next: PendingPlan | null) => updateNewTaskContent(contentKey, { plan: next })
@@ -880,16 +905,17 @@ export function useNewTaskSubmit(input: {
     allowMessaging: draft.allowMessaging,
     wakeLimit: draft.wakeLimit,
   }
-  const openForm = { label: 'Open New task', onAction: () => void navigate('/new') }
+  const openForm = { label: 'Open New task', onAction: () => item && panel ? panel.open(projectId, item) : void navigate('/new') }
 
   const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: SentTask, late: boolean) => {
     void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
+    if (item !== null) void keepStartedTask(queryClient, projectId, contentKey, created.id)
     const thread = startedRunPath(created)
     const notice = () => toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
     if (late) {
       // The user has the form back. The answer closes nothing and opens no page.
-      if (holdsOnlySent(draftProjectId, sent)) {
-        clearStartedDraft(draftProjectId)
+      if (holdsOnlySent(form, sent)) {
+        clearSentDraft(form)
         const { task, emptied } = readNewTaskContent(contentKey)
         updateNewTaskContent(contentKey, { task: task + 1, attachments: [], plan: null, options: new Map(), emptied: emptied + 1 })
       }
@@ -897,11 +923,11 @@ export function useNewTaskSubmit(input: {
     }
     if (sent.plan) setPlan(null)
     input.clearStarted(submittedRevision)
-    clearSentText(draftProjectId, sent.text)
+    if (item === null) clearSentText(draftId, sent.text)
     clearSentAttachments(contentKey, sent.images)
     updateNewTaskContent(contentKey, { task: readNewTaskContent(contentKey).task + 1, options: new Map() })
     if (input.surface === 'page' && mounted.current) return void navigate(thread)
-    panel?.close(projectId)
+    panel?.close({ project: projectId, item })
     notice()
   }
 
@@ -914,21 +940,24 @@ export function useNewTaskSubmit(input: {
 
   // The original draft stays while planning, so Discard returns to it unchanged.
   const planned = (sent: SentTask, answer: Awaited<ReturnType<typeof postPlan>>, late: boolean) => {
-    const wanted = () => readDraft(draftProjectId).planFirst && readNewTaskContent(contentKey).plan === null
-      && holdsOnlySent(draftProjectId, sent)
+    const wanted = () => readDraft(draftId).planFirst && readNewTaskContent(contentKey).plan === null
+      && holdsOnlySent(form, sent)
     if (late && !wanted()) return
     setPlan(pendingPlanOf(sent.text, sent.images, answer))
     if (!isNewTaskFormShown(contentKey)) toast('The plan for your new task is ready.', { action: openForm })
   }
 
-  const submit = async (text: string, images: AttachmentInput[]) => {
-    const submittedRevision = draftRevision(draftProjectId)
+  const submit = async (typed: string, images: AttachmentInput[]) => {
+    const text = taskText(item, typed)
+    // From here the text of an item is the user's: a refusal or a reload must not lose it.
+    if (item !== null) writeDraft(readDraft(draftId), draftId)
+    const submittedRevision = draftRevision(draftId)
     if (!providersReady || runner === null) throw new Error(providerUnavailableReason(providers))
     // Rejection restores the draft — nothing typed is lost to a race with the pickers.
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
     const kind = draft.planFirst ? 'plan' : 'start'
-    const sent = sentTask(contentKey, draftProjectId, { text, images, plan: null })
+    const sent = sentTask(form, { text, images, plan: null })
     const refusedLate = (error: unknown) => refusedNotice(kind, text, error)
     const start = () => createRun(withPluginOptions(
         buildCreateRunBody({
@@ -974,8 +1003,8 @@ export function useNewTaskSubmit(input: {
   const startPlanned = async () => {
     if (plan === null || plan.steps.length === 0 || running !== null || !providersReady || runner === null) return
     if (draft.agentProfile && !input.accountsSettled) return
-    const submittedRevision = draftRevision(draftProjectId)
-    const sent = sentTask(contentKey, draftProjectId, { text: plan.task, images: plan.images, plan })
+    const submittedRevision = draftRevision(draftId)
+    const sent = sentTask(form, { text: plan.task, images: plan.images, plan })
     try {
       await runRequest(contentKey, 'start', {
         send: () => createRun(withPluginOptions(

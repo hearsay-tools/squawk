@@ -11,7 +11,8 @@ import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { newTaskContentKey, readNewTaskContent } from '@/lib/new-task-content'
-import { NewTaskPanelRouter } from '@/lib/new-task-panel'
+import type { NewTaskItem } from '@/lib/new-task-item'
+import { NewTaskPanelRouter, useNewTaskPanelNavigation, type NewTaskPanelNavigation } from '@/lib/new-task-panel'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
 import { resetDraft } from '@/routes/new-task-draft'
@@ -22,11 +23,15 @@ export const PROJECTS = { bootProject: 'acme', projects: [project('acme'), proje
 
 /** Navigate as a page does. */
 export let go: NavigateFunction
+let navigation: NewTaskPanelNavigation | null
+/** Open the panel as the button of an issue or a pull request does. */
+export const openItem = (projectId: string, item: NewTaskItem) => act(() => { navigation!.open(projectId, item) })
 let width = 1440
 export const setWidth = (px: number) => { width = px }
 
 function Page({ name }: { name: string }) {
   go = useNavigate()
+  navigation = useNewTaskPanelNavigation()
   return <><h1>{name}</h1><button type="button">On the page</button></>
 }
 

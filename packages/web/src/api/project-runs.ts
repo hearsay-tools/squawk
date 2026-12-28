@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { hashKey, useQuery, type QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { getRuns } from './client'
@@ -23,3 +23,23 @@ export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = tr
   })
 }
 
+
+/**
+ * The project's run list from the next read that begins after this call. An answer of the server that
+ * is on its way now can be older than the caller's news, so it does not count, and neither does a write
+ * into the cache by the page. Without a reader of the list on the page, it waits for the next one.
+ */
+export async function nextProjectRuns(client: QueryClient, projectId: string): Promise<RunSummary[]> {
+  const queryKey = [projectId, 'runs', 'list'] as const
+  await client.cancelQueries({ queryKey, exact: true })
+  const next = new Promise<RunSummary[]>((resolve) => {
+    const stop = client.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return
+      if (event.query.queryHash !== hashKey(queryKey)) return
+      stop()
+      resolve(event.query.state.data as RunSummary[])
+    })
+  })
+  void client.invalidateQueries({ queryKey, exact: true })
+  return next
+}

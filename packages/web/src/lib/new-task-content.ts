@@ -8,7 +8,7 @@ import { getActiveHostId } from '@/lib/host-context'
 import type { PendingPlan } from '@/routes/new-task-plan'
 
 /**
- * What the New task form holds beside its saved draft, for each host and project. It lives until the
+ * What the New task form holds beside its saved draft, for each host and draft. It lives until the
  * browser page is closed or loaded again: the panel and `/new` show the same content, and closing
  * either loses nothing (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
  *
@@ -27,6 +27,15 @@ export interface NewTaskContent {
   running: RunningRequest | null
   /** Goes up when a late answer emptied the saved draft: an open form reads it again. */
   emptied: number
+  /** The last task that started from this draft. The pages of an item read it, because the list of
+   *  tasks has the new task a little later. */
+  started: StartedTask | null
+}
+
+export interface StartedTask {
+  runId: string
+  /** A read of the list that began after the start had the task. If the task goes from the list then, it is gone. */
+  listed: boolean
 }
 
 /** The object is the identity of the request: a request that no longer owns the form ends no other. */
@@ -54,14 +63,14 @@ export interface StartError {
   unanswered: RunningRequest | null
 }
 
-const EMPTY: NewTaskContent = { task: 0, attachments: [], plan: null, options: new Map(), error: null, running: null, emptied: 0 }
+const EMPTY: NewTaskContent = { task: 0, attachments: [], plan: null, options: new Map(), error: null, running: null, emptied: 0, started: null }
 
 const contents = new Map<string, NewTaskContent>()
 const listeners = new Set<() => void>()
 
-/** The key of a form. Null is a form without a project: the test of one page. */
-export function newTaskContentKey(projectId: string | null): string {
-  return JSON.stringify([getActiveHostId(), projectId])
+/** The key of the content for a draft (`newTaskDraftId`). Null is a form without a project: the test of one page. */
+export function newTaskContentKey(draftId: string | null): string {
+  return JSON.stringify([getActiveHostId(), draftId])
 }
 
 export function readNewTaskContent(key: string): NewTaskContent {
