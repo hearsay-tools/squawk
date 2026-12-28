@@ -13,7 +13,6 @@ import { NewTaskPanelRouter } from '@/lib/new-task-panel'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
-import { takeFiles } from '@/routes/new-task-controller'
 import { NO_ANSWER_MS } from '@/routes/new-task-request'
 import { readDraft, resetDraft } from '@/routes/new-task-draft'
 import { deferredJson, HEALTH, LocationProbe, location, PLAN, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
@@ -878,7 +877,10 @@ describe('what ends late asks whose form it is', () => {
       return { end: () => read(), result: () => [files(), notAdded()] }
     },
     '"Add again"': async () => {
-      act(() => takeFiles({ key: key(), task: -1 }, [file]))
+      // The notice of a file whose task went away while it was read.
+      const { end } = await ends['a file read']()
+      act(() => updateNewTaskContent(key(), { task: content().task + 1 }))
+      await act(async () => { end() })
       const again = screen.getByRole('button', { name: 'Add again' })
       return { end: () => { fireEvent.click(again) }, result: () => [files(), notAdded()] }
     },
@@ -1023,16 +1025,18 @@ describe('the plugin options of a task', () => {
   })
 
   it.each([
-    ['is no change by the user', null, ''],
-    ['is a change after the user decided', 'Use updated option', 'Fix the header'],
-  ])('a review that the page asks for %s, and holds the next start until then', async (_name, decision, text) => {
+    ['is no change by the user', 'none', ''],
+    ['is a change after the user decided', 'after', 'Fix the header'],
+    ['does not hide what the user changed before', 'before', 'Fix the header'],
+  ])('a review that the page asks for %s, and holds the next start', async (_name, change, text) => {
     await stopWaiting()
+    if (change === 'before') fireEvent.click(toggle()!)
     options = [{ ...option, titleOn: 'Goes to new.example' }]
     await act(async () => { await client.invalidateQueries({ predicate: ({ queryKey }) => queryKey.includes('new-task-options') }) })
     const decide = await screen.findByRole('button', { name: 'Use updated option' })
     await act(async () => { fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true }) })
     expect(starts()).toHaveLength(1)
-    if (decision) fireEvent.click(decide)
+    if (change === 'after') fireEvent.click(decide)
     await act(async () => { answer({ id: 'r1' }) })
     expect(textarea().value).toBe(text)
   })

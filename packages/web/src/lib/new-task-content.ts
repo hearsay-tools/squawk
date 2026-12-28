@@ -39,7 +39,9 @@ export interface RunningRequest {
 
 export type OptionChoice = { label: string } & (
   | { state: 'chosen'; description: CockpitNewTaskOption; on: boolean }
-  | { state: 'absent' | 'review'; on: false }
+  | { state: 'absent'; on: false }
+  /** The page took the choice back, because the option changed. `was` is what the user chose. */
+  | { state: 'review'; on: false; was: OptionChoice }
 )
 
 export interface StartError {

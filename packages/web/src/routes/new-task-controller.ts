@@ -656,7 +656,7 @@ function reconcileChoices(values: ReadonlyMap<string, Choice>, options: OptionDe
     const previous = choice.state === 'chosen' ? choice.description : undefined
     if (JSON.stringify(previous) === JSON.stringify(descriptions.get(id))) continue
     result ??= new Map(values)
-    result.set(id, { state: 'review', label: choice.label, on: false })
+    result.set(id, { state: 'review', label: choice.label, on: false, was: choice })
   }
   return result ?? values
 }
@@ -810,19 +810,19 @@ interface SentTask {
   text: string
   images: AttachmentInput[]
   plan: PendingPlan | null
-  options: NewTaskContent['options']
-  /** The saved draft as text. A form that closes and opens again keeps it. */
+  /** The choices and the saved draft as text. A form that closes and opens again keeps both. */
+  options: string
   draft: string
 }
 
 function sentTask(contentKey: string, draftProjectId: string | null, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
   const { task, options } = readNewTaskContent(contentKey)
-  return { owner: { key: contentKey, task }, text, images, plan, options, draft: JSON.stringify(readDraft(draftProjectId)) }
+  return { owner: { key: contentKey, task }, text, images, plan, options: userChoices(options), draft: JSON.stringify(readDraft(draftProjectId)) }
 }
 
-/** A choice that the page put in review is no change by the user. */
-const sameChoices = (sent: SentTask['options'], now: SentTask['options']) =>
-  now.size === sent.size && [...now].every(([id, choice]) => choice.state === 'review' || choice === sent.get(id))
+/** What the user chose, also when the page took it back for a review. */
+const userChoices = (options: NewTaskContent['options']) =>
+  JSON.stringify([...options].map(([id, choice]) => [id, choice.state === 'review' ? choice.was : choice]))
 
 /** Does the form still hold just what a request sent? Then its late answer may take that away. */
 function holdsOnlySent(draftProjectId: string | null, sent: SentTask): boolean {
@@ -832,7 +832,7 @@ function holdsOnlySent(draftProjectId: string | null, sent: SentTask): boolean {
   const draft = readDraft(draftProjectId)
   return JSON.stringify(draft) === sent.draft
     && draft.text.trim() === sent.text.trim()
-    && sameChoices(sent.options, options)
+    && userChoices(options) === sent.options
     && (plan === null || plan === sent.plan)
     && attachments.length === sent.images.length
     && attachments.every(({ data }, index) => data === sent.images[index]?.data)
