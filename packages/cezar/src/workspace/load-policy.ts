@@ -37,7 +37,7 @@ function compare(samples: Reading[], key: 'cpu' | 'memory', threshold: number) {
 /** Only sampler notifications advance recovery. Reading status never adds a vote. */
 export class LoadPolicy {
   private samples: Reading[] = [];
-  private lowSince: number | undefined;
+  private recovery: { since: number; cpuLow: number; memoryLow: number } | undefined;
   reason: HostReason | undefined;
 
   observe(snapshot: HostResourcesSnapshot, limits: Limits, now: number): void {
@@ -70,13 +70,19 @@ export class LoadPolicy {
     if (!this.reason) return;
     if (compare(this.samples, 'cpu', cpu.low) > 0) return this.hold('host-cpu');
     if (compare(recent, 'memory', memory.low) > 0) return this.hold('host-memory');
-    if (!newSample) return;
-    this.lowSince ??= last.at;
-    if (last.at - this.lowSince >= RECOVERY_MS) this.hold(undefined);
+    this.recover(cpu.low, memory.low, newSample ? last.at : undefined);
+  }
+
+  private recover(cpuLow: number, memoryLow: number, at: number | undefined) {
+    // Time under the old resume levels cannot count toward the new ones.
+    if (this.recovery?.cpuLow !== cpuLow || this.recovery.memoryLow !== memoryLow) this.recovery = undefined;
+    if (at === undefined) return;
+    this.recovery ??= { since: at, cpuLow, memoryLow };
+    if (at - this.recovery.since >= RECOVERY_MS) this.hold(undefined);
   }
 
   private hold(reason: HostReason | undefined) {
     this.reason = reason;
-    this.lowSince = undefined;
+    this.recovery = undefined;
   }
 }

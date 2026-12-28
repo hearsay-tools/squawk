@@ -64,3 +64,19 @@ it('does not count reads or refreshes as samples and resets history after a stal
   host.publish(sample(1, .2), 6000);
   expect(sem.admission().reason).toBe('host-cpu');
 });
+
+it('restarts recovery only when a resume threshold changes', async () => {
+  const host = hostFeed(sample(1, .4));
+  let low = .65;
+  const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true },
+    load: async () => ({ maxParallel: 2, memoryLimitMb: null, loadAware: true, cpuWatermarks: { high: .85, low } }) });
+  sem.register({ busySlots: () => 0, oldestQueuedAt: () => null, pump() {} });
+  host.repeat(sample(0, .4), 4);
+  low = .2;
+  await sem.refresh();
+  host.repeat(sample(0, .4), 4);
+  expect(sem.admission().reason).toBe('host-cpu');
+  await sem.refresh();
+  host.repeat(sample(0, .4), 2);
+  expect(sem.admission().reason).toBeUndefined();
+});
