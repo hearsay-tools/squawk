@@ -138,6 +138,9 @@ The filter row and its `?kind=` parameter, the task heading over a group, the wo
 
 | The drawing | This spec | Why |
 | --- | --- | --- |
+| "Nothing needs you" and a recap of answers and tasks | "No action needed" and a notification sentence | State what the user needs to do. The radar already shows task counts. |
+| Calm scope in a side column with "Open In flight ›" | Centered scope with "View In Flight" below the dial | With no decision column, the scope is the main content. |
+| Return card with state and last output above likely decisions | "Back to last task" and the title below the scope, then Next and Today when available | Keep one shortcut without a second list of tasks. |
 | "3 tasks need you" | "3 decisions need you" | The bar counts decisions. One task can have two. |
 | The first choice is marked on arrival | No choice is marked | An Enter meant for something else would send an answer. |
 | **Allow once** on a closed row | **Review** | The row can cut the command. The server needs the id of the exact request. |
@@ -197,7 +200,7 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 
 ## Decisions
 
-The owner approved these, and the table of differences from the drawing, on 2026-12-25.
+The owner approved the original decisions and drawing differences on 2026-12-25. The calm layout in §6 reflects the later approved mockup.
 
 | # | Decision | Choice |
 | --- | --- | --- |
