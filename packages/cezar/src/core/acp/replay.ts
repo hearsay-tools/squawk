@@ -68,7 +68,12 @@ function clientFrame(frame: Record<string, unknown>, state: AcpReplayState): voi
     if (!state.prompts.length) beginPrompt(state);
     state.prompts.push(id);
   }
-  if (frame.method === 'session/cancel') state.turnCancelled = true;
+  if (frame.method === 'session/cancel') {
+    const id = sessionSchema.safeParse(frame.params).data?.sessionId;
+    if (id !== undefined && state.sessionId !== undefined && id !== state.sessionId) return;
+    state.turnCancelled = true;
+    state.events.cancelAgentTurn();
+  }
   if (frame.method === 'session/load') state.loading = requestIdSchema.parse(frame.id);
 }
 

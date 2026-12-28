@@ -29,8 +29,8 @@ export interface AcpEventSink { event?(event: AgentEvent): void; uiEvent?(event:
 export class AcpEvents {
   private serial = 0;
   private turnId: string | undefined;
-  /** The open turn was started by the agent's own work, and no prompt carries it yet. */
-  private agentStarted = false;
+  /** Only an unadopted agent turn ends from a wire signal rather than a prompt response. */
+  private agentStopReason: 'end_turn' | 'cancelled' | undefined;
   /** The kind of the open turn's latest work update. */
   private lastWork: string | undefined;
   /** A provider failure the open turn's last work reported as text. */
@@ -55,12 +55,17 @@ export class AcpEvents {
 
   /** A prompt joins the agent-started turn that is open; its response ends that turn. */
   adopt(): void {
-    if (!this.agentStarted) throw new Error('ACP has no agent-started turn to adopt');
-    this.agentStarted = false;
+    if (!this.agentStopReason) throw new Error('ACP has no agent-started turn to adopt');
+    this.agentStopReason = undefined;
   }
 
   /** The open turn was started by the agent and no prompt carries it. */
-  get agentTurn(): boolean { return this.agentStarted; }
+  get agentTurn(): boolean { return this.agentStopReason !== undefined; }
+
+  /** Keep the turn open until the agent acknowledges Stop. */
+  cancelAgentTurn(): void {
+    if (this.agentTurn) this.agentStopReason = 'cancelled';
+  }
 
   finish(stopReason: StopReason, usage?: TokenUsage): void {
     this.flush();
@@ -71,7 +76,7 @@ export class AcpEvents {
     this.finishTools(reason);
     // A turn-end listener sees the turn closed: it may start the next one or close the session.
     const turnId = this.turnId;
-    this.turnId = undefined; this.agentStarted = false; this.failure = undefined;
+    this.turnId = undefined; this.agentStopReason = undefined; this.failure = undefined;
     this.sink.uiEvent?.({ type: 'turn.completed', turnId, stopReason: reason, ...(usage ? { usage } : {}) });
     this.sink.event?.({ type: 'turn-end' });
   }
@@ -111,7 +116,7 @@ export class AcpEvents {
   private get acceptsAgentWork(): boolean { return !!(this.hooks.agentWorkEnds || this.hooks.notification); }
 
   notification(method: string, params: unknown): void {
-    if (this.hooks.notification?.(method, params) && this.agentStarted) this.finish('end_turn');
+    if (this.hooks.notification?.(method, params) && this.agentStopReason) this.finish(this.agentStopReason);
   }
 
   /** True when the update was the agent's own work inside a turn. */
@@ -119,13 +124,13 @@ export class AcpEvents {
     try {
       if (update.sessionUpdate === 'user_message_chunk' || this.closedTool(update)) return false;
       const work = WORK_UPDATES.has(update.sessionUpdate as string);
-      if (work && !this.turnId && this.acceptsAgentWork) { this.begin(); this.agentStarted = true; }
+      if (work && !this.turnId && this.acceptsAgentWork) { this.begin(); this.agentStopReason = 'end_turn'; }
       // A failure counts only as the whole message and the turn's last work: later work clears it.
       if (work) this.failure = this.turnId && this.block?.kind !== 'message' ? this.hooks.updateError?.(update) : undefined;
       this.mapUpdate(update);
       const previous = this.lastWork;
       if (work) this.lastWork = update.sessionUpdate as string;
-      if (this.agentStarted && this.hooks.agentWorkEnds?.(update, previous)) this.finish('end_turn');
+      if (this.agentStopReason && this.hooks.agentWorkEnds?.(update, previous)) this.finish(this.agentStopReason);
       return work;
     } catch { this.notice('ACP ignored malformed session/update'); return false; }
   }
@@ -147,7 +152,7 @@ export class AcpEvents {
   fork(sink: AcpEventSink, hooks: AcpHooks = this.hooks): AcpEvents {
     const next = new AcpEvents(sink, hooks);
     next.serial = this.serial; next.turnId = this.turnId;
-    next.agentStarted = this.agentStarted; next.lastWork = this.lastWork; next.failure = this.failure;
+    next.agentStopReason = this.agentStopReason; next.lastWork = this.lastWork; next.failure = this.failure;
     next.block = this.block ? { ...this.block } : undefined; next.released = this.released;
     // Updates replace tool snapshots; their nested input/output values are never mutated.
     next.tools = new Map(this.tools);

@@ -156,3 +156,21 @@ it('only ends live background work on its own notification and releases pending 
   expect(ui.filter(event => event.type === 'turn.completed')).toHaveLength(2);
   output.end(); await session.transport.completion;
 });
+
+it('closes a running background tool as cancelled when the stop notification arrives', async () => {
+  const { session, frames, send, prompt, output, ui, sync } = await wire({ notification: method => method === '_end' });
+  send({ id: frames.find(frame => frame.method === 'session/prompt')?.id, result: { stopReason: 'end_turn' } });
+  await prompt;
+  const update = { sessionUpdate: 'tool_call', toolCallId: 'bg', title: 'run', status: 'in_progress' };
+  send({ method: 'session/update', params: { sessionId: 's', update } });
+  await sync();
+  session.cancel();
+  send({ method: '_end', params: { sessionId: 's' } });
+  await sync();
+  output.end(); await session.transport.completion;
+  expect(ui.slice(-2)).toMatchObject([
+    // oxlint-disable-next-line cez/test-enum-literal -- UI tool status is independent of run status.
+    { type: 'item.completed', item: { id: 'bg', status: 'failed', output: 'Cancelled' } },
+    { type: 'turn.completed', stopReason: 'cancelled' },
+  ]);
+});

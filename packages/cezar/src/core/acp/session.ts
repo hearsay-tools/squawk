@@ -229,6 +229,7 @@ export class AcpSession {
   cancel(): void {
     const sessionId = this.requireSession();
     this.turnCancelled = true;
+    this.events.cancelAgentTurn();
     try { this.transport.notify('session/cancel', { sessionId }); }
     finally { this.cancelPermissions(); }
   }

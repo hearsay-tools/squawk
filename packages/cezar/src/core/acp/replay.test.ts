@@ -220,3 +220,18 @@ it('still adds usage for distinct prompt responses', () => {
   ], { normalizeUsage: () => ({ input: 2, output: 1, total: 3 }) });
   expect(events.at(-1)).toMatchObject({ usage: { input: 4, output: 2, total: 6 } });
 });
+
+it('settles cancelled background tools without cancelling the next replay turn', () => {
+  const stop = { from: 'agent' as const, frame: { method: '_end' } };
+  const update = { sessionUpdate: 'tool_call', toolCallId: 'bg', title: 'run', status: 'in_progress' };
+  const events = replayFrames([
+    { from: 'client', frame: { id: 1, method: 'session/resume', params: { sessionId: 'live' } } },
+    { from: 'agent', frame: { method: 'session/update', params: { update } } },
+    { from: 'client', frame: { method: 'session/cancel', params: { sessionId: 'live' } } }, stop,
+    { from: 'agent', frame: { method: 'session/update', params: { update: chunk('next') } } },
+    { from: 'client', frame: { method: 'session/cancel', params: { sessionId: 'other' } } }, stop,
+  ], { notification: method => method === '_end' });
+  expect(events.filter(event => event.type === 'turn.completed')).toMatchObject([{ stopReason: 'cancelled' }, { stopReason: 'end_turn' }]);
+  // oxlint-disable-next-line cez/test-enum-literal -- UI tool status is independent of run status.
+  expect(events).toContainEqual(expect.objectContaining({ type: 'item.completed', item: expect.objectContaining({ id: 'bg', status: 'failed' }) }));
+});
