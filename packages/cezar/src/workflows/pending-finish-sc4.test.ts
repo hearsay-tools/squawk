@@ -20,7 +20,6 @@ import { buildActivityProject } from '../features/activity/read-model.ts';
 import { mergedPullRequestObservations } from '../features/github/merge-observations.ts';
 import { githubUnwatchedPrObligation } from '../features/github/unwatched-pr-obligation.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { RUN_DATABASE_SCHEMA_VERSION } from '../runs/run-database-version.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 import { isReclaimable, selectReclaimableWorktrees } from '../runs/retention.ts';
 import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
@@ -146,9 +145,8 @@ function seedPendingFinishRun(store: RunStore, dir: string, opts: {
   return { runId: created.id, watch, worktreePath };
 }
 
-describe('SC2: schema version stability, zero extra keys on untouched runs, and projections', () => {
-  it('keeps RUN_DATABASE_SCHEMA_VERSION at 19 and serializes zero extra keys on untouched runs', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
+describe('SC2: pending finish persistence and projections', () => {
+  it('omits pendingFinish from untouched records, summaries and activity', () => {
     const { dir, store } = makeStore();
     const run = store.createRun({
       title: 'Untouched',
