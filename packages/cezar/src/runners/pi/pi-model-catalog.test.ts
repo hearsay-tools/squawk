@@ -135,6 +135,19 @@ function discoverWithRpc(
   return { promise, rpc };
 }
 
+async function expectRpcFailureBeforeTimeout(script: (rpc: ReturnType<typeof fakeChild>) => void) {
+  vi.useFakeTimers();
+  try {
+    const { promise, rpc } = discoverWithRpc(script);
+    // Drain both probes' microtasks without letting the timeout trigger the same fallback.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rpc.killed()).toBe(true);
+    await expect(promise).resolves.toEqual(BASE_MODELS);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('parsePiModels', () => {
   it('skips the header row and returns provider/model ids from the table', () => {
     expect(parsePiModels(TABLE)).toEqual([
@@ -274,11 +287,9 @@ describe('discoverPiModels', () => {
   });
 
   it('degrades an asynchronous RPC stdin error to the intact base list', async () => {
-    const { promise, rpc } = discoverWithRpc((child) => {
+    await expectRpcFailureBeforeTimeout((child) => {
       child.child.stdin.emit('error', new Error('EPIPE'));
     });
-    await expect(promise).resolves.toEqual(BASE_MODELS);
-    expect(rpc.killed()).toBe(true);
   });
 
   it('bounds a stalled RPC child and escalates teardown without losing base models', async () => {
@@ -296,11 +307,9 @@ describe('discoverPiModels', () => {
   });
 
   it('bounds RPC stdout without losing base models', async () => {
-    const { promise, rpc } = discoverWithRpc((child) => {
+    await expectRpcFailureBeforeTimeout((child) => {
       child.say('x'.repeat(512 * 1_024 + 1));
     });
-    await expect(promise).resolves.toEqual(BASE_MODELS);
-    expect(rpc.killed()).toBe(true);
   });
 
   it('lists what the host CLI printed when RPC enrichment fails', async () => {

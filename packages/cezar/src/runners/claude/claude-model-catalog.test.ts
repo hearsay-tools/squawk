@@ -293,7 +293,7 @@ it('discovers through the bundled dry-run CLI without synthesizing a model turn'
   vi.stubEnv('HSQ_CLAUDE_BIN', undefined);
   vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(root, 'turns.ndjson'));
   try {
-    const models = await discoverClaudeModels({ cwd: root, timeoutMs: 1_000 });
+    const models = await discoverClaudeModels({ cwd: root });
     expect(models.map(model => model.id)).toEqual(['opus', 'sonnet', 'haiku']);
     expect(() => readFileSync(join(root, 'turns.ndjson'))).toThrow();
   } finally {

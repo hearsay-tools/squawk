@@ -259,9 +259,9 @@ describe('discoverOmpModels', () => {
         fake.say('secret-looking stderr-free stdout');
         fake.close(3);
       }).promise,
-    ).rejects.toThrow('OMP model discovery failed (exit 3)');
+    ).rejects.toThrow(new Error('OMP model discovery failed (exit 3)'));
     const big = discover((fake) => fake.say('x'.repeat(2 * 1024 * 1024 + 1)));
-    await expect(big.promise).rejects.toThrow('OMP model discovery returned malformed output');
+    await expect(big.promise).rejects.toThrow(new Error('OMP model discovery returned malformed output'));
     expect(big.fake.signals).toEqual(['SIGTERM']);
   });
 
@@ -313,7 +313,13 @@ describe('resolveOmpExecutable', () => {
 });
 
 describe('spawnOmp', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('spawns with the omp child env, never the full process env', () => {
+    vi.stubEnv('HSQ_AGENT_ENV_FULL', '0');
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', '');
+    vi.stubEnv('OMP_PROFILE', '/synthetic/omp');
+    vi.stubEnv('UNRELATED_HOST_SETTING', 'host-only');
     const spawnImpl = vi.fn(() => ({}) as ChildProcessWithoutNullStreams);
     spawnOmp('omp', ['models', '--json'], '/repo', spawnImpl);
     expect(spawnImpl).toHaveBeenCalledTimes(1);
@@ -323,6 +329,7 @@ describe('spawnOmp', () => {
       { cwd: string; env: NodeJS.ProcessEnv },
     ];
     expect([bin, args, options.cwd]).toEqual(['omp', ['models', '--json'], '/repo']);
-    expect(options.env).not.toBe(process.env);
+    expect(options.env.OMP_PROFILE).toBe('/synthetic/omp');
+    expect(options.env.UNRELATED_HOST_SETTING).toBeUndefined();
   });
 });
