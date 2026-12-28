@@ -8,8 +8,8 @@ type ResultPlace = 'tower' | 'unread' | 'read' | 'archive' | 'other'
 
 /**
  * The one place of a task in the case table "A result" of the Hangar spec. The unread rule is the
- * rule of the count in the bar, so the page and the bar cannot disagree. The unread column and the
- * table both ask here: a task cannot be on the page twice, also while a write is on its way.
+ * rule of the count in the bar, so the page and the bar cannot disagree. The unread and read
+ * columns both ask here: a task cannot be on the page twice, also while a write is on its way.
  */
 export function resultPlace(run: RunSummary): ResultPlace {
   if (run.archived) return 'archive'
@@ -41,6 +41,14 @@ export function unreadResults(rows: readonly TaskRowModel[]): Result[] {
     .sort((a, b) => Number(a.hostId !== undefined) - Number(b.hostId !== undefined)
       || Number(b.run.status === 'failed') - Number(a.run.status === 'failed')
       || Date.parse(b.version) - Date.parse(a.version))
+}
+
+/** The read list, already filtered by the page. A saved task without a finish stays last. */
+export function readResults(rows: readonly TaskRowModel[]): TaskRowModel[] {
+  return [...rows]
+    .sort((a, b) => Number(a.hostId !== undefined) - Number(b.hostId !== undefined)
+      || Number(b.pinned) - Number(a.pinned)
+      || (Date.parse(b.run.finishedAt ?? '') || 0) - (Date.parse(a.run.finishedAt ?? '') || 0))
 }
 
 /** The owning host cannot take an action now. */

@@ -46,7 +46,7 @@ beforeAll(async () => {
     createdAt: new Date(now - index * 60_000).toISOString(), finishedAt: new Date(now - index * 60_000).toISOString(),
     // Read, so its row is in the table and not among the unread results.
     seenAt: new Date(now).toISOString(),
-    tokensUsed: 0, archived: false,
+    tokensUsed: 0, archived: true,
     ...(isIssue(status) ? ({ referencedIssueUrl: `https://github.com/o/r/issues/${600 + index}` } satisfies Partial<RunRecord>) : ({ pullRequestUrl: `https://github.com/o/r/pull/${600 + index}` } satisfies Partial<RunRecord>)),
     steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 'reference-fixture' }],
   } satisfies Partial<RunRecord>))
@@ -60,7 +60,7 @@ beforeAll(async () => {
   browser.setViewport(1440, 1100)
   browser.goto(base)
   mockForge()
-  browser.goto(`${base}/p/${project}/finished`)
+  browser.goto(`${base}/p/${project}/finished?archived=1`)
   browser.waitForFunction(`document.querySelector('${chip('merged')} svg') !== null`)
 }, 90_000)
 
@@ -104,7 +104,7 @@ describe('reference status on finished rows (#677)', () => {
   for (const theme of ['dark', 'light', 'system']) {
     it(`${theme}: all statuses retain glyph and label contrast on default and hovered rows`, () => {
       browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
-      browser.goto(`${base}/p/${project}/finished`)
+      browser.goto(`${base}/p/${project}/finished?archived=1`)
       browser.waitForFunction(`document.querySelector('${chip('conflict')} svg') !== null`)
       browser.moveTo(0, 0)
       for (const status of cases) sample(theme, 'default', status)
@@ -119,7 +119,7 @@ describe('reference status on finished rows (#677)', () => {
   }
 
   it('desktop hover keeps Resolve conflicts reachable and delivers the numbered prompt', () => {
-    browser.goto(`${base}/p/${project}/finished`)
+    browser.goto(`${base}/p/${project}/finished?archived=1`)
     // Hover the chip only after the table has finished hydrating. Until the project's repository URL
     // and the forge status arrive, a row paints a bare external link and then re-creates every
     // chip (in-app link, hover card, `data-conflicting`) under a stationary pointer. Chrome answers that

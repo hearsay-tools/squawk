@@ -187,7 +187,10 @@ test('selectNextBatch enforces maxFiles and maxBytes while guaranteeing progress
 
 test('cursor resumes across partial batches and advances lastProcessedSha only when pendingFiles empties', async () => {
   const changed = ['a.test.ts', 'b.test.ts', 'c.test.ts'];
-  const git = makeGit({ head: SHA_B, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed });
+  const git = makeGit({
+    head: SHA_B, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed,
+    files: { 'a.test.ts': { content: "// header\nit('echoes mock', () => {});" } },
+  });
   const initialBody = `${serializeState({ lastProcessedSha: SHA_A, stats: { runs: 1, consecutiveEmptyRuns: 0, totalCandidates: 0 } })}\n\n- [x] Existing human triage item\n`;
   const github = makeGitHub({ number: 7, body: initialBody });
   const anthropic = makeAnthropicFetch([
@@ -206,7 +209,7 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
   assert.equal(first.state.pinnedTargetSha, SHA_B);
   assert.equal(first.state.lease, null);
   assert.deepEqual(first.findings.map(f => f.file), ['a.test.ts']);
-  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts:10` (repair / `mock-echo`): Asserts mocked return value only.'));
+  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts:2` “echoes mock” (repair / `mock-echo`): Asserts mocked return value only.'));
   assert.ok(github.currentIssue().body.includes('- [x] Existing human triage item'), 'preserves human notes');
 
   const secondFetch = makeAnthropicFetch([]);
@@ -298,7 +301,7 @@ test('falls back cleanly when lastProcessedSha is not an ancestor of HEAD', asyn
 test('dry_run performs zero GitHub issue writes while producing a full summary report', async () => {
   const github = makeGitHub(null);
   const anthropic = makeAnthropicFetch([
-    { file: 'a.test.ts', testName: 'vacuous', line: 5, badTestClass: 'cannot-fail-vacuous', action: 'repair', confidence: 'high', summary: 'Swallows thrown error without asserting.', evidence: 'catch {}' },
+    { file: 'a.test.ts', testName: 'works', line: 5, badTestClass: 'cannot-fail-vacuous', action: 'repair', confidence: 'high', summary: 'Swallows thrown error without asserting.', evidence: 'catch {}' },
   ]);
   const result = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key',
@@ -310,7 +313,7 @@ test('dry_run performs zero GitHub issue writes while producing a full summary r
   assert.match(report, /dry run — issue not modified/);
   assert.match(report, /cannot-fail-vacuous/);
   assert.ok(report.includes('| File | Test | Class | Action | Confidence | Summary |'));
-  assert.ok(report.includes('| `a.test.ts:5` | vacuous | `cannot-fail-vacuous` | **repair** | high | Swallows thrown error without asserting. |'));
+  assert.ok(report.includes('| `a.test.ts:1` | works | `cannot-fail-vacuous` | **repair** | high | Swallows thrown error without asserting. |'));
 });
 
 test('buildAnthropicRequest frames untrusted input and parseFindings validates schema strictly', () => {
@@ -351,6 +354,67 @@ test('buildAnthropicRequest frames untrusted input and parseFindings validates s
   assert.equal(fenced.findings[0].testName, 't1 \\| pipe --\\u003e');
   assert.equal(fenced.findings[0].summary, 'Echoes stub line2');
   assert.equal(fenced.findings[0].evidence, 'x');
+});
+
+test('a finding points at its named test, not at the line the model claims', () => {
+  const content = [
+    "describe('reader', () => {",
+    "  it('reads the name', () => {});",
+    "  it('doesn\\'t lose a name', () => {});",
+    '  it.each(CASES)(`keeps ${kind} names`, () => {});',
+    '});',
+    "describe('writer', () => {",
+    "  it('reads the name', () => {});",
+    '});',
+    'function seedNames() {}',
+    "it('ranks error > unseen', () => {",
+    "  expect(rank).toEqual(['error', 'unseen']);",
+    '});',
+  ].join('\n');
+  const lineOf = (testName, line) => {
+    const finding = { file: 'a.test.ts', testName, line, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub' };
+    return parseFindings(JSON.stringify({ findings: [finding] }), { allowedFiles: ['a.test.ts'], contents: { 'a.test.ts': content } }).findings[0].line;
+  };
+  assert.equal(lineOf("doesn't lose a name", 40), 3);
+  assert.equal(lineOf('keeps ${kind} names', 1), 4);
+  assert.equal(lineOf('reads the name', 1), 2, 'the claimed line picks between equal names');
+  assert.equal(lineOf('writer > reads the name', 1), 7, 'the suite wins over the claimed line');
+  assert.equal(lineOf('reader > reads the name', 8), 2);
+  assert.equal(lineOf('ranks error > unseen', 11), 10, 'a title can hold the suite separator');
+  assert.equal(lineOf('seedNames', undefined), 9);
+  assert.equal(lineOf('not in this file', 5), null, 'an unverified line is left out');
+  assert.equal(lineOf('name', 5), null, 'a word inside other text is not a match');
+  assert.equal(lineOf('', 5), null);
+});
+
+test('a finding is looked up inside every suite its name gives', () => {
+  const content = ['reader', 'writer'].flatMap((suite) => [
+    `describe('${suite}', () => {`,
+    ...['strict', 'lenient'].flatMap((mode) => [`  describe('${mode}', () => {`, "    it('returns null', () => {});", '', '  });']),
+    '});',
+  ]).join('\n');
+  const lineOf = (testName, line) => {
+    const finding = { file: 'a.test.ts', testName, line, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub' };
+    return parseFindings(JSON.stringify({ findings: [finding] }), { contents: { 'a.test.ts': content } }).findings[0].line;
+  };
+  assert.equal(lineOf('reader > returns null', 7), 7, 'the claimed line picks between equal names in one suite');
+  assert.equal(lineOf('writer > returns null', 1), 13);
+  assert.equal(lineOf('writer > lenient > returns null', 3), 17);
+  assert.equal(lineOf('reader > lenient > returns null', 17), 7);
+});
+
+test('a finding past the excerpt keeps its line, and one with an unknown name has none', async () => {
+  const github = makeGitHub({ number: 7, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const finding = { file: 'a.test.ts', line: 3, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes stub.' };
+  const anthropic = makeAnthropicFetch([{ ...finding, testName: 'late test' }, { ...finding, testName: 'unknown test' }]);
+  await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxSingleFileBytes: 2048,
+    git: makeGit({ changed: ['a.test.ts'], files: { 'a.test.ts': { content: `${'// filler line\n'.repeat(400)}it('late test', () => {});` } } }),
+    github, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.ok(!anthropic.calls[0].body.messages[0].content.includes('late test'), 'the excerpt ends before the test');
+  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts:401` “late test” (repair / `mock-echo`): Echoes stub.'));
+  assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts` “unknown test” (repair / `mock-echo`): Echoes stub.'));
 });
 
 test('malformed Anthropic output releases lease while preserving selected plan for retry', async () => {
@@ -619,7 +683,7 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.deepEqual(wf.concurrency, { group: 'bad-test-scan', 'cancel-in-progress': false });
 
   assert.ok(wf.on.workflow_dispatch, 'must support workflow_dispatch');
-  assert.equal(wf.on.workflow_dispatch.inputs.dry_run.default, true);
+  assert.equal(wf.on.workflow_dispatch.inputs.dry_run.default, false);
   assert.equal(wf.on.workflow_dispatch.inputs.max_files.default, '15');
   assert.equal(wf.on.workflow_dispatch.inputs.base_sha.default, '');
   assert.equal(wf.on.workflow_dispatch.inputs.target_sha.type, 'string');

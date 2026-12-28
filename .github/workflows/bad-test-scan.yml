@@ -12,7 +12,7 @@ on:
         description: Print report to step summary without editing the triage issue
         required: false
         type: boolean
-        default: true
+        default: false
       max_files:
         description: Maximum test files to scan in one batch
         required: false

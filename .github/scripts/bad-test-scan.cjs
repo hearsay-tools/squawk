@@ -295,6 +295,7 @@ function prepareBatchEntry(file, loaded, { singleCap, maxBytes, maxLines, maxCom
       isNew: Boolean(loaded.isNew),
       diff: diff.text,
       content: content.text,
+      source: rawContent,
       truncated: diff.truncated || content.truncated,
       testBytes,
       testLines,
@@ -442,7 +443,63 @@ function trimmed(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeFinding(item, allowedSet) {
+function unescapeQuotes(text) {
+  return text.replace(/\\(['"`])/g, '$1');
+}
+
+function linesMatching(lines, matches) {
+  return lines.flatMap((text, index) => (matches(text) ? [index + 1] : []));
+}
+
+function linesWithTitle(lines, title) {
+  return linesMatching(lines, (text) => ["'", '"', '`'].some((quote) => text.includes(`${quote}${title}${quote}`)));
+}
+
+function linesDeclaring(lines, symbol) {
+  if (!/^[\w$]+$/.test(symbol)) return [];
+  const declaration = new RegExp(`\\b(?:function|const|let|class)\\s+${symbol.replaceAll('$', '\\$')}(?![\\w$])`);
+  return linesMatching(lines, (text) => declaration.test(text));
+}
+
+function nearestLine(candidates, claimedLine) {
+  const claimed = Number.isInteger(claimedLine) ? claimedLine : 0;
+  return candidates.reduce((best, line) => (Math.abs(line - claimed) < Math.abs(best - claimed) ? line : best));
+}
+
+/** Last line of the block that opens at `start`: the next line indented no deeper closes it. */
+function blockEnd(lines, start) {
+  const indent = lines[start - 1].search(/\S/);
+  const end = lines.findIndex((text, index) => index >= start && text.trim() !== '' && text.search(/\S/) <= indent);
+  return end === -1 ? lines.length : end + 1;
+}
+
+/** The candidates inside a block of the named suite, or all of them when no such block holds one. */
+function withinSuite(lines, candidates, suite) {
+  const blocks = linesWithTitle(lines, suite).map((start) => ({ start, end: blockEnd(lines, start) }));
+  const inside = candidates.filter((line) => blocks.some(({ start, end }) => line > start && line < end));
+  return inside.length > 0 ? inside : candidates;
+}
+
+/**
+ * Line of the named test in the scanned file, or null when neither its title nor a declaration is there.
+ * The model miscounts lines, so its number only picks between equal matches.
+ */
+function locateTest(content, testName, claimedLine) {
+  const name = unescapeQuotes(trimmed(testName));
+  if (!name || !content) return null;
+  const lines = content.split('\n').map(unescapeQuotes);
+  // A title can hold ' > ' itself, so the full name goes first and a leading part counts as a suite only after that.
+  const parts = name.split(' > ');
+  for (let suites = 0; suites < parts.length; suites++) {
+    const titled = linesWithTitle(lines, parts.slice(suites).join(' > '));
+    if (titled.length === 0) continue;
+    return nearestLine(parts.slice(0, suites).reduce((found, suite) => withinSuite(lines, found, suite), titled), claimedLine);
+  }
+  const declared = linesDeclaring(lines, name);
+  return declared.length > 0 ? nearestLine(declared, claimedLine) : null;
+}
+
+function normalizeFinding(item, allowedSet, contents) {
   if (!item || typeof item !== 'object') return null;
   const file = trimmed(item.file);
   if (!file || (allowedSet && !allowedSet.has(file))) return null;
@@ -453,11 +510,10 @@ function normalizeFinding(item, allowedSet) {
   if (!summary) return null;
 
   const rawConfidence = trimmed(item.confidence).toLowerCase();
-  const line = Number.isInteger(item.line) && item.line > 0 ? item.line : null;
   return {
     file,
     testName: sanitizeCell(trimmed(item.testName) || '(file-level)', 140),
-    line,
+    line: locateTest(contents[file], item.testName, item.line),
     badTestClass,
     action,
     confidence: CONFIDENCE_LEVELS.has(rawConfidence) ? rawConfidence : 'medium',
@@ -512,7 +568,7 @@ function parseFindings(rawResponse, options = {}) {
   const findings = [];
   let dropped = 0;
   for (const item of parsed.findings) {
-    const normalized = normalizeFinding(item, allowedSet);
+    const normalized = normalizeFinding(item, allowedSet, options.contents ?? {});
     if (normalized) findings.push(normalized);
     else dropped += 1;
   }
@@ -566,7 +622,7 @@ function renderRunSection(result) {
     lines.push('Triage checklist (repair before delete; fix in Squawk PRs, owner merges net test-case loss):');
     for (const f of result.findings) {
       const loc = f.line ? `${f.file}:${f.line}` : f.file;
-      lines.push(`- [ ] \`${loc}\` (${f.action} / \`${f.badTestClass}\`): ${f.summary}`);
+      lines.push(`- [ ] \`${loc}\` “${f.testName}” (${f.action} / \`${f.badTestClass}\`): ${f.summary}`);
     }
   } else {
     lines.push('No bad-test candidates found in this batch.');
@@ -1211,6 +1267,7 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanSt
     const anthropic = extractResponseMetadata(rawResponse, durationMs);
     const parsed = parseFindings(rawResponse, {
       allowedFiles: selection.batch.map((entry) => entry.file),
+      contents: Object.fromEntries(selection.batch.map((entry) => [entry.file, entry.source])),
     });
     return { ...parsed, anthropic };
   } catch (error) {

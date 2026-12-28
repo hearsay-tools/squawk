@@ -19,7 +19,7 @@ const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const MINUTE_MS = 60_000;
 const NEXT_STEP = 'docs/sdlc/ci.md § Plugin check';
 /** The time limit of each step. A download has two attempts, each with this limit. */
-export const LIMITS = { fetch: 1, install: 2, squawk: 2, browser: 3, compat: 5, typecheck: 1, package: 1 };
+export const LIMITS = { fetch: 0.25, install: 0.75, squawk: 0.5, browser: 1.5, compat: 4, typecheck: 0.5, package: 0.5 };
 
 const FIELDS = {
   name: [/^[a-z][a-z0-9-]*$/, 'a lowercase name'],

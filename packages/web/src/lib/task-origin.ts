@@ -99,11 +99,6 @@ export function matchesOrigin(
   return run.cockpitFilters?.includes(origin) === true
 }
 
-/** The `filter` parameter the bulk routes take (`archive-finished`, `read-all`): absent for All. */
-export function originFilterParam(origin: TaskOrigin): string | undefined {
-  return origin === 'all' ? undefined : origin
-}
-
 /** Empty-state text for an active origin filter, falling back to a generic sentence. */
 export function originEmptyText(
   origin: TaskOrigin,

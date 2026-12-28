@@ -20,17 +20,16 @@ import {
 import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { isFinishedOrArchived, type ListView } from '@/lib/task-groups'
-import { globalTaskToTaskModel, startOfLocalDay } from '@/lib/task-model'
+import { globalTaskToTaskModel, startOfLocalDay, type TaskRowModel } from '@/lib/task-model'
 import { originCounts } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
 import { revealedBySearch, useTaskListFolds } from '@/lib/use-task-list-folds'
 import { FinishedPage } from './finished-page'
-import { resultPlace, unreadResults } from './hangar/hangar-model'
+import { hostIsOffline, resultPlace, unreadResults } from './hangar/hangar-model'
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
-import { useGlobalBulkActions } from './global-tasks-hosts'
+import { useArchiveRead } from './hangar/archive-read'
 import {
-  BulkActionErrorAlert,
   HostIndexStatusStrip,
   HostSearchMoreMatches,
   OtherProjects,
@@ -77,12 +76,12 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const { filters, metrics, originsKnown, projects, remote, setQueryDraft, taskFilters, taskTableColumns, view } = data
   const now = useNow(30_000)
   const { tasks, visible, rows, allUnread, shownUnread, sections } = useWorkspaceRows(data, now)
-  const { tabCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
+  const { viewCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
   const truncated = useTruncatedProjects(data)
   const unreadProjects = useUnreadProjects(data)
   const unreadable = data.index.data?.unread
   const origin = filters.origin ?? 'all'
-  const bulk = useGlobalBulkActions({ tasks, origin, filters })
+  const bulk = useArchiveRead(rows, data.queryDraft.trim() !== filters.query.trim())
   const filtered = hasActiveFilters(filters)
   const newTaskProject = defaultNewTaskProject(projects.data)
   const moreMatches = React.useMemo(
@@ -111,7 +110,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
       pending: awaitingFirstAnswer(projects),
     },
     newTaskTo: newTaskProject === null ? null : scopeTo(newTaskProject ?? 'default', '/new'),
-    tabCounts,
+    viewCounts,
     count: {
       text: `${visible.length} of ${tasks.length}${truncated.length > 0 ? ' loaded' : ''}`,
       quiet: !filtered && truncated.length === 0,
@@ -124,11 +123,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
       filters: taskFilters,
       known: originsKnown,
     },
-    bulk: {
-      finished: bulk.finished,
-      archivePending: bulk.archivePending,
-      onArchiveFinished: bulk.onArchiveFinished,
-    },
+    bulk,
     folds: useTaskListFolds('global', view, revealedBySearch(filters.query)),
     columns: {
       expanded: taskTableColumns.expandedColumns,
@@ -147,7 +142,8 @@ function useWorkspaceFinishedSource(): FinishedSource {
       toggle: (
         <FiltersToggleButton
           open={data.filterDetailsOpen}
-          narrowing={data.narrowing}
+          label={view === 'active' ? 'Filter' : 'Filters'}
+          narrowing={data.narrowing + Number(view === 'active' && origin !== 'all')}
           onClick={() => data.setFilterDetailsOpen((open) => !open)}
         />
       ),
@@ -156,11 +152,10 @@ function useWorkspaceFinishedSource(): FinishedSource {
     sections,
     notices: (
       <>
-        <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
         <WorkspaceUnreadNotice unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
         <HostIndexStatusStrip
           entries={remote.hostStatusEntries}
-          excludedBulkHosts={bulk.excludedBulkHosts}
+          excludedBulkHosts={excludedHosts(rows, shownUnread)}
           searchUnanswered={remote.searchUnanswered}
           searchTruncated={remote.searchTruncated}
           searchError={remote.searchError}
@@ -178,6 +173,13 @@ function useWorkspaceFinishedSource(): FinishedSource {
       </>
     ),
   }
+}
+
+function excludedHosts(rows: readonly TaskRowModel[], unread: readonly TaskRowModel[]) {
+  const names = [...rows, ...unread]
+    .filter(row => !row.run.archived && hostIsOffline(row))
+    .map(row => row.hostLabel ?? row.hostId ?? 'Remote host')
+  return [...new Set(names)]
 }
 
 function retryWorkspace({ index, projects }: WorkspaceData) {
@@ -220,7 +222,7 @@ function useWorkspaceRows(
       }),
     [runners.data, today, metrics.tokens, metrics.cost],
   )
-  const listed = React.useMemo(() => visible.filter((task) => resultPlace(task.run) !== 'unread'), [visible])
+  const listed = React.useMemo(() => visible.filter((task) => resultPlace(task.run) === (view === 'archived' ? 'archive' : 'read')), [visible, view])
   const rows = React.useMemo(() => listed.map(toRow), [listed, toRow])
   const allUnread = React.useMemo(
     () => unreadResults(tasks.filter((task) => resultPlace(task.run) === 'unread').map(toRow)),
@@ -232,7 +234,7 @@ function useWorkspaceRows(
   }, [allUnread, visible])
   const sections = React.useMemo<FinishedSource['sections']>(
     () =>
-      groupBy === 'none'
+      view !== 'archived' || groupBy === 'none'
         ? undefined
         : {
             by: groupBy,
@@ -242,7 +244,7 @@ function useWorkspaceRows(
               rows: group.tasks.map(toRow),
             })),
           },
-    [groupBy, listed, toRow],
+    [view, groupBy, listed, toRow],
   )
   return { tasks, visible, rows, allUnread, shownUnread, sections }
 }
@@ -264,14 +266,14 @@ function useWorkspaceCounts(
       ),
     [origin, tasks, visible, filters, view, taskFilters],
   )
-  const tabCounts = React.useMemo(() => {
+  const viewCounts = React.useMemo(() => {
     const runs = tasks.map((task) => task.run)
     return {
       active: originCounts(runs, 'active', taskFilters)[origin] ?? 0,
       archived: originCounts(runs, 'archived', taskFilters)[origin] ?? 0,
     }
   }, [tasks, origin, taskFilters])
-  return { originTotals, tabCounts }
+  return { originTotals, viewCounts }
 }
 
 /** Distinct `(hostId, projectId)` pairs across the local registry, live host projects and
@@ -381,8 +383,8 @@ function WorkspaceFacets({
         data.setQueryDraft('')
         data.commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
       }}
-      groupBy={data.groupBy}
-      onGroupByChange={data.setGroupBy}
+      groupBy={data.view === 'archived' ? data.groupBy : 'none'}
+      onGroupByChange={data.view === 'archived' ? data.setGroupBy : undefined}
       projects={projects}
       hosts={remote.hostFilterOptions}
       tasks={tasks}

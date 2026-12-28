@@ -130,7 +130,7 @@ describe('iOS sweep — every primary view at 390×844', () => {
     browser.evaluate(`localStorage.removeItem('cez-last-location')`)
     // Ready = the view answered /api/v1/runs: an unread result, the cards/table of read ones, or
     // the empty state. An open result settles the view only when its details are there.
-    sweep('finished', '/finished', '[data-slot="main"]:not(:has([data-slot="hangar-result-frame"] [role="status"])) :is([data-slot="tasks-table"], [data-slot="task-cards"], [data-slot="tasks-empty"], [data-slot="hangar-result-frame"])')
+    sweep('finished', '/finished', '[data-slot="main"]:not(:has([data-slot="hangar-result-frame"] [role="status"])) :is([data-slot="hangar-read-row"], [data-slot="tasks-empty"], [data-slot="hangar-result-frame"])')
   })
 
 

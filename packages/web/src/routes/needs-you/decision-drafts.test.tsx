@@ -52,7 +52,7 @@ function hangarSource(runs: ApiRun[]) {
 }
 
 function mount(target: ApiRun) {
-  const hangar = target.status === RUN_STATUS.failed
+  const hangar = target.status === RUN_STATUS.failed && !target.cards?.length
   const other = hangar ? makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.failed, finishedAt: first }) : makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
   const client = createQueryClient()
   routes = installApiRoutes([
@@ -150,6 +150,55 @@ it.each(['reply', 'failed'])('keeps the %s text only for this wait or failure', 
   page.settle()
   expect(hasUnsavedPageInput()).toBe(false)
   expect(hasUnsentInput()).toBe(false)
+})
+
+/** An open card keeps this failed task on Tower rather than Hangar. */
+async function towerFailure() {
+  const target = { ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: first }
+  const page = mount(target)
+  page.open('failed')
+  const field = await screen.findByLabelText('Retry instruction (optional)')
+  expect(field.closest('[data-slot="failed-triage"]')).toBeTruthy()
+  fireEvent.change(field, { target: { value: 'Keep the customer ID' } })
+  expect(hasUnsentInput()).toBe(true)
+  return page
+}
+
+it('sends Retry once on Tower and clears the note on success', async () => {
+  let accept!: () => void
+  send.mockReturnValue(new Promise<void>(resolve => { accept = resolve }))
+  await towerFailure()
+  const retry = screen.getByRole('button', { name: 'Retry task' })
+  fireEvent.click(retry)
+  fireEvent.click(retry)
+  expect(send).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledWith('Keep the customer ID')
+  await act(async () => accept())
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it('keeps a refused Retry note on Tower across a row switch', async () => {
+  send.mockResolvedValue('Refused')
+  const page = await towerFailure()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry task' }).matches(':disabled')).toBe(false))
+  expect(send).toHaveBeenCalledOnce()
+  page.open('reply')
+  await screen.findByLabelText('Reply to task')
+  page.open('failed')
+  expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', 'Keep the customer ID')
+  page.leave()
+  page.settle()
+})
+
+it('clears the failed task note after Archive on Tower without sending it', async () => {
+  await towerFailure()
+  routes.prepend({ method: 'POST', path: /\/runs\/target\/archive$/, respond: () => jsonResponse({ ok: true }) })
+  fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+  await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  expect(routes.requests.filter(request => request.method === 'POST').map(request => [request.url, request.body]))
+    .toEqual([['/api/v1/p/project/runs/target/archive', { archived: true }]])
+  expect(send).not.toHaveBeenCalled()
 })
 
 it('keeps a free-text answer and comment across rows and releases both when settled elsewhere', async () => {

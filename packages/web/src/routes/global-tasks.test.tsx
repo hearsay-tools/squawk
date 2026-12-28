@@ -1,3 +1,4 @@
+import { chooseAction, viewLink, archiveTotal } from './hangar.testkit'
 import { TaskListScrollAnchor } from '@/components/task-list-items'
 import {
   RUN_STATUS,
@@ -73,7 +74,7 @@ const PROJECTS: ProjectListEntry[] = [
   },
 ]
 
-const RUNS: RunIndexEntry[] = [
+const RUNS: RunIndexEntry[] = ([
   {
     projectId: 'api',
     id: 'a1',
@@ -115,7 +116,7 @@ const RUNS: RunIndexEntry[] = [
     workflowLabel: 'quick-task',
     tokensUsed: 0,
   },
-]
+] satisfies RunIndexEntry[]).map(run => ({ ...run, finishedAt: run.createdAt, seenAt: run.createdAt }))
 
 let sent: { method: string; path: string; body?: unknown }[] = []
 
@@ -264,17 +265,18 @@ function stubFetch({
     {
       method: 'POST',
       path: /^\/api\/v1\/p\/([^/]+)\/runs\/archive-finished$/,
-      respond: (_request, match) => {
+      respond: ({ body }, match) => {
         const [, projectId] = match!
+        const { ids } = body as { ids: string[] }
         let archived = 0
         index.rows = index.rows.map((run) => {
-          if (run.projectId === projectId && !run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) {
+          if (run.projectId === projectId && ids.includes(run.id) && !run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) {
             archived += 1
             return { ...run, archived: true }
           }
           return run
         })
-        return jsonResponse({ archived })
+        return jsonResponse({ archived, ids, pinnedIds: [] })
       },
     },
   ]
@@ -331,6 +333,10 @@ function setArchived(index: MockIndex, archiveStatus: number, archive: RegExpExe
   return jsonResponse(index.rows.find((run) => run.id === id))
 }
 
+function stubArchive(options: Parameters<typeof stubFetch>[0] = {}) {
+  stubFetch({ ...options, runs: (options.runs ?? RUNS).map(run => ({ ...run, archived: true })) })
+}
+
 function renderPage(client = createQueryClient(), entry = '/finished') {
   return render(
     <QueryClientProvider client={client}>
@@ -365,21 +371,21 @@ let seenAt: string | undefined
 const unreadMarkers = () => document.querySelectorAll('[data-slot="hangar-result-frame"][data-run-id], [data-slot="hangar-result-row"][data-run-id]')
 
 const rowIds = () =>
-  [...document.querySelectorAll('[data-slot="global-task-row"]')].map(
+  [...document.querySelectorAll('[data-slot="global-task-row"], [data-slot="hangar-read-row"]')].map(
     (row) => row.getAttribute('data-run-id') ?? '',
   )
 
 describe('global tasks page', () => {
 it('mounts row actions inside the Usage telemetry popover only when opened', async () => {
-  stubFetch()
-  renderPage()
+  stubArchive()
+  renderPage(createQueryClient(), '/finished?archived=1')
   await screen.findByText('Bump the runner')
   const row = document.querySelector('[data-slot="global-task-row"][data-run-id="i1"]')!
   expect(document.querySelector('[data-slot="task-telemetry-popover"]')).toBeNull()
   const trigger = within(row as HTMLElement).getByRole('button', { name: 'Usage and telemetry for Bump the runner' })
   fireEvent.click(trigger)
   const popover = document.querySelector('[data-slot="task-telemetry-popover"]') as HTMLElement
-  expect(popover.querySelector('[data-action="archive-run"]')).not.toBeNull()
+  expect(popover.querySelector('[data-action="unarchive-run"]')).not.toBeNull()
   fireEvent.click(trigger)
   expect(document.querySelector('[data-slot="task-telemetry-popover"]')).toBeNull()
 })
@@ -392,10 +398,10 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     expect(rowIds()).toEqual(['w1', 'a1', 'i1'])
     // The whole reason this page cannot use the scope-aware Link: each row leaves for a
     // different project.
-    expect(screen.getByRole('link', { name: 'Add checkout endpoint' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: /Add checkout endpoint/ }).getAttribute('href')).toBe(
       '/p/api/tasks/a1',
     )
-    expect(screen.getByRole('link', { name: 'Checkout page' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: /Checkout page/ }).getAttribute('href')).toBe(
       '/p/web/tasks/w1',
     )
   })
@@ -449,10 +455,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     fireEvent.change(search, { target: { value: 'web checkout' } })
     await waitFor(() => expect(rowIds()).toEqual(['w1']))
 
-    // Branch has no column here — dropping it gave the width to the task title — but pasting a
-    // branch name to find the task that made it still works, exactly as it does in the
-    // per-project table whose Branch column is folded by default.
-    expect(document.querySelector('[data-slot="global-tasks-table"]')!.textContent).not.toContain(
+    // The branch is searchable even when the row does not display it.
+    expect(document.querySelector('[data-slot="hangar-read"]')!.textContent).not.toContain(
       'feat/checkout',
     )
     fireEvent.change(search, { target: { value: 'feat/checkout' } })
@@ -460,10 +464,10 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('groups by tag, fanning a task out under every tag its project carries', async () => {
-    stubFetch({
+    stubArchive({
       projects: [{ ...PROJECTS[0]!, tags: ['backend', 'storefront'] }, PROJECTS[1]!, PROJECTS[2]!],
     })
-    renderPage()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     fireEvent.click(within(screen.getByRole('group', { name: 'Group tasks by' })).getByText('Tag'))
@@ -485,8 +489,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('marks Reference auto-hidden in Columns when the visible tasks have no references', async () => {
-    stubFetch({ runs: RUNS.filter((run) => run.id === 'i1') })
-    renderPage()
+    stubArchive({ runs: RUNS.filter((run) => run.id === 'i1') })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Bump the runner')
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
     const reference = screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement
@@ -496,24 +500,24 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
   describe('filters live in the URL', () => {
     it('keeps grouping alone out of the filter badge and disclosure', async () => {
-      stubFetch()
-      renderPage(createQueryClient(), '/finished?group=project')
+      stubArchive()
+      renderPage(createQueryClient(), '/finished?group=project&archived=1')
       await screen.findByText('Add checkout endpoint')
       const toggle = screen.getByRole('button', { name: 'Filters' })
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
       expect(toggle.querySelector('[data-slot="filters-count"]')).toBeNull()
       fireEvent.click(toggle)
       expect(toggle.getAttribute('aria-expanded')).toBe('true')
-      expect(search()).toBe('?group=project')
+      expect(search()).toBe('?group=project&archived=1')
     })
 
-    it('does not change the scroll anchor visibility revision when Filters opens', async () => {
+    it('does not change the scroll anchor visibility revision when Filter opens', async () => {
       stubFetch()
       renderPage(createQueryClient(), '/finished')
       await screen.findByText('Add checkout endpoint')
       const snapshot = vi.spyOn(TaskListScrollAnchor.prototype, 'getSnapshotBeforeUpdate')
       try {
-        fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
         expect(snapshot.mock.calls.length).toBeGreaterThan(0)
         for (const [index, [previous]] of snapshot.mock.calls.entries()) {
           expect(previous.visibilityRevision).toBe((snapshot.mock.contexts[index] as TaskListScrollAnchor).props.visibilityRevision)
@@ -523,11 +527,11 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       }
     })
 
-    it('keeps the facet panel behind a closed Filters toggle until something narrows the list', async () => {
+    it('keeps the facet panel behind a closed Filter toggle until something narrows the list', async () => {
       stubFetch()
       renderPage(createQueryClient(), '/finished')
       await screen.findByText('Add checkout endpoint')
-      const toggle = screen.getByRole('button', { name: 'Filters' })
+      const toggle = screen.getByRole('button', { name: 'Filter' })
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
       expect(toggle.getAttribute('data-active')).toBe('false')
       expect(toggle.getAttribute('aria-controls')).toBe('global-tasks-filters')
@@ -535,11 +539,11 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       expect(toggle.querySelector('[data-slot="filters-count"]')).toBeNull()
     })
 
-    it('opens and highlights Filters, with a count, when the URL restores a facet', async () => {
+    it('opens and highlights Filter, with a count, when the URL restores a facet', async () => {
       stubFetch({ runs: RUNS.map((run) => (run.id === 'a1' ? { ...run, status: RUN_STATUS.failed } : run)) })
       renderPage(createQueryClient(), '/finished?status=failed&group=project')
       await screen.findByText('Add checkout endpoint')
-      const toggle = screen.getByRole('button', { name: 'Filters' })
+      const toggle = screen.getByRole('button', { name: 'Filter' })
       expect(toggle.getAttribute('aria-expanded')).toBe('true')
       fireEvent.click(toggle)
       // Closed, it still counts the status filter, without the grouping.
@@ -549,8 +553,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
     it('restores a filtered, grouped view from the query string alone', async () => {
       // The refresh case: a reload re-enters the route with only the URL to go on.
-      stubFetch({ runs: RUNS.map((run) => (run.id === 'a1' ? { ...run, status: RUN_STATUS.failed } : run)) })
-      renderPage(createQueryClient(), '/finished?tag=storefront&status=failed&group=tag')
+      stubArchive({ runs: RUNS.map((run) => (run.id === 'a1' ? { ...run, status: RUN_STATUS.failed } : run)) })
+      renderPage(createQueryClient(), '/finished?tag=storefront&status=failed&group=tag&archived=1')
       await screen.findByText('Add checkout endpoint')
 
       expect(rowIds()).toEqual(['a1'])
@@ -565,24 +569,24 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('writes each facet into the URL as it is picked', async () => {
-      stubFetch()
-      renderPage()
+      stubArchive()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
-      expect(search()).toBe('')
+      expect(search()).toBe('?archived=1')
 
       fireEvent.click(screen.getByRole('button', { name: /storefront/ }))
-      await waitFor(() => expect(search()).toBe('?tag=storefront'))
+      await waitFor(() => expect(search()).toBe('?tag=storefront&archived=1'))
 
       fireEvent.click(
         within(screen.getByRole('group', { name: 'Group tasks by' })).getByText('Project'),
       )
-      await waitFor(() => expect(search()).toBe('?tag=storefront&group=project'))
+      await waitFor(() => expect(search()).toBe('?tag=storefront&group=project&archived=1'))
 
       // Releasing the grouping drops the key rather than spelling out a default.
       fireEvent.click(
         within(screen.getByRole('group', { name: 'Group tasks by' })).getByText('Project'),
       )
-      await waitFor(() => expect(search()).toBe('?tag=storefront'))
+      await waitFor(() => expect(search()).toBe('?tag=storefront&archived=1'))
     })
 
     it('carries the search box into the URL, debounced', async () => {
@@ -600,8 +604,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('excludes grouping from the Clear badge', async () => {
-      stubFetch()
-      renderPage()
+      stubArchive()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.click(screen.getByRole('button', { name: /storefront/ }))
@@ -615,24 +619,24 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('clears the grouping too — Clear is the one way back to a plain list', async () => {
-      stubFetch()
-      renderPage()
+      stubArchive()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       const groupBy = () => within(screen.getByRole('group', { name: 'Group tasks by' }))
       // Grouping alone, no filters: the button must still be offered.
       fireEvent.click(groupBy().getByText('Project'))
-      await waitFor(() => expect(search()).toBe('?group=project'))
+      await waitFor(() => expect(search()).toBe('?group=project&archived=1'))
       const clear = await screen.findByRole('button', { name: /^Clear/ })
       expect(clear.textContent).toBe('Clear')
 
       fireEvent.click(clear)
-      await waitFor(() => expect(search()).toBe(''))
+      await waitFor(() => expect(search()).toBe('?archived=1'))
       await waitFor(() => {
         // Back to the default: the sidebar's status groups (hearsay-tools/cezarion#1616).
         expect(document.querySelectorAll('[data-slot="task-group"]')).toHaveLength(0)
         expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-          .toEqual(['Finished'])
+          .toEqual(['Archived'])
       })
     })
 
@@ -662,11 +666,11 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       // Active is the default, so a normal link carries no key for it.
       expect(search()).toBe('')
 
-      fireEvent.click(screen.getByRole('button', { name: /^Archived(·|$)/ }))
+      fireEvent.click(viewLink('archived'))
       await waitFor(() => expect(search()).toBe('?archived=1'))
       await waitFor(() => expect(rowIds()).toEqual(['i1']))
 
-      fireEvent.click(screen.getByRole('button', { name: /^Finished(·|$)/ }))
+      fireEvent.click(viewLink('active'))
       await waitFor(() => expect(search()).toBe(''))
       await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
     })
@@ -683,7 +687,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       fireEvent.click(storefront)
       await waitFor(() => expect(search()).toBe('?tag=storefront&archived=1'))
 
-      fireEvent.click(screen.getByRole('button', { name: /^Finished(·|$)/ }))
+      fireEvent.click(viewLink('active'))
       await waitFor(() => expect(search()).toBe('?tag=storefront'))
     })
 
@@ -702,9 +706,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
       await screen.findByText('Bump the runner')
       expect(rowIds()).toEqual(['i1'])
-      expect(screen.getByRole('button', { name: /^Archived(·|$)/ }).getAttribute('aria-pressed')).toBe(
-        'true',
-      )
+      expect(archiveTotal()?.textContent).toBe('Archived 1')
       expect(screen.getByTestId('shared-view').textContent).toBe('all')
     })
 
@@ -720,8 +722,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('releases the grouping when its button is pressed again', async () => {
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     const groupBy = () => within(screen.getByRole('group', { name: 'Group tasks by' }))
@@ -744,8 +746,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('shows the PR / issue chip each task actually references', async () => {
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     // `a1` carries several — the plural case has its own test; here, the strongest leads.
@@ -760,8 +762,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('shows every reference a task has, not just the strongest', async () => {
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     const row = document.querySelector('[data-slot="global-task-row"][data-run-id="a1"]')!
@@ -774,7 +776,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('collapses a pathological pile of references into a named +N', async () => {
-    stubFetch({
+    stubArchive({
       runs: [
         {
           ...RUNS[0]!,
@@ -787,7 +789,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
         },
       ],
     })
-    renderPage()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     expect(document.querySelectorAll('a[data-slot$="-chip"]')).toHaveLength(1)
@@ -811,8 +813,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('links a reference known only by number, from the project’s own repo', async () => {
-    stubFetch({ runs: [{ ...RUNS[0]!, pullRequestUrl: undefined, referencedPullRequestUrl: undefined, referencedIssueUrl: undefined, markerRefs: undefined, prNumber: 5127 }] })
-    renderPage()
+    stubArchive({ runs: [{ ...RUNS[0]!, pullRequestUrl: undefined, referencedPullRequestUrl: undefined, referencedIssueUrl: undefined, markerRefs: undefined, prNumber: 5127 }] })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     const chip = document.querySelector('[data-slot="pr-chip"]')!
@@ -823,11 +825,11 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   it('opens the in-app item tab for a number-only reference even when its project has no known repo', async () => {
     // A number-only reference is the project's own by construction (#692), and the item tab needs
     // no repo URL — the old inert text was only there to avoid a link to an invented GitHub URL.
-    stubFetch({
+    stubArchive({
       projects: PROJECTS.map((project) => ({ ...project, repoUrl: undefined })),
       runs: [{ ...RUNS[0]!, pullRequestUrl: undefined, referencedPullRequestUrl: undefined, referencedIssueUrl: undefined, markerRefs: undefined, prNumber: 5127 }],
     })
-    renderPage()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     const chip = document.querySelector('[data-slot="pr-chip"]')!
@@ -841,8 +843,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     // left unset: the lazy route answers "gh CLI not found" here, so a coloured chip can ONLY
     // have come from the index. (The refresh request still goes out — this removes the wait
     // before first paint, not the cadence that keeps a status current.)
-    stubFetch({ indexStatuses: { api: { prs: { 42: 'merged' }, issues: {}, conflicts: [42] } } })
-    renderPage()
+    stubArchive({ indexStatuses: { api: { prs: { 42: 'merged' }, issues: {}, conflicts: [42] } } })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     await waitFor(() =>
@@ -854,11 +856,11 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   it('still asks about references the index had nothing warm for', async () => {
     // Cache-only on the server means a cold reference is simply absent — the lazy route stays the
     // thing that actually goes and looks.
-    stubFetch({
+    stubArchive({
       indexStatuses: { api: { prs: { 42: 'merged' }, issues: {} } },
       refStatus: { web: { issues: { 7: 'open' } } },
     })
-    renderPage()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Checkout page')
 
     await waitFor(() =>
@@ -871,13 +873,13 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   it('paints each chip with the state of the thing it points at', async () => {
     // The whole point of the feature: a row's `#42` says whether that PR is merged, red, or
     // waiting on a human — without opening it.
-    stubFetch({
+    stubArchive({
       refStatus: {
         api: { prs: { 42: 'merged', 40: 'checks-failing' }, issues: { 12: 'completed' } },
         web: { issues: { 7: 'open' } },
       },
     })
-    renderPage()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     await waitFor(() => {
@@ -890,8 +892,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('asks each project once, for both kinds at a time', async () => {
-    stubFetch({ refStatus: { api: { prs: { 42: 'ready' } } } })
-    renderPage()
+    stubArchive({ refStatus: { api: { prs: { 42: 'ready' } } } })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     await waitFor(() => {
@@ -911,8 +913,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     // was the task page's alone — so the same pull request offered a way out on one screen and
     // not on the other. The record the delivery needs is fetched here, per project, and only once
     // the panel is open: this page's index row is deliberately too slim to answer it.
-    stubFetch({ refStatus: { api: { prs: { 42: 'ready', 40: 'ready' }, conflicts: [42] } } })
-    renderPage()
+    stubArchive({ refStatus: { api: { prs: { 42: 'ready', 40: 'ready' }, conflicts: [42] } } })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     const chip = await waitFor(() => {
@@ -937,8 +939,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
   it('leaves every chip neutral when the forge cannot be reached', async () => {
     // "We could not ask" must never be paintable as "nothing is wrong".
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     expect(document.querySelector('[data-slot="pr-chip"]')?.getAttribute('data-status')).toBeNull()
@@ -959,8 +961,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       [...document.querySelectorAll('[data-slot="reference-overflow-list"] [data-slot$="-chip"]')]
 
     it('opens on hover, and stays open while the pointer travels into it', async () => {
-      stubFetch({ runs: manyRefs() })
-      renderPage()
+      stubArchive({ runs: manyRefs() })
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.pointerEnter(overflow(), { pointerType: 'mouse' })
@@ -978,8 +980,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('closes once the pointer leaves both', async () => {
-      stubFetch({ runs: manyRefs() })
-      renderPage()
+      stubArchive({ runs: manyRefs() })
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.pointerEnter(overflow(), { pointerType: 'mouse' })
@@ -992,8 +994,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     it('ignores the hover a TAP fires, so touch gets one clean open from the click', async () => {
       // A tap fires `pointerenter` before `click`. Without the guard the list would open under
       // the finger and then be toggled shut again by the click that follows.
-      stubFetch({ runs: manyRefs() })
-      renderPage()
+      stubArchive({ runs: manyRefs() })
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.pointerEnter(overflow(), { pointerType: 'touch' })
@@ -1004,8 +1006,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('opens on click for the keyboard too', async () => {
-      stubFetch({ runs: manyRefs() })
-      renderPage()
+      stubArchive({ runs: manyRefs() })
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.click(overflow())
@@ -1041,10 +1043,10 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     it('falls back to the persisted peak once the run is finished', async () => {
       // The live sample stops existing with the process tree; without the peaks a finished row
       // could say nothing at all about what it took to run.
-      stubFetch({
+      stubArchive({
         runs: [{ ...RUNS[2]!, peakRssBytes: 900 * 1024 * 1024, peakProcCount: 4 }],
       })
-      renderPage()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Bump the runner')
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
@@ -1059,7 +1061,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('never paints a finished run’s stale sample as live', async () => {
-      stubFetch({
+      stubArchive({
         runs: [
           {
             ...RUNS[2]!,
@@ -1068,7 +1070,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
           },
         ],
       })
-      renderPage()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Bump the runner')
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
@@ -1078,8 +1080,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('drops the Cost column when the host hides cost metrics', async () => {
-      stubFetch({ costMetrics: false, runs: [{ ...RUNS[0]!, costUsd: 0.31 }] })
-      renderPage()
+      stubArchive({ costMetrics: false, runs: [{ ...RUNS[0]!, costUsd: 0.31 }] })
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Add checkout endpoint' }))
@@ -1120,8 +1122,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       await screen.findByText('Bump the runner')
       expect(unreadMarkers()).toHaveLength(0)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
-      fireEvent.click(screen.getByRole('button', { name: /Mark Bump the runner unread/ }))
+      await chooseAction('Bump the runner', 'Mark unread')
 
       await waitFor(() =>
         expect(sent.find((request) => request.method === 'POST')?.path).toBe(
@@ -1137,9 +1138,9 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       renderPage()
       await screen.findByText('Add checkout endpoint')
 
-      fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Add checkout endpoint' }))
-      const popover = document.querySelector('[data-slot="task-telemetry-popover"]') as HTMLElement
-      expect(popover.querySelector('[data-action^="mark-"]')).toBeNull()
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Add checkout endpoint' }), { key: 'Enter' })
+      const menu = within(await screen.findByRole('menu'))
+      expect(menu.queryByRole('menuitem', { name: /Mark/ })).toBeNull()
     })
   })
 
@@ -1148,10 +1149,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     renderPage()
     await screen.findByText('Bump the runner')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
-    fireEvent.click(
-      document.querySelector<HTMLButtonElement>('[data-slot="task-telemetry-popover"] [data-action="archive-run"]')!,
-    )
+    await chooseAction('Bump the runner', 'Archive')
 
     // The request names the run's own project, not the boot one.
     await waitFor(() =>
@@ -1166,14 +1164,14 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
   it('archives a finished task on the phone with a swipe, in its own project', async () => {
     stubFetch()
-    // Below md: the list renders cards, and a card swipes.
+    // Below md: a read result swipes.
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
     renderPage()
     await screen.findByText('Bump the runner')
     const swipeSurface = (id: string) =>
-      document.querySelector(`[data-slot="global-task-row"][data-run-id="${id}"]`)!.closest('[data-slot="task-row-swipe"][data-swipe="on"]')
+      document.querySelector(`[data-slot="hangar-read-row"][data-run-id="${id}"]`)!.closest('[data-slot="task-row-swipe"][data-swipe="on"]')
     expect(swipeSurface('i1')).not.toBeNull()
-    const card = document.querySelector('[data-slot="global-task-row"][data-run-id="i1"]')!
+    const card = document.querySelector('[data-slot="hangar-read-row"][data-run-id="i1"]')!
     fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
@@ -1188,12 +1186,12 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
   })
 
-  it('restores an archived task from the Archived tab', async () => {
+  it('restores an archived task from the archive', async () => {
     stubFetch({ runs: RUNS.map((run) => (run.id === 'i1' ? { ...run, archived: true } : run)) })
     renderPage()
     await screen.findByText('Add checkout endpoint')
 
-    fireEvent.click(screen.getByRole('button', { name: /^Archived(·|$)/ }))
+    fireEvent.click(viewLink('archived'))
     await waitFor(() => expect(rowIds()).toEqual(['i1']))
 
     fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
@@ -1209,10 +1207,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     renderPage()
     await screen.findByText('Bump the runner')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
-    fireEvent.click(
-      document.querySelector<HTMLButtonElement>('[data-slot="task-telemetry-popover"] [data-action="archive-run"]')!,
-    )
+    await chooseAction('Bump the runner', 'Archive')
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('still running'))
     // Rolled back: the row is still in the Finished list.
@@ -1246,8 +1241,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   it('offers a project filter and keeps project names linked to their own page', async () => {
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Add checkout endpoint')
 
     expect(document.querySelector('[data-slot="facet-project"]')).not.toBeNull()
@@ -1307,12 +1302,12 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     // The query retries a 5xx once with a backoff.
     expect(await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 })).toBeTruthy()
     expect(rowIds()).toEqual([])
-    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).toBeNull()
+    expect(document.querySelector('[data-slot="hangar-view-link"]')).toBeNull()
 
     stubFetch()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
-    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="hangar-view-link"]')).not.toBeNull()
   })
 })
 
@@ -1403,25 +1398,25 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   const rowLabelBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-row-label"]')].map((line) => line.textContent)
   const projectBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-project"]')].map((line) => line.textContent)
 
-  it('groups by status, and filters by origin through the URL', async () => {
-    stubFetch({ runs: [...RUNS, automated], automations: {} })
-    renderPage()
+  it('groups the archive, and filters by origin through the URL', async () => {
+    stubArchive({ runs: [...RUNS, automated], automations: {} })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Nightly health')
     const row = document.querySelector('[data-slot="global-task-row"][data-run-id="nightly-run"]')!
     const project = row.querySelector('[data-slot="task-project"]')!
     expect(row.querySelector('[data-slot="task-meta-line"]')!.contains(project)).toBe(true)
     expect(row.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Finished'])
+      .toEqual(['Archived'])
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'Automations 1' })).toBeTruthy()
 
     fireEvent.click(chips.getByRole('button', { name: 'Automations 1' }))
-    await waitFor(() => expect(search()).toBe('?origin=automations'))
-    expect(rowIds()).toEqual(['nightly-run'])
-    // Origin survives the archive switch.
-    fireEvent.click(screen.getByRole('button', { name: /^Archived(·|$)/ }))
     await waitFor(() => expect(search()).toBe('?archived=1&origin=automations'))
+    expect(rowIds()).toEqual(['nightly-run'])
+    // Origin survives the switch back to results.
+    fireEvent.click(viewLink('active'))
+    await waitFor(() => expect(search()).toBe('?origin=automations'))
   })
 
   it('hides the origin filter strip and lists every task when no plugin filters are registered (hearsay-tools/squawk#5459)', async () => {
@@ -1443,8 +1438,8 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   it('shows automatic project badge on every row and automation badge only on automation tasks', async () => {
-    stubFetch({ runs: [RUNS[0]!, automated] })
-    renderPage()
+    stubArchive({ runs: [RUNS[0]!, automated] })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Nightly health')
     const projectOf = (id: string) => PROJECTS.find((entry) => entry.id === id)!.name
     // The direct task is newer than the automation one.
@@ -1465,8 +1460,8 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
         searchText: 'Daily project health',
       }],
     }
-    stubFetch({ runs: [RUNS[0]!, labeled], automations: {} })
-    renderPage()
+    stubArchive({ runs: [RUNS[0]!, labeled], automations: {} })
+    renderPage(createQueryClient(), '/finished?archived=1')
     await waitFor(() => expect(rowLabelBadges()[0]).toBe('Daily project health'))
     expect(sent.some((request) => request.path.includes('/automations'))).toBe(false)
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'daily project' } })
@@ -1492,7 +1487,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     stubFetch({ runs: [{ ...RUNS[2]!, projectId: 'api', id: 'same', groupId: 'g' }, { ...RUNS[2]!, projectId: 'infra', id: 'same', groupId: 'g' }] })
     renderPage()
     await waitFor(() => expect(rowIds()).toEqual(['same', 'same']))
-    expect([...document.querySelectorAll('[data-slot="global-task-row"]')].map((row) => row.getAttribute('data-project')).sort()).toEqual(['api', 'infra'])
+    expect([...document.querySelectorAll('[data-slot="hangar-read-row"]')].map((row) => row.getAttribute('data-project')).sort()).toEqual(['api', 'infra'])
   })
 
   it('keeps the project filter visible with multiple selections across origin changes', async () => {
@@ -1506,8 +1501,8 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   it('previews a row in the Usage popover with Open task in its own project', async () => {
-    stubFetch({ runs: [{ ...RUNS[2]!, reportHeadline: 'The runner is on the new image' }] })
-    renderPage()
+    stubArchive({ runs: [{ ...RUNS[2]!, reportHeadline: 'The runner is on the new image' }] })
+    renderPage(createQueryClient(), '/finished?archived=1')
     fireEvent.click(await screen.findByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
     const preview = document.querySelector('[data-slot="task-preview"]') as HTMLElement
     expect(within(preview).getByText('The runner is on the new image')).toBeTruthy()
@@ -1516,14 +1511,14 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   it('folds a group per view and reveals matches during a search', async () => {
-    stubFetch()
-    renderPage()
+    stubArchive()
+    renderPage(createQueryClient(), '/finished?archived=1')
     await screen.findByText('Bump the runner')
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archived 3' }))
     expect(rowIds()).toEqual([])
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'runner' } })
     await waitFor(() => expect(rowIds()).toEqual(['i1']))
-    expect(screen.getByRole('button', { name: 'Finished 1' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Archived 1' }).getAttribute('aria-expanded')).toBe('true')
   })
 })
 
@@ -1542,13 +1537,16 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
   await screen.findByText('Add checkout endpoint')
 
   // Pin a task in its own project.
-  const apiRow = document.querySelector<HTMLElement>('[data-slot="global-task-row"][data-run-id="a1"]')!
-  fireEvent.click(within(apiRow).getByRole('button', { name: 'Pin task' }))
+  await chooseAction('Add checkout endpoint', 'Pin')
   await waitFor(() =>
     expect(sent.some((request) => request.method === 'POST' && request.path === '/api/v1/p/api/runs/a1/pin')).toBe(true),
   )
 
-  // Column selection adds the Branch column via workspace ui-state.
+  // Column selection in the archive adds the Branch column via workspace ui-state.
+  cleanup()
+  stubArchive({ runs })
+  renderPage(createQueryClient(), '/finished?archived=1')
+  await screen.findByText('Add checkout endpoint')
   fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Branch' }))
   await waitFor(() => expect(screen.getByText('feat/checkout')).toBeTruthy())
@@ -1563,9 +1561,9 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
   // Filter to the storefront tag (api + web, excluding infra); bulk actions scope to storefront only.
   fireEvent.click(screen.getByRole('button', { name: /storefront/ }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Mark all read 2' })).toBeTruthy())
-  expect(screen.getByRole('button', { name: 'Archive finished 2' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
 
-  // Search text narrows Mark all read, which marks what the column shows, and not Archive finished.
+  // The same search narrows both bulk actions.
   fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'endpoint' } })
   await waitFor(() => expect([...unreadMarkers()].map(row => row.getAttribute('data-run-id'))).toEqual(['a1']))
 
@@ -1574,7 +1572,10 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
     expect(sent.filter((request) => request.path.endsWith('/read')).map((request) => request.path)).toEqual(['/api/v1/p/api/runs/a1/read'])
   })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
+  await screen.findByRole('button', { name: 'Archive read results 1' })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: '' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 2' }))
   await waitFor(() => {
     const archivePaths = sent.filter((request) => request.path.endsWith('/runs/archive-finished')).map((request) => request.path).sort()
     expect(archivePaths).toEqual(['/api/v1/p/api/runs/archive-finished', '/api/v1/p/web/runs/archive-finished'])
@@ -1583,9 +1584,9 @@ it('supports pinning, column selection, and scoped bulk actions on Global Tasks'
 
 it('keeps task row telemetry accessible after a group move and a filter round trip', async () => {
   localStorage.clear()
-  stubFetch()
+  stubArchive()
   const client = createQueryClient()
-  renderPage(client, '/finished?tasks=flat&group=status')
+  renderPage(client, '/finished?tasks=flat&group=status&archived=1')
   await screen.findByText('Bump the runner')
   const row = () => document.querySelector<HTMLElement>('[data-slot="global-task-row"][data-run-id="i1"]')!
   fireEvent.click(within(row()).getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
@@ -1604,8 +1605,8 @@ it('keeps task row telemetry accessible after a group move and a filter round tr
 
 it('associates summary cells with their headers in DOM order', async () => {
   localStorage.clear()
-  stubFetch()
-  renderPage()
+  stubArchive()
+  renderPage(createQueryClient(), '/finished?archived=1')
   await screen.findByText('Bump the runner')
   const table = document.querySelector<HTMLElement>('[data-slot="global-task-row"][data-run-id="i1"]')!.closest('[role="table"]')!
   const headers = [...table.querySelectorAll('[role="columnheader"]')].map((cell) => cell.textContent)
@@ -1617,7 +1618,7 @@ it('associates summary cells with their headers in DOM order', async () => {
   ])
 })
 
-it('sorts pinned tasks first inside grouped views', async () => {
+it('sorts pinned tasks first without grouping results from an old grouped link', async () => {
   localStorage.clear()
   stubFetch({
     runs: [
@@ -1627,5 +1628,7 @@ it('sorts pinned tasks first inside grouped views', async () => {
   })
   renderPage(createQueryClient(), '/finished?group=project')
   await screen.findByText('Pinned API task')
+  expect(screen.queryByRole('group', { name: 'Group tasks by' })).toBeNull()
+  expect(document.querySelector('[data-slot="task-group"]')).toBeNull()
   expect(rowIds()).toEqual(['a-pinned', 'a-unpinned'])
 })

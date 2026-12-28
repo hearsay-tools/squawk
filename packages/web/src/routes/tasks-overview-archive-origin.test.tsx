@@ -1,4 +1,5 @@
-import { AUTOMATIONS_FILTER, NOW, ago, run, renderOverview, tableRow } from './tasks-overview.testkit'
+import { archiveTotal } from './hangar.testkit'
+import { AUTOMATIONS_FILTER, NOW, ago, run, renderOverview, renderArchive, tableRow } from './tasks-overview.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -14,43 +15,42 @@ afterEach(cleanup)
 describe('archived pages past the window', () => {
   const archivedRuns = (count: number) => Array.from({ length: count }, (_, i) =>
     run({ id: `win-${i}`, archived: true, createdAt: ago(1_000_000 + i * 1000) }))
-  const archivedTab = () => document.querySelector('[data-slot="overview-tab"][data-view="archived"]') as HTMLElement
 
   // Two renders of a full 200-row window: slow on a loaded suite, not a wait on anything.
   it('says 200+ while the window is full and the total is unknown, then the total', { timeout: 30_000 }, () => {
     const { rerender } = renderOverview({ view: 'archived', runs: archivedRuns(200) })
-    expect(archivedTab().textContent).toBe('Archived · 200+')
+    expect(archiveTotal()?.textContent).toBe('Archived 200+')
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(archivedTab().textContent).toBe('Archived · 250')
+    expect(archiveTotal()?.textContent).toBe('Archived 250')
   })
 
   it('keeps an origin count open-ended while the plain archive has older pages, whatever a search says (hearsay-tools/cezarion#1616)', { timeout: 30_000 }, () => {
     const window = archivedRuns(200).map((entry, i) => (i === 0 ? { ...entry, automationId: 'nightly', cockpitFilters: ['automations'] } : entry))
     const searched = { runs: [], query: 'needle', hasMore: false, loading: false, onLoadMore: vi.fn() }
     const { rerender } = renderOverview({ view: 'archived', runs: window, origin: 'automations', onOriginChange: vi.fn(), archivedPages: { ...searched, plainHasMore: true } })
-    expect(archivedTab().textContent).toBe('Archived · 1+')
+    expect(archiveTotal()?.textContent).toBe('Archived 1+')
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
             archivedPages={{ ...searched, plainHasMore: false }}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(archivedTab().textContent).toBe('Archived · 1')
+    expect(archiveTotal()?.textContent).toBe('Archived 1')
   })
 
   it('counts exactly below the window and offers no older page', () => {
     renderOverview({ view: 'archived', runs: archivedRuns(3) })
-    expect(archivedTab().textContent).toBe('Archived · 3')
+    expect(archiveTotal()?.textContent).toBe('Archived 3')
     expect(screen.queryByRole('button', { name: 'Show older archived' })).toBeNull()
   })
 
@@ -150,10 +150,10 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   const automated = (over: Partial<RunRecord> = {}) =>
     ({ ...run(over), automationId: 'nightly', cockpitFilters: ['automations'] })
   const heading = (label: string) => document.querySelector(`[data-slot="task-status-group"][data-bucket="${label}"]`) as HTMLElement
-  const rowIds = () => [...document.querySelectorAll('[data-slot="task-summary-row"]')].map((row) => row.querySelector('a')?.getAttribute('href'))
+  const rowIds = () => [...document.querySelectorAll('[data-slot="task-summary-row"], [data-slot="hangar-read-row"]')].map((row) => row.querySelector('a')?.getAttribute('href'))
 
   it('filters by recorded origin with counts, and scopes the bulk actions to it', () => {
-    const onArchiveFinished = vi.fn()
+    const onArchiveRead = vi.fn()
     const onOriginChange = vi.fn()
     const runs = [
       run({ id: 'direct', autonomous: true }),
@@ -161,15 +161,15 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       automated({ id: 'auto-failed', status: RUN_STATUS.failed }),
       automated({ id: 'auto-running', status: RUN_STATUS.running }),
     ]
-    const { rerender } = renderOverview({ runs, onArchiveFinished, origin: 'automations', onOriginChange }, false)
+    const { rerender } = renderOverview({ runs, onArchiveRead, origin: 'automations', onOriginChange }, false)
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Automations 2' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowIds()).toEqual(['/tasks/auto-done', '/tasks/auto-failed'])
-    // The sweep names the origin and how many it will archive.
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
-    expect(onArchiveFinished).toHaveBeenCalledWith('automations')
+    // The sweep names only the tasks in this origin.
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 2' }))
+    expect(onArchiveRead).toHaveBeenCalledWith(['auto-done', 'auto-failed'])
     fireEvent.click(chips.getByRole('button', { name: 'Direct 1' }))
     expect(onOriginChange).toHaveBeenCalledWith('direct')
     void rerender
@@ -189,16 +189,16 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       run({ id: 'night', cockpitFilters: ['nightly'] }),
       run({ id: 'unknown', cockpitFilterUnknown: true }),
     ]
-    const onArchiveFinished = vi.fn()
-    const { rerender } = renderOverview({ runs, taskFilters: [AUTOMATIONS_FILTER, nightly], origin: 'nightly', onArchiveFinished, onOriginChange: vi.fn() }, false)
+    const onArchiveRead = vi.fn()
+    const { rerender } = renderOverview({ runs, taskFilters: [AUTOMATIONS_FILTER, nightly], origin: 'nightly', onArchiveRead, onOriginChange: vi.fn() }, false)
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin')))
       .toEqual(['all', 'direct', 'nightly', 'automations'])
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Nightly 1' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowIds()).toEqual(['/tasks/night'])
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
-    expect(onArchiveFinished).toHaveBeenCalledWith('nightly')
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    expect(onArchiveRead).toHaveBeenCalledWith(['night'])
     void rerender
   })
 
@@ -216,7 +216,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -240,7 +240,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
-            onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onRename={vi.fn()} />
+            onViewChange={vi.fn()} onArchiveRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -267,15 +267,13 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     } finally { api.restore() }
   })
 
-  it('lists only the Finished group, with its name and count, and turns its dot red on a failure', () => {
-    renderOverview({ runs: [run({ status: RUN_STATUS.review }), run(), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.running })] }, false)
-    expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Finished'])
-    expect(within(heading('Finished')).getByRole('button', { name: /Finished 2/ }).getAttribute('aria-expanded')).toBe('true')
-    // The dot alone reports the failure; the name keeps the section's own ink.
-    expect(heading('Finished').closest('[data-slot="task-status-group"]')?.getAttribute('data-tone')).toBe('danger')
-    expect(within(heading('Finished')).getByRole('img', { name: 'contains failed tasks' })).toBeTruthy()
-    expect(within(heading('Finished')).getByText('Finished').className).toContain('text-semantic-green')
+  it('lists only finished tasks and marks the failed result in red on its own row', () => {
+    renderOverview({ runs: [run({ status: RUN_STATUS.review }), run(), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.running })] })
+    expect(screen.getByRole('heading', { name: 'Read results' })).toBeTruthy()
+    expect(rowIds()).toHaveLength(2)
+    expect(screen.getByRole('img', { name: 'Failed' }).classList.contains('text-semantic-red')).toBe(true)
+    expect(screen.getByRole('img', { name: 'Finished' }).classList.contains('text-semantic-green')).toBe(true)
+    expect(document.querySelector('[data-slot="task-status-group"]')).toBeNull()
   })
 
   it('shows one Archived group for history', () => {
@@ -286,37 +284,38 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   })
 
   it('folds a group, keeps its heading, reveals matches during a search and restores the fold after', () => {
-    renderOverview({ runs: [run({ id: 'a', title: 'Alpha report' }), run({ id: 'b', title: 'Beta report' })] }, false)
-    const toggle = within(heading('Finished')).getByRole('button', { name: /Finished 2/ })
+    renderArchive({ runs: [run({ id: 'a', title: 'Alpha report' }), run({ id: 'b', title: 'Beta report' })] }, false)
+    const toggle = within(heading('Archived')).getByRole('button', { name: /Archived 2/ })
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(rowIds()).toEqual([])
-    expect(heading('Finished').textContent).toContain('2')
+    expect(heading('Archived').textContent).toContain('2')
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'Alpha' } })
     expect(rowIds()).toEqual(['/tasks/a'])
-    expect(heading('Finished').getAttribute('data-folded')).toBe('true')
+    expect(heading('Archived').getAttribute('data-folded')).toBe('true')
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: '' } })
     expect(rowIds()).toEqual([])
 
     cleanup()
-    renderOverview({ runs: [run({ id: 'c' })] }, false)
-    expect(within(heading('Finished')).getByRole('button', { name: /Finished 1/ }).getAttribute('aria-expanded')).toBe('false')
+    renderArchive({ runs: [run({ id: 'c' })] }, false)
+    expect(within(heading('Archived')).getByRole('button', { name: /Archived 1/ }).getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
     expect(rowIds()).toEqual(['/tasks/c'])
   })
 
-  it('keeps Finished and Archived folds apart', () => {
-    renderOverview({ runs: [run()] }, false)
+  it('does not apply an archive fold to the read list', () => {
+    renderArchive({ runs: [run()] }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(rowIds()).toEqual([])
     cleanup()
-    renderOverview({ view: 'archived', runs: [run({ id: 'old', archived: true })] }, false)
+    renderOverview({ runs: [run({ id: 'old' })] })
     expect(rowIds()).toEqual(['/tasks/old'])
   })
 
   it('shows projected row label pills only on rows that carry them', () => {
     const fallbackLabel = { id: 'automation', text: 'nightly', icon: 'zap', title: 'Automation: nightly', sidebarMark: true }
-    renderOverview({ runs: [run({ id: 'mine' }), { ...automated({ id: 'named' }), cockpitRowLabels: [fallbackLabel] }] }, false)
+    renderArchive({ runs: [run({ id: 'mine' }), { ...automated({ id: 'named' }), cockpitRowLabels: [fallbackLabel] }] }, false)
     const badges = [...document.querySelectorAll('[data-slot="task-summary-row"] [data-slot="task-row-label"]')].map((line) => ({
       id: line.getAttribute('data-label-id'),
       text: line.textContent,
@@ -326,7 +325,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(document.querySelector('[data-slot="tasks-summary"]')?.textContent).not.toContain('Direct task')
     cleanup()
     const namedLabel = { id: 'automation', text: 'Nightly health', icon: 'zap', title: 'Automation: Nightly health', sidebarMark: true }
-    renderOverview({ runs: [{ ...automated(), cockpitRowLabels: [namedLabel] }] }, false)
+    renderArchive({ runs: [{ ...automated(), cockpitRowLabels: [namedLabel] }] }, false)
     expect(document.querySelector('[data-slot="task-row-label"][data-label-id="automation"]')?.textContent).toBe('Nightly health')
   })
 
@@ -340,7 +339,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   it('previews the report headline in the Usage popover with Open task, from the row alone', () => {
     const fetchSpy = vi.fn<typeof fetch>(async () => new Response('gone', { status: 404 }))
     vi.stubGlobal('fetch', fetchSpy)
-    renderOverview({ runs: [{ ...run({ id: 'p', title: 'Preview me', status: RUN_STATUS.failed, error: 'exit 1' }), reportHeadline: 'The migration runs twice' }] }, false)
+    renderArchive({ runs: [{ ...run({ id: 'p', title: 'Preview me', status: RUN_STATUS.failed, error: 'exit 1' }), reportHeadline: 'The migration runs twice' }] }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Preview me' }))
     const preview = document.querySelector('[data-slot="task-preview"]') as HTMLElement
     expect(within(preview).getByText('The migration runs twice')).toBeTruthy()
@@ -349,7 +348,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(fetchSpy.mock.calls.filter(([url]) => /\/runs\/p\//.test(String(url)))).toEqual([])
 
     cleanup()
-    renderOverview({ runs: [run({ id: 'q', title: 'No report' })] }, false)
+    renderArchive({ runs: [run({ id: 'q', title: 'No report' })] }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for No report' }))
     const bare = document.querySelector('[data-slot="task-preview"]') as HTMLElement
     expect(bare.querySelector('[data-slot="task-preview-headline"]')).toBeNull()

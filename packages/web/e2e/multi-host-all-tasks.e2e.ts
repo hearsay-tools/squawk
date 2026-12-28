@@ -98,19 +98,19 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     const remoteRunId = await createReadRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')
 
     browser.goto(`${mainOrigin}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"]') !== null`)
 
     const remoteHref = browser.evaluate(
-      `document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"] a[data-task-control="title"]')?.getAttribute('href')`,
+      `document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"] a[data-task-control="title"]')?.getAttribute('href')`,
     )
     expect(remoteHref).toBe(`/h/remote-b/p/${sharedProjectId}/tasks/${remoteRunId}`)
 
-    // Filter to Remote Lab only and run bulk Archive finished -> remote run archives, local stays active!
+    // Filter to Remote Lab only and run bulk Archive read results -> remote run archives, local stays active!
     browser.goto(`${mainOrigin}/finished?host=remote-b`)
-    browser.waitForFunction(`document.querySelectorAll('[data-slot="global-task-row"]').length === 1`)
-    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
-    browser.click('[data-slot="archive-finished"]')
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="hangar-read-row"]').length === 1`)
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-read-results"]') !== null`)
+    browser.click('[data-slot="archive-read-results"]')
     await pollFor(
       async (signal) => ((await pollJson<{ archived: boolean }>(`${remoteOrigin}/api/v1/p/${sharedProjectId}/runs/${remoteRunId}`, signal)).archived ? true : undefined),
       () => 'remote run was not archived by remote-scoped bulk action',
@@ -118,11 +118,11 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     )
     expect((await getJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`)).archived).toBe(false)
 
-    // Filter to This server only and run bulk Archive finished -> local archives while remote is untouched.
+    // Filter to This server only and run bulk Archive read results -> local archives while remote is untouched.
     browser.goto(`${mainOrigin}/finished?host=local`)
-    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
-    browser.click('[data-slot="archive-finished"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-run-id="${localRunId}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-read-results"]') !== null`)
+    browser.click('[data-slot="archive-read-results"]')
     await pollFor(
       async (signal) => ((await pollJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`, signal)).archived ? true : undefined),
       () => 'local run was not archived by local-scoped bulk action',
@@ -132,22 +132,29 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     // Create a fresh live remote run, drop tunnel -> row becomes stale without reload, then recovers.
     const liveRemoteId = await createReadRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote live recovery')
     browser.goto(`${mainOrigin}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
     writeFileSync(downFile, 'down', 'utf8')
-    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)
-    // Keep remote links reachable at the narrowest desktop Task track.
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)
+    const stale = `[data-slot="hangar-read-row"][data-host-stale="true"][data-run-id="${liveRemoteId}"]`
+    expect(browser.count(`${stale} a`)).toBe(0)
+    expect(browser.count(`${stale} button:disabled`)).toBe(1)
+    // The archive keeps the narrowest desktop Task track and its remote project links.
+    browser.click('[data-slot="hangar-view-link"][data-view="archived"]')
+    const staleRow = `[data-slot="global-task-row"][data-host-stale="true"][data-run-id="${remoteRunId}"]`
+    browser.waitForFunction(`document.querySelector('${staleRow}') !== null`)
     browser.setViewport(1024, 900)
     browser.click('[data-slot="task-columns-trigger"]')
     browser.waitForFunction(`document.querySelector('[data-slot="popover-content"]') !== null`)
     for (const column of ['runner', 'branch']) browser.click(`[data-column-toggle="${column}"]`)
     dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
-    const staleRow = `[data-slot="global-task-row"][data-run-id="${liveRemoteId}"]`
     browser.waitForFunction(`document.querySelector('${staleRow} [data-slot="task-meta-line"]').scrollWidth > document.querySelector('${staleRow} [data-slot="task-meta-line"]').clientWidth`)
     for (const control of ['[data-slot="task-project"]']) {
       browser.evaluate(`document.querySelector('${staleRow} ${control}').focus()`)
       expect(browser.waitForValue(`(() => { const control = document.querySelector('${staleRow} ${control}'); const line = control.closest('[data-slot="task-meta-line"]'); const r = control.getBoundingClientRect(); const bounds = line.getBoundingClientRect(); return document.activeElement === control && r.left >= bounds.left - 1 && r.right <= bounds.right + 1 })()`)).toBe(true)
     }
+    browser.click('[data-slot="hangar-view-link"][data-view="active"]')
+    browser.waitForFunction(`document.querySelector('${stale}') !== null`)
     rmSync(downFile, { force: true })
-    browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
+    browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
   }, 120_000)
 })

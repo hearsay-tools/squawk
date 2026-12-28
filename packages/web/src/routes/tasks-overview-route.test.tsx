@@ -1,3 +1,4 @@
+import { readRow, viewLink, archiveTotal } from './hangar.testkit'
 import { AUTOMATIONS_FILTER, ago, run, tableRow as detailedTableRow } from './tasks-overview.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -17,7 +18,7 @@ import { ProjectFinishedRoute } from '@/routes/tasks-overview'
 afterEach(cleanup)
 
 // Route checks preserve row inclusion in the selected representation.
-const tableRow = (id: string) => detailedTableRow(id) ?? document.querySelector(`[data-slot="task-summary-row"][data-run-id="${id}"]`)
+const pageRow = (id: string) => readRow(id) ?? detailedTableRow(id) ?? document.querySelector(`[data-slot="task-summary-row"][data-run-id="${id}"]`)
 
 describe('ProjectFinishedRoute — wired to the app', () => {
   const fetchMock = vi.fn<typeof fetch>()
@@ -40,7 +41,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       if (url === '/api/v1/run-summaries') return new Response(JSON.stringify(runs), { status: 200 })
       if (url === '/api/v1/health') return new Response(JSON.stringify({ ...makeHealthResponse('boot'), capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
       if (url === '/api/v1/runs/archive-finished')
-        return new Response(JSON.stringify({ archived: 1 }), { status: 200 })
+        return new Response(JSON.stringify({ archived: 1, ids: ['d1'], pinnedIds: [] }), { status: 200 })
       return new Response('[]', { status: 200 })
     })
     return render(
@@ -72,8 +73,6 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     fireEvent.click(document.querySelector(`[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]`) as HTMLElement)
     await waitFor(() => expect(sidebarFilter().dataset.origin).toBe(origin))
   }
-  const overviewTab = (view: string) =>
-    document.querySelector(`[data-slot="overview-tab"][data-view="${view}"]`) as HTMLElement
   const sidebarRow = (id: string) => document.querySelector(`[data-slot="task-row"][data-run-id="${id}"]`)
 
   it('follows a link to a search that was typed and erased before the page wrote it (hearsay-tools/cezarion#1710)', async () => {
@@ -148,7 +147,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       fireEvent.change(box, { target: { value: '' } })
       rerender(tree({ ...destination, key: 'late-query' }, state))
       expect(box.value).toBe('')
-      expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
+      expect(viewLink('active')?.dataset.view).toBe('active')
       act(() => vi.advanceTimersByTime(250))
       expect(navigator.replace).toHaveBeenCalledTimes(2)
       expect(navigator.replace.mock.calls[1]![0].search).toBe('?archived=1')
@@ -178,13 +177,13 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 200+'))
-    // The Finished tab never asks for archived pages.
+    await waitFor(() => expect(viewLink('archived')?.textContent).toBe('Archive200+'))
+    // The read list never asks for archived pages.
     expect(asked.some((url) => url.includes('/run-summaries/archived'))).toBe(false)
-    fireEvent.click(overviewTab('archived'))
-    await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 201'))
+    fireEvent.click(viewLink('archived'))
+    await waitFor(() => expect(archiveTotal()?.textContent).toBe('Archived 201'))
     fireEvent.click(await screen.findByRole('button', { name: 'Show older archived' }))
-    await waitFor(() => expect(tableRow('oldest')).not.toBeNull())
+    await waitFor(() => expect(pageRow('oldest')).not.toBeNull())
     expect(screen.queryByRole('button', { name: 'Show older archived' })).toBeNull()
   })
 
@@ -209,72 +208,72 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter initialEntries={['/?archived=1']}><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 201'))
+    await waitFor(() => expect(archiveTotal()?.textContent).toBe('Archived 201'))
     fireEvent.click(await screen.findByRole('button', { name: 'Show older archived' }))
-    await waitFor(() => expect(tableRow('older-auto')).not.toBeNull())
-    await waitFor(() => expect(tableRow('older-auto')!.textContent).toContain('Nightly sweep'))
+    await waitFor(() => expect(pageRow('older-auto')).not.toBeNull())
+    await waitFor(() => expect(pageRow('older-auto')!.textContent).toContain('Nightly sweep'))
     expect(asked.some((url) => url.includes('/automations'))).toBe(false)
   })
 
-  it('keeps a tab switched while the typed search is still on its way to the URL (hearsay-tools/cezarion#1616)', async () => {
+  it('keeps the archive open while the typed search is still on its way to the URL (hearsay-tools/cezarion#1616)', async () => {
     renderApp([run({ id: 'act', title: 'Needle act', status: RUN_STATUS.done }), run({ id: 'arc', title: 'Needle arc', status: RUN_STATUS.done, archived: true })])
-    await waitFor(() => expect(tableRow('act')).not.toBeNull())
+    await waitFor(() => expect(pageRow('act')).not.toBeNull())
     vi.useFakeTimers()
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'Needle' } })
-    fireEvent.click(overviewTab('archived'))
-    expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(viewLink('archived'))
+    expect(viewLink('active')?.dataset.view).toBe('active')
     // The search reaches the URL after its debounce; that write must not restore the old view,
     // not even for one render.
-    const seen: (string | null)[] = []
-    const observer = new MutationObserver(() => seen.push(overviewTab('archived').getAttribute('aria-pressed')))
-    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] })
+    const seen: (string | undefined)[] = []
+    const observer = new MutationObserver(() => seen.push(viewLink('active')?.dataset.view))
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-view'] })
     await act(() => vi.advanceTimersByTimeAsync(800))
     observer.disconnect()
-    expect(seen.filter((pressed) => pressed !== 'true')).toEqual([])
-    expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
-    expect(tableRow('arc')).not.toBeNull()
+    expect(seen.filter(next => next !== 'active')).toEqual([])
+    expect(viewLink('active')?.dataset.view).toBe('active')
+    expect(pageRow('arc')).not.toBeNull()
   })
 
-  it('keeps the sidebar origin filter and the table Finished/Archived tabs independent', async () => {
+  it('keeps the sidebar origin filter and the Archive link independent', async () => {
     renderApp([
       run({ id: 'act', status: RUN_STATUS.done, pinned: true }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
       { ...run({ id: 'auto', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] },
     ])
-    await waitFor(() => expect(tableRow('act')).not.toBeNull())
+    await waitFor(() => expect(pageRow('act')).not.toBeNull())
     await waitFor(() => expect(sidebarFilter()).not.toBeNull())
     // Both lists hold every unarchived task, automation-created ones included.
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('auto')).not.toBeNull()
-    expect(tableRow('auto')).not.toBeNull()
-    expect(overviewTab('active').getAttribute('aria-pressed')).toBe('true')
+    expect(pageRow('auto')).not.toBeNull()
+    expect(viewLink('archived')?.dataset.view).toBe('archived')
     expect(sidebarFilter().dataset.origin).toBe('all')
 
-    fireEvent.click(overviewTab('archived'))
-    expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(viewLink('archived'))
+    expect(viewLink('active')?.dataset.view).toBe('active')
     expect(sidebarFilter().dataset.origin).toBe('all')
-    expect(tableRow('arc')).not.toBeNull()
-    expect(tableRow('act')).toBeNull()
+    expect(pageRow('arc')).not.toBeNull()
+    expect(pageRow('act')).toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('arc')).toBeNull()
 
     await pickSidebarOrigin('automations')
-    expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
-    expect(tableRow('arc')).not.toBeNull()
-    expect(tableRow('act')).toBeNull()
+    expect(viewLink('active')?.dataset.view).toBe('active')
+    expect(pageRow('arc')).not.toBeNull()
+    expect(pageRow('act')).toBeNull()
     expect(sidebarRow('auto')).not.toBeNull()
     expect(sidebarRow('act')).toBeNull()
     expect(sidebarRow('arc')).toBeNull()
 
     await pickSidebarOrigin('direct')
-    expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
-    expect(tableRow('arc')).not.toBeNull()
+    expect(viewLink('active')?.dataset.view).toBe('active')
+    expect(pageRow('arc')).not.toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('auto')).toBeNull()
     localStorage.clear()
   })
 
-  it('mounts the Finished/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
+  it('mounts the Archive link with the project name already before it (hearsay-tools/squawk#4433)', async () => {
     vi.setSystemTime(new Date('2026-07-20T12:00:00.000Z'))
     let releaseProjects!: () => void
     const projectsHeld = new Promise<void>((resolve) => { releaseProjects = resolve })
@@ -295,7 +294,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     // Record each header state the tabs ever showed in: a tab painted before the name would move.
     const shown = new Set<string>()
     const observer = new MutationObserver(() => {
-      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent ?? 'no name')
+      if (viewLink('archived')) shown.add(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent ?? 'no name')
     })
     observer.observe(document.body, { childList: true, subtree: true, characterData: true })
     try {
@@ -304,11 +303,11 @@ describe('ProjectFinishedRoute — wired to the app', () => {
           <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
         </QueryClientProvider>,
       )
-      await waitFor(() => expect(tableRow('act')).not.toBeNull())
-      expect(document.querySelector('[data-slot="tasks-header-status"]')?.getAttribute('aria-busy')).toBe('true')
-      expect(overviewTab('archived')).toBeNull()
+      await waitFor(() => expect(pageRow('act')).not.toBeNull())
+      expect(document.querySelector('[data-slot="archive-link-placeholder"]')?.getAttribute('aria-busy')).toBe('true')
+      expect(viewLink('archived')).toBeNull()
       releaseProjects()
-      await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+      await waitFor(() => expect(viewLink('archived')).not.toBeNull())
       await waitFor(() => expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar · Alpha'))
       expect([...shown]).toEqual(['Hangar · Alpha'])
       expect(document.querySelector('h1')?.textContent).toBe('Finished')
@@ -341,9 +340,10 @@ describe('ProjectFinishedRoute — wired to the app', () => {
           <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
         </QueryClientProvider>,
       )
-      await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      await waitFor(() => expect(pageRow('act')).not.toBeNull())
       expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
       await act(async () => { releaseHealth() })
+      fireEvent.click(await screen.findByRole('button', { name: 'Filter' }))
       await waitFor(() => expect(chips()).toBe('all,direct,automations'))
       expect([...shown]).toEqual(['all,direct,automations'])
     } finally { observer.disconnect() }
@@ -362,7 +362,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter initialEntries={['/?origin=automations']}><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(tableRow('act')).not.toBeNull())
+    await waitFor(() => expect(pageRow('act')).not.toBeNull())
     expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
   })
 
@@ -370,7 +370,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     ['a registry that fails and then never answers its retry', 'failing'],
     ['a registry without this project', 'unnamed'],
     ['a registry that never answers', 'silent'],
-  ] as const)('still mounts the Finished/Archived tabs, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
+  ] as const)('still mounts the Archive link, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
     let projectCalls = 0
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
@@ -391,12 +391,12 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       </QueryClientProvider>,
     )
     // bound: a silent registry holds the tabs for the header's 1 s scope wait.
-    await waitFor(() => expect(overviewTab('archived')).not.toBeNull(), { timeout: 5_000 })
-    expect(overviewTab('active')).not.toBeNull()
+    await waitFor(() => expect(viewLink('archived')).not.toBeNull(), { timeout: 5_000 })
+    expect(viewLink('archived').getAttribute('href')).toContain('archived=1')
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
   })
 
-  it('keeps tabs that mounted after a failed registry answer in place when the retry brings the name (hearsay-tools/squawk#4433)', async () => {
+  it('keeps the Archive link that mounted after a failed registry answer in place when the retry brings the name (hearsay-tools/squawk#4433)', async () => {
     let projectCalls = 0
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
@@ -415,12 +415,12 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+    await waitFor(() => expect(viewLink('archived')).not.toBeNull())
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
     // bound: TanStack's one retry waits 1 s before it asks again.
     await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined(), { timeout: 5_000 })
     await act(async () => undefined)
-    expect(overviewTab('archived')).not.toBeNull()
+    expect(viewLink('archived')).not.toBeNull()
     // A name inserted before mounted tabs would move them under a tap.
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
   })
@@ -440,13 +440,13 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         }
         return json(workspaceState)
       }
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'persisted', branch: 'feat/persisted' })])
+      if (url === '/api/v1/run-summaries') return json([run({ archived: true, id: 'persisted', branch: 'feat/persisted' })])
       return json({})
     })
 
     const first = render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/?archived=1']}>
           <SidebarOriginProvider>
             <ProjectFinishedRoute />
           </SidebarOriginProvider>
@@ -479,7 +479,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     first.unmount()
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/?archived=1']}>
           <SidebarOriginProvider>
             <ProjectFinishedRoute />
           </SidebarOriginProvider>
@@ -494,11 +494,12 @@ describe('ProjectFinishedRoute — wired to the app', () => {
 
   it('posts to /api/v1/runs/archive-finished and refetches the authoritative list', async () => {
     renderApp([run({ id: 'd1', status: RUN_STATUS.done })])
-    fireEvent.click(await screen.findByRole('button', { name: /Archive finished/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Archive read results/ }))
 
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(([path]) => String(path) === '/api/v1/runs/archive-finished')
       expect(posted?.[1]?.method).toBe('POST')
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ ids: ['d1'] })
     })
     // The doctrine: after the mutation, ask the endpoint again rather than trusting the cache.
     await waitFor(() => {
@@ -508,7 +509,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
   })
 
   it('archives a finished phone card with a swipe through the sidebar row archive, with Undo', async () => {
-    // Below md: the list renders cards, and a finished card swipes.
+    // Below md: a finished row swipes.
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
@@ -521,8 +522,8 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /><Toaster /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(document.querySelector('[data-slot="task-card"][data-run-id="d1"]')).not.toBeNull())
-    const card = document.querySelector('[data-slot="task-card"][data-run-id="d1"]')!
+    await waitFor(() => expect(document.querySelector('[data-slot="hangar-read-row"][data-run-id="d1"]')).not.toBeNull())
+    const card = document.querySelector('[data-slot="hangar-read-row"][data-run-id="d1"]')!
     fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
@@ -537,28 +538,31 @@ describe('ProjectFinishedRoute — wired to the app', () => {
   })
 
   it('keeps query and rows on archive failure and exposes a retryable action', async () => {
-    renderApp([run({ id: 'failure', title: 'Keep me' })])
-    await waitFor(() => expect(tableRow('failure')).not.toBeNull())
+    const rows = [run({ id: 'failure', title: 'Keep me' })]
+    renderApp(rows)
+    await waitFor(() => expect(pageRow('failure')).not.toBeNull())
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'Keep' } })
     fetchMock.mockImplementation(async input => String(input).replace('?archived=recent', '').endsWith('archive-finished')
       ? json({ error: 'Archive unavailable. Try again.' }, 503)
-      : json([]))
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
-    expect(await screen.findByText('Archive unavailable. Try again.')).not.toBeNull()
-    expect(tableRow('failure')).not.toBeNull()
+      : json(String(input).includes('/run-summaries') ? rows : []))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    expect(await screen.findByText(/Archive unavailable. Try again./)).not.toBeNull()
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/run-summaries')).length).toBeGreaterThan(1))
+    expect(pageRow('failure')).not.toBeNull()
     expect((screen.getByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement).value).toBe('Keep')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive finished 1' }).hasAttribute('disabled')).toBe(false))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Archive read results 1' }).hasAttribute('disabled')).toBe(false))
   })
 
   it('PATCHes a table rename to /api/v1/runs/:id and refetches the authoritative list', async () => {
-    renderApp([run({ id: 'rn1', title: 'Old name', status: RUN_STATUS.done })])
-    await waitFor(() => expect(tableRow('rn1')).not.toBeNull())
+    renderApp([run({ id: 'rn1', title: 'Old name', status: RUN_STATUS.done, archived: true })])
+    fireEvent.click(await screen.findByRole('link', { name: /Archive/ }))
+    await waitFor(() => expect(pageRow('rn1')).not.toBeNull())
 
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
     fireEvent.click(screen.getByRole('button', { name: 'Resource columns' }))
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
-    fireEvent.click(within(tableRow('rn1') as HTMLElement).getByRole('button', { name: 'Rename task' }))
-    const input = within(tableRow('rn1') as HTMLElement).getByLabelText('Task title')
+    fireEvent.click(within(pageRow('rn1') as HTMLElement).getByRole('button', { name: 'Rename task' }))
+    const input = within(pageRow('rn1') as HTMLElement).getByLabelText('Task title')
     fireEvent.change(input, { target: { value: 'New name' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 

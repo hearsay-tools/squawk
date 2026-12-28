@@ -78,12 +78,12 @@ export function LocationProbe() {
 
 export function renderOverview(
   props: Partial<ComponentProps<typeof TasksOverview>> = {},
-  detailed = true,
+  detailed = props.view === 'archived',
   repo?: { projectId: string; repoBase: string },
 ) {
   if (typeof window.matchMedia !== 'function') setOverviewDesktop(true)
   const onViewChange = props.onViewChange ?? vi.fn()
-  const onArchiveFinished = props.onArchiveFinished ?? vi.fn()
+  const onArchiveRead = props.onArchiveRead ?? vi.fn()
   const onRename = props.onRename ?? vi.fn()
   const overview = (
             <TasksOverview
@@ -94,7 +94,7 @@ export function renderOverview(
               expandedColumns={{ branch: true }}
               {...props}
               onViewChange={onViewChange}
-              onArchiveFinished={onArchiveFinished}
+              onArchiveRead={onArchiveRead}
               onRename={onRename}
             />
   )
@@ -122,7 +122,7 @@ export function renderOverview(
     </QueryClientProvider>
   )
   if (detailed) { fireEvent.click(screen.getByRole("button", { name: "Columns" })); fireEvent.click(screen.getByRole("button", { name: "Resource columns" })); fireEvent.keyDown(document.activeElement!, { key: "Escape" }) }
-  return { ...utils, onViewChange, onArchiveFinished, onRename }
+  return { ...utils, onViewChange, onArchiveRead, onRename }
 }
 
 export const location = () => screen.getByTestId('location').textContent
@@ -132,3 +132,9 @@ export const tableRow = (id: string) => document.querySelector(`[data-slot="task
 export const card = (id: string) => document.querySelector(`[data-slot="task-card"][data-run-id="${id}"]`)
 
 export const cellsOf = (id: string): string[] => [...(tableRow(id)?.querySelectorAll('[role=cell]') ?? [])].map((td) => td.textContent ?? '')
+
+/** The two table layouts and the phone cards live in the archive. */
+export function renderArchive(props: Parameters<typeof renderOverview>[0] = {}, detailed = true, repo?: Parameters<typeof renderOverview>[2]) {
+  const runs = props.runs?.map(row => ({ ...row, archived: true }))
+  return renderOverview({ ...props, runs, view: 'archived' }, detailed, repo)
+}

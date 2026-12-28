@@ -61,6 +61,24 @@ An open task has no tab bar. When other tasks of the project need you, their
 number is beside the back button. Tap it to open Tower. It is hidden while the
 keyboard is open.
 
+## Read results on Hangar
+
+Hangar puts unread results first. Below them, **Read results** lists pinned tasks
+first, then the most recent finishes. Cancelled tasks appear here too. Tap a
+row to open the task, or tap **⋯** on the row to pin it, mark it unread or
+archive it. You cannot mark a cancelled task unread.
+
+Search and **Filter** narrow both lists. The count on the tab stays the same.
+To archive the matching read results, tap **⋯** beside search, then **Archive
+read results**. A task that has become unread stays. So does one with an open
+card or a card answer still on its way. The action skips offline hosts. If one
+project fails, the notice names it. **Undo** restores the tasks that the other
+projects confirmed, with their pins. Archiving or restoring a parent also
+archives or restores its workers.
+
+Tap **Archive** beside **Read results** to see the archived tasks. **Results**
+takes you back.
+
 ## Gestures
 
 | Gesture | Where | What it does |
@@ -68,7 +86,7 @@ keyboard is open.
 | Pull down | A list screen, scrolled to the top | Refreshes the live data without a page reload. |
 | Swipe right from the left edge | An open task or one of its commits, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
 | Swipe down | A bottom sheet, such as **Ground** | Closes the sheet. |
-| Swipe left | A finished task in the task list of a project or of **All projects** | Shows **Archive**. A long swipe archives the task. |
+| Swipe left | A read result on Hangar, in a project or **All projects** | Shows **Archive**. A long swipe archives the task. |
 
 A gesture that starts in a text field or in an area that scrolls sideways does
 nothing.

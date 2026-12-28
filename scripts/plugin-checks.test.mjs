@@ -167,3 +167,10 @@ test('the limits of the script end before the limit of the CI job', () => {
   const plugins = readPlugins(readFileSync(join(import.meta.dirname, '../.github/plugin-checks.json'), 'utf8'));
   assert.ok(plugins.length * perPlugin + 5 <= job['timeout-minutes'], `${plugins.length} plugins, ${perPlugin} min for each, and 5 min for the setup`);
 });
+
+test('the build and plugin job budgets together fit inside the merge queue timeout', () => {
+  const admission = readFileSync(join(import.meta.dirname, '../.github/scripts/merge-queue-admission.cjs'), 'utf8');
+  const queueMinutes = Number(admission.match(/check_response_timeout_minutes !== (\d+)/)[1]);
+  const minutes = jobs['build-and-package']['timeout-minutes'] + job['timeout-minutes'];
+  assert.ok(minutes < queueMinutes, `build and plugins need ${minutes} min, queue allows ${queueMinutes}`);
+});

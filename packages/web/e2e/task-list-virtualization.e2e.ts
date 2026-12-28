@@ -8,11 +8,8 @@ import { pathShown, searchShown } from './route-shown'
 let fixture: Awaited<ReturnType<typeof createTabFixture>>
 let browser: AgentBrowser
 beforeAll(async () => {
-  fixture = await createTabFixture(process.cwd(), { taskList: 'project', taskListSizes: { active: 150, archived: 0, projects: 1 } })
+  fixture = await createTabFixture(process.cwd(), { taskList: 'project', taskListSizes: { active: 150, archived: 150, projects: 1 } })
   browser = AgentBrowser.open(`task-list-virtual-${process.pid}`)
-  browser.setViewport(1440, 900)
-  browser.goto(`${fixture.origin}/p/boot/finished?tasks=virtual`)
-  browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-slot="task-summary-row"]') !== null`)
 })
 afterAll(async () => { browser?.close(); await fixture?.stop() })
 
@@ -33,6 +30,9 @@ function expectEveryFrame(browser: AgentBrowser, top: number) {
 }
 
 it('bounds rows, preserves focused controls and expansion, and follows pathname scroll rules', () => {
+  browser.setViewport(1440, 900)
+  browser.goto(`${fixture.origin}/p/boot/finished?tasks=virtual&archived=1`)
+  browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-slot="task-summary-row"]') !== null`)
   const count = browser.waitForValue(`document.querySelectorAll('[data-slot="task-summary-row"]').length`) as number
   expect(count).toBeGreaterThan(0)
   expect(count).toBeLessThan(150)
@@ -87,7 +87,7 @@ it('bounds rows, preserves focused controls and expansion, and follows pathname 
   browser.click(`${row} button[aria-label="Cancel rename"]`)
   // The measurement override is a query change: it must retain the page offset.
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=500`)
-  browser.evaluate(`history.replaceState(null,'','?tasks=flat');window.dispatchEvent(new PopStateEvent('popstate'))`)
+  browser.evaluate(`history.replaceState(null,'','?tasks=flat&archived=1');window.dispatchEvent(new PopStateEvent('popstate'))`)
   browser.waitForFunction(`document.querySelector('[data-virtualized="false"]') !== null`)
   expect(browser.waitForValue(`document.querySelector('[data-slot="main"]').scrollTop`)).toBeGreaterThan(0)
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=0`)
@@ -99,21 +99,22 @@ it('bounds rows, preserves focused controls and expansion, and follows pathname 
 it.each([undefined, 'Tab task 130'])('keeps the first visible row anchored after insertion above it (%s)', async (beforeTitle) => {
   browser.setViewport(1440, 900)
   browser.goto(`${fixture.origin}/p/boot/finished?tasks=virtual`)
-  browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-slot="task-summary-row"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-slot="hangar-read-row"]') !== null`)
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=6500`)
-  const firstVisible = `(() => { const owner=document.querySelector('[data-slot="main"]'); const edge=owner.getBoundingClientRect().top; const row=[...document.querySelectorAll('[data-slot="task-summary-row"]')].find(row=>row.getBoundingClientRect().bottom>edge && row.getBoundingClientRect().top<edge+owner.clientHeight); return row ? {id:row.dataset.runId,top:row.getBoundingClientRect().top} : null })()`
+  const firstVisible = `(() => { const owner=document.querySelector('[data-slot="main"]'); const edge=owner.getBoundingClientRect().top; const row=[...document.querySelectorAll('[data-slot="hangar-read-row"]')].find(row=>row.getBoundingClientRect().bottom>edge && row.getBoundingClientRect().top<edge+owner.clientHeight); return row ? {id:row.dataset.runId,top:row.getBoundingClientRect().top} : null })()`
   const before = waitForSettledSample(browser, firstVisible) as { id: string; top: number }
-  const count = browser.waitForValue(`Number(document.querySelector('[data-slot="tasks-summary"] [role="table"]').getAttribute('aria-rowcount'))`) as number
+  const count = `Number(document.querySelector('[data-slot="archive-read-results"]')?.textContent.replace('Archive read results', '').trim())`
+  const initial = browser.waitForValue<number>(count, n => n >= 150)
   await fixture.control({ insertTask: { title: `Inserted ${beforeTitle ?? 'prepend'}`, beforeTitle } })
-  browser.waitForFunction(`Number(document.querySelector('[data-slot="tasks-summary"] [role="table"]').getAttribute('aria-rowcount')) === ${count + 1} && window.__cezIdle && !document.querySelector('[data-slot="task-summary-row"][data-status="queued"]')`)
-  const after = waitForSettledSample(browser, `(() => { const row=document.querySelector('[data-slot="task-summary-row"][data-run-id="${before.id}"]');return row ? {id:row.dataset.runId,top:row.getBoundingClientRect().top} : null })()`) as { id: string; top: number }
+  browser.waitForFunction(`${count} === ${initial + 1} && window.__cezIdle && !document.querySelector('[data-slot="hangar-read-row"][data-status="queued"]')`)
+  const after = waitForSettledSample(browser, `(() => { const row=document.querySelector('[data-slot="hangar-read-row"][data-run-id="${before.id}"]');return row ? {id:row.dataset.runId,top:row.getBoundingClientRect().top} : null })()`) as { id: string; top: number }
   expect(after.id).toBe(before.id)
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2)
 })
 
 it('renders global tasks as shared mobile cards on phones and table columns on desktop', () => {
   browser.setViewport(390, 844)
-  browser.goto(`${fixture.origin}/finished?tasks=virtual`)
+  browser.goto(`${fixture.origin}/finished?tasks=virtual&archived=1`)
   browser.waitForFunction(`document.querySelector('[data-density="card"] [data-slot="global-task-row"]') !== null`)
   browser.setViewport(1440, 900)
   browser.waitForFunction(`document.querySelector('[data-slot="global-tasks-table"] [role="table"]') !== null`)
@@ -154,13 +155,14 @@ it.each([['summary', 2], ['detailed', 2], ['phone', 34], ['global', 8]] as const
     browser.setViewport(presentation === 'phone' ? 360 : 1440, presentation === 'phone' ? 640 : 900)
     browser.goto(`${archived.origin}${presentation === 'global' ? '/finished' : '/p/boot/finished'}?tasks=virtual`)
     browser.waitForFunction(`document.querySelector('[data-view="archived"]') !== null && window.__cezIdle`)
+    browser.click('[data-view="archived"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-total"]')?.getAttribute('aria-current') === 'page'`)
     if (presentation === 'detailed') {
       browser.click('[data-slot="task-columns-trigger"]')
       browser.click('[data-slot="popover-content"] button')
-      browser.press('Escape')
+      // Escape restores focus to Columns. Finish that scroll before measuring the footer.
+      dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
     }
-    browser.click('[data-view="archived"]')
-    browser.waitForFunction(`document.querySelector('[data-view="archived"]')?.getAttribute('aria-pressed') === 'true'`)
     const footer = presentation === 'global' ? '[data-slot="task-list-items"]' : '[data-route="finished"] button.self-center'
     browser.waitForFunction(`document.querySelector('${footer}') !== null && window.__cezIdle`)
     const before = browser.evaluate(`(() => {const e=document.querySelector('${footer}');e.scrollIntoView({block:'end'});return e.getBoundingClientRect().bottom})()`) as number
@@ -218,8 +220,8 @@ it.each([['project', 1440, 900], ['project', 360, 640], ['global', 1440, 900], [
     browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-run-id]') !== null && window.__cezIdle`)
     const route = `[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"]`
     // Deep inside Finished, but never at the end of the page: at the maximum scroll no position can
-    // hold the anchor while a row above it grows. Global goes halfway into its 63px-row group.
-    browser.evaluate(`(() => {const owner=document.querySelector('[data-slot="main"]'),group=document.querySelector('${route} [data-bucket="Finished"]');owner.scrollTop+=group.getBoundingClientRect().top-owner.getBoundingClientRect().top+${scope === 'global' ? 'group.getBoundingClientRect().height/2' : 6500}})()`)
+    // hold the anchor while a row above it grows. Global goes halfway down the read list.
+    browser.evaluate(`(() => {const owner=document.querySelector('[data-slot="main"]'),group=document.querySelector('${route} [data-slot="hangar-read"]');owner.scrollTop+=group.getBoundingClientRect().top-owner.getBoundingClientRect().top+${scope === 'global' ? 'group.getBoundingClientRect().height/2' : 6500}})()`)
     const sample = `(() => {const owner=document.querySelector('[data-slot="main"]'),edge=owner.getBoundingClientRect().top;const rows=[...document.querySelectorAll('${route} [data-run-id]')].filter(e=>e.getBoundingClientRect().bottom>edge&&e.getBoundingClientRect().top<edge+owner.clientHeight);return rows.length>1?{id:rows[0].dataset.runId,top:rows[0].getBoundingClientRect().top,move:rows[rows.length-1].dataset.runId,project:rows[rows.length-1].dataset.project}:null})()`
     const before = waitForSettledSample(browser, sample) as { id: string; top: number; move: string; project?: string }
     // Room to scroll by the moved row, or the anchor could not hold.
@@ -237,20 +239,20 @@ it.each([
   ['project', 1440, 900, 'fold'], ['project', 360, 640, 'fold'],
   ['global', 1440, 900, 'fold'], ['global', 360, 640, 'fold'],
   ['global', 1440, 900, 'storage'], ['project', 360, 640, 'storage'],
-] as const)('collapses %s Finished group at %s x %s via %s', async (scope, width, height, change) => {
-  const large = await createTabFixture(process.cwd(), { taskList: scope, taskListSizes: { active: 310, archived: 0, projects: scope === 'global' ? 3 : 1 } })
+] as const)('collapses %s Archived group at %s x %s via %s', async (scope, width, height, change) => {
+  const large = await createTabFixture(process.cwd(), { taskList: scope, taskListSizes: { active: 0, archived: 310, projects: scope === 'global' ? 3 : 1 } })
   try {
     browser.setViewport(width, height)
-    browser.goto(`${large.origin}${scope === 'project' ? '/p/boot/finished' : '/finished'}?tasks=virtual`)
+    browser.goto(`${large.origin}${scope === 'project' ? '/p/boot/finished' : '/finished'}?tasks=virtual&archived=1`)
     const route = `[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"]`
-    const group = `${route} [data-bucket="Finished"]`
+    const group = `${route} [data-bucket="Archived"]`
     browser.waitForFunction(`document.querySelector('${group} [data-run-id]') !== null && window.__cezIdle`)
-    if (change === 'storage') browser.evaluate(`localStorage.setItem('cez-task-list-folds',JSON.stringify({[JSON.stringify([${JSON.stringify(scope === 'global' ? 'global' : 'project:boot')},'active','Finished'])]:true}));window.dispatchEvent(new StorageEvent('storage',{key:'cez-task-list-folds'}))`)
+    if (change === 'storage') browser.evaluate(`localStorage.setItem('cez-task-list-folds',JSON.stringify({[JSON.stringify([${JSON.stringify(scope === 'global' ? 'global' : 'project:boot')},'archived','Archived'])]:true}));window.dispatchEvent(new StorageEvent('storage',{key:'cez-task-list-folds'}))`)
     else browser.evaluate(`document.querySelector('${group} [data-slot="status-group-toggle"]').click()`)
     browser.waitForFunction(`document.querySelector('${group} [data-slot="status-group-toggle"]').getAttribute('aria-expanded') === 'false'`)
     expect(browser.count(`${group} [data-run-id]`)).toBe(0)
   } finally {
-    // Folds persist per origin; a later fixture on a reused port would load with Finished folded.
+    // Folds persist per origin; a later fixture on a reused port would load with Archived folded.
     try { browser.evaluate(`localStorage.removeItem('cez-task-list-folds')`) } finally { await large.stop() }
   }
 })

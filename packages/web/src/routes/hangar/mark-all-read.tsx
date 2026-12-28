@@ -7,6 +7,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { settleAll } from '@/lib/settle-all'
 import { cn } from '@/lib/utils'
 import { hostIsOffline, type Result } from './hangar-model'
 import { readResultAgain } from './use-result-writes'
@@ -26,23 +27,6 @@ function refusal(rows: readonly Result[], answers: readonly PromiseSettledResult
   return `Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.${rest}`
 }
 
-const PARALLEL_WRITES = 4
-
-/** Runs one write for each row, a few at a time, so the other requests of the page still get
- *  through. The answers are in the order of the rows. */
-async function settleAll(rows: readonly Result[], write: (row: Result) => Promise<unknown>) {
-  const answers: PromiseSettledResult<unknown>[] = []
-  const queue = rows.entries()
-  const work = async () => {
-    for (const [index, row] of queue) {
-      const [answer] = await Promise.allSettled([write(row)])
-      answers[index] = answer
-    }
-  }
-  await Promise.all(Array.from({ length: PARALLEL_WRITES }, work))
-  return answers
-}
-
 /** Marks exactly the results that the user saw, one request each: a result that finishes meanwhile
  *  stays unread. A host that is offline takes no part. */
 export function useMarkAllRead(shown: readonly Result[], all: readonly Result[]) {
@@ -52,6 +36,14 @@ export function useMarkAllRead(shown: readonly Result[], all: readonly Result[])
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [accepted, setAccepted] = React.useState<readonly string[]>([])
+  // Keep the mark for the frame's first render without its result, then let it go.
+  // Mark unread can bring back the same finish. Its next removal is a different action.
+  React.useEffect(() => {
+    if (!accepted.length) return
+    const unread = new Set(all.map(row => row.key))
+    const remaining = accepted.filter(key => unread.has(key))
+    if (remaining.length !== accepted.length) setAccepted(remaining)
+  }, [accepted, all])
   const rows = shown.filter(row => !hostIsOffline(row))
   const mark = async (taken: readonly Result[]) => {
     if (pending || taken.length === 0) return
@@ -99,7 +91,7 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
     setAsking(true)
   }
   return <>
-    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className={cn('-my-px -mr-1 ml-auto px-1', OFF)} aria-disabled={pending} aria-busy={pending}
+    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className={cn('-my-px px-1', OFF)} aria-disabled={pending} aria-busy={pending}
       onClick={press}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>

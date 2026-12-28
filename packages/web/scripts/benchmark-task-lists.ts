@@ -1,6 +1,8 @@
 /** Production task-list workload for hearsay-tools/cezarion#2732.
  * node --import tsx packages/web/scripts/benchmark-task-lists.ts --build-root DIR --build --output FILE
  * --quick runs one repetition and one viewport for harness diagnostics only.
+ * Active cases measure the Hangar read list (representation: results), not the former table.
+ * The detailed active case returns from a resource table; grouped URLs affect only the archive.
  * The profiling alias and DevTools hook exist only in this harness.
  */
 import { createHash } from 'node:crypto'
@@ -72,7 +74,7 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
   // React's profiling build records actualDuration when a DevTools consumer is installed before boot.
   const probe = `(() => {
     const state = window.__taskListProbe = {renderedRows:[], commits:[], longTasks:[], events:[], frames:[], root:null};
-    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {supportsFiber:true, inject:()=>1, onCommitFiberUnmount(){}, onPostCommitFiberRoot(){}, onCommitFiberRoot(id,root){state.root=root;state.commits.push(root.current.actualDuration);let count=0;const visit=n=>{if(!n)return;const slot=n.memoizedProps?.['data-slot'];if(n.actualDuration>0){if(['task-summary-row','task-table-row','task-card','global-task-row'].includes(slot))count++;visit(n.child)}visit(n.sibling)};visit(root.current);state.renderedRows.push(count)}};
+    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {supportsFiber:true, inject:()=>1, onCommitFiberUnmount(){}, onPostCommitFiberRoot(){}, onCommitFiberRoot(id,root){state.root=root;state.commits.push(root.current.actualDuration);let count=0;const visit=n=>{if(!n)return;const slot=n.memoizedProps?.['data-slot'];if(n.actualDuration>0){if(['hangar-read-row','task-summary-row','task-table-row','task-card','global-task-row'].includes(slot))count++;visit(n.child)}visit(n.sibling)};visit(root.current);state.renderedRows.push(count)}};
     for (const [type,key] of [['longtask','longTasks'],['event','events']]) {
       try { new PerformanceObserver(list=>state[key].push(...list.getEntries().map(e=>({name:e.name,ms:e.duration})))).observe({type,buffered:true,durationThreshold:16}) } catch {}
     }
@@ -119,7 +121,7 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
         const until = async (expression: string) => pollFor(async () => await evaluate(`Boolean(${expression})`) || undefined, () => `Not ready: ${expression}`, { timeoutMs: 60_000, intervalMs: 100, tries: 600 })
         const click = async (expression: string) => {
           // Keep the same logical control even if virtua remounts an overscan row.
-          await evaluate(`(()=>{const p=window.__taskListProbe,e=${expression};p.clickTarget=e;p.clickIdentity={item:e?.closest('[data-task-item]')?.dataset.taskItem,label:e?.getAttribute('aria-label'),tag:e?.tagName};return true})()`)
+          await evaluate(`(()=>{const p=window.__taskListProbe,e=${expression};p.clickTarget=e;e?.scrollIntoView({block:'center'});p.clickIdentity={item:e?.closest('[data-task-item]')?.dataset.taskItem,label:e?.getAttribute('aria-label'),tag:e?.tagName};return true})()`)
           let previous = '', stableSince = 0
           const point = await pollFor(async () => {
             const sample = await evaluate(`(()=>{
@@ -129,7 +131,7 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
                 p.clickTarget=[...(row?.querySelectorAll('[aria-label]')??[])].find(e=>e.tagName===id.tag && e.getAttribute('aria-label')===id.label);
               }
               const e=p.clickTarget;if(!e?.isConnected || window.__cezIdle!==true || document.fonts.status!=='loaded')return null;
-              e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();
+              const r=e.getBoundingClientRect();
               const x=r.x+r.width/2,y=r.y+r.height/2;
               return e.contains(document.elementFromPoint(x,y)) ? {x,y,width:r.width,height:r.height} : null;
             })()`)
@@ -144,16 +146,17 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           await page('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
           await page('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
         }
-        const button = (text: string) => text === 'Archived'
-          ? `document.querySelector('[data-route] button[data-view=archived]')`
-          : `[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===${JSON.stringify(text)})`
+        const button = (text: string) => `[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===${JSON.stringify(text)})`
+        const viewLink = (view: string) => `document.querySelector('a[data-slot="hangar-view-link"][data-view="${view}"]')`
+        const ready = `document.querySelector('[data-slot="hangar-read-row"]') && ${viewLink('archived')} && window.__cezIdle`
         await page('Page.enable')
         await page('Page.addScriptToEvaluateOnNewDocument', { source: probe })
         await request('Target.activateTarget', { targetId })
+        const openArchive = async () => {
+          await click(viewLink('archived'))
+          await until(`new URLSearchParams(location.search).get('archived')==='1' && document.querySelector('[data-slot="archive-total"][aria-current="page"]') && document.querySelector('[data-slot="task-list-items"] [data-run-id]') && window.__cezIdle`)
+        }
         const loadAllArchived = async () => {
-          await click(button('Archived'))
-          await until(`(${button('Archived')})?.getAttribute('aria-pressed')==='true'`)
-          if (scope !== 'project') return
           await until(`!!(${button('Show older archived')}) || document.querySelector('[data-slot="tasks-result-count"]')?.textContent.includes('${values.smoke ? 5 : 1000}')`)
           while (await evaluate(`!!(${button('Show older archived')})`)) {
             const prior = await evaluate(`document.querySelector('[data-slot="tasks-result-count"]').textContent`)
@@ -167,6 +170,37 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           const at = performance.now(); await click(selector); await frame()
           return { name, elapsedMs: performance.now() - at }
         }
+        const selectView = async ({ setting, view, width, height }: { setting: string; view: string; width: number; height: number }) => {
+          const interactions = []
+          const resize = () => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+          const detailed = setting === 'detailed'
+          if (!detailed) await resize()
+          if (detailed || view === 'archived') {
+            const at = performance.now()
+            await openArchive()
+            interactions.push({ name: 'Archive link', elapsedMs: performance.now() - at })
+          }
+          if (detailed) {
+            // Columns exists only in the desktop archive. Choose it there before the phone resize.
+            const at = performance.now()
+            await click(button('Columns')); await click(button('Resource columns'))
+            await page('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 })
+            await page('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 })
+            await until(`!document.querySelector('[data-slot="popover-content"]') && document.activeElement?.matches('[data-slot="task-columns-trigger"]') && document.querySelector('[data-presentation="resources"]')`)
+            interactions.push({ name: 'Resource columns setting', elapsedMs: performance.now() - at })
+            await resize()
+            if (view === 'active') {
+              await click(viewLink('active'))
+              await until(ready)
+            }
+          }
+          if (view === 'archived' && scope === 'project') {
+            const at = performance.now()
+            await loadAllArchived()
+            interactions.push({ name: 'Archive paging', elapsedMs: performance.now() - at })
+          }
+          return interactions
+        }
         for (const testCase of casesFor(scope)) {
           const { repetition, width, height, setting, view, tier } = testCase
           report.pendingCase = { scope, ...testCase }; save()
@@ -176,23 +210,13 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           stopMemory = startMemoryProbe(fixture.server.pid!, browserPids)
           await page('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
           await page('Page.navigate', { url: `${fixture.origin}${scope === 'project' ? '/p/boot/finished' : '/finished'}?tasks=${tier}${setting === 'grouped' ? '&group=project' : ''}` })
-          await until(`document.querySelector('[data-slot="${scope === 'project' ? 'task-summary-row' : 'global-task-row'}"]')`)
+          await until(ready)
           await until(`window.__cezIdle === true && document.fonts.status === 'loaded'`)
           await evaluate('window.__taskListProbe.commits=[];window.__taskListProbe.longTasks=[];window.__taskListProbe.events=[]')
-          const settingAt = performance.now()
-          if (setting === 'detailed') {
-            await click(button('Columns')); await click(button('Resource columns'))
-            await page('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', windowsVirtualKeyCode: 27 })
-            await page('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 })
-            await until(`!document.querySelector('[data-slot="popover-content"]') && document.activeElement?.matches('[data-slot="task-columns-trigger"]')`)
-          }
-          await page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+          const interactions = await selectView(testCase)
           await frame()
           await until('window.__taskListProbe.root')
           for (const process of (await request('SystemInfo.getProcessInfo')).processInfo) browserPids.add(process.id)
-          await evaluate('window.__taskListProbe.commits=[];window.__taskListProbe.renderedRows=[]')
-          const interactions: any[] = setting === 'detailed' ? [{ name: 'Resource columns setting', elapsedMs: performance.now() - settingAt }] : []
-          if (view === 'archived') { const at = performance.now(); await loadAllArchived(); interactions.push({ name: scope === 'global' ? 'Archived tab' : 'Archived tab and paging', elapsedMs: performance.now() - at }) }
           await evaluate('window.__taskListProbe.commits=[];window.__taskListProbe.renderedRows=[]')
           const streamAt = performance.now()
           const startPublished = (await fixture.control({ summaryStreaming: true })).published
@@ -202,7 +226,8 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
           const sample = await evaluate(`(()=>{
             const s=window.__taskListProbe;let fibers=0;const visit=n=>{if(!n)return;fibers++;visit(n.child);visit(n.sibling)};visit(s.root.current);
             const route=document.querySelector('[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"]');
-            return {mountedRows:route.querySelectorAll('[data-slot=task-summary-row],[data-slot=task-table-row],[data-slot=task-card],[data-slot=global-task-row]').length,rowsWithRunId:route.querySelectorAll('[data-run-id]').length,allMountedRows:document.querySelectorAll('[data-run-id]').length,domNodes:document.querySelectorAll('*').length,fibers,commits:s.commits,renderedRows:s.renderedRows,longTasks:s.longTasks,eventTiming:s.events,representation:route.querySelector('[data-slot="task-cards"]')?.getClientRects().length?'cards':route.dataset.presentation};
+            const rows = route.dataset.presentation === 'results' ? '[data-slot=hangar-read-row]' : '[data-slot=task-summary-row],[data-slot=task-table-row],[data-slot=task-card],[data-slot=global-task-row]';
+            return {mountedRows:route.querySelectorAll(rows).length,rowsWithRunId:route.querySelectorAll('[data-run-id]').length,allMountedRows:document.querySelectorAll('[data-run-id]').length,domNodes:document.querySelectorAll('*').length,fibers,commits:s.commits,renderedRows:s.renderedRows,longTasks:s.longTasks,eventTiming:s.events,representation:route.querySelector('[data-slot="task-cards"]')?.getClientRects().length?'cards':route.dataset.presentation};
           })()`)
           const api: number[] = []
           for (let i = 0; i < 10; i++) { const at = performance.now(); const response = await fetch(`${fixture.origin}/api/v1/projects`); await response.arrayBuffer(); if (!response.ok) throw new Error(`API ${response.status}`); api.push(performance.now() - at) }
@@ -214,7 +239,7 @@ export async function runTaskListsBenchmark(values: TaskListBenchmarkOptions = {
             await page('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', windowsVirtualKeyCode: 27 })
             await until(`!document.querySelector('[data-slot="task-telemetry-popover"]')`)
           }
-          const search = `document.querySelector('input[aria-label="Search tasks"],input[placeholder*="Search"]')`
+          const search = `document.querySelector('[data-route] input[aria-label^="Search tasks"]')`
           if (await evaluate(`!!(${search})`)) {
             const at = performance.now(); await click(search); await page('Input.insertText', { text: 'Tab task' }); await frame()
             interactions.push({ name: 'Search typing', elapsedMs: performance.now() - at })

@@ -804,6 +804,11 @@ gate, start options, a start note, and functions that run when the process exits
 method of `AgentSession`, extend `AcpAgentSession`, as
 `packages/cezar/src/runners/antigravity/antigravity-session.ts` does.
 
+If the CLI opens a session before it finishes setup, implement `beforeConfigure(signal, sessionId)`.
+Squawk waits for this check on new and resumed sessions before it sets the mode or sends input.
+Check the actual session ID, set a time limit and release resources when the signal aborts. Reject
+if setup fails. If the check enforces a tool grant, also refuse to start on older hosts that skip it.
+
 `facts.ts` and `spec-support.ts` load when Squawk starts, so they must not import `/acp`. Spread
 `ACP_SESSION_FACTS` and `ACP_SESSION_SPEC_SUPPORT` from `@hearsay-tools/squawk/plugin` there.
 
@@ -916,12 +921,17 @@ control-character-free plain text rendered as text.
   projects `RunSummary.cockpitFilters` in memory; if a predicate throws on a run, that run is
   marked `cockpitFilterUnknown: true` and excluded from `direct` and that filter's bulk sweeps.
   With no active plugin filters, the origin filter strip hides automatically.
+  On Hangar, **Archive read results** uses the filtered list instead of sending a filter.
+  It sends `{ ids: string[] }` to `POST /runs/archive-finished`, without `scope` or `filter`.
+  Each request names 1 to 1,000 tasks in one project. The server checks that each task
+  is still read and eligible after it claims the family. `ids` and `pinnedIds` in the reply
+  name the parent tasks for Undo; `archived` also counts workers.
 - **`registerCockpitTaskRowLabel({ id, order, enabled?, prepare })`** projects batch task-row
   labels onto `RunSummary.cockpitRowLabels` (max 4 per row, sorted by `(order, id)`) with zero
   extra client HTTP requests. Sync `prepare(project, env)` runs once per project (open or cold)
   per list response and returns `(run) => { text, icon?, title?, sidebarMark?, sidebarOnly?, searchText? } | null`
   (`text` <= 80 chars, `icon` <= 80 chars, `title` <= 160 chars, `searchText` <= 160 chars). Labels
-  power task-table pills, marks in the task list beside a thread (`sidebarMark: true`), and list search text. Call
+  power archive table pills, marks in the task list beside a thread (`sidebarMark: true`), and list search text. Call
   `context.notifyCockpitTaskRowLabelsChanged(projectId)` to refresh open lists after entity renames.
 - **`registerCockpitPageAction({ id, page, label, order, target, enabled? })`** adds action
   links published in `health.cockpitPageActions` (max 8 per page, sorted by `(order, id)`).

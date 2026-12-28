@@ -1170,8 +1170,8 @@ jobs:
     needs: [change-surface, build-and-package]
     if: ${{ !cancelled() && needs.build-and-package.result == 'success' && needs.change-surface.outputs.surface == 'full-matrix' }}
     runs-on: ubuntu-24.04
-    # The limits in scripts/plugin-checks.mjs end first and say what to do: 23 min for one plugin.
-    timeout-minutes: 30
+    # The limits in scripts/plugin-checks.mjs end first and say what to do: 11 min per plugin, plus setup.
+    timeout-minutes: 27
     permissions:
       contents: read
     steps:

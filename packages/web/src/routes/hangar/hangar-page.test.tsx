@@ -1,5 +1,6 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
 import type { ApiRun, HostRunsIndexState, RunSummary } from '@open-mercato/cezar-api-client'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
@@ -60,6 +61,7 @@ function patch(id: string, hostId: string | undefined, change: Partial<Task>) {
 }
 const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
   read: () => ({ seenAt: SEEN }),
+  unread: () => ({ seenAt: undefined }),
   archive: body => ({ archived: body.archived === true, pinned: false }),
   pin: body => ({ pinned: body.pinned === true }),
   continue: () => ({ status: RUN_STATUS.running, finishedAt: undefined }),
@@ -68,7 +70,11 @@ const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
 function startCockpit(list: Task[]) {
   tasks = list
   api = installApiRoutes([
-    { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|archive|pin|continue)$/, respond: ({ url, body }, match) => {
+    { method: 'POST', path: /\/p\/acme\/runs\/archive-finished$/, respond: ({ body, url }) => {
+      const { ids } = body as { ids: string[] }
+      return gate?.(url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
+    } },
+    { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|unread|archive|pin|continue)$/, respond: ({ url, body }, match) => {
       const answer = gate?.(url)
       const act = () => {
         const result = patch(match![2]!, match![1], NEXT[match![3]!]!((body ?? {}) as Record<string, unknown>))
@@ -144,7 +150,14 @@ const frame = () => document.querySelector<HTMLElement>('[data-slot="hangar-resu
 const openId = () => frame()?.dataset.runId
 const closedRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="hangar-result-row"]')]
 const row = (id: string) => closedRows().find(item => item.dataset.runId === id)!
-const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="task-summary-row"][data-run-id="${id}"], [data-slot="global-task-row"][data-run-id="${id}"]`).length
+const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="hangar-read-row"][data-run-id="${id}"]`).length
+const readRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="hangar-read-row"]')]
+const readRow = (id: string) => readRows().find(item => item.dataset.runId === id)!
+const openMenu = async (id: string) => {
+  const trigger = within(readRow(id)).getByRole('button')
+  fireEvent.keyDown(trigger, { key: 'Enter' })
+  return within(await screen.findByRole('menu'))
+}
 const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url.replace(/^.*?\/api\/v1/, ''))
 /** The texts that Retry or Send gave to the task. */
 const retried = (id: string) => api.requests.filter(({ method, url }) => method === 'POST' && url.endsWith(`/runs/${id}/continue`)).map(({ body }) => (body as { text?: string }).text)
@@ -163,6 +176,210 @@ function hold(pattern: RegExp) {
 }
 
 describe.each(['project', 'workspace'] as const)('the unread results of the %s', (name) => {
+  it('lists pinned results first, then newest finish, including cancelled but not Tower decisions', async () => {
+    startCockpit([
+      task('cancel', 'Stopped', 10, { status: RUN_STATUS.cancelled }),
+      failed({ seenAt: SEEN }), task('pin', 'Pinned task', 6, { seenAt: SEEN, pinned: true }),
+      task('newest', 'Newest task', 11, { seenAt: SEEN }),
+      task('decide', 'On Tower', 12, { seenAt: SEEN, cards: [{
+        id: '00000000-0000-4000-8000-000000000001', title: 'Choose', kind: 'manual', authority: 'supervisor', blocking: true,
+        phase: cardPhaseSchema.enum.open, createdAt: SEEN, updatedAt: SEEN, createdByRunId: 'decide', notify: 'while-open', payload: {},
+      }] }),
+    ])
+    open(name)
+    await waitFor(() => expect(readRows().map(item => item.dataset.runId)).toEqual(['pin', 'newest', 'cancel', 'bad']))
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(readRow('bad')).getByRole('img', { name: 'Failed' })).toBeTruthy()
+    expect(within(readRow('bad')).getByRole('link', { name: /Failed\s*Migrate the table.*Type check failed/ })).toBeTruthy()
+    expect(within(readRow('pin')).getByRole('link', { name: /Finished\s*Pinned\s*Pinned task/ })).toBeTruthy()
+    const stopped = within(readRow('cancel'))
+    expect(stopped.getByRole('img', { name: 'Cancelled' })).toBeTruthy()
+    expect(stopped.getByRole('link', { name: /Cancelled\s*Stopped/ }).getAttribute('href')).toBe('/p/acme/tasks/cancel')
+    expect(stopped.getByRole('link').contains(stopped.getByRole('button'))).toBe(false)
+    const menu = await openMenu('cancel')
+    expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pin', 'Archive'])
+  })
+
+  it('waits for a tap before opening a row menu so a swipe can start on the trigger', async () => {
+    startCockpit([failed({ seenAt: SEEN })])
+    open(name)
+    const trigger = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+    fireEvent.pointerDown(trigger, { pointerType: 'touch', button: 0, ctrlKey: false })
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(trigger)
+    expect(await screen.findByRole('menuitem', { name: 'Mark unread' })).toBeTruthy()
+  })
+
+  it('keeps the pin trigger focusable and leaves other menus working while the request runs', async () => {
+    startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN })])
+    open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    const done = hold(/runs\/bad\/pin$/)
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: 'Pin' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    const trigger = within(readRow('bad')).getByRole('button')
+    expect(trigger.matches(':disabled')).toBe(false)
+    expect(trigger.getAttribute('aria-disabled')).toBe('true')
+    expect((await openMenu('next')).getByRole('menuitem', { name: 'Archive' }).matches('[data-disabled]')).toBe(false)
+    await done()
+  })
+
+  it.each(['Mark unread', 'Archive'])('moves focus to the next task link after %s removes its row', async action => {
+    startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN })])
+    open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: action }))
+    await waitFor(() => expect(readRow('bad')).toBeUndefined())
+    await waitFor(() => expect(document.activeElement).toBe(within(readRow('next')).getByRole('link')))
+  })
+
+  it.each(['Pin', 'Mark unread', 'Archive'])('names the task when %s fails after leaving the page', async label => {
+    startCockpit([failed({ seenAt: SEEN })])
+    const page = open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    const done = hold(/runs\/bad\//)
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    page.leave()
+    await done(jsonResponse({ error: 'Write refused' }, 409))
+    expect((await screen.findByText(/Write refused/)).textContent).toContain('Migrate the table')
+  })
+
+  it('treats a result marked unread after Mark all read as unread even when the finish did not change', async () => {
+    startCockpit([task('old', 'Health', 9)])
+    const page = open(name)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+    await screen.findByRole('region', { name: 'No unread results' })
+    fireEvent.click((await openMenu('old')).getByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(openId()).toBe('old'))
+    tasks.push(task('new', 'Checkout', 10))
+    await page.refresh()
+    await waitFor(() => expect(row('new')).toBeTruthy())
+    patch('old', undefined, { seenAt: SEEN })
+    await page.refresh()
+    expect(await screen.findByText('This result is no longer unread.')).toBeTruthy()
+    expect(button('Next')).toBeTruthy()
+  })
+
+  it('moves a read result to unread without replacing the open frame, text or focus', async () => {
+    startCockpit([failed(), failed({ id: 'later', title: 'Later failure', finishedAt: SEEN, seenAt: SEEN })])
+    open(name)
+    const field = await note()
+    fireEvent.change(field, { target: { value: 'Save this note' } })
+    const menu = await openMenu('later')
+    const done = hold(/later\/unread$/)
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(posts()).toEqual(['/p/acme/runs/later/unread']))
+    field.focus()
+    await done()
+    await waitFor(() => expect(row('later')).toBeTruthy())
+    expect(places('later')).toBe(1)
+    expect(find('later')?.finishedAt).toBe(SEEN)
+    expect(openId()).toBe('bad')
+    expect(await note()).toBe(field)
+    expect(field.value).toBe('Save this note')
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('archives only matching read roots, not workers, and keeps the heading count of the bar', async () => {
+    const parent = '74c3c0d8-cf52-4229-9af0-40163bd57590'
+    const child = '4b2d1366-bf60-4de5-8e10-5127ca0514c5'
+    const worker = task(child, 'Checkout worker', 9, { delegation: {
+      role: 'worker', parentRunId: parent, permissions: [],
+      workspace: { kind: 'shared', ownerRunId: child, hostRunId: parent, resourceId: child, path: '.', baselineSha: 'a'.repeat(40) },
+    } })
+    startCockpit([...three(), worker, task(parent, 'Checkout parent', 8, { seenAt: SEEN }), task('hidden', 'Other task', 7, { seenAt: SEEN })])
+    open(name)
+    await note()
+    const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+    expect(heading()).toBe('1 failed result to read')
+    fireEvent.change(screen.getByRole('textbox', { name: /^Search/ }), { target: { value: 'checkout' } })
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(heading()).toBe('1 failed result to read')
+    expect(places(child)).toBe(0)
+    gate = () => jsonResponse({ archived: 2, ids: [parent], pinnedIds: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    await screen.findByRole('button', { name: 'Undo' })
+    expect(api.requests.filter(r => r.method === 'POST').map(r => r.body)).toEqual([{ ids: [parent] }])
+    expect(screen.getByText('Archived 1 task')).toBeTruthy()
+    expect(heading()).toBe('1 failed result to read')
+  })
+
+  it('Undo after leaving restores only the returned roots and their returned pins', async () => {
+    startCockpit(['one', 'two', 'skipped'].map(id => task(id, id, 8, { seenAt: SEEN })))
+    const page = open(name)
+    gate = () => jsonResponse({ archived: 3, ids: ['one', 'two'], pinnedIds: ['two'] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 3' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByText('Archived 2 tasks')).toBeTruthy()
+    expect(places('skipped')).toBe(1)
+    page.leave()
+    gate = undefined
+    fireEvent.click(undo)
+    await waitFor(() => expect(posts()).toHaveLength(4))
+    expect(posts().slice(1).sort()).toEqual(['/p/acme/runs/one/archive', '/p/acme/runs/two/archive', '/p/acme/runs/two/pin'])
+    expect(find('two')?.pinned).toBe(true)
+  })
+
+  it('reads the list again after losing an archive response and never offers a guessed Undo', async () => {
+    startCockpit([task('lost', 'Lost answer', 8, { seenAt: SEEN })])
+    open(name)
+    gate = () => {
+      patch('lost', undefined, { archived: true })
+      return jsonResponse({ error: 'Response lost' }, 503)
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 1' }))
+    const notice = await screen.findByText(/Response lost/)
+    await waitFor(() => expect(places('lost')).toBe(0))
+    expect(notice.textContent).not.toContain('No results archived')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('retries a refused bulk Undo only for the task still missing and restores its pin', async () => {
+    startCockpit(['one', 'two'].map(id => task(id, id, 8, { seenAt: SEEN, pinned: id === 'two' })))
+    open(name)
+    gate = () => {
+      for (const id of ['one', 'two']) patch(id, undefined, { archived: true, pinned: false })
+      return jsonResponse({ archived: 2, ids: ['one', 'two'], pinnedIds: ['two'] })
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 2' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    gate = url => url.endsWith('/two/archive') ? jsonResponse({ error: 'Not now' }, 409) : undefined
+    fireEvent.click(undo)
+    const failure = (await screen.findByText(/Not now/)).closest<HTMLElement>('[data-slot="toast"]')!
+    await waitFor(() => expect(places('one')).toBe(1))
+    expect(places('two')).toBe(0)
+    gate = undefined
+    fireEvent.click(within(failure).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(places('two')).toBe(1))
+    expect(posts().slice(1)).toEqual(['one/archive', 'two/archive', 'two/archive', 'two/pin'].map(path => `/p/acme/runs/${path}`))
+    expect(find('two')?.pinned).toBe(true)
+  })
+
+  it('leaves the unsent note of a result read elsewhere in its frame through bulk archive and Undo', async () => {
+    startCockpit([failed()])
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this text' } })
+    patch('bad', undefined, { seenAt: SEEN })
+    await page.refresh()
+    const unsent = await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')
+    gate = () => {
+      patch('bad', undefined, { archived: true })
+      return jsonResponse({ archived: 1, ids: ['bad'], pinnedIds: [] })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull())
+    expect(unsent.value).toBe('Keep this text')
+    gate = undefined
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await screen.findByRole('button', { name: 'Archive read results 1' })
+    expect(screen.getByLabelText('Unsent note')).toBe(unsent)
+    expect(unsent.value).toBe('Keep this text')
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
   it('opens the first failed result in place and has a row for each other one', async () => {
     startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
     open(name)
@@ -301,10 +518,10 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(button('Send').matches(':disabled')).toBe(true)
     press('k')
     expect((await note()).value).toBe('For this one')
-    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="archived"]')!)
+    fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
     await waitFor(() => expect(frame()).toBeNull())
     expect(screen.queryByRole('button', { name: /Mark all read/ })).toBeNull()
-    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="active"]')!)
+    fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
     expect((await note()).value).toBe('For this one')
     page.leave()
     expect(hasUnsentInput()).toBe(true)
@@ -443,7 +660,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(tasks.every(item => item.seenAt === SEEN)).toBe(true)
   })
 
-  it('marks no new failure of a task that finished again while its read mark waited', async () => {
+  it.each(['results', 'archive'])('marks no new failure of a task that finished again while its read mark waited on %s', async view => {
     startCockpit(Array.from({ length: 6 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
     const page = open(name)
     await waitFor(() => expect(closedRows()).toHaveLength(5))
@@ -451,14 +668,20 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     gate = () => new Promise(resolve => { waiting.push(() => resolve(jsonResponse({}))) })
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read 6' }))
     await waitFor(() => expect(waiting).toHaveLength(4))
+    if (view === 'archive') {
+      fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
+      await waitFor(() => expect(frame()).toBeNull())
+    }
     patch('t0', undefined, { status: RUN_STATUS.failed, error: 'Failed again', finishedAt: '2026-12-27T12:00:00.000Z' })
     await page.refresh()
-    await waitFor(() => expect(row('t0').textContent).toContain('Failed again'))
+    if (view === 'results') await waitFor(() => expect(row('t0').textContent).toContain('Failed again'))
+    else await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('1 failed result'))
     gate = undefined
     await act(async () => waiting.forEach(answer => answer()))
     await waitFor(() => expect(find('t1')?.seenAt).toBe(SEEN))
-    await screen.findByRole('button', { name: 'Mark all read 1' })
     expect(posts()).toHaveLength(5)
+    if (view === 'archive') fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
+    await screen.findByRole('button', { name: 'Mark all read 1' })
     expect(find('t0')?.seenAt).toBeUndefined()
     expect(screen.queryByText(/Mark all read failed/)).toBeNull()
   })
@@ -936,6 +1159,30 @@ describe('the results of another host', () => {
   const lab = (extra: Partial<HostRunsIndexState> = {}) => makeHostRunsIndexState('lab', { label: 'Lab', ...extra })
   const remote = () => failed({ id: 'far', title: 'Far away', hostId: 'lab' })
 
+  it('puts read results of other hosts last, routes their menus and disables offline rows', async () => {
+    host = lab()
+    startCockpit([task('near', 'Local', 6, { seenAt: SEEN }), ...['first', 'second', 'third', 'last'].map(id =>
+      task(id, id, 11, { seenAt: SEEN, hostId: 'lab', pinned: true }))])
+    const page = open('workspace')
+    await waitFor(() => expect(readRows()).toHaveLength(5))
+    expect(readRows()[0]?.dataset.runId).toBe('near')
+    expect(screen.getByRole('heading', { name: 'On other hosts' })).toBeTruthy()
+    expect(readRow('first').textContent).toContain('Lab')
+    expect(within(readRow('first')).getByRole('link').getAttribute('href')).toBe('/h/lab/p/acme/tasks/first')
+    for (const [id, label, action] of [['first', 'Unpin', 'pin'], ['second', 'Mark unread', 'unread'], ['third', 'Archive', 'archive']] as const) {
+      const menu = await openMenu(id)
+      fireEvent.click(menu.getByRole('menuitem', { name: label }))
+      await waitFor(() => expect(api.requests.some(r => r.url === `/api/v1/hosts/lab/api/v1/p/acme/runs/${id}/${action}`)).toBe(true))
+      await waitFor(() => expect(within(readRow('last')).getByRole('button').matches(':disabled')).toBe(false))
+    }
+    host = lab({ state: 'unreachable', stale: true })
+    await page.refresh()
+    await waitFor(() => expect(readRow('last').textContent).toContain('host is offline'))
+    expect(within(readRow('last')).getByRole('button').matches(':disabled')).toBe(true)
+    expect(within(readRow('last')).queryByRole('link')).toBeNull()
+    expect(posts()).toHaveLength(3)
+  })
+
   it('stand under their own heading and take every action on that host', async () => {
     host = lab()
     startCockpit([task('new', 'Checkout fix', 11), remote(), { ...remote(), id: 'far2', title: 'Second far one' }, { ...remote(), id: 'far3', title: 'Third far one' }])
@@ -1000,4 +1247,49 @@ describe('the results of another host', () => {
     expect(await screen.findByText('Not all results could be read yet.')).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
   })
+})
+
+it.each([
+  ['Mark unread', 'trigger'], ['Archive', 'trigger'], ['Archive', 'search'], ['Archive', 'neighbour'],
+])('after a refused %s in the workspace leaves focus on the %s', async (action, target) => {
+  startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN }), task('last', 'Keep', 7, { seenAt: SEEN })])
+  open('workspace')
+  const trigger = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+  trigger.focus()
+  const done = hold(/runs\/bad\//)
+  fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: action }))
+  await waitFor(() => expect(readRow('bad')).toBeUndefined())
+  expect(trigger.isConnected).toBe(false)
+  const search = screen.getByRole('textbox', { name: /^Search/ })
+  if (target === 'search') search.focus()
+  if (target === 'neighbour') {
+    fireEvent.change(search, { target: { value: 'Checkout' } })
+    await waitFor(() => expect(readRow('last')).toBeUndefined())
+  }
+  await done(jsonResponse({ error: 'Write refused' }, 409))
+  await screen.findByText(/Write refused/)
+  if (target === 'neighbour') {
+    await waitFor(() => expect(document.activeElement === within(readRow('next')).getByRole('link')).toBe(true))
+    expect(readRow('bad')).toBeUndefined()
+    return
+  }
+  const restored = await screen.findByRole('button', { name: 'Actions for Migrate the table' })
+  await waitFor(() => expect(document.activeElement === (target === 'search' ? search : restored)).toBe(true))
+})
+
+it('keeps the resource columns choice over a visit to results', async () => {
+  startCockpit([task('old', 'Checkout', 8, { archived: true })])
+  open()
+  const archive = () => fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
+  await screen.findByRole('link', { name: /^Archive/ })
+  archive()
+  fireEvent.click(await screen.findByRole('button', { name: 'Columns' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Resource columns' }))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  const presentation = () => document.querySelector('[data-route="finished"]')?.getAttribute('data-presentation')
+  await waitFor(() => expect(presentation()).toBe('resources'))
+  fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
+  await waitFor(() => expect(presentation()).toBe('results'))
+  archive()
+  await waitFor(() => expect(presentation()).toBe('resources'))
 })

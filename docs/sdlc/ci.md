@@ -670,7 +670,10 @@ installs its tools and runs `hsq plugins compat`, `npm run typecheck` and `npm r
 Each entry names a `repository` of hearsay-tools and a full `commit`. The job runs that code with
 `contents: read` and no secret. Name a commit of a branch or a merged pull request of that repository: GitHub also
 serves the commits of a fork by SHA. A plugin needs the scripts `build`, `test:built`, `typecheck` and
-`check:package`. The pin can be older than the plugin: the daily run of the
+`check:package`. Pin the [ACP plugin](https://github.com/hearsay-tools/squawk-plugin-acp) to the commit used for its latest release.
+Budget 11 minutes per plugin plus five minutes for setup. Keep the build and plugin job limits together
+below the 45-minute merge queue timeout. The queue clock also includes scheduling and other jobs.
+The template pin can be older than the plugin: the daily run of the
 [plugin template](https://github.com/hearsay-tools/squawk-plugin-template) tests its newest commit.
 
 **A planned break** of the template merges in this order:

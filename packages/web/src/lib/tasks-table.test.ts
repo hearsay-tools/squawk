@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 import type { ProcessUsage, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import {
   filterRuns,
-  finishedRunCount,
   formatCost,
   formatMem,
   githubRepoBase,
@@ -227,10 +226,10 @@ describe('filterRuns', () => {
   })
 })
 
-describe('finishedRunCount', () => {
+describe('sweepableRunCount', () => {
   it('counts unarchived done/failed/cancelled only', () => {
     expect(
-      finishedRunCount([
+      sweepableRunCount([
         run({ status: RUN_STATUS.done }),
         run({ status: RUN_STATUS.failed }),
         run({ status: RUN_STATUS.cancelled }),
@@ -247,7 +246,7 @@ describe('finishedRunCount', () => {
 
   it('does not count owned workers as finished project tasks', () => {
     expect(
-      finishedRunCount([
+      sweepableRunCount([
         run({ status: RUN_STATUS.done }),
         run({
           status: RUN_STATUS.done,
@@ -306,9 +305,9 @@ describe('sweepableRunCount / isSweepable', () => {
     expect(sweepableRunCount(fixture(), scope)).toBe(expected)
   })
 
-  it('finishedRunCount is the unscoped sweep and skips scheduled runs', () => {
-    expect(finishedRunCount(fixture())).toBe(sweepableRunCount(fixture()))
-    expect(finishedRunCount([run({ status: RUN_STATUS.waiting, autoResumeAt: '2026-10-03T10:00:00.000Z' })])).toBe(0)
+  it('sweepableRunCount is the unscoped sweep and skips scheduled runs', () => {
+    expect(sweepableRunCount(fixture())).toBe(4)
+    expect(sweepableRunCount([run({ status: RUN_STATUS.waiting, autoResumeAt: '2026-10-03T10:00:00.000Z' })])).toBe(0)
   })
 })
 

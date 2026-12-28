@@ -117,11 +117,16 @@ export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSc
 export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
 export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
 
-/** `POST /runs/archive-finished` body — optional; absent body sweeps both scopes and all filters. */
+export const ARCHIVE_READ_MAX_IDS = 1000;
+
+/** An explicit list takes only still-read results. Without ids, sweep by scope and filter as usual. */
 export const archiveFinishedRequestSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(ARCHIVE_READ_MAX_IDS).optional(),
   scope: archiveFinishedScopeSchema.optional(),
   filter: z.string().min(1).max(80).optional(),
-}).strict();
+}).strict().refine(({ ids, scope, filter }) => ids === undefined || (scope === undefined && filter === undefined), {
+  message: 'ids cannot be combined with scope or filter',
+});
 export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
 
 /** `POST /runs/archive-finished` response. */

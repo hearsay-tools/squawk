@@ -3,7 +3,7 @@ import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import type {
   ApiRun,
   ArchiveFinishedResponse,
-  ArchiveFinishedScope,
+  ArchiveFinishedRequest,
   ArchivedRunsResponse,
   ArtifactMetadataResponse,
   AttachmentInput,
@@ -428,18 +428,15 @@ export async function cancelAutoResume(id: string): Promise<CancelAutoResumeResp
   )
 }
 
-/** Sweep finished runs into the archive in one call — the Tasks header's "Archive finished"
- *  button (no scope) or one sidebar group (`unpinned` / `pinned`). What it takes is
- *  the contract's `isSweepable` (`run-predicates`): owned workers are skipped. */
+/** Sweep a sidebar group, or just the results on Hangar that are still read. */
 export async function archiveFinished(
   { projectId, hostId }: ProjectAddress,
-  scope?: ArchiveFinishedScope,
-  filter?: string,
+  json: ArchiveFinishedRequest = {},
 ): Promise<ArchiveFinishedResponse> {
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs['archive-finished'].$post({
       param: { projectId },
-      json: { ...(scope ? { scope } : {}), ...(filter !== undefined ? { filter } : {}) },
+      json,
     }),
     '/runs/archive-finished',
   )

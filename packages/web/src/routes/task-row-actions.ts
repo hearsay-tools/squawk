@@ -13,12 +13,13 @@ interface TaskRowTarget {
   hostId?: string | undefined
   projectId: string
   runId: string
+  title: string
 }
 
 const addressOf = ({ hostId, projectId, runId }: TaskRowTarget): RunAddress => runAddress(runId, { projectId, hostId })
 
-function targetOf({ hostId, projectId, runId }: TaskRowModel): TaskRowTarget | undefined {
-  return projectId ? { hostId, projectId, runId } : undefined
+function targetOf({ hostId, projectId, runId, title }: TaskRowModel): TaskRowTarget | undefined {
+  return projectId ? { hostId, projectId, runId, title } : undefined
 }
 
 /** One write to one indexed run: shown at once, put back when the server refuses it. */
@@ -30,9 +31,9 @@ function useTargetWrite(
   return useMutation({
     mutationFn: ({ target, on }: { target: TaskRowTarget; on: boolean }) => request(addressOf(target), on),
     onMutate: ({ target, on }) => writer.patchIndex(addressOf(target), () => patch(on)),
-    onError: (error: Error, _variables, context) => {
+    onError: (error: Error, { target }, context) => {
       context?.rollback()
-      toast(formatApiError(error), { tone: 'danger' })
+      toast(`${target.title}: ${formatApiError(error)}`, { tone: 'danger' })
     },
     onSettled: (_data, _error, { target }, context) => {
       if (context) context.settle()
@@ -56,8 +57,8 @@ export function useTaskRowActions() {
     archiveRun,
     (archived) => (run) => ({ ...run, archived }),
   )
-  const { mutate: mutateRead, isPending: readPending } = useTargetWrite(setRunRead, withRead)
-  const { mutate: mutatePin, isPending: pinPending } = useTargetWrite(
+  const { mutateAsync: mutateRead, isPending: readPending } = useTargetWrite(setRunRead, withRead)
+  const { mutateAsync: mutatePin, isPending: pinPending } = useTargetWrite(
     pinRun,
     (pinned) => (run) => ({ ...run, pinned }),
   )
@@ -85,14 +86,14 @@ export function useTaskRowActions() {
   const setRead = React.useCallback(
     (row: TaskRowModel, on: boolean) => {
       const target = targetOf(row)
-      if (target) mutateRead({ target, on })
+      return target && mutateRead({ target, on }).then(() => true, () => false)
     },
     [mutateRead],
   )
   const togglePin = React.useCallback(
     (row: TaskRowModel, on: boolean) => {
       const target = targetOf(row)
-      if (target) mutatePin({ target, on })
+      return target && mutatePin({ target, on }).then(() => true, () => false)
     },
     [mutatePin],
   )

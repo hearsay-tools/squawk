@@ -3,6 +3,7 @@ export {
   FormPage,
   PAGE_SHELL_TEMPLATES,
   PageShell,
+  PageShellHeader,
   PageShellActionButton,
   ReadingPage,
   SplitPage,

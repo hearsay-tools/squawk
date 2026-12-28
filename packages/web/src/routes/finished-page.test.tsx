@@ -1,4 +1,5 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
+import { readRow, chooseAction, viewLink } from './hangar.testkit'
 import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -46,7 +47,7 @@ interface FinishedCase {
   /** The request that brings this page its list. */
   listPath: RegExp
   searchLabel: string
-  rowSlot: { desktop: string; phone: string }
+  archiveSlot: string
 }
 
 const CASES: FinishedCase[] = [
@@ -56,7 +57,7 @@ const CASES: FinishedCase[] = [
     page: <ProjectScopeProvider projectId="acme"><ProjectFinishedRoute /></ProjectScopeProvider>,
     listPath: /\/p\/acme\/run-summaries(\?|$)/,
     searchLabel: 'Search tasks',
-    rowSlot: { desktop: 'task-summary-row', phone: 'task-card' },
+    archiveSlot: 'task-summary-row',
   },
   {
     name: 'workspace',
@@ -64,7 +65,7 @@ const CASES: FinishedCase[] = [
     page: <WorkspaceFinishedRoute />,
     listPath: /\/workspace\/runs-index(\?|$)/,
     searchLabel: 'Search tasks across projects',
-    rowSlot: { desktop: 'global-task-row', phone: 'global-task-row' },
+    archiveSlot: 'global-task-row',
   },
 ]
 
@@ -124,7 +125,10 @@ function startCockpit(list: RunSummary[]) {
     {
       method: 'POST',
       path: /\/p\/acme\/runs\/archive-finished/,
-      respond: () => jsonResponse({ archived: change((run) => run.status !== RUN_STATUS.running, { archived: true }) }),
+      respond: ({ body }) => {
+        const { ids } = body as { ids: string[] }
+        return jsonResponse({ archived: change(run => ids.includes(run.id), { archived: true }), ids, pinnedIds: [] })
+      },
     },
     {
       path: /\/api\/v1\/health$/,
@@ -158,7 +162,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, searchLabel, rowSlot }) => {
+describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, searchLabel, archiveSlot }) => {
   const open = (at = path, content = page) =>
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -172,12 +176,10 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
         </ReferenceStatusRegistry>
       </QueryClientProvider>,
     )
-  const rowIds = (slot = rowSlot.desktop) =>
+  const rowIds = (slot = viewLink('active') ? archiveSlot : 'hangar-read-row') =>
     [...document.querySelectorAll(`[data-slot="${slot}"]`)].map((row) => row.getAttribute('data-run-id'))
   const rowOf = (id: string) =>
-    document.querySelector<HTMLElement>(`[data-slot="${rowSlot.desktop}"][data-run-id="${id}"]`)!
-  const tab = (view: 'active' | 'archived') =>
-    document.querySelector<HTMLElement>(`[data-slot="overview-tab"][data-view="${view}"]`)!
+    document.querySelector<HTMLElement>(`[data-slot="${archiveSlot}"][data-run-id="${id}"]`)!
   const groupToggle = (label: string) =>
     document.querySelector<HTMLElement>(`[data-bucket="${label}"] [data-slot="status-group-toggle"]`)!
   const search = (text: string) =>
@@ -186,23 +188,23 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     api!.requests.filter(({ method }) => method === 'POST').map(({ url, body }) => [url.replace(/^.*\/p\/acme/, ''), body])
   const emptyKind = () => document.querySelector('[data-slot="tasks-empty"]')?.getAttribute('data-empty-kind')
 
-  it('lists finished tasks alone, newest first, under tabs that count each view', async () => {
+  it('lists finished tasks alone, newest first, with a link that counts the other view', async () => {
     startCockpit(RUNS)
     open()
     expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
-    await waitFor(() => expect(rowIds()).toEqual(['new', 'old', 'mid']))
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
-    expect(tab('active').textContent).toContain('3')
-    expect(tab('active').getAttribute('aria-pressed')).toBe('true')
-    expect(tab('archived').textContent).toContain('1')
-    expect(document.querySelector('[data-bucket]')?.getAttribute('data-bucket')).toBe('Finished')
+    expect(viewLink('archived').getAttribute('href')).toContain('archived=1')
+    expect(viewLink('archived').textContent).toContain('1')
+    expect(document.querySelector('[data-bucket]')).toBeNull()
 
-    fireEvent.click(tab('archived'))
+    fireEvent.click(viewLink('archived'))
     await waitFor(() => expect(rowIds()).toEqual(['arch']))
     expect(document.querySelector('[data-bucket]')?.getAttribute('data-bucket')).toBe('Archived')
-    expect(screen.queryByRole('button', { name: /^Archive finished/ })).toBeNull()
+    expect(viewLink('active').textContent).toContain('3')
+    expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
   })
 
   it('searches by title and branch, and says when nothing matches', async () => {
@@ -216,29 +218,33 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     search('no such task')
     await waitFor(() => expect(emptyKind()).toBe('search-miss'))
     expect(screen.getByRole('heading', { level: 2, name: 'No matching tasks' })).toBeTruthy()
-    // The search does not narrow the tabs or the bulk actions.
-    expect(tab('active').textContent).toContain('3')
-    expect(screen.getByRole('button', { name: 'Archive finished 3' })).toBeTruthy()
+    // The search narrows the bulk action but not the archive count or the count of finished tasks.
+    expect(viewLink('archived').textContent).toContain('1')
+    expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull()
+    fireEvent.click(viewLink('archived'))
+    expect(viewLink('active').textContent).toContain('3')
   })
 
-  it('filters by origin, for the rows, the tabs and the bulk actions', async () => {
+  it('filters by origin, for the rows, the links and the bulk actions', async () => {
     startCockpit(RUNS)
     open()
     await waitFor(() => expect(rowIds()).toHaveLength(3))
+    fireEvent.click(await screen.findByRole('button', { name: 'Filter' }))
     const chips = within(document.querySelector<HTMLElement>('[data-slot="origin-filter"]')!)
     fireEvent.click(chips.getByRole('button', { name: 'Automations 1' }))
     await waitFor(() => expect(rowIds()).toEqual(['old']))
-    expect(tab('active').textContent).toContain('1')
-    expect(tab('archived').textContent).toBe('Archived')
-    expect(screen.getByRole('button', { name: 'Archive finished 1' })).toBeTruthy()
+    expect(viewLink('archived').textContent).toBe('Archive')
+    expect(screen.getByRole('button', { name: 'Archive read results 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Direct 2' })).toBeTruthy()
+    fireEvent.click(viewLink('archived'))
+    expect(viewLink('active').textContent).toContain('1')
   })
 
   it('folds a group, opens it for a search and keeps the choice for the next visit', async () => {
-    startCockpit(RUNS)
-    open()
+    startCockpit(RUNS.map(run => ({ ...run, archived: ['new', 'mid', 'old'].includes(run.id) })))
+    open(`${path}?archived=1`)
     await waitFor(() => expect(rowIds()).toHaveLength(3))
-    fireEvent.click(groupToggle('Finished'))
+    fireEvent.click(groupToggle('Archived'))
     expect(rowIds()).toEqual([])
     search('migration')
     await waitFor(() => expect(rowIds()).toEqual(['mid']))
@@ -246,19 +252,19 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     await waitFor(() => expect(rowIds()).toEqual([]))
 
     cleanup()
-    open()
-    await waitFor(() => expect(groupToggle('Finished').getAttribute('aria-expanded')).toBe('false'))
-    // Each view has its own folds.
-    fireEvent.click(tab('archived'))
+    open(`${path}?archived=1`)
+    await waitFor(() => expect(groupToggle('Archived').getAttribute('aria-expanded')).toBe('false'))
+    // Folding the archive never hides a read result.
+    fireEvent.click(viewLink('active'))
     await waitFor(() => expect(rowIds()).toEqual(['arch']))
-    fireEvent.click(tab('active'))
+    fireEvent.click(viewLink('archived'))
     fireEvent.click(await screen.findByRole('button', { name: 'Expand all' }))
     await waitFor(() => expect(rowIds()).toHaveLength(3))
   })
 
   it('adds a column from the Columns menu and saves the choice', async () => {
-    startCockpit(RUNS)
-    open()
+    startCockpit(RUNS.map(run => ({ ...run, archived: ['new', 'mid', 'old'].includes(run.id) })))
+    open(`${path}?archived=1`)
     await waitFor(() => expect(rowIds()).toHaveLength(3))
     expect(screen.queryByText('feat/checkout')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
@@ -277,21 +283,21 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read']))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Mark all read/ })).toBeNull())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive read results 3' }))
     await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read', '/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
-    expect(tab('archived').textContent).toContain('4')
+    expect(viewLink('archived').textContent).toContain('4')
   })
 
   it('archives one task from its row, and the archive then lists it without that button', async () => {
     startCockpit(RUNS)
     open()
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive Checkout fix' }))
-    await waitFor(() => expect(rowIds()).toEqual(['old', 'mid']))
+    await chooseAction('Checkout fix', 'Archive')
+    await waitFor(() => expect(rowIds()).toEqual(['mid', 'old']))
     expect(posts()).toEqual([['/runs/new/archive', { archived: true }]])
-    expect(tab('active').getAttribute('aria-pressed')).toBe('true')
+    expect(viewLink('archived').getAttribute('href')).toContain('archived=1')
 
-    fireEvent.click(tab('archived'))
+    fireEvent.click(viewLink('archived'))
     await waitFor(() => expect(rowIds()).toEqual(['new', 'arch']))
     expect(screen.queryByRole('button', { name: 'Archive Checkout fix' })).toBeNull()
   })
@@ -300,25 +306,25 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     startCockpit(RUNS)
     setDesktop(false)
     open()
-    await waitFor(() => expect(rowIds(rowSlot.phone)).toEqual(['new', 'old', 'mid']))
-    const card = document.querySelector(`[data-slot="${rowSlot.phone}"][data-run-id="mid"]`)!
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
+    const card = readRow('mid')!
     fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
     fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
     fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
     await waitFor(() => expect(posts()).toEqual([['/runs/mid/archive', { archived: true }]]))
-    await waitFor(() => expect(rowIds(rowSlot.phone)).toEqual(['new', 'old']))
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'old']))
   })
 
   it('pins a task to the top of Finished, and offers no pin in the archive', async () => {
     startCockpit(RUNS)
     open()
     await waitFor(() => expect(rowIds()).toHaveLength(3))
-    fireEvent.click(within(rowOf('old')).getByRole('button', { name: 'Pin task' }))
+    await chooseAction('Nightly health', 'Pin')
     await waitFor(() => expect(rowIds()).toEqual(['old', 'new', 'mid']))
     expect(posts()).toEqual([['/runs/old/pin', { pinned: true }]])
 
-    fireEvent.click(tab('archived'))
+    fireEvent.click(viewLink('archived'))
     await waitFor(() => expect(rowIds()).toEqual(['arch']))
     expect(within(rowOf('arch')).queryByRole('button', { name: /pin task/i })).toBeNull()
   })
@@ -379,6 +385,6 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(rowIds()).toEqual([])
     broken = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(rowIds()).toEqual(['new', 'old', 'mid']))
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
   })
 })

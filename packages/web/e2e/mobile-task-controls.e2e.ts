@@ -20,7 +20,8 @@ let baseUrl: string
 let project: string
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/mobile-task-controls')
 const search = '[aria-label="Search tasks"]'
-const tab = (view: string) => `[data-slot="overview-tab"][data-view="${view}"]`
+const viewLink = (view: string) => `[data-slot="hangar-view-link"][data-view="${view}"]`
+const current = `document.querySelector('[data-slot="archive-total"]')?.getAttribute('aria-current')`
 const actions = '[aria-label="Task actions"]'
 const fixture = (id: string, status: RunRecord['status'], archived = false): RunRecord => ({
   id, title: `Needle ${id}`, task: `Needle ${id}`, workflow: 'quick-task', status,
@@ -68,18 +69,22 @@ beforeEach(async () => {
   browser.setReducedMotion(false)
   browser.setViewport(360, 640)
   browser.goto(`${baseUrl}/p/${project}/finished`)
-  browser.waitForFunction(`document.querySelector('[data-slot="task-card"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"]') !== null`)
 })
 
 describe('mobile Tasks controls', () => {
   it('exposes search and view selection without opening a sheet', () => {
     expect(browser.isVisible(search)).toBe(true)
-    expect(browser.isVisible(tab('active'))).toBe(true)
-    expect(browser.isVisible(tab('archived'))).toBe(true)
+    expect(browser.isVisible(viewLink('archived'))).toBe(true)
+    browser.click(viewLink('archived'))
+    browser.waitForFunction(`document.querySelector('${viewLink('active')}') !== null`)
+    expect(browser.isVisible(viewLink('active'))).toBe(true)
+    browser.click(viewLink('active'))
+    browser.waitForFunction(`document.querySelector('${viewLink('archived')}') !== null`)
     expect(browser.count(`${SWITCH_SHEET}, ${GROUND_SHEET}`)).toBe(0)
     browser.fill(search, 'failed')
     const failed = browser.waitForValue(
-      `[...document.querySelectorAll('[data-slot="task-card"]')].map(card => card.innerText)`,
+      `[...document.querySelectorAll('[data-slot="hangar-read-row"]')].map(card => card.innerText)`,
       (cards: string[]) => cards.length === 1 && cards[0]!.includes('Needle failed'),
     )
     expect(failed).toHaveLength(1)
@@ -94,19 +99,19 @@ describe('mobile Tasks controls', () => {
 
   it('retains the query and the view selection across both sheets and a resize', () => {
     browser.fill(search, 'Needle')
-    browser.click(tab('archived'))
+    browser.click(viewLink('archived'))
     openSwitchSheet(browser)
     closeSheet(browser, SWITCH_SHEET)
     openGroundSheet(browser)
     closeSheet(browser, GROUND_SHEET)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
-    expect(browser.evaluate(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`)).toBe('true')
+    expect(browser.evaluate(current)).toBe('page')
     browser.setViewport(1440, 900)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
-    expect(browser.count('[data-slot="archive-finished"]')).toBe(0)
+    expect(browser.count('[data-slot="archive-read-results"]')).toBe(0)
     browser.setViewport(360, 640)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
-    expect(browser.waitForValue(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`, (pressed: string | null) => pressed === 'true')).toBe('true')
+    expect(browser.waitForValue(current, value => value === 'page')).toBe('page')
     expect(browser.count(actions)).toBe(0)
     expect(browser.count('[data-slot="task-card"]')).toBe(1)
   })
@@ -116,8 +121,8 @@ describe('mobile Tasks controls', () => {
     settle('[role="menuitem"]')
     browser.setViewport(1440, 900)
     browser.waitForFunction(`document.querySelector('[role="menuitem"]') === null`)
-    browser.click(tab('archived'))
-    expect(browser.waitForValue(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`, (pressed: string | null) => pressed === 'true')).toBe('true')
+    browser.click(viewLink('archived'))
+    expect(browser.waitForValue(current, value => value === 'page')).toBe('page')
   })
 
   for (const reduced of [false, true]) for (const density of ['comfortable', 'compact', 'ultra']) for (const theme of ['light', 'dark']) {
@@ -127,12 +132,12 @@ describe('mobile Tasks controls', () => {
       for (const width of [360, 1440]) {
         browser.setViewport(width, width === 360 ? 640 : 900)
         const bounds = waitForSettledSample(browser, `(() => {
-          const header = document.querySelector('[data-route="finished"] header');
-          const nodes = [...header.querySelectorAll('input, button')].filter(el => el.checkVisibility());
+          const header = document.querySelector('[data-route="finished"]');
+          const nodes = [...header.querySelectorAll('header :is(input, button), [data-slot="hangar-read"] :is(input, button, a)')].filter(el => el.checkVisibility());
           return {
             overflow: document.documentElement.scrollWidth > innerWidth,
             controls: nodes.map(el => { const r = el.getBoundingClientRect(); return {width:r.width,height:r.height,left:r.left,right:r.right}; }),
-            firstCard: document.querySelector('[data-slot="task-card"]')?.getBoundingClientRect().top
+            firstCard: document.querySelector('[data-slot="hangar-read-row"]')?.getBoundingClientRect().top
           };
         })()`) as { overflow: boolean; controls: { width: number; height: number; left: number; right: number }[]; firstCard: number }
         expect(bounds.overflow).toBe(false)
@@ -154,7 +159,7 @@ describe('mobile Tasks controls', () => {
           const item = '[role="menuitem"]'
           browser.waitForFunction(`document.querySelector('${item}') !== null`)
           settle(item)
-          expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Archive finished')
+          expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Archive read results')
           expect(waitForSettledSample(browser, `document.querySelector('${item}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
           // The menu returns focus to its trigger one task after it unmounts (#410): wait for it.
           dismissWithEscape(browser, { content: item, focus: actions })
@@ -163,19 +168,26 @@ describe('mobile Tasks controls', () => {
     })
   }
 
-  it('archives only finished fixture tasks through the real endpoint, with reduced motion', async () => {
+  it('archives matching read results through the real endpoint, with reduced motion', async () => {
     browser.setReducedMotion()
     browser.fill(search, 'done')
     focusWithKeyboard(browser, actions)
     browser.press('Enter')
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${actions}') === null`)
-    expect(browser.evaluate(`document.activeElement?.getAttribute('data-view')`)).toBe('active')
+    expect(browser.evaluate(`document.activeElement?.getAttribute('data-view')`)).toBe('archived')
+    const first = await getJson<RunRecord[]>(`${baseUrl}/api/v1/runs`)
+    expect(first.filter(run => run.archived).map(run => run.id).sort()).toEqual(['done', 'old'])
+    expect(browser.evaluate(`document.querySelector('${search}').value`)).toBe('done')
+    clearWithKeyboard(browser, search, `document.querySelector('${actions}') !== null`)
+    browser.click(actions)
+    browser.click('[role="menuitem"]')
+    browser.waitForFunction(`document.querySelector('${actions}') === null`)
     const runs = await getJson<RunRecord[]>(`${baseUrl}/api/v1/runs`)
     expect(runs.filter(run => run.archived).map(run => run.id).sort()).toEqual(['cancelled', 'done', 'failed', 'old'])
     expect(runs.find(run => run.id === 'review')?.archived).toBe(false)
-    expect(browser.evaluate(`document.querySelector('${search}').value`)).toBe('done')
-    browser.click(tab('archived'))
+    browser.fill(search, 'done')
+    browser.click(viewLink('archived'))
     expect(browser.waitForValue(
       `document.querySelector('[data-slot="task-card"]')?.innerText ?? null`,
       (text: string | null) => text?.includes('Needle done') === true,

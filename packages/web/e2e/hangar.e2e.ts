@@ -4,30 +4,32 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import recordJson from './fixtures/thread-run.record.json'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
-import { pollFor, waitForStatus } from './poll'
+import { pollFor, pollJson, waitForStatus } from './poll'
 import { recordedRun, seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 2
 // real-clock: the server reads the seeded records with its own clock
 
-// The unread results of Hangar over a real server: a failed task is retried with a note in one
+// Fresh servers per case, including retries. On Hangar, a failed task is retried with a note in one
 // project and on All projects, and the results of another host stand under their own heading.
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/hangar')
 const column = '[data-slot="hangar-unread"]'
 const frame = `${column} [data-slot="hangar-result-frame"]`
 const row = `${column} [data-slot="hangar-result-row"]`
+const readRow = '[data-slot="hangar-read-row"]'
 const VERIFY = 'aaaaaaaa-1111-4222-8333-000000000001'
 const CHECKOUT = 'aaaaaaaa-1111-4222-8333-000000000002'
 const EXPORT = 'aaaaaaaa-1111-4222-8333-000000000003'
 const DOCS = 'aaaaaaaa-1111-4222-8333-000000000004'
 const READ = 'aaaaaaaa-1111-4222-8333-000000000005'
 const REMOTE = 'aaaaaaaa-1111-4222-8333-000000000006'
+const STOPPED = 'aaaaaaaa-1111-4222-8333-000000000007'
 const LONG = 'Split the invoice export into one file for each currency and keep the totals of the original document'
 const ERROR = 'Verify failed: npm test exited with code 1\n  invoices/totals.test.ts > keeps the currency of each invoice'
 
@@ -50,6 +52,7 @@ const seeds = () => [
   result(EXPORT, LONG, 95, { costUsd: 0.41 }),
   result(DOCS, 'Correct the setup guide', 130, { costUsd: 0.09, doneAccepted: undefined }),
   result(READ, 'Remove the unused feature flag', 400, { seenAt: minutes(300) }),
+  result(STOPPED, 'Stop the weekly build', 500, { status: RUN_STATUS.cancelled }),
 ]
 
 let root: string
@@ -60,7 +63,7 @@ let project: string
 let downFile: string
 let browser: AgentBrowser
 
-beforeAll(async () => {
+beforeEach(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = mkdtempSync(join(tmpdir(), 'cez-hangar-e2e-'))
   const mainRepo = join(root, 'main', 'shop')
@@ -95,7 +98,7 @@ beforeAll(async () => {
   browser.routeJson('**/github/ref-status?*', { available: true, prs: { 412: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: null })
 }, 120_000)
 
-afterAll(async () => {
+afterEach(async () => {
   browser?.close()
   await stopFixtureServer(mainServer)
   await stopFixtureServer(remoteServer)
@@ -104,9 +107,16 @@ afterAll(async () => {
 
 const openIs = (id: string) => browser.waitForFunction(`document.querySelector('${frame}')?.dataset.runId === '${id}'`)
 const focusInFrame = () => browser.waitForFunction(`document.activeElement === document.querySelector('${column} [data-slot="hangar-focus"]')`)
-const seen = async (id: string) => (await getJson<RunRecord>(`${origin}/api/v1/p/${project}/runs/${id}`)).seenAt
+const runUrl = (id: string) => `${origin}/api/v1/p/${project}/runs/${id}`
+const seen = async (id: string) => (await getJson<RunRecord>(runUrl(id))).seenAt
 
 const heading = () => browser.text('[data-slot="page-shell-header-title"]')
+
+function undo() {
+  const action = '[data-slot="toast"] [data-slot="toast-action"]'
+  browser.waitForFunction(`document.querySelector('${action}')?.textContent === 'Undo'`)
+  browser.click(action)
+}
 
 /** Sends the open result with its note. */
 const retry = () => browser.click(`${frame} [data-slot="continue-form"] button[data-variant="primary"]:enabled`)
@@ -162,7 +172,6 @@ it('leaves Tower calm while the only task that needs a look has failed', () => {
 })
 
 it('retries a failed task with a note in its project, and a second failure is a new result', async () => {
-  // Each test starts on a blank page.
   browser.goto(`${origin}/p/${project}/finished`)
   openIs(VERIFY)
   browser.fill(`${frame} textarea`, 'mock:crash-stderr')
@@ -171,7 +180,7 @@ it('retries a failed task with a note in its project, and a second failure is a 
   focusInFrame()
   await waitForStatus(origin, VERIFY, ['failed'], { timeoutMs: 30_000 })
   browser.waitForFunction(`document.querySelector('${row}[data-run-id="${VERIFY}"]') !== null`)
-  expect(browser.count(`[data-run-id="${VERIFY}"]:is(${row}, ${frame}, [data-slot="task-summary-row"])`)).toBe(1)
+  expect(browser.count(`[data-run-id="${VERIFY}"]:is(${row}, ${frame}, ${readRow})`)).toBe(1)
   browser.click(`${row}[data-run-id="${VERIFY}"]`)
   openIs(VERIFY)
   browser.waitForFunction(`document.querySelector('${frame} textarea')?.value === ''`)
@@ -188,7 +197,7 @@ it('retries a failed task with a note on All projects, and archives with E and U
   openIs(EXPORT)
   focusInFrame()
   browser.waitForFunction(`document.querySelector('[data-run-id="${CHECKOUT}"]') === null`)
-  browser.click('[data-slot="toast"] button[data-action="toast-action"], [data-slot="toast-action"]')
+  undo()
   browser.waitForFunction(`document.querySelector('${row}[data-run-id="${CHECKOUT}"]') !== null`)
 }, 60_000)
 
@@ -230,7 +239,7 @@ it('opens the thread of a result from its project, which marks it read', async (
   openIs(DOCS)
   browser.click(`${frame} a[href="/p/${project}/tasks/${DOCS}"]`)
   browser.waitForFunction(`location.pathname === '/p/${project}/tasks/${DOCS}' && document.querySelector('[data-slot="main"]')?.innerText.includes('Correct the setup guide')`)
-  await pollFor(() => seen(DOCS), () => 'the opened result stayed unread')
+  await pollFor(async signal => (await pollJson<RunRecord>(runUrl(DOCS), signal)).seenAt, () => 'the opened result stayed unread')
 }, 60_000)
 
 it('says that nothing is unread after the last action', async () => {
@@ -244,3 +253,52 @@ it('says that nothing is unread after the last action', async () => {
   expect(await seen(EXPORT)).toBeDefined()
   pictures('none-unread')
 }, 90_000)
+
+it('archives only matching read results and restores them with Undo after leaving Hangar', async () => {
+  browser.goto(`${origin}/p/${project}/finished`)
+  openIs(VERIFY)
+  expect(browser.waitForValue(`document.querySelectorAll('${readRow}').length`, n => n === 2)).toBe(2)
+  browser.fill('[aria-label="Search tasks"]', 'unused feature flag')
+  const bulk = '[data-slot="archive-read-results"]'
+  browser.waitForFunction(`document.querySelectorAll('${readRow}').length === 1 && document.querySelector('${bulk}')?.textContent.trim().endsWith('1')`)
+  expect(heading()).toBe('1 failed result to read')
+  browser.click(bulk)
+  browser.waitForFunction(`!document.querySelector('${bulk}') && !!document.querySelector('[data-slot="toast-action"]')`)
+  const runsUrl = `${origin}/api/v1/runs`
+  const archived = (runs: RunRecord[]) => runs.filter(run => run.archived).map(run => run.id)
+  expect(archived(await getJson<RunRecord[]>(runsUrl))).toEqual([READ])
+  browser.click('[data-slot="hangar-view-link"][data-view="archived"]')
+  browser.waitForFunction(`document.querySelector('[data-slot="task-summary-row"][data-run-id="${READ}"]') !== null`)
+  undo()
+  await pollFor(async signal => !archived(await pollJson<RunRecord[]>(runsUrl, signal)).length || undefined, () => 'Undo left a task in the archive')
+  browser.click('[data-slot="hangar-view-link"][data-view="active"]')
+  browser.waitForFunction(`document.querySelector('${readRow}[data-run-id="${READ}"]') !== null`)
+}, 60_000)
+
+it('returns keyboard focus to the pinned row, then its neighbour after Mark unread, without replacing the open note', () => {
+  browser.goto(`${origin}/finished`)
+  openIs(VERIFY)
+  browser.fill(`${frame} textarea`, 'Keep this draft')
+  const menu = `${readRow}[data-run-id="${READ}"] [data-task-control="menu"]`
+  const next = `${readRow}[data-run-id="${STOPPED}"] a`
+  const choose = (item: string) => {
+    browser.evaluate(`document.querySelector('${menu}').focus()`)
+    browser.press('Enter')
+    browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
+    browser.press('Home')
+    if (item === 'Mark unread') {
+      browser.waitForFunction(`document.querySelector('[role="menuitem"][data-highlighted]:focus')?.innerText === 'Unpin'`)
+      browser.press('ArrowDown')
+    }
+    browser.waitForFunction(`document.querySelector('[role="menuitem"][data-highlighted]:focus')?.innerText === '${item}'`)
+    browser.press('Enter')
+  }
+  choose('Pin')
+  browser.waitForFunction(`document.activeElement.matches('${menu}') && document.querySelector('${readRow}[data-run-id="${READ}"] [aria-label="Pinned"]') !== null`)
+  browser.press('Tab')
+  browser.waitForFunction(`document.querySelector('${next}:focus-visible') !== null`)
+  choose('Mark unread')
+  browser.waitForFunction(`document.activeElement.matches('${next}') && document.querySelector('${row}[data-run-id="${READ}"]') !== null`)
+  openIs(VERIFY)
+  expect(browser.evaluate(`document.querySelector('${frame} textarea').value`)).toBe('Keep this draft')
+}, 60_000)

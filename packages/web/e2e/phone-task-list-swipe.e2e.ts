@@ -45,13 +45,13 @@ const FIXTURE = [
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
     status: RUN_STATUS.waiting, finishedAt: undefined, seenAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
   }),
-  // 13 finished tasks leave 8 unarchived cards even when all 5 archiving tests run before the
+  // 21 finished tasks leave 16 unarchived rows even when all 5 archiving tests run before the
   // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
   finishedRun('ph-0', longTitle, 10),
-  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i + 1}`, `Finished task ${i + 1}`, 11 + i)),
+  ...Array.from({ length: 20 }, (_, i) => finishedRun(`ph-${i + 1}`, `Finished task ${i + 1}`, 11 + i)),
 ]
 
-const CARD = '[data-task-row="true"]'
+const CARD = '[data-slot="hangar-read-row"]'
 const SWIPE = '[data-slot="task-row-swipe"][data-swipe="on"]'
 const cardSel = (id: string) => `${CARD}[data-run-id="${id}"]`
 const surfaceSel = (id: string) => `${SWIPE}:has(> ${cardSel(id)})`
@@ -68,15 +68,17 @@ const stored = async (id: string, signal?: AbortSignal) => {
   return await response.json() as { archived?: boolean }
 }
 
-/** The card's box, scrolled into view and settled, read in one step. */
-const box = (id: string) =>
-  waitForSettledSample<{ right: number; cy: number; width: number }>(browser, `(() => {
+/** The card's box, settled after scrolling it into view. */
+const box = (id: string) => {
+  browser.waitForFunction(`document.querySelector('${cardSel(id)}') !== null`)
+  browser.evaluate(`document.querySelector('${cardSel(id)}').scrollIntoView({ block: 'center' })`)
+  return waitForSettledSample<{ right: number; cy: number; width: number }>(browser, `(() => {
     const card = document.querySelector('${cardSel(id)}')
     if (!card || card.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity)) return null
-    card.scrollIntoView({ block: 'center' })
     const r = card.getBoundingClientRect()
     return r.bottom <= innerHeight && r.top >= 0 ? { right: r.right, cy: r.top + r.height / 2, width: r.width } : null
   })()`, (value) => value !== null, cardSel(id))
+}
 
 /** A left swipe from near the card's right edge by `dx` px, in six slow moves (never a fling). */
 const leftSwipe = (r: { right: number; cy: number }, dx: number, whileDown?: string) => {
@@ -170,7 +172,8 @@ describe('swipe to archive on the phone task lists', () => {
       return surface?.dataset.phase === 'open' && action ? { label: action.textContent } : null
     })()`)
     expect(parked.label).toBe('Archive')
-    // The drag opened nothing.
+    // The drag started on the row menu. It opened neither the menu nor the task.
+    expect(browser.count('[role="menu"]')).toBe(0)
     expect(browser.url()).toBe(`${baseUrl}/p/${project}/finished`)
     expect((await stored('ph-1')).archived).toBeFalsy()
     browser.screenshot(join(artifacts, 'project-tasks-parked-dark-390.png'))
@@ -194,7 +197,7 @@ describe('swipe to archive on the phone task lists', () => {
     expect((await stored('ph-7')).archived).toBe(true)
     // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
     box('ph-0')
-    browser.click(cardSel('ph-0'))
+    browser.click(`${cardSel('ph-0')} a`)
     browser.waitForFunction(`document.querySelector('[data-slot="mobile-run-title"] h1')?.textContent === '${longTitle}'`)
     const toast = '[data-slot="toast"]'
     const undo = focusUndo(toast)

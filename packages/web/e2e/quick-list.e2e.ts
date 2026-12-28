@@ -156,6 +156,7 @@ const FIXTURE = [
     tokensUsed: 8_000,
     archived: true,
     archivedAt: ago(28 * 3_600_000),
+    seenAt: ago(28 * 3_600_000),
     steps: [],
   } satisfies Partial<RunRecord>),
 ]
@@ -189,7 +190,9 @@ function withHoverBrowser(body: () => void): void {
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-'))
   mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
-  seedRuns(dataRoot, FIXTURE)
+  // The table lives in the archive. Keep its two outcomes independent of the live list.
+  const history = FIXTURE.filter(run => !run.archived && (run.status === RUN_STATUS.done || run.status === RUN_STATUS.failed))
+  seedRuns(dataRoot, [...FIXTURE, ...history.map(run => ({ ...run, archived: true, id: `old-${run.id}` }))])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     // Dry-run + a pinned HSQ_HOME, exactly as the shared test env does — see `fixtureServeEnv`.
@@ -223,7 +226,7 @@ describe('task quick-list', () => {
     // index and the list below would be asserting against an empty list that "passes" nothing.
     const runs = (await fetch(`${baseUrl}/api/v1/runs`).then((r) => r.json())) as Array<{ id: string }>
     expect(runs.map((r) => r.id).sort()).toEqual(
-      ['fix-archived', 'fix-done', 'fix-failed', 'fix-review-pr', 'fix-var-a', 'fix-var-b'].sort()
+      ['fix-archived', 'fix-done', 'fix-failed', 'fix-review-pr', 'fix-var-a', 'fix-var-b', 'old-fix-done', 'old-fix-failed'].sort()
     )
   })
 
@@ -365,7 +368,7 @@ describe('tasks table overview', () => {
   }
   beforeEach(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
   })
@@ -386,17 +389,17 @@ describe('tasks table overview', () => {
       expect(f.label, `${surface}: label`).toBe('Done')
     }
     try {
-      check('table', `${TABLE_ROW}[data-run-id="fix-done"] [data-slot="pill"]`)
+      check('table', `${TABLE_ROW}[data-run-id="old-fix-done"] [data-slot="pill"]`)
       browser.setViewport(360, 640)
-      check('mobile card', '[data-slot="task-card"][data-run-id="fix-done"] [data-slot="pill"]')
+      check('mobile card', '[data-slot="task-card"][data-run-id="old-fix-done"] [data-slot="pill"]')
       browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}/finished`)
-      check('global row', '[data-route="global-finished"][data-presentation="summary"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
-      browser.goto(`${baseUrl}/finished?group=project`)
-      check('grouped card', '[data-route="global-finished"][data-presentation="cards"] [data-slot="global-task-row"][data-run-id="fix-done"] [data-slot="pill"]')
+      browser.goto(`${baseUrl}/finished?archived=1`)
+      check('global row', '[data-route="global-finished"][data-presentation="summary"] [data-slot="global-task-row"][data-run-id="old-fix-done"] [data-slot="pill"]')
+      browser.goto(`${baseUrl}/finished?archived=1&group=project`)
+      check('grouped card', '[data-route="global-finished"][data-presentation="cards"] [data-slot="global-task-row"][data-run-id="old-fix-done"] [data-slot="pill"]')
     } finally {
       browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}${scoped('/finished')}`)
+      browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
       browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
       showResourceTable()
     }
@@ -408,17 +411,18 @@ describe('tasks table overview', () => {
       id: tr.dataset.runId,
       status: tr.querySelector('[data-slot="pill"]').textContent,
       unread: tr.querySelector('[data-slot="unread-marker"]') !== null,
-    }))`, value => value.length === finishedCount)
+    }))`, value => value.length === finishedCount + 1)
 
     expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({
-      'fix-done': 'Done',
-      'fix-failed': 'Failed',
+      'old-fix-done': 'Done',
+      'old-fix-failed': 'Failed',
+      'fix-archived': 'Done',
     })
     // Both outcomes are read in the fixture, so opening a task in another test changes nothing here.
-    expect(rows.map((r) => r.id)).toEqual(['fix-done', 'fix-failed'])
+    expect(rows.map((r) => r.id)).toEqual(['old-fix-done', 'fix-archived', 'old-fix-failed'])
     expect(rows.filter((r) => r.unread).map((r) => r.id)).toEqual([])
 
-    const doneRow = browser.waitForValue(`document.querySelector('${TABLE_ROW}[data-run-id="fix-done"]')?.textContent ?? null`) as string
+    const doneRow = browser.waitForValue(`document.querySelector('${TABLE_ROW}[data-run-id="old-fix-done"]')?.textContent ?? null`) as string
     expect(doneRow).toContain('README parallel-agents tagline')
 
     browser.screenshot(`${artifactsDir}/tasks-table.png`)
@@ -433,38 +437,51 @@ describe('tasks table overview', () => {
         tr.dataset.runId,
         tr.querySelector('[role=cell][data-column-id="diff"]').textContent,
       ])
-    )`, value => Object.keys(value).length === finishedCount)
+    )`, value => Object.keys(value).length === finishedCount + 1)
 
     expect(diffs).toEqual({
-      'fix-done': '+9 −2',
-      'fix-failed': '—',
+      'old-fix-done': '+9 −2',
+      'old-fix-failed': '—',
+      'fix-archived': '—',
     })
   })
 
   it('keeps the task list on live tasks after the table browsed archived history', () => {
-    browser.click('[data-slot="overview-tab"][data-view="archived"]')
+    browser.click('[data-slot="hangar-view-link"][data-view="active"]')
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="hangar-read-row"]').length === 2`)
+    browser.click('[data-slot="hangar-view-link"][data-view="archived"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="tasks-table"]') !== null`)
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-archived"]') !== null`)
-    expect(browser.count(TABLE_ROW)).toBe(1)
+    expect(browser.count(TABLE_ROW)).toBe(3)
     // A client-side visit to the archived task: the list beside it still shows live runs (#211).
     browser.click(`${TABLE_ROW}[data-run-id="fix-archived"] a[href*='/tasks/']`)
     pathShown(browser, scoped('/tasks/fix-archived'))
     expect(browser.waitForValue<number>(`document.querySelectorAll('${listRow('fix-review-pr')}').length`, value => value > 0)).toBe(1)
     expect(browser.count(listRow('fix-archived'))).toBe(0)
 
-    // Restore the table so the following row-navigation case starts active.
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    // The Results link restores the live rows.
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
-    browser.click('[data-slot="overview-tab"][data-view="active"]')
-    browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-done"]') !== null`)
+    browser.click('[data-slot="hangar-view-link"][data-view="active"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-run-id="fix-done"]') !== null`)
   })
 
   it('opens the task from a row click', () => {
-    browser.click(`${TABLE_ROW}[data-run-id="fix-done"] a[href*='/tasks/']`)
+    browser.click('[data-slot="hangar-view-link"][data-view="active"]')
+    const read = '[data-slot="hangar-read-row"][data-run-id="fix-done"] a[href]'
+    browser.waitForFunction(`document.querySelector('${read}') !== null`)
+    browser.click(read)
     pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
-    expect(browser.url()).toContain(scoped('/tasks/fix-done'))
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"]') !== null`)
+    showResourceTable()
+    browser.click(`${TABLE_ROW}[data-run-id="old-fix-done"] a[href*='/tasks/']`)
+    pathShown(browser, scoped('/tasks/old-fix-done'))
+    browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
+    expect(browser.url()).toContain(scoped('/tasks/old-fix-done'))
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
   })
@@ -472,15 +489,15 @@ describe('tasks table overview', () => {
   // Rule: Accessibility rules (contrast, focus; styles/accessibility.css).
   it('keeps task metadata AA-readable on normal and hovered rows with visible title focus', () => withHoverBrowser(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     for (const variant of contrastQaVariants) {
       applyContrastQaVariant(browser, variant)
       const mobile = variant.viewport.width === 360
       const row = mobile
-        ? `[data-slot="task-card"][data-run-id="fix-done"]`
-        : `${TABLE_ROW}[data-run-id="fix-done"]`
+        ? `[data-slot="task-card"][data-run-id="old-fix-done"]`
+        : `${TABLE_ROW}[data-run-id="old-fix-done"]`
       const metadata = mobile
         ? `${row} [data-slot="mobile-task-meta"] > span:last-child`
         : `${row} [data-column-id="started"]`
@@ -519,7 +536,7 @@ describe('tasks table overview', () => {
   }))
 
   it('renames a task inline from its row — the hover pencil, committed by Enter, stored for real', async () => {
-    const row = `${TABLE_ROW}[data-run-id="fix-failed"]`
+    const row = `${TABLE_ROW}[data-run-id="old-fix-failed"]`
     // The pencil is a hover affordance (mockup `.task-title .pencil`): produce a real pointer.
     browser.hover(row)
     browser.click(`${row} [data-slot="row-rename"]`)
@@ -545,17 +562,17 @@ describe('tasks table overview', () => {
       title: string
       titleSummary?: string
     }>
-    const renamed = runs.find((r) => r.id === 'fix-failed')
+    const renamed = runs.find((r) => r.id === 'old-fix-failed')
     expect(renamed?.title).toBe('Bump zod to v4 — second attempt')
     expect(renamed?.titleSummary).toBe('Bump zod to v4 — second attempt')
   })
 
   it('reflows to cards with the header New task button at 360×640, with no horizontal overflow', () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="task-card"]').length > 0`)
 
-    expect(browser.count('[data-slot="task-card"]')).toBe(2)
+    expect(browser.count('[data-slot="task-card"]')).toBe(3)
     // Nothing floats over the list: New task sits on the page header's title row, a full 44px
     // target inside the phone's width.
     expect(browser.count('[data-slot="mobile-new-task"]')).toBe(0)
@@ -682,7 +699,7 @@ describe('the tasks table under worst-case row content', () => {
       diffStat: { adds: 12_345, dels: 1_234, files: 37 },
       peakRssBytes: 1023 * 1024 ** 2,
       pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/1234',
-      archived: false,
+      archived: true,
       steps: [],
     } satisfies Partial<RunRecord>),
     ({
@@ -693,10 +710,9 @@ describe('the tasks table under worst-case row content', () => {
       status: RUN_STATUS.done,
       createdAt: ago(45 * 60_000),
       finishedAt: ago(40 * 60_000),
-      // Read, so its row is in the table and not in the unread results above it.
       seenAt: ago(40 * 60_000),
       tokensUsed: 4_000,
-      archived: false,
+      archived: true,
       steps: [],
     } satisfies Partial<RunRecord>),
   ]
@@ -715,7 +731,9 @@ describe('the tasks table under worst-case row content', () => {
   beforeAll(async () => {
     worstRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-worst-'))
     mkdirSync(join(worstRoot, '.ai/squawk'), { recursive: true })
-    seedRuns(worstRoot, WORST)
+    // Same wrapping title and metadata, once archived (Rename), once on Hangar (Pin and Archive).
+    const wrapping = WORST.find(run => run.id === 'worst-table-wrapping')!
+    seedRuns(worstRoot, [...WORST, { ...wrapping, id: 'worst-read', archived: false }])
 
     worstServer = spawnFixtureServer([squawkCli, 'serve', '--repo', worstRoot, '--port', '0', '--no-open'],
       { env: fixtureServeEnv(worstRoot), stdio: 'ignore' }
@@ -731,7 +749,7 @@ describe('the tasks table under worst-case row content', () => {
     })
     expect(response.ok).toBe(true)
     browser.setViewport(1440, 900)
-    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
+    browser.goto(`${worstUrl}/p/${worstProject}/finished?archived=1`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     browser.waitForFunction(`document.querySelector('${wrappingRow}') !== null`)
@@ -792,7 +810,7 @@ describe('the tasks table under worst-case row content', () => {
       delegation?: { role: string; wait?: { phase: string } } | undefined
       waits?: Array<{ kind: string; phase: string }>
     }>
-    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-table-wrapping', 'worst-unbroken', 'worst-wrapping'])
+    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-read', 'worst-table-wrapping', 'worst-unbroken', 'worst-wrapping'])
     const parked = runs.find((r) => r.id === 'worst-wrapping')
     expect(parked?.status).toBe('waiting')
     expect(parked?.delegation?.role).toBe('root')
@@ -801,16 +819,20 @@ describe('the tasks table under worst-case row content', () => {
     expect(parked?.workflow).toBe('workflow-name-that-is-deliberately-too-long-for-its-column')
   })
 
+  function setAppearance(theme: string, density: string) {
+    browser.setViewport(1116, 900)
+    browser.evaluate(`(() => {
+      document.documentElement.classList.toggle('light', ${theme === 'light'})
+      ${density === 'ultra'
+        ? "document.documentElement.dataset.density = 'ultra'"
+        : "delete document.documentElement.dataset.density"}
+    })()`)
+  }
+
   it('allocates two contained title lines without crowding desktop metadata or actions', () => {
     for (const theme of ['light', 'dark'] as const) {
       for (const density of ['comfortable', 'ultra'] as const) {
-        browser.setViewport(1116, 900)
-        browser.evaluate(`(() => {
-          document.documentElement.classList.toggle('light', ${theme === 'light'})
-          ${density === 'ultra'
-            ? "document.documentElement.dataset.density = 'ultra'"
-            : "delete document.documentElement.dataset.density"}
-        })()`)
+        setAppearance(theme, density)
         // The density switch relays out the whole table; measure the settled layout, not the
         // frame between the class change and it.
         browser.waitForFunction(
@@ -974,10 +996,44 @@ describe('the tasks table under worst-case row content', () => {
             }
           })
         })()`) as Array<{ label: string; active: boolean; focusVisible: boolean; opacity: string; contained: boolean }>
-        expect(actions.map(({ label }) => label)).toEqual(['Rename task', 'Pin task', `Archive ${WRAPPING}`])
+        expect(actions.map(({ label }) => label)).toEqual(['Rename task'])
         expect(actions.every(({ opacity, contained }) => opacity === '1' && contained), JSON.stringify(actions)).toBe(true)
 
         browser.screenshot(`${artifactsDir}/issue-167-tasks-1440-${theme}-${density}.png`, { viewport: true })
+      }
+    }
+  })
+
+  it('keeps Pin and Archive visible and in order for the same long title on the read list', () => {
+    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
+    const row = '[data-slot="hangar-read-row"][data-run-id="worst-read"]'
+    const trigger = `${row} [data-task-control="menu"]`
+    browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
+    for (const theme of ['light', 'dark'] as const) {
+      for (const density of ['comfortable', 'ultra'] as const) {
+        setAppearance(theme, density)
+        focusWithKeyboard(browser, trigger)
+        expect(waitForSettledSample(browser, `(() => {
+          const button = document.querySelector('${trigger}')
+          const box = button.getBoundingClientRect(), bounds = document.querySelector('${row}').getBoundingClientRect()
+          return { label: button.getAttribute('aria-label'), opacity: getComputedStyle(button).opacity,
+            contained: box.left >= bounds.left && box.right <= bounds.right }
+        })()`)).toEqual({ label: `Actions for ${WRAPPING}`, opacity: '1', contained: true })
+        browser.press('Enter')
+        browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
+        browser.press('Home')
+        browser.waitForFunction(`document.querySelector('[role="menuitem"]:focus')?.innerText === 'Pin'`)
+        browser.press('ArrowDown')
+        browser.waitForFunction(`document.querySelector('[role="menuitem"]:focus')?.innerText === 'Archive'`)
+        expect(waitForSettledSample(browser, `(() => {
+          const menu = document.querySelector('[role="menu"]'), bounds = menu.getBoundingClientRect()
+          return [...menu.querySelectorAll('[role="menuitem"]')].map(item => {
+            const box = item.getBoundingClientRect()
+            return { label: item.innerText, opacity: getComputedStyle(item).opacity,
+              contained: box.left >= bounds.left && box.right <= bounds.right && box.left >= 0 && box.right <= innerWidth }
+          })
+        })()`)).toEqual(['Pin', 'Archive'].map(label => ({ label, opacity: '1', contained: true })))
+        dismissWithEscape(browser, { content: '[role="menu"]', focus: trigger })
       }
     }
   })
@@ -1147,14 +1203,21 @@ describe('persistent task pins (#93)', () => {
   it('pins a finished task from a 44px phone control without moving it out of its section on reload', async () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}${scoped('/finished')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="task-card"][data-run-id="fix-failed"]') !== null`)
-    const pin = '[data-slot="task-card"][data-run-id="fix-failed"] [data-slot="pin-toggle"]'
-    const target = waitForSettledSample(browser, `(() => { const x = document.querySelector('${pin}'); const r = x.getBoundingClientRect(); return { width: r.width, height: r.height, pressed: x.getAttribute('aria-pressed') } })()`) as { width: number; height: number; pressed: string }
-    expect(target.width).toBeGreaterThanOrEqual(44)
-    expect(target.height).toBeGreaterThanOrEqual(44)
-    expect(target.pressed).toBe('false')
-    browser.click(pin)
-    browser.waitForFunction(`document.querySelector('${pin}').getAttribute('aria-pressed') === 'true'`)
+    const read = '[data-slot="hangar-read-row"][data-run-id="fix-failed"]'
+    const menu = `${read} [data-task-control="menu"]`
+    const pin = '[role="menuitem"][data-task-control="pin"]'
+    browser.waitForFunction(`document.querySelector('${menu}') !== null`)
+    expect(browser.count(`${read} [aria-label="Pinned"]`)).toBe(0)
+    for (const selector of [menu, pin]) {
+      const target = waitForSettledSample<{ width: number; height: number }>(browser, `(() => {
+        const r = document.querySelector('${selector}')?.getBoundingClientRect()
+        return r && { width: r.width, height: r.height }
+      })()`)
+      expect(target.width).toBeGreaterThanOrEqual(44)
+      expect(target.height).toBeGreaterThanOrEqual(44)
+      browser.click(selector)
+    }
+    browser.waitForFunction(`document.querySelector('${read} [aria-label="Pinned"]') !== null`)
     expect(browser.url()).toContain(scoped('/finished'))
     // From 1404px the list beside a thread is open.
     browser.setViewport(1440, 900)
@@ -1171,7 +1234,7 @@ describe('persistent task pins (#93)', () => {
     browser.waitForFunction(`document.querySelector('${listed}')?.getAttribute('aria-pressed') === 'false'`)
     expect(browser.count(`${TASK_LIST} [data-bucket="Pinned"]`)).toBe(0)
     browser.goto(`${baseUrl}${scoped('/finished')}`)
-    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="hangar-read-row"][data-run-id="fix-failed"]') !== null`)
     const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
     expect(unpinned).not.toHaveProperty('pinned')
     expect(unpinned).not.toHaveProperty('pinnedAt')

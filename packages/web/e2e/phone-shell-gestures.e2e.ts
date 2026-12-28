@@ -23,7 +23,7 @@ import { waitForSettledSample } from './visual-ready'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-shell-gestures')
 const PHONE = { width: 390, height: 844 }
 const RUN_ID = 'gesture-task'
-const CARD = `[data-route="finished"] [data-slot="task-card"][data-run-id="${RUN_ID}"] a[href]`
+const CARD = `[data-route="finished"] [data-slot="hangar-read-row"][data-run-id="${RUN_ID}"] a[href]`
 
 let root: string
 let base: string

@@ -79,16 +79,16 @@ describe('TaskColumnsPopover', () => {
 })
 
 describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
-  it('mounts the tabs row when the scope is ready', () => {
-    const header = taskListHeader({ ready: true, status: <span>tabs</span> })
+  it('mounts the archive status row when the scope is ready', () => {
+    const header = taskListHeader({ ready: true, status: <span>Archived 2</span> })
     expect(Object.keys(header)).toEqual(['headerExtra'])
     render(<>{header.headerExtra}</>)
-    expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('tabs')
+    expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('Archived 2')
     expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
   })
 
-  it("holds a placeholder of the row's height instead of the tabs while the scope is pending", () => {
-    const header = taskListHeader({ ready: false, status: <span>tabs</span> })
+  it("holds a placeholder of the row's height instead of the archive status while the scope is pending", () => {
+    const header = taskListHeader({ ready: false, status: <span>Archived 2</span> })
     render(<>{header.headerExtra}</>)
     const status = document.querySelector('[data-slot="tasks-header-status"]')!
     expect(status.getAttribute('aria-busy')).toBe('true')
@@ -98,13 +98,13 @@ describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
 })
 
 describe('useTaskHeaderScope', () => {
-  it('keeps a label that arrives after the tabs mounted out, until the header mounts again', () => {
+  it('keeps a label that arrives after the archive status mounted out, until the header mounts again', () => {
     const { result, rerender, unmount } = renderHook(
       ({ scope }: { scope: string | null }) => useTaskHeaderScope(scope, false),
       { initialProps: { scope: null as string | null } },
     )
     expect(result.current).toEqual({ scope: undefined, ready: true })
-    // The label arrives after the tabs mounted without one: it would move them, so it stays out.
+    // The label arrives after the archive status mounted without one: it would move it, so it stays out.
     rerender({ scope: '2 projects' })
     expect(result.current).toEqual({ scope: undefined, ready: true })
     // An error view has no header; the retry mounts it again, with the label.

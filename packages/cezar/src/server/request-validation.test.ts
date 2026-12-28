@@ -317,6 +317,29 @@ describe('request validation bounds (#429)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('archive-finished accepts only a bounded list of ids alone and returns each archived root and pin once', async () => {
+    const path = '/api/v1/p/default/runs/archive-finished';
+    const finish = () => {
+      const { id, createdAt } = store.createRun({ title: 'read', workflow: 'w', task: 't', steps: [] });
+      setRunStatus(store, id, RUN_STATUS.done, { finishedAt: createdAt });
+      store.readFlags.setRead(id);
+      return id;
+    };
+    const shown = finish(), hidden = finish(), unread = finish();
+    store.readFlags.setUnread(unread);
+    store.readFlags.setPinned(shown, true);
+    const ids = [shown, unread, 'not-in-project', ...Array<string>(997).fill(shown)];
+    for (const body of [{ ids: [] }, { ids: [''] }, { ids: [null] }, { ids: [...ids, shown] }, { ids, scope: 'pinned' }, { ids, filter: 'direct' }]) {
+      expect((await postJson(path, body)).status).toBe(400);
+    }
+    const response = await postJson(path, { ids });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ archived: 1, ids: [shown], pinnedIds: [shown] });
+    expect(store.getRun(hidden)?.archived).toBe(false);
+    expect(store.getRun(unread)?.archived).toBe(false);
+    expect(store.getRun(shown)?.archived).toBe(true);
+  });
+
   // ---- archive-finished scope (#780) --------------------------------------------------------
   it.each(['/api/v1/runs/archive-finished', '/api/v1/p/default/runs/archive-finished'])(
     'archive-finished on %s: absent body sweeps, a scope narrows, an unknown scope is a 400',

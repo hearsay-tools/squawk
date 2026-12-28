@@ -127,9 +127,9 @@ function region(selector: string, mobile: boolean) {
       if (el.getAnimations().some(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running')) return false;
     return true;
   })()`)
+  browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block: 'center', inline: 'center'})`)
   const result = waitForSettledSample(browser, `(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
-    el.scrollIntoView({block: 'center', inline: 'center'});
     const r = (${hitRectExpression})(el);
     const cx=r.left+r.width/2, cy=r.top+r.height/2;
     const points = [[r.left+1,cy], [r.right-1,cy], [cx,r.top+1], [cx,r.bottom-1], [cx,cy]];
@@ -289,12 +289,17 @@ describe('density-independent mobile action targets (#166)', () => {
           }
 
           browser.goto(`${baseUrl}/p/${project}/finished`)
-          browser.waitForFunction(`document.querySelector('[data-slot="main"] [data-slot="pin-toggle"]') !== null`)
+          const read = `[data-slot="hangar-read-row"][data-run-id="${runId}"]`
+          const menu = `${read} [data-task-control="menu"]`
+          browser.waitForFunction(`document.querySelector('${menu}') !== null`)
           appearance(density, theme)
-          const pin = mobile ? '[data-slot="task-card"] [data-slot="pin-toggle"]' : '[data-slot="main"] [role="table"] [data-slot="pin-toggle"]'
-          const wasPinned = browser.evaluate(`document.querySelector('${pin}').getAttribute('aria-pressed')`)
+          const pinned = `!!document.querySelector('${read} [aria-label="Pinned"]')`
+          const wasPinned = browser.evaluate(pinned)
+          tapEdge(menu, mobile)
+          const pin = '[role="menuitem"][data-task-control="pin"]'
+          browser.waitForFunction(`document.querySelector('${pin}')?.textContent === '${wasPinned ? 'Unpin' : 'Pin'}'`)
           tapEdge(pin, mobile)
-          browser.waitForFunction(`document.querySelector('${pin}').getAttribute('aria-pressed') !== ${JSON.stringify(wasPinned)}`)
+          browser.waitForFunction(`${pinned} !== ${wasPinned}`)
           expect(browser.url()).toContain(`/p/${project}`)
           expect(browser.url()).not.toContain(runId)
 

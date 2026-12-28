@@ -114,7 +114,7 @@ describe('useSidebarArchive', () => {
     act(() => result.current.sweep('unpinned'))
     expect(result.current.sweeping).toBe('unpinned')
     await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
-    expect(api.archiveFinished).toHaveBeenCalledWith(projectAddress({ projectId: 'p1' }), 'unpinned', undefined)
+    expect(api.archiveFinished).toHaveBeenCalledWith(projectAddress({ projectId: 'p1' }), { scope: 'unpinned' })
     expect(toastMock.mock.calls[0]![0]).toBe('Archived 3 tasks')
     await waitFor(() => expect(result.current.sweeping).toBeNull())
     await act(async () => { toastMock.mock.calls[0]![1].action.onAction() })
@@ -136,7 +136,7 @@ describe('useSidebarArchive', () => {
     api.archiveRun.mockRejectedValue(new Error('Nope'))
     const { result } = renderHook(() => useSidebarArchive(projectAddress({ projectId: 'p1' })), { wrapper })
     act(() => { void result.current.archiveOne(record()) })
-    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Nope', { tone: 'danger' }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Fix the thing: Nope', { tone: 'danger' }))
   })
 })
 

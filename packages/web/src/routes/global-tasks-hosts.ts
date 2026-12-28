@@ -1,6 +1,6 @@
-/** Multi-host bulk-action and remote-host data hooks for WorkspaceFinishedRoute (hearsay-tools/squawk#4541). */
+/** Remote-host data hooks for WorkspaceFinishedRoute (hearsay-tools/squawk#4541). */
 import * as React from 'react'
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type {
   CockpitTaskFilterItem,
   HostProjectsEntry,
@@ -10,7 +10,7 @@ import type {
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, formatApiError, getHostHealth } from '@/api/client'
+import { getHostHealth } from '@/api/client'
 import {
   HOSTS_REFRESH_MS,
   mainQueryKeys,
@@ -19,212 +19,23 @@ import {
   useRootHostsDirectory,
   type useMainHostsProjects,
 } from '@/api/hosts'
-import { MIN_RUNS_SEARCH_LENGTH, queryKeys, workspaceQueryKeys } from '@/api/queries'
-import { projectAddress } from '@/api/run-address'
+import { MIN_RUNS_SEARCH_LENGTH } from '@/api/queries'
 import { hasHostIndexRow } from '@/api/runs-index-cache'
-import { hostsRunsIndexSync } from '@/api/runs-index-sync'
 import {
   filterGlobalTasks,
   LOCAL_HOST_FILTER,
-  projectFilterValue,
-  tagValuesOf,
-  taskHostValue,
   toGlobalTasks,
   truncatedProjectNames,
   withOrigin,
-  type GlobalTask,
   type GlobalTaskFilters,
   type RemoteHostsTaskInput,
 } from '@/lib/global-tasks'
 import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import type { ListView } from '@/lib/task-groups'
-import { availableOrigin, matchesOrigin, mergeTaskFilters, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
-import { finishedRunCount } from '@/lib/tasks-table'
+import { availableOrigin, mergeTaskFilters } from '@/lib/task-origin'
 import type { HostIndexStatusEntry } from './global-tasks-states'
 import { awaitingFirstAnswer } from './task-list-parts'
-
-const ARCHIVABLE_STATUSES = new Set(['done', 'failed', 'cancelled'])
-
-export interface BulkGroupTarget {
-  hostId?: string | undefined
-  hostLabel: string
-  projectId: string
-}
-
-interface BulkGroupFailure {
-  hostId?: string | undefined
-  hostLabel: string
-  message: string
-}
-
-interface BulkSweepOutcome {
-  succeeded: BulkGroupTarget[]
-  failures: BulkGroupFailure[]
-}
-
-/**
- * Bulk cross-host, cross-project sweep helper: sends one call per `(host, project)` group in
- * parallel via `Promise.allSettled`, so a failed host never stops the remaining hosts.
- */
-async function runAcrossHostProjects(
-  targets: readonly BulkGroupTarget[],
-  action: (target: BulkGroupTarget) => Promise<unknown>,
-): Promise<BulkSweepOutcome> {
-  if (targets.length === 0) return { succeeded: [], failures: [] }
-  const results = await Promise.allSettled(targets.map((target) => action(target)))
-  const succeeded: BulkGroupTarget[] = []
-  const failures: BulkGroupFailure[] = []
-  results.forEach((result, index) => {
-    const target = targets[index]!
-    if (result.status === 'fulfilled') {
-      succeeded.push(target)
-    } else {
-      const message = result.reason instanceof Error ? result.reason.message : String(result.reason)
-      failures.push({ hostId: target.hostId, hostLabel: target.hostLabel, message })
-    }
-  })
-  return { succeeded, failures }
-}
-
-function formatBulkFailureMessage(actionLabel: string, outcome: BulkSweepOutcome): string {
-  const byHost = new Map<string, string>()
-  for (const failure of outcome.failures) {
-    if (!byHost.has(failure.hostLabel)) byHost.set(failure.hostLabel, failure.message)
-  }
-  const details = [...byHost.entries()].map(([label, message]) => `${label} (${message})`).join(', ')
-  const partialNote = outcome.succeeded.length > 0 ? ' Other hosts were updated.' : ''
-  return `${actionLabel} failed on ${details}.${partialNote}`
-}
-
-/**
- * Filter loaded tasks to the bulk-action scope: active origin plus any selected Host, Project, or
- * Tag filter. Search text and status/workflow facets do not narrow bulk actions.
- */
-function selectBulkScopeTasks(
-  tasks: readonly GlobalTask[],
-  origin: TaskOrigin,
-  filters: GlobalTaskFilters,
-): GlobalTask[] {
-  const hostSet = filters.hosts && filters.hosts.length > 0 ? new Set(filters.hosts) : undefined
-  const projectSet = filters.projects && filters.projects.length > 0 ? new Set(filters.projects) : undefined
-  const tagSet =
-    filters.tags.length > 0 ? new Set(filters.tags.map((tag) => tag.toLowerCase())) : undefined
-  return tasks.filter((task) => {
-    if (!matchesOrigin(task.run, origin)) return false
-    if (hostSet && !hostSet.has(taskHostValue(task))) return false
-    if (projectSet && !projectSet.has(projectFilterValue(task.run.projectId, task.hostId))) return false
-    if (tagSet) {
-      const taskTags = tagValuesOf(task)
-      if (!taskTags.some((tag) => tagSet.has(tag.toLowerCase()))) return false
-    }
-    return true
-  })
-}
-
-function uniqueBulkTargets(tasks: readonly GlobalTask[]): BulkGroupTarget[] {
-  const map = new Map<string, BulkGroupTarget>()
-  for (const task of tasks) {
-    const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
-    if (!map.has(key)) {
-      map.set(key, {
-        ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
-        hostLabel: task.hostLabel ?? 'This server',
-        projectId: task.run.projectId,
-      })
-    }
-  }
-  return [...map.values()]
-}
-
-const isLiveBulkTask = (task: GlobalTask): boolean =>
-  task.hostId === undefined || (task.hostState === 'connected' && !task.hostStale)
-
-export function useGlobalBulkActions({
-  tasks,
-  origin,
-  filters,
-}: {
-  tasks: readonly GlobalTask[]
-  origin: TaskOrigin
-  filters: GlobalTaskFilters
-}) {
-  const queryClient = useQueryClient()
-  const [bulkError, setBulkError] = React.useState<string | null>(null)
-  const scopedTasks = React.useMemo(
-    () => selectBulkScopeTasks(tasks, origin, filters),
-    [tasks, origin, filters],
-  )
-  // Leave out hosts that are not connected and live so bulk counts clear cleanly and never spam
-  // failing requests at offline/stale hosts.
-  const bulkScopeTasks = React.useMemo(
-    () => scopedTasks.filter(isLiveBulkTask),
-    [scopedTasks],
-  )
-  const excludedBulkHosts = React.useMemo(() => {
-    const names = new Set<string>()
-    for (const task of scopedTasks) {
-      if (isLiveBulkTask(task)) continue
-      if (!task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status)) {
-        names.add(task.hostLabel ?? task.hostId ?? 'Remote host')
-      }
-    }
-    return [...names]
-  }, [scopedTasks])
-  const bulkRuns = React.useMemo(() => bulkScopeTasks.map((task) => task.run), [bulkScopeTasks])
-  const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
-
-  const finishSweep = React.useCallback(
-    (actionLabel: string, targets: readonly BulkGroupTarget[], outcome: BulkSweepOutcome) => {
-      if (targets.some((target) => target.hostId === undefined)) {
-        void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-      }
-      // Write nothing for remote host rows: ask the single host-index reader for one slice per
-      // touched remote host so each host's own events and authoritative slice govern the cache.
-      const remoteHostIds = [
-        ...new Set(targets.map((target) => target.hostId).filter((id): id is string => id !== undefined)),
-      ]
-      if (remoteHostIds.length > 0) {
-        void hostsRunsIndexSync(queryClient).reconcileHosts(remoteHostIds)
-      }
-      if (outcome.failures.length > 0) {
-        setBulkError(formatBulkFailureMessage(actionLabel, outcome))
-      } else {
-        setBulkError(null)
-      }
-    },
-    [queryClient],
-  )
-
-  const archiveAllFinished = useMutation({
-    mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
-      runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        archiveFinished(projectAddress({ projectId, hostId }), undefined, originFilterParam(requestOrigin)),
-      ),
-    onSuccess: (outcome, { targets }) => finishSweep('Archive finished', targets, outcome),
-    onError: (error: Error) => {
-      setBulkError(formatApiError(error))
-    },
-  })
-
-  const onArchiveFinished = React.useCallback(() => {
-    if (archiveAllFinished.isPending) return
-    const targets = uniqueBulkTargets(
-      bulkScopeTasks.filter((task) => !task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status)),
-    )
-    if (targets.length > 0) archiveAllFinished.mutate({ targets, origin })
-  }, [bulkScopeTasks, archiveAllFinished, origin])
-
-  return {
-    finished,
-    archivePending: archiveAllFinished.isPending,
-    onArchiveFinished,
-    excludedBulkHosts,
-    bulkError,
-    dismissBulkError: React.useCallback(() => setBulkError(null), []),
-  }
-}
 
 function deriveHostStatusEntries(
   savedHosts: readonly HostProjectsEntry[],

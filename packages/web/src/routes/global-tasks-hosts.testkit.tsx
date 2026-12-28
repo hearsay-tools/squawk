@@ -35,6 +35,7 @@ export interface AllTasksFixture {
   hostRuns?: HostRunIndexEntry[]
   hostSearchResponses?: Record<string, HostsRunsSearchResponse>
   hostSliceResponder?: (hostId: string) => { hosts: HostRunsIndexState[]; runs: HostRunIndexEntry[]; eventSeq?: number } | undefined
+  archiveAnswer?: (ids: string[], url: string) => Response | Promise<Response>
   holdHostsProjects?: Promise<void>
   holdPaths?: Record<string, Promise<void>>
   failPaths?: Record<string, { status: number; body: unknown }>
@@ -70,6 +71,25 @@ function respondHostQuery(fixture: AllTasksFixture, url: string): Response | und
   return undefined
 }
 
+function respondHostHealth(fixture: AllTasksFixture, url: string) {
+  const hostHealthMatch = url.match(/^\/api\/v1\/hosts\/([^/]+)\/api\/v1\/health$/)
+  if (hostHealthMatch && fixture.hostTaskFilters) {
+    const hostId = decodeURIComponent(hostHealthMatch[1]!)
+    const filters = fixture.hostTaskFilters[hostId]
+    const health = makeHealthResponse(null)
+    return jsonResponse({ ...health, ...(filters ? { cockpitTaskFilters: filters } : {}) })
+  }
+}
+
+function respondFailure(fixture: AllTasksFixture, url: string, failedOnce: Set<string>) {
+  if (fixture.failOncePaths?.[url] && !failedOnce.has(url)) {
+    failedOnce.add(url)
+    return jsonResponse(fixture.failOncePaths[url].body, fixture.failOncePaths[url].status)
+  }
+  const fail = fixture.failPaths?.[url]
+  if (fail) return jsonResponse(fail.body, fail.status)
+}
+
 export function mountAllTasks(fixture: AllTasksFixture) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Element.prototype.scrollIntoView ??= () => {}
@@ -103,24 +123,19 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     requests.push({ method, url })
     const holdPath = fixture.holdPaths?.[url]
     if (holdPath) await holdPath
-    if (fixture.failOncePaths?.[url] && !failedOnce.has(url)) {
-      failedOnce.add(url)
-      return jsonResponse(fixture.failOncePaths[url].body, fixture.failOncePaths[url].status)
-    }
-    const fail = fixture.failPaths?.[url]
-    if (fail) return jsonResponse(fail.body, fail.status)
+    const failure = respondFailure(fixture, url, failedOnce)
+    if (failure) return failure
     if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
+    if (method === 'POST' && url.endsWith('/archive-finished')) {
+      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] }
+      return fixture.archiveAnswer?.(ids, url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
+    }
     const exact = exactGet[url]
     if (exact) return jsonResponse(exact())
     const hostQuery = respondHostQuery(fixture, url)
     if (hostQuery) return hostQuery
-    const hostHealthMatch = url.match(/^\/api\/v1\/hosts\/([^/]+)\/api\/v1\/health$/)
-    if (hostHealthMatch && fixture.hostTaskFilters) {
-      const hostId = decodeURIComponent(hostHealthMatch[1]!)
-      const filters = fixture.hostTaskFilters[hostId]
-      const health = makeHealthResponse(null)
-      return jsonResponse({ ...health, ...(filters ? { cockpitTaskFilters: filters } : {}) })
-    }
+    const hostHealth = respondHostHealth(fixture, url)
+    if (hostHealth) return hostHealth
     const suffix = suffixGet.find(([end]) => url.endsWith(end))
     if (suffix) return jsonResponse(suffix[1]())
     if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })
@@ -130,7 +145,7 @@ export function mountAllTasks(fixture: AllTasksFixture) {
   const onRender = vi.fn()
   render(
     <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/finished']}><SidebarOriginProvider>
-      <Profiler id="all-tasks" onRender={onRender}><WorkspaceFinishedRoute /></Profiler><Toaster />
+      <Profiler id="all-tasks" onRender={onRender}><main data-slot="main"><WorkspaceFinishedRoute /></main></Profiler><Toaster />
     </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
   )
   return { client, requests, onRender }

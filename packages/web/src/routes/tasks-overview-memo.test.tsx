@@ -11,10 +11,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 it('skips unchanged detailed rows when another run updates', () => {
   setOverviewDesktop(true)
   const usage = vi.spyOn(events, 'useRunUsage').mockReturnValue(undefined)
-  const stable = run({ id: 'stable' }), changing = run({ id: 'changing' })
-  const client = createQueryClient(), onRename = vi.fn(), onViewChange = vi.fn(), onArchiveFinished = vi.fn()
+  const stable = run({ archived: true, id: 'stable' }), changing = run({ archived: true, id: 'changing' })
+  const client = createQueryClient(), onRename = vi.fn(), onViewChange = vi.fn(), onArchiveRead = vi.fn()
   const expandedColumns = {}
-  const page = (runs: typeof stable[]) => <QueryClientProvider client={client}><MemoryRouter><TasksOverview runs={runs} view="active" now={NOW} onRename={onRename} onViewChange={onViewChange} onArchiveFinished={onArchiveFinished} expandedColumns={expandedColumns} /></MemoryRouter></QueryClientProvider>
+  const page = (runs: typeof stable[]) => <QueryClientProvider client={client}><MemoryRouter><TasksOverview runs={runs} view="archived" now={NOW} onRename={onRename} onViewChange={onViewChange} onArchiveRead={onArchiveRead} expandedColumns={expandedColumns} /></MemoryRouter></QueryClientProvider>
   const view = render(page([stable, changing]))
   fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
   fireEvent.click(screen.getByRole('button', { name: 'Resource columns' }))

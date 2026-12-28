@@ -5,6 +5,7 @@ import { MoreHorizontalIcon, XIcon } from 'lucide-react'
 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
+import type { TaskRowModel } from '@/lib/task-model'
 import { queryKeys, useArchivedRuns } from '@/api/queries'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
@@ -35,77 +36,12 @@ export function fullTime(iso: string | undefined): string | undefined {
   return formatFullTime(iso)
 }
 
-/** A page-level view tab's classes: compact underline pill in Tier 1 on desktop, 44px touch target on mobile. */
-const VIEW_TAB =
-  'inline-flex min-h-tap max-md:min-w-tap max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
-
-/** Finished or Archived on a task list, with the number of tasks it holds. */
-export function ViewTab({
-  view,
-  current,
-  onSelect,
-  count,
-  children,
-}: {
-  view: ListView
-  current: ListView
-  onSelect: (view: ListView) => void
-  /** A number, or `200+` while the list holds a full window and the total is unknown. */
-  count: number | string
-  children: ReactNode
-}) {
-  const isActive = view === current
-  return (
-    <button
-      type="button"
-      data-slot="overview-tab"
-      data-view={view}
-      // Same rationale as the sidebar's tabs: these filter one list in place, they do not switch
-      // panels — `aria-pressed` is what that actually is.
-      aria-pressed={isActive}
-      onClick={() => onSelect(view)}
-      className={cn(VIEW_TAB, isActive && VIEW_TAB_ACTIVE)}
-    >
-      {children}
-      {count !== 0 ? <span className="tabular-nums">{' · '}<Count value={count} /></span> : null}
-    </button>
-  )
-}
-
-/** The Finished / Archived tab strip in Tier 1 of both Finished pages. */
-export function TaskViewTabs({
-  view,
-  onSelect,
-  activeCount,
-  archivedCount,
-  trailing,
-}: {
-  view: ListView
-  onSelect: (view: ListView) => void
-  activeCount: number | string
-  archivedCount: number | string
-  trailing?: ReactNode
-}) {
-  return (
-    <div data-slot="tasks-view-tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <ViewTab view="active" current={view} onSelect={onSelect} count={activeCount}>
-        Finished
-      </ViewTab>
-      <ViewTab view="archived" current={view} onSelect={onSelect} count={archivedCount}>
-        Archived
-      </ViewTab>
-      {trailing}
-    </div>
-  )
-}
-
 /** The honest absent value of a list cell. */
 export function Dash() {
   return <span className="text-xs text-soft-foreground">—</span>
 }
 
-/** A list's count beside the tabs. `quiet` keeps it for assistive technology only. */
+/** A list's count beside the search. `quiet` keeps it for assistive technology only. */
 export function ListCount({ slot, text, quiet }: { slot: string; text: string; quiet: boolean }) {
   return (
     <span
@@ -138,26 +74,25 @@ export function BranchChip({ branch }: { branch: string }) {
 }
 
 /**
- * `Archive finished`, the bulk action of both Finished pages. On mobile it is in the `Task
+ * `Archive read results`, the bulk action of both Finished pages. On mobile it is in the `Task
  * actions` overflow menu, so the header stays compact above the first row.
  */
 export function TaskBulkActions({
-  view,
-  finished,
+  targets,
   archivePending,
-  onArchiveFinished,
+  onArchiveRead,
   surface,
 }: {
-  view: ListView
-  finished: number
+  targets: readonly TaskRowModel[]
   archivePending: boolean
-  onArchiveFinished: () => void
-  /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
+  onArchiveRead: () => void
+  /** Split the desktop list action from the mobile toolbar overflow menu while sharing one component. */
   surface: 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
-  const sweepable = finished > 0 || archivePending
+  const count = targets.length
+  const sweepable = count > 0 || archivePending
   const showDesktop = surface === 'desktop'
   const showMobile = surface === 'mobile'
 
@@ -175,21 +110,20 @@ export function TaskBulkActions({
 
   return (
     <>
-      {showDesktop && view === 'active' && finished > 0 ? (
+      {showDesktop && count > 0 ? (
         <Button
           type="button"
-          variant="outline"
-          data-slot="archive-finished"
-          className="hidden md:inline-flex"
+          variant="ghost"
+          data-slot="archive-read-results"
+          className="hidden px-1 text-muted-foreground md:inline-flex"
           disabled={archivePending}
           aria-busy={archivePending}
-          onClick={onArchiveFinished}
+          onClick={onArchiveRead}
         >
-          <ArchiveIcon className="size-3.5" aria-hidden="true" />
-          Archive finished <Count value={finished} className="text-muted-foreground" />
+          <span className="underline decoration-dotted underline-offset-4">Archive read results</span> <Count value={count} className="text-muted-foreground" />
         </Button>
       ) : null}
-      {showMobile && view === 'active' && sweepable ? (
+      {showMobile && sweepable ? (
         <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -210,19 +144,19 @@ export function TaskBulkActions({
               if (archiveSelected.current || window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches) {
                 event.preventDefault()
                 archiveSelected.current = false
-                document.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
+                document.querySelector<HTMLAnchorElement>('[data-slot="hangar-view-link"]')?.focus()
               }
             }}
           >
             <DropdownMenuItem
-              disabled={archivePending || finished === 0}
+              disabled={archivePending || count === 0}
               onSelect={() => {
                 archiveSelected.current = true
-                onArchiveFinished()
+                onArchiveRead()
               }}
             >
               <ArchiveIcon aria-hidden="true" />
-              {archivePending ? 'Archiving…' : `Archive finished (${finished})`}
+              {archivePending ? 'Archiving…' : `Archive read results (${count})`}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -317,7 +251,7 @@ export function tasksSearchPlaceholder(desktop: boolean): string {
  * filter, optional route-specific controls (e.g. the workspace page's Filters button), Columns popover, and
  * compact group fold controls in one horizontal bar.
  */
-function TaskSearchInput({
+export function TaskSearchInput({
   query,
   onQueryChange,
   placeholder,
@@ -510,12 +444,12 @@ export function TaskControlStrip({
   )
 }
 
-/** How long the task-list header holds its tabs for the scope label before it shows them without one. */
+/** How long the task-list header waits for the scope label before it shows links without one. */
 const SCOPE_WAIT_MS = 1_000
 
 /**
  * True only until a query's first answer. A failed first attempt ends the wait, so a registry
- * that errors or retries shows the tabs without a label instead of hiding them.
+ * that errors or retries shows the links without a label instead of hiding them.
  */
 export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: number }): boolean {
   return query.isPending && query.failureCount === 0
@@ -528,12 +462,9 @@ export function answeredOnce(query: { isPending: boolean; failureCount: number; 
 }
 
 /**
- * The scope label beside the station name and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
- * mount only once the label is known: a label that landed later would move mounted tabs under a
- * tap (hearsay-tools/squawk#4433). Until then `ready` is false and the header holds a placeholder
- * of the row's height, for at most `SCOPE_WAIT_MS`: a registry that never answers must not hide
- * the tabs. Tabs that mounted without a label keep none until the header mounts again, for the
- * same reason.
+ * Wait for a scope label before mounting the navigation link. A late label must not move
+ * an action under a tap (hearsay-tools/squawk#4433). Once the wait expires, keep the
+ * label absent until the next mount.
  */
 export function useTaskHeaderScope(
   scope: ReactNode,
@@ -550,7 +481,7 @@ export function useTaskHeaderScope(
   return { scope: mountedWithoutScope ? undefined : scope, ready: true }
 }
 
-/** Build the tabs row, keeping its height fixed until the task scope is ready. */
+/** Build the view link row, keeping its height fixed until the task scope is ready. */
 export function taskListHeader({ ready, status }: { ready: boolean; status: ReactNode }) {
   return {
     headerExtra: ready ? (
@@ -573,21 +504,21 @@ export type ArchivedPages = {
   hasMore: boolean
   loading: boolean
   onLoadMore: () => void
-  /** The last page request failed: the tab still shows what it has and offers a retry. */
+  /** The last page request failed: the archive still shows what it has and offers a retry. */
   failed?: boolean
   /** Whether the unfiltered archive has an older page, whatever text these pages answer; absent
    *  while no unfiltered page has loaded. */
   plainHasMore?: boolean | undefined
 }
 
-/** How long the Archived tab waits after a keystroke before it asks the server to search. */
+/** How long the archive waits after a keystroke before it asks the server to search. */
 const ARCHIVED_SEARCH_DEBOUNCE_MS = 150
 
 /**
- * The Archived tab's reach past the run list's window (#864). The list carries the newest
- * `ARCHIVED_WINDOW` archived tasks; when it holds that many there may be older ones, so the tab
+ * The archive's reach past the run list's window (hearsay-tools/squawk#864). The list carries the newest
+ * `ARCHIVED_WINDOW` archived tasks; when it holds that many there may be older ones, so the page
  * reads the server's pages (the first one overlaps the window, which is what lets the next one
- * add rows rather than repeat them). A search on that tab asks the server too, debounced, since
+ * add rows rather than repeat them). A search in the archive asks the server too, debounced, since
  * the matches can be anywhere in the history.
  */
 export function useArchivedPages(runs: readonly RunSummary[] | undefined, view: ListView): {

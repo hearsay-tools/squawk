@@ -35,15 +35,17 @@ const fixture = (id: string, status: RunRecord['status'], extra: Partial<RunReco
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-groups-'))
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
-  seedRuns(root, [
-    fixture('review', 'review'),
+  const finished = [
     fixture('done', 'done', { pinned: true }),
     fixture('failed', 'failed'),
     fixture('nightly', 'done', {
       pinned: true,
       automationTrigger: { automationId: 'nightly-sweep', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: '2026-10-20T04:00:00Z' },
     }),
-    fixture('old', 'done', { archived: true }),
+  ]
+  seedRuns(root, [
+    fixture('review', 'review'), ...finished,
+    ...finished.map(run => ({ ...run, archived: true, id: run.id === 'done' ? 'old' : `old-${run.id}` })),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
@@ -61,8 +63,8 @@ afterAll(async () => {
 })
 
 const pages = [
-  { name: 'project', path: () => `/p/${project}/finished`, row: '[data-slot="task-card"], [data-slot="task-table-row"]' },
-  { name: 'global', path: () => '/finished', row: '[data-slot="global-task-row"]' },
+  { name: 'project', path: () => `/p/${project}/finished`, row: (width: number) => width === 360 ? '[data-slot="task-card"]' : '[data-slot="task-summary-row"]' },
+  { name: 'global', path: () => '/finished', row: () => '[data-slot="global-task-row"]' },
 ]
 
 describe('task status groups and origin filter', () => {
@@ -70,15 +72,32 @@ describe('task status groups and origin filter', () => {
     it(`groups ${page.name} tasks by status and filters by origin at ${width} ${theme}`, () => {
       browser.setViewport(width, width === 360 ? 640 : 900)
       browser.goto(`${baseUrl}${page.path()}`)
-      browser.waitForFunction(`document.querySelector('${group('Finished')}') !== null`)
+      const results = '[data-slot="hangar-read-row"]'
+      browser.waitForFunction(`document.querySelectorAll('${results}').length === 3`)
+      browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
+      expect(browser.count('[data-slot="task-status-group"]')).toBe(0)
+      expect(browser.count(`${results}[data-run-id="failed"] [aria-label="Failed"].text-semantic-red`)).toBe(1)
+      browser.click('[data-slot="filters-toggle"]')
+      browser.waitForFunction(`document.querySelector('${chip('automations')}')?.checkVisibility() === true`)
+      browser.click(chip('automations'))
+      searchShown(browser, search => search.includes('origin=automations'))
+      browser.waitForFunction(`document.querySelectorAll('${results}').length === 1`)
+      expect(browser.text(results)).toContain('Groups nightly')
+      expect(browser.text(results)).not.toContain('Groups done')
+      browser.click(chip('all'))
+      searchShown(browser, search => !search.includes('origin='))
+      browser.goto(`${baseUrl}${page.path()}?archived=1`)
+      browser.waitForFunction(`document.querySelector('${group('Archived')}') !== null`)
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
 
-      // Finished holds a failed task, so its heading dot is red, as is the failed task's own status dot.
+      // History has a neutral heading. The failed task keeps its red status dot.
       expect(browser.waitForValue(`[...document.querySelectorAll('[data-slot="task-status-group"]')].map(g => g.dataset.bucket + ':' + g.dataset.tone).join(',')`,
-        (value: string) => value === 'Finished:danger')).toBe('Finished:danger')
-      expect(browser.waitForValue(`document.querySelector('${group('Finished')} [data-run-id="failed"] [data-slot="pill"] [data-slot="status-dot"]')?.dataset.tone ?? null`,
+        (value: string) => value === 'Archived:neutral')).toBe('Archived:neutral')
+      expect(browser.waitForValue(`document.querySelector('${group('Archived')} [data-run-id="old-failed"] [data-slot="pill"] [data-slot="status-dot"]')?.dataset.tone ?? null`,
         (tone: string | null) => tone === 'danger')).toBe('danger')
-      expect(browser.text(`${group('Finished')} [data-slot="status-group-toggle"]`)).toContain('3')
+      expect(browser.text(`${group('Archived')} [data-slot="status-group-toggle"]`)).toContain('3')
+
+      expect(browser.count(page.row(width))).toBe(3)
 
       // The origin line names the automation's recorded id when no definition exists.
       expect(browser.text('body')).toContain('nightly-sweep')
@@ -94,10 +113,10 @@ describe('task status groups and origin filter', () => {
       expect(browser.waitForValue(`document.querySelectorAll('[data-slot="task-status-group"]').length`, (count: number) => count === 1)).toBe(1)
       searchShown(browser, search => search.includes('origin=automations'))
       // On a phone the list starts under the fold. A row there is in the page, but it has no text until it is in view.
-      browser.evaluate(`document.querySelector('${group('Finished')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-      browser.waitForFunction(`document.querySelector('${group('Finished')}').innerText.includes('Groups nightly')`)
-      expect(browser.text(group('Finished'))).toContain('Groups nightly')
-      expect(browser.text(group('Finished'))).not.toContain('Groups done')
+      browser.evaluate(`document.querySelector('${group('Archived')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+      browser.waitForFunction(`document.querySelector('${group('Archived')}').innerText.includes('Groups nightly')`)
+      expect(browser.text(group('Archived'))).toContain('Groups nightly')
+      expect(browser.text(group('Archived'))).not.toContain('Groups done')
 
       // Nothing overflows, and the origin chips and group headings are 44px targets on a phone.
       const bounds = waitForSettledSample(browser, `(() => {
@@ -110,12 +129,12 @@ describe('task status groups and origin filter', () => {
       expect(bounds.overflow).toBe(false)
       if (width === 360) expect(bounds.small).toEqual([])
 
-      focusWithKeyboard(browser, `${group('Finished')} [data-slot="status-group-toggle"]`)
+      focusWithKeyboard(browser, `${group('Archived')} [data-slot="status-group-toggle"]`)
       browser.press('Enter')
-      expect(browser.waitForValue(`document.querySelector('${group('Finished')}').dataset.folded`, (folded: string) => folded === 'true')).toBe('true')
+      expect(browser.waitForValue(`document.querySelector('${group('Archived')}').dataset.folded`, (folded: string) => folded === 'true')).toBe('true')
       browser.screenshot(join(artifacts, `${page.name}-${width}-${theme}.png`), { viewport: true })
       browser.press('Enter')
-      expect(browser.waitForValue(`document.querySelector('${group('Finished')}').dataset.folded`, (folded: string) => folded === 'false')).toBe('false')
+      expect(browser.waitForValue(`document.querySelector('${group('Archived')}').dataset.folded`, (folded: string) => folded === 'false')).toBe('false')
       browser.click(chip('all'))
       searchShown(browser, search => !search.includes('origin='))
     })

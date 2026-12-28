@@ -10,6 +10,7 @@ import type { ListView } from '@/lib/task-groups'
 import type { TaskRowModel } from '@/lib/task-model'
 import type { TaskOrigin } from '@/lib/task-origin'
 import type { useTaskListFolds } from '@/lib/use-task-list-folds'
+import type { useArchiveRead } from './hangar/archive-read'
 import type { UnreadSource } from './hangar/unread-results'
 
 /**
@@ -31,8 +32,8 @@ export interface FinishedSource {
   scope: { label: ReactNode; pending: boolean }
   /** Where New task leads; `null` while there is no project to start one in. */
   newTaskTo: To | null
-  tabCounts: Record<ListView, number | string>
-  /** The count beside the tabs. `quiet` keeps it for assistive technology only. */
+  viewCounts: Record<ListView, number | string>
+  /** The count beside the search. `quiet` keeps it for assistive technology only. */
   count?: { text: string; quiet: boolean } | undefined
   search: { text: string; set: (text: string) => void }
   origin: {
@@ -43,11 +44,7 @@ export interface FinishedSource {
     /** False until every server that can register a filter has answered. */
     known: boolean
   }
-  bulk: {
-    finished: number
-    archivePending: boolean
-    onArchiveFinished: () => void
-  }
+  bulk: ReturnType<typeof useArchiveRead>
   folds: ReturnType<typeof useTaskListFolds>
   columns: FinishedColumns
   metrics: { tokens: boolean; cost: boolean }
@@ -59,7 +56,7 @@ export interface FinishedSource {
     repoBase?: string | undefined
     requests: readonly ReferenceStatusRequest[]
   }
-  /** The unread results. They stand over the list, but not in the archive. */
+  /** The unread results. They stand before the list, but not in the archive. */
   unread: UnreadSource
   /** What to say when no row matches; absent when another part of the page already explains it. */
   empty?: FinishedEmpty | undefined
@@ -108,10 +105,10 @@ interface FinishedColumns {
 export interface TaskRowActions {
   /** The row's button and the phone card's swipe. Resolving `false` snaps the card back. */
   archive?: ((row: TaskRowModel) => Promise<unknown>) | undefined
-  togglePin?: ((row: TaskRowModel, pinned: boolean) => void) | undefined
+  togglePin?: ((row: TaskRowModel, pinned: boolean) => void | Promise<boolean>) | undefined
   /** Archive or restore, from the row's Usage popover. */
   setArchived?: ((row: TaskRowModel, archived: boolean) => void) | undefined
-  setRead?: ((row: TaskRowModel, read: boolean) => void) | undefined
+  setRead?: ((row: TaskRowModel, read: boolean) => void | Promise<boolean>) | undefined
   /** A write is on its way: the popover's actions wait. */
   busy: boolean
 }
@@ -138,5 +135,5 @@ export interface ResourceTableProps {
   choices: FinishedColumns
   now: number
   onArchive: TaskRowActions['archive']
-  onTogglePin: TaskRowActions['togglePin']
+  onTogglePin?: TaskRowActions['togglePin']
 }

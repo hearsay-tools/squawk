@@ -1,4 +1,5 @@
-import { NOW, ago, run, renderOverview, setOverviewDesktop, location, tableRow, card, cellsOf } from './tasks-overview.testkit'
+import { chooseAction, readRow, viewLink } from './hangar.testkit'
+import { NOW, ago, run, renderOverview, renderArchive, setOverviewDesktop, location, tableRow, card, cellsOf } from './tasks-overview.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -8,42 +9,41 @@ import { GlobalEventsProvider } from '@/api/global-events'
 import { queryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProcessUsage, RunSummary } from '@open-mercato/cezar-api-client'
-import type { ListView } from '@/lib/task-groups'
 import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('TasksOverview — mobile actions', () => {
   it('opens the keyboard actions menu and uses the existing archive handler', () => {
-    const { onArchiveFinished } = renderOverview({ runs: [run({ status: RUN_STATUS.done })] })
+    const { onArchiveRead } = renderOverview({ runs: [run({ status: RUN_STATUS.done })] })
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive finished (1)' }))
-    expect(onArchiveFinished).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive read results (1)' }))
+    expect(onArchiveRead).toHaveBeenCalledOnce()
   })
 
-  it('keeps Mark all read in the row of the tabs at every width, not in the phone menu', () => {
-    renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) })] })
+  it('keeps Mark all read beside the heading at every width, not in the phone menu', () => {
+    renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) }), run()] })
     const button = screen.getByRole('button', { name: 'Mark all read 1' })
-    expect(button.closest('[data-slot="tasks-header-status"]')).toBeTruthy()
+    expect(button.closest('[data-slot="page-shell-header-title-block"]')).toBeTruthy()
     expect(button.className).not.toMatch(/(^|[\s:])hidden(\s|$)/)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)'])
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive read results (1)'])
   })
 
   it('disables the shared archive controls while a request is pending', () => {
-    const { onArchiveFinished } = renderOverview({ runs: [run()], archivePending: true })
-    const desktop = screen.getByRole('button', { name: /^Archive finished/ })
+    const { onArchiveRead } = renderOverview({ runs: [run()], archivePending: true })
+    const desktop = screen.getByRole('button', { name: /^Archive read results/ })
     expect(desktop.hasAttribute('disabled')).toBe(true)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
     const pending = screen.getByRole('menuitem', { name: 'Archiving…' })
     expect(pending.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(pending)
-    expect(onArchiveFinished).not.toHaveBeenCalled()
+    expect(onArchiveRead).not.toHaveBeenCalled()
   })
 
   it('shortens the search placeholder on phones so it never clips (hearsay-tools/squawk#4839)', () => {
     setOverviewDesktop(false)
-    renderOverview({ runs: [run()] })
+    renderArchive({ runs: [run()] })
     const search = screen.getByRole('textbox', { name: 'Search tasks' })
     expect(search.getAttribute('placeholder')).toBe('Search tasks…')
     setOverviewDesktop(true)
@@ -64,7 +64,7 @@ describe('TasksOverview — mobile actions', () => {
 describe('TasksOverview — the table', () => {
   it('starts with Branch folded, keeps the fixed columns unfoldable and restores Branch in place', () => {
     const onToggleColumn = vi.fn()
-    renderOverview({
+    renderArchive({
       expandedColumns: {},
       onToggleColumn,
       runs: [run({ id: 'fresh', branch: 'feat/fresh-workspace' })],
@@ -90,7 +90,7 @@ describe('TasksOverview — the table', () => {
 
   it('disables optional headers while workspace column state is loading', () => {
     const onToggleColumn = vi.fn()
-    renderOverview({
+    renderArchive({
       columnsPending: true,
       onToggleColumn,
       runs: [run({ id: 'pending-columns' })],
@@ -102,24 +102,24 @@ describe('TasksOverview — the table', () => {
     expect(onToggleColumn).not.toHaveBeenCalled()
   })
 
-  it('renders one row per finished run, in the sidebar order, and no row for a run in flight', () => {
+  it('renders one row per finished run, in finish order, and no row for a run in flight', () => {
     renderOverview({
       runs: [
-        run({ id: 'stopped1', title: 'Stopped', status: RUN_STATUS.cancelled }),
-        run({ id: 'fail1', title: 'Broke', status: RUN_STATUS.failed }),
-        run({ id: 'done1', title: 'Old done', createdAt: ago(3 * 3_600_000) }),
+        run({ id: 'stopped1', finishedAt: ago(300), title: 'Stopped', status: RUN_STATUS.cancelled }),
+        run({ id: 'fail1', finishedAt: ago(200), seenAt: ago(0), title: 'Broke', status: RUN_STATUS.failed }),
+        run({ id: 'done1', finishedAt: ago(100), seenAt: ago(0), title: 'Old done', createdAt: ago(3 * 3_600_000) }),
         run({ id: 'rev1', title: 'Needs review', status: RUN_STATUS.review }),
         run({ id: 'run1', title: 'Running now', status: RUN_STATUS.running }),
       ],
     })
-    const ids = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
+    const ids = [...document.querySelectorAll('[data-slot="hangar-read-row"]')].map((el) =>
       el.getAttribute('data-run-id')
     )
     expect(ids).toEqual(['done1', 'fail1', 'stopped1'])
   })
 
   it('names the full resource figures in the compact desktop columns', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'compact-secondary',
@@ -145,8 +145,8 @@ describe('TasksOverview — the table', () => {
   })
 
   it('says the run status through the attention pill', () => {
-    // Archiving keeps the status, so the Archived tab can show every one of them.
-    renderOverview({
+    // Archiving keeps the status, so the archive can show every one of them.
+    renderArchive({
       view: 'archived',
       runs: [
         run({ id: 'w', status: RUN_STATUS.waiting, archived: true }),
@@ -165,7 +165,7 @@ describe('TasksOverview — the table', () => {
   it('shows a usage-limit hold as "Usage limit" with its time, not as a failure', () => {
     // The record is `waiting` with an appointment (hearsay-tools/cezarion#1236): neutral, still,
     // and carrying the instant. An archived hold keeps both.
-    renderOverview({
+    renderArchive({
       view: 'archived',
       runs: [
         run({ id: 'sched', archived: true, status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 45 * 60_000).toISOString() }),
@@ -183,7 +183,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('shows the issue reference of a task without a pull request', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'plain-issue',
@@ -199,7 +199,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('fills the columns with the run facts, and honest dashes where no fact exists', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'full',
@@ -244,7 +244,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('annotates the ± column when the stat was measured on a repointed worktree (#751)', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'reviewer',
@@ -266,7 +266,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('removes token/cost headers and cells while preserving table semantics', () => {
-    renderOverview({
+    renderArchive({
       showTokens: false,
       showCost: false,
       runs: [
@@ -292,7 +292,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('shows folded CPU and Memory cells when both are folded', () => {
-    renderOverview({
+    renderArchive({
       expandedColumns: { cpu: false, memory: false },
       runs: [run({ id: 'folded' })],
     })
@@ -309,7 +309,7 @@ describe('TasksOverview — the table', () => {
     { expandedColumns: { cpu: true, memory: false }, expanded: 'cpu', folded: 'memory' },
     { expandedColumns: { cpu: false, memory: true }, expanded: 'memory', folded: 'cpu' },
   ])('keeps the $expanded cell open while $folded is folded', ({ expandedColumns, expanded, folded }) => {
-    renderOverview({
+    renderArchive({
       expandedColumns,
       runs: [run({ id: 'partly-folded' })],
     })
@@ -320,7 +320,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('keeps headers and rows logically aligned when several columns are folded', () => {
-    renderOverview({
+    renderArchive({
       expandedColumns: { branch: false, workflow: false, cpu: false, memory: false },
       runs: [run({ id: 'aligned', branch: 'feat/aligned' })],
     })
@@ -337,7 +337,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('uses action-oriented names and pressed state on every optional header', () => {
-    renderOverview({
+    renderArchive({
       expandedColumns: { workflow: false, branch: true },
       runs: [run({ id: 'accessible' })],
     })
@@ -352,7 +352,7 @@ describe('TasksOverview — the table', () => {
 
   it('does not render capability-hidden columns or disturb their saved choices', () => {
     const expandedColumns = { tokens: false, cost: false, branch: true } as const
-    renderOverview({
+    renderArchive({
       expandedColumns,
       showTokens: false,
       showCost: false,
@@ -367,7 +367,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('reuses the same folded state for archived rows and filtered results', () => {
-    renderOverview({
+    renderArchive({
       view: 'archived',
       expandedColumns: { workflow: false, branch: false },
       runs: [run({ id: 'archived-folded', archived: true, title: 'Needle task', workflow: 'autofix' })],
@@ -386,7 +386,7 @@ describe('TasksOverview — the table', () => {
     { name: 'cost only', showTokens: false, showCost: true, headers: ['Cost'], tokens: false, cost: true },
     { name: 'both hidden', showTokens: false, showCost: false, headers: [], tokens: false, cost: false },
   ])('keeps desktop and mobile metrics independent when $name', ({ showTokens, showCost, headers, tokens, cost }) => {
-    renderOverview({
+    renderArchive({
       showTokens,
       showCost,
       runs: [
@@ -417,7 +417,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('shows the auto-summary title once a turn produced one, falling back to the raw title', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'sum',
@@ -440,7 +440,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('links the PR chip out without hijacking it, while a row click opens the task', () => {
-    renderOverview({
+    renderArchive({
       runs: [run({ id: 'pr1', title: 'Has a PR', pullRequestUrl: 'https://github.com/o/r/pull/7' })],
     })
 
@@ -463,7 +463,7 @@ describe('TasksOverview — the table', () => {
   })
 
   it('gives an archived run that is still queued its usage cells, not a place in the queue', () => {
-    renderOverview({ view: 'archived', runs: [run({ id: 'q1', status: RUN_STATUS.queued, archived: true })] })
+    renderArchive({ view: 'archived', runs: [run({ id: 'q1', status: RUN_STATUS.queued, archived: true })] })
     expect(tableRow('q1')?.querySelectorAll('[data-usage]')).toHaveLength(2)
     expect(tableRow('q1')?.querySelector('[data-slot="queue-note"]')).toBeNull()
     setOverviewDesktop(false)
@@ -480,7 +480,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   }
 
   it('flips the Task cell into an input seeded with the DISPLAYED title, and Enter commits the trim', () => {
-    const { onRename } = renderOverview({
+    const { onRename } = renderArchive({
       runs: [run({ id: 'e1', title: 'raw prompt text', titleSummary: 'Displayed summary' })],
     })
     const input = openEditor('e1')
@@ -498,7 +498,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   })
 
   it('blur commits like Enter', () => {
-    const { onRename } = renderOverview({ runs: [run({ id: 'e2', title: 'Before' })] })
+    const { onRename } = renderArchive({ runs: [run({ id: 'e2', title: 'Before' })] })
     const input = openEditor('e2')
     fireEvent.change(input, { target: { value: 'After blur' } })
     fireEvent.blur(input)
@@ -506,7 +506,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   })
 
   it('Escape abandons the draft — nothing reported, the old title stays', () => {
-    const { onRename } = renderOverview({ runs: [run({ id: 'e3', title: 'Keep me' })] })
+    const { onRename } = renderArchive({ runs: [run({ id: 'e3', title: 'Keep me' })] })
     const input = openEditor('e3')
     fireEvent.change(input, { target: { value: 'Never sent' } })
     fireEvent.keyDown(input, { key: 'Escape' })
@@ -516,7 +516,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   })
 
   it('an unchanged or emptied draft is not worth a request', () => {
-    const { onRename } = renderOverview({ runs: [run({ id: 'e4', title: 'Same' })] })
+    const { onRename } = renderArchive({ runs: [run({ id: 'e4', title: 'Same' })] })
     for (const value of ['Same', '   ']) {
       const input = openEditor('e4')
       fireEvent.change(input, { target: { value } })
@@ -526,7 +526,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   })
 
   it('neither the pencil nor the open editor hands the click to the row navigation', () => {
-    renderOverview({ runs: [run({ id: 'e5', title: 'Stay here' })] })
+    renderArchive({ runs: [run({ id: 'e5', title: 'Stay here' })] })
     fireEvent.click(pencilOf('e5'))
     expect(location()).toBe('/') // the pencil began an edit, it did not open the task
 
@@ -537,7 +537,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   it('wraps the pending ask text on desktop rows and mobile cards', () => {
     const text = 'How should the API handle requests if the rate-limit store is unreachable: fail open or fail closed?'
     setOverviewDesktop(true)
-    renderOverview({ view: 'archived', runs: [{ ...run({ id: 'ask1', status: RUN_STATUS.waiting, archived: true }), statePreview: { kind: 'ask', text } }] }, false)
+    renderArchive({ view: 'archived', runs: [{ ...run({ id: 'ask1', status: RUN_STATUS.waiting, archived: true }), statePreview: { kind: 'ask', text } }] }, false)
     const slot = (el: Element | null) => el?.querySelector<HTMLElement>('[data-slot="task-state-preview"]')
     const row = slot(document.querySelector('[data-slot="task-summary-row"][data-run-id="ask1"]'))
     expect(row?.className).toContain('line-clamp-2')
@@ -548,45 +548,45 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   })
 
   it('offers no rename affordance on the mobile cards — hover pencils do not exist on touch', () => {
-    renderOverview({ runs: [run({ id: 'e6' })] })
+    renderArchive({ runs: [run({ id: 'e6' })] })
     setOverviewDesktop(false)
     expect(within(card('e6') as HTMLElement).queryByRole('button', { name: 'Rename task' })).toBeNull()
   })
 })
 
 describe('TasksOverview — pinned tasks (#935)', () => {
-  it('sorts pinned rows to the top of their status group, as the sidebar does (#811)', () => {
+  it('sorts pinned rows to the top of the read list, as the sidebar does (hearsay-tools/squawk#811)', () => {
     const onTogglePin = vi.fn()
     renderOverview({
       runs: [
         run({ id: 'newer', status: RUN_STATUS.done }),
-        run({ id: 'kept', status: RUN_STATUS.done, pinned: true, createdAt: ago(3 * 3_600_000) }),
+        run({ id: 'kept', title: 'My task', status: RUN_STATUS.done, pinned: true, createdAt: ago(3 * 3_600_000) }),
       ],
       onTogglePin,
     })
-    const order = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
+    const order = [...document.querySelectorAll('[data-slot="hangar-read-row"]')].map((el) =>
       el.getAttribute('data-run-id'),
     )
     expect(order).toEqual(['kept', 'newer'])
   })
 
-  it('toggles from the row and from the card, reporting the state asked for', () => {
+  it('toggles from desktop and phone, reporting the state asked for', async () => {
     const onTogglePin = vi.fn()
-    renderOverview({ runs: [run({ id: 'kept', status: RUN_STATUS.done, pinned: true })], onTogglePin })
+    renderOverview({ runs: [run({ id: 'kept', title: 'My task', status: RUN_STATUS.done, pinned: true })], onTogglePin })
 
-    fireEvent.click(within(tableRow('kept') as HTMLElement).getByRole('button', { name: 'Unpin task' }))
+    await chooseAction('My task', 'Unpin')
     expect(onTogglePin.mock.calls[0]?.[1]).toBe(false)
     expect(onTogglePin.mock.calls[0]?.[0]).toMatchObject({ id: 'kept' })
 
     setOverviewDesktop(false)
-    fireEvent.click(within(card('kept') as HTMLElement).getByRole('button', { name: 'Unpin task' }))
+    await chooseAction('My task', 'Unpin')
     expect(onTogglePin).toHaveBeenCalledTimes(2)
   })
 
-  it('a pin click does not also open the task — the control owns its click', () => {
-    renderOverview({ runs: [run({ id: 'kept', status: RUN_STATUS.done })], onTogglePin: vi.fn() })
+  it('a pin click does not also open the task — the control owns its click', async () => {
+    renderOverview({ runs: [run({ id: 'kept', title: 'My task', status: RUN_STATUS.done })], onTogglePin: vi.fn() })
     setOverviewDesktop(false)
-    fireEvent.click(within(card('kept') as HTMLElement).getByRole('button', { name: 'Pin task' }))
+    await chooseAction('My task', 'Pin')
     expect(location()).toBe('/')
   })
 
@@ -654,7 +654,7 @@ describe('TasksOverview — usage cells', () => {
     FakeEventSource.last = undefined
   })
 
-  function renderWithUsage(runs: RunSummary[], view: ListView = 'active') {
+  function renderWithUsage(runs: RunSummary[]) {
     const client = createQueryClient()
     // The workspace stream stamps every frame with its owner (step 3.1); unscoped, the filter
     // compares stamps against health's bootProject — seed what the first fetch would establish.
@@ -665,9 +665,9 @@ describe('TasksOverview — usage cells', () => {
           <MemoryRouter>
             <TasksOverview
               runs={runs}
-              view={view}
+              view="archived"
               onViewChange={vi.fn()}
-              onArchiveFinished={vi.fn()}
+              onArchiveRead={vi.fn()}
               onRename={vi.fn()}
               now={NOW}
             />
@@ -685,7 +685,7 @@ describe('TasksOverview — usage cells', () => {
 
   it('emphasizes live CPU/Mem for an archived run that still runs, from the usage stream', () => {
     // Archiving does not stop a run (`POST /runs/:id/archive` takes any status).
-    renderWithUsage([run({ id: 'live1', status: RUN_STATUS.running, archived: true })], 'archived')
+    renderWithUsage([run({ id: 'live1', status: RUN_STATUS.running, archived: true })])
 
     // Before the first tick: nothing to say, honestly.
     expect(usageCell('live1', 'cpu')?.textContent).toBe('—')
@@ -700,7 +700,7 @@ describe('TasksOverview — usage cells', () => {
   })
 
   it('shows a finished run its dimmed peaks, and never a live sample', () => {
-    renderWithUsage([run({ id: 'done1', status: RUN_STATUS.done, peakRssBytes: 401 * 1024 ** 2, peakProcCount: 7 })])
+    renderWithUsage([run({ id: 'done1', archived: true, status: RUN_STATUS.done, peakRssBytes: 401 * 1024 ** 2, peakProcCount: 7 })])
 
     // Even a stale tick that still names the run must not paint it live — it is done.
     act(() => FakeEventSource.last?.emit('usage', JSON.stringify({ project: 'boot', usage: { done1: SAMPLE } })))
@@ -715,40 +715,40 @@ describe('TasksOverview — usage cells', () => {
 })
 
 describe('TasksOverview — header', () => {
-  it('shows the Finished/Archived tabs with counts and reports a flip', () => {
-    const { onViewChange } = renderOverview({
-      runs: [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.done, archived: true })],
-    })
-    const finished = document.querySelector('[data-slot="overview-tab"][data-view="active"]') as HTMLElement
-    const archived = document.querySelector('[data-slot="overview-tab"][data-view="archived"]') as HTMLElement
-    expect(finished.textContent).toBe('Finished · 2')
-    expect(archived.textContent).toBe('Archived · 1')
-    expect(finished.getAttribute('aria-pressed')).toBe('true')
-
-    fireEvent.click(archived)
+  it('links to each view with its count and reports a flip', () => {
+    const runs = [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.done, archived: true })]
+    const { onViewChange, unmount } = renderOverview({ runs })
+    expect(viewLink('archived').textContent).toBe('Archive1')
+    expect(viewLink('archived').getAttribute('href')).toContain('archived=1')
+    fireEvent.click(viewLink('archived'))
     expect(onViewChange).toHaveBeenCalledWith('archived')
+    unmount()
+    renderOverview({ runs, view: 'archived', onViewChange }, false)
+    expect(viewLink('active').textContent).toBe('Results2')
+    fireEvent.click(viewLink('active'))
+    expect(onViewChange).toHaveBeenLastCalledWith('active')
   })
 
-  it('offers Archive finished only while finished runs exist, and only on the Finished tab', () => {
-    const { onArchiveFinished, unmount } = renderOverview({
+  it('offers Archive read results only while read results exist, and only on the read list', () => {
+    const { onArchiveRead, unmount } = renderOverview({
       runs: [run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.running })],
     })
-    fireEvent.click(screen.getByRole('button', { name: /Archive finished/ }))
-    expect(onArchiveFinished).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /Archive read results/ }))
+    expect(onArchiveRead).toHaveBeenCalledTimes(1)
     unmount()
 
     // Nothing finished → no broom.
     renderOverview({ runs: [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.waiting })] })
-    expect(screen.queryByRole('button', { name: /Archive finished/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Archive read results/ })).toBeNull()
     cleanup()
 
-    // Archived view → the sweep acts on the other tab; offering it here would be misleading.
+    // Archived view → the sweep acts on the read list; offering it here would be misleading.
     renderOverview({ runs: [run({ status: RUN_STATUS.done })], view: 'archived' })
-    expect(screen.queryByRole('button', { name: /Archive finished/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Archive read results/ })).toBeNull()
   })
 
   // Read/unread (#unread-done-items). The rule itself is table-tested in lib/read-state.test.ts;
-  // what these cover is the PAINT — that the table actually wears the marker the rule decides,
+  // what these cover is the PAINT — that the page shows each result in the right place,
   // and that the sweep control is offered exactly when there is unread history to sweep.
   it('marks an unread done row and leaves read history unmarked', () => {
     const FINISHED = ago(60_000)
@@ -801,15 +801,15 @@ describe('TasksOverview — header', () => {
     const search = screen.getByRole('textbox', { name: 'Search tasks' })
 
     fireEvent.change(search, { target: { value: 'zod' } })
-    expect(tableRow('a')).not.toBeNull()
-    expect(tableRow('b')).toBeNull()
+    expect(readRow('a')).not.toBeNull()
+    expect(readRow('b')).toBeNull()
 
     fireEvent.change(search, { target: { value: 'plan-then' } })
-    expect(tableRow('a')).toBeNull()
-    expect(tableRow('b')).not.toBeNull()
+    expect(readRow('a')).toBeNull()
+    expect(readRow('b')).not.toBeNull()
 
     fireEvent.change(search, { target: { value: '' } })
-    expect(document.querySelectorAll('[data-slot="task-table-row"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-slot="hangar-read-row"]')).toHaveLength(2)
   })
 })
 
@@ -861,7 +861,7 @@ describe('TasksOverview — empty and loading states', () => {
 describe('TasksOverview — mobile cards and FAB', () => {
   beforeEach(() => setOverviewDesktop(false))
   it('keeps mobile metadata unchanged when its desktop columns are folded', () => {
-    renderOverview({
+    renderArchive({
       expandedColumns: { workflow: false, branch: false },
       runs: [run({ id: 'folded-mobile', workflow: 'autofix', branch: 'feat/mobile-stays' })],
     })
@@ -873,7 +873,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
   })
 
   it('renders the same runs as cards, in the same order', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({ id: 'stopped1', status: RUN_STATUS.cancelled }),
         run({ id: 'done1', status: RUN_STATUS.done }),
@@ -891,7 +891,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
   })
 
   it('packs a card with the pill, the meta row and the age', () => {
-    renderOverview({
+    renderArchive({
       runs: [
         run({
           id: 'c1',
@@ -931,7 +931,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
   })
 
   it('opens the item tab from an own-repo chip in the table and the card (#692)', () => {
-    renderOverview(
+    renderArchive(
       {
         runs: [
           run({ id: 'own', title: 'Own PR', pullRequestUrl: 'https://github.com/o/r/pull/402' }),
@@ -952,7 +952,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
   })
 
   it('removes token text and its separator from cards when metrics are hidden', () => {
-    renderOverview({
+    renderArchive({
       showTokens: false,
       showCost: false,
       runs: [
@@ -973,12 +973,12 @@ describe('TasksOverview — mobile cards and FAB', () => {
   })
 
   it('shows no diff pair on a card whose run recorded none', () => {
-    renderOverview({ runs: [run({ id: 'c2', branch: 'cez/x' })] })
+    renderArchive({ runs: [run({ id: 'c2', branch: 'cez/x' })] })
     expect(card('c2')?.querySelector('[data-slot="diff-stat"]')).toBeNull()
   })
 
   it('navigates on card tap, except through the PR chip', () => {
-    renderOverview({
+    renderArchive({
       runs: [run({ id: 'c1', title: 'Tap me', pullRequestUrl: 'https://github.com/o/r/pull/9' })],
     })
     const stopJsdomNav = (event: Event) => event.preventDefault()
@@ -997,6 +997,7 @@ it('hides owned worker rows without changing ordinary titles', () => {
   const workerId = '11111111-1111-4111-8111-111111111111'
   const parentId = '22222222-2222-4222-8222-222222222222'
   renderOverview({ runs: [run({ id: workerId, title: 'Investigate', delegation: { role: 'worker' as const, permissions: [], parentRunId: parentId, workspace: { ownerRunId: workerId, resourceId: workerId, kind: 'owned-isolated' as const, path: '/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) } } }), run({ id: 'ordinary', title: 'Ordinary' })] })
+  expect(readRow(workerId)).toBeNull()
   expect(tableRow(workerId)).toBeNull()
   expect(card(workerId)).toBeNull()
   expect(screen.getAllByRole('link', { name: /Ordinary/ }).length).toBeGreaterThan(0)
@@ -1005,27 +1006,27 @@ it('hides owned worker rows without changing ordinary titles', () => {
 describe('design frame 4 task summary', () => {
   it('shows the Reference column only while a listed task has a reference', () => {
     const headers = (table: Element) => [...table.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)
-    const { unmount } = renderOverview({ runs: [run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
+    const { unmount } = renderArchive({ runs: [run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
     expect(headers(document.querySelector('[data-slot="tasks-summary"]')!)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).disabled).toBe(true)
     unmount()
-    renderOverview({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554 }), run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
+    renderArchive({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554 }), run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
     const table = document.querySelector('[data-slot="tasks-summary"]')!
     expect(headers(table)).toEqual(['Task', 'Workflow', 'Changes', 'Reference', 'Usage', 'Started'])
     expect(table.querySelector('[data-slot="task-table-head"]')!.classList.contains('sr-only')).toBe(false)
   })
 
   it('keeps the status pill on the meta line under the title without Direct task noise', () => {
-    renderOverview({ runs: [run({ id: 'meta', title: 'Compact row' })], expandedColumns: {} }, false)
+    renderArchive({ runs: [run({ id: 'meta', title: 'Compact row' })], expandedColumns: {} }, false)
     const line = document.querySelector('[data-slot="task-summary-row"] [data-slot="task-meta-line"]') as HTMLElement
     expect(line.querySelector('[data-slot="pill"]')).not.toBeNull()
     expect(line.textContent).not.toContain('Direct task')
   })
 
   it('starts with the unified summary columns and reveals live resource facts via the explicit Usage trigger', () => {
-    renderOverview({ runs: [run({ id: 'summary', title: 'Review layout', inputTokens: 123, outputTokens: 45, costUsd: 0.2, peakRssBytes: 1024 ** 3 })], expandedColumns: {} }, false)
+    renderArchive({ runs: [run({ id: 'summary', title: 'Review layout', inputTokens: 123, outputTokens: 45, costUsd: 0.2, peakRssBytes: 1024 ** 3 })], expandedColumns: {} }, false)
     const summary = document.querySelector('[data-slot="tasks-summary"]') as HTMLElement
     expect([...summary.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
     expect(document.querySelector('[data-slot="tasks-table"]')).toBeNull()
@@ -1042,7 +1043,7 @@ describe('design frame 4 task summary', () => {
     expect(document.querySelector('[data-slot="task-telemetry-popover"]')).toBeNull()
   })
   it('withholds capability-hidden tokens and cost in the Usage button and telemetry popover', () => {
-    renderOverview({ runs: [run({ title: 'Private metrics', inputTokens: 120_000, outputTokens: 5_000, costUsd: 0.42 })], showTokens: false, showCost: false, expandedColumns: {} }, false)
+    renderArchive({ runs: [run({ title: 'Private metrics', inputTokens: 120_000, outputTokens: 5_000, costUsd: 0.42 })], showTokens: false, showCost: false, expandedColumns: {} }, false)
     const trigger = screen.getByRole('button', { name: 'Usage and telemetry for Private metrics' })
     expect(trigger.textContent).not.toContain('125.0k')
     expect(trigger.textContent).not.toContain('$0.42')
@@ -1055,14 +1056,14 @@ describe('design frame 4 task summary', () => {
 })
 
 it('opens the full resource table and exposes saved column choices', () => {
-  renderOverview({ runs: [run({ id: 'default-resources' })] })
+  renderArchive({ runs: [run({ id: 'default-resources' })] })
   expect(document.querySelector('[data-slot="tasks-table"]')?.hasAttribute('hidden')).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
   expect(screen.getByRole('checkbox', { name: 'Branch' })).not.toBeNull()
 })
 
 it('opens mobile telemetry facts without navigating away from the task list', () => {
-  renderOverview({ runs: [run({ id: 'mobile-resource', title: 'Mobile resource', peakRssBytes: 1024 ** 3 })] })
+  renderArchive({ runs: [run({ id: 'mobile-resource', title: 'Mobile resource', peakRssBytes: 1024 ** 3 })] })
   setOverviewDesktop(false)
   const mobile = card('mobile-resource') as HTMLElement
   fireEvent.click(within(mobile).getByRole('button', { name: 'Usage and telemetry for Mobile resource' }))
@@ -1079,7 +1080,7 @@ it('keeps the task header visible and retries a failed task list', () => {
 })
 
 it('offers explicit save and cancel for an inline table rename', () => {
-  const { onRename } = renderOverview({ runs: [run({ id: 'buttons', title: 'Original' })] })
+  const { onRename } = renderArchive({ runs: [run({ id: 'buttons', title: 'Original' })] })
   const row = tableRow('buttons') as HTMLElement
   fireEvent.click(within(row).getByRole('button', { name: 'Rename task' }))
   fireEvent.change(within(row).getByLabelText('Task title'), { target: { value: 'Discard this' } })
@@ -1094,7 +1095,7 @@ it('offers explicit save and cancel for an inline table rename', () => {
 
 it('mounts one row representation and switches it on a live md resize', () => {
   setOverviewDesktop(true)
-  renderOverview({ runs: [run({ id: 'exclusive', title: 'One tree' })] }, false)
+  renderArchive({ runs: [run({ id: 'exclusive', title: 'One tree' })] }, false)
   expect(document.querySelectorAll('[data-slot="task-summary-row"]')).toHaveLength(1)
   expect(document.querySelector('[data-slot="tasks-table"]')).toBeNull()
   expect(document.querySelector('[data-slot="task-cards"]')).toBeNull()
@@ -1118,7 +1119,7 @@ it('mounts one row representation and switches it on a live md resize', () => {
 
 it('keeps focused Usage control across a breakpoint flip', () => {
   setOverviewDesktop(true)
-  renderOverview({ runs: [run({ id: 'restore', title: 'Keep resources' })], expandedColumns: {} }, false)
+  renderArchive({ runs: [run({ id: 'restore', title: 'Keep resources' })], expandedColumns: {} }, false)
   const toggle = screen.getByRole('button', { name: 'Usage and telemetry for Keep resources' })
   toggle.focus()
   setOverviewDesktop(false)
@@ -1131,7 +1132,7 @@ it('keeps focused Usage control across a breakpoint flip', () => {
 
 it.each([false, true])('restores an unsaved title draft and editor focus after desktop to phone to desktop (detailed=%s)', (detailed) => {
   setOverviewDesktop(true)
-  const { onRename } = renderOverview({ runs: [run({ id: 'draft-resize', title: 'Original title' })] }, detailed)
+  const { onRename } = renderArchive({ runs: [run({ id: 'draft-resize', title: 'Original title' })] }, detailed)
   fireEvent.click(screen.getByRole('button', { name: 'Rename task' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Task title' }), { target: { value: 'Unsaved title draft' } })
   setOverviewDesktop(false)
@@ -1149,7 +1150,7 @@ it.each([false, true])('restores an unsaved title draft and editor focus after d
 
 it('does not restore a row control after the user blurs it before a breakpoint flip', async () => {
   setOverviewDesktop(true)
-  renderOverview({ runs: [run({ id: 'blurred', title: 'Leave focus' })], expandedColumns: {} }, false)
+  renderArchive({ runs: [run({ id: 'blurred', title: 'Leave focus' })], expandedColumns: {} }, false)
   const toggle = screen.getByRole('button', { name: 'Usage and telemetry for Leave focus' })
   toggle.focus()
   await act(async () => { toggle.blur() })
@@ -1161,7 +1162,7 @@ it('does not restore a row control after the user blurs it before a breakpoint f
 })
 
 it('gives each unified summary row a correct table index without inserting sub-rows on telemetry open', () => {
-  renderOverview({ runs: [run({ id: 'first-summary', title: 'First summary' }), run({ id: 'second-summary', title: 'Second summary' })], expandedColumns: {} }, false)
+  renderArchive({ runs: [run({ id: 'first-summary', title: 'First summary' }), run({ id: 'second-summary', title: 'Second summary' })], expandedColumns: {} }, false)
   const table = document.querySelector('[data-slot="tasks-summary"] [role="table"]')!
   expect(table.getAttribute('aria-rowcount')).toBe('3')
   const firstRow = table.querySelector('[data-slot="task-summary-row"]')!

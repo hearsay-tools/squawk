@@ -62,7 +62,7 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
     browser,
     `(() => {
       const shell = document.querySelector('[data-slot="page-shell"]')
-      if (shell?.matches('[data-route="finished"], [data-route="global-finished"]') && !shell.querySelector('[data-slot="overview-tab"]')) return null
+      if (shell?.matches('[data-route="finished"], [data-route="global-finished"]') && !shell.querySelector('[data-slot="hangar-view-link"]')) return null
       const title = shell ? shell.querySelector('[data-slot="page-shell-header-title"], h1') : null
       const painted = (el) => {
         if (!el || !el.checkVisibility({ contentVisibilityAuto: true })) return false
@@ -207,7 +207,7 @@ describe('PageShell unified layout templates across themes and viewports', () =>
     })
   }
 
-  it.each([DESKTOP, { width: 390, height: 844 }, PHONE])('keeps Hangar tabs fixed when the unread result count changes at $width', async ({ width, height }) => {
+  it.each([DESKTOP, { width: 390, height: 844 }, PHONE])('keeps the Archive link beside Read results when the unread result count changes at $width', async ({ width, height }) => {
     browser.setViewport(width, height)
     const run = (id: string) => ({
       id,
@@ -227,22 +227,33 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       browser.goto(routeUrl(ROUTES[0], false))
       const title = `document.querySelector('[data-slot="page-shell-header-title"]')?.textContent`
       expect(browser.waitForValue(title, value => value === heading)).toBe(heading)
-      const sample = waitForSettledSample<{ x: number; y: number; lines: number }>(browser, `(() => {
-        const tab = document.querySelector('[data-slot="overview-tab"][data-view="archived"]');
-        if (!tab || ${title} !== ${JSON.stringify(heading)}) return null;
-        const r = tab.getBoundingClientRect();
+      const link = 'a[data-slot="hangar-view-link"][data-view="archived"]'
+      browser.waitForFunction(`document.querySelector('${link}') !== null`)
+      // On a phone the whole read column follows the unread results down the page.
+      if (width !== DESKTOP.width) browser.evaluate(`document.querySelector('${link}').scrollIntoView({ block: 'center' })`)
+      const sample = waitForSettledSample<{ x: number; y: number; lines: number; columns: number; offset: number; reachable: boolean }>(browser, `(() => {
+        const archive = document.querySelector('${link}');
+        if (!archive || ${title} !== ${JSON.stringify(heading)}) return null;
+        const r = archive.getBoundingClientRect();
+        const read = document.querySelector('[data-slot="hangar-read"] h2').getBoundingClientRect();
+        const columns = getComputedStyle(document.querySelector('[data-slot="hangar-columns"]')).gridTemplateColumns.split(' ').length;
         const h1 = document.querySelector('[data-slot="page-shell-header-title"]');
         const lines = h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight);
-        return { x: r.x, y: r.y, lines };
+        const center = r.y + r.height / 2;
+        return { x: r.x, y: r.y, lines, columns, offset: center - read.y - read.height / 2,
+          reachable: archive.contains(document.elementFromPoint(r.x + r.width / 2, center)) };
       })()`)
       expect(sample.lines, heading).toBeCloseTo(1, 1)
-      return { x: sample.x, y: sample.y }
+      expect(sample.columns).toBe(width === DESKTOP.width ? 2 : 1)
+      expect(sample.reachable).toBe(true)
+      expect(sample.offset).toBeCloseTo(0, 0)
+      return sample.columns === 2 ? { x: sample.x, y: sample.y } : { offset: sample.offset }
     }
     const setRuns = (count: number) => {
       const runs = Array.from({ length: count }, (_, i) => run(String(i + 1)))
       browser.routeJson('**/api/v1/workspace/runs-index', {
         runs, perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {},
-        generation: `page-shell-tabs-${count}`, eventSeq: 0,
+        generation: `page-shell-archive-${count}`, eventSeq: 0,
       })
       browser.routeJson('*/run-summaries*', runs)
     }

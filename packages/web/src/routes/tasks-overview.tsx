@@ -2,19 +2,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, patchRun, setRunRead } from '@/api/client'
+import { formatApiError, patchRun, pinRun, setRunRead } from '@/api/client'
 import {
   queryKeys,
   useHealth,
-  usePinRun,
   useProjectRepoBase,
   useProjects,
   useReferenceProjectId,
   useRuns,
 } from '@/api/queries'
-import { projectAddress, runAddress } from '@/api/run-address'
+import { projectAddress, runAddress, type RunAddress } from '@/api/run-address'
 import { useRunners } from '@/api/runners'
-import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { toast } from '@/components/ui/toaster'
 import { useCockpitTaskFilters } from '@/lib/capabilities'
@@ -28,16 +26,16 @@ import {
   matchesOrigin,
   originCounts,
   originEmptyText,
-  originFilterParam,
   type TaskOrigin,
 } from '@/lib/task-origin'
-import { filterRuns, finishedRunCount, taskReference } from '@/lib/tasks-table'
+import { filterRuns, taskReference } from '@/lib/tasks-table'
 import { usageMetricVisibility } from '@/lib/token-metrics'
 import { useNow } from '@/lib/use-now'
 import { revealedBySearch, useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
 import { FinishedPage } from './finished-page'
 import { WorkspaceUnreadNotice } from './global-tasks-states'
+import { useArchiveRead } from './hangar/archive-read'
 import { resultPlace, unreadResults } from './hangar/hangar-model'
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import {
@@ -80,8 +78,6 @@ export interface ProjectFinishedData
   url: ReturnType<typeof useTasksUrlState>
   archived: ReturnType<typeof useArchivedPages>
   foldScope: string
-  archiveFinished: (filter: string | undefined) => void
-  archivePending: boolean
   rename: (id: string, title: string) => void
 }
 
@@ -138,44 +134,30 @@ function useProjectFinishedData(): ProjectFinishedData {
   }
 }
 
-function useProjectWrites(): Pick<
-  ProjectFinishedData,
-  'actions' | 'archiveFinished' | 'archivePending' | 'rename'
-> {
-  const writer = useRunCacheWriter()
+function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const queryClient = useQueryClient()
-  const archive = useMutation({
-    mutationFn: (filter?: string) => archiveFinished(projectAddress(), undefined, filter),
-    onSuccess: () => writer.invalidateAfter('runs', () => projectAddress()),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-  })
-  const markRead = useMutation({
-    mutationFn: ({ id, read }: { id: string; read: boolean }) => setRunRead(runAddress(id, { projectId: projectAddress().projectId }), read),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+  const { mutateAsync, isPending } = useMutation({
+    mutationFn: ({ address, write, on }: { address: RunAddress; title: string; write: typeof setRunRead | typeof pinRun; on: boolean }) => write(address, on),
+    onSuccess: (_, { address }) => queryClient.invalidateQueries({ queryKey: [address.projectId, 'runs'] }),
+    onError: (error: Error, { title }) => toast(`${title}: ${formatApiError(error)}`, { tone: 'danger' }),
   })
   const { mutate: renameRun } = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => patchRun(id, { title }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
-  const { mutate: pinRun } = usePinRun()
   const archiveOne = useStableArchiveOne()
   const actions = React.useMemo<FinishedSource['actions']>(
     () => ({
       archive: (row) => archiveOne(row.run),
-      togglePin: (row, pinned) => pinRun({ id: row.runId, pinned }),
-      setRead: (row, read) => markRead.mutate({ id: row.runId, read }),
-      busy: markRead.isPending,
+      togglePin: (row, pinned) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: pinRun, on: pinned }).then(() => true, () => false),
+      setRead: (row, read) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: setRunRead, on: read }).then(() => true, () => false),
+      busy: isPending,
     }),
-    [archiveOne, markRead, pinRun],
+    [archiveOne, isPending, mutateAsync],
   )
   return {
     actions,
-    archiveFinished: (filter) => {
-      if (!archive.isPending) archive.mutate(filter)
-    },
-    archivePending: archive.isPending,
     rename: React.useCallback((id: string, title: string) => renameRun({ id, title }), [renameRun]),
   }
 }
@@ -204,7 +186,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
       projectRunToTaskModel({ run, runners, now: today, showTokens: metrics.tokens, showCost: metrics.cost }),
     [runners, today, metrics.tokens, metrics.cost],
   )
-  const rows = React.useMemo(() => listed.filter((run) => resultPlace(run) !== 'unread').map(toRow), [listed, toRow])
+  const rows = React.useMemo(() => listed.filter((run) => resultPlace(run) === (view === 'archived' ? 'archive' : 'read')).map(toRow), [listed, view, toRow])
   const allUnread = React.useMemo(
     () => unreadResults(all.filter((run) => resultPlace(run) === 'unread').map(toRow)),
     [all, toRow],
@@ -239,18 +221,14 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     setView: url.setView,
     scope: data.scope,
     newTaskTo: useProjectPath()('/new'),
-    tabCounts: counts.tabs,
+    viewCounts: counts.views,
     count:
       listed.length > 0
         ? { text: resultCaption(listed.length, counts.incomplete, needle), quiet: needle === '' && !counts.incomplete }
         : undefined,
     search: { text: query, set: setQuery },
     origin: { value: origin, set: url.setOrigin, counts: counts.origins, filters: taskFilters, known: originsKnown },
-    bulk: {
-      finished: counts.finished,
-      archivePending: data.archivePending,
-      onArchiveFinished: () => data.archiveFinished(originFilterParam(origin)),
-    },
+    bulk: useArchiveRead(rows),
     folds: useTaskListFoldsFromUrl(data.foldScope, view, revealedBySearch(query), () => setQuery('')),
     columns: data.columns,
     metrics,
@@ -317,15 +295,13 @@ function countProjectRuns({
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const withPages = withArchivedPages(all, pages?.query === '' ? pages.runs : [])
-  const scoped = all.filter((run) => matchesOrigin(run, origin))
   return {
-    tabs: {
+    views: {
       active: originCounts(all, 'active', taskFilters)[origin] ?? 0,
       archived: archivedTabCount(all, withPages, origin, pages?.plainHasMore, total, taskFilters),
     },
     origins: originCounts(withPages, view, taskFilters),
     incomplete: view === 'archived' && listCounts(all).archived >= ARCHIVED_WINDOW && pages?.hasMore !== false,
-    finished: finishedRunCount(scoped),
   }
 }
 

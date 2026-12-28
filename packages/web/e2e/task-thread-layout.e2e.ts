@@ -60,7 +60,12 @@ afterAll(async () => {
  *  entry (#621), so one Back is always enough, however many tabs were visited. */
 function backToList(): void {
   browser.click('[data-slot="mobile-top-bar"] [data-slot="mobile-back"]')
-  browser.waitForFunction(`document.querySelector('[data-slot="task-card"]') !== null`)
+}
+
+function readResultLink(id: string): string {
+  const link = `[data-slot="hangar-read-row"][data-run-id="${id}"] a[href="${scoped(`/tasks/${id}`)}"]`
+  browser.waitForFunction(`document.querySelector('${link}') !== null`)
+  return link
 }
 
 // #795 review: React disclosure commit precedes the held visibility measurement.
@@ -221,8 +226,7 @@ describe('task thread', () => {
   it('keeps long metadata inside a phone viewport across task tabs and run switches', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}${scoped('/finished')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="task-card"][data-run-id="${LONG_RUN.id}"] a[href]') !== null`)
-    browser.click(`[data-slot="task-card"][data-run-id="${LONG_RUN.id}"] a[href]`)
+    browser.click(readResultLink(LONG_RUN.id))
     browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null`)
     expect(browser.count('[data-slot="run-activity-plan"]')).toBe(0)
     // The long branch and worktree path live in the Session activity card (hearsay-tools/cezarion#1333).
@@ -257,8 +261,7 @@ describe('task thread', () => {
     // Switching runs resets the header Activity popover to closed on every run.
     for (const id of [RUN_ID, LONG_RUN.id]) {
       backToList()
-      const link = `[data-slot="task-card"][data-run-id="${id}"] a[href]`
-      browser.waitForFunction(`document.querySelector('${link}') !== null`)
+      const link = readResultLink(id)
       browser.evaluate(`document.querySelector('${link}').scrollIntoView({ block: 'center' })`)
       browser.evaluate(`document.querySelector('${link}').focus()`)
       browser.press('Enter')

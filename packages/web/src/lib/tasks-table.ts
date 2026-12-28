@@ -123,12 +123,6 @@ export function sweepableRunCount(runs: readonly RunSummary[], scope?: ArchiveFi
   return runs.filter((run) => isSweepable(run, scope)).length
 }
 
-/** How many active runs "Archive finished" would sweep. The button only exists when this is
- *  nonzero — a broom over an empty floor is noise (legacy showed the same count-gated button). */
-export function finishedRunCount(runs: readonly RunSummary[]): number {
-  return sweepableRunCount(runs)
-}
-
 export { githubRepoBase } from '@/lib/github-repo-base'
 
 /** The URL a PR *display* chip shows: the PR the task created, else the PR the conversation

@@ -6,6 +6,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ArchiveFinishedScope, RunSummary } from '@open-mercato/cezar-api-client'
 import { archiveRun, archiveFinished, pinRun } from '@/api/client'
 import { toast } from '@/components/ui/toaster'
+import { settleAll } from '@/lib/settle-all'
 import { runTitle } from '@/lib/task-groups'
 
 /**
@@ -39,23 +40,21 @@ export async function undoArchive(
   ids: readonly string[],
   pinnedIds: readonly string[],
   title?: string,
-  again?: () => void,
+  again?: (missing: string[]) => void,
 ): Promise<boolean> {
   const pinned = new Set(pinnedIds)
-  let back = 0
-  const results = await Promise.allSettled(
-    ids.map(async (id) => {
-      await archiveRun(runAddress(id, address), false)
-      back += 1
-      if (pinned.has(id)) await pinRun(runAddress(id, address), true)
-    }),
-  )
+  const missing = new Set(ids)
+  const results = await settleAll(ids, async id => {
+    await archiveRun(runAddress(id, address), false)
+    missing.delete(id)
+    if (pinned.has(id)) await pinRun(runAddress(id, address), true)
+  })
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
   if (!failed) return true
   const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
-  const allBack = back === ids.length
+  const allBack = missing.size === 0
   toast(title === undefined ? reason : `${title}: ${reason}`, {
-    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: again } } : {}),
+    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: () => again([...missing]) } } : {}),
   })
   return allBack
 }
@@ -66,38 +65,61 @@ function focusIsLost(): boolean {
   return !active || active === document.body || !active.isConnected
 }
 
-/** Runs `then` once `el` has left the page (the list drops a row over SSE a moment after the
- *  request answers), or at once if it already has. Gives up after a few seconds. */
-function afterRemoval(el: Element, then: () => void): void {
-  if (!el.isConnected) return then()
-  const observer = new MutationObserver(() => {
-    if (el.isConnected) return
+/** Both the optimistic patch and its rollback can render after the request settles. */
+function afterRowChange(ready: () => boolean, then: () => void) {
+  if (ready()) {
+    then()
+    return () => {}
+  }
+  const stop = () => {
     observer.disconnect()
     clearTimeout(giveUp)
+  }
+  const observer = new MutationObserver(() => {
+    if (!ready()) return
+    stop()
     then()
   })
-  const giveUp = setTimeout(() => observer.disconnect(), 5000)
+  const giveUp = setTimeout(stop, 5000)
   observer.observe(document.body, { childList: true, subtree: true })
+  return stop
 }
 
-function focusTarget(el: Element | null | undefined, fallback?: Element | null): void {
+function focusTarget(el: Element | null | undefined, fallback?: Element | null) {
   if (!focusIsLost()) return
   const target = el?.isConnected ? el : fallback?.isConnected ? fallback : null
   if (!(target instanceof HTMLElement)) return
   if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) target.tabIndex = -1
   target.focus({ preventScroll: true })
+  return target
 }
 
 /**
- * Keyboard focus survives an archive: the row (or sweep button) the user was on is about to
- * disappear, and focus would drop to <body>. Remember the next row's link in the same bucket,
- * else the previous one, else the list container, and put focus there once the element is gone
- * — but only if nothing else has taken it by then.
+ * Keyboard focus survives an archive: remember the next row, else the previous one, else the
+ * list container. For optimistic writes, park focus there as soon as the row leaves. On refusal,
+ * follow the original control back only if the user did not move focus in the meantime.
  */
-function keepFocusAfterRemoval(from: Element | null, pickTarget: (from: Element) => Element | null, container: Element | null): () => void {
+export function keepFocusAfterRemoval(
+  from: Element | null, pickTarget: (from: Element) => Element | null, container: Element | null,
+  returned?: () => HTMLElement | null,
+): (accepted?: boolean) => void {
   if (!from) return () => {}
   const target = pickTarget(from)
-  return () => afterRemoval(from, () => focusTarget(target, container))
+  let parked: HTMLElement | undefined
+  const watch = () => afterRowChange(() => !from.isConnected, () => { parked = focusTarget(target, container) })
+  const cancel = returned && watch()
+  return accepted => {
+    cancel?.()
+    if (!returned || accepted !== false) {
+      if (!parked) watch()
+      return
+    }
+    if (from.isConnected) return
+    const moved = () => !focusIsLost() && document.activeElement !== parked
+    afterRowChange(() => moved() || !!returned(), () => {
+      if (!moved()) returned()?.focus({ preventScroll: true })
+    })
+  }
 }
 
 function rowElement(runId: string): Element | null {
@@ -156,7 +178,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
           return true
         },
         (error: Error) => {
-          toast(error.message, { tone: 'danger' })
+          toast(`${runTitle(run)}: ${error.message}`, { tone: 'danger' })
           return false
         },
       )
@@ -176,7 +198,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
       (el) => linkOf(el.closest('[data-slot="quick-list-bucket"]')?.nextElementSibling?.querySelector('[data-slot="task-row"]') ?? undefined),
       button?.closest('[data-slot="quick-list-bucket"]')?.parentElement ?? null,
     )
-    void archiveFinished(projectAddress({ projectId }), scopeOfSweep, filter)
+    void archiveFinished(projectAddress({ projectId }), { scope: scopeOfSweep, filter })
       .then(
         ({ ids, pinnedIds }) => {
           void refresh(scope)
