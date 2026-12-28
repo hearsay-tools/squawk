@@ -164,11 +164,12 @@ function submittedMessage(card: SupervisorCard) {
   return data;
 }
 
-/** A detached card may be pruned. Bind the hold to the archive and the exact
- * owed results: if detach is interrupted, later outcomes must still wake. */
+/** Filing again (including a parent cascade) refreshes archivedAt without a restore.
+ * Only a restore changes manualUnarchivedAt. Match the exact owed results too:
+ * if detach is interrupted, later outcomes must still wake. */
 function heldResultId(run: RunRecord, barrier: CardWaitEntry): string {
   const outcomes = barrier.outcomes?.map(outcome => [outcome.cardId, outcome.resolvedAt]);
-  return `archived-card-result:${uuidFrom(JSON.stringify([run.id, run.archivedAt, barrier.id, outcomes]))}`;
+  return `archived-card-result:restore:${uuidFrom(JSON.stringify([run.id, run.manualUnarchivedAt, barrier.id, outcomes]))}`;
 }
 
 function detachRecoveredMessage(store: RunStore, waitEngine: WaitEngine, runId: string, card: SupervisorCard): void {

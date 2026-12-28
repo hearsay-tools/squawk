@@ -59,6 +59,27 @@ function stopBeforeProjection() {
   });
 }
 
+function rearchive(id: string) {
+  const { archivedAt, manualUnarchivedAt } = store.getRun(id)!;
+  const later = new Date(Date.parse(archivedAt!) + 1);
+  vi.useFakeTimers({ toFake: ['Date'], now: later });
+  try {
+    store.archive.setArchived(id, true);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(store.getRun(id)?.archivedAt).toBe(later.toISOString());
+  expect(store.getRun(id)?.manualUnarchivedAt).toBe(manualUnarchivedAt);
+}
+
+function restoreForDelivery(id: string, next: string) {
+  if (!next.startsWith('restore')) return;
+  const before = store.getRun(id)?.manualUnarchivedAt;
+  store.archive.setArchived(id, false);
+  expect(store.getRun(id)?.manualUnarchivedAt).not.toBe(before);
+  if (next === 'restore then archive') store.archive.setArchived(id, true);
+}
+
 async function reload() {
   const events = eventCheckpoint();
   await restart(false, readPersistedRuns(join(root, '.ai/squawk')), events);
@@ -193,7 +214,8 @@ describe('message answer interrupted before card close', () => {
   });
 
   it.each([
-    ['none', 'restore'], ['open', 'restore'], ['owed', 'restore'], ['owed', 'independent timer'], ['owed', 'open timer'], ['owed', 'new outcome'],
+    ['none', 'restore'], ['open', 'restore'], ['owed', 'restore'], ['owed', 'restore then archive'],
+    ['owed', 'independent timer'], ['owed', 'open timer'], ['owed', 'new outcome'],
   ])('repairs and detaches the archived answer on explicit retry (sibling: %s, then %s)', async (sibling, next) => {
     const { id, askSeq, card, wire } = await ask();
     const siblingId = sibling === 'none' ? undefined : await addSibling(id, sibling === 'owed');
@@ -229,7 +251,7 @@ describe('message answer interrupted before card close', () => {
       expect(resume).not.toHaveBeenCalled();
       expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
     }
-    if (next === 'restore') store.archive.setArchived(id, false);
+    restoreForDelivery(id, next);
     expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual(sibling === 'open' ? [siblingId] : undefined);
     if (sibling === 'owed') {
       controlledWire({ replay: true });
@@ -245,9 +267,14 @@ describe('message answer interrupted before card close', () => {
     }
   });
 
-  it.each(['submitting', 'submitted'])('holds the archived result after %s repair and card eviction', async phase => {
+  it.each(['submitting', 'submitted'])('holds the same result across re-archive and card eviction after %s repair', async phase => {
     const { id, askSeq, wire, card } = await ask();
     const siblingId = await addSibling(id, true);
+    if (phase === 'submitting') {
+      store.archive.setArchived(id, true);
+      store.archive.setArchived(id, false);
+      expect(store.getRun(id)?.manualUnarchivedAt).toEqual(expect.any(String));
+    } else expect(store.getRun(id)?.manualUnarchivedAt).toBeUndefined();
     store.archive.setArchived(id, true);
     const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId: randomUUID() };
     const stop = phase === 'submitting' ? stopBeforeClose() : stopBeforeProjection();
@@ -256,7 +283,21 @@ describe('message answer interrupted before card close', () => {
     await until(() => wire.inputs().includes('human-answer'));
     await reload();
     const resume = vi.spyOn(RunManager.prototype, 'continueRun');
+    if (phase === 'submitting') {
+      const append = store.eventLog.appendEvent.bind(store.eventLog);
+      const interrupt = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+        const saved = append(runId, event);
+        if (event.type === 'question-answer-barrier-held') throw new Error('before detach');
+        return saved;
+      });
+      expect(() => manager.answerPendingQuestion(id, input)).toThrow('before detach');
+      interrupt.mockRestore();
+      expect(openCardBarrierWait(store.getRun(id))?.cardIds).toEqual([card.id]);
+      rearchive(id);
+      await reload();
+    }
     expect(manager.answerPendingQuestion(id, input)).toMatchObject({ ok: true, state: 'delivered' });
+    rearchive(id);
     for (let pass = 0; pass < 2; pass++) {
       const saved = readPersistedRuns(join(root, '.ai/squawk'));
       if (pass) {
