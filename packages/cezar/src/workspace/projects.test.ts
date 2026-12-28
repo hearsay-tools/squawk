@@ -102,12 +102,19 @@ describe('workspace projects', () => {
 
     it('dedupes a trailing-slash spelling to the existing entry and bumps lastOpenedAt', async () => {
       const root = makeDir('api');
-      const first = await registerProject(root, undefined, testHome());
-      const again = await registerProject(`${root}/`, undefined, testHome());
-      expect(again.id).toBe(first.id);
-      expect(again.addedAt).toBe(first.addedAt);
-      expect(Date.parse(again.lastOpenedAt)).toBeGreaterThanOrEqual(Date.parse(first.lastOpenedAt));
-      expect((await loadWorkspaceConfig(testHome().workspaceConfig)).projects).toHaveLength(1);
+      const addedAt = '2026-11-01T10:00:00.000Z';
+      const reopenedAt = '2026-11-02T10:00:00.000Z';
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(addedAt) });
+      try {
+        const first = await registerProject(root, undefined, testHome());
+        expect(first).toMatchObject({ addedAt, lastOpenedAt: addedAt });
+        vi.setSystemTime(new Date(reopenedAt));
+        const again = await registerProject(`${root}/`, undefined, testHome());
+        expect(again).toMatchObject({ id: first.id, addedAt, lastOpenedAt: reopenedAt });
+        expect((await loadWorkspaceConfig(testHome().workspaceConfig)).projects).toEqual([again]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('dedupes a symlinked path to the realpath entry', async () => {

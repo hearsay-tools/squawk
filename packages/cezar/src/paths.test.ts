@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { sealTestRunners } from './core/runner-registry.testkit.ts';
 // These tests pin the five built-in runners' agent homes, so they register only those five.
 import { registerRunner } from './core/runner-registry.ts';
@@ -105,8 +106,8 @@ describe('agentHomePaths', () => {
     expect(agentHomePaths({ HOME: '/home/u', PI_CONFIG_DIR: '.omp-alt' } as NodeJS.ProcessEnv).omp).toBe('/home/u/.omp-alt/agent');
   });
 
-  it('defaults to the agents\' documented home directories', () => {
-    const paths = agentHomePaths({ HOME: '/home/u' } as NodeJS.ProcessEnv);
+  it('prefers HOME over USERPROFILE for default agent directories', () => {
+    const paths = agentHomePaths({ HOME: '/home/u', USERPROFILE: '/users/other' });
     expect(paths.claude).toBe('/home/u/.claude');
     expect(paths.codex).toBe('/home/u/.codex');
     expect(paths.opencodeConfig).toBe('/home/u/.config/opencode');
@@ -169,18 +170,20 @@ describe('agentHomePaths', () => {
     expect(omp({ OMP_PROFILE: 'Bad Name' })).toBe('/home/u/.omp/agent');
   });
 
-  it('honors agent-specific home overrides', () => {
+  it('falls through blank agent overrides without ignoring nonblank overrides', () => {
     const paths = agentHomePaths({
       HOME: '/home/u',
-      CLAUDE_CONFIG_DIR: '/opt/claude-klaudiusz',
-      CODEX_HOME: '/opt/codex',
-      XDG_CONFIG_HOME: '/xdg',
-      PI_CODING_AGENT_DIR: '/opt/pi-agent',
-    } as NodeJS.ProcessEnv);
-    expect(paths.claude).toBe('/opt/claude-klaudiusz');
-    expect(paths.codex).toBe('/opt/codex');
-    expect(paths.opencodeConfig).toBe('/xdg/opencode');
-    expect(paths.pi).toBe('/opt/pi-agent');
+      CLAUDE_CONFIG_DIR: ' /opt/claude ',
+      CODEX_HOME: '  ',
+      XDG_CONFIG_HOME: '',
+      PI_CODING_AGENT_DIR: ' ',
+      PI_CONFIG_DIR: '.omp-alt',
+    });
+    expect(paths.claude).toBe('/opt/claude');
+    expect(paths.codex).toBe('/home/u/.codex');
+    expect(paths.opencodeConfig).toBe('/home/u/.config/opencode');
+    expect(paths.pi).toBe('/home/u/.pi/agent');
+    expect(paths.omp).toBe('/home/u/.omp-alt/agent');
   });
 
   it('ignores a blank CLAUDE_CONFIG_DIR rather than yielding a relative path', () => {
@@ -189,8 +192,8 @@ describe('agentHomePaths', () => {
   });
 
   it('falls back to USERPROFILE when HOME is unset', () => {
-    const paths = agentHomePaths({ USERPROFILE: 'C:\\Users\\u' } as unknown as NodeJS.ProcessEnv);
-    expect(paths.claude).toContain('.claude');
+    const profile = 'C:\\Users\\u';
+    expect(agentHomePaths({ USERPROFILE: profile }).claude).toBe(join(profile, '.claude'));
   });
 });
 

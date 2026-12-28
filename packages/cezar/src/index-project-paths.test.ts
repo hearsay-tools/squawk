@@ -103,6 +103,7 @@ describe('CLI project paths at real entry points', () => {
       finally { store.close(); }
     });
     await cli.serveCommand(testHome(), repo, 4321, false, undefined);
+    expect(serveCommand).toHaveBeenCalledTimes(1);
     expect(existsSync(join(repo, '.ai/cezar/runs.db'))).toBe(false);
   });
 
