@@ -142,3 +142,16 @@ it('links the finished PR task from the menu, not a second start or a merge', as
   expect(menu.textContent).toBe('Open task')
   expect(menu.getAttribute('href')).toBe('/tasks/run-7')
 })
+
+it.each([false, true])('keeps the finished row task but blocks starts after a read failure (PR: %s)', async pr => {
+  const item = pr ? { ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr } : ISSUE
+  render(<MemoryRouter><RowActions item={item} task={{ ...DONE, readFailed: true }} blocked detailPath="/github" /></MemoryRouter>)
+  fireEvent.keyDown(screen.getByRole('button', { name: /More actions/ }), { key: 'Enter' })
+  const menu = await screen.findByRole('menuitem')
+  const link = pr ? menu : document.querySelector('[data-action="gh-row-view-task"]')!
+  expect(link.getAttribute('href')).toBe('/tasks/run-7')
+  const start = pr ? document.querySelector('[data-action="gh-row-start"]')! : menu
+  expect(start.textContent).toBe('Start task')
+  expect(start.getAttribute('title')).toMatch(/Retry reading tasks/)
+  expect(start.matches(':disabled, [aria-disabled="true"]')).toBe(true)
+})

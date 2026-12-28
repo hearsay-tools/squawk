@@ -138,3 +138,28 @@ it('keeps Start task off after a refusal and lets the user retry once for the pa
   fireEvent.click(retry)
   await waitFor(() => expect(starts().map(button => button.disabled)).toEqual([false, false]))
 })
+
+it.each([403, 503])('keeps the finished task after a %s and enables only Start task on Retry', async code => {
+  const finished = summaryOf({ ...RUN, status: RUN_STATUS.done, prNumber: 137 })
+  let failing = false
+  stubFetch({
+    'GET /api/v1/run-summaries': () => failing ? jsonResponse({ error: 'failed' }, code) : jsonResponse([finished]),
+  })
+  const client = renderAt('/github/issues/142')
+  const start = () => document.querySelector<HTMLButtonElement>('[data-action="gh-header-start"]')!
+  const task = () => document.querySelector('[data-action="gh-header-view-task"]')
+  await waitFor(() => expect(task()?.getAttribute('href')).toBe('/tasks/run-9'))
+  const label = task()!.textContent
+  expect(start().disabled).toBe(false)
+  failing = true
+  await act(async () => { await client.invalidateQueries({ queryKey: ['default', 'runs', 'list'] }) })
+  const retry = await screen.findByRole('button', { name: 'Retry reading tasks' })
+  expect(task()?.textContent).toBe(label)
+  expect(task()?.getAttribute('href')).toBe('/tasks/run-9')
+  expect(start().disabled).toBe(true)
+  expect(start().title).toMatch(/Retry reading tasks/)
+  failing = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(start().disabled).toBe(false))
+  expect(task()?.getAttribute('href')).toBe('/tasks/run-9')
+})

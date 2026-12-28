@@ -26,7 +26,7 @@ const run = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
   tokensUsed: 0, archived: false, steps: [], ...over,
 })
 const ofIssue = (id: string, over: Partial<RunRecord> = {}) => run(id, { issueNumber: 7, ...over })
-const shown = (record: RunRecord, finished: boolean) => ({ runId: record.id, status: runStatusPresentation(record), finished })
+const shown = (record: RunRecord, finished: boolean) => ({ runId: record.id, status: runStatusPresentation(record), finished, readFailed: false })
 const queued = { runId: 'new', status: null, finished: false }
 
 let client: QueryClient

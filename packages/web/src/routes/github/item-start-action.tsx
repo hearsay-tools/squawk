@@ -54,16 +54,18 @@ export function useStartTask({ kind, number, title, url }: NewTaskItem): () => v
   }
 }
 
+const START_UNAVAILABLE = 'Waits for the tasks of this project. If the read fails, use Retry reading tasks.'
+
 /** Start task, or the button that waits for the list of tasks. */
 export function StartTaskButton({ item, task, place, quiet = false }: { item: NewTaskItem; task: ItemTaskState; place: 'header' | 'row'; quiet?: boolean }) {
   const start = useStartTask(item)
-  const unknown = task === 'unknown'
+  const disabled = !canStartTask(task)
   return (
     <Button
       type="button" variant={task === null && !quiet ? 'primary' : 'outline'} size="sm" data-action={`gh-${place}-start`}
-      disabled={unknown}
+      disabled={disabled}
       className="disabled:pointer-events-auto"
-      title={unknown ? 'Waits for the tasks of this project. If the read fails, use Retry reading tasks.' : `Write a task for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
+      title={disabled ? START_UNAVAILABLE : `Write a task for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
       onClick={start}
     >
       <PlayIcon aria-hidden="true" className="size-3.5" />
@@ -86,7 +88,7 @@ export function ItemStartAction({ item, task, place = 'header', compact = false,
   return (
     <>
       {known ? <ItemTaskButton task={known} compact={compact} action={`gh-${place}-view-task`} /> : null}
-      {known === null || (canStartTask(task) && !compact) ? <StartTaskButton item={item} task={task} place={place} quiet={quiet} /> : null}
+      {known === null || (known.finished && !compact) ? <StartTaskButton item={item} task={task} place={place} quiet={quiet} /> : null}
     </>
   )
 }
@@ -116,10 +118,17 @@ function FinishedTaskMenu({ item, task }: { item: NewTaskItem; task: GithubRowTa
         if (!requested.current) return
         requested.current = false
         event.preventDefault()
-        start()
+        if (canStartTask(task)) start()
       }}>
         {item.kind === 'issue' ? (
-          <DropdownMenuItem onSelect={() => { requested.current = true }}>Start task</DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!canStartTask(task)}
+            className="data-[disabled]:pointer-events-auto"
+            title={task.readFailed ? START_UNAVAILABLE : undefined}
+            onSelect={() => { requested.current = true }}
+          >
+            Start task
+          </DropdownMenuItem>
         ) : (
           <DropdownMenuItem asChild><Link to={`/tasks/${task.runId}`}>Open task</Link></DropdownMenuItem>
         )}

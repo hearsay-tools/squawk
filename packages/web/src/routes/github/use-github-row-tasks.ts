@@ -17,13 +17,15 @@ export interface GithubRowTask {
   status: StatusPresentation | null
   /** Done, failed or cancelled: the item can start the next one. */
   finished: boolean
+  /** A later read failed. The link still works but we cannot rule out newer tasks. */
+  readFailed?: boolean
 }
 
 /** Null: the item has no task. `unknown`: nobody read the list of tasks yet, or it did not load. */
 export type ItemTaskState = GithubRowTask | null | 'unknown'
 
 /** The item can start a task: it has none, or its task is over. */
-export const canStartTask = (task: ItemTaskState): boolean => task === null || (task !== 'unknown' && task.finished)
+export const canStartTask = (task: ItemTaskState): boolean => task === null || (task !== 'unknown' && task.finished && !task.readFailed)
 
 export interface GithubTasks {
   runs: readonly RunSummary[] | undefined
@@ -59,6 +61,6 @@ function itemTask({ kind, number }: Pick<GithubItem, 'kind' | 'number'>, { runs,
   const linked = newest[kind].get(number)
   // The started task can reach the list before its reference. It competes on the same terms.
   const run = mine && !mine.archived ? preferredTask(linked, mine) : linked
-  if (retry && (!run || isFinishedOrArchived(run))) return 'unknown'
-  return run ? { runId: run.id, status: runStatusPresentation(run), finished: isFinishedOrArchived(run) } : null
+  if (!run) return retry ? 'unknown' : null
+  return { runId: run.id, status: runStatusPresentation(run), finished: isFinishedOrArchived(run), readFailed: !!retry }
 }

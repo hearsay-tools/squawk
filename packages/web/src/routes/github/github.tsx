@@ -815,7 +815,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, pageActions
   // draws no Back line of its own, and its PR tabs replace one another in the history.
   const barSlot = useGithubItemBarSlot()
   // The bar has room for one button. Next to a finished task, the page has Start task.
-  const again = task !== null && canStartTask(task) ? <StartTaskButton item={item} task={task} place="header" /> : undefined
+  const again = task !== 'unknown' && task?.finished ? <StartTaskButton item={item} task={task} place="header" /> : undefined
   const headerAction = barSlot ? again : <ItemStartAction item={item} task={task} />
   return (
     <>
