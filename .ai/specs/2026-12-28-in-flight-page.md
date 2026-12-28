@@ -83,12 +83,12 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 - Above 12 tasks a row is one line.
 - From ten minutes without output the time is bold.
 - Search and the filters of today stay over the list, as chips. They narrow the scope too. They never change the heading or the count.
-- Tasks of other hosts come last under "On other hosts", with their state and no stage. They are not on the scope and cannot be selected. A click on such a row opens the task on its host, as today.
+- Tasks of other hosts come last under "On other hosts", with their state and no stage. They are not on the scope and cannot be selected. A click on such a row opens the task on its host, as today. `Tab` reaches it, and `Enter` then opens the task on its host.
 
 ### 5. The lock
 
 - The panel under the scope shows the selected task: title, state, stage, start time and code; its last three outputs; what it waits for; its workers with their state; open requests to and from it; its branch and pull request; a message field; **Open thread** and **Stop**.
-- The message field does what the field in the thread does, with the same rules for a task that runs or holds. **Stop** shows when the thread shows it. It asks first, because the panel can show a task that the user did not open; the thread does not ask.
+- The message field does what the field in the thread does, with the same rules for a task that runs or holds. **Stop** shows when the thread shows it. It asks first, because the panel can show a task that the user did not select. The question names the title of the task it stops, and a new order never changes that task. The thread's **Stop** does not change in this slice.
 - With no selection the first row is shown. The first use of the panel, such as a click in the message field, selects that task. So a new order never changes the task under the user's hands. A selection stays when the order changes. When its task leaves the page, the panel says so and offers **Open thread**, until the user selects another row. A search or a filter that hides the selected row does not end the selection: the panel keeps the task.
 - With no task on the page there is no panel.
 - Text in the message field belongs to its task. It is not lost when another row is selected, and it is the same draft as in the thread, attachments included.
@@ -96,7 +96,7 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 ### 6. Selection and keys
 
 - A click on a row selects it. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
-- `↑` `↓` and `J` `K` select the next and the previous row; `Enter` opens the thread. They stop at either end and skip the tasks of other hosts.
+- `↑` `↓` and `J` `K` select the next and the previous row; `Enter` opens the thread. They stop at either end and skip the tasks of other hosts, which `Tab` reaches (§4).
 - The arrow keys and `Enter` work while the focus is in the list. On a button or a link, `Enter` does what that control does.
 - Bare keys follow shell spec §9. Text in the message field is kept, so it does not stop `J` and `K`.
 
