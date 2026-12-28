@@ -66,6 +66,7 @@ class ProjectRefresh {
   private timer: NodeJS.Timeout | undefined;
   private next = 0;
   private busy = false;
+  private warned = false;
   private offset = 0;
   private readonly closedUntil = new Map<number, number>();
   private stopped = false;
@@ -97,7 +98,10 @@ class ProjectRefresh {
       if (!this.wanted()) return;
       this.busy = true;
       this.next = performance.now() + INTERVAL;
-      void this.refresh().catch(() => { /* Keep the last known state; try next minute. */ }).finally(() => {
+      void this.refresh().catch(error => {
+        if (!this.warned) console.warn(`[hsq] stage refresh failed for project ${this.project.id}; retrying next minute`, error);
+        this.warned = true;
+      }).finally(() => {
         this.busy = false;
         this.schedule();
       });
@@ -122,8 +126,8 @@ class ProjectRefresh {
     const { store } = this.project;
     if (!client.refStatus) return heldStatuses(store, forge, targets);
     const start = Date.now();
-    const answer = await client.refStatus({ prs }, { refresh: true });
-    if (this.stopped || store.isClosed || !answer.available || (answer.sync && answer.sync.status !== 'fresh')) return;
+    const answer = await client.refStatus({ prs }, { refresh: true }).catch(() => null);
+    if (this.stopped || store.isClosed || !answer?.available || (answer.sync && answer.sync.status !== 'fresh')) return;
     const active = working(store);
     for (const number of prs) {
       const status = answer.prs[number];
@@ -138,12 +142,12 @@ class ProjectRefresh {
 
   private async refresh(): Promise<void> {
     const { store, root } = this.project;
-    const forge = await this.resolve(root);
+    const forge = await this.resolve(root).catch(() => null);
     if (!forge || !this.wanted()) return;
-    const candidates = targetsOf(store, remote, this.closedUntil);
+    const candidates = targetsOf(store, forge.remote, this.closedUntil);
     const prs = this.batch(candidates);
     if (!prs.length) return;
-    await this.statuses(forge, candidates, prs).catch(() => { /* Checks can still succeed. */ });
+    await this.statuses(forge, candidates, prs);
     if (this.wanted()) await this.checks(forge, prs);
   }
 
@@ -154,8 +158,8 @@ class ProjectRefresh {
     const batch = prs.filter(number => targets.has(number));
     if (!batch.length) return;
     const start = Date.now();
-    const answer = await client.checks(batch, { refresh: true });
-    if (this.stopped || store.isClosed || !answer.available || (answer.sync && answer.sync.status !== 'fresh')) return;
+    const answer = await client.checks(batch, { refresh: true }).catch(() => null);
+    if (this.stopped || store.isClosed || !answer?.available || (answer.sync && answer.sync.status !== 'fresh')) return;
     const active = working(store);
     for (const number of batch) {
       const checks = answer.checks[number];

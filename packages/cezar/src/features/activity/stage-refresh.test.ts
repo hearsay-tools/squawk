@@ -150,3 +150,16 @@ it('keeps the successful half of a refresh; stale and pre-push status cannot val
   await vi.advanceTimersByTimeAsync(60_000);
   expect(stage()).toBe('deliver');
 });
+
+it('warns once per project on unexpected errors and retries on later ticks', async () => {
+  const { store, demand, stage } = fixture();
+  const failure = new Error('unexpected');
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const own = vi.spyOn(store.stagePrs, 'own').mockImplementation(() => { throw failure; });
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('project one'), failure);
+  own.mockRestore();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(stage()).toBe('deliver');
+});
