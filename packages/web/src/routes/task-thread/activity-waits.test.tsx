@@ -1,7 +1,7 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +9,6 @@ import type { ApiRun, WaitDisplay, WaitDisplayRow } from '@open-mercato/cezar-ap
 import * as apiClient from '@/api/client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 
-import { clockOf } from '@/routes/activity/activity-format'
 import { ActivityWaits, WAIT_FOLD, WaitList, hasWaitRows } from './activity-waits'
 
 /**
@@ -127,14 +126,12 @@ describe('ActivityWaits', () => {
     expect(peerLine!.querySelector('a')?.textContent).toBe('5014: emptying layer-import baseline')
   })
 
-  it('never substitutes Deadline for any projected wait label', () => {
+  it('keeps each projected worker label linked to its own task', () => {
     renderWaits(run({ open: [workerRow(61), workerRow(62, uuid(903), { label: 'Independent review for #5382' })], settled: [] }))
-    const open = groups()[0]!
-    expect(open.textContent).not.toContain('Deadline')
-    expect(open.querySelector('[data-slot="activity-wait-echo"]')).toBeNull()
-    expect(lines(open).map(line => line.querySelector('a')?.textContent)).toEqual([
-      'Fix review for #5382',
-      'Independent review for #5382',
+    const links = within(screen.getByRole('status')).getAllByRole('link')
+    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Fix review for #5382', `/p/sample/tasks/${uuid(901)}`],
+      ['Independent review for #5382', `/p/sample/tasks/${uuid(903)}`],
     ])
   })
 
@@ -165,8 +162,9 @@ describe('ActivityWaits', () => {
       renderWaits(run({ open: [timerRow(5, { at: inSevenDays }), timerRow(6, { at: minute(5) })], settled: [] }))
       const [far, near] = lines(groups()[0]!).map(line => line.querySelector('time')!.textContent)
       const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(Date.parse(inSevenDays))
-      expect(far!.startsWith(`${date}, ${clockOf(inSevenDays)} (`)).toBe(true)
-      expect(near!.startsWith(`${clockOf(minute(5))} (`)).toBe(true)
+      const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      expect(far!.startsWith(`${date}, ${clock.format(Date.parse(inSevenDays))} (`)).toBe(true)
+      expect(near!.startsWith(`${clock.format(Date.parse(minute(5)))} (`)).toBe(true)
     } finally { vi.useRealTimers() }
   })
 
@@ -265,14 +263,18 @@ describe('hasWaitRows and WaitList', () => {
     expect(render(<WaitList run={run(undefined)} />).container.firstChild).toBeNull()
   })
 
-  it('wraps a detail in its own item beside the label, the time and the actions', () => {
+  it('keeps detail after the PR link and before the deadline and actions in the same row', () => {
     renderWithQuery(<WaitList run={run({ open: [prRow(474, { detail: 'In merge queue · 3/4 checks', actions: [STOP] })], settled: [] })} />)
     const line = lines(groups()[0]!)[0]!
-    // The list owns the three columns and every line shares them, so times and menus align.
-    expect(line.parentElement!.className).toContain('grid-cols-[auto_minmax(0,1fr)_auto]')
-    expect(line.className).toContain('grid-cols-subgrid')
-    expect(line.querySelector('[data-slot="activity-wait-detail"]')!.textContent).toBe('In merge queue · 3/4 checks')
-    expect(line.querySelector('[data-action="wait-actions"]')).not.toBeNull()
+    const row = within(line)
+    const link = row.getByRole('link', { name: 'owner/repo#474' })
+    const detail = row.getByText('In merge queue · 3/4 checks')
+    const time = row.getByRole('time')
+    const actions = row.getByRole('button', { name: 'Actions for owner/repo#474' })
+    expect(time.getAttribute('datetime')).toBe(minute(30))
+    expect(link.compareDocumentPosition(detail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(detail.compareDocumentPosition(time)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(time.compareDocumentPosition(actions)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 })
 
