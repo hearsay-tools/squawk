@@ -6,6 +6,7 @@ import { activitySnapshotSchema, activityToolSchema } from '@open-mercato/cezar-
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { UiToolItem } from '../../core/ui-events.ts';
 import { readPersistedRuns, setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { RunLifecycle } from '../../runs/lifecycle.ts';
 import { RunStore } from '../../runs/store.ts';
 import { makeUiSink } from '../../workflows/run/session-events.ts';
 import { recordCutOffWork } from '../../workflows/run/cut-off-work.ts';
@@ -272,7 +273,7 @@ describe('tool activity from a real run store', () => {
     store.eventLog.emitEphemeral(RUN, { type: 'item.started', item: message('m', 'Before') });
     const run = store.getRun(RUN)!;
     vi.spyOn(store.claims, 'runOwnership').mockReturnValue('quarantined');
-    store.lifecycle.publish('run.updated', { run, before: run, source: 'conflict' });
+    (store.lifecycle as RunLifecycle).publish('run.updated', { run, before: run, source: 'conflict' });
     const write = vi.spyOn(store, 'updateRun');
     const after = store.eventLog.emitEphemeral(RUN, { type: 'item.updated', item: tool('after') });
     store.eventLog.emitEphemeral(RUN, { type: 'turn-end' });
