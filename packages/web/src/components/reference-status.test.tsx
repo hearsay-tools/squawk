@@ -325,8 +325,13 @@ describe('the app-root registry', () => {
     expect(asked.some((p) => p.includes('/p/web/'))).toBe(true)
   })
 
-  it('keeps the newest references in the first batch and reads older ones separately', async () => {
-    // Each batch fits the cap. A full batch keeps its key as older pages are loaded.
+  it('keeps the NEWEST references when a project overruns the request cap', async () => {
+    // A long task history must not create one live subscription per 100 tasks.
+    // The route 400s past `REFERENCE_STATUS_MAX` numbers of one kind, so a surface with more
+    // references than that has to drop some — and which ones is not arbitrary. Numbers grow over
+    // a repository's life, so the tail worth losing is the oldest; dropping the newest would take
+    // the status off exactly the rows somebody is looking at. The list is still sent ascending, so
+    // two orderings of one window stay one cache entry.
     const numbers = Array.from({ length: REFERENCE_STATUS_MAX + 5 }, (_, index) => index + 1)
     answers = [{ available: true, prs: {}, issues: {} }]
     render(
@@ -346,14 +351,33 @@ describe('the app-root registry', () => {
       if (!found) throw new Error('no ref-status request yet')
       return found
     })
+    expect(asked.filter(path => path.includes('/github/ref-status'))).toHaveLength(1)
     const sent = new URL(call, 'http://localhost').searchParams.get('prs')!.split(',').map(Number)
     expect(sent).toHaveLength(REFERENCE_STATUS_MAX)
     expect(sent[sent.length - 1]).toBe(REFERENCE_STATUS_MAX + 5) // the newest survived
-    expect(sent[0]).toBe(6) // the oldest five have their own batch
+    expect(sent[0]).toBe(6) // the five oldest are what the cap dropped
     expect([...sent].sort((a, b) => a - b)).toEqual(sent) // ascending, so the key is stable
-    const paths = asked.filter(path => path.includes('/github/ref-status'))
-    expect(paths).toHaveLength(2)
-    expect(new URL(paths[1]!, 'http://localhost').searchParams.get('prs')).toBe('1,2,3,4,5')
+  })
+
+  it('limits long histories before the union without dropping any page of Intake', async () => {
+    const refs = (start: number, count: number) => Array.from({ length: count }, (_, i) => ({
+      projectId: 'api', kind: 'PR' as const, number: start + i,
+    }))
+    const history = refs(201, 105)
+    const pages = refs(1, 101)
+    answers = Array.from({ length: 3 }, () => ({ available: true, prs: {}, issues: {} }))
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ReferenceStatusRegistry>
+          <ReferenceStatusProvider requests={[...history, history[104]!]}>{null}</ReferenceStatusProvider>
+          <ReferenceStatusProvider requests={pages} allLoadedPages>{null}</ReferenceStatusProvider>
+        </ReferenceStatusRegistry>
+      </QueryClientProvider>,
+    )
+    const batches = () => asked.filter(path => path.includes('/github/ref-status')).map(path =>
+      new URL(path, 'http://localhost').searchParams.get('prs')!.split(',').map(Number))
+    await waitFor(() => expect(batches().map(numbers => numbers.length)).toEqual([100, 100, 1]))
+    expect(batches().flat().sort((a, b) => a - b)).toEqual([...pages, ...history.slice(5)].map(ref => ref.number))
   })
 
   it('lets a surface with no registry above it fetch for itself', async () => {

@@ -566,7 +566,7 @@ function GithubListStatuses({ search, children }: { search: GithubCrossStateSear
   const requests = projectId
     ? items.map(item => ({ projectId, kind: item.kind === 'pr' ? 'PR' as const : 'Issue' as const, number: item.number }))
     : []
-  return <ReferenceStatusProvider projectId={projectId} requests={requests}>{children}</ReferenceStatusProvider>
+  return <ReferenceStatusProvider projectId={projectId} requests={requests} allLoadedPages>{children}</ReferenceStatusProvider>
 }
 
 /** The full-width list: the open rows or the empty list's verdict, the paging footer, the list's

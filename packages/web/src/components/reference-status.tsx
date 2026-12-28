@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import {
+  newestReferences,
   useReferenceStatuses,
   type ReferenceStatusEntry,
   type ReferenceStatusLookup,
@@ -102,7 +103,8 @@ const ReferenceStatusContext = createContext<ReferenceStatusContextValue | null>
 export function ReferenceStatusProvider({
   projectId,
   repoBase,
-  requests,
+  requests: supplied,
+  allLoadedPages = false,
   children,
 }: {
   projectId?: string | undefined
@@ -112,9 +114,12 @@ export function ReferenceStatusProvider({
   /** Every reference on this surface. Stable content matters, not identity — the hook keys off
    *  what is IN the list, so rebuilding it each render is free. */
   requests: readonly ReferenceStatusRequest[]
+  /** Only Intake pages in open items on demand. Other surfaces can register a whole history. */
+  allLoadedPages?: boolean
   children: ReactNode
 }) {
   const registry = useContext(ReferenceStatusRegistryContext)
+  const requests = useMemo(() => allLoadedPages ? supplied : newestReferences(supplied), [allLoadedPages, supplied])
   const parent = useContext(ReferenceStatusContext)
   const id = useId()
   // The CONTENT is what the registry needs, and it is rebuilt every render — so the effect keys
@@ -128,12 +133,14 @@ export function ReferenceStatusProvider({
         .join('|'),
     [requests],
   )
+  const publish = registry?.publish
+  const retract = registry?.retract
   useEffect(() => {
-    if (!registry) return
-    registry.publish(id, requests)
-    return () => registry.retract(id)
+    if (!publish || !retract) return
+    publish(id, requests)
+    return () => retract(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `signature` IS the content of `requests`
-  }, [registry, id, signature])
+  }, [publish, retract, id, signature])
 
   // Only when there is no registry above us. Called unconditionally with an empty list otherwise:
   // hooks cannot be skipped, and an empty list fetches nothing.

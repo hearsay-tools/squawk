@@ -216,6 +216,32 @@ export function useGithubSearch(kind: 'issue' | 'pr', query: string, enabled = t
 
 type ReferenceBucket = { hostId?: string | undefined; projectId: string; prs: Set<number>; issues: Set<number> }
 
+function groupReferences(refs: readonly ReferenceStatusRequest[]) {
+  const byOwner = new Map<string, ReferenceBucket>()
+  for (const ref of refs) {
+    const ownerKey = ref.hostId === undefined ? ref.projectId : `host:${ref.hostId}\u0000${ref.projectId}`
+    const bucket = byOwner.get(ownerKey) ?? {
+      ...(ref.hostId === undefined ? {} : { hostId: ref.hostId }),
+      projectId: ref.projectId,
+      prs: new Set<number>(),
+      issues: new Set<number>(),
+    }
+    bucket[ref.kind === 'PR' ? 'prs' : 'issues'].add(ref.number)
+    byOwner.set(ownerKey, bucket)
+  }
+  return [...byOwner.values()]
+}
+
+/** A long history contributes only its newest numbers, before other surfaces add theirs. */
+export function newestReferences(refs: readonly ReferenceStatusRequest[]): readonly ReferenceStatusRequest[] {
+  if (refs.length <= REFERENCE_STATUS_MAX) return refs
+  const newest = (numbers: Set<number>) => [...numbers].sort((a, b) => b - a).slice(0, REFERENCE_STATUS_MAX)
+  return groupReferences(refs).flatMap(({ prs, issues, ...owner }) => [
+    ...newest(prs).map(number => ({ ...owner, kind: 'PR' as const, number })),
+    ...newest(issues).map(number => ({ ...owner, kind: 'Issue' as const, number })),
+  ])
+}
+
 /** Each kind has its own cap. Fill the newest batch first so paging in older items keeps full
  *  batches and their query keys. Within each batch the API gets the numbers in ascending order. */
 function referenceBatches({ prs, issues, ...owner }: ReferenceBucket) {
@@ -258,19 +284,7 @@ export function useReferenceStatuses(
     .sort()
     .join('|')
   const groups = useMemo(() => {
-    const byOwner = new Map<string, ReferenceBucket>()
-    for (const ref of refs) {
-      const ownerKey = ref.hostId === undefined ? ref.projectId : `host:${ref.hostId}\u0000${ref.projectId}`
-      const bucket = byOwner.get(ownerKey) ?? {
-        ...(ref.hostId === undefined ? {} : { hostId: ref.hostId }),
-        projectId: ref.projectId,
-        prs: new Set<number>(),
-        issues: new Set<number>(),
-      }
-      bucket[ref.kind === 'PR' ? 'prs' : 'issues'].add(ref.number)
-      byOwner.set(ownerKey, bucket)
-    }
-    return [...byOwner.values()].flatMap(referenceBatches)
+    return groupReferences(refs).flatMap(referenceBatches)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `signature` IS the content of `refs`
   }, [signature])
 
