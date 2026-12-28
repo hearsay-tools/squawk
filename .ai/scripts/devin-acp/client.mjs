@@ -118,11 +118,12 @@ export class WireClient {
   }
 
   /** Closes stdin, waits for exit, and optionally stops the process group. Returns how the agent left. */
-  async close({ killGroup = true } = {}) {
+  async close({ killGroup = true, graceMs = EXIT_GRACE_MS } = {}) {
     this.child.stdin.end();
-    const code = await Promise.race([this.exited, delay(EXIT_GRACE_MS, 'timeout', { ref: false })]);
+    const code = await Promise.race([this.exited, delay(graceMs, 'timeout', { ref: false })]);
     if (killGroup) this.killGroup();
-    return code === 'timeout' ? 'stopped by a signal' : `exit ${code}`;
+    if (code !== 'timeout') return `exit ${code}`;
+    return killGroup ? 'stopped by a signal' : 'still running after stdin close';
   }
 
   killGroup() {
