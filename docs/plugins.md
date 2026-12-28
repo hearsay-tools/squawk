@@ -722,6 +722,31 @@ await cockpit.close();
   too, but its folder `hsq-plugin-cockpit-*` stays in the temporary directory.
 - It runs on Linux and macOS.
 
+##### Test a runner in the cockpit
+
+Put mock CLI executables in a dedicated folder. Pass it as `binDir` to put it first on the
+cockpit server's `PATH` without changing the environment of other tests. Use only a trusted
+folder: it can override any executable, including Git. Other commands still resolve on the
+inherited `PATH`. Supply a mock for every CLI the test uses.
+
+```ts
+const cockpit = await startPluginTestCockpit({ binDir: './test/bin' });
+try {
+  const id = await cockpit.startTask({ runner: 'my-runner', task: 'wait for input' });
+  const run = await cockpit.get(`/p/${cockpit.project}/runs/${id}`);
+  // Check the task state here, then stop it if it is still running.
+  await cockpit.cancelTask(id);
+} finally {
+  await cockpit.close();
+}
+```
+
+`startTask` submits a `quick-task` through the same route as the browser. It accepts optional
+`model` and `effort` strings. It returns the task id on acceptance, not on completion. An unknown
+runner rejects the request. A CLI failure after acceptance appears on the task. Wait for the
+state you need with your test framework's bounded assertion. `cancelTask` returns whether the
+server accepted cancellation, not whether the agent process has exited. Always close the cockpit.
+
 ##### The browser test kit
 
 - `renderWithCockpitKit(ui, options)` renders a screen or a component. `onPluginApi` answers its requests.
