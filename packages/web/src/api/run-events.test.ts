@@ -276,12 +276,17 @@ describe('useRunEvents — batching (#881)', () => {
   })
 
   it('drops a pending batch on unmount', () => {
-    const { result, unmount } = renderHook(() => useRunEvents('run-1'))
-    act(() => FakeFeed.last.deliver('run-event', line(1, 'stdout')))
-    const shown = result.current
-    unmount()
-    act(() => flushAnimationFrames())
-    expect(shown).toEqual([])
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] })
+    try {
+      const { result, unmount } = renderHook(() => useRunEvents('run-1'))
+      act(() => FakeFeed.last.deliver('run-event', line(1, 'stdout')))
+      expect(result.current).toEqual([])
+      expect(vi.getTimerCount()).toBe(2) // animation frame and hidden-tab timeout
+      unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

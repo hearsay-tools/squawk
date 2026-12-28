@@ -73,7 +73,7 @@ describe('finite HTTP recovery', () => {
   /** A server that never answers: the request ends only when its signal aborts. */
   const hung = () => vi.fn((_path: RequestInfo | URL, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))))
-  const reader = (): FallbackEntry => ({ ...run(), demand: { kind: 'read', path: '/api/v1/workspace/activity?project=shop', intervalMs: 5_000 } })
+  const reader = (intervalMs = 5_000): FallbackEntry => ({ ...run(), demand: { kind: 'read', path: '/api/v1/workspace/activity?project=shop', intervalMs } })
 
   it('hands a read the server never answers to its consumers as HTTP 0 at the deadline', async () => {
     vi.useFakeTimers()
@@ -136,14 +136,16 @@ describe('finite HTTP recovery', () => {
 
   it('hands a failed read to its consumers with the status and the answer, then backs off', async () => {
     vi.useFakeTimers()
-    const entry: FallbackEntry = { ...run(), demand: { kind: 'read', path: '/api/v1/workspace/activity?project=shop', intervalMs: 5_000 } }
+    const entry = reader(1_000)
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: 'unknown project: shop' }), { status: 404 }))
     const recovery = createLiveFallback(() => [entry], async () => {}, fetcher)
     recovery.start()
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(entry.value).toHaveBeenCalledExactlyOnceWith({ error: 'unknown project: shop' }, 'HTTP 404')
-    await vi.advanceTimersByTimeAsync(1_000) // the first back-off step is 2 s, not the 5 s cadence
+    await vi.advanceTimersByTimeAsync(1_999) // Skip the normal 1 s poll until the first 2 s retry.
     expect(fetcher).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetcher).toHaveBeenCalledTimes(2)
     recovery.stop()
   })
 

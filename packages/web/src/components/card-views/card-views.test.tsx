@@ -2,14 +2,14 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
-import { hasUnsentInput } from '@/lib/version-reload'
+import * as reload from '@/lib/version-reload'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { ThreadDecisionZone } from '@/routes/task-thread/decision-zone'
 import type { ThreadAsk, ThreadState } from '@/routes/task-thread/thread-state'
@@ -126,13 +126,16 @@ beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   Element.prototype.scrollIntoView = vi.fn()
-})
-
-afterEach(() => {
-  cleanup()
-  resetCardDockMemoryForTests()
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
+  const holds = vi.spyOn(reload, 'holdUnsentDraft')
+  return () => {
+    cleanup()
+    // Question drafts outlive their views. Release this test's page holds before the next page.
+    for (const result of holds.mock.results) if (result.type === 'return') result.value()
+    resetCardDockMemoryForTests()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    expect(reload.hasUnsentInput()).toBe(false)
+  }
 })
 
 describe('cardViewFor registry and fallbacks', () => {
@@ -186,8 +189,6 @@ describe('cardViewFor registry and fallbacks', () => {
   })
 })
 
-// Keep this describe above the question-view tests: the question card's draft store holds a
-// reload token for the page's life, so `hasUnsentInput()` is true for every test after one of them.
 describe('task-launch view and the upgrade reload guard', () => {
   it('holds the reload only for an edit of the prefilled task, not for the agent\'s prefill', async () => {
     const cardId = '00000000-0000-4000-8000-000000000081'
@@ -216,13 +217,13 @@ describe('task-launch view and the upgrade reload guard', () => {
     )
     const editor = screen.getByLabelText('Task prompt') as HTMLTextAreaElement
     expect(editor.value).toBe('Coordinate phase 1')
-    expect(hasUnsentInput()).toBe(false)
+    expect(reload.hasUnsentInput()).toBe(false)
     fireEvent.change(editor, { target: { value: 'Coordinate phase 1, then 2' } })
-    await waitFor(() => expect(hasUnsentInput()).toBe(true))
+    await waitFor(() => expect(reload.hasUnsentInput()).toBe(true))
     fireEvent.change(editor, { target: { value: 'Coordinate phase 1' } })
-    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+    await waitFor(() => expect(reload.hasUnsentInput()).toBe(false))
     cleanup()
-    expect(hasUnsentInput()).toBe(false)
+    expect(reload.hasUnsentInput()).toBe(false)
   })
 
   it('renders a skill field in Execution settings and shows it in execution-summary when start_task specifies skill', () => {
