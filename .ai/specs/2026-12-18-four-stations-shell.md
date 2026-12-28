@@ -180,7 +180,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - A third group holds the theme toggle and the version chip from the sidebar footer.
 - A Ground page is the bar and the page, with no shell row between them. The **Ground** button is marked as current and no station is underlined. The Ground menu moves between Ground pages. A station click leaves, and so does Escape.
 - Escape goes to the station the user came from. With no earlier station, for example after a direct link, it goes to Tower. Escape does nothing while a field has focus, while settings are unsaved, or when an open menu, panel or dialog used it. When only unsaved input stops it, a notice says why.
-- `/settings`, `/git` and `/github` lose the sidebar section list. Each page draws its own section list, with the same items and links. The list is the first column when the page has about 900 px or more. The page's own width decides (a container query), not the window's. Below that width the page shows the section picker it has on the phone today.
+- `/settings` and `/git` draw their own section lists, with the same items and links. The list is the first column when the page has about 900 px or more. The page's own width decides (a container query), not the window's. Below that width the page shows the section picker it has on the phone today. [Intake](2026-12-27-hangar-intake-new-task.md) (§6) has filter chips over its list at every width, and no section list.
 - The command palette gains rows for Tools and Global settings, so it reaches every Ground page.
 
 ### 6. Threads
@@ -229,16 +229,16 @@ One key has one meaning on every page.
 | Key | Does |
 | --- | --- |
 | `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
-| `J`, `K` | The next and the previous item of the list at hand. In slice 1 that is only the task list in a thread. The rows of a station page follow with the slice that changes that page. |
+| `J`, `K` | Open the next and the previous task in a thread, decision on Tower or result on Hangar. On Intake, move focus to the next and the previous row. |
 | `E` | Archive the open result on Hangar. |
-| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. |
+| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. On Intake, `Enter` opens the focused link or presses the focused button. |
 | `[` | Open or close the task list in a thread. |
 | `P` | Open the project switch. |
 | ⌘K | Open the command palette. |
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K`, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
@@ -315,7 +315,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | Every navigation item, plugin items included, is exactly one of a station or a Ground row | A unit test over the core items and plugin items of both scopes and every `mobile` value | d |
 | No source module or E2E file refers to a removed shell part | A unit test with a known-gap list of files. The list starts full in part b, only gets shorter, and is empty after part g. | b to g |
 | Every bare key has one meaning | A unit test over the one table that holds the keys (§9) | b |
-| No section is lost | A unit test that each registered section of `/settings`, `/git` and `/github` is in the list of its page | c |
+| No section is lost | A unit test that each registered section of `/settings` and `/git` is in its page list, and every filter of `/github` is a chip with no section list | c |
 
 ## Decisions
 
@@ -423,10 +423,10 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Escape on a Ground page while settings are unsaved | The page and the unsaved values stay; one notice says why |
 | Escape on a Ground page while a menu, panel or dialog is open | The overlay closes; the page stays |
 | A bare key while a menu, panel or dialog is open | Nothing, except on the page beside the new-task panel |
-| A digit, `J` or `K` while the page has unsaved input | The page and the unsaved values stay; one notice says why |
+| A digit, or `J` or `K` in a thread, while the page has unsaved input | The page and the unsaved values stay; one notice says why |
 | `c` or ⌘N while the page has unsaved input | The panel opens and the unsaved values stay. Where New task opens its full page instead, the page stays and one notice says why |
 | A digit in a thread with an attached image, no field in focus | The station opens; the image is there when the user comes back |
-| `J` or `K` on a station page | Nothing in slice 1 |
+| `J` or `K` on a station page | Open a decision on Tower or a result on Hangar. Move focus on Intake. No action on In flight. |
 | A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |
 | A Ground page with sections, the page narrower | The section picker; no first column |
 | A thread at 1440 px, the task list open, the side pane closed | The reading column is 820 px |

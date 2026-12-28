@@ -19,7 +19,7 @@ const PHONE = { width: 360, height: 640 }
 const REPO = 'example/paging-fixture'
 const FIRST = 5001
 const PAGE_ONE = 50
-const TOTAL = 70
+const TOTAL = 100
 const LAST = FIRST + TOTAL - 1
 
 const PAGE_ONE_ROUTE = '**/github?limit=50'
@@ -28,7 +28,7 @@ const COUNTS_ROUTE = '**/github/comment-counts?*'
 
 const issue = (number: number) => ({
   kind: 'issue', number, title: `Paged issue ${number}`, author: 'reporter', createdAt: '2026-10-01T00:00:00Z',
-  labels: [], url: `https://github.com/${REPO}/issues/${number}`, comments: 0,
+  labels: ['seed'], url: `https://github.com/${REPO}/issues/${number}`, comments: 0,
 })
 const issues = (from: number, count: number) => Array.from({ length: count }, (_, index) => issue(from + index))
 const page = (rows: unknown[], issuesNextCursor: string | null) => ({
@@ -61,40 +61,64 @@ afterAll(() => {
   browser?.close()
 })
 
-interface PagingSample { label: string | null; owner: boolean; last: boolean; mounted: number }
+const main = '[data-slot="main"]'
+const row = (n: number) => `[data-slot="gh-list"] [data-slot="gh-row"][data-number="${n}"]`
+const scroll = (edge: 'top' | 'end') => browser.evaluate(`(() => {
+  const owner = document.querySelector('${main}');
+  owner.scrollTop = ${edge === 'top' ? '0' : 'owner.scrollHeight'};
+})()`)
 
-/** Scroll `owner` to its end and read the list in the same sample (README rule 3): each poll
- *  moves the viewport to the bottom again, so the sentinel and the virtualizer see the page grow. */
-const scrollToEndSample = (owner: string) => `(() => {
-  const owner = document.querySelector(${JSON.stringify(owner)});
-  const tab = document.querySelector('[data-slot="gh-tabs"] a');
-  if (owner) owner.scrollTop = owner.scrollHeight;
-  return {
-    label: tab ? tab.textContent.trim() : null,
-    owner: owner !== null,
-    last: document.querySelector('[data-slot="gh-row"][data-number="${LAST}"]') !== null,
-    mounted: document.querySelectorAll('[data-slot="gh-row"]').length,
-  };
-})()`
+function waitForRow(n: number, focused = false) {
+  browser.waitForFunction(`(() => {
+    const row = document.querySelector('${row(n)}');
+    const owner = document.querySelector('${main}').getBoundingClientRect();
+    if (!row || !row.checkVisibility({ visibilityProperty: true })) return false;
+    const r = row.getBoundingClientRect();
+    return (!${focused} || document.activeElement === row) && r.top >= owner.top - 1 && r.bottom <= owner.bottom + 1;
+  })()`)
+}
 
 describe('GitHub list paging (#1183)', () => {
-  it.each([
-    // The list is one column in the page (hearsay-tools/squawk#4417), so `main` scrolls it everywhere.
-    { name: 'desktop', viewport: DESKTOP, path: '/github', owner: '[data-slot="main"]' },
-    { name: 'phone', viewport: PHONE, path: '/github', owner: '[data-slot="main"]' },
-  ])('loads the next page by scrolling $owner ($name)', async ({ viewport, path, owner }) => {
-    browser.setViewport(viewport.width, viewport.height)
-    await openGitHub(path)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="${FIRST}"]') !== null`)
-    const sample = browser.waitForValue<PagingSample>(
-      scrollToEndSample(owner),
-      (value) => Boolean(value?.owner && value.last),
-      { failure: `row #${LAST} never mounted while scrolling ${owner}` },
-    )
-    // The tab names the repository's exact total, not the loaded rows, at every width
-    // (a phone has the tabs too since hearsay-tools/squawk#5169).
-    expect(sample.label).toBe(`Issues · ${TOTAL}`)
-    // The virtualizer keeps only a window of rows in the DOM.
-    expect(sample.mounted).toBeLessThan(TOTAL)
+  it.each([DESKTOP, PHONE])('loads the next page by scrolling the main pane at $width', async ({ width, height }) => {
+    browser.setViewport(width, height)
+    await openGitHub('/github')
+    waitForRow(FIRST)
+    scroll('end')
+    browser.waitForFunction(`!document.querySelector('[data-slot="gh-load-more"]')`)
+    scroll('end')
+    waitForRow(LAST)
+    // The All open chip and, where drawn, the tab name the exact total, not the loaded rows.
+    expect(browser.text('[data-gh-filter="all"] [data-slot="gh-filter-count"]')).toBe(String(TOTAL))
+    if (width === PHONE.width) expect(browser.text('[data-slot="gh-tabs"] a:first-child')).toBe(`Issues · ${TOTAL}`)
+    expect(browser.count('[data-slot="gh-list"] [data-slot="gh-row"]')).toBeLessThan(TOTAL)
+  }, 60_000)
+
+  it('reveals unmounted rows in both directions and returns to a second-page match with its filters', async () => {
+    browser.setViewport(DESKTOP.width, DESKTOP.height)
+    const search = '?filter=all&q=Paged&label=seed'
+    await openGitHub(`/github${search}`)
+    waitForRow(FIRST)
+    browser.click('[data-slot="gh-load-more-manual"]')
+    browser.waitForFunction(`!document.querySelector('[data-slot="gh-load-more"]')`)
+    scroll('top')
+    waitForRow(FIRST)
+    expect(browser.count(row(LAST))).toBe(0)
+    // Give focus to a control outside the rows. K starts at the end of the entire loaded list.
+    browser.evaluate(`document.querySelector('[data-slot="gh-label-filter"]').focus()`)
+    browser.press('k')
+    waitForRow(LAST, true)
+    browser.press('k')
+    waitForRow(LAST - 1, true)
+    browser.press('j')
+    waitForRow(LAST, true)
+    browser.press('Enter')
+    browser.waitForFunction(`location.pathname.endsWith('/github/issues/${LAST}') && document.querySelector('[data-slot="gh-back"]') !== null`)
+    browser.click('[data-slot="gh-back"]')
+    waitForRow(LAST)
+    expect(browser.evaluate('location.search')).toBe(search)
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe('Paged')
+    expect(browser.count(row(FIRST))).toBe(0)
+    browser.press('j')
+    waitForRow(FIRST, true)
   }, 60_000)
 })

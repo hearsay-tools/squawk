@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { queryKeys } from '@/api/queries'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { currentUrl, GITHUB, jsonResponse, PR_137, renderAt, rowLink, rows, stubFetch } from './github.testkit'
+import { currentUrl, GITHUB, ISSUE_139, jsonResponse, PR_137, renderAt, rowLink, rows, stubFetch } from './github.testkit'
 
 const prs = Array.from({ length: 12 }, (_, index) => {
   const number = 205 - index
@@ -80,4 +81,107 @@ it('at 1099px mounts only the active tab, one set of chips and one search', asyn
   fireEvent.click(screen.getByRole('link', { name: 'Pull requests · 1' }))
   await waitFor(() => expect(rows()).toHaveLength(1))
   expect(rowLink(137).dataset.kind).toBe('pr')
+})
+
+function press(key: 'j' | 'k', expected: HTMLElement) {
+  fireEvent.keyDown(document.activeElement!, { key })
+  expect(document.activeElement === expected).toBe(true)
+}
+
+const hit = { ...ISSUE_139, number: 1, url: 'https://github.com/acme/demo/issues/1' }
+
+it('moves from the focused link or action through open rows, GitHub hits and the preview, once per press', async () => {
+  stubFetch({ 'GET /api/v1/github/search?kind=issue&q=1': () => jsonResponse({ available: true, items: [hit] }) })
+  renderAt('/github?q=1')
+  await screen.findByText('Found on GitHub')
+  expect(screen.getByText('J / K next or previous row · Enter open')).toBeTruthy()
+  press('j', rowLink(142))
+  fireEvent.keyDown(rowLink(142), { key: 'j', repeat: true })
+  expect(document.activeElement).toBe(rowLink(142))
+  press('j', rowLink(139))
+  const start = rowLink(139).nextElementSibling!.querySelector('button')!
+  start.focus()
+  expect(document.activeElement).toBe(start)
+  press('j', rowLink(1))
+  press('j', rowLink(137))
+  press('j', rowLink(137))
+  press('k', rowLink(1))
+  press('k', rowLink(139))
+  screen.getByRole('searchbox').focus()
+  press('j', screen.getByRole('searchbox'))
+})
+
+it('uses only the shown tab and resumes from a removed row’s old position in either direction', async () => {
+  width = 900
+  const first = { ...GITHUB, issues: [...GITHUB.issues, hit] }
+  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(first) })
+  const client = renderAt('/github')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  press('k', rowLink(1))
+  press('k', rowLink(139))
+  act(() => { client.setQueryData(queryKeys.githubPages(50), { pages: [{ ...first, issues: [first.issues[0], hit] }], pageParams: [{}] }) })
+  await waitFor(() => expect(rows()).toHaveLength(2))
+  press('j', rowLink(1))
+  press('k', rowLink(142))
+  press('k', rowLink(142))
+})
+
+it('stops at Load more and continues at the first new row before moving to the preview', async () => {
+  const page = { ...GITHUB, issuesNextCursor: 'c1', prsNextCursor: null }
+  stubFetch({
+    'GET /api/v1/github?limit=50': () => jsonResponse(page),
+    'GET /api/v1/github?limit=50&issuesCursor=c1&prsDone=1': () => jsonResponse({ ...page, issues: [hit], prs: [], issuesNextCursor: null }),
+  })
+  renderAt('/github?q=1')
+  const load = await screen.findByRole('button', { name: 'Load more' })
+  rowLink(139).focus()
+  press('j', load)
+  press('j', load)
+  press('k', rowLink(139))
+  press('j', load)
+  fireEvent.click(load)
+  await waitFor(() => expect(rows()).toHaveLength(4))
+  press('j', rowLink(1))
+  press('j', rowLink(137))
+})
+
+it('takes the automatic paging stop only for the side with pages left', async () => {
+  const page = { ...GITHUB, issuesNextCursor: 'more', prsNextCursor: 'other' }
+  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(page) })
+  const client = renderAt('/github')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  rowLink(139).focus()
+  const stop = document.querySelector<HTMLElement>('[data-slot="gh-load-more"]')!
+  press('j', stop)
+  press('j', stop)
+  press('k', rowLink(139))
+  const done = { ...page, issuesNextCursor: null, issues: [...page.issues, hit] }
+  act(() => { client.setQueryData(queryKeys.githubPages(50), { pages: [done], pageParams: [{}] }) })
+  await waitFor(() => expect(rows()).toHaveLength(4))
+  press('j', rowLink(1))
+  press('j', rowLink(137))
+})
+
+it('cancels a pending virtual focus when the user enters a field and ignores held keys while measuring', async () => {
+  stubFetch()
+  renderAt('/github')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  const link = rowLink(139)
+  const visible = vi.fn(() => false)
+  link.checkVisibility = visible
+  rowLink(142).focus()
+  press('j', rowLink(142))
+  const search = screen.getByRole('searchbox')
+  search.focus()
+  visible.mockReturnValue(true)
+  link.style.visibility = 'visible'
+  await act(async () => {})
+  expect(document.activeElement).toBe(search)
+  rowLink(142).focus()
+  visible.mockReturnValue(false)
+  press('j', rowLink(142))
+  fireEvent.keyDown(rowLink(142), { key: 'j', repeat: true })
+  visible.mockReturnValue(true)
+  link.style.visibility = ''
+  await waitFor(() => expect(document.activeElement === link).toBe(true))
 })

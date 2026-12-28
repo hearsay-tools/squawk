@@ -83,7 +83,8 @@ A failed or finished task with an open card stays on Tower, because the card is 
 | Queued, running, holding or waiting for the user | That state, in the words of the task lists | **Open task** |
 | Finished, failed or cancelled | That state | **Open task**; **Start task** is in the row menu |
 
-- **A pull request row:** number, title; then author, draft, and the state in one word group ("Checks failing", "Review required", "Ready to merge"); one action. The action is **Open task** when a task that is not finished names that pull request, **Start task** when checks fail or it has conflicts, else **Review**, which opens its page. When a finished task names it, **Open task** is in the row menu. A row never merges.
+- **A pull request row:** number, title; then author, draft, and the state in one word group ("Checks failing", "Waiting for review", "Ready to merge"); one action. The action is **Open task** when a task that is not finished names that pull request, **Start task** when checks fail or it has conflicts, else **Review**, which opens its page. When a finished task names it, **Open task** is in the row menu. A row never merges.
+- For either kind of row, the newest unfinished task wins. With none, the newest finished task wins. While the task list is unknown, the user can open a known task but cannot start one. A failed read offers **Retry reading tasks** once on the page.
 - A click on a row opens the page of that item. The summary that opens inside the list goes, because the page and the panel do its work.
 - **Automations:** the page action of the plugin stays as a link under the pull requests. With the feature off there is no link.
 - A project with no login or no forge behaves as today.
@@ -120,7 +121,9 @@ The panel closes, the page stays, and a notice says "Task started" with **Open t
 
 ### 10. Keys
 
-`J` and `K` open the next and the previous result on Hangar, and move between rows on Intake. `Enter` opens the row that has the focus. `E` archives the open result on Hangar, with Undo; it joins the one table of keys and has no other meaning.
+`J` and `K` open the next and the previous result on Hangar, and move focus between rows on Intake. `Enter` opens the focused row or presses the focused button. `E` archives the open result on Hangar, with Undo; it joins the one table of keys and has no other meaning.
+
+On Intake the order is the open rows, **Found on GitHub**, then the pull requests beside the issues. Only rows of the visible tab count on a narrow page. With no row in focus, `J` takes the first and `K` the last. A row action counts as its row. At the end of a page with more rows to load, `J` stops on **Load more**. After loading, `J` goes to the first new row. If a row disappears, the keys continue from its place.
 
 ## Differences from the drawing
 

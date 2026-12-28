@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import type { VirtualizerHandle } from 'virtua'
+import { githubSideExhausted } from '@/api/github-pages'
 import type { useGithubPages } from '@/api/queries'
 import type { GithubData } from '@open-mercato/cezar-api-client'
 
@@ -130,6 +132,7 @@ export function useGithubListPaging(
   backedQuery: string | null,
   narrowing: boolean,
 ) {
+  const virtualizer = useRef<VirtualizerHandle>(null)
   const [listEl, setListEl] = useState<HTMLElement | null>(null)
   const [rowsEl, setRowsEl] = useState<HTMLDivElement | null>(null)
   const scrollOwner = useListScrollOwner(listEl)
@@ -149,5 +152,6 @@ export function useGithubListPaging(
     scrollOwner,
     () => void list.fetchNextPage(),
   )
-  return { listEl, setListEl, setRowsEl, scrollOwner, scrollOwnerRef, startMargin, pagingAvailable, manualPaging, loadMoreRef }
+  const moreOnSide = pagingAvailable && !githubSideExhausted(gh, view)
+  return { virtualizer, moreOnSide, listEl, setListEl, setRowsEl, scrollOwner, scrollOwnerRef, startMargin, pagingAvailable, manualPaging, loadMoreRef }
 }

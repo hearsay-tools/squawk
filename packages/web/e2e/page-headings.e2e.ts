@@ -110,7 +110,7 @@ describe('Git page headings at the review viewports', () => {
           else expect(facts.routeTitleText).toMatch(page.title)
           expect(facts.routeTitleTag).toBe('H1')
           expect(facts.routeTitleAriaHidden).toBeNull()
-          expect(browser.snapshot()).toContain(page.name)
+          expect(browser.snapshot()).toContain(page.name === 'GitHub' ? 'Issues and pull requests' : page.name)
           expect(facts.contextPainted).toBe(true)
           expect(facts.contextText.length).toBeGreaterThan(0)
           expect(facts.firstRowBelowHeader).toBe(true)

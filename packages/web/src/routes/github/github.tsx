@@ -3,7 +3,7 @@ import { GithubSync } from '@/components/github-sync'
 import { githubSync } from '@/api/github-sync'
 import './github-layout.css'
 import { LoaderCircleIcon } from 'lucide-react'
-import { Virtualizer, type VirtualizerHandle } from 'virtua'
+import { Virtualizer } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { pageEntryKey, useNewTaskPanelItem } from '@/lib/new-task-panel'
@@ -50,6 +50,7 @@ import {
   useGithubFilterParam, useGithubListFilters, useGithubSidebarFilter,
   type GithubFilterGate, type GithubListFilters, type GithubSidebarFilter,
 } from './use-github-filters'
+import { useGithubRowKeys } from './use-github-row-keys'
 import { useGithubRefresh } from './use-github-refresh'
 import { useGithubCrossStateSearch, type GithubCrossStateSearch } from './use-github-search'
 import { useExactGithubItem, useGithubSelection, type ExactGithubItem } from './use-github-selection'
@@ -225,22 +226,23 @@ function GithubPage({ view, changes, preview, fromPreview }: {
       className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
       header={header}
     >
-      <GithubListStatuses search={search} recent={recent}>
-        <div data-slot="gh-columns" data-split={preview || undefined}>
-          <div className="flex min-w-0 flex-col gap-2.5">
-            <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background">
-              <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
-              <TaskReadNotice tasks={tasks} />
-              {preview ? null : <GithubTabs view={view} gh={gh} />}
-              <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
-              <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
-            </header>
-            <GithubListPane view={view} rows={rows} verdict={verdict} search={search} sidebar={sidebar} list={list} paging={paging} />
-            {view === 'prs' ? <GithubListLinks /> : null}
-          </div>
-          {preview ? <GithubPreview rows={rows} items={recent} total={openCount(gh, 'prs')} /> : null}
+      <GithubColumns search={search} recent={recent} paging={paging} preview={preview}>
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background">
+            <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
+            <TaskReadNotice tasks={tasks} />
+            {preview ? null : <GithubTabs view={view} gh={gh} />}
+            <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
+            <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
+          </header>
+          <GithubListPane view={view} rows={rows} verdict={verdict} search={search} sidebar={sidebar} list={list} paging={paging} />
+          {view === 'prs' ? <GithubListLinks /> : null}
+          {search.items.length || search.searchHits.length || recent.length ? (
+            <p className="hidden text-xs text-muted-foreground md:block">J / K next or previous row · Enter open</p>
+          ) : null}
         </div>
-      </GithubListStatuses>
+        {preview ? <GithubPreview rows={rows} items={recent} total={openCount(gh, 'prs')} /> : null}
+      </GithubColumns>
     </TablePage>
   )
 }
@@ -518,13 +520,20 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = 
 
 /** The open list knows its issues are open. Open PRs need review and conflict facts, and a
  *  search hit of either kind can be closed or merged. Share one subscription across the lists. */
-function GithubListStatuses({ search, recent, children }: { search: GithubCrossStateSearch; recent: GithubItem[]; children: ReactNode }) {
+function GithubColumns({ search, recent, paging, preview, children }: {
+  search: GithubCrossStateSearch; recent: GithubItem[]; paging: GithubListPaging; preview: boolean; children: ReactNode
+}) {
+  const keys = useGithubRowKeys(search, recent, paging)
   const projectId = useReferenceProjectId()
   const items = [...search.items.filter(item => item.kind === 'pr'), ...search.searchHits, ...recent]
   const requests = projectId
     ? items.map(item => ({ projectId, kind: item.kind === 'pr' ? 'PR' as const : 'Issue' as const, number: item.number }))
     : []
-  return <ReferenceStatusProvider projectId={projectId} requests={requests} allLoadedPages>{children}</ReferenceStatusProvider>
+  return (
+    <ReferenceStatusProvider projectId={projectId} requests={requests} allLoadedPages>
+      <div {...keys} data-slot="gh-columns" data-split={preview || undefined}>{children}</div>
+    </ReferenceStatusProvider>
+  )
 }
 
 /** The full-width list: the open rows or the empty list's verdict, the paging footer, the list's
@@ -583,7 +592,7 @@ function GithubListRows({ items, rows, paging }: {
   paging: GithubListPaging
 }) {
   const { setRowsEl, scrollOwner, listEl, scrollOwnerRef, startMargin } = paging
-  const virtualizer = useRef<VirtualizerHandle>(null)
+  const { virtualizer } = paging
   // Back from a detail page lands on the row it was opened from,
   // not the top of the list. Once per mount, after the virtualizer exists: the shell's own reset
   // to the top runs in a layout effect, before this.
@@ -593,7 +602,7 @@ function GithubListRows({ items, rows, paging }: {
     revealed.current = true
     const index = items.findIndex((item) => item.url === rows.returnUrl)
     if (index >= 0) virtualizer.current?.scrollToIndex(index, { align: 'start' })
-  }, [scrollOwner, items, rows.returnUrl])
+  }, [scrollOwner, items, rows.returnUrl, virtualizer])
   // The item wrapper carries what the old `ul > li` selectors did: a virtualizer puts
   // its own element around each child, so a sibling selector cannot reach the next row.
   const rendered = items.map((item, index) => (
@@ -625,6 +634,7 @@ function GithubLoadMore({ view, list, paging }: { view: GithubView; list: Github
     <div
       ref={paging.loadMoreRef}
       data-slot="gh-load-more"
+      tabIndex={-1}
       className="flex min-h-6 items-center justify-center gap-1.5 px-4 pb-3 text-xs text-muted-foreground"
     >
       {list.isFetchingNextPage ? (
@@ -656,7 +666,7 @@ function GithubLoadMore({ view, list, paging }: { view: GithubView; list: Github
             Load more
           </button>
         </>
-      ) : null}
+      ) : <span className="hidden in-focus:block">Load more</span>}
     </div>
   )
 }
