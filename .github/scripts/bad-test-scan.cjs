@@ -442,7 +442,31 @@ function trimmed(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeFinding(item, allowedSet) {
+function unescapeQuotes(text) {
+  return text.replace(/\\(['"`])/g, '$1');
+}
+
+/**
+ * Line of the named test in the scanned file: a quoted title first, then any mention.
+ * The model miscounts lines, so its number only picks between several matches.
+ */
+function locateTest(content, testName, claimedLine) {
+  const name = unescapeQuotes(trimmed(testName));
+  if (!name || !content) return null;
+  const lines = content.split('\n').map(unescapeQuotes);
+  const title = name.split(' > ').at(-1).trim() || name;
+  const quoted = ["'", '"', '`'].map((quote) => `${quote}${title}${quote}`);
+  for (const wanted of [quoted, [title]]) {
+    const matches = lines.flatMap((text, index) => (wanted.some((part) => text.includes(part)) ? [index + 1] : []));
+    if (matches.length > 0) {
+      const claimed = Number.isInteger(claimedLine) ? claimedLine : 0;
+      return matches.reduce((best, line) => (Math.abs(line - claimed) < Math.abs(best - claimed) ? line : best));
+    }
+  }
+  return null;
+}
+
+function normalizeFinding(item, allowedSet, contents) {
   if (!item || typeof item !== 'object') return null;
   const file = trimmed(item.file);
   if (!file || (allowedSet && !allowedSet.has(file))) return null;
@@ -453,11 +477,10 @@ function normalizeFinding(item, allowedSet) {
   if (!summary) return null;
 
   const rawConfidence = trimmed(item.confidence).toLowerCase();
-  const line = Number.isInteger(item.line) && item.line > 0 ? item.line : null;
   return {
     file,
     testName: sanitizeCell(trimmed(item.testName) || '(file-level)', 140),
-    line,
+    line: locateTest(contents[file], item.testName, item.line),
     badTestClass,
     action,
     confidence: CONFIDENCE_LEVELS.has(rawConfidence) ? rawConfidence : 'medium',
@@ -512,7 +535,7 @@ function parseFindings(rawResponse, options = {}) {
   const findings = [];
   let dropped = 0;
   for (const item of parsed.findings) {
-    const normalized = normalizeFinding(item, allowedSet);
+    const normalized = normalizeFinding(item, allowedSet, options.contents ?? {});
     if (normalized) findings.push(normalized);
     else dropped += 1;
   }
@@ -566,7 +589,7 @@ function renderRunSection(result) {
     lines.push('Triage checklist (repair before delete; fix in Squawk PRs, owner merges net test-case loss):');
     for (const f of result.findings) {
       const loc = f.line ? `${f.file}:${f.line}` : f.file;
-      lines.push(`- [ ] \`${loc}\` (${f.action} / \`${f.badTestClass}\`): ${f.summary}`);
+      lines.push(`- [ ] \`${loc}\` “${f.testName}” (${f.action} / \`${f.badTestClass}\`): ${f.summary}`);
     }
   } else {
     lines.push('No bad-test candidates found in this batch.');
@@ -1211,6 +1234,7 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanSt
     const anthropic = extractResponseMetadata(rawResponse, durationMs);
     const parsed = parseFindings(rawResponse, {
       allowedFiles: selection.batch.map((entry) => entry.file),
+      contents: Object.fromEntries(selection.batch.map((entry) => [entry.file, entry.content])),
     });
     return { ...parsed, anthropic };
   } catch (error) {

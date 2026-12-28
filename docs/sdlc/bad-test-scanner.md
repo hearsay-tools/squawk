@@ -15,15 +15,16 @@ The bad-test detector (`.github/workflows/bad-test-scan.yml` and `.github/script
 - **Files are read at `HEAD`.** The pinned range decides which files are pending, not which version is read. A problem that `main` already fixed is not reported.
 - **Each batch is one API call** and saves its own cursor. When a batch fails, the run stops with an error, keeps the earlier batches, and the next run starts at the failed one.
 - **The model gets more than the diff.** For an edited file it gets the diff, the full file and the companion implementation. For a new file it gets the full file and the companion; a diff would repeat the file. It does not get imported helpers or neighbouring tests, so check a `pure-duplicate` or `mock-echo` candidate against them.
+- **A finding names its test.** The script looks the name up in the file and reports the line where that test starts. It leaves the line out when the name is not in the file.
 
 ## Setup
 
 1. Add the repository secret `ANTHROPIC_API_KEY` in GitHub Settings → Secrets and variables → Actions.
 2. Optionally set the repository variable `BAD_TEST_SCAN_MODEL` to override the default model (`claude-sonnet-5-6`).
 
-## Running a dry run
+## Running by hand
 
-Dispatch `Bad-test detector (report-only)` on `main` from the Actions tab or with `gh`:
+Dispatch `Bad-test detector (report-only)` on `main` from the Actions tab or with `gh`. A manual run writes to the triage issue and moves the cursor, like a scheduled run, unless you set `dry_run`:
 
 ```sh
 gh workflow run bad-test-scan.yml --repo hearsay-tools/squawk --ref main \
