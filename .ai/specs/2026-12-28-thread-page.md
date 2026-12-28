@@ -160,6 +160,8 @@ The owner approved these, and the table of differences from the drawings, on 202
 
 ### The facts
 
+The rules of §2 decide each row; the table shows examples. A task here has its own worktree unless its case says otherwise. A row that the table does not name still shows when it has content.
+
 | Task | Rows |
 | --- | --- |
 | Running, one worker, no pull request | Stage, Workers, Branch, Agent |
