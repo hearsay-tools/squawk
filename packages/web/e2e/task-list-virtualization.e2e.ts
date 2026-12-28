@@ -255,7 +255,10 @@ it.each([
   }
 })
 
-it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor survives or leaves the filtered list', (scope) => {
+it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor survives or leaves the filtered list', async (scope) => {
+  // Numeric tokens also match random Squawk code and run ID prefixes. Give each scope a unique hit above the anchor.
+  const target = `Tab task lighthouse-${scope}`
+  await fixture.control({ insertTask: { title: target } })
   browser.setViewport(1440, 900)
   browser.goto(`${fixture.origin}${scope === 'project' ? '/p/boot/finished' : '/finished'}?tasks=virtual`)
   const route = `[data-route="${scope === 'project' ? 'finished' : 'global-finished'}"]`
@@ -269,8 +272,8 @@ it.each(['project', 'global'] as const)('keeps %s query scroll when the anchor s
   browser.waitForFunction(`window.__cezIdle === true`)
   const after = waitForSettledSample(browser, `(() => {const row=document.querySelector('${route} [data-run-id="${before.id}"]');return row?row.getBoundingClientRect().top:null})()`) as number
   expect(Math.abs(after - before.top)).toBeLessThanOrEqual(2)
-  query('Tab task 149')
-  browser.waitForFunction(`new URLSearchParams(location.search).get('q') === 'Tab task 149' && window.__cezIdle && document.querySelector('${route} [data-run-id="${before.id}"]') === null`)
+  query(target)
+  browser.waitForFunction(`new URLSearchParams(location.search).get('q') === ${JSON.stringify(target)} && window.__cezIdle && document.querySelector('${route} [data-run-id="${before.id}"]') === null`)
   const removed = waitForSettledSample(browser, `(()=>{const owner=document.querySelector('[data-slot="main"]');return {scroll:owner.scrollTop,max:Math.max(0,owner.scrollHeight-owner.clientHeight)}})()`) as { scroll: number; max: number }
   expect(Math.abs(removed.scroll - Math.min(before.scroll, removed.max))).toBeLessThanOrEqual(2)
 })
