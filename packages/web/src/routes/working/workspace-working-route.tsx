@@ -62,7 +62,7 @@ export function WorkspaceWorkingRoute() {
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>
       <TaskControlStrip query={queryDraft} onQueryChange={setQueryDraft}
-        searchPlaceholder="Search working tasks across projects…" searchLabel="Search working tasks across projects"
+        searchPlaceholder={workspace.desktop ? 'Search working tasks across projects…' : 'Search tasks…'} searchLabel="Search working tasks across projects"
         origin={origin} originCounts={rows.totals} taskFilters={taskFilters} originsKnown={originsKnown}
         onOriginChange={next => setFilters(current => withOrigin(current, next))}
         extraControls={<FiltersToggleButton open={filterDetailsOpen} narrowing={narrowing} onClick={() => setFilterDetailsOpen(open => !open)} />}

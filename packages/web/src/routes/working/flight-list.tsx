@@ -6,7 +6,6 @@ import { StatusDot } from '@/components/status-dot'
 import { hostTaskHref } from '@/lib/host-context'
 import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
 import { scopeTo } from '@/lib/project-router'
-import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
 import { FLIGHT_GROUPS, flightRows, type Flight, type FlightRow } from './flight-model'
 import { useServerNow } from './use-server-now'
@@ -56,24 +55,18 @@ function Title({ row }: { row: FlightRow }) {
   )
 }
 
-function stateOf(row: FlightRow) {
-  if (row.run.status === 'done' || row.run.status === 'cancelled') return 'Waiting for workers'
-  return runStatusPresentation(row.run).label
-}
-
 function Row({ row, dense }: { row: FlightRow; dense: boolean }) {
-  const { global, live, line, age, bold } = row
-  const state = stateOf(row)
+  const { global, live, line, age, bold, state } = row
   const remote = global?.hostId
   const project = remote ? `${global.hostLabel ?? remote} · ${global.projectName}` : global?.projectName
   const detail = [project, line].filter(Boolean).join(' · ')
-  const last = !live || remote ? state : dense && row.group === 'Holding' ? line.replace(/^Waiting for /, '') : age
+  const last = dense && row.group === 'Holding' ? state.replace(/^Waiting for /, '') : !live || remote ? state : age
   return (
     <li data-slot="flight-row" data-run-id={row.run.id} onClick={openThread} className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted">
       <StatusDot role="img" aria-label={state} tone="running" shape={row.run.status === 'running' ? 'filled' : 'ring'} />
       <div className="min-w-0">
         <div className="flex items-baseline gap-2 text-sm">
-          {dense && project && <span className="max-w-[35%] truncate font-mono text-xs text-muted-foreground" title={project}>{project}</span>}
+          {dense && project && <span data-slot="flight-project" className="shrink-0 truncate font-mono text-xs text-muted-foreground" title={project}>{project}</span>}
           <Title row={row} />
         </div>
         {!dense && detail && <div data-slot="flight-detail" className="truncate font-mono text-xs text-muted-foreground" title={detail}>{detail}</div>}

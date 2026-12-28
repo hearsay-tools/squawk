@@ -77,11 +77,12 @@ function matchingWait({ run, live }: Flight): ActivityWait | undefined {
   return wait
 }
 
-function holdLabel({ run, position }: Flight, wait: ActivityWait | undefined): string {
-  if (run.status === 'queued') return `Queued · #${position}`
+function stateLabel({ run, position, live }: Flight, wait: ActivityWait | undefined): string {
+  if (run.status === 'running') return runStatusPresentation(run).label
+  if (run.status === 'queued') return live && position !== undefined ? `Queued · #${position}` : 'Queued'
   if (run.status !== 'waiting') return 'Waiting for workers'
   const summary = run.waitingOn
-  if (summary?.kind === 'workers') return summary.replies ? 'Waiting for reply' : 'Waiting for workers'
+  if (summary?.kind === 'workers' && summary.replies) return 'Waiting for reply'
   if (summary?.kind === 'timer') return `Timer · ${clockOf(summary.at)}`
   const { label } = runStatusPresentation(run)
   if (summary?.kind !== 'pr') return label
@@ -117,8 +118,9 @@ function flightRow(flight: Flight, now: number) {
   const { age, bold, quietSince } = outputAge(flight, now)
   const wait = matchingWait(flight)
   const order = running ? quietSince : holdStart(flight, wait)
-  const line = running ? live?.outputs?.[0] ?? 'Starting' : holdLabel(flight, wait)
-  return { ...flight, group, start, order, age, bold, line: live ? line : '' } as const
+  const state = stateLabel(flight, wait)
+  const line = running ? live?.outputs?.[0] ?? 'Starting' : state
+  return { ...flight, group, start, order, age, bold, state, line: live ? line : '' } as const
 }
 
 export type FlightRow = ReturnType<typeof flightRow>

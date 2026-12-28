@@ -23,6 +23,8 @@
   grid-column: 3 / -1;
 }
 
+[data-slot="flight-project"] { inline-size: 9rem; }
+
 .flight-bar {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -46,11 +48,16 @@
     padding-inline: 2px;
   }
 
+  li.flight-grid:not(:has([data-slot="flight-stage"])) {
+    grid-template-columns: 7px minmax(0, 1fr) 6.5rem 3.25rem;
+  }
+
   [data-waits="true"] .flight-grid {
     grid-template-columns: 7px minmax(0, 1fr) 5.5rem max(27%, 4.5rem);
   }
 
   li.flight-grid { min-block-size: 44px; }
+  [data-slot="flight-project"] { inline-size: 4.5rem; }
   .flight-bar { inline-size: 1.75rem; }
   [data-slot="flight-stage"] { gap: 4px; }
   .flight-last-prefix { display: none; }

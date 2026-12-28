@@ -43,6 +43,15 @@ describe('In flight order', () => {
     expect(offline.every(row => !row.age && !row.line && !row.live)).toBe(true)
   })
 
+  it('keeps worker counts and timer labels with or without live details', () => {
+    const runs = [summary('w', -2, { status: RUN_STATUS.waiting, waitingOn: { kind: ACTIVITY_WAIT_KIND.workers, count: 2 } }), summary('t', -1, holding)]
+    const data = project({ tasks: runs.map(item => run({ runId: item.id, status: item.status })) })
+    const online = flightRows(projectFlights('p', runs, data), NOW)
+    const offline = flightRows(projectFlights('p', runs, undefined), NOW)
+    expect(online.map(row => row.line)).toEqual(['Waiting for 2 workers', expect.stringContaining('Timer · ')])
+    expect(offline.map(row => row.state)).toEqual(online.map(row => row.line))
+  })
+
   it('sorts holds by wait start, finish, queue creation and last output, unknown last', () => {
     const parent = summary('parent', -500, { status: RUN_STATUS.done, finishedAt: iso(-80) })
     const child = summary('worker', -600, { delegation: { role: 'worker', parentRunId: parent.id } })
