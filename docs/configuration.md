@@ -377,7 +377,7 @@ run ends.
 
 ## Host load limits
 
-Settings → Resources can hold new task starts when host CPU or memory reaches a
+Settings → Resources can hold new task starts when average CPU or memory use reaches a
 configured high watermark. The defaults are 85% high and 65% low for CPU, and
 85% high and 70% low for memory. Values may be fractional percentages. The
 resume value must be lower than the stop value. The setting is off by default.
@@ -386,7 +386,16 @@ Save sends only changed pairs in one request. A CPU-only edit leaves memory
 limits unchanged, and vice versa. If two clients edit the same pair, the last
 save replaces both the stop and resume values for that resource.
 
-Starts resume only when both readings are at or below their resume levels.
+Squawk samples every two seconds. It averages CPU use over 30 seconds and
+memory use over 10 seconds. At startup it uses the samples available so far.
+A fresh memory reading of 95% or more blocks starts immediately, even if the
+CPU reading is missing.
+
+Both averages must stay at or below their resume levels for ten consecutive
+seconds. Squawk can then start one task immediately and one more every ten
+seconds across all projects until the backlog clears. New arrivals and workers
+share this limit. Wakes of started tasks do not use a start interval.
+
 The parallel task limit (default 2, range 1–1024) and project limits still apply.
 Monitoring capacity and the per-task memory limit are separate. Load checks do
 not pause running tasks.
@@ -394,8 +403,11 @@ not pause running tasks.
 Linux uses host and applicable cgroup v2 measurements. macOS and Windows use
 OS readings. Other platforms have no load readings.
 
-The cockpit reads cached values only while visible. A missing, partial or
-six-second-old sample leaves count limits in effect without a load check.
+The cockpit reads cached values only while visible. It shows current readings, not
+the averages. If a sample is missing, incomplete or at least six seconds old,
+Squawk clears the averages and stops pacing starts.
+Only count limits apply unless the sample contains a fresh memory reading of
+95% or more.
 If the connection fails or the server lacks this API, the cockpit cannot tell
 which limits are active. It shows an unavailable status, not zero.
 

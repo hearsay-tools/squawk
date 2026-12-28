@@ -15,9 +15,17 @@ Runs that execute in the repository root take a separate exclusive tree lease. A
 returns scheduling capacity without presenting a human wait. The holder keeps the tree across
 idle turns because its next input can write immediately. Worktree runs can use other slots.
 
-When enabled, global load checks hold new starts at either high threshold until both readings
-reach or fall below their low thresholds. Missing, partial or six-second-old samples leave only
-count checks for capacity. Linux uses host and applicable cgroup v2 measurements; macOS and
+When enabled, global load checks hold starts when the 30-second CPU average or the
+10-second memory average reaches its high threshold. A fresh memory reading of 95% or
+more blocks immediately, even without CPU data. Otherwise missing, partial or stale data
+(age at least six seconds) clears history and pacing and leaves only count checks.
+
+A short gap between test batches must not release the queue. Both averages must stay at or
+below their low thresholds for ten seconds. The semaphore then admits one new start every
+ten seconds until the backlog clears, so projects cannot all fill slots at once. The first
+start needs no additional delay. Wakes of started tasks bypass spacing, not load holds.
+
+Linux uses host and applicable cgroup v2 measurements; macOS and
 Windows use OS readings. Other platforms have no load measurements.
 
 Settings show the semaphore’s cached decision separately from the saved thresholds. The task
