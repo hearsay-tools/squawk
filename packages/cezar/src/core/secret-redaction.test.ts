@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { activeMcpSecretValues, clearRuntimeSecrets, collectSecretValues, redactDeep, redactSecrets, REDACTED, registerRuntimeSecret } from './secret-redaction.ts';
+import { activeMcpSecretValues, clearRuntimeSecrets, collectSecretValues, redactDeep, redactSecrets, REDACTED, registerProviderSecret, registerRuntimeSecret } from './secret-redaction.ts';
 
 /**
  * #427: credentials must never be persisted to a run's NDJSON transcript.
@@ -60,6 +60,21 @@ describe('redactSecrets', () => {
   });
 
   afterEach(() => clearRuntimeSecrets());
+
+  it('redacts a discovered nonstandard provider name by its exact name', () => {
+    registerProviderSecret('provider-value-that-is-long');
+    const secrets = collectSecretValues({ CUSTOM_PROVIDER_VAR: 'provider-value-that-is-long' });
+    expect(secrets).toContain('provider-value-that-is-long');
+    expect(redactSecrets('key=provider-value-that-is-long', secrets)).toBe(`key=${REDACTED}`);
+  });
+
+  it('keeps the MCP token protected when provider values fill their separate cache', () => {
+    const mcp = 'hsq_mcp_runtime_token_value_1234567890';
+    registerRuntimeSecret(mcp);
+    for (let i = 0; i < 128; i++) registerProviderSecret(`provider-runtime-value-${String(i).padStart(3, '0')}-long`);
+    expect(activeMcpSecretValues()).toContain(mcp);
+    expect(redactSecrets(`mcp=${mcp}`, activeMcpSecretValues())).toBe(`mcp=${REDACTED}`);
+  });
 
   it('scrubs concrete host secret values found in text', () => {
     const secrets = collectSecretValues({ GITHUB_TOKEN: 'gho_myrealsecrettoken1234' });
@@ -194,4 +209,11 @@ describe('redactDeep', () => {
     expect(out.seq).toBe(3); // non-strings preserved
     expect((out.item as { nested: Array<{ text: string }> }).nested[0]?.text).toBe('safe');
   });
+});
+
+it('redacts nonstandard discovered provider variable values', () => {
+  const value = 'synthetic-provider-secret-12345';
+  const secrets = collectSecretValues({ 'CUSTOM_PROVIDER_KEY': value });
+  expect(secrets).toContain(value);
+  expect(redactSecrets(`provider=${value}`, secrets)).toBe(`provider=${REDACTED}`);
 });

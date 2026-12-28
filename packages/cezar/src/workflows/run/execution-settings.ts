@@ -59,7 +59,7 @@ async function bindAccount(repoRoot: string, parent: DelegationExecutionSettings
       throw new Error(`Unknown ${runner} account "${selection.agentProfile}"`);
     }
     env = buildChildEnv({ backend: runner, extraEnv: resolved.env });
-    accountBinding = atDelegation.captureAccount(resolved.profile, env);
+    accountBinding = atDelegation.captureAccount(resolved.profile, env, resolved.accountHome);
   }
   if (!accountBinding || accountBinding.provider !== runner) throw new Error('Accepted worker account identity is unavailable');
   env = { ...env, ...atDelegation.boundAccountEnv(accountBinding, env) };

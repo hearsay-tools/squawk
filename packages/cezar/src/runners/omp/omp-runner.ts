@@ -157,6 +157,8 @@ export interface OmpRunnerOptions {
   killGraceMs?: number;
 }
 
+export function buildOmpRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'omp', extraEnv }); }
+
 /**
  * Persistent subprocess adapter for OMP's RPC mode (#595), one `omp --mode rpc` child per
  * session. Structure follows `pi-runner.ts` step for step (Pi stays untouched); what OMP changes
@@ -206,7 +208,7 @@ export class OmpRunner implements AgentRunner {
       const spawned = spawnSessionLeader(this.bin, args, {
         cwd: spec.cwd,
         timings: spec.timings,
-        env: buildChildEnv({ backend: this.backend, extraEnv: spec.env }),
+        env: buildOmpRunnerEnv(spec.env),
         scope: spec.scope,
       });
       boundOutputDrainAfterExit(spawned);

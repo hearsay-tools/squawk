@@ -2,6 +2,7 @@ import { MULTI_PROVIDER_PREFIXES, type RunnerEnv } from '@hearsay-tools/squawk/p
 
 /** Pi's env allow-list (the `env` part). Data only. */
 export const PI_ENV = {
+  providerKeyFiles: [{ path: 'models.json', format: 'jsonc', collection: ['providers'], fields: ['apiKey'] }],
   allowPrefixes: [
     // pi selects models as `provider/model` (#387), so it needs both its own config and any
     // provider a configured model id can name — the same set OpenCode gets, for the same reason.

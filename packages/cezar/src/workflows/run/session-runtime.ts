@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
 import type { AgentRunResult, AgentRunner, AgentRunSpec, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
+import { registerTrustedAccountEnv } from '../../core/provider-key-names.ts';
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
 import { startManagedSession } from '../../core/managed-session.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
@@ -104,6 +105,7 @@ interface ManagedSpawnOptions {
   images?: ContentBlock[] | undefined;
   toolGrant: StepSessionLaunch['toolGrant'];
   profileEnv: StepProfile['env'];
+  accountHome?: string | undefined;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
   /** `launchPreamble`'s: it carries what the task's execution policy prepared for this launch. */
@@ -192,6 +194,10 @@ export class SessionRuntime {
     let session: AgentSession | undefined;
     try {
       const added = launchNotices(this.context, runId, productEnv('TASK_DIR', options.profileEnv));
+      const sessionEnvironment = sessionEvents.launchSessionEnvironment(sessionEvents.sessionRunsDir(this.context, runId), {
+        profileEnv: options.profileEnv, launchParts, ciTools,
+      });
+      registerTrustedAccountEnv(sessionEnvironment.env, runner.backend, options.accountHome);
       const spec: AgentRunSpec = {
         timings: this.context.timings,
         scope: options.scope,
@@ -203,9 +209,8 @@ export class SessionRuntime {
         cwd: state.liveSession.cwd,
         toolGrant: options.toolGrant,
         // The notes folder and the artifacts live outside the worktree — grant access.
-        ...sessionEvents.launchSessionEnvironment(sessionEvents.sessionRunsDir(this.context, runId), {
-          profileEnv: options.profileEnv, launchParts, ciTools,
-        }),
+        env: sessionEnvironment.env,
+        additionalDirectories: sessionEnvironment.additionalDirectories,
         ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
         ...(launchParts.agentsLoginEnv ? { agentsLogin: launchParts.agentsLoginEnv } : {}),
         ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
@@ -541,6 +546,7 @@ export class SessionRuntime {
         images: launch.images,
         toolGrant: launch.toolGrant,
         profileEnv: profile.env,
+        accountHome: profile.accountHome,
         launchParts,
         ciTools,
         scope: launch.scope,
@@ -1174,6 +1180,7 @@ export class SessionRuntime {
         images: opening.openingImages.length ? opening.openingImages : undefined,
         toolGrant: settings.toolGrant,
         profileEnv: settings.profile.env,
+        accountHome: settings.profile.accountHome,
         launchParts,
         ciTools,
         scope: launch.scope,

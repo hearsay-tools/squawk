@@ -1,42 +1,13 @@
-import { parse as parseToml } from 'smol-toml';
-import { parse as parseYaml } from 'yaml';
 import { listConfigFiles } from '../catalog.ts';
 import type { ConfigFileDef, ConfigFormat } from '../../core/runner-config-files.ts';
 import { readConfigFile } from '../read.ts';
-import { stripJsonComments } from '../jsonc.ts';
+import { parseConfigContent } from '../../core/config-content.ts';
+
+export { parseConfigContent };
 
 export interface NativeSettingsFile {
   def: ConfigFileDef;
   content: string;
-}
-
-/** Remove JSONC trailing commas without touching commas inside string values. */
-function stripJsonTrailingCommas(input: string): string {
-  let out = '';
-  let inString = false;
-  let escaped = false;
-  for (let index = 0; index < input.length; index++) {
-    const character = input[index]!;
-    if (inString) {
-      out += character;
-      if (escaped) escaped = false;
-      else if (character === '\\') escaped = true;
-      else if (character === '"') inString = false;
-      continue;
-    }
-    if (character === '"') {
-      inString = true;
-      out += character;
-      continue;
-    }
-    if (character === ',') {
-      let next = index + 1;
-      while (/\s/.test(input[next] ?? '')) next++;
-      if (input[next] === '}' || input[next] === ']') continue;
-    }
-    out += character;
-  }
-  return out;
 }
 
 function valueAtPath(value: unknown, path: string): unknown {
@@ -44,12 +15,6 @@ function valueAtPath(value: unknown, path: string): unknown {
     if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined;
     return (current as Record<string, unknown>)[segment];
   }, value);
-}
-
-export function parseConfigContent(content: string, format: ConfigFormat): unknown {
-  if (format === 'toml') return parseToml(content);
-  if (format === 'yaml') return parseYaml(content);
-  return JSON.parse(format === 'jsonc' ? stripJsonTrailingCommas(stripJsonComments(content)) : content);
 }
 
 function stringAtPath(content: string, format: ConfigFormat, path: string): string | undefined {

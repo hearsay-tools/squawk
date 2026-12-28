@@ -14,7 +14,7 @@ import { readProjectTaskGrantsSync } from '../../core/task-grants-config.ts';
 import { ModelIdentityError, formatModelIdentity, normalizeModelForBackend } from '../../core/model-identity.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
-import { boundWorkerAccountEnv, captureWorkerAccount, continuationDefStep, continuationDefSteps, continuedDefStep, ownedWorkflow, readWorkerIdentity, removedRunnerStepAfter, workerIdentity, workerStepIdentity, WorkerIdentityError, type WorkerAccountBinding, type WorkerStepIdentity } from '../../core/execution-identity.ts';
+import { boundWorkerAccountEnv, captureWorkerAccount, continuationDefStep, continuationDefSteps, continuedDefStep, ownedWorkflow, readWorkerIdentity, removedRunnerStepAfter, workerIdentity, workerStepIdentity, WorkerIdentityError, type WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { QueuedMessage, RunRecord, RunStore, StepState } from '../../runs/store.ts';
 import type { CreateRunInput, RunEventLog, RunLookup } from '../../runs/ports.ts';
@@ -459,7 +459,7 @@ async function agentEnvForStep(
   runId: string,
   backend: string,
   options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' } = {},
-): Promise<{ env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined }> {
+): Promise<StepProfile> {
   const { store, repoRoot, home } = context;
   // An owned worker binds the account its identity pinned for THIS step; a legacy identity
   // answers every step with its single run-level account, so the one-provider rule still holds there.
@@ -467,18 +467,28 @@ async function agentEnvForStep(
   if (step) {
     if (backend !== step.account.provider) throw new WorkerIdentityError('Accepted worker provider identity cannot change');
     const env = baseEnv(runId);
+    // A native default can bind no home. A pinned path can be the target of an untrusted
+    // symlink. Neither fact proves authority: require the original selection and recheck it.
+    const { providerDiscoveryHome, profileId, homePath } = step.account;
+    const selected = providerDiscoveryHome && await resolveProfileEnvForRoot(repoRoot, backend, profileId, process.env, home);
+    const accountHome = selected && selected.profile.id === profileId && selected.accountHome === providerDiscoveryHome
+      && (homePath === undefined || homePath === providerDiscoveryHome) ? providerDiscoveryHome : undefined;
     return { env: { ...env, ...boundWorkerAccountEnv(step.account, buildChildEnv({ backend, extraEnv: env })) },
-      profileId: step.account.profileId, accountBinding: step.account };
+      profileId: step.account.profileId, ...(accountHome ? { accountHome } : {}), accountBinding: step.account };
   }
   const run = store.getRun(runId);
-  const profileId = options.recordedProfileId
-    ?? (backend === (run?.runner ?? DEFAULT_RUNNER_ID) ? run?.agentProfile : undefined);
+  const requested = backend === (run?.runner ?? DEFAULT_RUNNER_ID) ? run?.agentProfile : undefined;
+  const profileId = options.recordedProfileId ?? requested;
   const resolved = await resolveProfileEnvForRoot(repoRoot, backend, profileId, process.env, home);
   const env = { ...baseEnv(runId), ...resolved.env };
+  // A recorded fallback must not turn a missing named account into a trusted default.
+  const accountHome = resolved.profile.isDefault && requested !== undefined && requested !== DEFAULT_AGENT_ACCOUNT_ID
+    ? undefined : resolved.accountHome;
   return {
     env,
     profileId: resolved.profile.id,
-    accountBinding: captureWorkerAccount(resolved.profile, buildChildEnv({ backend, extraEnv: env })),
+    ...(accountHome ? { accountHome } : {}),
+    accountBinding: captureWorkerAccount(resolved.profile, buildChildEnv({ backend, extraEnv: env }), accountHome),
   };
 }
 

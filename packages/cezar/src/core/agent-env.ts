@@ -5,7 +5,7 @@
  */
 
 import { productEnv } from './product-env.ts';
-import { SECRET_NAME_RE } from './secret-redaction.ts';
+import { registerProviderSecret, SECRET_NAME_RE } from './secret-redaction.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
 
 /**
@@ -73,6 +73,12 @@ const BASE_ALLOW_NAMES: ReadonlySet<string> = upperSet([
   'GIT_SSH',
   'GIT_SSH_COMMAND',
   'GIT_EXEC_PATH',
+  // User-selected certificate authorities for TLS-intercepting proxies.
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'REQUESTS_CA_BUNDLE',
+  'CURL_CA_BUNDLE',
+  'GIT_SSL_CAINFO',
   // Proxies (matching is case-insensitive, so `http_proxy` is covered too)
   'HTTP_PROXY',
   'HTTPS_PROXY',
@@ -267,6 +273,16 @@ function isTruthy(value: string | undefined): boolean {
   return v !== '' && v !== '0' && v !== 'false';
 }
 
+const TRUSTED_ACCOUNT_ENV = Symbol('trusted-account-env');
+type ProviderBinding = { backend: string; lookup: () => readonly string[] };
+
+/** A private per-launch lookup survives adapter spreads, but not string-keyed child env assembly. */
+export function bindProviderLookup(env: Record<string, string>, backend: string, lookup: ProviderBinding['lookup'] | undefined): void {
+  if (!lookup) { Reflect.deleteProperty(env, TRUSTED_ACCOUNT_ENV); return; }
+  const binding = Object.freeze({ backend: resolveRunnerId(backend), lookup });
+  Object.defineProperty(env, TRUSTED_ACCOUNT_ENV, { value: binding, enumerable: true, configurable: true });
+}
+
 export interface BuildChildEnvOptions {
   backend: string;
   /** Per-run env (HSQ_TASK_DIR etc.) — always applied, wins over host. */
@@ -299,11 +315,32 @@ export function withoutHomeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
   // A legacy id (`claude-cli`) and an unknown value resolve to the default runner, as the
   // `BACKEND_ALLOW_PREFIXES[backend] ?? BACKEND_ALLOW_PREFIXES.claude` lookup did.
-  return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
-    backendPrefixes: runnerDefinition(resolveRunnerId(opts.backend)).env.allowPrefixes,
+  const backend = resolveRunnerId(opts.backend);
+  const providerNames = selectedProviderNames(backend, opts.extraEnv ?? {});
+  const env = curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
+    backendPrefixes: runnerDefinition(backend).env.allowPrefixes,
+    providerNames,
     gh: true,
     secretProduct: true,
   });
+  // Register only final values, including overrides and full inheritance, never removed entries.
+  if (providerNames.length) {
+    for (const [name, value] of Object.entries(env)) {
+      if (value && providerNameMatches(name, providerNames)) registerProviderSecret(value);
+    }
+  }
+  return env;
+}
+
+function selectedProviderNames(backend: string, extra: Record<string, string>): readonly string[] {
+  const binding = (extra as { [TRUSTED_ACCOUNT_ENV]?: ProviderBinding })[TRUSTED_ACCOUNT_ENV];
+  return binding?.backend === resolveRunnerId(backend) ? binding.lookup() : [];
+}
+
+function providerNameMatches(name: string, discovered: readonly string[]): boolean {
+  return discovered.some(candidate => process.platform === 'win32'
+    ? candidate.toUpperCase() === name.toUpperCase()
+    : candidate === name);
 }
 
 /**
@@ -320,7 +357,7 @@ export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; sourc
 function curateEnv(
   source: NodeJS.ProcessEnv,
   extra: Record<string, string>,
-  grants: { backendPrefixes: readonly string[]; gh: boolean; /** Secret-shaped `HSQ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretProduct: boolean },
+  grants: { backendPrefixes: readonly string[]; providerNames?: readonly string[]; gh: boolean; /** Secret-shaped `HSQ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretProduct: boolean },
 ): NodeJS.ProcessEnv {
 
   // Names `extra` is about to define, normalized. The host copy of a var the
@@ -396,7 +433,9 @@ function curateEnv(
     if (allow(name)) out[name] = value;
   }
   // Per-run env last — it is Squawk's own, never a host secret, and must win.
-  for (const [name, value] of Object.entries(extra)) out[name] = value;
+  for (const [name, value] of Object.entries(extra)) {
+    out[name] = value;
+  }
   return withoutUnset(withoutHomeEnv(out), extra);
 
   /** `name` is matched normalized; the caller keeps the original spelling. */
@@ -411,6 +450,7 @@ function curateEnv(
     // reaches the on-disk NDJSON (see secret-redaction.ts).
     if (grants.gh && GH_ALLOW_NAMES.has(key)) return true;
     if (matchesPrefix(key, backendPrefixes)) return true;
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) return true;
     if (cloudNames.has(key) || matchesPrefix(key, cloudPrefixes)) return true;
     // Explicit opt-in passthrough.
     if (passthrough.has(key)) return true;

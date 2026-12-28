@@ -4,6 +4,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import '../core/created-runners.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { buildCodexAppServerEnv } from '../runners/codex/codex-app-server-transport.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
 import { Home } from '../home/home.ts';
@@ -18,7 +19,7 @@ import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
 import { registerProject } from '../workspace/projects.ts';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -828,6 +829,33 @@ it('P6-17 P6-33 pump keeps a runnerless recovered task behind the current defaul
   await semaphore.release();
   await waitForOpen(target.id, 1);
   expect(store.getRun(target.id)?.runner).toBe('codex');
+});
+
+it('binds only the selected account at controller launch and rereads declarations on Continue', async () => {
+  const account = mkdtempSync(join(realpathSync(tmpdir()), 'cez-selected-codex-'));
+  try {
+    vi.stubEnv('HOME', account);
+    vi.stubEnv('CODEX_HOME', account);
+    vi.stubEnv('HSQ_AGENT_ENV_FULL', '0');
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', '');
+    vi.stubEnv('EXAMPLE_FIRST', 'first');
+    vi.stubEnv('EXAMPLE_SECOND', 'second');
+    runnerHook.runner = { ...runnerHook.runner!, backend: 'codex' };
+    const declare = (name: string) => writeFileSync(join(account, 'config.toml'), `[model_providers.custom]\nenv_key = "${name}"\n`);
+    declare('EXAMPLE_FIRST');
+    const target = manager.startRun(acceptedWorkflow, { task: 'target', runner: 'codex', worktree: false });
+    const first = await waitForOpen(target.id, 1);
+    expect(first.env?.EXAMPLE_FIRST).toBeUndefined();
+    expect(buildCodexAppServerEnv(first.env).EXAMPLE_FIRST).toBe('first');
+    await finishInitial(target.id);
+    declare('EXAMPLE_SECOND');
+    expect(manager.continueRun(target.id, { text: 'Continue' }, true)).toEqual({ ok: true });
+    const resumed = await waitForOpen(target.id, 2);
+    expect(resumed.resume).toBe(true);
+    const env = buildCodexAppServerEnv(resumed.env);
+    expect(env.EXAMPLE_FIRST).toBeUndefined();
+    expect(env.EXAMPLE_SECOND).toBe('second');
+  } finally { rmSync(account, { recursive: true, force: true }); }
 });
 
 it('P6-35 Continue worker identity wins over a conflicting recorded account', async () => {

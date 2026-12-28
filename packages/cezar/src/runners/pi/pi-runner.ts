@@ -17,6 +17,8 @@ export interface PiRunnerOptions {
   timeoutMs?: number;
 }
 
+export function buildPiRunnerEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv { return buildChildEnv({ backend: 'pi', extraEnv }); }
+
 /**
  * Persistent subprocess adapter for pi's documented RPC mode.
  *
@@ -55,7 +57,7 @@ export class PiRunner implements AgentRunner {
       cwd: spec.cwd,
       timings: spec.timings,
       scope: spec.scope,
-      env: buildChildEnv({ backend: this.backend, extraEnv: spec.env }),
+      env: buildPiRunnerEnv(spec.env),
     });
     boundOutputDrainAfterExit(child);
     let open = true;

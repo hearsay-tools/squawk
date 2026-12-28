@@ -7,17 +7,20 @@ import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { agentAccountsPath } from '../paths.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
 import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from './run.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
+import { writeWorkerIdentity } from '../core/execution-identity.ts';
 import { agentEnvForStep } from './run/launch-context.ts';
+import { isTrustedAccountHome } from '../workspace/agent-profiles.ts';
+import { selectDelegationExecutionSettings } from './run/execution-settings.ts';
 
 sealTestRunners(claudeRunner, codexRunner, piRunner);
 
@@ -43,11 +46,16 @@ describe('RunManager agent-profile resolution', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profile-wiring-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profile-wiring-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('CODEX_HOME', join(home, 'codex'));
+    vi.stubEnv('PI_CODING_AGENT_DIR', join(home, 'pi'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, 'claude'));
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     await registerProject(repoRoot, undefined, testHome());
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
@@ -147,6 +155,97 @@ describe('RunManager agent-profile resolution', () => {
     expect(resolved.profileId).toBe('work');
     expect(resolved.env.CLAUDE_CONFIG_DIR).toBe(join(home, 'claude-klaudiusz'));
   });
+
+  it('fails closed when the project root is unknown and for linked account homes', async () => {
+    const outside = join(home, 'outside'); mkdirSync(outside, { recursive: true });
+    expect(isTrustedAccountHome(outside, undefined)).toBe(false);
+    const link = join(home, 'linked'); symlinkSync(outside, link, 'dir');
+    expect(isTrustedAccountHome(link, repoRoot)).toBe(false);
+  });
+
+  it('does not trust an account home inside the project checkout', async () => {
+    const projectAccount = join(repoRoot, 'account');
+    await addAccount('project', 'codex', projectAccount);
+    await selectAccount('codex', 'project');
+    const resolved = await resolveStepEnv(newRun().id, 'codex');
+    expect(resolved.profileId).toBe('project');
+    expect(resolved.env.CODEX_HOME).toBe(projectAccount);
+    expect(resolved.accountHome).toBeUndefined();
+  });
+
+  it('keeps the worker CLI pin but denies discovery on Continue after a case-only account path change', async () => {
+    const pinned = join(home, 'codex-work');
+    const alternate = join(home, 'Codex-work');
+    await addAccount('work', 'codex', pinned);
+    // These spellings may refer to one directory or two. Both must be usable independently.
+    mkdirSync(alternate, { recursive: true });
+    await selectAccount('codex', 'work');
+    const parent = newRun({ task: 'parent', runner: 'codex' });
+    const profile = await resolveStepEnv(parent.id, 'codex');
+    const settings = { cwd: repoRoot, runner: 'codex', agentProfile: profile.profileId, accountBinding: profile.accountBinding };
+    const delegated = await selectDelegationExecutionSettings(repoRoot, settings, {}, undefined, testHome(), async () => ({}));
+    const account = delegated.accountBinding!;
+    expect(account).toMatchObject({ profileId: 'work', homePath: pinned, providerDiscoveryHome: pinned });
+    const run = newRun({ task: 'worker', runner: 'codex', agentProfile: 'work' });
+    store.updateRun(run.id, { delegation: { role: 'worker', permissions: [], parentRunId: parent.id,
+      workspace: { kind: 'shared', baselineSha: 'a'.repeat(40), ownerRunId: run.id, hostRunId: parent.id, resourceId: run.id, path: repoRoot } } });
+    writeWorkerIdentity(store.taskExecutions, run.id, { kind: 'accepted', account, grants: {} });
+    const resume = () => resolveStepEnv(run.id, 'codex', { phase: 'continue', recordedProfileId: 'work' });
+    expect(await resume()).toMatchObject({ profileId: 'work', accountHome: pinned, env: { CODEX_HOME: pinned } });
+
+    await mergeWriteAgentAccounts(state => {
+      state.accounts.find(row => row.id === 'work')!.configDir = alternate;
+    }, testHome());
+    expect(await resolveStepEnv(parent.id, 'codex')).toMatchObject({
+      profileId: 'work', accountHome: alternate, env: { CODEX_HOME: alternate },
+    });
+    const continued = await resume();
+    expect(continued.profileId).toBe('work');
+    expect(continued.env.CODEX_HOME).toBe(pinned);
+    expect(continued.accountHome).toBeUndefined();
+  });
+
+  it('does not restore the default trusted home for an invalid named selection', async () => {
+    await selectAccount('codex', 'missing');
+    const resolved = await resolveStepEnv(newRun().id, 'codex');
+    expect(resolved.profileId).toBe('default');
+    expect(resolved.accountHome).toBeUndefined();
+  });
+
+  it.each(['default', 'named', 'missing', 'linked', 'legacy'] as const)(
+    'retains only trusted %s discovery on delegation and Continue', async kind => {
+      const native = join(home, 'pi');
+      const physical = join(home, 'physical');
+      const link = join(home, 'linked');
+      mkdirSync(native);
+      mkdirSync(physical);
+      if (kind === 'linked') symlinkSync(physical, link, 'dir');
+      if (kind === 'named' || kind === 'linked') await addAccount(kind, 'pi', kind === 'linked' ? link : physical);
+      const selected = kind === 'legacy' ? 'default' : kind;
+      const parent = newRun({ task: 'parent', runner: 'pi', agentProfile: selected });
+      const profile = await resolveStepEnv(parent.id, 'pi');
+      const settings = { cwd: repoRoot, runner: 'pi', agentProfile: profile.profileId, accountBinding: profile.accountBinding };
+      const delegated = await selectDelegationExecutionSettings(repoRoot, settings, {}, undefined, testHome(), async () => ({}));
+      const account: NonNullable<typeof delegated.accountBinding> = kind === 'legacy' ? { provider: 'pi', profileId: 'default' } : delegated.accountBinding!;
+      if (kind === 'linked') expect(account.homePath).toBe(physical);
+      if (kind === 'default') expect(account.homePath).toBeUndefined();
+      const run = newRun({ task: 'worker', runner: 'pi', agentProfile: account.profileId });
+      store.updateRun(run.id, { delegation: { role: 'worker', permissions: [], parentRunId: parent.id,
+        workspace: { kind: 'shared', baselineSha: 'a'.repeat(40), ownerRunId: run.id, hostRunId: parent.id, resourceId: run.id, path: repoRoot } } });
+      writeWorkerIdentity(store.taskExecutions, run.id, { kind: 'accepted', account, grants: {} });
+      const expected = kind === 'default' ? native : kind === 'named' ? physical : undefined;
+      for (const phase of ['step-open', 'continue'] as const) {
+        const result = await resolveStepEnv(run.id, 'pi', { phase, recordedProfileId: 'default' });
+        expect(result.accountHome).toBe(expected);
+        expect(result.env.PI_CODING_AGENT_DIR).toBe(account.homePath);
+      }
+      if (kind === 'default') {
+        vi.stubEnv('PI_CODING_AGENT_DIR', physical);
+        expect((await resolveStepEnv(run.id, 'pi', { phase: 'continue' })).accountHome).toBeUndefined();
+      }
+      await expect(selectDelegationExecutionSettings(repoRoot, settings, { agentProfile: 'unknown' }, undefined, testHome(), async () => ({})))
+        .rejects.toThrow('Unknown pi account "unknown"');
+    });
 
   it('degrades a deleted account to the default rather than failing the run', async () => {
     await addAccount('work', 'claude', join(home, 'claude-klaudiusz'));
