@@ -14,13 +14,13 @@ import type { HumanWaits } from './human-waits.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
+import { retireStaleAnswerContinuation, retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
-import { archivedMessageResults, canReconcileMessage, hasSubmittedMessageAnswer, holdFailedMessageResults, recoverWorkerMessageAnswers, repairMessageAnswers } from './question-card-bridge.ts';
+import { archivedMessageResults, canReconcileMessage, holdFailedMessageResults, recoverWorkerMessageAnswers, repairMessageAnswers } from './question-card-bridge.ts';
 import { claimRunFamily, executionBlockedByRootFinish, familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { QuestionSettlement } from './question-settlement.ts';
@@ -114,6 +114,18 @@ export interface RunRecoveryPeers {
   readonly runFinish: Pick<RunFinish, 'settleRequestedRootFinish' | 'settleSuccess'>;
   readonly cardController?: Pick<CardController, 'reconcileAll'> | undefined;
   readonly line: Pick<RunLine, 'pump'>;
+}
+
+/** Delivery alone is not acknowledgement. The opening turn consumes the input
+ * and clears its checkpoint together. A wake pointer never owns an agent ID. */
+function workerOpeningOwner(run: RunRecord, opening: NonNullable<RunRecord['continuationMessage']>) {
+  if (opening.agentInputId) {
+    const input = run.agentInputs?.find(entry => entry.id === opening.agentInputId);
+    if (!input || opening.waitWake || (input.conversation && input.conversation.recipientRunId !== run.id)) return 'invalid';
+    return input.consumedAt ? 'consumed' : 'interrupted';
+  }
+  if (opening.waitWake && opening.origin !== 'human') return 'scheduler';
+  return 'interrupted';
 }
 
 export class RunRecovery {
@@ -484,13 +496,10 @@ export class RunRecovery {
    * A `waiting` run that did not park. Returns the settlement the loop must await, else
    * `undefined`.
    */
-  private recoverClosedWaitingRun(run: RunRecord): Promise<void> | undefined {
-    // Waiting is durable human attention for roots and ordinary top-level
-    // runs. A worker reaches here only when it has neither a recoverable ask
-    // nor a worker wait; preserving that record would strand both it and its
-    // parent because workers cannot accept an ordinary inactive Continue.
-    if (run.delegation?.role !== 'worker' ||
-      run.agentInputs?.some(input => !input.deliveredAt && hasLiveInboxClaim(input))) return undefined;
+  private recoverClosedWaitingRun(found: RunRecord): Promise<void> | undefined {
+    const store = this.context.store;
+    const run = store.getRun(found.id);
+    if (!run || run.delegation?.role !== 'worker' || run.status !== 'waiting' || this.workerHeld(run)) return undefined;
     if (run.invalidAsk) {
       this.failRecoveredInvalidAsk(run);
       return undefined;
@@ -504,10 +513,48 @@ export class RunRecovery {
         : `Squawk restarted — could not resume worker CI recovery (${resumed.error ?? 'unknown'})` });
       return undefined;
     }
-    if (this.recoverSavedWorkerInput(run)) return undefined;
-    // Leave other owners and blockers under the existing post-detach rules.
-    if (hasSubmittedMessageAnswer(run) && (hasBlockingOpenCard(run) || atContinue.checkpoint(run) ||
-      this.peers.wakeAdmission.owesWake(run))) return undefined;
+    const current = this.closedWorkerWork(run);
+    if (!current) return undefined;
+    if (atContinue.checkpoint(current) || current.queuedMessages?.length) {
+      this.recoverInterruptedRun(current);
+      return undefined;
+    }
+    return this.settleClosedWorker(current);
+  }
+
+  private workerHeld(run: RunRecord): boolean {
+    const store = this.context.store;
+    return !!(run.archived || run.stopping || store.unavailable || isUsageLimitHold(run) || run.waits?.length ||
+      hasBlockingOpenCard(run) || hasRegisteredRunProcess(run.id) || this.facade.isActive(run.id) ||
+      run.agentInputs?.some(input => hasLiveInboxClaim(input)) || this.workerStopped(run.id) ||
+      executionBlockedByRootFinish(store, run) || !claimRunFamily(store, run));
+  }
+
+  /** A checkpoint owns its turn until acknowledgement. Only a scheduler pointer
+   * depends on a separate wake source. Never infer work from old question cards. */
+  private closedWorkerWork(run: RunRecord): RunRecord | undefined {
+    const store = this.context.store;
+    const opening = atContinue.checkpoint(run);
+    if (opening) {
+      const retired = retireStaleAnswerContinuation(store, (id, req) => this.peers.workerQuestions.retireUnreadParentQuestion(id, req), run.id, opening);
+      if (!retired) {
+        const owner = workerOpeningOwner(run, opening);
+        if (owner === 'interrupted') return run;
+        if (owner === 'invalid') {
+          store.move(run.id, 'fail', { error: 'Cannot verify the worker opening input. Continue with a new instruction.' });
+          return undefined;
+        }
+        // Clear only the pointer. The scheduler rebuilds its batch from current
+        // obligations, and a consumed input must not absorb a later human message.
+        store.updateRun(run.id, { continuationMessage: undefined });
+      }
+    }
+    const current = store.getRun(run.id);
+    if (!current || this.peers.wakeAdmission.owesWake(current)) return undefined;
+    return current;
+  }
+
+  private settleClosedWorker(run: RunRecord): Promise<void> {
     const finishedAt = new Date().toISOString();
     for (const step of run.steps) {
       if (step.status === 'waiting' || step.status === 'running') {
@@ -519,22 +566,6 @@ export class RunRecovery {
       message: 'cezar restarted — the open worker session was settled',
     });
     return this.peers.runFinish.settleSuccess(run.id);
-  }
-
-  /** A closed session can still owe a human opening or a queued message. The queue
-   * removes delivered entries and turn acknowledgement clears the checkpoint. Neither
-   * a historical answer nor a scheduler/parent opening authorizes a human restart. */
-  private recoverSavedWorkerInput(run: RunRecord): boolean {
-    const opening = atContinue.checkpoint(run);
-    if (!run.queuedMessages?.length && opening?.origin !== 'human') return false;
-    if (opening?.agentInputId || opening?.waitWake) return false;
-    if (hasBlockingOpenCard(run) || hasRegisteredRunProcess(run.id)) return true;
-    const store = this.context.store;
-    if (run.archived || run.stopping || store.unavailable || this.facade.isActive(run.id)) return true;
-    if (this.workerStopped(run.id) || executionBlockedByRootFinish(store, run) || !claimRunFamily(store, run)) return true;
-    // Use the ordinary interrupted-turn path, including deferred capacity and identity checks.
-    this.recoverInterruptedRun(run);
-    return true;
   }
 
   /** A recovered run whose structured question cannot be answered fails with its open steps. */

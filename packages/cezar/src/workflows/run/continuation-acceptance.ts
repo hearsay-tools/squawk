@@ -39,6 +39,7 @@ interface ContinuationAcceptanceHost {
   ownedJob(run: RunRecord): { workflow: WorkflowDef; input: StartRunInput };
   executionBlockedByRootFinish(run: RunRecord): boolean;
   finishWorkerExecution(runId: string): Promise<void>;
+  canResumeWorkerWake(run: RunRecord): boolean;
   clearWakeBackoff(runId: string): void;
   dropActive(runId: string): void;
   pump(): Promise<void>;
@@ -98,6 +99,7 @@ export class ContinuationAcceptance {
       pendingFallback: () => this.workerQuestions.pendingWorkerFallback(runId),
       pendingAsk: () => hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)),
       rootFinishing: run => this.host.executionBlockedByRootFinish(run),
+      canResumeWorkerWake: run => this.host.canResumeWorkerWake(run),
       ciStepIndex: run => workflowPosition.ciWorkflowResumeStepIndex(run),
       untouched: run => this.host.isUntouchedCancelledRun(run),
       sessionId: step => workflowPosition.resumableSessionId(this.context.store, runId, step),

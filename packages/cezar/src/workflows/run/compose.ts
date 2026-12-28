@@ -374,6 +374,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     ownedJob: run => atTaskHead.ownedJob(context, run),
     executionBlockedByRootFinish: isBlockedByRootFinish,
     finishWorkerExecution: id => workerExecutions.finishWorkerExecution(id),
+    canResumeWorkerWake: run => wakeAdmissionRef.get().canResumeWorkerWake(run),
     clearWakeBackoff: id => wakeAdmissionRef.get().clearWakeBackoff(id),
     dropActive: id => host.dropActive(id),
     pump: () => line.pump(),

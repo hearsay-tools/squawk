@@ -171,10 +171,6 @@ function provenBarrierMember(run: RunRecord, card: SupervisorCard | undefined): 
   return submittedMessage(card)?.deliveredAsMessage === true;
 }
 
-export function hasSubmittedMessageAnswer(run: RunRecord): boolean {
-  return run.cards?.some(card => submittedMessage(card)?.deliveredAsMessage === true) ?? false;
-}
-
 /** Complete only message answers with proof. The caller owns the family and must retire
  * the notice even when a previous recovery already detached the card before crashing. */
 export function recoverWorkerMessageAnswers(store: RunStore, waitEngine: WaitEngine, runId: string, retire: (askSeq: number) => void): void {

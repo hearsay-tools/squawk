@@ -220,6 +220,7 @@ export interface AdmissionReads {
   pendingFallback(): boolean;
   pendingAsk(): boolean;
   rootFinishing(run: RunRecord): boolean;
+  canResumeWorkerWake(run: RunRecord): boolean;
   ciStepIndex(run: RunRecord): number;
   untouched(run: RunRecord): boolean;
   sessionId(step: StepState | undefined): string | undefined;
@@ -370,7 +371,8 @@ export class ContinuationChecks {
   private waitingRunCanContinue(run: RunRecord): boolean {
     return run.status === 'waiting' && !this.reads.active() && ((!hasRegisteredRunProcess(this.runId) &&
       isRootTask(run)) ||
-      (this.defer && run.delegation?.role === 'worker' && (!!run.waits?.length || this.reads.ciStepIndex(run) >= 0)));
+      (this.defer && run.delegation?.role === 'worker' && (!!run.waits?.length || this.reads.ciStepIndex(run) >= 0 ||
+        (this.opts.waitWake === true && this.reads.canResumeWorkerWake(run)))));
   }
 
   private checkSession(run: RunRecord, identity: WorkerStepIdentity | undefined) {

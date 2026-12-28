@@ -6,13 +6,14 @@ import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait, WaitingOn } from '@open-mercato/cezar-contract/waits';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
+import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../../runs/store.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
 import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF, type Backoff } from '../../core/retry-backoff.ts';
-import { atTaskHead } from './launch-read-resolver.ts';
+import { atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { DeliveryAttempt, InputDelivery } from './input-delivery.ts';
@@ -408,6 +409,13 @@ export class WakeAdmission {
     // A failed delivery waits out its backoff; the backoff's own timer queues this wake again.
     if (this.inBackoff(runId)) return false;
     return true;
+  }
+
+  /** No wait remains to authorize a closed worker. Only the scheduler can
+   * reopen it for current input, never a saved pointer or another owner's turn. */
+  canResumeWorkerWake(run: RunRecord): boolean {
+    return !run.archived && !atContinue.checkpoint(run) && !hasBlockingOpenCard(run) &&
+      !run.agentInputs?.some(input => hasLiveInboxClaim(input)) && this.canQueueWaitWake(run.id, run);
   }
 
   queueSessionlessWaitWake(runId: string, resolved: ReturnType<typeof resolvedWaits>): boolean {

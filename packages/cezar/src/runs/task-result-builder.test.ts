@@ -225,6 +225,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         ownedJob: () => { throw new Error('unused'); },
         executionBlockedByRootFinish: () => false,
         finishWorkerExecution: async () => undefined,
+        canResumeWorkerWake: () => false,
         clearWakeBackoff: () => undefined,
         dropActive: () => undefined,
         pump: async () => undefined,
