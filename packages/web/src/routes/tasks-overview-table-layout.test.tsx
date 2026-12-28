@@ -21,10 +21,10 @@ describe('TasksOverview — mobile actions', () => {
     expect(onArchiveFinished).toHaveBeenCalledOnce()
   })
 
-  it('keeps Mark all read beside the heading at every width, not in the phone menu', () => {
+  it('keeps Mark all read in the row of the tabs at every width, not in the phone menu', () => {
     renderOverview({ runs: [run({ status: RUN_STATUS.done, finishedAt: ago(0) })] })
     const button = screen.getByRole('button', { name: 'Mark all read 1' })
-    expect(button.closest('[data-slot="page-shell-header-title-block"]')).toBeTruthy()
+    expect(button.closest('[data-slot="tasks-header-status"]')).toBeTruthy()
     expect(button.className).not.toMatch(/(^|[\s:])hidden(\s|$)/)
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task actions' }), { key: 'ArrowDown' })
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Archive finished (1)'])
