@@ -154,3 +154,6 @@
   [data-new-task-form='panel'] .new-task-submission { display: flex; grid-row: 3; gap: 18px; }
   [data-new-task-form='panel'] .new-task-submission [data-slot='composer-actions'] { width: auto; }
 }
+
+/* While a request runs, the composer makes its controls inert. Show that they are off. */
+[data-new-task-form] [inert]:not(.contents), [data-new-task-form] [inert].contents > * { opacity: 0.5; }

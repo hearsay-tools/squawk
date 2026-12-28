@@ -169,7 +169,6 @@ export function ExecutionSettings({
   inheritedWakeLimit,
   selectedWorkflow,
   options,
-  completionDisabled,
 }: {
   engine: Engine
   draft: NewTaskDraft
@@ -181,7 +180,6 @@ export function ExecutionSettings({
   inheritedWakeLimit: WakeLimit
   selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
-  completionDisabled: boolean
 }) {
   const workflowSpawnGrant = selectedWorkflow?.spawnGrant
   const { displayRunner } = engine
@@ -224,8 +222,8 @@ export function ExecutionSettings({
           />
           {optionRows(options, 'run')}
         </div>
-        <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
-        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations}>
+        <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} />
+        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} workers={workers} conversations={conversations}>
           {workers === 'available' && workflowSpawnGrant ? (
             <p
               data-slot="workflow-delegation-summary"
@@ -236,7 +234,7 @@ export function ExecutionSettings({
           ) : null}
           {optionRows(options, 'access')}
         </TaskAccessControls>
-        <WakeLimitControl embedded value={draft.wakeLimit} inherited={inheritedWakeLimit} onChange={(wakeLimit) => update({ wakeLimit })} disabled={completionDisabled} />
+        <WakeLimitControl embedded value={draft.wakeLimit} inherited={inheritedWakeLimit} onChange={(wakeLimit) => update({ wakeLimit })} />
       </div>
     </details>
   )

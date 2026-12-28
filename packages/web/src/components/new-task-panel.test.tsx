@@ -255,6 +255,61 @@ describe('a start', () => {
     expect(within(panel()!).queryByRole('alert')).toBeNull()
   })
 
+  it('turns off every control that changes the draft while a request runs, and on again after it', async () => {
+    let refuse!: () => void
+    serve({ scoped: true, projects: PROJECTS,
+      createRun: () => new Promise((resolve) => { refuse = () => resolve(refusal('No free slot')) }) })
+    await open()
+    await openPanel()
+    await screen.findByRole('button', { name: 'Insert a prompt template' })
+    const controls = () => [
+      ...['prompt-template-trigger', 'source-pill', 'model-pill', 'effort-pill', 'mode-plan', 'worktree-toggle', 'autonomous-toggle'].map((slot) => panel()!.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!),
+      screen.getByRole('button', { name: 'Attach files' }),
+      screen.getByRole('switch', { name: 'Archive when Done', hidden: true }),
+    ]
+    const off = (control: HTMLElement) => control.closest('[inert]') !== null || (control as HTMLButtonElement).disabled
+    type('Fix the header')
+    expect(controls().filter(off)).toEqual([])
+    start()
+    await started()
+    await waitFor(() => expect(controls().filter((control) => !off(control))).toEqual([]))
+    expect(['Close', 'Project'].map((name) => screen.getByRole('button', { name })).filter(off)).toEqual([])
+    await act(async () => { refuse() })
+    await waitFor(() => expect(controls().filter(off)).toEqual([]))
+  })
+
+  it.each([
+    ['refuses', () => refusal('No free slot'), 'No free slotYour draft is kept.', 'No free slot'],
+    ['does not answer', () => { throw new TypeError('Failed to fetch') },
+      /^cannot reach the Squawk server .*Could not confirm the start\. Check In flight before you start again\. Your draft is kept\.$/,
+      /^Could not confirm the start\. Check In flight before you start again\. \(cannot reach/],
+  ])('says what the user can do when the server %s, also in a form that opens again', async (_name, answer, now, later) => {
+    serve({ scoped: true, projects: PROJECTS, createRun: async () => answer() })
+    await open()
+    await openPanel()
+    type('Fix the header')
+    start()
+    await waitFor(() => expect(within(panel()!).getByRole('alert').textContent).toMatch(now))
+    await closePanel()
+    await openPanel()
+    expect(within(panel()!).getByRole('alert').textContent).toMatch(later)
+  })
+
+  it('does not say "Not started" in the notice when nobody knows', async () => {
+    let fail!: () => void
+    serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }) })
+    await open()
+    await openPanel()
+    type('Fix the header')
+    start()
+    await started()
+    await closePanel()
+    await act(async () => { fail() })
+    const notice = await screen.findByText(/Fix the header/)
+    expect(notice.textContent).toContain('Could not confirm the start.')
+    expect(notice.textContent).not.toContain('Not started')
+  })
+
   it('locks a panel that opens during the start, and closes it with an empty form after the answer', async () => {
     const answer = deferredJson<{ id: string }>()
     serve({ scoped: true, projects: PROJECTS, createRun: answer.fetch })
@@ -292,6 +347,57 @@ describe('a start', () => {
     await openPanel()
     expect(textarea().value).toBe('Fix the header')
     expect(attached()).not.toBeNull()
+  })
+})
+
+describe('a link that opens during a request', () => {
+  const answer = async (kind: string, response: () => Response) => {
+    let end!: () => void
+    const held = () => new Promise<Response>((resolve) => { end = () => resolve(response()) })
+    serve({ scoped: true, projects: PROJECTS, ...(kind === 'plan' ? { plan: held } : { createRun: held }) })
+    await open()
+    await openPanel()
+    await fill()
+    if (kind === 'plan') fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+    fireEvent.click(screen.getByRole('button', { name: kind === 'plan' ? 'Plan task' : 'Start task' }))
+    await waitFor(() => expect(requests.some(({ method, url }) => method === 'POST' && url.endsWith(kind === 'plan' ? '/plan' : '/runs'))).toBe(true))
+    return () => act(async () => { end() })
+  }
+  const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const follow = async (query: string) => {
+    act(() => { void go(`/p/acme/new?${query}`) })
+    await waitFor(() => expect(panel()).toBeNull())
+  }
+
+  it.each([
+    ['start is answered', 'start', json({ id: 'r1' }, 201), 'Task started'],
+    ['start is refused', 'start', () => refusal('No free slot'), 'Not started: “Fix the header”. No free slot'],
+    ['plan is answered', 'plan', json({ steps: [{ id: 'a', name: 'Do it', prompt: '{{task}}' }], rationale: '', fallback: false }), null],
+  ])('can be edited at once, and keeps its text when the %s', async (_name, kind, response, notice) => {
+    const end = await answer(kind, response)
+    await follow('ref=Another%20task')
+    await waitFor(() => expect(textarea().value).toBe('Another task'))
+    await ready()
+    expect(textarea().readOnly).toBe(false)
+    type('Another task, now')
+    await end()
+    expect(textarea().value).toBe('Another task, now')
+    expect(readDraft('acme').text).toBe('Another task, now')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Proposed chain')).toBeNull()
+    expect(location()).toBe('/p/acme/new')
+    if (notice !== null) expect(screen.getByText(notice)).not.toBeNull()
+  })
+
+  it('with only a skill waits for the start, and then has the skill without the sent text', async () => {
+    const end = await answer('start', json({ id: 'r1' }, 201))
+    await follow('skill=om-fix')
+    expect(textarea().readOnly).toBe(true)
+    await end()
+    expect(screen.getByText('Task started')).not.toBeNull()
+    expect(textarea().readOnly).toBe(false)
+    expect(readDraft('acme')).toMatchObject({ text: '', source: { source: 'skill', ref: 'om-fix' } })
+    expect(textarea().value).toBe('')
   })
 })
 
@@ -426,6 +532,24 @@ it.each([
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('during the start of a plan the plan cannot change', async () => {
+  let refuse!: () => void
+  serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise((resolve) => { refuse = () => resolve(refusal('No free slot')) }) })
+  await open()
+  await openPanel()
+  type('Plan this')
+  fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+  await screen.findByText('Proposed chain')
+  const discard = () => ['Discard', 'Discard the plan', 'Remove step 1'].map((name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled)
+  expect(discard()).toEqual([false, false, false])
+  fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
+  await started()
+  expect(discard()).toEqual([true, true, true])
+  await act(async () => { refuse() })
+  await waitFor(() => expect(discard()).toEqual([false, false, false]))
 })
 
 it('a refused start of a plan leaves the text open to edits', async () => {

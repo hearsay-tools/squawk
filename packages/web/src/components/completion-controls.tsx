@@ -3,17 +3,16 @@ import { useId } from 'react'
 import { Switch } from '@/components/ui/switch'
 import './completion-controls.css'
 
-export function CompletionControls({ archiveWhenDone, autoMergePr, onChange, disabled = false, disabledReason = 'Unavailable while saving these settings.', embedded = false }: {
+export function CompletionControls({ archiveWhenDone, autoMergePr, onChange, disabled = false, embedded = false }: {
   archiveWhenDone: boolean
   autoMergePr: boolean
   onChange: (patch: { archiveWhenDone?: boolean; autoMergePr?: boolean }) => void
   disabled?: boolean
-  disabledReason?: string
   /** Share the host's settings card while retaining an accessible group name. */
   embedded?: boolean
 }) {
   const id = useId()
-  const disabledHelp = disabled ? disabledReason : undefined
+  const disabledHelp = disabled ? 'Unavailable while saving these settings.' : undefined
   return (
     <fieldset data-slot="completion-controls" data-embedded={embedded || undefined} className="grid min-w-0 gap-3">
       <legend className={embedded ? 'sr-only' : 'text-sm font-medium [margin-block-end:0.5rem]'}>After Done</legend>

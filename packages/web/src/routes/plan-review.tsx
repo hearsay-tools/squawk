@@ -45,7 +45,7 @@ import { moveStep, planTaskLine, removeStep, stepHint, type PendingPlan } from '
  */
 export interface PlanReviewProps {
   plan: PendingPlan
-  /** True while ▶ Start's POST is in flight. */
+  /** True while ▶ Start's POST is in flight: the plan cannot change until it ends. */
   starting: boolean
   /** Provider status has confirmed at least one backend can start the reviewed plan. */
   startAvailable: boolean
@@ -105,7 +105,7 @@ export function PlanReview({
         onKeyDown={(event) => {
           // Nested Save/Overwrite dialogs own Escape; their portal events must not
           // discard the reviewed plan when the user only meant to close that dialog.
-          if (event.key !== 'Escape' || event.defaultPrevented ||
+          if (starting || event.key !== 'Escape' || event.defaultPrevented ||
             (event.target as HTMLElement).closest('[role="dialog"], [role="alertdialog"]')) return
           event.preventDefault()
           onDiscard()
@@ -120,7 +120,8 @@ export function PlanReview({
               type="button"
               onClick={onDiscard}
               aria-label="Discard the plan"
-              className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              disabled={starting}
+              className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <XIcon aria-hidden="true" className="size-4" />
             </button>
@@ -154,7 +155,7 @@ export function PlanReview({
                 key={step.id}
                 data-slot="plan-step"
                 data-step-id={step.id}
-                draggable
+                draggable={!starting}
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(event) => {
                   event.preventDefault()
@@ -210,7 +211,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-up"
                     aria-label={`Move step ${index + 1} up`}
-                    disabled={index === 0}
+                    disabled={starting || index === 0}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index - 1))}
                   >
@@ -222,7 +223,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-down"
                     aria-label={`Move step ${index + 1} down`}
-                    disabled={index === plan.steps.length - 1}
+                    disabled={starting || index === plan.steps.length - 1}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index + 1))}
                   >
@@ -234,6 +235,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-remove"
                     aria-label={`Remove step ${index + 1}`}
+                    disabled={starting}
                     className="text-muted-foreground hover:text-semantic-red"
                     onClick={() => onStepsChange(removeStep(plan.steps, index))}
                   >
@@ -269,7 +271,7 @@ export function PlanReview({
             {starting ? 'Starting…' : 'Start'}
           </Button>
           <SaveAsChain steps={plan.steps} disabled={empty} />
-          <Button type="button" variant="outline" onClick={onDiscard}>
+          <Button type="button" variant="outline" disabled={starting} onClick={onDiscard}>
             Discard
           </Button>
         </div>

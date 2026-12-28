@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { ApiError } from '@/api/client-core'
 import { isHostConnectionError } from '@/api/host-connection'
 import { HostReportedSubmitError } from '@/components/composer/composer-view'
 import { readNewTaskContent, updateNewTaskContent, type RunningRequest } from '@/lib/new-task-content'
@@ -14,7 +15,21 @@ export class NoAnswerError extends HostReportedSubmitError {
   }
 }
 
-export const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+export const CHECK_IN_FLIGHT = 'Could not confirm the start. Check In flight before you start again.'
+
+/** Did the start end without an answer from the server? Then the task may be there. A 504 is the
+ *  answer of a proxy, and a success that nobody can read is not a refusal. */
+export function isUnconfirmed(kind: RunningRequest['kind'], error: unknown): boolean {
+  if (kind !== 'start') return false
+  return isHostConnectionError(error) || (error instanceof ApiError && (error.status < 400 || error.status === 504))
+}
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/** Why a request failed, for a place that shows no hint below it. */
+export function failureText(kind: RunningRequest['kind'], error: unknown): string {
+  return isUnconfirmed(kind, error) ? `${CHECK_IN_FLIGHT} (${errorText(error)})` : errorText(error)
+}
 
 /**
  * One request of the form at a time. The store holds it, so a form that opens during the request is
@@ -54,7 +69,7 @@ export async function runRequest<T>(contentKey: string, kind: RunningRequest['ki
     if (owns()) {
       updateNewTaskContent(contentKey, {
         running: null,
-        error: { message: errorText(error), connection: isHostConnectionError(error), unanswered: error instanceof NoAnswerError ? running : null },
+        error: { message: errorText(error), connection: isHostConnectionError(error), unconfirmed: isUnconfirmed(kind, error), unanswered: error instanceof NoAnswerError ? running : null },
       })
     }
     throw error

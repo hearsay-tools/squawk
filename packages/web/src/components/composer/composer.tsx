@@ -168,6 +168,8 @@ export interface ComposerProps {
    * The submit shortcut still calls `onSubmit`. Default on.
    */
   showSend?: boolean
+  /** Leads `footerStart`, and stays in use while a submit locks the draft: it goes to another draft. */
+  footerScope?: ReactNode
   /** Rendered in the footer bar after the paperclip — the /new picker pill row. */
   footerStart?: ReactNode
   /** Rendered between Dictation and the send button — the /new mode segment + kbd hint. */
@@ -224,7 +226,7 @@ const COMPOSER_DEFAULTS = {
   stopping: false,
   compactFeedback: false,
   pendingLabel: 'Starting task…',
-  failureHint: 'Could not confirm submission. Check Tasks before you retry. Your draft is kept.',
+  failureHint: 'Your draft is kept.',
   clearOnSuccess: true,
   autoFocus: false,
   phoneRest: false,
@@ -403,7 +405,7 @@ export function Composer(props: ComposerProps) {
     onSubmit, retainDraftUntilSuccess, onStop, onFinish, finishing, secondaryAction, stopOnEmpty,
     stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, externalError, pendingLabel, failureHint,
     clearOnSuccess, onPendingChange, pending, value, onValueChange, autoFocus, phoneRest,
-    footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
+    footerScope, footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
     draftPersisted, attachments, onAttachmentsValueChange, onAttachmentRead, allowAttachments, showSend,
@@ -900,6 +902,7 @@ export function Composer(props: ComposerProps) {
           onInsertTranscript={() => insertTranscript(false)}
           onInsertAndSend={showSend ? () => insertTranscript(true) : undefined}
           stopControl={stopControl}
+          footerScope={footerScope}
           footerStart={footerStart}
           attachInputRef={attachInputRef}
           addFiles={addFiles}

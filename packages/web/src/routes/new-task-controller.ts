@@ -38,6 +38,7 @@ import {
   useNewTaskContent,
   type NewTaskContent,
   type OptionChoice as Choice,
+  type RunningRequest,
 } from '@/lib/new-task-content'
 import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
 import { useNavigate } from '@/lib/project-router'
@@ -48,6 +49,7 @@ import {
   clearForeignHostDraftHandoffs,
   clearHostDraftHandoff,
   clearRootDraftIfUnchanged,
+  clearSentText,
   clearStartedDraft,
   draftRevision,
   draftStored,
@@ -81,7 +83,7 @@ import {
   type DraftTaskSource as TaskSource,
 } from './new-task-form'
 import type { NewTaskParams } from './new-task-params'
-import { errorText, runRequest } from './new-task-request'
+import { failureText, isUnconfirmed, runRequest } from './new-task-request'
 import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task-plan'
 
 /**
@@ -123,10 +125,11 @@ function applyArrivalMode(existing: NewTaskDraft, handoff: HostDraftHandoff, mod
 /**
  * A link or a draft from another host that replaces the text starts another task: the files, the
  * plan and the plugin options of the earlier one must not go with it. A notice gives the files back.
+ * A request of the earlier task goes on alone: it no longer owns the form, and its end gives a notice.
  */
-export function startAnotherTask(contentKey: string): void {
+function startAnotherTask(contentKey: string): void {
   const { attachments } = readNewTaskContent(contentKey)
-  updateNewTaskContent(contentKey, { attachments: [], plan: null, options: new Map(), error: null })
+  updateNewTaskContent(contentKey, { attachments: [], plan: null, options: new Map(), error: null, running: null })
   if (attachments.length === 0) return
   toast(attachments.length === 1 ? 'The file of your earlier task was removed.' : `The ${attachments.length} files of your earlier task were removed.`, {
     action: { label: 'Add again', onAction: () => { for (const file of attachments) addNewTaskAttachment(contentKey, file) } },
@@ -241,7 +244,21 @@ export function useNewTaskDraft(
   const autoTakeDone = useRef(false)
   const runningOnMount = useRef(running !== null)
   const unpersistedArrival = useRef<PendingHostArrival | null>(claimedArrival)
+  const submissionPending = useRef(false)
+  if (running !== null) submissionPending.current = true
   const clearArrivalError = useCallback(() => setArrivalError(null), [])
+
+  // Before the other effects: the text of the link belongs to no request that is on its way.
+  useLayoutEffect(() => {
+    if (deepLink.ref !== '') {
+      startAnotherTask(contentKey)
+      submissionPending.current = false
+      runningOnMount.current = false
+    } else if (deepLink.skill !== '') {
+      // The text stays, and its files with it. The link hides behind no earlier plan.
+      updateNewTaskContent(contentKey, { plan: null, error: null })
+    }
+  }, [contentKey, deepLink])
 
   useEffect(() => {
     clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
@@ -282,8 +299,6 @@ export function useNewTaskDraft(
     }
   }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
-  const submissionPending = useRef(false)
-  if (running !== null) submissionPending.current = true
   const userEdited = useRef(false)
   const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
@@ -834,6 +849,7 @@ export function useNewTaskSubmit(input: {
     }
     if (sent.plan) setPlan(null)
     input.clearStarted(submittedRevision)
+    clearSentText(draftProjectId, sent.text)
     clearSentAttachments(contentKey, sent.images)
     if (input.surface === 'page' && mounted.current) return void navigate(thread)
     panel?.close(projectId)
@@ -842,9 +858,9 @@ export function useNewTaskSubmit(input: {
 
   /** The reason shows in the form. When no form shows, or the form is no longer that of the request,
    *  the notice names the task. */
-  const refusedNotice = (task: string, error: unknown) => {
+  const refusedNotice = (kind: RunningRequest['kind'], task: string, error: unknown) => {
     const name = task.length > 60 ? `${task.slice(0, 60)}…` : task
-    toast(`Not started: “${name}”. ${errorText(error)}`, { tone: 'danger', ...(isNewTaskFormShown(contentKey) ? {} : { action: openForm }) })
+    toast(`${isUnconfirmed(kind, error) ? '' : 'Not started: '}“${name}”. ${failureText(kind, error)}`, { tone: 'danger', ...(isNewTaskFormShown(contentKey) ? {} : { action: openForm }) })
   }
 
   // The original draft stays while planning, so Discard returns to it unchanged.
@@ -862,7 +878,8 @@ export function useNewTaskSubmit(input: {
     // Rejection restores the draft — nothing typed is lost to a race with the pickers.
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
-    const refusedLate = (error: unknown) => refusedNotice(text, error)
+    const kind = draft.planFirst ? 'plan' : 'start'
+    const refusedLate = (error: unknown) => refusedNotice(kind, text, error)
     const start = () => createRun(withPluginOptions(
         buildCreateRunBody({
           task: text,
@@ -882,13 +899,13 @@ export function useNewTaskSubmit(input: {
         input.pluginOptions(),
       ), projectId)
     try {
-      await (draft.planFirst
-        ? runRequest(contentKey, 'plan', {
+      await (kind === 'plan'
+        ? runRequest(contentKey, kind, {
             send: () => postPlan(text, projectId, engine.planAccount),
             land: (answer, late) => planned(text, images, answer, late),
             refusedLate,
           })
-        : runRequest(contentKey, 'start', {
+        : runRequest(contentKey, kind, {
             send: start,
             land: (created, late) => {
               recordStartedSource(input.source, input.uiState, queryClient, projectId)
@@ -897,7 +914,7 @@ export function useNewTaskSubmit(input: {
             refusedLate,
           }))
     } catch (error) {
-      if (!isNewTaskFormShown(contentKey)) refusedNotice(text, error)
+      if (!isNewTaskFormShown(contentKey)) refusedNotice(kind, text, error)
       throw error
     }
   }
@@ -927,11 +944,11 @@ export function useNewTaskSubmit(input: {
           input.pluginOptions(),
         ), projectId),
         land: (created, late) => started(created, submittedRevision, { text: plan.task, images: plan.images, plan }, late),
-        refusedLate: (error) => refusedNotice(plan.task, error),
+        refusedLate: (error) => refusedNotice('start', plan.task, error),
       })
     } catch (error) {
-      if (isNewTaskFormShown(contentKey)) toast(errorText(error), { tone: 'danger' })
-      else refusedNotice(plan.task, error)
+      if (isNewTaskFormShown(contentKey)) toast(failureText('start', error), { tone: 'danger' })
+      else refusedNotice('start', plan.task, error)
     }
   }
 

@@ -44,6 +44,8 @@ export interface StartError {
   message: string
   /** The host did not answer. The error goes when the host is back. */
   connection: boolean
+  /** The connection failed, so the task may have started. */
+  unconfirmed: boolean
   /** The request that the user stopped waiting for. Its late end takes the error away. */
   unanswered: RunningRequest | null
 }

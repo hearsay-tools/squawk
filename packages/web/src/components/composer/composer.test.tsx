@@ -1165,7 +1165,7 @@ describe('retained submission (#164)', () => {
     await act(async () => reject(new DOMException('Request timed out', 'TimeoutError')))
     expect(textarea.value).toBe('Uncertain task')
     expect(screen.getByRole('button', { name: 'Remove shot.png' })).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('Check Tasks')
+    expect(screen.getByRole('alert').textContent).toContain('Your draft is kept.')
     expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 })

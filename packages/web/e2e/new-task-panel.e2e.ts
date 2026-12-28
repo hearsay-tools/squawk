@@ -55,7 +55,7 @@ beforeEach(() => {
   waitForBar(browser)
 })
 
-const isOpen = (open: boolean) => browser.waitForFunction(`(document.querySelector('${panel}') !== null) === ${open}`)
+const waitForPanel = (open: boolean) => browser.waitForFunction(`(document.querySelector('${panel}') !== null) === ${open}`)
 const promptFocused = () => browser.waitForFunction(`document.activeElement === document.querySelector('${prompt}') && !document.activeElement.disabled`)
 
 function openPanel() {
@@ -95,7 +95,7 @@ it('the page beside the panel scrolls, its text can be selected and its links wo
   await browser.wheelAt(Math.round(place.x), 400, 200)
   browser.waitForFunction(`document.querySelector('[data-slot="main"]').scrollTop > 0`)
 
-  browser.click('[data-slot="main"] a[href="/settings/global/appearance"]')
+  browser.click('[data-slot="settings-global-link"]')
   pathShown(browser, '/settings/global/appearance')
   expect(content()).toEqual(['Fix the header', true])
 })
@@ -104,16 +104,16 @@ it('X, Escape and Back close it, the content stays, and the focus goes back', ()
   openPanel()
   fill('Fix the header')
   browser.press('Escape')
-  isOpen(false)
+  waitForPanel(false)
   browser.waitForFunction(`document.activeElement === document.querySelector('${BAR_NEW_TASK}')`)
   openPanel()
   expect(content()).toEqual(['Fix the header', true])
   browser.click(close)
-  isOpen(false)
+  waitForPanel(false)
   openPanel()
   expect(content()).toEqual(['Fix the header', true])
   browser.evaluate('history.back()')
-  isOpen(false)
+  waitForPanel(false)
   pathShown(browser, settings)
 })
 
@@ -127,20 +127,21 @@ it('after a reload the panel and its text are there, and X and then Back go one 
   browser.waitForFunction(`document.querySelector('${prompt}')?.value === 'Fix the header' && document.querySelector('${attachment}') === null`)
   waitForBar(browser)
   browser.click(close)
-  isOpen(false)
+  waitForPanel(false)
   pathShown(browser, `${settings}/worktrees`)
   browser.evaluate('history.back()')
   pathShown(browser, settings)
-  isOpen(false)
+  waitForPanel(false)
 })
 
 it('Escape in an open menu of the form closes only the menu', () => {
   openPanel()
   browser.click(`${panel} [data-slot="source-pill"]`)
-  browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') !== null && document.activeElement.dataset.slot === 'command-input'`)
+  browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') !== null`)
+  browser.waitForFunction(`document.activeElement.dataset.slot === 'command-input'`)
   browser.press('Escape')
   browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') === null`)
-  isOpen(true)
+  waitForPanel(true)
 })
 
 it.each([[1024, 768], [390, 844]])('at %i px it is a dialog over a page that is out of use', (width, height) => {
@@ -154,14 +155,14 @@ it.each([[1024, 768], [390, 844]])('at %i px it is a dialog over a page that is 
   })()`)
   expect(shown).toEqual({ role: 'dialog', inert: true, right: width, width: Math.min(640, width), sideways: false })
   browser.press('Escape')
-  isOpen(false)
+  waitForPanel(false)
 })
 
 it('Start closes the panel, the page stays, and the notice opens the task', async () => {
   openPanel()
   browser.fill(prompt, 'Tell me what the README says.')
   browser.click(`${panel} [aria-label="Start task"]`)
-  isOpen(false)
+  waitForPanel(false)
   pathShown(browser, settings)
   browser.click('[data-slot="toast"] [data-slot="toast-action"]')
   const id = pathShown(browser, path => path.includes('/tasks/')).split('/').pop() ?? ''

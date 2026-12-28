@@ -57,7 +57,6 @@ import {
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
-  startAnotherTask,
   useFocusAfterRequest,
   useProviderReadyFocus,
   useSourceSelection,
@@ -71,7 +70,7 @@ import {
   ExecutionSettings,
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
-import { useNoAnswerYet } from './new-task-request'
+import { CHECK_IN_FLIGHT, useNoAnswerYet } from './new-task-request'
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
@@ -81,7 +80,7 @@ const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and file
 const COMPOSER_MODE = {
   start: {
     pendingLabel: 'Starting task…',
-    failureHint: undefined,
+    failureHint: 'Your draft is kept.',
     clearOnSuccess: true,
     sendAriaLabel: 'Start task',
   },
@@ -175,11 +174,6 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   const [linkSearch] = useState(() => link.toString())
   const [deepLink] = useState(() => parseNewTaskParams(linkSearch, registered))
   const linkedRunner = parseNewTaskParams(linkSearch, registered).runner
-  useLayoutEffect(() => {
-    if (deepLink.ref !== '') startAnotherTask(contentKey)
-    // The text stays, and its files with it. The link hides behind no earlier plan.
-    else if (deepLink.skill !== '') updateNewTaskContent(contentKey, { plan: null, error: null })
-  }, [contentKey, deepLink])
 
   const repo = useRepo()
   const uiState = useUiState()
@@ -246,7 +240,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
 
   const { providers, providersReady } = engine
-  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, startError: error?.message ?? null })
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
   const { mode } = view
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
@@ -254,7 +248,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
 
   return (
     <div data-new-task-form={surface}>
-      <OptionReview {...composer.review} />
+      <OptionReview {...composer.review} locked={running !== null} />
       <NoAnswerYet running={running} />
       <div
         data-slot="new-task-layout"
@@ -269,7 +263,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
           retainDraftUntilSuccess
           idleFeedback={runModeNote({ worktree: runMode.worktree, hasGit })}
           pendingLabel={mode.pendingLabel}
-          failureHint={mode.failureHint}
+          failureHint={error?.unconfirmed ? `${CHECK_IN_FLIGHT} Your draft is kept.` : mode.failureHint}
           externalError={view.externalError}
           attachments={attachments}
           onAttachmentsValueChange={(next) => updateNewTaskContent(contentKey, { attachments: next })}
@@ -289,11 +283,13 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
           autocompleteSkills
           skillRunner={engine.displayRunner}
           skillAccount={accounts.agentProfile}
+          // The project pill leads the row (mockup new-task-project.html): everything to its right is
+          // resolved against it. With one project it offers nothing.
+          footerScope={composer.projectList.length > 1 && urlProjectId !== undefined ? (
+            <ProjectPill projects={composer.projectList} projectId={urlProjectId} onPick={onPickProject} />
+          ) : null}
           footerStart={
             <ComposerFooterStart
-              projects={composer.projectList}
-              projectId={urlProjectId}
-              onPickProject={onPickProject}
               templates={templates}
               onInsertTemplate={(text) => composerRef.current?.insertAtCaret(text)}
               sources={sources}
@@ -330,7 +326,6 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
               inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
-              completionDisabled={running?.kind === 'plan'}
             />
           }
           footerEnd={
@@ -410,7 +405,7 @@ function NoAnswerYet({ running }: { running: NewTaskContent['running'] }) {
   )
 }
 
-function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: ReturnType<typeof useComposerOptions>['review']) {
+function OptionReview({ blocked, changes, choose, failed, retry, planFirst, locked }: ReturnType<typeof useComposerOptions>['review'] & { locked: boolean }) {
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // The selection may have been below the fold in Execution settings. Keep keyboard focus.
@@ -418,7 +413,7 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
   }, [changes.length, failed])
   if (!blocked) return null
   return (
-    <div ref={panel} role="alert" className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
+    <div ref={panel} role="alert" inert={locked} className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
       {changes.length === 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           {failed ? <>Could not check your task options. <Button type="button" variant="outline" onClick={retry}>Retry</Button></> : 'Checking your task options…'}
@@ -440,17 +435,17 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
   )
 }
 
-function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, startError }: {
+function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error }: {
   running: NewTaskContent['running']
   planFirst: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
-  startError: string | null
+  error: NewTaskContent['error']
 }) {
   return {
     submitting: running !== null || submittingDraft,
-    externalError: arrivalError ?? moveError ?? startError,
+    externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? null),
     mode: planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start,
   }
 }
@@ -476,19 +471,13 @@ function newTaskHeader(reviewingPlan: boolean) {
   }
 }
 
-/** Project, template and source pickers at the head of the composer footer. */
+/** Template and source pickers at the head of the composer footer. */
 function ComposerFooterStart({
-  projects,
-  projectId,
-  onPickProject,
   templates,
   onInsertTemplate,
   sources,
   onPickSource,
 }: {
-  projects: readonly ProjectListEntry[]
-  projectId: string | undefined
-  onPickProject: (projectId: string) => void
   templates: readonly PromptTemplate[]
   onInsertTemplate: (text: string) => void
   sources: ReturnType<typeof useSourceSelection>
@@ -496,15 +485,6 @@ function ComposerFooterStart({
 }) {
   return (
     <>
-      {/* The project pill LEADS the row (mockup new-task-project.html): everything to
-          its right is resolved against it, so it reads left-to-right as "in this
-          project, run this skill, with this model". Rendered only once the workspace
-          actually holds more than one project — with a single one the control offers
-          nothing and the composer keeps the shape it has always had, the same rule the
-          sidebar's project groups follow. */}
-      {projects.length > 1 && projectId !== undefined ? (
-        <ProjectPill projects={projects} projectId={projectId} onPick={onPickProject} />
-      ) : null}
       <PromptTemplateMenu label="Template" templates={templates} onInsert={onInsertTemplate} />
       <SourcePill
         source={sources.source}
