@@ -24,3 +24,11 @@ describe('authored workflow timeout policy', () => {
     expect(skillStackOf(steps)).toEqual(['implement', 'verify']);
   });
 });
+
+it('keeps a staged skill as a full step and treats a formerly unknown stage as absent', () => {
+  const skill = { id: 'check', skill: 'check', prompt: '{{task}}' };
+  const step = workflowStepSchema.parse({ ...skill, stage: 'verify' });
+  expect(step.stage).toBe('verify');
+  expect(skillStackOf([step])).toBeNull();
+  expect(skillStackOf([workflowStepSchema.parse({ ...skill, stage: 'other' })])).toEqual(['check']);
+});

@@ -178,6 +178,12 @@ describe('WB_MAX_STEPS', () => {
 // ---- YAML preview / export ----------------------------------------------------------------------
 
 describe('workflowYaml', () => {
+  it('keeps the stage of a skill step on save and YAML export', () => {
+    const step = { ...stackStep('review'), stage: 'verify' as const }
+    expect(saveBody('review', '', [step])).toEqual({ name: 'review', steps: [step] })
+    expect(parse(workflowYaml('review', '', [step]))).toMatchObject({ steps: [{ skill: 'review', stage: 'verify' }] })
+  })
+
   it('round-trips plugin fields, nested config, and retries in exported YAML', () => {
     const plugin: WorkflowStepDef = { id: 'deploy', kind: STEP_KIND.plugin, pluginKind: 'deploy',
       config: { target: 'dev', nested: { flags: [true, 3, 'a: b'] } }, onFail: { retry: 'prepare', max: 2 } }
