@@ -1027,6 +1027,21 @@ test('a new file that is edited later in the same range is scanned again, and an
   assert.match(promptOf(anthropic.calls.at(-1)), /v2/);
 });
 
+test('a new file that is deleted and added again after its scan is scanned again', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'readme.md': 'x' });
+  repo.commit({ 'back.test.ts': 'v1' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  // The cap ends the run before the edited-files cursor moves.
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['back.test.ts']);
+
+  repo.commit({ 'back.test.ts': null });
+  repo.commit({ 'back.test.ts': 'v2' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['back.test.ts']);
+  assert.match(promptOf(anthropic.calls.at(-1)), /v2/);
+});
+
 test('the batch cap stops a run, and the next run takes newer test files before the backlog', async (t) => {
   const repo = makeRepo(t);
   const base = repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1', 'c.test.ts': '1' });

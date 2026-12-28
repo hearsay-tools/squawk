@@ -740,9 +740,9 @@ function createGitClient(cwd = process.cwd()) {
     addedFiles(fromSha, toSha) {
       return splitNul(exec(['diff', '--name-only', '--diff-filter=A', '--no-renames', '-z', fromSha, toSha]));
     },
-    /** Files some commit in the range edited after they existed, including files the range itself added. */
+    /** Files some commit in the range did more to than add: edited, or deleted (and possibly added again). */
     editedFiles(fromSha, toSha) {
-      return splitNul(exec(['log', '--format=', '--name-only', '--diff-filter=M', '--no-renames', '-z', `${fromSha}..${toSha}`]));
+      return splitNul(exec(['log', '--format=', '--name-only', '--diff-filter=a', '--first-parent', '-m', '--no-renames', '-z', `${fromSha}..${toSha}`]));
     },
     fileDiff(fromSha, toSha, filePath) {
       try { return exec(['diff', '--no-color', '--no-ext-diff', fromSha, toSha, '--', filePath]); } catch { return null; }
@@ -863,7 +863,7 @@ function newTestFiles(git, fromSha, toSha) {
   return [...new Set(git.addedFiles(fromSha, toSha).filter(isTestPath))].sort();
 }
 
-/** Changed test files, without those the new-files lane already covers: added in the range and never edited in it. */
+/** Changed test files, without those the new-files lane already covers: added in the range and not touched again in it. */
 function editedTestFiles(git, fromSha, toSha) {
   const edited = new Set(git.editedFiles(fromSha, toSha));
   const onlyAdded = new Set(git.addedFiles(fromSha, toSha).filter((file) => !edited.has(file)));
