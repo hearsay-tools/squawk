@@ -9,7 +9,7 @@ import { seedRuns } from './seed-runs'
 import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { dismissWithEscape, hoverVisiblePoint } from './contrast'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
@@ -140,11 +140,13 @@ describe('complete task PR collection', () => {
 
   it('keeps every reference of a Finished row reachable with hover and keyboard in both themes', () => {
     browser.setViewport(1280, 900)
+    // Establish the storage origin before choosing the theme for the next document.
+    browser.goto(`${base}/finished?archived=1`)
     for (const theme of ['light', 'dark']) {
+      browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
       browser.goto(`${base}/finished?archived=1`)
-      browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
       const trigger = `${globalRow} [data-slot="reference-overflow"]`
-      browser.waitForFunction(`window.__cezIdle === true && !!document.querySelector('${trigger}')`)
+      settleVisual(browser, trigger, { theme, idle: true })
       hoverVisiblePoint(browser, trigger)
       assertDestinations()
       browser.moveTo(0, 0)

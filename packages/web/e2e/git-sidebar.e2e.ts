@@ -7,7 +7,8 @@ import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
+import { TASK_LIST } from './desktop-bar.testkit'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -45,6 +46,7 @@ const SECTIONS = '[data-slot="git-sections"]'
 const PHONE_TOP = '[data-slot="git-phone-sections"]'
 const HEADER = '[data-slot="repo-header"]'
 
+const UNLANDED_TITLE = 'Keep the unmerged work visible while the team reviews the remaining changes to the deployment process and checks that every service can roll back safely'
 const A_WORKTREES = ['wt-done', 'wt-review']
 const B_WORKTREES = ['b-only']
 
@@ -123,7 +125,7 @@ beforeAll(async () => {
     run(root, 'wt-done', { title: 'Finished but retained' }),
     run(root, 'wt-review', { title: 'Waiting for review', status: RUN_STATUS.review, finishedAt: undefined }),
     // A finished task whose branch holds work main lacks, its worktree already reclaimed.
-    { ...run(root, 'nl-task', { title: 'Work that never landed', branch: 'cez/nl-task' }), worktreePath: undefined },
+    { ...run(root, 'nl-task', { title: UNLANDED_TITLE, branch: 'cez/nl-task' }), worktreePath: undefined },
   ])
   seedRuns(rootB, [run(rootB, 'b-only', { title: 'B only worktree' })])
 
@@ -221,6 +223,12 @@ describe('the fixture', () => {
 
 describe('Git section list, the first column of the page (issue 06 §3, hearsay-tools/squawk#5570)', () => {
   it('shows the checkout block, then Recently on main (lit), Not landed, Cleanup and All branches with counts', () => {
+    const quickList = '[data-slot="quick-list"]'
+    browser.setViewport(DESKTOP.width, DESKTOP.height)
+    browser.goto(`${base}${scoped('/tasks/wt-review')}`)
+    settleVisual(browser, `${TASK_LIST} ${quickList}`, { idle: true })
+    expect(browser.count(`${TASK_LIST} ${quickList}`)).toBe(1)
+
     openDesktop()
     const rows = browser.waitForValue<SectionRow[]>(sectionsJs(SIDEBAR), (value) => Array.isArray(value) && value[1]?.count !== null && value[2]?.count !== null && value[3]?.count !== null)
     expect(rows.map(({ section, label, href, current }) => ({ section, label, href, current }))).toEqual([
@@ -246,8 +254,9 @@ describe('Git section list, the first column of the page (issue 06 §3, hearsay-
     // The list is part of the page, and the shell draws no task list beside it.
     expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
     expect(browser.count(SIDEBAR)).toBe(1)
-    expect(browser.count('[data-slot="task-quick-list"]')).toBe(0)
-    expect(browser.count('[data-slot="section-page"] [data-slot="task-quick-list"]')).toBe(0)
+    settleVisual(browser, SIDEBAR, { idle: true })
+    expect(browser.count(TASK_LIST)).toBe(0)
+    expect(browser.count(quickList)).toBe(0)
 
     // The main area: a title and the log grouped by day.
     browser.waitForFunction(has('[data-slot="repo-commit-day"]'))
@@ -387,6 +396,45 @@ describe('Git → Not landed and the branch cleanup (issue 08 §C)', () => {
     }
   }, 90_000)
 
+  it.each([PHONE, DESKTOP])('aligns the status dot and keeps both actions reachable on a long Not landed row at $width px', ({ width, height }) => {
+    browser.setViewport(width, height)
+    browser.goto(`${base}${scoped('/git/not-landed')}`)
+    const row = '[data-slot="not-landed-row"][data-branch="cez/nl-task"]'
+    settleVisual(browser, row, { idle: true })
+    browser.evaluate(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
+    const phone = width === PHONE.width
+    const facts = waitForSettledSample(browser, `(() => {
+      const row = document.querySelector('${row}')
+      const title = row.querySelector('[data-slot="not-landed-title"]')
+      const box = title.getBoundingClientRect()
+      const line = parseFloat(getComputedStyle(title).lineHeight)
+      const dot = row.querySelector('[data-slot="status-dot"]').getBoundingClientRect()
+      const card = row.getBoundingClientRect()
+      const center = ${phone} ? box.top + line / 2 : card.top + card.height / 2
+      const meta = row.querySelector('[data-slot="not-landed-meta"]').getBoundingClientRect()
+      const action = name => {
+        const el = row.querySelector('[data-action="not-landed-' + name + '"]')
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return {
+          visible: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && r.width > 0 && r.height >= ${phone ? 44 : 32},
+          reachable: el.contains(hit) && !el.matches(':disabled, [aria-disabled="true"]'),
+          below: r.top >= meta.bottom,
+        }
+      }
+      return {
+        title: title.textContent, lines: Math.round(box.height / line),
+        clipped: ${phone} ? title.scrollHeight > title.clientHeight : title.scrollWidth > title.clientWidth,
+        aligned: dot.height > 0 && Math.abs(dot.top + dot.height / 2 - center) <= 2,
+        open: action('open'), draft: action('create-pr'),
+      }
+    })()`, undefined, row)
+    const action = { visible: true, reachable: true, below: phone }
+    expect(facts).toEqual({ title: UNLANDED_TITLE, lines: phone ? 2 : 1, clipped: true, aligned: true, open: action, draft: action })
+    browser.screenshot(`${artifactsDir}/git-view-not-landed-${width}.png`, { viewport: true })
+  }, 90_000)
+
   it('deletes an orphan branch only after its name is typed, and the branch is gone from git', () => {
     openDesktop('/git/not-landed')
     browser.click('[data-branch="cez/orphan1"] [data-action="not-landed-more"]')
@@ -447,7 +495,9 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     ])
     expect(browser.count(`${PHONE_TOP} ${CHECKOUT}[data-variant="screen"]`)).toBe(1)
     expect(browser.count(`${PHONE_TOP} [data-slot="git-uncommitted"]`)).toBe(1)
-    expect(browser.count('[data-slot="git-worktree-row"]')).toBe(0)
+    const worktreeRow = '[data-slot="worktree-row"]'
+    settleVisual(browser, '[data-slot="repo-commit-day"]', { idle: true })
+    expect(browser.count(worktreeRow)).toBe(0)
     expect(browser.count('[data-slot="git-back"]')).toBe(0)
     // The tab bar waits for health and the project list; the sections can paint before it.
     browser.waitForFunction(has('[data-slot="mobile-tab-bar"]'))
@@ -469,6 +519,7 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     browser.click(`${PHONE_TOP} a[data-git-section="cleanup"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/cleanup'))).toBe(scoped('/git/cleanup'))
     browser.waitForFunction(has('[data-slot="worktrees-panel"]'))
+    expect(browser.waitForValue(`document.querySelectorAll('${worktreeRow}').length`, count => count === A_WORKTREES.length)).toBe(A_WORKTREES.length)
     // A section keeps the pills, lit on itself, and the tab bar (hearsay-tools/squawk#4915).
     expect(browser.waitForValue(`document.querySelector(${JSON.stringify(`${PHONE_TOP} a[aria-current="page"]`)})?.dataset.gitSection ?? null`, (value) => value === 'cleanup')).toBe('cleanup')
     expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(1)
