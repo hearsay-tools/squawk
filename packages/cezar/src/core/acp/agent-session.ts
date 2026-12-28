@@ -313,12 +313,28 @@ export class AcpAgentSession implements AgentSession {
     input.settled = true;
     input.held = false;
     this.inputs.delete(input);
+    const closing = error !== undefined && input.sender === 'agent' && this.releaseAgentFailure(input);
     this.gate?.release();
     if (this.open) this.options.onAgentInputReady?.();
     this.scheduleAutoEnd();
     if (error === undefined) input.settle();
     else if (input.sender === 'user') this.fail(error);
-    else input.settle(!this.open && (this.requestedClose || this.finishing) ? new SessionEndedBeforeAcknowledgement() : error);
+    else input.settle(closing ? new SessionEndedBeforeAcknowledgement() : error);
+  }
+
+  private releaseAgentFailure(input: AcpInput): boolean {
+    const closing = !this.open && (this.requestedClose || this.finishing);
+    if (input.sent && !this.failure) this.releaseFailedTurn();
+    return closing;
+  }
+
+  /** Emit a failed turn held for failure ordering once the session reports its failure or rejects an agent prompt. */
+  private releaseFailedTurn(): void {
+    if (!this.failedTurn) return;
+    const turn = this.failedTurn;
+    this.failedTurn = undefined;
+    this.options.onUiEvent?.(turn);
+    this.emit({ type: 'turn-end' });
   }
 
   respondPermission(id: string, option: string): boolean { return this.acp.respondPermission(id, option); }
@@ -414,10 +430,7 @@ export class AcpAgentSession implements AgentSession {
     const message = [this.failure?.message, `${this.agent.label} exited code ${code}`, summarizeRunnerStderr(stderr)].filter(Boolean).join(': ');
     this.reportFailure(message);
     if (stderr) this.emit({ type: 'note', message: `${this.agent.label} stderr:\n${stderr}` });
-    if (this.failedTurn) {
-      const turn = this.failedTurn; this.failedTurn = undefined;
-      this.options.onUiEvent?.(turn); this.emit({ type: 'turn-end' });
-    }
+    this.releaseFailedTurn();
     return new Error(message);
   }
 }

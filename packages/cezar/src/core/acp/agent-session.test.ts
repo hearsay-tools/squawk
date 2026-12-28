@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { agentEventLog } from '../agent-event-log.testkit.ts';
-import type { AgentRunSpec } from '../agent-runner.ts';
+import type { AgentEvent, AgentRunSpec, SessionOptions } from '../agent-runner.ts';
 import type { UiEvent } from '../ui-events.ts';
 import { fileIncludes } from '../../file-text.testkit.ts';
 import { createDeliveryControl } from '../../../scripts/mock-delivery-control.mjs';
@@ -29,15 +29,21 @@ async function plainAgent(options: Partial<AcpAgent> & { executable?: string } =
   };
   const log = agentEventLog();
   const ui: UiEvent[] = [];
-  const run = (spec: Partial<AgentRunSpec> = {}, launch: Partial<AcpAgent['launch']> = {}) => {
+  const timeline: Array<AgentEvent | UiEvent> = [];
+  const run = (spec: Partial<AgentRunSpec> = {}, launch: Partial<AcpAgent['launch']> = {}, sessionOptions: Partial<SessionOptions> = {}) => {
     const session = new AcpAgentSession({ ...agent, launch: { ...agent.launch, ...launch } },
-      { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the tree', ...spec }, event => log.push(event),
-      { autoEndAfterFirstTurn: true, onUiEvent: event => { ui.push(event); log.wake(); } });
+      { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the tree', ...spec }, event => { timeline.push(event); log.push(event); },
+      {
+        autoEndAfterFirstTurn: true,
+        ...sessionOptions,
+        onAgentInputReady: () => { sessionOptions.onAgentInputReady?.(); log.wake(); },
+        onUiEvent: event => { timeline.push(event); ui.push(event); sessionOptions.onUiEvent?.(event); log.wake(); },
+      });
     void session.result.then(log.settle, log.settle);
     return session;
   };
   const frames = async (method: string) => (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.method === method).map(frame => frame.params);
-  return { agent, cwd, temp, openings, events: log.events, ui, until: log.until, run, frames };
+  return { agent, cwd, temp, openings, events: log.events, ui, timeline, until: log.until, run, frames };
 }
 
 async function whileHeld(
@@ -189,5 +195,88 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     await expect(session.result).rejects.toThrow('owned turn rejected');
     await new Promise(resolve => setImmediate(resolve));
     expect(openingResolved).toBe(false);
+  });
+
+  it('reports the failed turn end for a rejected agent message and still emits turn-end for a later turn', async () => {
+    const { agent, cwd, events, ui, until, run } = await plainAgent();
+    const control = createDeliveryControl(cwd, { kind: 'reject', match: 'reject-agent' });
+    const session = run(
+      { userPrompt: 'opening turn' },
+      { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } },
+      { autoEndAfterFirstTurn: false },
+    );
+    try {
+      await until(() => events.filter(event => event.type === 'turn-end').length === 1 && session.idle);
+      const rejected = session.sendAgentMessage([{ type: 'text', text: 'reject-agent' }]);
+      expect(rejected).not.toBe(false);
+      await expect(rejected).rejects.toThrow('owned turn rejected');
+      expect(ui.filter(event => event.type === 'turn.completed').map(event => event.stopReason)).toEqual(['end_turn', 'error']);
+      expect(events.filter(event => event.type === 'turn-end')).toHaveLength(2);
+      expect(events.filter(event => event.type === 'error')).toEqual([]);
+      expect(session.open).toBe(true);
+
+      const followUp = session.sendAgentMessage([{ type: 'text', text: 'later turn' }]);
+      expect(followUp).not.toBe(false);
+      await expect(followUp).resolves.toBeUndefined();
+      await until(() => ui.filter(event => event.type === 'turn.completed').length === 3);
+      expect(ui.filter(event => event.type === 'turn.completed').map(event => event.stopReason)).toEqual(['end_turn', 'error', 'end_turn']);
+      expect(events.filter(event => event.type === 'turn-end')).toHaveLength(3);
+
+      session.end();
+      await expect(session.result).resolves.toMatchObject({ text: expect.stringContaining('later turn') });
+    } finally {
+      session.interrupt();
+      await session.result.catch(() => undefined);
+    }
+  });
+
+  it('does not report the failed agent turn a second time when interrupted after rejection', async () => {
+    const { agent, cwd, events, ui, until, run } = await plainAgent();
+    const control = createDeliveryControl(cwd, { kind: 'reject', match: 'reject-agent' });
+    const session = run(
+      { userPrompt: 'opening turn' },
+      { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } },
+      { autoEndAfterFirstTurn: false },
+    );
+    try {
+      await until(() => events.filter(event => event.type === 'turn-end').length === 1 && session.idle);
+      const rejected = session.sendAgentMessage([{ type: 'text', text: 'reject-agent' }]);
+      expect(rejected).not.toBe(false);
+      await expect(rejected).rejects.toThrow('owned turn rejected');
+      expect(ui.filter(event => event.type === 'turn.completed').map(event => event.stopReason)).toEqual(['end_turn', 'error']);
+      expect(events.filter(event => event.type === 'turn-end')).toHaveLength(2);
+
+      session.interrupt();
+      await session.result;
+      expect(ui.filter(event => event.type === 'turn.completed').map(event => event.stopReason)).toEqual(['end_turn', 'error']);
+      expect(events.filter(event => event.type === 'turn-end')).toHaveLength(2);
+    } finally {
+      session.interrupt();
+      await session.result.catch(() => undefined);
+    }
+  });
+
+  it('still reports the session error before the failed turn end when a human message is rejected', async () => {
+    const { agent, cwd, events, timeline, until, run } = await plainAgent();
+    const control = createDeliveryControl(cwd, { kind: 'reject', match: 'reject-human' });
+    const session = run(
+      { userPrompt: 'opening turn' },
+      { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } },
+      { autoEndAfterFirstTurn: false },
+    );
+    try {
+      await until(() => events.filter(event => event.type === 'turn-end').length === 1 && session.idle);
+      const before = timeline.length;
+      expect(session.sendMessage([{ type: 'text', text: 'reject-human' }])).toBe(true);
+      await expect(session.result).rejects.toThrow('owned turn rejected');
+      const failureEvents = timeline
+        .slice(before)
+        .filter(event => event.type === 'error' || event.type === 'session.error' || event.type === 'turn.completed' || event.type === 'turn-end')
+        .map(event => event.type === 'turn.completed' ? `${event.type}:${event.stopReason}` : event.type);
+      expect(failureEvents).toEqual(['error', 'session.error', 'turn.completed:error', 'turn-end']);
+    } finally {
+      session.interrupt();
+      await session.result.catch(() => undefined);
+    }
   });
 });
