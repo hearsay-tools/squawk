@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scenarios } from '../.ai/scripts/copilot-acp/scenarios.mjs';
@@ -104,4 +104,14 @@ test('the isolated environment passes network settings but not account or task v
   const network = { HTTPS_PROXY: 'https://proxy.invalid', NODE_EXTRA_CA_CERTS: '/certs/ca.pem' };
   assert.deepEqual(agentEnv('/probe', { ...network, PATH: '/bin', HOME: '/user', GH_TOKEN: 'unused', HSQ_TASK_ID: 'unused' }),
     { ...network, PATH: '/bin', HOME: '/probe', TERM: 'dumb' });
+});
+
+test('settings requires the recorder’s late skill before starting a session', async t => {
+  const home = scratch(t);
+  const run = async (_, action) => action({ home, prompt: async () => {} });
+  await assert.rejects(scenarios.settings(run, home), /Missing wire-later skill/);
+  await scenarios.skills(run, home);
+  await scenarios.settings(run, home);
+  writeFileSync(join(home, '.copilot/skills/wire-later/SKILL.md'), 'unexpected');
+  await assert.rejects(scenarios.settings(run, home), /Unexpected wire-later skill/);
 });

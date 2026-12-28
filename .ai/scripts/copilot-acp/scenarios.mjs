@@ -14,6 +14,13 @@ export function skill(home, name, word) {
   writeFileSync(join(dir, 'SKILL.md'), skillText(name, word));
 }
 
+function lateSkill(home) {
+  const file = join(home, '.copilot/skills/wire-later/SKILL.md');
+  if (!existsSync(file)) return;
+  if (readFileSync(file, 'utf8') !== skillText('wire-later', 'LATER-OK')) throw new ProbeError('Unexpected wire-later skill');
+  return file;
+}
+
 const servers = [{ name: 'squawk', command: process.execPath, args: [fileURLToPath(new URL('../devin-acp/mcp-server.mjs', import.meta.url))], env: [] }];
 // Register the real Squawk catalog, with no task socket or host session credentials.
 const source = path => fileURLToPath(new URL(`../../../packages/cezar/${path}`, import.meta.url));
@@ -57,11 +64,8 @@ export const scenarios = {
   mcp: run => run({ ...allow, servers }, ({ prompt }) => prompt('Call the squawk probe_ping tool with word cobalt. Reply with its result.')),
   squawk: run => run({ ...allow, servers: squawk }, ({ prompt }) => prompt('Call the squawk_report MCP tool once with headline Recording. State its result. Do not retry.')),
   async skills(run, home) {
-    const late = join(home, '.copilot/skills/wire-later/SKILL.md');
-    if (existsSync(late)) {
-      if (readFileSync(late, 'utf8') !== skillText('wire-later', 'LATER-OK')) throw new ProbeError('Unexpected wire-later skill');
-      unlinkSync(late);
-    }
+    const late = lateSkill(home);
+    if (late) unlinkSync(late);
     await run({}, async ({ prompt }) => {
       await prompt('/wire-probe');
       skill(home, 'wire-later', 'LATER-OK');
@@ -75,10 +79,13 @@ export const scenarios = {
     }
   }),
   launch: run => run({ expectError: true, args: ['--model', 'gpt-5.6-sol', '--reasoning-effort', 'high'] }, ({ prompt }) => prompt('Reply only OK.')),
-  settings: run => run({}, async ({ prompt }) => {
-    await prompt('/wire-later');
-    await prompt('/wire-disabled');
-  }),
+  async settings(run, home) {
+    if (!lateSkill(home)) throw new ProbeError('Missing wire-later skill; run skills before settings');
+    await run({}, async ({ prompt }) => {
+      await prompt('/wire-later');
+      await prompt('/wire-disabled');
+    });
+  },
   subagent: run => run(allow, ({ prompt }) => prompt(child)),
   limits: run => run({ ...allow, args: ['--available-tools=view,task', '--deny-tool=shell'] }, async ({ prompt }) => {
     await prompt(shell);
