@@ -58,8 +58,8 @@ Three fields join each root task and worker of the live Activity snapshot, not t
 
 The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-shell.md) apply, with three additions.
 
-- **The first changed file is pushed.** While the derived stage of a running task is Plan, whatever its report declares, Squawk checks for changed files after an edit or a command ends, at most once in ten seconds for a task. An edit or a command that ends inside these ten seconds gets its check when they are over, so none is lost. Once a changed file is found, the check at the end of a turn is enough. So the cost stops as soon as the answer is known.
-- **The check state** comes from the `checks` read of the forge cache; merged and closed come from the status of the pull request. The server keeps it current for the pull requests that a working task created, about once a minute, while somebody watches In flight or Tower. A PR wait of the task updates it at once. With nobody watching, nothing is asked, and the last known state stays. When a report with a `stage` arrives, Squawk reads the changed files again and uses the last known check state; it does not ask GitHub.
+- **The first changed file is pushed.** While the derived stage of a running task is Plan, whatever its report declares, Squawk checks for changed files after an edit or a command ends, at most once in ten seconds for a task. An edit or a command that ends inside these ten seconds gets its check when they are over, so none is lost. While one command runs for longer than a minute, the check repeats once a minute. Once a changed file is found, the check at the end of a turn is enough. So the cost stops as soon as the answer is known.
+- **The check state** comes from the `checks` read of the forge cache; merged and closed come from the status of the pull request. That read gives the same empty answer for a pull request with no checks and for one it could not find. So an empty answer means "no checks", which counts as passed, only when the status of the pull request is known. Else the check state is not known. The server keeps it current for the pull requests that a working task created, about once a minute, while somebody watches In flight or Tower. A PR wait of the task updates it at once. With nobody watching, nothing is asked, and the last known state stays. When a report with a `stage` arrives, Squawk reads the changed files again and uses the last known check state; it does not ask GitHub.
 - **A task with no worktree of its own has no stage from changed files.** It has no Plan and no Build from facts, only from its reports. Verify and Deliver still follow from the pull requests it created. A queued task that never started has no worktree yet, so it has no stage.
 
 `squawk_report` gets the optional `stage`. A workflow step gets the optional `stage`. The bundled workflow needs none, because it has one step.
@@ -138,11 +138,12 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Worktree | Changed files | Pull requests it created | Status | Last report | Stage |
 | --- | --- | --- | --- | --- | --- |
 | Own | None | None | Running | None | Plan |
-| Own | First file, during the turn | None | Running | None | Build, within about ten seconds |
+| Own | First file, during the turn | None | Running | None | Build, within about ten seconds after the edit or the command ends, and within about a minute while a long command runs |
 | Own | Some | None | Running | `verify`, newer than the change | Verify |
 | Own | Some | One, checks pending | Holding | None | Verify |
 | Own | Some | One, check state not known | Holding | None | Verify |
 | Own | Some | One, all checks passed | Holding | None | Deliver |
+| Own | Some | One, its status known, no checks | Holding | None | Deliver |
 | None | Not known | None | Running | None | None |
 | None | Not known | None | Running | `build` | Build |
 | None | Not known | One, checks pending | Holding | None | Verify |
