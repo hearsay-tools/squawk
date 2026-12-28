@@ -70,13 +70,15 @@ it('uses live deferred checks for draft and requested changes, not the issue num
   const numbers = live.map(pr => pr.number)
   const checks = `GET /api/v1/github/checks?prs=${encodeURIComponent(numbers.join(','))}`
   const status = `GET /api/v1/github/ref-status?prs=${encodeURIComponent([...numbers].reverse().join(','))}`
+  const statuses = () => jsonResponse({ available: true, prs: { 205: 'draft', 204: 'changes-requested', 203: 'ready' }, issues: {}, conflicts: [203], recheckAfterMs: null })
   let finish!: (response: Response) => void
   const pending = new Promise<Response>(resolve => { finish = resolve })
   const sent = stubFetch({
     'GET /api/v1/github?limit=50': () => jsonResponse(page),
     'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(page),
     'GET /api/v1/run-summaries': () => jsonResponse([active]),
-    [status]: () => jsonResponse({ available: true, prs: { 205: 'draft', 204: 'changes-requested', 203: 'ready' }, issues: {}, conflicts: [203], recheckAfterMs: null }),
+    [status]: statuses,
+    [status.replace('?prs=', '?refresh=1&prs=')]: statuses,
     [checks]: () => pending,
     [`${checks}&refresh=1`]: () => jsonResponse({ available: true, checks: { 205: 'failing', 204: 'failing', 202: 'failing' } }),
   })
