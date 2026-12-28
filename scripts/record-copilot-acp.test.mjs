@@ -65,13 +65,15 @@ test('each skills run adds the late skill only after opening the session', async
   await scenarios.skills(run, home);
 });
 
-test('a symlinked recorder saves partial evidence and continues without exposing the checkout', t => {
+test('a symlinked recorder saves partial evidence and continues without exposing the checkout', {
+  skip: process.platform === 'win32' ? 'requires POSIX executable symlinks and a shebang' : false,
+}, t => {
   const root = scratch(t);
   const home = join(root, 'home');
   const out = join(root, 'out');
   mkdirSync(home);
   symlinkSync(process.execPath, join(root, 'node'));
-  symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(root, 'git'));
+  symlinkSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), join(root, 'git'));
   symlinkSync(new URL('./fixtures/fake-devin.mjs', import.meta.url), join(root, 'copilot'));
   const entry = join(root, 'record.mjs');
   symlinkSync(new URL('../.ai/scripts/record-copilot-acp.mjs', import.meta.url), entry);
