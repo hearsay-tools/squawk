@@ -130,7 +130,7 @@ including adapter choices where ACP itself makes no guarantee.
 
 Use a fresh private directory on a disposable Linux host with Node, Git, Copilot
 and the repository dependencies. This consumes quota. Some probes approve tool
-requests automatically; a scratch cwd and HOME **are not a sandbox**.
+requests automatically. The CLI inherits proxy and CA settings (use credential-free proxies); a scratch cwd and HOME **are not a sandbox**.
 
 ```sh
 npm run build:server # builds the real tools for the squawk probe

@@ -8,6 +8,13 @@ import { WireClient } from './devin-acp/client.mjs';
 import { compactStreamChunks, createScrubber } from './devin-acp/scrub.mjs';
 import { scenarios, skill } from './copilot-acp/scenarios.mjs';
 
+// Match the Devin recorder's network allowlist, not the host login or task environment.
+const NETWORK = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'];
+export function agentEnv(home, env = process.env) {
+  const network = Object.fromEntries(NETWORK.filter(key => env[key]).map(key => [key, env[key]]));
+  return { ...network, HOME: home, PATH: env.PATH, TERM: 'dumb' };
+}
+
 export function serialize(frames, paths) {
   const scrub = createScrubber({ paths });
   const ids = new Map();
@@ -64,7 +71,7 @@ async function record(name, scenario, home, out) {
   const run = async (options, action = () => {}) => {
     const args = ['--acp', '--no-auto-update', '--disable-builtin-mcps', '--sync-session=off', ...(options.args ?? [])];
     const client = new WireClient({ command: 'copilot', args, cwd, permission: options.permission ?? 'reject_once',
-      env: { HOME: options.signedOut ? root : home, PATH: process.env.PATH, TERM: 'dumb' }, capabilities: { elicitation: { form: {} } } });
+      env: agentEnv(options.signedOut ? root : home), capabilities: { elicitation: { form: {} } } });
     try {
       await client.initialize();
       await session(client, options, action, cwd, home);

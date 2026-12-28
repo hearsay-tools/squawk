@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scenarios } from '../.ai/scripts/copilot-acp/scenarios.mjs';
 import { test } from 'node:test';
-import { serialize } from '../.ai/scripts/record-copilot-acp.mjs';
+import { agentEnv, serialize } from '../.ai/scripts/record-copilot-acp.mjs';
 
 test('Copilot fixtures keep session links but omit paths, identities and split email addresses', () => {
   const sessionId = '971fbcba-aed9-42ca-859b-009ae53c0364';
@@ -83,4 +83,10 @@ test('a symlinked recorder saves partial evidence and continues without exposing
   assert.match(partial, /session\/prompt/);
   assert.match(partial, /"incomplete":true/);
   assert.match(readFileSync(join(out, 'squawk.ndjson'), 'utf8'), /\/source\/packages\/cezar\/scripts\/mock-wire-tools.mjs/);
+});
+
+test('the isolated environment passes network settings but not account or task variables', () => {
+  const network = { HTTPS_PROXY: 'https://proxy.invalid', NODE_EXTRA_CA_CERTS: '/certs/ca.pem' };
+  assert.deepEqual(agentEnv('/probe', { ...network, PATH: '/bin', HOME: '/user', GH_TOKEN: 'unused', HSQ_TASK_ID: 'unused' }),
+    { ...network, PATH: '/bin', HOME: '/probe', TERM: 'dumb' });
 });
