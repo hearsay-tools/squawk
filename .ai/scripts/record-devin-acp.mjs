@@ -11,7 +11,7 @@
 // The CLI runs with its own home folder, so your Devin settings and sessions are not used or
 // changed. The output has no account data and no paths of your computer. Read it before you share it.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -137,6 +137,35 @@ export async function recordScenario(name, { devin, home, out, model, values }) 
   return JSON.parse(scrub.text(JSON.stringify({ name, about: SCENARIOS[name].about, ok: !error && !leaks.length, error, leaks, frames: clients.reduce((sum, client) => sum + client.frames.length, 0), notes })));
 }
 
+function readExistingSummary(summaryPath) {
+  if (!existsSync(summaryPath)) return { cli: undefined, scenarios: [] };
+  try {
+    const parsed = JSON.parse(readFileSync(summaryPath, 'utf8'));
+    return { cli: typeof parsed?.cli === 'string' ? parsed.cli : undefined, scenarios: Array.isArray(parsed?.scenarios) ? parsed.scenarios : [] };
+  } catch (error) {
+    console.error(`Ignoring unreadable ${summaryPath}: ${error.message}`);
+    return { cli: undefined, scenarios: [] };
+  }
+}
+
+function mergeSummary(existingSummary, { version, names, rows }) {
+  const fallbackCli = existingSummary.cli && existingSummary.cli !== 'mixed' ? existingSummary.cli : undefined;
+  const merged = new Map();
+  for (const row of existingSummary.scenarios) {
+    if (row?.name) merged.set(row.name, fallbackCli && !row.cli ? { ...row, cli: fallbackCli } : row);
+  }
+  for (const name of names) {
+    const row = rows.find(item => item.name === name);
+    if (row) merged.set(name, { ...row, cli: version });
+  }
+  const order = [...existingSummary.scenarios.map(row => row?.name), ...names].filter(Boolean);
+  const raw = [...new Set(order)].map(name => merged.get(name)).filter(Boolean);
+  const versions = [...new Set(raw.map(row => row.cli).filter(Boolean))];
+  const mixed = versions.length > 1;
+  const scenarios = mixed ? raw : raw.map(({ cli: _cli, ...rest }) => rest);
+  return { cli: mixed ? 'mixed' : (versions[0] ?? version), platform: `${process.platform}-${process.arch}`, date: new Date().toISOString().slice(0, 10), scenarios };
+}
+
 /** Runs the scenarios, at most `jobs` at a time, and writes summary.json. */
 export async function record(names, options) {
   const { out, jobs, devin, home } = options;
@@ -153,16 +182,10 @@ export async function record(names, options) {
   await Promise.all(Array.from({ length: jobs }, worker));
   const version = execFileSync(devin, ['--version'], { env: agentEnv(home), encoding: 'utf8' }).trim();
   const summaryPath = join(out, 'summary.json');
-  const existing = existsSync(summaryPath) ? JSON.parse(readFileSync(summaryPath, 'utf8')).scenarios ?? [] : [];
-  const merged = new Map(existing.filter(row => row?.name).map(row => [row.name, row]));
-  for (const name of names) {
-    const row = rows.find(item => item.name === name);
-    if (row) merged.set(name, row);
-  }
-  const order = [...existing.map(row => row?.name), ...names].filter(Boolean);
-  const scenarios = [...new Set(order)].map(name => merged.get(name)).filter(Boolean);
-  const summary = { cli: version, platform: `${process.platform}-${process.arch}`, date: new Date().toISOString().slice(0, 10), scenarios };
-  writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
+  const summary = mergeSummary(readExistingSummary(summaryPath), { version, names, rows });
+  const tempPath = `${summaryPath}.tmp.${process.pid}`;
+  writeFileSync(tempPath, `${JSON.stringify(summary, null, 2)}\n`);
+  renameSync(tempPath, summaryPath);
   return summary;
 }
 

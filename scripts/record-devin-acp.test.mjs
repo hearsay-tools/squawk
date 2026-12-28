@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os'; // test-home-read: the test asserts that no output holds it
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formAnswer, WireClient } from '../.ai/scripts/devin-acp/client.mjs';
+import { shellQuote } from '../.ai/scripts/devin-acp/scenarios.mjs';
 import { accountValues, compactStreamChunks, createScrubber, REDACTED } from '../.ai/scripts/devin-acp/scrub.mjs';
 import { prepareHome, record, writeNdjson } from '../.ai/scripts/record-devin-acp.mjs';
 
@@ -98,16 +99,34 @@ test('writeNdjson splits oversized recordings on line boundaries without droppin
   assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('large.')).sort(), ['large.ndjson']);
 });
 
-test('retries merge into existing summary.json and identity path mappings do not trigger leaks', async () => {
+test('retries merge into existing summary.json, recover corrupt JSON, preserve mixed CLI versions, and skip identity path leaks', async () => {
   const out = join(root, 'merge-summary');
   await record(['prompt-command', 'permission-reject'], { devin, home, out, jobs: 1, values: accountValues(STATUS) });
   const retried = await record(['permission-reject'], { devin, home, out, jobs: 1, values: accountValues(STATUS) });
   assert.deepEqual(retried.scenarios.map(row => row.name), ['prompt-command', 'permission-reject']);
+  assert.equal(retried.cli, 'devin 0.0.0-fake');
+
+  writeFileSync(join(out, 'summary.json'), `${JSON.stringify({ ...retried, cli: 'devin 0.0.0-old' }, null, 2)}\n`);
+  const mixed = await record(['permission-reject'], { devin, home, out, jobs: 1, values: accountValues(STATUS) });
+  assert.equal(mixed.cli, 'mixed');
+  assert.deepEqual(mixed.scenarios.map(row => [row.name, row.cli]), [
+    ['prompt-command', 'devin 0.0.0-old'],
+    ['permission-reject', 'devin 0.0.0-fake'],
+  ]);
+
+  const corruptOut = join(root, 'corrupt-summary');
+  mkdirSync(corruptOut, { recursive: true });
+  writeFileSync(join(corruptOut, 'summary.json'), '{"cli":"broken');
+  const recovered = await record(['missing-session'], { devin, home, out: corruptOut, jobs: 1, values: accountValues(STATUS) });
+  assert.deepEqual(recovered.scenarios.map(row => row.name), ['missing-session']);
+  assert.equal(JSON.parse(readFileSync(join(corruptOut, 'summary.json'), 'utf8')).scenarios.length, 1);
+
   const scrub = createScrubber({ paths: { '/tmp': '/tmp', '/home/robin': '/home/user' }, values: [] });
   assert.deepEqual(scrub.leaks('stored under /tmp/scratch'), []);
+  assert.equal(shellQuote('/tmp/a "b" $c `d` e\'f'), '\'/tmp/a "b" $c `d` e\'\\\'\'f\'');
 });
 
-test('WireClient rejects immediately after exit and close({ killGroup: false }) leaves descendants until killGroup', async () => {
+test('WireClient rejects immediately after exit and reports close({ killGroup }) outcomes accurately', async () => {
   const client = new WireClient({ command: process.execPath, args: ['-e', 'process.exit(0)'], cwd: root, env: process.env });
   await client.exited;
   await assert.rejects(() => client.request('session/prompt', {}, 5_000), /exited with code 0/);
@@ -119,6 +138,14 @@ test('WireClient rejects immediately after exit and close({ killGroup: false }) 
     assert.doesNotThrow(() => process.kill(-alive.child.pid, 0), 'child in process group should survive close({ killGroup: false })');
   } finally {
     alive.killGroup();
+  }
+  const stubborn = new WireClient({ command: process.execPath, args: ['-e', 'console.log(JSON.stringify({ jsonrpc: "2.0", method: "ready" })); setInterval(() => {}, 1000);'], cwd: root, env: process.env });
+  try {
+    assert.ok(await stubborn.waitFor(frame => frame.method === 'ready', { timeoutMs: 5_000 }));
+    assert.equal(await stubborn.close({ killGroup: false, graceMs: 50 }), 'still running after stdin close');
+    assert.equal(await stubborn.close({ killGroup: true, graceMs: 50 }), 'stopped by a signal');
+  } finally {
+    stubborn.killGroup();
   }
 });
 
