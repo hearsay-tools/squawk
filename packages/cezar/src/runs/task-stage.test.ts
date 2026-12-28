@@ -1,10 +1,11 @@
+// real-clock: fixed report timestamps only.
 import { expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 
-it('dates only changes of value, including step changes to and from no stage', () => {
+it('moves from a staged step to no stage, then keeps a report across two unstaged steps', () => {
   const { store, run } = boundaryOrderFixture();
   const workflowDef = { name: 'three', source: 'file' as const, steps: [
     { id: 'a', prompt: 'plan', stage: 'plan' as const }, { id: 'b', prompt: 'iterate' }, { id: 'c', command: 'check' },
@@ -21,7 +22,7 @@ it('dates only changes of value, including step changes to and from no stage', (
   expect(taskStage(run)).toBe('deliver');
 });
 
-it('drives Plan → Build → Verify → Deliver and back on the same clock through both write paths', () => {
+it('drives Plan → Build → Verify → Deliver and back through review entered and left on the same clock', () => {
   const { store, run, root } = boundaryOrderFixture();
   using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(run.createdAt));
   store.updateRun(run.id, { worktreePath: root });
@@ -42,6 +43,8 @@ it('drives Plan → Build → Verify → Deliver and back on the same clock thro
   checks('pending');
   const pending = store.getRun(run.id)!.stageHistory?.derived;
   expect(pending?.value).toBe('verify');
+  store.updateRun(run.id, { report: { headline: 'Fixing', stage: 'build', updatedAt: run.createdAt, fingerprint: { pullRequests: [], workers: [] } } });
   checks('failing');
+  expect(taskStage(store.getRun(run.id)!), 'checks pending to failed with a newer Build').toBe('build');
   expect(store.getRun(run.id)!.stageHistory?.derived).toEqual(pending);
 });

@@ -5,6 +5,7 @@ import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.t
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
 import { registeredWaitRecord, registeredReceiptRecord } from './wait-registration-write.ts';
 import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepUpdate, stepTotals, redactPatch, type RecordPatch } from './record-write-rules.ts';
+import { StageFiles } from './stage-files.ts';
 import { RunLifecycle, snapshotRun, type RunLifecycleHandlers, type RunLifecycleSource } from './lifecycle.ts';
 import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
 import { randomUUID } from 'node:crypto';
@@ -126,6 +127,7 @@ export class RunStore {
   /** The typed lifecycle events the store publishes after each write (lifecycle.ts). */
   private readonly published = new RunLifecycle();
   readonly lifecycle: RunLifecycleSource = this.published;
+  readonly stageFiles = new StageFiles(this);
   /** Unsubscribe handles of the process-wide listeners (lifecycle-registry.ts) or of `open()`'s own, attached before any write can publish. */
   private readonly listenerHandles: Array<() => void>;
   /** The lifecycle events run exits write (B12). */

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { createClaudeUiState, mapClaudeMessage } from '../../runners/claude/claude-ui-mapper.ts';
 import { createOpencodeUiState, mapOpencodeEvent, opencodeSessionStarted, opencodeTurnStarted, STATUS_MAP as OPENCODE_TOOL_STATUS_MAP, type OpencodeUiMapperState } from '../../runners/opencode/opencode-ui-mapper.ts';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { fileTool } from '../../runs/stage-files.ts';
 import { RunLifecycle } from '../../runs/lifecycle.ts';
 import { UiEventSink } from '../../runs/ui-event-sink.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
@@ -78,6 +79,13 @@ function checkDeltas(input: UiEvent[]): number {
 }
 
 describe('tool activity from each runner’s mapper output', () => {
+  it.each(BUILT_IN_RUNNER_IDS)('%s: the first-file probe sees completed edits or commands by kind', runner => {
+    const finished = events(golden(runner).fixture).filter(event => event.type === 'item.completed');
+    const kinds = finished.flatMap(event => fileTool(event)?.toolKind ?? []);
+    expect(kinds).toContain(runner === 'omp' ? 'edit' : 'execute');
+    expect(kinds.every(kind => kind === 'edit' || kind === 'execute')).toBe(true);
+  });
+
   it.each(BUILT_IN_RUNNER_IDS)('%s: its tool items reach the tracker through the UI event sink and the store', (runner) => {
     const { fixture, calls, latest } = golden(runner);
     const tracker = track(fixture);

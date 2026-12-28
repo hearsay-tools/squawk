@@ -278,8 +278,8 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
   });
 
   /**
-   * #751: `recordTurnEnd` is the ONE place `RunRecord.diffStat` is written, so it
-   * is also the one place `run.branch` has to reach `worktreeShortstat` — without
+   * #751: `recordTurnEnd` and live checks share a single stat reader.
+   * `run.branch` has to reach `worktreeShortstat` — without
    * it, a review/QA run that checked another branch out into its worktree stores
    * that branch's whole diff as this task's work.
    */

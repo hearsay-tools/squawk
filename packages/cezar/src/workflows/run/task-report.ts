@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { declarationWins } from '@open-mercato/cezar-contract/run-predicates';
 import type { RunPullRequest } from '@open-mercato/cezar-contract/runs';
 import {
   REPORT_FACT_UNKNOWN as UNKNOWN, type SquawkReportAnswer, type TaskReport, type TaskReportFingerprint,
@@ -31,10 +32,19 @@ export class TaskReporter {
   async accept(runId: string, request: TaskReport, generation: string, signal?: AbortSignal): Promise<SquawkReportAnswer> {
     const run = this.writableRun(runId, generation, signal);
     if (!run) return { ok: false, code: 'unavailable' };
-    if (this.isStored(run, request)) return { ok: true, unchanged: true };
+    if (!request.stage && this.isStored(run, request)) return { ok: true, unchanged: true };
     const fingerprint = await this.fingerprint(run);
-    if (!this.writableRun(runId, generation, signal)) return { ok: false, code: 'unavailable' };
-    const updatedAt = new Date().toISOString();
+    const writable = () => this.writableRun(runId, generation, signal);
+    if (request.stage && run.worktreePath) {
+      let live = true;
+      await readFact(() => this.context.store.stageFiles.refresh(runId, 'report', () => live && !!writable()), this.factReadMs);
+      live = false;
+    }
+    const current = writable();
+    if (!current) return { ok: false, code: 'unavailable' };
+    if (declarationWins(current) && this.isStored(current, request)) return { ok: true, unchanged: true };
+    const last = current.report ? Date.parse(current.report.updatedAt) : 0;
+    const updatedAt = new Date(Math.max(Date.now(), last + 1)).toISOString();
     try {
       return this.context.store.updateRun(runId, { report: { ...request, updatedAt, fingerprint } })
         ? { ok: true, updatedAt } : { ok: false, code: 'unavailable' };
