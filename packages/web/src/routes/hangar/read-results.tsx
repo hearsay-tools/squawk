@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
 import { canBeUnread, isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
+import { keepFocusAfterRemoval } from '@/components/sidebar-archive'
 import { TaskListItems } from '@/components/task-list-items'
 import { TaskRowLink } from '@/components/task-row-link'
 import { Button } from '@/components/ui/button'
@@ -13,19 +14,54 @@ import type { FinishedSource, TaskRowActions } from '../finished-source'
 import { hostIsOffline, readResults } from './hangar-model'
 import { ResultLine } from './result-facts'
 
-function ResultMenu({ row, actions }: { row: TaskRowModel; actions: TaskRowActions }) {
-  const { togglePin, setRead, archive, busy } = actions
+/** Capture both neighbours before an optimistic write can remove the row. The same guard as
+ *  the sidebar leaves focus alone if the user moved it elsewhere while the write ran. */
+function afterChoice(button: HTMLButtonElement | null) {
+  const section = button?.closest('[data-slot="hangar-read"]')
+  const row = button?.closest('[data-slot="hangar-read-row"]') ?? null
+  return keepFocusAfterRemoval(row, current => {
+    const links = [...section?.querySelectorAll('[data-slot="hangar-read-row"] a') ?? []]
+    const index = links.findIndex(link => current.contains(link))
+    return links[index + 1] ?? links[index - 1] ?? null
+  }, section?.querySelector('[data-slot="hangar-view-link"]') ?? null)
+}
+
+/** A pending write blocks only this row. Its trigger stays focusable when the menu closes. */
+function useRowWrite() {
+  const [busy, setBusy] = useState(false)
+  const write = async (send: () => unknown) => {
+    if (busy) return false
+    setBusy(true)
+    try {
+      return await send()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, write }
+}
+
+function ResultMenu({ row, actions, pending }: { row: TaskRowModel; actions: TaskRowActions; pending: ReturnType<typeof useRowWrite> }) {
+  const { togglePin, setRead, archive } = actions
+  const { busy, write } = pending
+  const button = useRef<HTMLButtonElement>(null)
+  const remove = (send: () => unknown) => {
+    const restore = afterChoice(button.current)
+    void write(send).then(accepted => { if (accepted !== false) restore() })
+  }
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size="icon" data-task-control="menu" aria-label={`Actions for ${row.title}`}
-        disabled={hostIsOffline(row) || busy} className="shrink-0 text-muted-foreground focus-visible:ring-inset forced-colors:-outline-offset-2">
+      <Button ref={button} variant="ghost" size="icon" data-task-control="menu" aria-label={`Actions for ${row.title}`}
+        onPointerDown={event => { if (busy) event.preventDefault() }}
+        onKeyDown={event => { if (busy && ['Enter', ' ', 'ArrowDown'].includes(event.key)) event.preventDefault() }}
+        disabled={hostIsOffline(row)} aria-disabled={busy || hostIsOffline(row)} aria-busy={busy} className="shrink-0 text-muted-foreground focus-visible:ring-inset forced-colors:-outline-offset-2">
         <MoreHorizontalIcon aria-hidden="true" />
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      {togglePin && <DropdownMenuItem onSelect={() => togglePin(row, !row.pinned)}>{row.pinned ? 'Unpin' : 'Pin'}</DropdownMenuItem>}
-      {setRead && canBeUnread(row.run) && <DropdownMenuItem onSelect={() => setRead(row, false)}>Mark unread</DropdownMenuItem>}
-      {archive && <DropdownMenuItem disabled={!isSweepable(row.run)} onSelect={() => void archive(row)}>Archive</DropdownMenuItem>}
+      {togglePin && <DropdownMenuItem disabled={busy} onSelect={() => void write(() => togglePin(row, !row.pinned))}>{row.pinned ? 'Unpin' : 'Pin'}</DropdownMenuItem>}
+      {setRead && canBeUnread(row.run) && <DropdownMenuItem disabled={busy} onSelect={() => remove(() => setRead(row, false))}>Mark unread</DropdownMenuItem>}
+      {archive && <DropdownMenuItem disabled={busy || !isSweepable(row.run)} onSelect={() => remove(() => archive(row))}>Archive</DropdownMenuItem>}
     </DropdownMenuContent>
   </DropdownMenu>
 }
@@ -34,7 +70,8 @@ function ReadRow({ row, source, desktop }: { row: TaskRowModel; source: Finished
   const { actions, metrics, now } = source
   const offline = hostIsOffline(row)
   const swipeable = !desktop && !offline && Boolean(actions.archive) && isSweepable(row.run)
-  const archive = () => actions.archive?.(row)
+  const pending = useRowWrite()
+  const archive = () => pending.write(() => actions.archive?.(row))
   const swipe = useSwipeToArchive({ id: row.key, enabled: swipeable, onArchive: archive })
   const content = <ResultLine row={row} showCost={metrics.cost} now={now} read />
   const line = 'flex min-h-tap min-w-0 flex-1 items-center gap-2 py-2.5'
@@ -48,8 +85,8 @@ function ReadRow({ row, source, desktop }: { row: TaskRowModel; source: Finished
         swipeable && 'select-none', swipeable && swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out')}>
       {offline ? <span className={cn(line, 'text-muted-foreground')}>{content}</span> :
         <TaskRowLink scoped={source.fixed.table.scopedLinks === true} fullPage={row.fullPageNav} to={row.href} title={row.title}
-          aria-label={row.title} data-task-control="title" className={cn(line, 'active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}>{content}</TaskRowLink>}
-      <ResultMenu row={row} actions={actions} />
+          data-task-control="title" className={cn(line, 'active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}>{content}</TaskRowLink>}
+      <ResultMenu row={row} actions={actions} pending={pending} />
     </article>
   </RunRowSwipeFrame>
 }

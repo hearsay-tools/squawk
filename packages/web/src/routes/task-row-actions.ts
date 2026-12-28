@@ -57,8 +57,8 @@ export function useTaskRowActions() {
     archiveRun,
     (archived) => (run) => ({ ...run, archived }),
   )
-  const { mutate: mutateRead, isPending: readPending } = useTargetWrite(setRunRead, withRead)
-  const { mutate: mutatePin, isPending: pinPending } = useTargetWrite(
+  const { mutateAsync: mutateRead, isPending: readPending } = useTargetWrite(setRunRead, withRead)
+  const { mutateAsync: mutatePin, isPending: pinPending } = useTargetWrite(
     pinRun,
     (pinned) => (run) => ({ ...run, pinned }),
   )
@@ -86,14 +86,14 @@ export function useTaskRowActions() {
   const setRead = React.useCallback(
     (row: TaskRowModel, on: boolean) => {
       const target = targetOf(row)
-      if (target) mutateRead({ target, on })
+      return target && mutateRead({ target, on }).then(() => true, () => false)
     },
     [mutateRead],
   )
   const togglePin = React.useCallback(
     (row: TaskRowModel, on: boolean) => {
       const target = targetOf(row)
-      if (target) mutatePin({ target, on })
+      return target && mutatePin({ target, on }).then(() => true, () => false)
     },
     [mutatePin],
   )

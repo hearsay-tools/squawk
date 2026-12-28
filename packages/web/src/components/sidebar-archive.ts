@@ -93,7 +93,7 @@ function focusTarget(el: Element | null | undefined, fallback?: Element | null):
  * else the previous one, else the list container, and put focus there once the element is gone
  * — but only if nothing else has taken it by then.
  */
-function keepFocusAfterRemoval(from: Element | null, pickTarget: (from: Element) => Element | null, container: Element | null): () => void {
+export function keepFocusAfterRemoval(from: Element | null, pickTarget: (from: Element) => Element | null, container: Element | null): () => void {
   if (!from) return () => {}
   const target = pickTarget(from)
   return () => afterRemoval(from, () => focusTarget(target, container))

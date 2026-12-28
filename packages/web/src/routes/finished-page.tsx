@@ -197,7 +197,7 @@ function HangarViewLink({ source: { view, viewCounts, setView } }: { source: Fin
   if (next === 'archived') search.set('archived', '1')
   else search.delete('archived')
   return <Link data-slot="hangar-view-link" data-view={next} to={{ search: search.toString() }}
-    className="inline-flex min-h-tap min-w-[6rem] items-center gap-1.5 text-sm text-muted-foreground pointer-hover:text-foreground active:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:min-h-9"
+    className="inline-flex min-h-tap min-w-[6rem] items-center gap-1.5 data-[view=archived]:justify-end text-sm text-muted-foreground pointer-hover:text-foreground active:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:min-h-9"
     onClick={event => {
       // Compose ordinary navigation with pending search writes. Modified clicks use the link.
       if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return

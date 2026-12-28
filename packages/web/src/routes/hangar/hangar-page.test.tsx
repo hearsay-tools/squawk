@@ -190,12 +190,37 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await waitFor(() => expect(readRows().map(item => item.dataset.runId)).toEqual(['pin', 'newest', 'cancel', 'bad']))
     expect(screen.queryByRole('table')).toBeNull()
     expect(within(readRow('bad')).getByRole('img', { name: 'Failed' })).toBeTruthy()
+    expect(within(readRow('bad')).getByRole('link', { name: /Failed\s*Migrate the table.*Type check failed/ })).toBeTruthy()
+    expect(within(readRow('pin')).getByRole('link', { name: /Finished\s*Pinned\s*Pinned task/ })).toBeTruthy()
     const stopped = within(readRow('cancel'))
     expect(stopped.getByRole('img', { name: 'Cancelled' })).toBeTruthy()
-    expect(stopped.getByRole('link').getAttribute('href')).toBe('/p/acme/tasks/cancel')
+    expect(stopped.getByRole('link', { name: /Cancelled\s*Stopped/ }).getAttribute('href')).toBe('/p/acme/tasks/cancel')
     expect(stopped.getByRole('link').contains(stopped.getByRole('button'))).toBe(false)
     const menu = await openMenu('cancel')
     expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pin', 'Archive'])
+  })
+
+  it('keeps the pin trigger focusable and leaves other menus working while the request runs', async () => {
+    startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN })])
+    open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    const done = hold(/runs\/bad\/pin$/)
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: 'Pin' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    const trigger = within(readRow('bad')).getByRole('button')
+    expect(trigger.matches(':disabled')).toBe(false)
+    expect(trigger.getAttribute('aria-disabled')).toBe('true')
+    expect((await openMenu('next')).getByRole('menuitem', { name: 'Archive' }).matches('[data-disabled]')).toBe(false)
+    await done()
+  })
+
+  it.each(['Mark unread', 'Archive'])('moves focus to the next task link after %s removes its row', async action => {
+    startCockpit([failed({ seenAt: SEEN }), task('next', 'Checkout', 8, { seenAt: SEEN })])
+    open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: action }))
+    await waitFor(() => expect(readRow('bad')).toBeUndefined())
+    await waitFor(() => expect(document.activeElement).toBe(within(readRow('next')).getByRole('link')))
   })
 
   it.each(['Pin', 'Mark unread', 'Archive'])('names the task when %s fails after leaving the page', async label => {

@@ -136,7 +136,7 @@ function useProjectFinishedData(): ProjectFinishedData {
 
 function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const queryClient = useQueryClient()
-  const { mutate, isPending } = useMutation({
+  const { mutateAsync, isPending } = useMutation({
     mutationFn: ({ address, write, on }: { address: RunAddress; title: string; write: typeof setRunRead | typeof pinRun; on: boolean }) => write(address, on),
     onSuccess: (_, { address }) => queryClient.invalidateQueries({ queryKey: [address.projectId, 'runs'] }),
     onError: (error: Error, { title }) => toast(`${title}: ${formatApiError(error)}`, { tone: 'danger' }),
@@ -150,11 +150,11 @@ function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const actions = React.useMemo<FinishedSource['actions']>(
     () => ({
       archive: (row) => archiveOne(row.run),
-      togglePin: (row, pinned) => mutate({ address: runAddress(row.runId), title: row.title, write: pinRun, on: pinned }),
-      setRead: (row, read) => mutate({ address: runAddress(row.runId), title: row.title, write: setRunRead, on: read }),
+      togglePin: (row, pinned) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: pinRun, on: pinned }).then(() => true, () => false),
+      setRead: (row, read) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: setRunRead, on: read }).then(() => true, () => false),
       busy: isPending,
     }),
-    [archiveOne, isPending, mutate],
+    [archiveOne, isPending, mutateAsync],
   )
   return {
     actions,

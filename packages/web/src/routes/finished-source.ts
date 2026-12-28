@@ -105,10 +105,10 @@ interface FinishedColumns {
 export interface TaskRowActions {
   /** The row's button and the phone card's swipe. Resolving `false` snaps the card back. */
   archive?: ((row: TaskRowModel) => Promise<unknown>) | undefined
-  togglePin?: ((row: TaskRowModel, pinned: boolean) => void) | undefined
+  togglePin?: ((row: TaskRowModel, pinned: boolean) => void | Promise<boolean>) | undefined
   /** Archive or restore, from the row's Usage popover. */
   setArchived?: ((row: TaskRowModel, archived: boolean) => void) | undefined
-  setRead?: ((row: TaskRowModel, read: boolean) => void) | undefined
+  setRead?: ((row: TaskRowModel, read: boolean) => void | Promise<boolean>) | undefined
   /** A write is on its way: the popover's actions wait. */
   busy: boolean
 }

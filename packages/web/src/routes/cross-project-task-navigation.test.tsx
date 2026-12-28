@@ -176,7 +176,7 @@ async function expectTheRunWasReadFromItsOwnProject() {
 describe('opening another project’s task without a reload', () => {
   it('reads the run from its own project from global Finished and a warm project jump', async () => {
     renderAt('/finished')
-    fireEvent.click(await screen.findByRole('link', { name: 'Do the thing' }, ROUTE_WAIT))
+    fireEvent.click(await screen.findByRole('link', { name: /Finished\s*Do the thing/ }, ROUTE_WAIT))
     await expectTheRunWasReadFromItsOwnProject()
 
     // The first navigation warms the lazy thread before the provider and thread mount together.

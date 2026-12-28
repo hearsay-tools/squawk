@@ -192,7 +192,7 @@ export function TaskColumnsPopover({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button data-slot="task-columns-trigger" variant="outline" className="hidden px-1 text-muted-foreground md:inline-flex">
+        <Button data-slot="task-columns-trigger" variant="outline" className="hidden md:inline-flex">
           Columns
         </Button>
       </PopoverTrigger>
