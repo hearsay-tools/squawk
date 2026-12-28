@@ -215,7 +215,10 @@ it('puts the results of another host under their own heading, and turns their ac
   browser.waitForFunction(`document.querySelector('${frame} textarea') !== null`)
   writeFileSync(downFile, '')
   browser.waitForFunction(`document.querySelector('${frame}').innerText.includes('Build server is offline.')`)
-  expect(browser.evaluate(`[...document.querySelectorAll('${frame} [data-slot="result-actions"] button')].every(el => el.disabled)`)).toBe(true)
+  const actions = browser.evaluate(`Array.from(document.querySelectorAll('${frame}[data-run-id="${REMOTE}"] [data-slot="result-actions"] button'),
+    button => ({ label: button.textContent.trim(), disabled: button.disabled }))`) as { label: string; disabled: boolean }[]
+  expect(actions.map(action => action.label)).toEqual(expect.arrayContaining(['Open task', 'Mark read', 'Archive']))
+  expect(actions.every(action => action.disabled)).toBe(true)
   for (const theme of ['light', 'dark'] as const) {
     browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
     for (const [width, height] of [[1440, 900], [390, 844]] as const) {
