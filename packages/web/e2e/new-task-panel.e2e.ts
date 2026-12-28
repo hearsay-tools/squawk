@@ -7,12 +7,13 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contra
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { dismissWithEscape } from './contrast'
 import { BAR_NEW_TASK, NEW_TASK_PANEL as panel, waitForBar } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { openItemPanel, openSourceMenu, PANEL_PROMPT as prompt, waitForPanel as waitForPanelOf, waitForPanelPrompt } from './new-task-panel.testkit'
 import { pathShown } from './route-shown'
 import { seedRuns } from './seed-runs'
-import { clickInView, waitForSettledSample } from './visual-ready'
+import { clickInView, settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 // The New task panel beside the page (.ai/specs/2026-12-27-hangar-intake-new-task.md §7): what only a
@@ -149,9 +150,60 @@ it('after a reload the panel and its text are there, and X and then Back go one 
 it('Escape in an open menu of the form closes only the menu', () => {
   openPanel()
   openSourceMenu(browser)
-  browser.press('Escape')
-  browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') === null`)
-  waitForPanel(true)
+  const source = `${panel} [data-slot="source-pill"]`
+  dismissWithEscape(browser, { content: '[data-slot="source-menu"]', focus: source })
+  // Hold past the panel's 500 ms fallback for a history step the browser dropped.
+  browser.waitForStable(`document.querySelector('${source}') === document.activeElement`, { holdMs: 600 })
+})
+
+function openAtWidth(width: number) {
+  browser.setViewport(width, 640)
+  browser.goto(`${baseUrl}${project}/finished`)
+  browser.click(width < 768 ? '[data-slot="new-task-inline"]' : BAR_NEW_TASK)
+  promptFocused()
+}
+
+it.each([1280, 767, 360])('AgentOptions shows Runner, Model, Effort in reading order at %i px', (width) => {
+  openAtWidth(width)
+  const group = `${panel} [data-slot="agent-options"]`
+  type Box = { left: number; right: number; top: number; bottom: number }
+  const [runner, model, effort] = waitForSettledSample<[Box, Box, Box]>(browser, `(() => {
+    const group = document.querySelector('${group}');
+    if (!group || group.getAttribute('aria-busy') === 'true') return null;
+    const pills = ['runner', 'model', 'effort'].map(name => group.querySelector('[data-slot="' + name + '-pill"]'));
+    if (!pills.every(pill => pill?.checkVisibility())) return null;
+    return pills.map(pill => pill.getBoundingClientRect().toJSON());
+  })()`)
+  for (const [first, next] of [[runner, model], [model, effort]] as const) {
+    if (width < 768) {
+      expect(next.top).toBeGreaterThanOrEqual(first.bottom)
+      expect(next.left).toBeCloseTo(first.left, 0)
+    } else {
+      expect(next.left).toBeGreaterThanOrEqual(first.right)
+      expect(next.top).toBeCloseTo(first.top, 0)
+    }
+  }
+})
+
+it('Start scrolls into view above an overlay keyboard on a phone', () => {
+  openAtWidth(390)
+  const button = `${panel} [aria-label="Start task"]`
+  browser.fill(prompt, 'Run on a phone')
+  try {
+    browser.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, value: innerHeight - 336 });
+      visualViewport.dispatchEvent(new Event('resize'))`)
+    settleVisual(browser, panel, { idle: true })
+    browser.evaluate(`document.querySelector('${button}').scrollIntoView({ block: 'end' })`)
+    const shown = waitForSettledSample(browser, `(() => {
+      const button = document.querySelector('${button}');
+      const box = button.getBoundingClientRect();
+      return { aboveKeys: box.top >= 0 && box.bottom <= visualViewport.height,
+        reachable: button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) };
+    })()`)
+    expect(shown).toEqual({ aboveKeys: true, reachable: true })
+  } finally {
+    browser.evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`)
+  }
 })
 
 it.each([[1024, 768], [390, 844]])('at %i px it is a dialog over a page that is out of use', (width, height) => {
@@ -171,8 +223,7 @@ it.each([[1024, 768], [390, 844]])('at %i px it is a dialog over a page that is 
 it('Start closes the panel, the page stays, and the notice opens the task', async () => {
   openPanel()
   browser.fill(prompt, 'Tell me what the README says.')
-  browser.click(`${panel} [aria-label="Start task"]`)
-  waitForPanel(false)
+  start()
   pathShown(browser, settings)
   browser.click('[data-slot="toast"] [data-slot="toast-action"]')
   const id = pathShown(browser, path => path.includes('/tasks/')).split('/').pop() ?? ''

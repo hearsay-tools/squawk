@@ -537,11 +537,9 @@ describe('the EnginePills row (#724)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
   })
 
-  it.each([1280, 767, 360])('keeps Runner, Model, Effort in the DOM at a %ipx viewport, so focus order is the visual order (#492)', async (innerWidth) => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth })
+  it('keeps Runner, Model, Effort in DOM order in the Agent settings group', async () => {
     const { container } = setup()
     await screen.findByRole('button', { name: /^Runner · / })
     const row = container.querySelector('[data-slot="engine-row"]')!
