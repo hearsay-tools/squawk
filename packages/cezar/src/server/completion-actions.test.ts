@@ -96,17 +96,25 @@ it.each(['head', 'branch', 'repository', 'host', 'closed'] as const)('refuses ch
     : change === 'host' ? { url: 'https://git.example.com/o/r/pulls/12' } : { state: 'closed' });
   await f.coordinator().tick(); expect(f.merge).not.toHaveBeenCalled(); expect(f.store().getRun(f.id)?.archived).toBe(false);
 });
-it.each(['disable', 'continue', 'restore', 'stop', 'branch'] as const)('invalidates intent during an await after %s', async change => {
+it.each(['unchanged', 'disable', 'continue', 'restore', 'stop', 'branch'] as const)('checks intent after a ready PR read: %s', async change => {
   const f = fixture(), c = f.coordinator();
+  const readReady = f.read.getMockImplementation()!;
   f.read.mockImplementationOnce(async () => {
     if (change === 'disable') f.store().updateRun(f.id, { autoMergePr: false });
     if (change === 'continue') setRunStatus(f.store(), f.id, RUN_STATUS.running);
     if (change === 'restore') { f.store().archive.setArchived(f.id, true); f.store().archive.setArchived(f.id, false); }
     if (change === 'stop') c.stop();
     if (change === 'branch') f.store().updateRun(f.id, { branch: 'changed' });
-    return { available: true, mergeState: {} as ForgePrMergeState };
+    return readReady();
   });
-  await c.tick(); expect(f.merge).not.toHaveBeenCalled();
+  await c.tick();
+  expect(f.read).toHaveBeenCalled();
+  if (change === 'unchanged') {
+    expect(f.merge).toHaveBeenCalledOnce();
+    expect(f.store().getRun(f.id)?.archived).toBe(true);
+    return;
+  }
+  expect(f.merge).not.toHaveBeenCalled();
   if (change !== 'disable') expect(f.store().getRun(f.id)?.archived).toBe(false);
 });
 it('does not archive when settings change while a GitHub merge is in flight', async () => {

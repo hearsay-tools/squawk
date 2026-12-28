@@ -46,12 +46,26 @@ it.each(['disable', 'restore', 'stop', 'continue'] as const)('invalidates late n
   });
   await f.coordinator.tick(); expect(f.store.getRun(f.id)?.archived).toBe(false);
 });
-it('defers missing or wrong-repository observations and retries after an outage', async () => {
+it('defers missing or wrong-repository observations and retries after an outage', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-03T00:00:00Z') });
+  onTestFinished(() => { vi.useRealTimers(); });
   const f = fixture();
   f.lookup.mockResolvedValueOnce([{ owner: 'wrong', repo: 'r', number: 42, mergedAt: '2026-01-02T00:00:00.000Z' }]);
   await f.coordinator.tick(); expect(f.store.getRun(f.id)?.archived).toBe(false);
   f.lookup.mockRejectedValueOnce(new Error('offline'));
   await f.coordinator.tick(); expect(f.store.getRun(f.id)?.archived).toBe(false);
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+
+  vi.setSystemTime(Date.now() + 59_999);
+  await f.coordinator.tick();
+  expect(f.lookup).toHaveBeenCalledTimes(2);
+  expect(f.store.getRun(f.id)?.archived).toBe(false);
+
+  vi.setSystemTime(Date.now() + 1);
+  await f.coordinator.tick();
+  expect(f.lookup).toHaveBeenCalledTimes(3);
+  expect(f.store.getRun(f.id)?.archived).toBe(true);
+  expect(f.store.getRun(f.id)?.archiveBlocker).toBeUndefined();
 });
 
 it('treats a GitHub rate limit as a pause: no blocker and no failure backoff', async () => {
