@@ -40,7 +40,7 @@ Read on `main` at `ec614cf37`.
 
 ### 1. One row for a result
 
-A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code ends the line. Lines changed, runner, model and branch show in the open frame, not on the row.
+A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code ends the line. Lines changed, runner, model and branch show in the open frame, not on the row. The headline or error shortens before the pull request, cost or code. On a phone the facts can wrap between items.
 
 ### 2. Hangar: unread results
 
@@ -56,15 +56,15 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 ### 3. Hangar: read results
 
 - Newest finish first, pinned ones on top. Failed results keep the red cross. Cancelled tasks are here too, with their own glyph.
-- A row is a link to the task. Its menu has Pin, Mark unread and Archive. A cancelled task has no Mark unread, because it is never unread. A read failed task is retried in its thread.
-- From a page width of 1,100 px the list is a second column. Below that it follows the unread results.
+- A row is a link to the task. Its menu beside the link has Pin, Mark unread and Archive. Mark unread moves the result to the unread column without replacing the open result or its note. A cancelled task has no Mark unread, because it is never unread. A read failed task is retried in its thread.
+- From a page width of 1,100 px the list is a second column. Below that it follows the unread results. Unread results come first in the reading and tab order at every width.
 - **Search and Filter** stand over the list and also narrow the unread results. The filters are those of today: origin in a project; origin, host, project, tag, status and workflow on All projects. A filter never changes the heading or the count in the bar.
-- **Archive read results** archives what the list shows as read, never an unread result, and offers Undo. As today, a task with a card answer that is not delivered yet stays in the list.
-- **Archive** opens the archived tasks in today's table, with its grouping, columns and paging.
+- **Archive read results** archives what the list shows as read, never an unread result, and offers Undo. It stands beside **Read results** on a desktop and in the menu beside search on a phone. The page sends the ids in batches of at most 1,000 per project. After claiming each family, the server checks again that the task is still read and eligible. A new unread finish, an open card or a card answer not yet delivered keeps the task out of the action.
+- **Archive** beside **Read results** opens the archive (`?archived=1`), with its table, grouping, columns and paging. The archive shows **Archived** with the total and a **Results** link back. A count of **200+** means that the total is not known yet.
 
 ### 4. Hangar: all projects and other hosts
 
-The page is the same. Results of other connected hosts come after those of this host under "On other hosts", because the count in the bar leaves them out. An action goes to the host that owns the task. While that host is offline the actions are off and the row says so.
+The page is the same. Results of other connected hosts come after those of this host under "On other hosts", because the count in the bar leaves them out. An action goes to the host that owns the task. While that host is offline the actions are off and the row says so. **Archive read results** skips offline hosts. It sends each host and project its own requests in order. One notice names any failures and offers one Undo for all the tasks the servers confirmed, including their pins. It counts only the returned task ids, not their workers.
 
 ### 5. Tower loses its Failed section
 
