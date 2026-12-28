@@ -20,12 +20,13 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cssRules } from '@/test/css-rules'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import type { ApiRun, Capabilities, RunStatus, StepState } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
 import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contract/cockpit-items'
@@ -270,13 +271,18 @@ describe('simplified header (hearsay-tools/cezarion#1333)', () => {
 
   it('has the task list button before the title on desktop, and says if the list is open', () => {
     stubFetch()
+    const previous = localStorage.getItem(THREAD_TASK_LIST_STORAGE_KEY)
+    onTestFinished(() => {
+      if (previous === null) localStorage.removeItem(THREAD_TASK_LIST_STORAGE_KEY)
+      else localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, previous)
+    })
+    localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, 'closed')
     renderHeader(run('done'))
     const toggle = screen.getByRole('button', { name: 'Task list' })
     expect(toggle.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const before = toggle.getAttribute('aria-expanded')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(toggle)
-    expect([before, toggle.getAttribute('aria-expanded')].sort()).toEqual(['false', 'true'])
-    localStorage.clear()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
   })
 
   it('names the branch of the task, and nothing for a task without one', () => {
@@ -423,12 +429,6 @@ describe('action bar visibility per status (the legacy rules, rendered)', () => 
     for (const row of menu.querySelectorAll('[role="menuitem"]')) expect(row.querySelector('svg')).not.toBeNull()
     expect([...menu.querySelectorAll('[data-variant="destructive"]')].map(el => el.getAttribute('data-action'))).toEqual(['delete-task'])
     expect(menu.textContent).not.toMatch(/Archive when Done|Auto-merge PR|Allow Squawk workers|Allow task messaging/)
-  })
-
-  it('VS Code is absent everywhere — the open-in-editor endpoint does not exist yet (R5)', () => {
-    stubFetch()
-    renderHeader(run('done'))
-    expect(screen.queryByRole('button', { name: /vs code/i })).toBeNull()
   })
 
   it('the mobile kebab is there for every status, holding the same actions', () => {
@@ -614,6 +614,7 @@ describe('actions hit their endpoints', () => {
   })
 
   it('the delete confirm button stays "Delete task" even for a long task name, which appears in the description instead (#403)', async () => {
+    stubFetch()
     const longTitle = 'create a github issue for saving unsuccessfully finished tasks automatically'
     renderHeader(run('failed', { titleSummary: longTitle }))
     fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
@@ -748,6 +749,16 @@ describe('Open in… menu — agent CLI resume labeling (#402)', () => {
     fireEvent.click(trigger)
     return screen.findByRole('region', { name: 'Open task worktree in…' })
   }
+
+  it.each([true, false])('offers VS Code in the worktree chooser only when advertised: %s', async advertised => {
+    const targets = [{ id: 'idea', label: 'IntelliJ IDEA', icon: 'idea' }]
+    if (advertised) targets.push({ id: 'vscode', label: 'VS Code', icon: 'vscode' })
+    stubFetch({ '/api/v1/open-targets': () => jsonResponse({ targets }) })
+    renderHeader(run('done', { worktreePath: '/tmp/wt' }))
+    const chooser = within(await openMenu())
+    await chooser.findByRole('button', { name: 'IntelliJ IDEA' })
+    expect(chooser.queryByRole('button', { name: 'VS Code' }) !== null).toBe(advertised)
+  })
 
   it('labels the CLI matching the run\'s own runner "(resume)"; a foreign CLI stays plain', async () => {
     stubFetch({
