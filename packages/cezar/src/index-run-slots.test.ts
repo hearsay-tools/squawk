@@ -32,7 +32,9 @@ it.each(commands)('%s %j initializes process services before its handler', async
   const slots = await import('./runs/removal-slots.ts');
   const runners = await import('./core/runner-registry.ts');
   const { BUILT_IN_RUNNER_IDS } = await import('./core/built-in-runner-ids.testkit.ts');
-  const check = () => {
+  const calls: string[] = [];
+  const check = (handler: string) => {
+    calls.push(handler);
     expect(slots.runSlotsSealed()).toBe(true);
     expect(runners.registeredRunners().map(runner => runner.id)).toEqual([...BUILT_IN_RUNNER_IDS]);
   };
@@ -44,23 +46,26 @@ it.each(commands)('%s %j initializes process services before its handler', async
       worker: ['./features/workers/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
     };
     const [path, name] = modules[command]!;
-    const handler = async () => { check(); return 0; };
+    const handler = async () => { check(command); return 0; };
     vi.doMock(path, () => ({ [name]: handler }));
     const { runSubcommand } = await import('./subcommands.ts');
     expect(await runSubcommand([command, ...args], {})).toBe(0);
     vi.doUnmock(path);
   } else {
     const { defaultCliDeps, main } = await import('./cli-dispatch.ts');
-    const handler = async () => { check(); };
     await main({ ...defaultCliDeps,
       process: { argv: ['/bin/node', '/bin/hsq', command], env: {}, cwd: () => '/work', exitCode: undefined } as typeof defaultCliDeps.process,
       console: { log: vi.fn(), error: vi.fn() } as unknown as typeof defaultCliDeps.console, readOwnVersion: () => '0',
       resolveCliHome: () => ({}) as never, prepareOperatorHome: home => home,
       runSubcommand: async () => undefined, getRepoInfo: async () => null,
-      serveCommand: handler, runCommand: handler, initCommand: handler, serverCommand: handler,
-      runProjectsCommand: async () => { check(); return 0; },
+      serveCommand: async () => check('serve'),
+      runCommand: async () => check('run'),
+      initCommand: async () => check('init'),
+      serverCommand: async mode => check(`server-${mode}`),
+      runProjectsCommand: async () => { check('projects'); return 0; },
     });
   }
+  expect(calls).toEqual([command]);
 });
 
 it.each([

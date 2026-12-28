@@ -234,7 +234,9 @@ describe('boot, HTTP, WebSocket, CLI and task execution without the Reports feat
     });
     expect(processStub.exitCode).toBe(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('unknown command: webhook'));
-    expect(log).toHaveBeenCalledWith(expect.not.stringContaining('hsq webhook'));
+    const help = log.mock.calls.flat().join('\n');
+    expect(help).toContain('hsq run');
+    expect(help).not.toContain('hsq webhook');
 
     const { clearProjectProbeCache, registerProject } = await import('../workspace/projects.ts');
     const { mergeWriteWorkspaceConfig } = await import('../workspace/config.ts');

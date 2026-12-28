@@ -93,13 +93,13 @@ function contextsFor(ownership: CockpitOwnership | undefined, ...projects: Array
   return contexts;
 }
 
-function cliDeps(root: string, args: string[]) {
+function cliDeps(root: string, args: string[], journal: string) {
+  const checkJournal = async () => { expect(existsSync(journal)).toBe(false); };
   return { ...defaultCliDeps, process: { argv: ['/bin/node', '/bin/cez', ...args, '--repo', root], env: {}, cwd: () => root, exitCode: undefined as number | undefined },
     console: { log: vi.fn(), error: vi.fn() }, productEnv: () => undefined, resolveCliHome: () => testHome(), prepareOperatorHome: () => testHome(),
     runSubcommand: vi.fn().mockResolvedValue(undefined), getRepoInfo: vi.fn().mockResolvedValue(null),
     runProjectsCommand: vi.fn().mockResolvedValue(0), readOwnVersion: () => '1.2.3', serveCommand: vi.fn(), serverCommand: vi.fn(),
-    runCommand: vi.fn(async () => { expect(existsSync(join(root, '.ai/squawk-migration.json'))).toBe(false); }),
-    initCommand: vi.fn(), initWorkspace: vi.fn().mockResolvedValue(undefined) };
+    runCommand: vi.fn(checkJournal), initCommand: vi.fn(checkJournal), initWorkspace: vi.fn().mockResolvedValue(undefined) };
 }
 
 function serve(root: string) {
@@ -242,7 +242,7 @@ describe('early recovery of an unfinished project migration', () => {
 
   it.each([['run', 'a task'], ['init']])('finishes the journal before the CLI command %s reads the project', async (...args) => {
     const { root, journal } = journaled();
-    const deps = cliDeps(root, args);
+    const deps = cliDeps(root, args, journal);
     await main(deps as unknown as CliDeps);
     expect(existsSync(journal)).toBe(false);
     expect(args[0] === 'run' ? deps.runCommand : deps.initCommand).toHaveBeenCalledTimes(1);
@@ -274,7 +274,7 @@ describe('a journal that cannot finish', () => {
     const { listener, done } = serve(root);
     await expect(done).rejects.toThrow(failure(journal, root));
     expect(listener).not.toHaveBeenCalled();
-    await expect(main(cliDeps(root, ['run', 'x']) as unknown as CliDeps)).rejects.toThrow(failure(journal, root));
+    await expect(main(cliDeps(root, ['run', 'x'], journal) as unknown as CliDeps)).rejects.toThrow(failure(journal, root));
 
     const boot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-recovery-boot-'));
     roots.push(boot);
