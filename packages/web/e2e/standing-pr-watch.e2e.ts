@@ -233,49 +233,33 @@ afterAll(async () => {
 })
 
 describe('Standing PR Watch cockpit UI (S4)', () => {
-  it('renders Waiting for feedback, Pending Finish, and live watch facts under Activity Waiting outside across desktop and mobile light/dark', () => {
+  it('keeps watch facts on Holding rows and a running watch in Running in both themes and widths', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/working`)
+    const list = '[data-slot="flight-list"]'
+    const detail = `[data-slot="flight-row"][data-run-id="${ids.feedbackRun}"] [data-slot="flight-detail"]`
+    const pending = `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"] [data-slot="flight-detail"]`
+    const watched = `[data-slot="flight-row"][data-run-id="${ids.runningWatchRun}"] [data-slot="watching-pr-pill"]`
     const summary = waitForSettledSample(browser, `(() => {
-      const outside = document.querySelector('[data-slot="activity-outside"]');
-      const working = document.querySelector('[data-slot="activity-working"]');
-      const attention = document.querySelector('[data-slot="activity-attention"]');
-      const fb = outside?.querySelector('[data-activity-row="${ids.feedbackRun}"]');
-      const pf = outside?.querySelector('[data-activity-row="${ids.pendingFinishRun}"]');
-      const rt = working?.querySelector('[data-activity-row="${ids.runningWatchRun}"]');
-      if (!outside || !working || !fb || !pf || !rt) return null;
-      return {
-        fbRung: fb.getAttribute('data-rung'), fbVerb: fb.querySelector('[data-slot="activity-verb"]')?.textContent?.trim(),
-        fbMain: fb.querySelector('[data-slot="activity-main"]')?.textContent?.trim(),
-        fbFacts: fb.querySelector('[data-slot="activity-watch-facts"]')?.textContent?.trim(),
-        pfPending: pf.getAttribute('data-pending-finish'), pfVerb: pf.querySelector('[data-slot="activity-verb"]')?.textContent?.trim(),
-        pfMain: pf.querySelector('[data-slot="activity-main"]')?.textContent?.trim(),
-        pfPill: pf.querySelector('[data-slot="pending-finish-pill"]')?.textContent?.trim(),
-        pfFacts: pf.querySelector('[data-slot="activity-watch-facts"]')?.textContent?.trim(),
-        runningPill: rt.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
-        hasQueue: attention !== null,
-      };
-    })()`) as Record<string, string | boolean>
-
-    expect(summary).toMatchObject({ fbRung: 'waiting-for-feedback', fbVerb: 'Waiting for feedback', pfPending: 'true', pfVerb: 'Waiting for merge', pfPill: 'Will finish on merge', runningPill: 'Watching PR #5194', hasQueue: false })
-    expect(String(summary.fbMain)).toContain('PR #5191')
-    expect(String(summary.fbFacts)).toContain('Changes requested')
-    expect(String(summary.fbFacts)).toContain('2 unresolved')
-    expect(String(summary.pfMain)).toContain('PR #5192')
-    expect(String(summary.pfFacts)).toContain('In merge queue')
-    expect(String(summary.pfFacts)).toContain('Approved')
-
+      const fb = document.querySelector('${detail}'), pf = document.querySelector('${pending}'), rt = document.querySelector('${watched}');
+      if (!fb || !pf || !rt || !fb.textContent.includes('unresolved') || !pf.textContent.includes('Approved')) return null;
+      const group = el => el.closest('section').querySelector('h2').textContent;
+      return { feedback: fb.textContent, pending: pf.textContent, watching: rt.textContent, groups: [fb, pf, rt].map(group) };
+    })()`) as { feedback: string; pending: string; watching: string; groups: string[] }
+    expect(summary.groups).toEqual([expect.stringContaining('Holding'), expect.stringContaining('Holding'), expect.stringContaining('Running')])
+    for (const text of ['Waiting for feedback', 'PR #5191', 'Changes requested', '2 unresolved']) expect(summary.feedback).toContain(text)
+    for (const text of ['Waiting for merge', 'PR #5192', 'Will finish on merge', 'In merge queue', 'Approved']) expect(summary.pending).toContain(text)
+    expect(summary.watching).toBe('Watching PR #5194')
     for (const theme of ['dark', 'light'] as const) {
-      snap(`activity-desktop-${theme}`, '[data-slot="activity-outside"]', theme)
-      assertNoOverflow(`activity-desktop-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' })
-      expect((browser.evaluate(contrastSampleExpression(`[data-activity-row="${ids.feedbackRun}"] [data-slot="activity-watch-facts"]`)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
-      expect((browser.evaluate(contrastSampleExpression(`[data-activity-row="${ids.runningWatchRun}"] [data-slot="watching-pr-pill"]`)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
+      snap(`flight-desktop-${theme}`, list, theme)
+      assertNoOverflow(`flight-desktop-${theme}`, { list })
+      for (const target of [detail, watched]) expect((browser.evaluate(contrastSampleExpression(target)) as ContrastSample).ratio).toBeGreaterThanOrEqual(4.5)
     }
     browser.setViewport(360, 640)
-    for (const theme of ['dark', 'light'] as const) { snap(`activity-mobile-${theme}`, '[data-slot="activity-outside"]', theme); assertNoOverflow(`activity-mobile-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' }) }
+    for (const theme of ['dark', 'light'] as const) { snap(`flight-mobile-${theme}`, list, theme); assertNoOverflow(`flight-mobile-${theme}`, { list }) }
   })
 
-  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you states in Working table and the task list', () => {
+  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you states in the workspace list and task list', () => {
     browser.setViewport(1440, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.feedbackRun}`)
     const listRows = waitForSettledSample(browser, `(() => {
@@ -295,23 +279,23 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
 
     browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
-      const row = (id) => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]');
+      const row = (id) => document.querySelector('[data-slot="flight-row"][data-run-id="' + id + '"]');
       const fb = row('${ids.feedbackRun}'), pf = row('${ids.pendingFinishRun}'), rw = row('${ids.runningWatchRun}');
       if (!fb || !pf || !rw) return null;
       return {
         fbText: fb.textContent, fbTone: fb.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
-        fbHasPillSlot: Boolean(fb.querySelector('[data-slot="pill"]')),
-        pfPill: pf.querySelector('[data-slot="pill"][data-pending-finish="true"]')?.textContent?.trim(),
+        fbState: fb.querySelector('[role="img"]')?.getAttribute('aria-label'),
+        pfText: pf.querySelector('[data-slot="flight-detail"]')?.textContent,
         rwPill: rw.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
       };
     })()`) as Record<string, string | boolean>
 
-    expect(rows).toMatchObject({ fbTone: 'running', fbHasPillSlot: true, pfPill: 'Will finish on merge', rwPill: 'Watching PR #5194' })
+    expect(rows).toMatchObject({ fbTone: 'running', fbState: expect.stringContaining('Waiting for feedback'), pfText: expect.stringContaining('Will finish on merge'), rwPill: 'Watching PR #5194' })
     expect(String(rows.fbText)).toContain('Waiting for feedback')
 
-    for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
+    for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)
-    const mobilePendingFinishRow = `[data-task-table="true"][data-density="card"] [data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`
+    const mobilePendingFinishRow = `[data-slot="flight-list"] [data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]`
     browser.waitForFunction(`Boolean(document.querySelector(${JSON.stringify(mobilePendingFinishRow)}))`)
     for (const theme of ['dark', 'light'] as const) {
       snap(`tasks-mobile-${theme}`, mobilePendingFinishRow, theme)
@@ -373,7 +357,7 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
 
     browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
-      const row = (id) => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]');
+      const row = (id) => document.querySelector('[data-slot="flight-row"][data-run-id="' + id + '"]');
       const green = row('${ids.greenWatchRun}'), pending = row('${ids.pendingChecksRun}');
       if (!green || !pending || !pending.textContent.includes('Waiting for CI')) return null;
       return { green: green.textContent, pending: pending.textContent };
@@ -381,7 +365,7 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     expect(rows.green).toContain('Watching PR #5195')
     expect(rows.green).not.toContain('Waiting for feedback')
     expect(rows.pending).toContain('Waiting for CI')
-    for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-task-row="true"][data-run-id="${ids.greenWatchRun}"]`, theme)
+    for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-slot="flight-row"][data-run-id="${ids.greenWatchRun}"]`, theme)
 
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.greenWatchRun}/overview`)
     browser.waitForFunction(`Boolean(document.querySelector(${JSON.stringify(WAIT_ROW)}))`)
