@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from '@/lib/project-router'
 
 import { createRun, putUiState } from '@/api/client'
+import { useQueryScope } from '@/api/project-scope-context'
 import { useRunnerSkills, queryKeys, useUiState } from '@/api/queries'
 import type { GithubItem, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
@@ -196,10 +197,11 @@ export function HandToAgent({
     // not on every render that rebuilds the skills array.
   }, [autoText, base])
 
+  const projectId = useQueryScope()
   const start = useMutation({
     mutationFn: async () => {
       if (!resolved.canRun || missingSkills) return null
-      return createRun(githubRunBody(item, workflow, validSkills, prompt, engineRunBody(resolved)))
+      return createRun(githubRunBody(item, workflow, validSkills, prompt, engineRunBody(resolved)), projectId)
     },
     onSuccess: (created) => {
       if (created === null) return

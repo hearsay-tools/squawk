@@ -2,10 +2,10 @@ import './task-flows.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
 import { GripVerticalIcon, XIcon } from '@/components/design-icons'
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 
 import { ApiError, createWorkflow } from '@/api/client'
-import { queryKeys } from '@/api/queries'
+import { useQueryScope } from '@/api/project-scope-context'
 import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import {
   AlertDialog,
@@ -45,7 +45,7 @@ import { moveStep, planTaskLine, removeStep, stepHint, type PendingPlan } from '
  */
 export interface PlanReviewProps {
   plan: PendingPlan
-  /** True while ▶ Start's POST is in flight. */
+  /** True while ▶ Start's POST is in flight: the plan cannot change until it ends. */
   starting: boolean
   /** Provider status has confirmed at least one backend can start the reviewed plan. */
   startAvailable: boolean
@@ -55,6 +55,8 @@ export interface PlanReviewProps {
   onStart: () => void
   /** Also fired by Escape and the ×. The parent keeps the draft — discard loses nothing. */
   onDiscard: () => void
+  /** The section, for a host that puts the focus back in the review. */
+  ref?: RefObject<HTMLElement | null>
 }
 
 export function PlanReview({
@@ -66,16 +68,18 @@ export function PlanReview({
   onStepsChange,
   onStart,
   onDiscard,
+  ref,
 }: PlanReviewProps) {
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
-  const reviewRef = useRef<HTMLElement>(null)
+  const ownRef = useRef<HTMLElement>(null)
+  const reviewRef = ref ?? ownRef
   const titleId = useId()
   useEffect(() => {
     reviewRef.current?.focus({ preventScroll: true })
-    const main = reviewRef.current?.closest('[data-slot="main"]')
+    const main = reviewRef.current?.closest('[data-slot="main"], [data-slot="new-task-panel-body"]')
     if (main) main.scrollTop = 0
-  }, [])
+  }, [reviewRef])
 
   const endDrag = () => {
     setDragIndex(null)
@@ -99,10 +103,10 @@ export function PlanReview({
         data-slot="plan-review"
         className="flex flex-col outline-none"
         onKeyDown={(event) => {
-          // Nested Save/Overwrite dialogs own Escape; their portal events must not
-          // discard the reviewed plan when the user only meant to close that dialog.
-          if (event.key !== 'Escape' || event.defaultPrevented ||
-            (event.target as HTMLElement).closest('[role="dialog"], [role="alertdialog"]')) return
+          // The Save and Overwrite dialogs own Escape. They are in a portal, so React sends their
+          // events here, but they are not inside this element.
+          if (starting || event.key !== 'Escape' || event.defaultPrevented ||
+            !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           onDiscard()
         }}
@@ -116,7 +120,8 @@ export function PlanReview({
               type="button"
               onClick={onDiscard}
               aria-label="Discard the plan"
-              className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              disabled={starting}
+              className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <XIcon aria-hidden="true" className="size-4" />
             </button>
@@ -150,7 +155,7 @@ export function PlanReview({
                 key={step.id}
                 data-slot="plan-step"
                 data-step-id={step.id}
-                draggable
+                draggable={!starting}
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(event) => {
                   event.preventDefault()
@@ -206,7 +211,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-up"
                     aria-label={`Move step ${index + 1} up`}
-                    disabled={index === 0}
+                    disabled={starting || index === 0}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index - 1))}
                   >
@@ -218,7 +223,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-down"
                     aria-label={`Move step ${index + 1} down`}
-                    disabled={index === plan.steps.length - 1}
+                    disabled={starting || index === plan.steps.length - 1}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index + 1))}
                   >
@@ -230,6 +235,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-remove"
                     aria-label={`Remove step ${index + 1}`}
+                    disabled={starting}
                     className="text-muted-foreground hover:text-semantic-red"
                     onClick={() => onStepsChange(removeStep(plan.steps, index))}
                   >
@@ -264,8 +270,8 @@ export function PlanReview({
             <PlayIcon aria-hidden="true" className="size-3.5" />
             {starting ? 'Starting…' : 'Start'}
           </Button>
-          <SaveAsChain steps={plan.steps} disabled={empty} />
-          <Button type="button" variant="outline" onClick={onDiscard}>
+          <SaveAsChain steps={plan.steps} disabled={empty} review={reviewRef} />
+          <Button type="button" variant="outline" disabled={starting} onClick={onDiscard}>
             Discard
           </Button>
         </div>
@@ -283,8 +289,10 @@ export function PlanReview({
  * saves; a 409 (`exists`) opens the overwrite confirm and a Yes retries with `overwrite: true`.
  * The review stays open afterwards — saving and starting are independent decisions.
  */
-function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: boolean }) {
+function SaveAsChain({ steps, disabled, review }: { steps: WorkflowStepDef[]; disabled: boolean; review: RefObject<HTMLElement | null> }) {
+  const button = useRef<HTMLButtonElement>(null)
   const queryClient = useQueryClient()
+  const projectId = useQueryScope()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
@@ -299,10 +307,10 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
         name: trimmed,
         steps,
         ...(overwrite ? { overwrite: true } : {}),
-      })
+      }, projectId)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The picker on /new lists workflows from this cache — the new chain must appear.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: [projectId, 'workflows'] })
       setConfirmOverwrite(false)
       setOpen(false)
       setName('')
@@ -320,6 +328,7 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
   return (
     <>
       <Button
+        ref={button}
         type="button"
         variant="outline"
         data-slot="plan-save"
@@ -330,7 +339,14 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
       </Button>
 
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : setOpen(false))}>
-        <DialogContent data-slot="plan-save-dialog" className="sm:max-w-sm" showCloseButton={false}>
+        <DialogContent
+          data-slot="plan-save-dialog" className="sm:max-w-sm" showCloseButton={false}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const target = button.current?.disabled ? review.current : button.current
+            target?.focus()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Save as chain</DialogTitle>
             <DialogDescription>

@@ -48,6 +48,22 @@ describe('useBareKeys', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
+  it('acts beside the New task panel, and inside it leaves every key but New task to the form', () => {
+    const open = vi.fn()
+    const newTask = vi.fn()
+    renderHook(() => { useBareKeys({ 'project-switch': open, 'new-task': newTask }) })
+    page('<button>Page</button><section role="region" data-slot="new-task-panel"><button>Form</button></section>')
+    const [beside, inside] = document.querySelectorAll('button')
+    for (const key of ['p', 'c']) fireEvent.keyDown(inside!, { key })
+    expect([open.mock.calls.length, newTask.mock.calls.length]).toEqual([0, 1])
+    fireEvent.keyDown(beside!, { key: 'p' })
+    expect(open).toHaveBeenCalledTimes(1)
+    // Over the page it is a dialog, and holds the keys like every other one.
+    document.querySelector('section')!.setAttribute('role', 'dialog')
+    fireEvent.keyDown(beside!, { key: 'p' })
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
   it('does nothing while an overlay is open, and works again when it closes', () => {
     const open = listen()
     page('<div role="menu" data-state="open"></div>')
@@ -72,7 +88,7 @@ describe('a page with unsaved input', () => {
   const notices = () => screen.queryAllByRole('status').map((notice) => notice.textContent)
   afterEach(() => { run.mockClear(); act(resetToasts) })
 
-  it.each(['1', '2', '3', '4', 'c', 'j', 'k'])('%s would leave it: it stays and one notice says why, until the input is saved', (key) => {
+  it.each(['1', '2', '3', '4', 'j', 'k'])('%s would leave it: it stays and one notice says why, until the input is saved', (key) => {
     const { rerender } = listen()
     press(key)
     press(key)
@@ -86,7 +102,7 @@ describe('a page with unsaved input', () => {
     expect(notices()).toEqual([])
   })
 
-  it.each(['p', '['])('%s stays on the page, so it runs with no notice', (key) => {
+  it.each(['p', '[', 'c'])('%s stays on the page, so it runs with no notice', (key) => {
     listen()
     press(key)
     expect(run).toHaveBeenCalledTimes(1)
@@ -136,10 +152,10 @@ it('only Tower keeps drafts on J and K, and each press reaches just one list', (
   const station = vi.fn()
   renderHook(() => {
     useUnsentDraft(true)
-    useBareKeys({ 'next-item': tower, 'previous-item': tower, 'station-1': station, 'new-task': station }, 'tower')
+    useBareKeys({ 'next-item': tower, 'previous-item': tower, 'station-1': station }, 'tower')
     useBareKeys({ 'next-item': task, 'previous-item': task })
   })
-  for (const key of ['j', 'k', '1', 'c']) fireEvent.keyDown(document.body, { key })
+  for (const key of ['j', 'k', '1']) fireEvent.keyDown(document.body, { key })
   expect(tower).toHaveBeenCalledTimes(2)
   expect(station).not.toHaveBeenCalled()
   expect(task).not.toHaveBeenCalled()

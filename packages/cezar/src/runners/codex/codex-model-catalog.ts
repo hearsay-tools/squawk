@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { z, type ModelOption } from '@hearsay-tools/squawk/plugin';
-import { readNdjson } from '@hearsay-tools/squawk/plugin/runtime';
+import { z, type EffortLevel, type ModelOption } from '@hearsay-tools/squawk/plugin';
+import { parseEffort, readNdjson } from '@hearsay-tools/squawk/plugin/runtime';
 import {
   CodexAppServerRpc,
   endCodexAppServer,
@@ -21,6 +21,7 @@ const modelSchema = z.object({
   displayName: z.string().optional(),
   description: z.string().optional(),
   hidden: z.boolean().optional(),
+  supportedReasoningEfforts: z.unknown().optional(),
 }).passthrough();
 
 const pageSchema = z.object({
@@ -108,10 +109,12 @@ async function discoverPages(rpc: CodexAppServerRpc): Promise<ModelOption[]> {
       if (!id || model.hidden || ids.has(id)) continue;
       if (models.length >= MAX_MODELS) throw new Error('Codex model discovery exceeded the size limit');
       ids.add(id);
+      const effortLevels = parseSupportedReasoningEfforts(model.supportedReasoningEfforts);
       models.push({
         id,
         label: model.displayName?.trim() || id,
         description: model.description ?? '',
+        ...(effortLevels !== undefined ? { effortLevels } : {}),
       });
     }
 
@@ -125,4 +128,21 @@ async function discoverPages(rpc: CodexAppServerRpc): Promise<ModelOption[]> {
   }
 
   throw new Error('Codex model discovery exceeded the page limit');
+}
+
+function extractReasoningEffort(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return entry;
+  if (typeof entry !== 'object' || entry === null) return undefined;
+  const value = (entry as { reasoningEffort?: unknown }).reasoningEffort;
+  return typeof value === 'string' ? value : undefined;
+}
+
+function parseSupportedReasoningEfforts(raw: unknown): EffortLevel[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const levels: EffortLevel[] = [];
+  for (const entry of raw) {
+    const level = parseEffort(extractReasoningEffort(entry));
+    if (level && !levels.includes(level)) levels.push(level);
+  }
+  return levels;
 }

@@ -2,6 +2,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { useLocation, useNavigationType } from 'react-router'
 
 import { scrollRootOf } from '@/lib/scroll-root'
+import { usePageEntryKey } from '@/lib/new-task-panel'
 
 /**
  * What the Files view keeps after it unmounts, so a return from the reader reopens it where the
@@ -36,7 +37,7 @@ export const FolderMemoryContext = createContext<FolderMemory | null>(null)
  *  that entry's snapshot. A pushed selection keeps the mounted tree and records it as the new
  *  entry's state. (Adjusting state during render: React's pattern for state derived from props.) */
 export function useFilesViewGeneration(): number {
-  const { key } = useLocation()
+  const key = usePageEntryKey()
   const popped = useNavigationType() === 'POP'
   const [view, setView] = useState({ key, generation: 0 })
   if (view.key === key) return view.generation
@@ -57,7 +58,8 @@ export function useFilesViewGeneration(): number {
 export function useFilesViewMemory(runId: string, rootSettled: boolean): { tree: RefObject<HTMLElement | null>; folders: FolderMemory } {
   const tree = useRef<HTMLElement | null>(null)
   const location = useLocation()
-  const returnKey = useNavigationType() === 'POP' ? location.key : restoreKeyOf(location.state)
+  const entry = usePageEntryKey()
+  const returnKey = useNavigationType() === 'POP' ? entry : restoreKeyOf(location.state)
   const [arrival] = useState(() => {
     const saved = returnKey ? snapshots.get(returnKey) : undefined
     return saved?.runId === runId ? saved : null
@@ -69,8 +71,8 @@ export function useFilesViewMemory(runId: string, rootSettled: boolean): { tree:
 
   const record = useCallback(() => {
     if (!restored.current) return
-    snapshots.set(location.key, { runId, folders: new Set(open.current), tree: tree.current?.scrollTop ?? 0, scroller: scrollRootOf(tree.current)?.scrollTop ?? 0 })
-  }, [location.key, runId])
+    snapshots.set(entry, { runId, folders: new Set(open.current), tree: tree.current?.scrollTop ?? 0, scroller: scrollRootOf(tree.current)?.scrollTop ?? 0 })
+  }, [entry, runId])
 
   const folders = useMemo<FolderMemory>(() => ({
     isOpen: path => open.current.has(path),

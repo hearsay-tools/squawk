@@ -10,6 +10,8 @@ export const GROUND_BUTTON = `${BAR} [data-slot="ground-button"]`
 export const GROUND_MENU = '[role="menu"]:has([data-slot="ground-group"])'
 export const BAR_NEW_TASK = `${BAR} [data-bar-item="new-task"]`
 export const BAR_SEARCH = `${BAR} [data-slot="bar-search"]`
+/** New task opens here, beside the page. */
+export const NEW_TASK_PANEL = '[data-slot="new-task-panel"]'
 /** The list beside a thread. It is open by default from 1404 px. */
 export const TASK_LIST = '[data-slot="thread-task-list"]'
 

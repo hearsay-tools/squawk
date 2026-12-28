@@ -7,6 +7,7 @@ import { HomeRecoveryController } from './components/home-recovery-controller'
 import { createQueryClient } from './api/query-client'
 import { attachQueryIdle } from './lib/cez-idle'
 import { getActiveHostId, getRouterBasename } from './lib/host-context'
+import { NewTaskPanelRouter } from './lib/new-task-panel'
 import { ProjectRouteMatcherContext } from './lib/project-route-matcher'
 import { AppErrorBoundary } from './components/app-error-boundary'
 import { AppShellContainer } from './components/app-shell-container'
@@ -18,6 +19,7 @@ import { RunNotifications } from './components/run-notifications'
 import { ThemeProvider } from './components/theme-provider'
 import { Toaster } from './components/ui/toaster'
 import { AppRoutes, matchProjectRoute } from './routes'
+import { NewTaskPanelForm } from './routes/new-task'
 
 /** Real URLs, no basename: the cockpit is always mounted at the origin root, and the server
  *  serves index.html for every non-/api GET (src/server/static-ui.ts), so a deep link like
@@ -67,16 +69,18 @@ export function App() {
                   {/* The project switch (rail, ⌘K) and the location memory match remembered pages
                       against the router's own table; they get the matcher here so they do not
                       import the route tree. */}
-                  <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
-                    <LastLocationController />
-                    <ReferenceStatusRegistry>
-                      <AppShellContainer>
-                        <AppRoutes />
-                      </AppShellContainer>
-                    </ReferenceStatusRegistry>
-                  </ProjectRouteMatcherContext.Provider>
-                  {/* One toast outlet for the whole app — `toast()` is a module-level call. */}
-                  <Toaster />
+                  <NewTaskPanelRouter>
+                    <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+                      <LastLocationController />
+                      <ReferenceStatusRegistry>
+                        <AppShellContainer newTaskForm={NewTaskPanelForm}>
+                          <AppRoutes />
+                        </AppShellContainer>
+                      </ReferenceStatusRegistry>
+                    </ProjectRouteMatcherContext.Provider>
+                    {/* One toast outlet for the whole app — `toast()` is a module-level call. */}
+                    <Toaster />
+                  </NewTaskPanelRouter>
                 </BrowserRouter>
               </GlobalEventsProvider>
             </HostBoundary>

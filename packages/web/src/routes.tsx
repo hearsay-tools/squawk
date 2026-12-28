@@ -27,7 +27,6 @@ import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { GithubLayout } from './routes/github/github-sidebar'
 import { NewTaskRoute } from './routes/new-task'
-import { migrateLegacyBootDraft } from './routes/new-task-draft'
 import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
 import { GitLayout } from './routes/repo-git/git-sidebar'
@@ -213,9 +212,6 @@ function ProjectScopeRoute() {
   } else if (!projects.isError) {
     return <ScopeResolving />
   }
-
-  const bootProject = projects.data !== undefined ? projects.data.bootProject : health.data?.bootProject
-  if (bootProject !== undefined) migrateLegacyBootDraft(bootProject)
 
   return (
     <ProjectScopeProvider projectId={projectId}>

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ArrowLeftIcon } from '@/components/design-icons'
 import { useLeaveReader } from '@/routes/task-git/report-reader'
 import type { ListDetailItem, ListDetailScreenProps } from './public'
+import { usePageHistory } from '@/lib/new-task-panel'
 
 type Detail<T extends ListDetailItem> = { item: T; config: ListDetailScreenProps<T>; base: readonly string[]; reader?: boolean }
 
@@ -41,10 +42,11 @@ export function DetailBody<T extends ListDetailItem>({ item, config, base, reade
 export function ReaderBack() {
   const leave = useLeaveReader()
   const location = useLocation()
+  const { isFirst } = usePageHistory()
   const navigate = useNavigate()
   const back = () => {
     // A cold reader has no previous list. Keep the route and filters, dropping only its selection.
-    if (location.key !== 'default' && window.history.state?.idx !== 0) return leave()
+    if (!isFirst()) return leave()
     const params = new URLSearchParams(location.search)
     params.delete('reader')
     void navigate({ pathname: location.pathname, search: params.toString() }, { replace: true })

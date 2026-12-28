@@ -8,7 +8,7 @@ import { Link } from '@/lib/project-router'
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
-import { queryKeys } from '@/api/queries'
+import { useQueryScope } from '@/api/project-scope-context'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
@@ -169,7 +169,6 @@ export function ExecutionSettings({
   inheritedWakeLimit,
   selectedWorkflow,
   options,
-  completionDisabled,
 }: {
   engine: Engine
   draft: NewTaskDraft
@@ -181,7 +180,6 @@ export function ExecutionSettings({
   inheritedWakeLimit: WakeLimit
   selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
-  completionDisabled: boolean
 }) {
   const workflowSpawnGrant = selectedWorkflow?.spawnGrant
   const { displayRunner } = engine
@@ -224,8 +222,8 @@ export function ExecutionSettings({
           />
           {optionRows(options, 'run')}
         </div>
-        <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
-        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations}>
+        <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} />
+        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} workers={workers} conversations={conversations}>
           {workers === 'available' && workflowSpawnGrant ? (
             <p
               data-slot="workflow-delegation-summary"
@@ -236,7 +234,7 @@ export function ExecutionSettings({
           ) : null}
           {optionRows(options, 'access')}
         </TaskAccessControls>
-        <WakeLimitControl embedded value={draft.wakeLimit} inherited={inheritedWakeLimit} onChange={(wakeLimit) => update({ wakeLimit })} disabled={completionDisabled} />
+        <WakeLimitControl embedded value={draft.wakeLimit} inherited={inheritedWakeLimit} onChange={(wakeLimit) => update({ wakeLimit })} />
       </div>
     </details>
   )
@@ -364,10 +362,11 @@ function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; wor
  *  mutates the server and refetches, rather than living in the draft. Hidden without git. */
 function BaseBranchPill({ repo, disabled }: { repo: RepoResponse; disabled: boolean }) {
   const queryClient = useQueryClient()
+  const projectId = useQueryScope()
   const mutation = useMutation({
-    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }),
+    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repo })
+      void queryClient.invalidateQueries({ queryKey: [projectId, 'repo'] })
       toast(
         result.baseBranch
           ? `New tasks will branch off "${result.baseBranch}" (PRs target it too).`

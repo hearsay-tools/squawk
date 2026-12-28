@@ -198,11 +198,12 @@ function ToastStack({ current }: { current: readonly ToastItem[] }) {
       // z-[60] clears the Radix overlay layer (z-50) — dialogs fire toasts, and their portal
       // sits later in <body>, so at an equal z-index the dialog wins. On phones the placement
       // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
-      // back to the top so its controls remain readable.
+      // back to the top so its controls remain readable. The New task panel beside the page (640 px)
+      // keeps its right side to itself.
       style={style}
       onWheel={style?.top ? scrollAboveSheet : undefined}
       onTouchMove={style?.top ? scrollAboveSheet : undefined}
-      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 max-md:overflow-y-auto max-md:overscroll-contain [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))]"
+      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 max-md:overflow-y-auto max-md:overscroll-contain [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))] [body:has([data-slot=new-task-panel][role=region])_&]:right-[656px]"
     >
       {current.map((item) => {
         const action = item.action

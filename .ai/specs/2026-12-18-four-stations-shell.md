@@ -86,7 +86,7 @@ One row, 48 px, at 768 px and wider. From the left:
 | Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
 | Host chip | The state and name of a host that is offline or degraded (table below). Absent when no host is. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 | Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
-| New task | Link to `/new` (⌘N, `c`). Neutral, not gold: the one colour in the bar is a count that asks (D24). | as today |
+| New task | Opens [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7) beside the page (⌘N, `c`); on `/new` it puts the focus in the form. Neutral, not gold: the one colour in the bar is a count that asks (D24). | as today |
 | Ground | Opens the menu of §5. | `visibleNavItems`, `workspaceNavItems` |
 
 Station counts:
@@ -237,7 +237,7 @@ One key has one meaning on every page.
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. A bare key that leaves the page (the digits, `J`, `K` and `c`) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K`, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
@@ -336,7 +336,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D14 | Where a stage comes from | Facts first, the agent's report second (§10). The owner chose it on 2026-12-25. A stage set only by `squawk_report` was not chosen: reports come at milestones, so the stage goes stale between them; agents on different runners follow a prompt rule unevenly; and a report can contradict the facts. Facts alone were not chosen: they cannot see a settled plan or a local verification. |
 | D15 | Data the server does not send | Slice 1 starts with server data (§11): the saved project list of a host that is not connected, and the start of every wait. Without them, the projects of an offline host vanish from the switch and the age of a permission or a review is wrong. The owner approved D15 to D22 on 2026-12-25. |
 | D16 | Functions that only the sidebar has | Each gets one home in the new shell (§8). `sidebarMark` keeps its public name, so plugins do not change. |
-| D17 | Escape and bare keys | Escape never loses text or unsaved settings, and always has a target: Tower when there is no earlier station (§5). Bare keys are off while a menu, panel or dialog is open. `J` and `K` start in the thread's task list only, because slice 1 does not change the station pages (§9). |
+| D17 | Escape and bare keys | Escape never loses text or unsaved settings, and always has a target: Tower when there is no earlier station (§5). Bare keys are off while a menu, panel or dialog is open, except on the page beside the new-task panel. `J` and `K` start in the thread's task list only, because slice 1 does not change the station pages (§9). |
 | D18 | Which hosts the bar names | Only a host that is offline or degraded (table in §1). During a retry, it keeps the chip of the state before the try; the first connection and a paused host have none. |
 | D19 | Counts of other projects | On **All projects** the elsewhere chip counts other hosts only, so no task is counted twice in the bar. In the **Need you** group a wait comes before a failure (§4). The phone chip on a pushed screen counts tasks, as the elsewhere chip does (§7). |
 | D20 | Where a section list goes | The width of the page decides, at about 900 px, not the width of the window (§5). The pickers of the phone serve narrow pages too. |
@@ -421,8 +421,9 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Escape on a Ground page while a field has focus | The page stays |
 | Escape on a Ground page while settings are unsaved | The page and the unsaved values stay; one notice says why |
 | Escape on a Ground page while a menu, panel or dialog is open | The overlay closes; the page stays |
-| A bare key while a menu, panel or dialog is open | Nothing |
-| A digit, `J`, `K` or `c` while the page has unsaved input | The page and the unsaved values stay; one notice says why |
+| A bare key while a menu, panel or dialog is open | Nothing, except on the page beside the new-task panel |
+| A digit, `J` or `K` while the page has unsaved input | The page and the unsaved values stay; one notice says why |
+| `c` or ⌘N while the page has unsaved input | The panel opens and the unsaved values stay. Where New task opens its full page instead, the page stays and one notice says why |
 | A digit in a thread with an attached image, no field in focus | The station opens; the image is there when the user comes back |
 | `J` or `K` on a station page | Nothing in slice 1 |
 | A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |

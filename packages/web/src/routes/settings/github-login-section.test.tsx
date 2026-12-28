@@ -161,3 +161,36 @@ it('is read-only without settings access', async () => {
   expect(screen.queryByRole('button', { name: 'Add login' })).toBeNull()
   expect(screen.getByText(/^You can change these logins only on the host/)).toBeTruthy()
 })
+
+describe('while the page does not know yet what the user can change', () => {
+  const mockHealth = (answer: object) => vi.mocked(useHealth).mockReturnValue(answer as ReturnType<typeof useHealth>)
+  const page = (client: ReturnType<typeof createQueryClient>) => <QueryClientProvider client={client}><GithubLoginSection /></QueryClientProvider>
+
+  it.each([true, false])('keeps the loading line, then shows the whole form at once (settings access: %s)', async settingsAdmin => {
+    mockHealth({ data: undefined, error: null })
+    vi.mocked(getGithubLogin).mockResolvedValue(NONE)
+    const client = createQueryClient()
+    const { rerender } = render(page(client))
+    await waitFor(() => expect(client.getQueryData(queryKeys.githubLogin)).toEqual(NONE))
+    expect(document.body.textContent).toBe('Loading GitHub login…')
+    mockHealth({ data: { capabilities: { settingsAdmin } }, error: null })
+    rerender(page(client))
+    expect(screen.queryByText('Loading GitHub login…')).toBeNull()
+    expect((screen.getByRole('combobox', { name: 'Cockpit login' }) as HTMLButtonElement).disabled).toBe(!settingsAdmin)
+    expect(screen.queryByRole('button', { name: 'Add login' }) !== null).toBe(settingsAdmin)
+    expect(screen.queryByText(/^You can change these logins only on the host/) !== null).toBe(!settingsAdmin)
+  })
+
+  it('says why the page did not load, and keeps a loaded form when a later read fails', async () => {
+    mockHealth({ data: undefined, error: new Error('Squawk did not answer') })
+    vi.mocked(getGithubLogin).mockResolvedValue(NONE)
+    const client = createQueryClient()
+    const { rerender } = render(page(client))
+    expect(await screen.findByText('Squawk did not answer')).toBeTruthy()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    mockHealth({ data: { capabilities: { settingsAdmin: true } }, error: new Error('Squawk did not answer') })
+    rerender(page(client))
+    expect(await screen.findByRole('button', { name: 'Add login' })).toBeTruthy()
+    expect(screen.queryByText('Squawk did not answer')).toBeNull()
+  })
+})

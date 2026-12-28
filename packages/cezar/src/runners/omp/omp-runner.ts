@@ -1,4 +1,4 @@
-import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, squawkToolNames, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
+import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type PiEndWatchdog, type PiTurnMessages, type PiSkillSubmission, type AgentEvent, type AgentRunResult, type AgentRunSpec, type InputDelivery, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type ToolGrant, type SkillInputIdentity, type UiEvent } from '@hearsay-tools/squawk/plugin';
 import { isRecord, parseRpcLine, ompRpcError as rpcError, string, toPiPrompt, truncate, waitForExit, armEndWatchdog, dispatchPiTurnMessage, PiRpcInput, PiRpcStartup, PiTextBlocks, settlePiFamilyExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -71,9 +71,6 @@ export interface OmpToolSelection {
 export function ompTools(
   grant: ToolGrant,
   opts: {
-    squawkTools?: boolean;
-    /** Env the extension will read: its Preview and automations flags decide which Squawk tools it registers. */
-    env?: NodeJS.ProcessEnv | undefined;
     /** OMP names the user's settings disabled (Ruling 13), removed from the list; never added to it. */
     exclude?: readonly string[] | undefined;
   },
@@ -91,12 +88,8 @@ export function ompTools(
   }
   // OMP can allow or deny the whole bash tool but has no command-prefix equivalent.
   if (grant.bashAllowlist && grant.bashAllowlist.length > 0) tools.delete('bash');
-  if (tools.size === 0) return { flag: 'no-tools', tools: [], dropped: [...dropped] };
-  // Narrow before the CI tool joins: a refusal never leaves a CI-only list where --no-tools belongs.
   for (const name of opts.exclude ?? []) tools.delete(name);
   if (tools.size === 0) return { flag: 'no-tools', tools: [], dropped: [...dropped] };
-  // Exactly the names omp-ci-wait.mjs registers (Ruling 11): OMP exits 2 on an unknown --tools name.
-  if (opts.squawkTools) for (const name of squawkToolNames(opts.env ?? {})) tools.add(name);
   return { flag: 'tools', tools: [...tools], dropped: [...dropped] };
 }
 
@@ -143,14 +136,16 @@ export function buildOmpArgs(
   const effort = parseEffort(spec.effort);
   if (effort) args.push('--thinking', effort);
   if (!opts.omitAddDir) for (const dir of spec.additionalDirectories ?? []) args.push('--add-dir', dir);
-  const selection = ompTools(spec.toolGrant, {
-    squawkTools: spec.squawkTools !== undefined,
-    env: spec.env,
-    exclude: excludeTools,
-  });
+  // OMP 19.8 validates --tools before Squawk's extension registers its tools.
+  const selection = ompTools(spec.toolGrant, { exclude: excludeTools });
   if (selection.flag === 'tools') args.push('--tools', selection.tools.join(','));
   else if (selection.flag === 'no-tools') args.push('--no-tools');
   return args;
+}
+
+function missingLifecycleTools(dump: unknown): string[] {
+  const names = new Set(Array.isArray(dump) ? dump.filter(isRecord).map(tool => tool.name) : []);
+  return ['squawk_wait', 'squawk_ask', 'squawk_done'].filter(name => !names.has(name));
 }
 
 export interface OmpRunnerOptions {
@@ -405,9 +400,11 @@ export class OmpRunner implements AgentRunner {
       onEvent?.({ type: 'note', message: `omp: dropped tools with no OMP equivalent: ${dropped.join(', ')}` });
     }
     const rpcStartup = new PiRpcStartup(spec, (id) => { sessionId = id; }, sendMessage, onEvent, opts.onAgentInputReady);
+    // OMP can emit ready even when the extension failed. Hold all prompts until get_state confirms it.
+    if (spec.squawkTools) rpcStartup.pending = true;
     const startup = (): void => {
       // Spec § Session lifecycle: OMP queues these until it is ready.
-      write({ id: 'cezar-state', type: 'get_state' });
+      write({ id: 'cezar-state', type: 'get_state', ...(spec.squawkTools ? { dumpTools: true } : {}) });
       // #551 parity: OMP defaults steeringMode to one-at-a-time, and sendAgentMessage requires
       // every accepted steer at the next model call.
       write({ id: 'cezar-steering', type: 'set_steering_mode', mode: 'all' });
@@ -455,6 +452,10 @@ export class OmpRunner implements AgentRunner {
       if (usageReport.costUsd !== undefined) onEvent?.({ type: 'cost', usd: usageReport.costUsd });
     };
     const adoptState = (value: Record<string, unknown>, data: Record<string, unknown>): void => {
+      if (spec.squawkTools && rpcStartup.pending && (value.id === 'cezar-state' || value.id === undefined)) {
+        const missing = missingLifecycleTools(data.dumpTools);
+        if (missing.length) return failInput(child, new Error(`Squawk extension missing required tools: ${missing.join(', ')}`));
+      }
       rpcStartup.adopt(value, data);
       // OMP v18.6.1 still has no fresh persistent-session flag. Its autoResume
       // setting can restore history without --resume (hearsay-tools/cezarion#832).
@@ -507,7 +508,6 @@ export class OmpRunner implements AgentRunner {
       }
       rpcInput.readyAfterAck();
     };
-    // A failed get_state has no branch of its own: it is reported like any other failed command.
     const handleResponse = (value: Record<string, unknown>, endsTurn: boolean): void => {
       if (rpcStartup.rejectUnknown(value, error => failInput(child, error))) return;
       if (value.command === 'get_state' && value.success === true && isRecord(value.data)) {

@@ -207,9 +207,11 @@ export function serve(overrides: {
   /** Agent accounts (spec 2026-07-29-agent-profiles). Omitted answers a 404, which is how every
    *  pre-existing test here keeps a composer with no account pill at all. */
   agentProfiles?: AgentProfilesResponse | (() => Promise<Response>)
-  /** `GET /api/v1/projects`. Omitted answers a 404 — no registry. */
+  /** `GET /api/v1/projects`, or a delayed answer. Omitted answers a 404 — no registry. */
   projects?: unknown
   options?: unknown
+  /** Answer the requests of a named project too. The record keeps the full address. */
+  scoped?: boolean
 } = {}) {
   const data = {
     health: HEALTH,
@@ -232,6 +234,7 @@ export function serve(overrides: {
     createRun: { id: 'r1' },
     createRunStatus: 201,
     plan: PLAN,
+    scoped: false,
     saveWorkflow: [{ status: 201, body: { path: '.ai/cezar/workflows/my-chain.yaml', name: 'my chain' } }],
     ...overrides,
   }
@@ -273,7 +276,7 @@ export function serve(overrides: {
       respond: ({ body }) => jsonResponse({ baseBranch: (body as { baseBranch: string | null }).baseBranch, defaultRunner: 'claude' }),
     },
     { method: 'GET', path: '/api/v1/workspace/config', respond: () => jsonResponse(data.workspaceConfig) },
-    { method: 'GET', path: '/api/v1/projects', respond: () => (data.projects ? jsonResponse(data.projects) : undefined) },
+    { method: 'GET', path: '/api/v1/projects', respond: () => (data.projects ? answerFixture(data.projects) : undefined) },
     {
       method: 'GET',
       path: '/api/v1/workspace/agent-profiles',
@@ -288,7 +291,8 @@ export function serve(overrides: {
       const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined
       const request: Recorded = { method, url, body }
       requests.push(request)
-      return answerFromRoutes(routes, request, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
+      const route = data.scoped ? { ...request, url: url.replace(/^\/api\/v1\/p\/[^/]+/, '/api/v1') } : request
+      return answerFromRoutes(routes, route, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
     }),
   )
 }

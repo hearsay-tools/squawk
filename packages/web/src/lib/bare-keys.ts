@@ -6,7 +6,8 @@ import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 /**
  * Every bare key of the cockpit: a key that acts on the page with no modifier. One key has one
  * meaning on every page (`.ai/specs/2026-12-18-four-stations-shell.md` §9). A key that `leaves` the
- * page does nothing while the page has unsaved input, as Escape does, and a notice says why.
+ * page does nothing while the page has unsaved input, as Escape does, and a notice says why. New task
+ * opens beside the page. Where it leaves the page, its handler asks the same (command-palette.tsx).
  */
 export const BARE_KEYS = [
   { key: '1', action: 'station-1', leaves: true },
@@ -18,7 +19,7 @@ export const BARE_KEYS = [
   { key: 'e', action: 'archive-result', leaves: false },
   { key: '[', action: 'toggle-task-list', leaves: false },
   { key: 'p', action: 'project-switch', leaves: false },
-  { key: 'c', action: 'new-task', leaves: true },
+  { key: 'c', action: 'new-task', leaves: false },
 ] as const
 
 type BareKeyEntry = (typeof BARE_KEYS)[number]
@@ -32,15 +33,20 @@ const OPEN_OVERLAY = [
   '[role="listbox"][data-state="open"]',
 ].join(', ')
 
-/** Is a menu, panel or dialog open? Its keys are its own: a menu finds an item by typing. */
-export function isOverlayOpen(root: ParentNode = document): boolean {
-  return root.querySelector(OPEN_OVERLAY) !== null
+/** Is a menu, panel or dialog open, other than those in `except`? Its keys are its own: a menu finds
+ *  an item by typing. The New task panel beside the page is a region, not an overlay. */
+export function isOverlayOpen(root: ParentNode = document, ...except: (Element | null)[]): boolean {
+  return [...root.querySelectorAll(OPEN_OVERLAY)].some((overlay) => !except.includes(overlay))
 }
+
+/** The other keys act on the page, and the user is not on the page here. */
+const inNewTaskPanel = (target: EventTarget | null) => target instanceof Element && target.closest('[data-slot="new-task-panel"]') !== null
 
 /** The bare key of a keydown, or null in a field, with a modifier, or while an overlay is open. */
 function bareKey(event: KeyboardEvent): BareKeyEntry | null {
   const entry = BARE_KEYS.find(({ key }) => shouldTriggerKeyShortcut(event, key))
-  return entry && !event.defaultPrevented && !isOverlayOpen() ? entry : null
+  if (!entry || event.defaultPrevented || isOverlayOpen()) return null
+  return entry.action === 'new-task' || !inNewTaskPanel(event.target) ? entry : null
 }
 
 /** Handle some of the bare keys for the component's lifetime. A key that has nowhere to go now gets

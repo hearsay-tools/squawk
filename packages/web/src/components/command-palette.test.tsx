@@ -16,7 +16,7 @@ import { openHumanWait } from '@/test/run-summary-fixture'
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { workspaceQueryKeys } from '@/api/query-keys'
@@ -37,6 +37,7 @@ import {
   paletteScore,
 } from '@/components/command-palette'
 import { orderSkills } from '@/lib/skills'
+import { trackTyping } from '@/lib/version-reload'
 import { ThemeProvider } from '@/components/theme-provider'
 import { THEME_STORAGE_KEY, type Theme } from '@/lib/theme'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
@@ -635,6 +636,56 @@ describe('Views group', () => {
 
     expect(location()).toBe('/')
     open.remove()
+  })
+
+  /** A dialog or a menu of the page. */
+  const cover = (role: string) => {
+    const overlay = document.createElement('div')
+    overlay.setAttribute('role', role)
+    document.body.append(overlay)
+    onTestFinished(() => overlay.remove())
+  }
+  const input = () => document.querySelector<HTMLElement>('[cmdk-input]')
+  const ways = [
+    ['Ctrl+N', () => { fireEvent.keyDown(input()!, { key: 'n', ctrlKey: true }) }, '/new'],
+    ['the New task entry', () => { fireEvent.click(document.querySelector('[cmdk-item][data-nav-to="/new"]')!) }, '/p/default/new'],
+  ] as const
+
+  it.each(['alertdialog', 'dialog', 'menu'])('Ctrl+N is inert while a %s is open', (role) => {
+    renderPalette()
+    cover(role)
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+    expect(location()).toBe('/')
+  })
+
+  it.each(ways)('%s in the palette alone closes it and goes to New task', async (_name, choose, address) => {
+    renderPalette()
+    openWith({ ctrlKey: true })
+    await waitFor(() => expect(document.querySelector('[data-nav-to="/new"]')).not.toBeNull())
+    choose()
+    expect(location()).toBe(address)
+    await waitFor(() => expect(input()).toBeNull())
+  })
+
+  it('Ctrl+N does not take the search of the palette for unsaved input', async () => {
+    onTestFinished(trackTyping())
+    renderPalette()
+    openWith({ ctrlKey: true })
+    await waitFor(() => expect(input()).not.toBeNull())
+    act(() => input()!.focus())
+    fireEvent.input(input()!, { target: { value: 'fix' } })
+    fireEvent.keyDown(input()!, { key: 'n', ctrlKey: true })
+    expect(location()).toBe('/new')
+  })
+
+  it.each(ways)('%s in the palette over a question only closes the palette', async (_name, choose) => {
+    renderPalette()
+    cover('alertdialog')
+    openWith({ ctrlKey: true })
+    await waitFor(() => expect(document.querySelector('[data-nav-to="/new"]')).not.toBeNull())
+    choose()
+    await waitFor(() => expect(input()).toBeNull())
+    expect(location()).toBe('/')
   })
 })
 

@@ -11,6 +11,7 @@ import { MobileTopBar, PushedTopBar, useShellBack } from '@/components/mobile-to
 import { groundGroups } from '@/components/ground-menu/ground-groups'
 import type { ProjectSwitchPanelProps } from '@/components/project-switch/project-switch-panel'
 import { pathnameProjectId } from '@/lib/project-router'
+import { NewTaskPanel, type NewTaskPanelFormProps } from '@/components/new-task-panel'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { visibleNavItems, workspaceNavItems, type Navigation, type NavCounts } from '@/components/nav-items'
 import { isTaskPathname, isTaskSessionPathname, shellRoute, taskPathnameId } from '@/lib/app-shell-route'
@@ -18,6 +19,7 @@ import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { ThreadTaskList } from '@/components/thread-task-list'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
+import { useNewTaskPanelCovers } from '@/lib/new-task-panel'
 import { useBarPanels } from '@/lib/use-bar-panels'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
@@ -71,6 +73,8 @@ export type AppShellProps = {
   projectSwitch?: Pick<ProjectSwitchPanelProps, 'projectTarget' | 'onSwitchProject' | 'onReorder'> | undefined
   /** `toolsBlocker(…)`: why a task cannot start, for the Tools row of the Ground menu. */
   toolsProblem?: string | null | undefined
+  /** The form of the New task panel. Without it the shell has no panel. */
+  newTaskForm?: React.ComponentType<NewTaskPanelFormProps> | undefined
 }
 
 /** The main transcript owns cached/tail arrival; every other routed surface uses shell-top. */
@@ -175,8 +179,9 @@ function useScrollArrival(mainRef: React.RefObject<HTMLElement | null>, pathname
 export function AppShell(props: AppShellProps) {
   const {
     children, taskList, taskStation = null, navPending, banner, hasProjects = true,
-    hostLive, stationData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH,
+    hostLive, stationData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH, newTaskForm,
   } = props
+  const covered = useNewTaskPanelCovers()
   const { pathname, search } = useLocation()
   // The keyboard is up when the visual viewport shrank below the layout viewport — the same
   // source `--kb` is published from. A pinch-zoom also leaves the visual viewport shorter than
@@ -218,54 +223,60 @@ export function AppShell(props: AppShellProps) {
       data-host-live={hostLive}
       className="flex h-dvh flex-col overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
-      {desktop ? (
-        <DesktopBar
-          project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
-          counts={stationData?.counts} decisions={stationData?.decisions} unread={countsUnread} elsewhere={nav.elsewhere}
-          canCreateTask={hasProjects} creatingTask={newTask}
-          panels={panels} switchPanel={switchPanel} ground={{ groups: nav.ground, ...nav.about }}
-        />
-      ) : null}
+      {/* A covered page is out of use: no pointer, no Tab, no screen reader. */}
+      <div className="contents" inert={covered}>
+        {desktop ? (
+          <DesktopBar
+            project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
+            counts={stationData?.counts} decisions={stationData?.decisions} unread={countsUnread} elsewhere={nav.elsewhere}
+            canCreateTask={hasProjects} creatingTask={newTask}
+            panels={panels} switchPanel={switchPanel} ground={{ groups: nav.ground, ...nav.about }}
+          />
+        ) : null}
+      </div>
       <div className="flex min-h-0 flex-1">
-        {desktop && taskList && isTaskPathname(pathname) ? <ThreadTaskList taskId={taskPathnameId(pathname)}>{taskList}</ThreadTaskList> : null}
-        <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          {pushed ? (
-            <PushedTopBar onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
-          ) : (
-            <MobileTopBar
-              project={nav.project} elsewhere={nav.elsewhere}
-              openPanel={openPanel} onOpenPanel={onOpenPanel} canCreateTask={hasProjects} creatingTask={newTask}
-            />
-          )}
+        <div className="contents" inert={covered}>
+          {desktop && taskList && isTaskPathname(pathname) ? <ThreadTaskList taskId={taskPathnameId(pathname)}>{taskList}</ThreadTaskList> : null}
+          <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
+            {pushed ? (
+              <PushedTopBar onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
+            ) : (
+              <MobileTopBar
+                project={nav.project} elsewhere={nav.elsewhere}
+                openPanel={openPanel} onOpenPanel={onOpenPanel} canCreateTask={hasProjects} creatingTask={newTask}
+              />
+            )}
 
-          {banner ? (
-            <div data-slot="banner-slot" className="row-start-2">
-              {banner}
-            </div>
-          ) : null}
+            {banner ? (
+              <div data-slot="banner-slot" className="row-start-2">
+                {banner}
+              </div>
+            ) : null}
 
-          {/* Phone only: pull to refresh, and the left-edge swipe back. Before
-              `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
-          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack} />
-          <main
-            ref={mainRef}
-            data-slot="main"
-            {...mainRegionProps(pathname, search, sessionLayoutOwned)}
-          >
-            <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
-              <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
-                {/* Global settings lists the workspace pages with their counts. */}
-                <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
-                  <StationPageContext.Provider value={stationContext}>
-                    {children}
-                  </StationPageContext.Provider>
-                </WorkspaceNavCountsContext.Provider>
-              </MobileRunBarSlotContext.Provider>
-            </SessionLayoutOwnerContext.Provider>
-          </main>
+            {/* Phone only: pull to refresh, and the left-edge swipe back. Before
+                `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
+            <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack} />
+            <main
+              ref={mainRef}
+              data-slot="main"
+              {...mainRegionProps(pathname, search, sessionLayoutOwned)}
+            >
+              <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
+                <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
+                  {/* Global settings lists the workspace pages with their counts. */}
+                  <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
+                    <StationPageContext.Provider value={stationContext}>
+                      {children}
+                    </StationPageContext.Provider>
+                  </WorkspaceNavCountsContext.Provider>
+                </MobileRunBarSlotContext.Provider>
+              </SessionLayoutOwnerContext.Provider>
+            </main>
 
-          <ShellComposerRow tabBar={tabBar} />
+            <ShellComposerRow tabBar={tabBar} />
+          </div>
         </div>
+        {newTaskForm ? <NewTaskPanel form={newTaskForm} main={mainRef} allProjects={nav.workspace} /> : null}
       </div>
       <MobileSheets
         openPanel={openPanel} onOpenPanel={onOpenPanel} opener={panels.opener}

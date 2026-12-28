@@ -63,15 +63,113 @@ function fakeChild(responses: unknown[] = []): {
 describe('Codex model discovery', () => {
   it('validates a wire response and keeps the first visible, non-blank model in server order', async () => {
     const fake = fakeChild(fixture('model-list-success'));
-    await expect(discoverCodexModels({ cwd: '/repo', spawn: () => fake.child })).resolves.toEqual([
-      { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', description: 'Frontier coding model' },
+    const models = await discoverCodexModels({ cwd: '/repo', spawn: () => fake.child });
+    expect(models).toEqual([
+      { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', description: 'Frontier coding model', effortLevels: ['medium'] },
       { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini', description: 'Fast model' },
     ]);
+    expect('effortLevels' in models[1]!).toBe(false);
     expect(fake.requests).toEqual([
       expect.objectContaining({ id: 1, method: 'initialize' }),
       { method: 'initialized', params: {} },
       { id: 2, method: 'model/list', params: { cursor: null, includeHidden: false } },
     ]);
+  });
+
+  it('parses supportedReasoningEfforts from object and string entries, dropping unknown levels and deduplicating in server order', async () => {
+    const fake = fakeChild([
+      { id: 1, result: {} },
+      {
+        id: 2,
+        result: {
+          data: [
+            {
+              model: 'gpt-6-astra',
+              displayName: 'GPT 6.0 Astra',
+              description: 'Live object shape',
+              supportedReasoningEfforts: [
+                { reasoningEffort: 'low', description: 'Fast responses' },
+                { reasoningEffort: 'medium', description: 'Balanced' },
+                { reasoningEffort: 'high', description: 'Deep' },
+                { reasoningEffort: 'xhigh', description: 'Extra high' },
+                { reasoningEffort: 'max', description: 'Maximum' },
+                { reasoningEffort: 'ultra', description: 'Unsupported native level' },
+              ],
+            },
+            {
+              model: 'gpt-mixed',
+              displayName: 'GPT Mixed',
+              description: 'Strings, objects, duplicates, and noise',
+              supportedReasoningEfforts: [
+                ' HIGH ',
+                { reasoningEffort: 'low', description: 'Fast' },
+                'high',
+                { reasoningEffort: 'LOW' },
+                'auto',
+                { reasoningEffort: 'ultra' },
+                { description: 'missing reasoningEffort' },
+                null,
+                42,
+              ],
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    ]);
+
+    await expect(discoverCodexModels({ cwd: '/repo', spawn: () => fake.child })).resolves.toEqual([
+      {
+        id: 'gpt-6-astra',
+        label: 'GPT 6.0 Astra',
+        description: 'Live object shape',
+        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      {
+        id: 'gpt-mixed',
+        label: 'GPT Mixed',
+        description: 'Strings, objects, duplicates, and noise',
+        effortLevels: ['high', 'low'],
+      },
+    ]);
+  });
+
+  it('distinguishes absent effort metadata from explicit empty and unknown-only lists', async () => {
+    const fake = fakeChild([
+      { id: 1, result: {} },
+      {
+        id: 2,
+        result: {
+          data: [
+            { model: 'no-field', displayName: 'No Field', description: 'Absent metadata' },
+            { model: 'null-field', displayName: 'Null Field', description: 'Null metadata', supportedReasoningEfforts: null },
+            { model: 'non-array', displayName: 'Non Array', description: 'Malformed metadata', supportedReasoningEfforts: 'high' },
+            { model: 'empty-list', displayName: 'Empty List', description: 'Explicit empty', supportedReasoningEfforts: [] },
+            {
+              model: 'unknown-only',
+              displayName: 'Unknown Only',
+              description: 'Only unmapped levels',
+              supportedReasoningEfforts: [{ reasoningEffort: 'ultra' }, 'minimal', 'auto'],
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    ]);
+
+    const models = await discoverCodexModels({ cwd: '/repo', spawn: () => fake.child });
+    expect(models).toEqual([
+      { id: 'no-field', label: 'No Field', description: 'Absent metadata' },
+      { id: 'null-field', label: 'Null Field', description: 'Null metadata' },
+      { id: 'non-array', label: 'Non Array', description: 'Malformed metadata' },
+      { id: 'empty-list', label: 'Empty List', description: 'Explicit empty', effortLevels: [] },
+      { id: 'unknown-only', label: 'Unknown Only', description: 'Only unmapped levels', effortLevels: [] },
+    ]);
+    expect('effortLevels' in models[0]!).toBe(false);
+    expect('effortLevels' in models[1]!).toBe(false);
+    expect('effortLevels' in models[2]!).toBe(false);
+    expect(models[3]!.effortLevels).toEqual([]);
+    expect(models[4]!.effortLevels).toEqual([]);
   });
 
   it('follows every pagination cursor without reordering pages', async () => {

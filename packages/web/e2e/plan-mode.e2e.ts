@@ -295,7 +295,7 @@ describe('plan mode against a live dry-run server', () => {
     ])
     // The thread really rendered (the dry-run session parks at waiting).
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"] [data-slot="composer"] textarea') !== null`)
-    browser.click(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)
+    browser.goto(`${baseUrl}${scoped('/new')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="mode-plan"]') !== null`)
     expect(
       browser.evaluate(`document.querySelector('[data-slot="mode-plan"]').getAttribute('aria-checked')`),

@@ -495,6 +495,7 @@ export function ComposerEditor({
   onInsertTranscript,
   onInsertAndSend,
   stopControl,
+  footerScope,
   footerStart,
   attachInputRef,
   addFiles,
@@ -526,6 +527,7 @@ export function ComposerEditor({
   onInsertTranscript: () => void
   onInsertAndSend: (() => void) | undefined
   stopControl: ReactNode
+  footerScope: ReactNode
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
@@ -566,6 +568,7 @@ export function ComposerEditor({
             mode={mode}
             sessionControls={sessionControls}
             executionOptions={executionOptions}
+            footerScope={footerScope}
             footerStart={footerStart}
             attachInputRef={attachInputRef}
             addFiles={addFiles}
@@ -617,6 +620,7 @@ function ComposerToolbar(input: {
   mode: ComposerSubmitMode
   sessionControls: ReactNode
   executionOptions: ReactNode
+  footerScope: ReactNode
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
@@ -636,6 +640,7 @@ function ComposerToolbar(input: {
         ) : null}
         {/* The mic sits beside Attach on every composer, in every run state; a host's pills follow. */}
         {input.dictationButton ? <div data-slot="composer-dictation" className="contents">{input.dictationButton}</div> : null}
+        {input.footerScope}
         <div className="contents" inert={composerInert(input.mode.readOnly)}>{input.footerStart}</div>
       </div>
       {input.executionOptions ? null : input.submissionControls}

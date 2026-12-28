@@ -92,7 +92,14 @@ A failed or finished task with an open card stays on Tower, because the card is 
 
 - **New task**, ⌘N and `c` open a panel at the right of the page. It holds the whole form of `/new`, in one column.
 - **From a window width of 1,280 px the panel is 640 px wide and the page beside it becomes narrower.** The page is not dimmed and stays in use: the user can scroll the issue, select text and open another issue. From 768 to 1,279 px the panel lies over the page with a dimmed background. On a phone it fills the screen.
-- **Closing:** Close, Back, or Escape while the focus is in the panel. Closing loses nothing. Text stays as today; attachments, a proposed plan and plugin options stay until the browser page is closed or loaded again.
+- A thread beside the panel uses the width of the page where it used the width of the window: its task list opens from 1,404 px of page, its side pane from 1,280 px. A stored choice of the user stays.
+- **Closing:** Close, Back, or Escape while the focus is in the panel. While a proposed plan is under review, Escape there discards the plan, as on `/new`, and the panel stays. Closing loses nothing. Text stays as today; attachments, a proposed plan and plugin options stay until the browser page is closed or loaded again. When the address of the page changed under the open panel, such as by a filter, Close keeps the new address.
+- What replaces the text replaces the attachments, the plan and the plugin options: a link with a text, and a draft from another host unless it is appended. A notice gives the attachments back. What keeps the text keeps the attachments.
+- One request at a time: the form is locked while a start or a plan is on its way. Every control that changes the draft looks off and is off. Close, **Stop waiting** and the project switch stay on. After 30 s without an answer it offers **Stop waiting**, which unlocks the form and loses nothing. A late answer changes only a form that the user has not changed. A changed skill, runner or option counts as a change too; an option that the page puts in review does not.
+- A start takes the text, the attachments and the plugin options. A file that is read during a request, under a plan or after its task went is not added: the notice says why and offers it again.
+- While `default` stands for a project whose name has not loaded, the panel shows "Loading…" and takes no content. When it does not load, the panel says so and offers **Try again**.
+- A link with a text during a request starts another task: the form is open at once, and the end of the first request gives only a notice. A link with only a skill waits for the request; a start that succeeds then takes the sent text away and leaves the skill.
+- After a refusal the form says "Your draft is kept." When the connection failed, the task may be there: the form says that the start could not be confirmed, and names In flight. This stays when the host is back.
 - Bare keys work while the focus is on the page beside the panel, and type letters inside it. They do not count the panel as unsaved input, because a closed panel keeps its content.
 - The panel stays open while the user goes to another page of the same project. Another project or host closes it. The project picker and **Run on** in the form open the full page `/new` of that project or host, as today.
 - On All projects the panel opens for the project that **New task** uses today and names it. It stays open while the user goes between All projects and that project.
@@ -167,6 +174,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Closed, with a draft of issue A | **Start task** on A after A was closed on GitHub | The draft of A, as for an open issue |
 | Closed, with a draft that has a workflow | The draft opens after the workflow was removed | The text; no workflow is chosen, as on `/new` today |
 | Open with text | Escape in an open menu of the form | The menu closes; the panel stays |
+| A dialog or a menu of the page is open | ⌘N, or **New task** in the palette | No panel opens behind it: the dialog or menu stays, and the palette closes |
 | Open with text | Another project | The panel closes; the text stays with the first project |
 | Open with an attachment | Close, then open | The same text and attachment |
 | Open with an attachment | Reload | The text; the attachment is gone, as today |

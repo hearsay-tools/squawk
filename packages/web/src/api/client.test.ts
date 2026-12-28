@@ -247,7 +247,7 @@ describe('request shapes', () => {
     },
     {
       name: 'createRun',
-      call: () => createRun({ task: 'do it', workflow: 'quick-task' }),
+      call: () => createRun({ task: 'do it', workflow: 'quick-task' }, 'default'),
       path: '/api/v1/runs',
       method: 'POST',
       body: { task: 'do it', workflow: 'quick-task' },
@@ -585,7 +585,7 @@ describe('errors', () => {
 
   it('carries the 409 extras the server pairs with the reason', async () => {
     fail(409, JSON.stringify({ error: 'push failed: no upstream', manual: 'git merge cez/abc' }))
-    const error = (await createRun({ task: 't', workflow: 'quick-task' }).catch((e: unknown) => e)) as ApiError
+    const error = (await createRun({ task: 't', workflow: 'quick-task' }, 'default').catch((e: unknown) => e)) as ApiError
     expect(error.status).toBe(409)
     expect(error.message).toBe('push failed: no upstream')
     // The manual way out has to reach the UI — a 409 the user cannot act on is a dead end.
@@ -643,6 +643,28 @@ describe('errors', () => {
     fetchMock.mockRejectedValue(new DOMException('The operation was aborted.', 'AbortError'))
     const error = await getRuns(projectAddress()).catch((e: unknown) => e)
     // Query cancellation is not a server failure and must not be reported as one.
+    expect(error).not.toBeInstanceOf(ApiError)
+    expect((error as DOMException).name).toBe('AbortError')
+  })
+
+  const broken = (status: number, cause: unknown) => fetchMock.mockResolvedValue(
+    new Response(new ReadableStream({ start: (body) => body.error(cause) }), { status }),
+  )
+
+  it.each([
+    [200, 'the answer of the Squawk server to /run-summaries broke off'],
+    [500, '500 request failed'],
+  ])('keeps the status of a %i whose body breaks off, and the cause', async (status, message) => {
+    const cause = new TypeError('network error')
+    broken(status, cause)
+    const error = (await getRuns(projectAddress()).catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status, message, cause })
+  })
+
+  it('lets an abort during the body through as an AbortError', async () => {
+    broken(200, new DOMException('The operation was aborted.', 'AbortError'))
+    const error = await getRuns(projectAddress()).catch((e: unknown) => e)
     expect(error).not.toBeInstanceOf(ApiError)
     expect((error as DOMException).name).toBe('AbortError')
   })

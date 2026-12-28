@@ -271,6 +271,20 @@ function unscoped(url: string): string {
 /** The per-request options `hc` takes, from this module's `ReadOptions`. */
 export const init = (opts?: ReadOptions) => ({ init: { ...defined({ signal: opts?.signal }) } })
 
+/** The body of an answer. One that breaks off keeps its status, so a caller still knows whether the
+ *  server refused. */
+async function readBody(res: ClientResponse<unknown, number, ResponseFormat>, label: string, hostId: string | undefined): Promise<string> {
+  try {
+    return await res.text()
+  } catch (cause) {
+    if (isTransportPassthroughError(cause)) throw unwrapTransportPassthroughError(cause)
+    const message = res.ok
+      ? `the answer of the Squawk server to ${label} broke off`
+      : errorFor(res.status, res.statusText, '').message
+    throw new ApiError(res.status, message, { hostId, cause })
+  }
+}
+
 /**
  * Accepts a route that answers more than one FORMAT — `/repo/commit/:sha` serves a structured
  * payload or a raw blob on the same path, `/runs/:id/files` a listing or image bytes — and reads
@@ -283,7 +297,7 @@ export async function unwrap<R extends ClientResponse<unknown, number, ResponseF
   label: string,
 ): Promise<OkJson<R>> {
   const hostId = responseHostIds.get(res)
-  const body = await res.text()
+  const body = await readBody(res, label, hostId)
   if (!res.ok) throw errorFor(res.status, res.statusText, body, hostId)
   const parsed = parseJson(body)
   if (parsed === undefined) {

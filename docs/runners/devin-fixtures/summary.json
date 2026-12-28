@@ -1,0 +1,297 @@
+{
+  "cli": "devin 3000.18.13 (ff4183aacc5a)",
+  "platform": "linux-x64",
+  "date": "2026-12-28",
+  "scenarios": [
+    {
+      "name": "signed-out",
+      "about": "handshake and prompt with no account",
+      "ok": true,
+      "leaks": [],
+      "frames": 16,
+      "notes": {
+        "prompt": "error -32000: Please log in to use Devin. Use `/login` to authenticate again.",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "config-options",
+      "about": "models, effort and modes, set on a live session",
+      "ok": true,
+      "leaks": [],
+      "frames": 39,
+      "notes": {
+        "options": [
+          "mode (mode) = accept-edits",
+          "model (model) = swe-2-flash-medium"
+        ],
+        "modes": [
+          "accept-edits",
+          "smart",
+          "ask",
+          "plan",
+          "bypass"
+        ],
+        "set model": "swe-2-flash-medium -> swe-1-6-slow",
+        "unknown model": "error -32602",
+        "prompt": "end_turn",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "missing-session",
+      "about": "session/load of a session that does not exist",
+      "ok": true,
+      "leaks": [],
+      "frames": 5,
+      "notes": {
+        "load": "error -32016: Session not found"
+      }
+    },
+    {
+      "name": "prompt-edit",
+      "about": "a file edit in the default mode",
+      "ok": true,
+      "leaks": [],
+      "frames": 40,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 0,
+        "file written": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "prompt-command",
+      "about": "a command that needs permission, allowed",
+      "ok": true,
+      "leaks": [],
+      "frames": 127,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 1,
+        "command ran": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "permission-reject",
+      "about": "a command that needs permission, refused",
+      "ok": true,
+      "leaks": [],
+      "frames": 48,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 1,
+        "command ran": false,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "cancel",
+      "about": "Stop during a command, then a new prompt",
+      "ok": true,
+      "leaks": [],
+      "frames": 170,
+      "notes": {
+        "command started": true,
+        "prompt active before cancel": true,
+        "stopped prompt": "cancelled",
+        "seconds to stop": 0,
+        "command left running": false,
+        "next prompt": "end_turn",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "continue",
+      "about": "Continue through session/load in a new process",
+      "ok": true,
+      "leaks": [],
+      "frames": 105,
+      "notes": {
+        "first prompt": "end_turn",
+        "exit": "exit 0",
+        "load": "ok",
+        "replayed updates": 11,
+        "second prompt": "end_turn",
+        "remembered": true
+      }
+    },
+    {
+      "name": "midturn",
+      "about": "a message sent while a command runs",
+      "ok": true,
+      "leaks": [],
+      "frames": 143,
+      "notes": {
+        "first prompt": "end_turn",
+        "second prompt": "end_turn",
+        "answer order": [
+          "first",
+          "second"
+        ],
+        "message used": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "question",
+      "about": "the native question tool, with form support declared",
+      "ok": true,
+      "leaks": [],
+      "frames": 99,
+      "notes": {
+        "prompt": "end_turn",
+        "question requests": 1,
+        "reply": "Red",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "question-unsupported",
+      "about": "the native question tool, with no form support",
+      "ok": true,
+      "leaks": [],
+      "frames": 232,
+      "notes": {
+        "prompt": "end_turn",
+        "question requests": 0,
+        "reply": "NO-TOOL",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "background-command",
+      "about": "a background command that wakes the idle agent, which then needs permission",
+      "ok": true,
+      "leaks": [],
+      "frames": 263,
+      "notes": {
+        "prompt": "end_turn",
+        "update after the turn": true,
+        "permission after the turn": true,
+        "command ran after the turn": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "shutdown",
+      "about": "what closing the agent leaves running",
+      "ok": true,
+      "leaks": [],
+      "frames": 86,
+      "notes": {
+        "prompt": "end_turn",
+        "command running before close": true,
+        "exit": "exit 0",
+        "command running after close": false
+      }
+    },
+    {
+      "name": "subagent-foreground",
+      "about": "a foreground subagent that runs a command and calls an MCP tool",
+      "ok": true,
+      "leaks": [],
+      "frames": 432,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 2,
+        "child command ran": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "subagent-background",
+      "about": "a background subagent in the default mode: who approves its command",
+      "ok": true,
+      "leaks": [],
+      "frames": 65,
+      "notes": {
+        "prompt": "end_turn",
+        "updates after the turn": 1,
+        "permission requests": 0,
+        "child command ran": false,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "tool-limits",
+      "about": "deny rules from a config file given at launch, with every permission bypassed",
+      "ok": true,
+      "leaks": [],
+      "frames": 144,
+      "notes": {
+        "mode from the config file": "accept-edits",
+        "main prompt": "end_turn",
+        "subagent prompt": "end_turn",
+        "main-shell.txt written": false,
+        "main-edit.txt written": false,
+        "child-shell.txt written": false,
+        "child-edit.txt written": false,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "mcp-tool",
+      "about": "a Squawk-like tool call over MCP",
+      "ok": true,
+      "leaks": [],
+      "frames": 74,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 1,
+        "reply": "pong main",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "mcp-http",
+      "about": "a Squawk-like tool call over streamable HTTP MCP with bearer auth",
+      "ok": true,
+      "leaks": [],
+      "frames": 59,
+      "notes": {
+        "prompt": "end_turn",
+        "permission requests": 1,
+        "bearer auth received": true,
+        "reply": "pong-http http",
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "skills",
+      "about": "project, user, late, mid-turn and unknown skills",
+      "ok": true,
+      "leaks": [],
+      "frames": 478,
+      "notes": {
+        "listed": [
+          "probe-user",
+          "probe-project"
+        ],
+        "project skill ran": true,
+        "late skill": "end_turn",
+        "late skill ran": true,
+        "unknown skill": "end_turn",
+        "unknown skill reply": "Unknown command: /probe-unknown. Use /help to see available commands.",
+        "skill during a turn": "end_turn",
+        "skill during a turn ran": true,
+        "exit": "exit 0"
+      }
+    },
+    {
+      "name": "hooks",
+      "about": "a PreToolUse hook that blocks exec, also in a subagent",
+      "ok": true,
+      "leaks": [],
+      "frames": 197,
+      "notes": {
+        "prompt": "end_turn",
+        "main command ran": false,
+        "child command ran": false,
+        "exit": "exit 0"
+      }
+    }
+  ]
+}

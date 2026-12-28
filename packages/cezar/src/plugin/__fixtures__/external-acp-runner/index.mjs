@@ -44,61 +44,71 @@ const specSupport = {
   resumeFallbackSystemPrompt: { honored: false, reason: UNSUPPORTED },
 };
 
-const externalAcpRunner = defineRunner({
-  id: RUNNER_ID,
-  facts,
-  specSupport,
-  detection: {
-    binary: 'ext-acp-agent',
-    binOverride: () => undefined,
-    dryRun: 'always',
-    availableHint: 'uses mock-acp.mjs via nativeMockPath',
-    missingHint: 'uses mock-acp.mjs via nativeMockPath',
-  },
-  cli: {
-    terminalExecutable: { kind: 'path-name', name: 'ext-acp-agent' },
-    resumeArgs: id => `--resume ${id}`,
-    installSource: null,
-    openTarget: { label: 'External ACP', icon: 'bot' },
-  },
-  loadAdapter: async () => new (await import('./adapter.mjs')).ExternalAcpAdapter({ facts, specSupport, mock: MOCK }),
-  models: {
-    suggested: [{ id: '', label: 'auto', desc: 'Default ACP model' }],
-    retired: [],
-    known: [],
-    idMap: {},
-    loadSettings: async () => ({ runner: RUNNER_ID, async read() { return {}; } }),
-  },
-  loadModelCatalog: async () => async () => [],
-  loadSkillCatalog: async () => async () => ({ runner: RUNNER_ID, source: 'live', skills: [], problems: [] }),
-  configFiles: { files: [], agentConfig: { label: 'External ACP', groups: [] } },
-  extraTools: [],
-  login: {
-    statusArgs: ['--version'],
-    loginArgs: null,
-    installHint: 'No login needed for mock ACP runner.',
-    executable: () => process.execPath,
-  },
-  loadLogin: async () => ({ parse: () => 'connected' }),
-  accounts: {
-    layout: { envVar: 'EXT_ACP_HOME', defaultBindsHome: false, stateFile: 'in-home' },
-    dirMarkers: [],
-    homeSlot: 'extAcpRunner',
-    homeDir: (_env, home) => join(home, '.ext-acp-agent'),
-  },
-  env: { allowPrefixes: ['EXT_ACP_'] },
-  mock: MOCK,
-  display: {
-    displayName: 'External ACP Runner',
-    modelListName: 'External ACP',
-    modelIdScope: 'own',
-    pickerLabel: 'External ACP Runner',
-    pickerDescription: 'Plain-JS ACP runner plugin built on @hearsay-tools/squawk/plugin/acp',
-    icon: 'bot',
-    installHint: 'none',
-    loginCommand: 'ext-acp-agent login',
-  },
-});
+export function createExternalAcpRunner({
+  id = RUNNER_ID,
+  homeSlot = 'extAcpRunner',
+  envPrefix = 'EXT_ACP_',
+  label = 'External ACP Runner',
+} = {}) {
+  const mock = { ...MOCK, binEnv: `${envPrefix}BIN` };
+  return defineRunner({
+    id,
+    facts,
+    specSupport,
+    detection: {
+      binary: id,
+      binOverride: () => undefined,
+      dryRun: 'always',
+      availableHint: 'uses mock-acp.mjs via nativeMockPath',
+      missingHint: 'uses mock-acp.mjs via nativeMockPath',
+    },
+    cli: {
+      terminalExecutable: { kind: 'path-name', name: id },
+      resumeArgs: sessionId => `--resume ${sessionId}`,
+      installSource: null,
+      openTarget: { label, icon: 'bot' },
+    },
+    loadAdapter: async () => new (await import('./adapter.mjs')).ExternalAcpAdapter({ backend: id, facts, specSupport, mock }),
+    models: {
+      suggested: [{ id: '', label: 'auto', desc: 'Default ACP model' }],
+      retired: [],
+      known: [],
+      idMap: {},
+      loadSettings: async () => ({ runner: id, async read() { return {}; } }),
+    },
+    loadModelCatalog: async () => async () => [],
+    loadSkillCatalog: async () => async () => ({ runner: id, source: 'live', skills: [], problems: [] }),
+    configFiles: { files: [], agentConfig: { label, groups: [] } },
+    extraTools: [],
+    login: {
+      statusArgs: ['--version'],
+      loginArgs: null,
+      installHint: 'No login needed for mock ACP runner.',
+      executable: () => process.execPath,
+    },
+    loadLogin: async () => ({ parse: () => 'connected' }),
+    accounts: {
+      layout: { envVar: `${envPrefix}HOME`, defaultBindsHome: false, stateFile: 'in-home' },
+      dirMarkers: [],
+      homeSlot,
+      homeDir: (_env, home) => join(home, `.${id}`),
+    },
+    env: { allowPrefixes: [envPrefix] },
+    mock,
+    display: {
+      displayName: label,
+      modelListName: label,
+      modelIdScope: 'own',
+      pickerLabel: label,
+      pickerDescription: 'Plain-JS ACP runner plugin built on @hearsay-tools/squawk/plugin/acp',
+      icon: 'bot',
+      installHint: 'none',
+      loginCommand: `${id} login`,
+    },
+  });
+}
+
+const externalAcpRunner = createExternalAcpRunner();
 
 export default function setup(api) {
   api.registerRunner(externalAcpRunner);

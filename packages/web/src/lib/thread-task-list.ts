@@ -1,13 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
-import { useMediaQuery } from '@/lib/use-media-query'
+import { usePageMinWidth } from '@/lib/new-task-panel'
 
 /** One choice for the browser: not for each project, and not for each host. */
 export const THREAD_TASK_LIST_STORAGE_KEY = 'cez-thread-task-list'
 
 /** From this width the list, the 820px reading column and the 288px side column of a later slice
  *  fit with their gutters (`.ai/specs/2026-12-18-four-stations-shell.md` §6). */
-export const THREAD_TASK_LIST_QUERY = '(min-width: 1404px)'
+export const THREAD_TASK_LIST_MIN_WIDTH = 1404
 
 type Choice = 'open' | 'closed'
 
@@ -48,9 +48,9 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** Is the task list beside a thread open? The stored choice, else the width of the window. */
+/** Is the task list beside a thread open? The stored choice, else the width that the window has for the thread. */
 export function useThreadTaskList(): { open: boolean; toggle: () => void } {
-  const wide = useMediaQuery(THREAD_TASK_LIST_QUERY, true)
+  const wide = usePageMinWidth(THREAD_TASK_LIST_MIN_WIDTH, true)
   const choice = useSyncExternalStore(subscribe, readChoice)
   const open = choice === null ? wide : choice === 'open'
   const toggle = useCallback(() => saveChoice(open ? 'closed' : 'open'), [open])

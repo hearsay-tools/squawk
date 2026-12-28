@@ -179,7 +179,7 @@ describe('New Task hierarchy (#168)', () => {
       expect(browser.evaluate('window.hierarchyAttempts')).toBe(1)
       browser.evaluate('window.hierarchyFail()')
       browser.waitForFunction(`document.querySelector('${composer} [role="alert"]') !== null`)
-      expect(browser.text(`${composer} [role="alert"]`)).toContain('Check Tasks')
+      expect(browser.text(`${composer} [role="alert"]`)).toContain('Your draft is kept.')
       expect(browser.evaluate(`document.querySelector('${prompt}').value`)).toBe('Retain this failed task')
       expect(browser.evaluate(`document.querySelector('${disclosure}').closest('[inert]')`)).toBe(null)
       expect(waitForSettledSample(browser, `document.querySelector('${composer}').getBoundingClientRect().height`)).toBe(height)
