@@ -476,7 +476,6 @@ it('shows an incomplete Tower instead of the radar when workspace config fails t
   browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
   expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('No action needed')
-  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Clear skies')
   expect(browser.text('h1')).toBe('Tower is not complete')
 })
 

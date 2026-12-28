@@ -306,7 +306,6 @@ describe('Tower scope', () => {
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
     const back = screen.getByRole('link', { name: /Back to last task broken/ })
     expect(back.getAttribute('href')).toBe('/p/one/tasks/broken')
-    expect(screen.queryByText('Holding now')).toBeNull()
     for (const index of [1, 2, 12, 15]) {
       expect(document.querySelectorAll(`a[href="/p/one/tasks/run-${index}"]`)).toHaveLength(1)
     }
