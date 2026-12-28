@@ -22,20 +22,45 @@ function beatsFence(previous: StagePr, at: number): boolean {
   return at >= Math.max(previous.checksAt ?? 0, previous.stateAt ?? 0);
 }
 
-/** A head change fences both parts of a no-checks answer. A push has no observed SHA yet.
- * State and checks may come from separate reads. Neither can cross the fence. */
+function advanceHead(previous: StagePr, { headSha, at }: Observation): StagePr | undefined {
+  if (headSha === undefined || headSha === previous.headSha) return { ...previous };
+  if (headSha && !previous.headSha) {
+    // Learning the SHA is not a push. Keep the refresh facts and any earlier push fence.
+    return { ...previous, headSha, headAt: previous.headAt ?? at };
+  }
+  if (!beatsFence(previous, at)) return;
+  const next: StagePr = { headAt: at };
+  if (headSha) next.headSha = headSha;
+  if (previous.state === 'closed') {
+    next.state = previous.state;
+    next.stateAt = previous.stateAt;
+  }
+  return next;
+}
+
+/** Each writer supplies only the facts it read. A dash preserves the previous fact.
+ * Input                     Lifecycle         Head       Checks
+ * Refresh status            observed          —          —
+ * Refresh checks            —                 —          all or empty
+ * Live checks wait          —                 observed   all or empty
+ * Standing summary          observed          observed   full or partial
+ * Stored settlement         close/merge only  observed   full or partial
+ * Registration/head change  —                 observed   —
+ * Push                      —                 unknown    reset
+ * Merged is final. A push or a different known SHA clears checks and the proof of open,
+ * never a closure. Empty needs open on this head. Partial results cannot prove a pass.
+ * Reject older reads per fact and across a head change, including replay after restart. */
 function merge(previous: StagePr, observation: Observation): StagePr {
   const { at, headSha, state, checks } = observation;
   if (previous.state === 'merged' || !Number.isFinite(at)) return previous;
   if (at < (previous.headAt ?? 0)) return previous;
-  const changed = headSha !== undefined && headSha !== previous.headSha;
-  if (changed && !beatsFence(previous, at)) return previous;
-  const next: StagePr = changed ? { headAt: at, ...(headSha ? { headSha } : {}) } : { ...previous };
+  const next = advanceHead(previous, observation);
+  if (!next) return previous;
   if (state !== undefined && at >= (next.stateAt ?? 0)) {
     next.state = state;
     next.stateAt = at;
   }
-  if (checks !== undefined && at >= (next.checksAt ?? 0) && (changed || at > (previous.headAt ?? -1))) {
+  if (checks !== undefined && at >= (next.checksAt ?? 0) && (headSha || at > (previous.headAt ?? -1))) {
     next.checks = checks;
     next.checksAt = at;
   }
@@ -45,7 +70,14 @@ function merge(previous: StagePr, observation: Observation): StagePr {
 /** A scoped result can disprove a pass, never prove one. Older waits with no scope
  * watched every check. Live reads publish the full set independently of the wait. */
 function storedChecks(wait: PrWaitEntry, checks: StagePr['checks']): StagePr['checks'] {
-  return checks === 'passing' && (wait.checks === 'required' || wait.result?.truncated) ? undefined : checks;
+  return (checks === 'passing' || checks === null) && (wait.checks === 'required' || wait.result?.truncated) ? undefined : checks;
+}
+
+function summaryChecks({ checks }: NonNullable<PrWaitEntry['lastObservationSummary']>): StagePr['checks'] {
+  if (!checks) return;
+  if (checks.failed || checks.cancelled) return 'failing';
+  if (checks.pending) return 'pending';
+  return checks.total ? 'passing' : null;
 }
 
 function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
@@ -53,8 +85,7 @@ function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
   if (!wait.callerHead) facts.push({ headSha: wait.headSha, at: Date.parse(wait.registeredAt) });
   const summary = wait.lastObservationSummary;
   if (summary) {
-    const counts = summary.checks;
-    const checks = !counts ? undefined : counts.failed || counts.cancelled ? 'failing' : counts.pending ? 'pending' : 'passing';
+    const checks = summaryChecks(summary);
     const state = summary.state === 'MERGED' ? 'merged' : summary.state === 'CLOSED' ? 'closed' : 'open';
     facts.push({ headSha: summary.headSha, at: Date.parse(summary.observedAt), state, checks: storedChecks(wait, checks) });
   }
@@ -68,7 +99,7 @@ function waitFacts(wait: PrWaitEntry, previous?: StagePr): Observation[] {
     else if (previous?.headAt && previous.headSha !== headSha && Date.parse(wait.registeredAt) < previous.headAt) return facts;
     else if (['failed', 'startup_failure', 'stuck', 'passed', 'no_checks', 'skipped'].includes(outcome)) {
       const checks = ['failed', 'startup_failure', 'stuck'].includes(outcome) ? 'failing' : 'passing';
-      facts.push({ at, headSha, state: 'open', checks: storedChecks(wait, checks) });
+      facts.push({ at, headSha, checks: storedChecks(wait, checks) });
     }
   }
   return facts;

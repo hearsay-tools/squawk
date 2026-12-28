@@ -2,6 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
+import * as observations from './stage-pull-requests.ts';
+import { RunStore } from './store.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { declarationWins, taskStage } from '@open-mercato/cezar-contract/run-predicates';
 
@@ -75,4 +77,17 @@ it('dates Build before the first file, Verify before a PR, checks passing then f
   setRunStatus(store, run.id, RUN_STATUS.waiting);
   expect(taskStage(run)).toBe('build');
   expect(run.stageHistory).toEqual(before);
+});
+
+it.each(['commitIndex', 'touch'])('a failing stage derivation cannot stop a %s write', path => {
+  const { store, run, context } = boundaryOrderFixture();
+  using fold = vi.spyOn(observations, 'foldWaits').mockImplementationOnce(() => { throw Error('unavailable stage fact'); });
+  const title = `Saved by ${path}`;
+  store.updateRun(run.id, path === 'commitIndex' ? { title, allowMessaging: true } : { title });
+  expect(fold).toHaveBeenCalledOnce();
+  expect(run.title).toBe(title);
+  store.persistence.flush();
+  const reopened = RunStore.open(context.dataDir);
+  try { expect(reopened.getRun(run.id)?.title).toBe(title); }
+  finally { reopened.close(); }
 });

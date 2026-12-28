@@ -1,4 +1,4 @@
-// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+// real-clock: report fixtures use fixed ISO timestamps. Ordering and timeout tests pin the clock.
 import * as git from '../../git-worktree.ts';
 import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import '../../features/pull-requests/boot.testkit.ts';

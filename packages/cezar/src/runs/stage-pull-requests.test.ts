@@ -3,6 +3,7 @@ import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import { makePrWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
 import { seedWaits } from './run-store.testkit.ts';
+import type { StagePr } from './task-stage.ts';
 import { RunStore } from './store.ts';
 import { CiProgressRegistry } from '../ci-wait/progress.ts';
 
@@ -10,6 +11,7 @@ const remote = { owner: 'acme', repo: 'repo', host: 'github.com' };
 const created = { number: 12, source: 'created' as const };
 const a = 'a'.repeat(40);
 const b = 'b'.repeat(40);
+const pass = { name: 'ci', state: 'SUCCESS', bucket: 'pass' as const, link: '' };
 function fixture() {
   const { store, run, root, context } = boundaryOrderFixture();
   store.repoScope.setRepoHandle({ owner: remote.owner, name: remote.repo });
@@ -71,6 +73,7 @@ it('invalidates old passes at a push; a null answer needs status and checks on t
   expect(stage()).toBe('verify');
   read('passing', 29);
   expect(stage()).toBe('verify');
+  store.stagePrs.observe(run.id, remote, 12, { at: 33, headSha: a });
   read(null, 35);
   expect(stage()).toBe('verify');
   store.stagePrs.observe(run.id, remote, 12, { at: 40, state: 'open', headSha: b });
@@ -85,7 +88,7 @@ it('live wait progress beats an older slow read, disarm removes the listener, an
   const progress = new CiProgressRegistry();
   const lifetime = new AbortController();
   store.stagePrs.follow(progress, run.id, wait, lifetime.signal);
-  progress.publish(wait.id, [], { at: 20, headSha: a });
+  progress.publish(wait.id, [pass], { at: 20, headSha: a });
   expect(stage()).toBe('deliver');
   read('failing', 19);
   expect(stage()).toBe('deliver');
@@ -117,7 +120,7 @@ it.each(['refresh', 'live wait', 'stored wait'])('keeps an equal newer %s across
     seedWaits(store, run.id, { lastWaits: [{ ...wait, phase: WAIT_PHASE.delivered, result }] });
   };
   settle('passed', 20);
-  const live = (checks: 'passing' | 'failing', at: number) => store.stagePrs.observe(run.id, remote, 12, { checks, at, headSha: a, state: 'open' });
+  const live = (checks: 'passing' | 'failing', at: number) => store.stagePrs.observe(run.id, remote, 12, { checks, at, headSha: a });
   if (writer === 'refresh') read('passing', 40);
   else if (writer === 'live wait') live('passing', 40);
   else settle('passed', 40);
@@ -142,17 +145,20 @@ it('a push on a merged pull request sends no frame', () => {
   expect(changed).not.toHaveBeenCalled();
 });
 
+const counts = { total: 1, passed: 1, failed: 0, pending: 0, cancelled: 0, skipped: 0 };
+function watchSummary(headSha: string, at: number, checks = counts) {
+  return {
+    state: 'OPEN' as const, isDraft: false, headSha, baseRefName: 'main', reviewDecision: 'NONE' as const,
+    unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false,
+    observedAt: new Date(at).toISOString(), checks,
+  };
+}
+
 it('takes pending and failing from partial waits, but only full reads can declare a pass', () => {
   const { store, run, stage, wait, read } = fixture();
   const scoped = { ...wait, checks: 'required' as const };
-  const counts = { total: 1, passed: 1, failed: 0, pending: 0, cancelled: 0, skipped: 0 };
   function summary(at: number, checks: typeof counts) {
-    const lastObservationSummary = {
-      state: 'OPEN' as const, isDraft: false, headSha: a, baseRefName: 'main', reviewDecision: 'NONE' as const,
-      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false,
-      observedAt: new Date(at).toISOString(), checks,
-    };
-    seedWaits(store, run.id, { waits: [{ ...scoped, lastObservationSummary }] });
+    seedWaits(store, run.id, { waits: [{ ...scoped, lastObservationSummary: watchSummary(a, at, checks) }] });
   }
   summary(20, counts);
   expect(stage(), 'required-only success is not a PR-wide pass').toBe('verify');
@@ -166,4 +172,115 @@ it('takes pending and failing from partial waits, but only full reads can declar
   read('passing', 60);
   summary(70, { ...counts, passed: 0, failed: 1 });
   expect(stage()).toBe('verify');
+});
+
+it('adopts the first known head after a refresh or push without redating Deliver or hiding a declaration', () => {
+  const { store, run, read, stage } = fixture();
+  for (const at of [20, 50]) {
+    read('passing', at);
+    expect(stage()).toBe('deliver');
+    const derived = run.stageHistory?.derived;
+    store.updateRun(run.id, { report: { headline: 'Working', stage: 'build', updatedAt: new Date(at).toISOString(), fingerprint: { pullRequests: [], workers: [] } } });
+    const headSha = at === 20 ? a : b;
+    seedWaits(store, run.id, { waits: [makePrWait({ headSha, registeredAt: new Date(at + 1).toISOString() })] });
+    expect(run.stageHistory?.prs?.[12]?.headSha).toBe(headSha);
+    expect(run.stageHistory?.derived).toEqual(derived);
+    expect(stage()).toBe('build');
+    if (at === 20) store.stagePrs.pushed(run.id, remote, [12], 40);
+  }
+  expect(run.stageHistory?.prs?.[12]?.headAt).toBe(40);
+  read('failing', 39);
+  expect(stage()).toBe('build');
+});
+
+it('empty live rows need an open PR on this head; an explicit complete settlement can pass alone', () => {
+  const { store, run, wait, stage } = fixture();
+  const progress = new CiProgressRegistry();
+  store.stagePrs.follow(progress, run.id, wait, new AbortController().signal);
+  progress.publish(wait.id, [], { at: 20, headSha: a });
+  expect(stage()).toBe('verify');
+  store.stagePrs.observe(run.id, remote, 12, { at: 21, state: 'open' });
+  expect(stage()).toBe('deliver');
+  const result = { outcome: 'no_checks' as const, observedAt: new Date(35).toISOString(), headSha: b, checks: [], totalChecks: 0, truncated: false };
+  const newer = makePrWait({ registeredAt: new Date(30).toISOString(), headSha: b });
+  seedWaits(store, run.id, { waits: [newer] });
+  expect(stage()).toBe('verify');
+  seedWaits(store, run.id, { waits: [], lastWaits: [{ ...newer, phase: WAIT_PHASE.delivered, result }] });
+  expect(stage()).toBe('deliver');
+  expect(run.stageHistory?.prs?.[12]?.state).toBeUndefined();
+});
+
+const inputs = ['status', 'checks', 'live', 'summary', 'settlement', 'registration', 'head_changed', 'push'] as const;
+type Input = typeof inputs[number];
+function supply(f: ReturnType<typeof fixture>, input: Input, headSha: string, at: number) {
+  const { store, run, read } = f;
+  const observedAt = new Date(at).toISOString();
+  const wait = makePrWait({ headSha, registeredAt: observedAt });
+  switch (input) {
+    case 'status': return store.stagePrs.observe(run.id, remote, 12, { state: 'open', at });
+    case 'checks': return read('passing', at);
+    case 'push': return store.stagePrs.pushed(run.id, remote, [12], at);
+    case 'live': {
+      const progress = new CiProgressRegistry();
+      const lifetime = new AbortController();
+      store.stagePrs.follow(progress, run.id, wait, lifetime.signal);
+      progress.publish(wait.id, [pass], { at, headSha });
+      lifetime.abort();
+      return;
+    }
+    case 'registration': return seedWaits(store, run.id, { waits: [wait] });
+    case 'summary': return seedWaits(store, run.id, { waits: [{ ...wait, lastObservationSummary: watchSummary(headSha, at) }] });
+    default: {
+      const outcome = input === 'settlement' ? 'passed' as const : 'head_changed' as const;
+      const result = { outcome, observedAt, headSha, checks: [], totalChecks: 1, truncated: false };
+      return seedWaits(store, run.id, { lastWaits: [{ ...wait, callerHead: true, phase: WAIT_PHASE.delivered, result }] });
+    }
+  }
+}
+
+function expectNewer(input: Input, headSha: string, state: string | undefined, fact: StagePr | undefined, label: string) {
+  const withHead = !['status', 'checks', 'push'].includes(input);
+  const reset = input === 'push' || (withHead && headSha === b);
+  const lifecycle = input === 'status' || input === 'summary';
+  const full = ['live', 'summary', 'settlement', 'checks'].includes(input);
+  expect(fact?.state, label).toBe(lifecycle ? 'open' : reset && state === 'open' ? undefined : state);
+  expect(fact?.headSha, label).toBe(input === 'push' ? undefined : withHead ? headSha : a);
+  expect(fact?.checks, label).toBe(full ? 'passing' : reset ? undefined : 'pending');
+}
+
+it.each(inputs)('%s updates only observed facts across lifecycle, head and read order', input => {
+  const f = fixture();
+  const { store, run } = f;
+  for (const state of [undefined, 'open', 'closed', 'merged'] as const) {
+    for (const headSha of [a, b]) for (const at of [10, 30]) {
+      const prior = { headSha: a, headAt: 20, state, stateAt: 20, checks: 'pending' as const, checksAt: 20 };
+      seedWaits(store, run.id, { waits: [], lastWaits: [] });
+      store.updateRun(run.id, { stageHistory: { prs: { 12: prior } } });
+      supply(f, input, headSha, at);
+      const fact = run.stageHistory?.prs?.[12];
+      const label = `${state ?? 'unknown'}, ${headSha === a ? 'same' : 'new'} head, t${at}`;
+      if (state === 'merged' || at === 10) {
+        expect(fact, label).toEqual(prior);
+        continue;
+      }
+      expectNewer(input, headSha, state, fact, label);
+    }
+  }
+});
+
+it('excludes a closed PR until explicit reopen; a partial empty summary cannot prove a pass', () => {
+  const f = fixture();
+  const { store, run, stage, wait } = f;
+  store.updateRun(run.id, { diffStat: { files: 1, adds: 1, dels: 0 } });
+  store.stagePrs.observe(run.id, remote, 12, { at: 20, state: 'closed', headSha: a });
+  supply(f, 'live', a, 30);
+  supply(f, 'settlement', a, 40);
+  expect(stage()).toBe('build');
+  const empty = { ...counts, passed: 0, total: 0 };
+  const lastObservationSummary = watchSummary(b, 50, empty);
+  seedWaits(store, run.id, { waits: [{ ...wait, lastObservationSummary, checks: 'required' }] });
+  expect(stage()).toBe('verify');
+  seedWaits(store, run.id, { waits: [{ ...wait, lastObservationSummary, checks: 'all' }] });
+  expect(run.stageHistory?.prs?.[12]?.checks).toBeNull();
+  expect(stage()).toBe('deliver');
 });

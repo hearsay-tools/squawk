@@ -5,7 +5,7 @@ import type { ForgeCheck } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
 type CheckRead = { at: number; headSha: string };
-type ReadListener = (read: CheckRead & { checks: 'passing' | 'pending' | 'failing'; state: 'open' }) => void;
+type ReadListener = (read: CheckRead & { checks: 'passing' | 'pending' | 'failing' | null }) => void;
 
 const BUCKETS: readonly ActivityCheckBucket[] = ['pass', 'fail', 'pending', 'skipping', 'cancel'];
 const EMPTY_COUNTS: ActivityPrProgress['counts'] = { pass: 0, fail: 0, pending: 0, skipping: 0, cancel: 0 };
@@ -103,8 +103,8 @@ export class CiProgressRegistry {
       // A watch can wait on a subset. Its label stays scoped; the task stage never is.
       const { at, headSha, allRows = rows } = read;
       const failed = allRows.some(row => row.bucket === 'fail' || row.bucket === 'cancel');
-      const checks = failed ? 'failing' : allRows.some(row => row.bucket === 'pending') ? 'pending' : 'passing';
-      try { this.reads.get(key)?.({ at, headSha, checks, state: 'open' }); } catch { /* Stage is best effort, never part of wait settlement. */ }
+      const checks = !allRows.length ? null : failed ? 'failing' : allRows.some(row => row.bucket === 'pending') ? 'pending' : 'passing';
+      try { this.reads.get(key)?.({ at, headSha, checks }); } catch { /* Stage is best effort, never part of wait settlement. */ }
     }
     const existing = this.entries.get(key)?.progress;
     this.setProgress(key, { ...preservedWatchFields(existing), ...checkProgress(rows) });
