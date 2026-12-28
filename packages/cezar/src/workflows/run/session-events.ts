@@ -75,6 +75,9 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
     if (disposedSessionEvent(context, runId, state, event)) return;
     if (event.type === 'error' && deferRunnerFault(context, runId, state, stepId, turn, emitting, event.message)) return;
     if (deps.inputDelivery.handleReceiptEvent(runId, state, turn, event, stepId, emit, emitting)) return;
+    // Publish the last buffered output before either boundary reaches store listeners. The v2
+    // sink already flushed at turn.completed when present; a second flush is a no-op.
+    if (event.type === 'turn-end') sink.flushAll();
     emit({ ...event, stepId });
     if (event.type === 'cost') recordReportedCost(context.store, runId, stepId, state, backend, event.usd);
     if (event.type === 'error') { recordSessionFault(state, turn, event.message); return; }
@@ -89,9 +92,6 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
     if (event.type === 'turn-end') {
       markTurnBoundary(deps.inputDelivery, runId, state, event);
       if (turn.runnerErrors || !acknowledge()) return;
-      // v2 `turn.completed` already flushed the delta coalescers; the v1 turn boundary
-      // flushes again (idempotent), so no buffered delta can outlive its turn.
-      sink.flushAll();
       deps.turnBookkeeper.trackTurnEnd(runId, turn.text);
       turn.text = '';
       const turnWakeDelay = turn.scheduleWakeup;

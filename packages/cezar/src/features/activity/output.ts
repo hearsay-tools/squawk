@@ -23,6 +23,7 @@ function itemOutput(item: unknown) {
 
 /** The history survives the tool tracker's idle prune. Only the time and lines go on disk. */
 export class RunOutput {
+  private dirty = false;
   private at: string;
   private lines: Line[];
   /** Open item fields gate deltas (in particular, not the user's). Keep tool titles for
@@ -35,6 +36,12 @@ export class RunOutput {
   }
 
   read(): Output { return { at: this.at, lines: this.lines.map(line => line.text) }; }
+
+  takeCheckpoint(): Output | undefined {
+    if (!this.dirty) return;
+    this.dirty = false;
+    return this.read();
+  }
 
   superseded(saved: Output | undefined): boolean {
     return !!saved && Date.parse(saved.at) > Date.parse(this.at);
@@ -56,6 +63,7 @@ export class RunOutput {
       this.snapshot(item, event.type === 'item.completed');
     }
     this.at = event.ts;
+    this.dirty = true;
     return true;
   }
 

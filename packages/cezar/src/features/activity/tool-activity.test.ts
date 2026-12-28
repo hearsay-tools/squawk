@@ -232,6 +232,7 @@ describe('ToolActivityTracker', () => {
     store.change('waits', RUN_STATUS.waiting);
     store.change('settles', RUN_STATUS.review);
     store.delete('deleted');
+    expect(['settles', 'waits', 'deleted'].map((id) => tracked.output(id) !== undefined)).toEqual([false, true, false]);
     expect(['settles', 'waits', 'deleted'].map((id) => tracked.read(id, T0) !== undefined)).toEqual([false, true, false]);
   });
 

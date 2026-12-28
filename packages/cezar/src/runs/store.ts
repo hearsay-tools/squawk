@@ -865,8 +865,8 @@ export class RunStore {
     return moved;
   }
 
-  /** A write that is not a run exit. It commits at once when it changes the report, a
-   *  completion option or task access, else the next save writes it. A status in the patch, which only test
+  /** A write that is not a run exit. It commits at once when it changes the report,
+   *  the turn’s last output, a completion option or task access, else the next save writes it. A status in the patch, which only test
    *  fixtures still write, takes the exit's record rule (`doneCommits`). */
   updateRun(id: string, patch: RunPatch): RunRecord | undefined {
     const run = this.rows.record(id);
@@ -879,6 +879,7 @@ export class RunStore {
       'agentsLogin' in patch ||
       'cards' in patch ||
       'report' in patch ||
+      'lastOutput' in patch ||
       [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging, patch.wakeLimit].some(value => value !== undefined);
     return this.writeRun(id, run, patch, committed ? 'committed' : 'debounced');
   }

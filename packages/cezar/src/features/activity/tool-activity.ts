@@ -3,7 +3,7 @@ import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@hearsay-tools/s
 import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
-import type { RunLifecycleSource, RunLookup } from '../../runs/ports.ts';
+import type { RunAccess, RunLifecycleSource, RunLookup, RunWrites } from '../../runs/ports.ts';
 import { RunOutput } from './output.ts';
 import type { ToolActivitySource } from './read-model.ts';
 import { clampText } from '../../core/clamp-text.ts';
@@ -14,13 +14,10 @@ export const TOOL_ACTIVITY_COMPLETED_IDS = 64;
 /** An entry with no event for this long, and no tool in flight, is pruned. */
 export const TOOL_ACTIVITY_IDLE_MS = 60_000;
 
-/**
- * What the tracker needs from a run store: the lifecycle whose redacted events and run changes it
- * follows, and a run's current record, read once when an event would create the run's entry.
- */
-export interface ToolActivityStore extends RunLookup {
-  readonly lifecycle: RunLifecycleSource;
-}
+/** A read-only feed can track live activity. A served store also checkpoints its own runs. */
+export type ToolActivityStore = RunLookup & { readonly lifecycle: RunLifecycleSource } & (
+  { updateRun?: never } | { readonly claims: Pick<RunAccess, 'runOwnership'>; updateRun: RunWrites['updateRun'] }
+);
 
 /** A store's attachment, as the entries it made name it. */
 interface FeedOwner {
@@ -88,6 +85,10 @@ export class ToolActivityTracker implements ToolActivitySource {
   /** A change to either projection wakes the same coalesced publisher. Only a tool event
    *  touches the heartbeat and its idle clock. */
   private record(owner: FeedOwner, runId: string, event: RunEvent): void {
+    if (event.type === 'turn.completed' || event.type === 'turn-end' || event.type === 'session.ended') {
+      this.checkpoint(owner.store, runId);
+      return;
+    }
     if (event.type === 'session.started') this.outputs.get(runId)?.output.newSession();
     if (event.type !== 'item.started' && event.type !== 'item.updated' && event.type !== 'item.completed' && event.type !== 'item.delta') return;
     const tool = toolEvent(event);
@@ -101,10 +102,24 @@ export class ToolActivityTracker implements ToolActivitySource {
     if (current) return current.output.observe(event);
     const run = owner.store.getRun(runId);
     if (!run || !isLiveStatus(run.status)) return false;
+    if (owner.store.updateRun && owner.store.claims.runOwnership(runId) !== 'held') return false;
     const output = new RunOutput(run.lastOutput);
     if (!output.observe(event)) return false;
     this.outputs.set(runId, { owner, output });
     return true;
+  }
+
+  /** A turn can report both boundaries, then close or stop. Consume the pending change before
+   *  writing: updateRun publishes synchronously and may enter the stop path again. */
+  private checkpoint(store: ToolActivityStore, runId: string): void {
+    const output = this.outputs.get(runId)?.output;
+    if (!output || !store.updateRun) return;
+    const lastOutput = output.takeCheckpoint();
+    if (!lastOutput) return;
+    try {
+      if (store.claims.runOwnership(runId) !== 'held' || output.superseded(store.getRun(runId)?.lastOutput)) return;
+      store.updateRun(runId, { lastOutput });
+    } catch { /* Best effort only. The live view still has the output; never delay a stop for a retry. */ }
   }
 
   private apply(owner: FeedOwner, runId: string, type: 'item.started' | 'item.updated' | 'item.completed', item: UiToolItem): void {
@@ -186,11 +201,12 @@ export class ToolActivityTracker implements ToolActivitySource {
     // The record as it stands now, not the write's snapshot: an earlier listener's nested write of
     // the run reaches this feed first, so the snapshot of the outer write can arrive last. A
     // conflict's payload is the other writer's record.
-    const onRun = (run: RunRecord) => {
+    const onRun = (run: RunRecord, conflict = false) => {
+      if (conflict || this.outputs.get(run.id)?.output.superseded(run.lastOutput)) this.outputs.delete(run.id);
       if (isLiveStatus(run.status)) {
-        if (this.outputs.get(run.id)?.output.superseded(run.lastOutput)) this.outputs.delete(run.id);
         if (this.runs.get(run.id)?.stopped) this.runs.delete(run.id);
       } else {
+        this.checkpoint(store, run.id);
         this.stop(run.id, owner);
       }
     };
@@ -203,7 +219,7 @@ export class ToolActivityTracker implements ToolActivitySource {
     };
     const unsubscribe = store.lifecycle.subscribe({
       'run.created': ({ run }) => { if (attached) onRun(store.getRun(run.id) ?? run); },
-      'run.updated': ({ run, source }) => { if (attached) onRun(source === 'conflict' ? run : store.getRun(run.id) ?? run); },
+      'run.updated': ({ run, source }) => { if (attached) onRun(source === 'conflict' ? run : store.getRun(run.id) ?? run, source === 'conflict'); },
       'run.deleted': ({ runId }) => { if (attached) this.drop(runId); },
       'run.event': ({ runId, event, synthetic }) => { if (attached && !synthetic) this.record(owner, runId, event); },
       'store.closed': detach,
