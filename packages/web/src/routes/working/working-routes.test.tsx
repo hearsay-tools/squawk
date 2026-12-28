@@ -253,6 +253,19 @@ describe('In flight reads', () => {
     await screen.findByText('Could not read 1 project: alpha')
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
     expect(screen.queryByText('No tasks running or holding')).toBeNull()
+    expect(await screen.findByText(/Some stages and last outputs are missing/)).toBeTruthy()
+  })
+
+  it('keeps new summaries in place while their first topic entries are in transit', async () => {
+    serve({ body: snapshot(project({ projectId: 'gamma', tasks: [G1] }), project({ projectId: 'alpha' })) })
+    const { client } = renderWorking('/working')
+    await screen.findByText('gamma · Starting')
+    const title = screen.getByText(A1.title)
+    expect(screen.queryByText(/are missing/)).toBeNull()
+    act(() => { client.setQueryData(activityQueryKey({ kind: 'workspace' }), snapshot(project({ projectId: 'alpha', tasks: [A1] }), project({ projectId: 'gamma', tasks: [G1] }))) })
+    await screen.findByText('alpha · Starting')
+    expect(screen.getByText(A1.title)).toBe(title)
+    expect(screen.queryByText(/are missing/)).toBeNull()
   })
 
   it('distinguishes loading from missing data and keeps the summaries visible', async () => {

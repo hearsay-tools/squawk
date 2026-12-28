@@ -116,7 +116,8 @@ export function FlightPage(props: FlightPageProps) {
   const { activity, snapshot } = data
   const local = all.filter(row => !row.global?.hostId)
   const incomplete = incompleteRead(props)
-  const notice = flightNotice(data, unread.length > 0 || local.some(row => !row.live))
+  // The two streams can arrive in either order. A single unmatched summary is not a read failure.
+  const notice = flightNotice(data, unread.length > 0)
   useWorkspaceCount(projectId === null && !incomplete && snapshot ? local.length : undefined)
   const header = useStationPageHeading({
     station: 'working', scope: name, loadFailed: incomplete,
