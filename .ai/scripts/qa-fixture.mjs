@@ -23,6 +23,7 @@
 // through packages/cezar/src/detached-process.ts (hearsay-tools/cezarion#1717).
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -40,6 +41,9 @@ const ROOT_PREFIX = 'cez-qa-fixture-';
 const BOOT_TIMEOUT_MS = 180_000;
 const STOP_GRACE_MS = 10_000;
 const WATCH_INTERVAL_MS = 30_000;
+// After a commit or fetch, Git runs maintenance in a detached process that outlives the command,
+// and the server's process group, and writes in the repository while its root is removed.
+const GIT_CONFIG = '[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n';
 const BANNER = /^\s*cockpit → (http:\/\/127\.0\.0\.1:\d+)\s*$/m;
 
 const log = (stderr, message) => stderr.write(`[qa-fixture] ${message}\n`);
@@ -231,9 +235,10 @@ function confirmed(repoRoot, fixture) {
     && (fixture.watcher === undefined || sameProcess(owner.watcher, fixture.watcher));
 }
 
-/** Only a root this script made: a prefix check on top of the callers' own. */
-function removeRoot(root) {
-  if (validRoot(root)) rmSync(root, { recursive: true, force: true });
+/** Only a root this script made: a prefix check on top of the callers' own. Not rmSync: when another
+ *  process deletes an entry during its walk, it stops there and reports success. */
+async function removeRoot(root) {
+  if (validRoot(root)) await rm(root, { recursive: true, force: true });
 }
 
 /** Best effort, so a cleanup that calls it always finishes. */
@@ -259,7 +264,7 @@ async function stopFixture(repoRoot, stderr, graceMs) {
     if (fixture.watcher) await stopGroup(fixture.watcher, { graceMs, readStart });
     log(stderr, `stopping Squawk (pid ${fixture.server.pid})`);
     if (!await stopGroup(fixture.server, { graceMs, readStart })) throw new Error(`Squawk pid ${fixture.server.pid} did not stop`);
-    removeRoot(fixture.root);
+    await removeRoot(fixture.root);
   }
   rmSync(join(repoRoot, DESCRIPTOR), { force: true });
 }
@@ -318,7 +323,7 @@ export async function up({
   let server;
   let watcher;
   try {
-    writeFileSync(join(root, 'gitconfig'), '');
+    writeFileSync(join(root, 'gitconfig'), GIT_CONFIG);
     const { repo, env: childEnv } = await buildProject({ root, env: serverEnv(env, root, optIns), seed, seeders, build, serve, stderr });
     let baseUrl;
     // up writes the descriptor before it exits, or stops both.
@@ -342,7 +347,7 @@ export async function up({
     if (server) await stop(server);
     if (watcher) await stop(watcher);
     printLogTail(stderr, root);
-    removeRoot(root);
+    await removeRoot(root);
     rmSync(join(repoRoot, DESCRIPTOR), { force: true });
     throw error;
   }
@@ -357,7 +362,7 @@ export async function watch({ repoRoot, root, server, starter, intervalMs = WATC
     leader: server, starter, intervalMs, readStart,
     decide: () => (sameProcess(readDescriptor(repoRoot)?.server, server) && existsSync(root) ? undefined : { reason: 'unowned' }),
   });
-  removeRoot(root);
+  await removeRoot(root);
   if (sameProcess(readDescriptor(repoRoot)?.server, server)) rmSync(join(repoRoot, DESCRIPTOR), { force: true });
 }
 
