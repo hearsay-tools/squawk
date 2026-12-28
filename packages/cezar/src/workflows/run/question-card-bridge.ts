@@ -22,6 +22,7 @@ import {
   boundAskSeqOfInput,
   isAskClosed,
   messageBinding,
+  sendingMessage,
   type AskCloseEvent,
 } from './pending-question-answer.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -162,6 +163,24 @@ function submittedMessage(card: SupervisorCard) {
   if (data.acceptedMessage !== 'live' && data.acceptedMessage !== 'continue') return;
   if (data.askSeq === undefined || data.askSeq !== questionCardAskSeq(card)) return;
   return data;
+}
+
+function provenBarrierMember(run: RunRecord, cardId: string): boolean {
+  const card = run.cards?.find(entry => entry.id === cardId);
+  if (!card?.blocking || sendingMessage(card.submitToken)) return false;
+  if (card.phase === 'submitting') return hasMessageReceipt(run.id, card);
+  return submittedMessage(card)?.deliveredAsMessage === true;
+}
+
+/** A failed run keeps resolved results but cancels open waits on its first update.
+ * Commit the sibling input before publishing even a card close. On interruption the
+ * receipt still owns the answer and normal reconciliation can finish the close. */
+export function holdFailedMessageResults(run: RunRecord, waitEngine: WaitEngine): void {
+  const barrier = openCardBarrierWait(run);
+  if (!barrier?.outcomes?.length || !barrier.cardIds.length) return;
+  if (!barrier.cardIds.every(id => provenBarrierMember(run, id))) return;
+  if (run.cards?.some(card => card.blocking && isOpenCardPhase(card.phase) && !barrier.cardIds.includes(card.id))) return;
+  waitEngine.resolveWait(run.id, barrier.id, { cardIds: [], outcomes: barrier.outcomes }, undefined, undefined, { queueWake: false });
 }
 
 /** Filing again (including a parent cascade) refreshes archivedAt without a restore.

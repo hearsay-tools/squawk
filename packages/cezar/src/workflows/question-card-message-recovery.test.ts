@@ -10,6 +10,7 @@ import { submitAsShown } from './run/submit-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
+import { WaitEngine } from './run/wait-engine.ts';
 import { RunManager } from './run.ts';
 import { recovered } from './question-settlement-crash.testkit.ts';
 import { toPastedContent } from './pasted-content.ts';
@@ -420,6 +421,137 @@ describe('message answer interrupted before card close', () => {
     expect(manager.answerPendingQuestion(id, input).ok).toBe(true);
     await until(() => wire.inputs().includes('human-answer'));
     expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+  });
+
+  async function interruptedAnswer(phase: string, archived = false) {
+    const { id, askSeq, wire, card } = await ask();
+    const siblingId = await addSibling(id, true);
+    if (archived) store.archive.setArchived(id, true);
+    const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId: randomUUID() };
+    const stop = phase === 'submitted' ? stopBeforeProjection() : stopBeforeClose();
+    expect(() => manager.answerPendingQuestion(id, input)).toThrow(phase === 'submitted' ? 'card saved' : 'stop before close');
+    stop.mockRestore();
+    await until(() => wire.inputs().includes('human-answer'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    const barrier = openCardBarrierWait(disk[0])!;
+    expect(barrier).toMatchObject({ cardIds: [card.id], outcomes: [{ cardId: siblingId }] });
+    expect(disk[0].cards[0].phase).toBe(phase);
+    return { id, disk, wire, input, siblingId, waitId: barrier.id };
+  }
+
+  it.each(['submitting', 'submitted'])('holds the sibling across failed recovery of a proven %s answer', async phase => {
+    const { id, disk, wire, input, siblingId, waitId } = await interruptedAnswer(phase);
+    disk[0].status = RUN_STATUS.failed;
+    const resume = vi.spyOn(RunManager.prototype, 'continueRun');
+    await restart(false, disk, eventCheckpoint());
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      const run = store.getRun(id)!;
+      expect(run.status).toBe(RUN_STATUS.failed);
+      expect(run.cards?.[0]?.phase).toBe('submitted');
+      expect(run.waits).toMatchObject([{ id: waitId, phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }]);
+      expect(run.agentInputs?.filter(i => i.text.includes('Approve schema') && !i.deliveredAt)).toHaveLength(1);
+      const events = store.eventLog.readEvents(id);
+      expect(events.filter(e => e.type === 'human-input-delivered')).toMatchObject([{ answer }]);
+      expect(events.filter(e => e.type === 'supervisor-question-answer-bound')).toMatchObject([{ answerInputId: input.answerInputId }]);
+      expect(manager.isActive(id)).toBe(false);
+      expect(resume).not.toHaveBeenCalled();
+    }
+    if (phase === 'submitted') {
+      expect(manager.cancel(id)).toBe(true);
+      expect(store.getRun(id)?.waits ?? []).toEqual([]);
+      expect(store.getRun(id)?.agentInputs ?? []).toEqual([]);
+    } else {
+      controlledWire({ replay: true });
+      expect(manager.continueRun(id, {}).ok).toBe(true);
+      await until(() => store.getRun(id)?.agentInputs?.some(i => i.text.includes('Approve schema') && !!i.deliveredAt) === true);
+      expect(store.getRun(id)?.agentInputs?.filter(i => i.text.includes('Approve schema'))).toHaveLength(1);
+    }
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+  });
+
+  it('recovers a second interruption after durable sibling resolution before question close', async () => {
+    const { id, disk, waitId, siblingId, wire } = await interruptedAnswer('submitting');
+    disk[0].status = RUN_STATUS.failed;
+    const resolve = WaitEngine.prototype.resolveWait;
+    let checkpoint: readonly unknown[] | undefined;
+    let events: Map<string, string> | undefined;
+    const spy = vi.spyOn(WaitEngine.prototype, 'resolveWait').mockImplementation(function (this: WaitEngine, ...args) {
+      resolve.apply(this, args);
+      if (args[1] !== waitId) return;
+      checkpoint = readPersistedRuns(join(root, '.ai/squawk'));
+      events = eventCheckpoint();
+    });
+    await restart(false, disk, eventCheckpoint());
+    spy.mockRestore();
+    expect(checkpoint).toMatchObject([{ cards: [{ phase: 'submitting' }, { phase: 'submitted' }], waits: [{ phase: WAIT_PHASE.resolved }] }]);
+    await restart(false, checkpoint, events);
+    await reload();
+    expect(store.getRun(id)?.cards?.[0]?.phase).toBe('submitted');
+    expect(store.getRun(id)?.waits).toMatchObject([{ id: waitId, phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }]);
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toHaveLength(1);
+    expect(manager.isActive(id)).toBe(false);
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+  });
+
+  it('holds a failed archived result without opening the task or closing its question', async () => {
+    const { id, disk, siblingId } = await interruptedAnswer('submitting', true);
+    disk[0].status = RUN_STATUS.failed;
+    const resume = vi.spyOn(RunManager.prototype, 'continueRun');
+    await restart(false, disk, eventCheckpoint());
+    await reload();
+    expect(store.getRun(id)).toMatchObject({ archived: true, status: RUN_STATUS.failed,
+      waits: [{ phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }] });
+    expect(store.getRun(id)?.cards?.[0]?.phase).toBe('submitting');
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'wrong'])('does not resolve a failed barrier from a %s receipt', async proof => {
+    const { id, disk } = await interruptedAnswer('submitting');
+    disk[0].status = RUN_STATUS.failed;
+    const values = disk[0].cards[0].submittedValues;
+    if (proof === 'missing') delete values.acceptedMessage;
+    else values.messageBinding = randomUUID();
+    await restart(false, disk, eventCheckpoint());
+    expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
+    expect(store.getRun(id)?.waits ?? []).toEqual([]);
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toEqual([]);
+    expect(manager.isActive(id)).toBe(false);
+  });
+
+  it.each([true, false])('delivers only the sibling on restored retry (matching ID: %s)', async matching => {
+    const { id, disk, wire, input } = await interruptedAnswer('submitting', true);
+    await restart(false, disk, eventCheckpoint());
+    controlledWire({ replay: true });
+    const resume = vi.spyOn(manager, 'continueRun');
+    store.archive.setArchived(id, false);
+    expect(resume).not.toHaveBeenCalled();
+    const result = manager.answerPendingQuestion(id, matching ? input : { ...input, answerInputId: randomUUID(), text: 'different' });
+    expect(result).toMatchObject(matching ? { ok: true, state: 'delivered' } : { ok: false, code: 'stale_question' });
+    await until(() => store.getRun(id)?.agentInputs?.some(i => i.text.includes('Approve schema') && !!i.deliveredAt) === true);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(store.getRun(id)?.agentInputs?.filter(i => i.text.includes('Approve schema'))).toHaveLength(1);
+    expect(store.getRun(id)?.agentInputs?.some(i => i.text.includes(answer))).toBe(false);
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'supervisor-question-answer-bound')).toMatchObject([{ answerInputId: input.answerInputId }]);
+    expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+  });
+
+  it('repairs a submitted answer without a wait after Continue beside a failed question', async () => {
+    const { id, askSeq, wire } = await ask();
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    disk[0].status = RUN_STATUS.failed;
+    await restart(false, disk, eventCheckpoint());
+    expect(manager.continueRun(id, { text: 'Resume beside the question' }).ok).toBe(true);
+    await until(() => wire.inputs().split('\n').filter(line => line.includes(`task=${id} line`)).length === 2, wire.inputs);
+    const stop = stopBeforeProjection();
+    const answerInputId = randomUUID();
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq, answerInputId })).toThrow('card saved');
+    stop.mockRestore();
+    expect(store.getRun(id)?.waits ?? []).toEqual([]);
+    await until(() => wire.inputs().includes('human-answer'));
+    await reload();
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toMatchObject([{ answer }]);
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'supervisor-question-answer-bound')).toMatchObject([{ answerInputId }]);
   });
 
   it('repairs a submitted message before failed recovery cancels its last wait', async () => {

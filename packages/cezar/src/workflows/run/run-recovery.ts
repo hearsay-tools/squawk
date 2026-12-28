@@ -18,8 +18,8 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
-import { archivedMessageResults, canReconcileMessage, repairMessageAnswers } from './question-card-bridge.ts';
-import { claimRunFamily, familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
+import { archivedMessageResults, canReconcileMessage, holdFailedMessageResults, repairMessageAnswers } from './question-card-bridge.ts';
+import { claimRunFamily, executionBlockedByRootFinish, familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
@@ -267,8 +267,8 @@ export class RunRecovery {
   /** Recovery's first pass over the live set: the input state a dead controller left behind. */
   private recoverUnreadInputs(inScope: (run: RunRecord) => boolean): void {
     for (const run of this.context.store.queries.listRuns().filter(inScope)) {
-      // Terminal updates can cancel the last wait before reconcileAll sees the submitted card.
-      this.repairBeforeCancel(run);
+      // The first publish can synchronously cancel a failed run's open waits.
+      this.repairInterruptedAnswers(run);
       // A restarted controller cannot answer an old transport's permission RPC.
       if (!this.facade.isActive(run.id) && run.hasPendingPermission) {
         // A permission wait interrupted an unfinished native turn. Route it
@@ -549,12 +549,16 @@ export class RunRecovery {
     for (const run of this.context.store.queries.listRuns().filter(inScope)) if (supervisorIdOf(run) !== undefined) this.peers.inputDelivery.answerRoutedQuestion(run.id);
   }
 
-  private repairBeforeCancel(run: RunRecord): void {
+  private repairInterruptedAnswers(run: RunRecord): void {
     const store = this.context.store;
-    if (run.status !== 'failed' || !run.waits?.length || store.unavailable || run.archived || !canReconcileMessage(run)) return;
-    if (run.cards?.some(card => card.phase === 'submitted' && card.outcomeData?.messageBinding) && claimRunFamily(store, run)) {
-      repairMessageAnswers(store, run.id);
-    }
+    if (run.archived && run.status !== 'failed') return;
+    if (!run.cards?.some(card => card.kind === 'question' && (card.submittedValues?.messageBinding || card.outcomeData?.messageBinding))) return;
+    if (store.unavailable || !canReconcileMessage(run) || this.facade.isActive(run.id)) return;
+    if (this.workerStopped(run.id) || executionBlockedByRootFinish(store, run) || !claimRunFamily(store, run)) return;
+    if (run.status === 'failed') holdFailedMessageResults(run, this.peers.waitEngine);
+    // Continue beside an unanswered card can leave it without a wait. Once submitted
+    // it no longer appears in the open-card scan, so repair its history here too.
+    if (!run.archived) repairMessageAnswers(store, run.id);
   }
 
   /** Archive repair can resolve a sibling result without authorizing a Continue.
