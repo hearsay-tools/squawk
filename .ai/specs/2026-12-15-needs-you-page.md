@@ -92,7 +92,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has **Merge** on the closed row when its brief leaves nothing to decide, else **Review**, which opens the card. A row whose card has required fields has **Open** instead.
 - **After a settle** the next decision in page order opens, wrapping to the first remaining decision. A row that closes another way does not move the open row.
 - **Staying on the page:** no control in the settle path changes the route. The page keeps its scroll position while rows close.
-- **Workspace page:** the same view, grouped by project first, as the workspace Activity page groups today. Every read and write passes `projectId`.
+- **Workspace page:** the same view, grouped by project first. Every read and write passes `projectId`.
 - **A read that failed:** the empty state shows only after a complete read. On the project page a failed run list shows an error line with **Retry**. For the workspace page the runs index gains `unread`, the ids of the projects whose runs it could not read; today it leaves such a project out and only logs a warning (`packages/cezar/src/server/workspace-routes.ts:269-270`). While `unread` is not empty the page shows "Could not read N projects" with their names above the list, and never the empty state.
 - **Empty state:** see [Tower §6](2026-12-25-tower-page.md#6-calm).
 
@@ -108,13 +108,10 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - The item shows a `Count` of the tasks that need the user, in the pending tint. The dot on the Tasks item is removed: one fact, one place. The `badge` field of `NavItem` carries this count and is read by the desktop and phone navigation.
 - On a phone the item is a tab and carries the attention badge that Tasks carries today.
 
-### 7. Activity
+### 7. In flight
 
-- `ActivityQueue`, `ActivityTriageDrawer` and the attention half of `partitionActivity` are removed. The Activity pages keep the summary, the working rows, the flow and the peer views.
-- The summary's **Needs you** cell stays and links to the Needs you page.
-- A task whose state asks for the user (permission, a question, a review, a reply, a blocking card) is not listed on Activity.
-- One case is on both pages: a task that is in the Needs you group only because of an open non-blocking card. Its agent still runs, waits outside or is done, so it stays in Activity's working rows with its "N actions" badge, and the badge links to the Needs you page.
-- A failed task is not listed on Activity; it is on Hangar (§4).
+- The [In flight list](2026-12-28-in-flight-page.md#4-the-list) has no decision queue. A task that needs the user is not listed there. Failed tasks are on Hangar (§4).
+- A running or holding task can have a non-blocking card. Its **N actions** link opens the Needs you page in the same scope. The card alone does not keep a finished task on In flight.
 
 ## Plan
 
@@ -123,7 +120,7 @@ Four slices. Each keeps `main` green and usable.
 1. **The action view and the tab.** `createdAt` on the card summary; the action view with one scroller and the header line; the tab rule, label, count and route; the redirect; the side-pane rule for every kind; the links of Evidence. Removes the Question tab.
 2. **The page.** `lib/needs-you-model.ts`; the project page with rows, in-place open for cards, review, failure and reply; the empty state; the navigation item and its count.
 3. **Permission in place and Peek.** `PermissionCard` on the page; the read-only session sheet; the named sheet size.
-4. **The workspace page and Activity.** `/needs-you`; `unread` on the runs index; the queue and the triage drawer leave the Activity pages; the summary cell and the badges link to the page.
+4. **The workspace page and Activity.** `/needs-you`; `unread` on the runs index; the queue and the triage drawer leave the Activity pages; the badges link to the page.
 
 ## Removed rule text
 

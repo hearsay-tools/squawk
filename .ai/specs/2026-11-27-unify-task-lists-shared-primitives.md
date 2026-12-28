@@ -8,7 +8,7 @@ Unify Project Tasks, Global Tasks, and mobile task lists on one shared `<TaskTab
 ## Out of scope
 
 - Immediate layout bugfixes for the Columns popover, Resource columns overflow, and Group by Project cards — tracked in `hearsay-tools/squawk#4382`.
-- Live Activity (`packages/web/src/routes/activity/*`) — owned by `hearsay-tools/squawk#4376` running in parallel; disjoint file boundary.
+- [In flight](2026-12-28-in-flight-page.md#4-the-list) uses the shared search and filter controls, not the table, columns or grouping.
 
 ## Done when
 
@@ -20,7 +20,7 @@ Unify Project Tasks, Global Tasks, and mobile task lists on one shared `<TaskTab
 
 - Approved product decisions recorded in this session:
   1. Explicit per-row `Usage` trigger popover + toggleable `Usage` column; remove hidden click-on-status-pill disclosure and its footer hint.
-  2. Leave `packages/web/src/routes/activity/*` untouched for `hearsay-tools/squawk#4376`.
+  2. Limit the shared table to pages that show columns.
   3. Global Tasks bulk actions (`Mark all read`, `Archive finished`) follow active origin plus selected Project or Tag filter (not search text or status/workflow facets).
   4. Remove `Direct task` row labels; show automation badges only on automation runs; show `Runner · Model` on meta line; show 1-line truncated preview on `Needs you` and failed rows.
 

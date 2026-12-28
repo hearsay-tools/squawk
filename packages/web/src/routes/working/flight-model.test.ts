@@ -4,7 +4,7 @@ import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-fact
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { toGlobalTasks } from '@/lib/global-tasks'
-import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, iso, project, run, worker } from '@/routes/activity/activity.testkit'
+import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, iso, project, run, worker } from './activity.testkit'
 import { flightRows, projectFlights, workspaceFlights } from './flight-model'
 
 const summary = (id: string, start: number, patch: Partial<RunSummary> = {}): RunSummary => ({

@@ -7,10 +7,10 @@ import { liveTransport, onLiveTransport } from './live-coordinator'
 import { subscribeLiveRead } from './live-reads'
 import { subscribeTopic } from './ws'
 
-/** One project's activity, or every project's (spec 2026-11-05-live-activity-view). */
+/** One project's activity, or every project's. */
 export type ActivityScope = { kind: 'project'; projectId: string } | { kind: 'workspace' }
 
-/** The no-topic re-read cadence while the view is visible (D7). */
+/** The no-topic re-read cadence while the view is visible. */
 export const ACTIVITY_READ_MS = 5_000
 
 export const activityQueryKey = (scope: ActivityScope) =>
@@ -24,8 +24,7 @@ export const activityTopic = (scope: ActivityScope): string =>
 export const activityPath = (scope: ActivityScope): string =>
   scope.kind === 'project' ? `/api/v1/workspace/activity?project=${encodeURIComponent(scope.projectId)}` : '/api/v1/workspace/activity'
 
-/** The error a snapshot that fails the contract becomes. The view draws lines between the ids it
- *  finds in a snapshot, so a malformed one, read or pushed, is an error it shows, never a crash. */
+/** Report malformed snapshots, read or pushed, as a query error. */
 export const UNEXPECTED_ACTIVITY = `the Squawk server answered /workspace/activity with an unexpected body`
 
 /** A read or pushed snapshot, checked against the contract. */
@@ -85,7 +84,7 @@ const unavailableStatus = (scope: ActivityScope, error: ApiError): 404 | 409 | 5
   scope.kind === 'project' && UNAVAILABLE_STATUSES.has(error.status) ? (error.status as 404 | 409 | 503) : undefined
 
 /**
- * The activity snapshot of a scope, live (spec 2026-11-05-live-activity-view, Live transport). It
+ * The live snapshot for In flight. It
  * reads the HTTP snapshot once for a fast first paint, then holds the scope's topic, whose frames
  * replace the cached snapshot. When the live coordinator has no topics (remote mode, no
  * SharedWorker, or a failed one), it re-reads the snapshot every 5 s instead; the coordinator runs

@@ -7,7 +7,7 @@ import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL, RENEW_MS } from './live-protocol'
 import { createQueryClient } from './query-client'
 import { setApiTransport, type ApiTransport } from './transport'
-import { run } from '@/routes/activity/activity.testkit'
+import { run } from '@/routes/working/activity.testkit'
 
 class Worker {
   static all: Worker[] = []

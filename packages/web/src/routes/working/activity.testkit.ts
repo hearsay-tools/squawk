@@ -1,5 +1,4 @@
 import {
-  activityToolSchema,
   activityWaitSchema,
   type ActivityProject,
   type ActivityRequest,
@@ -12,15 +11,14 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 
 export { RUN_STATUS }
 
-/** Fixtures for the activity view's tests: one fixed clock and small builders. */
+/** Fixtures for snapshot and row tests: one fixed clock and small builders. */
 
-/** The activity wait kinds and tool statuses, named through the contract's schemas. */
+/** Wait kinds from the contract. */
 export const ACTIVITY_WAIT_KIND = Object.fromEntries(activityWaitSchema.options.map((option) => [option.shape.kind.value, option.shape.kind.value])) as { [K in ActivityWait['kind']]: K }
-export const TOOL_STATUS = activityToolSchema.shape.status.enum
 
 export const NOW = Date.parse('2026-11-05T15:32:00.000Z')
 export const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString()
-export const rate = (...values: number[]) => [...Array.from({ length: 30 - values.length }, () => 0), ...values]
+const rate = (...values: number[]) => [...Array.from({ length: 30 - values.length }, () => 0), ...values]
 
 let seq = 0
 const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`

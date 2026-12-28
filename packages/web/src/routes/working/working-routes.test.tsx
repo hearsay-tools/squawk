@@ -26,7 +26,7 @@ import {
   run,
   snapshot,
   worker,
-} from '@/routes/activity/activity.testkit'
+} from './activity.testkit'
 import { ProjectWorkingRoute } from './project-working-route'
 import { WorkspaceWorkingRoute } from './workspace-working-route'
 

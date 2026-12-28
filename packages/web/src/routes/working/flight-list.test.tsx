@@ -8,7 +8,7 @@ import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-sta
 import { toGlobalTasks } from '@/lib/global-tasks'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
-import { iso, NOW, project, run, RUN_STATUS } from '@/routes/activity/activity.testkit'
+import { iso, NOW, project, run, RUN_STATUS } from './activity.testkit'
 import { FlightList } from './flight-list'
 import { projectFlights, workspaceFlights, type Flight } from './flight-model'
 
