@@ -60,7 +60,7 @@ export function useGithubFilterParam(view: GithubView, fromPreview = false) {
     if (named && !next.has('filter') && githubListNarrows(next) === '') next.set('filter', 'all')
     return next
   }), [writeSearchParams])
-  return { rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeNarrows }
+  return { fromPreview, rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeNarrows }
 }
 
 /** Replace every value of `key` with `values` (none deletes it). */
@@ -76,9 +76,10 @@ function setAll(key: string, values: readonly string[]): SearchParamsUpdate {
 /** List filtering (#gh-filter): free-text search (by #id or any text) and a label narrow, the same
  *  two on issues and pull requests. Each is read from the URL and written back to it. Whose work
  *  a list shows is the sidebar filter's question (`useGithubSidebarFilter`), never a narrow's. */
-export function useGithubListFilters({ rawFilterParam, filter, narrows, url, writeNarrows }: GithubFilterParam) {
-  // Returning to a bare entry clears any pending text from the previous filter.
-  const search = useGithubQueryParam(url.query, rawFilterParam !== null || narrows !== '', writeNarrows)
+export function useGithubListFilters({ fromPreview, rawFilterParam, filter, narrows, url, writeNarrows }: GithubFilterParam) {
+  // The PR panel can change the visible tab without changing the address.
+  const page = fromPreview ? 'preview' : rawFilterParam !== null || narrows !== '' ? 'list' : 'entry'
+  const search = useGithubQueryParam(url.query, page, writeNarrows)
   const { query, setQuery } = search
   const labelFilter = url.labels
   const setLabelFilter = (next: readonly string[]) => writeNarrows(setAll('label', next))
@@ -106,8 +107,8 @@ const QUERY_WRITE_DEBOUNCE_MS = 250
  *  written back after a pause. A `q` the box did not write (Back, a link) replaces the text, and
  *  so does a move to another page (a tab, a detail, Back to filters): the paused write would land
  *  on the page the user left, so it is dropped with the text. */
-function useGithubQueryParam(urlQuery: string, listInUrl: boolean, writeSearchParams: (update: SearchParamsUpdate) => void) {
-  const pathname = `${useLocation().pathname}${listInUrl ? '' : '#entry'}`
+function useGithubQueryParam(urlQuery: string, view: string, writeSearchParams: (update: SearchParamsUpdate) => void) {
+  const pathname = `${useLocation().pathname}#${view}`
   const [query, setQueryState] = useState(urlQuery)
   const written = useRef(urlQuery)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)

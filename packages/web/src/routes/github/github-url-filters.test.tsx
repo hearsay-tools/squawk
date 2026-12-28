@@ -1,8 +1,10 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resetToasts } from '@/components/ui/toaster'
 
+import { useGithubFilterParam, useGithubListFilters } from './use-github-filters'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { currentUrl, rowLink, GITHUB, ISSUE_139, ISSUE_142, jsonResponse, renderAt, rows, stubFetch } from './github.testkit'
 
@@ -81,6 +83,28 @@ describe('GitHub filters in the URL', () => {
     fireEvent.click(link)
     await waitFor(() => expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href'))
       .toBe('/github?filter=all&label=auth'))
+  })
+
+  it('drops a pending search when a panel changes the visible tab on the same address', async () => {
+    vi.useFakeTimers()
+    try {
+      const { result, rerender } = renderHook((preview: boolean) => {
+        const params = useGithubFilterParam(preview ? 'prs' : 'issues', preview)
+        return { ...useGithubListFilters(params), location: useLocation() }
+      }, {
+        initialProps: false,
+        wrapper: ({ children }) => <MemoryRouter initialEntries={['/github']}>{children}</MemoryRouter>,
+      })
+      for (const preview of [true, false]) {
+        act(() => result.current.setQuery('unfinished'))
+        rerender(preview)
+        await act(() => vi.advanceTimersByTimeAsync(300))
+        expect(result.current.location).toMatchObject({ pathname: '/github', search: '' })
+        expect(result.current.query).toBe('')
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('drops a search write still waiting when the user leaves for the other tab', async () => {
