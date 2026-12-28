@@ -173,21 +173,36 @@ describe('RunManager agent-profile resolution', () => {
     expect(resolved.accountHome).toBeUndefined();
   });
 
-  it('treats a Windows case-only account path change as a changed selection', async () => {
-    if (process.platform !== 'win32') return;
-    const physical = join(home, 'codex-case-sensitive');
-    mkdirSync(physical, { recursive: true });
-    writeFileSync(join(physical, 'settings.json'), '{}', 'utf8');
-    const caseTwin = physical.replace(/[a-z]/, character => character.toUpperCase());
-    expect(caseTwin).not.toBe(physical);
+  it('keeps the worker CLI pin but denies discovery on Continue after a case-only account path change', async () => {
+    const pinned = join(home, 'codex-work');
+    const alternate = join(home, 'Codex-work');
+    await addAccount('work', 'codex', pinned);
+    // These spellings may refer to one directory or two. Both must be usable independently.
+    mkdirSync(alternate, { recursive: true });
+    await selectAccount('codex', 'work');
+    const parent = newRun({ task: 'parent', runner: 'codex' });
+    const profile = await resolveStepEnv(parent.id, 'codex');
+    const settings = { cwd: repoRoot, runner: 'codex', agentProfile: profile.profileId, accountBinding: profile.accountBinding };
+    const delegated = await selectDelegationExecutionSettings(repoRoot, settings, {}, undefined, testHome(), async () => ({}));
+    const account = delegated.accountBinding!;
+    expect(account).toMatchObject({ profileId: 'work', homePath: pinned, providerDiscoveryHome: pinned });
+    const run = newRun({ task: 'worker', runner: 'codex', agentProfile: 'work' });
+    store.updateRun(run.id, { delegation: { role: 'worker', permissions: [], parentRunId: parent.id,
+      workspace: { kind: 'shared', baselineSha: 'a'.repeat(40), ownerRunId: run.id, hostRunId: parent.id, resourceId: run.id, path: repoRoot } } });
+    writeWorkerIdentity(store.taskExecutions, run.id, { kind: 'accepted', account, grants: {} });
+    const resume = () => resolveStepEnv(run.id, 'codex', { phase: 'continue', recordedProfileId: 'work' });
+    expect(await resume()).toMatchObject({ profileId: 'work', accountHome: pinned, env: { CODEX_HOME: pinned } });
+
     await mergeWriteAgentAccounts(state => {
-      state.accounts.push({ id: 'case-twin', provider: 'codex', configDir: caseTwin, label: 'case-twin', addedAt: '' });
+      state.accounts.find(row => row.id === 'work')!.configDir = alternate;
     }, testHome());
-    await selectAccount('codex', 'case-twin');
-    const resolved = await resolveStepEnv(newRun().id, 'codex');
-    expect(resolved.profileId).toBe('case-twin');
-    expect(resolved.env.CODEX_HOME).toBe(caseTwin);
-    expect(resolved.accountHome).toBeUndefined();
+    expect(await resolveStepEnv(parent.id, 'codex')).toMatchObject({
+      profileId: 'work', accountHome: alternate, env: { CODEX_HOME: alternate },
+    });
+    const continued = await resume();
+    expect(continued.profileId).toBe('work');
+    expect(continued.env.CODEX_HOME).toBe(pinned);
+    expect(continued.accountHome).toBeUndefined();
   });
 
   it('does not restore the default trusted home for an invalid named selection', async () => {
