@@ -16,6 +16,8 @@ import { migrateLegacyBootDraft } from '@/routes/new-task-draft'
  *    panel. On `/new`, or with the panel open, it puts the focus in the prompt.
  *  - A push or replace to a page of the panel's project, or to a page without a project, keeps the
  *    panel. Any other target, and `/new` itself, goes without it.
+ *  - A replace, such as a filter, changes the entry that opened the panel. Close then goes back and
+ *    puts the present address there: the page is one step of the history, as without a panel.
  *  - Every other navigation is unchanged: `/new` of another project, `/new?skill=…`, a replace.
  *
  * WHY HERE. The history entry is the only owner of "the panel is open": Back, Forward and a reload
@@ -35,7 +37,8 @@ interface PanelState {
   project?: string
   /** The panel opened with this entry, so Back removes the panel and nothing else. */
   opened?: boolean
-  /** The key of the page's own entry, when opening or closing the panel made this one. */
+  /** The key of the page's own entry, when opening or closing the panel made this one. A replace
+   *  gives the page a new key, as it does without a panel. */
   page?: string
 }
 
@@ -97,10 +100,16 @@ export class NewTaskPanelNavigation {
         return
       }
       const waiting: (() => void)[] = this.waiting = []
-      window.addEventListener('popstate', () => this.closed(waiting), { once: true })
+      const landed = () => {
+        if (this.waiting !== waiting) return
+        // No key of the page: a replace changed the entry. The entry before it is still as it was.
+        if (panelState(here).page === undefined) this.withoutPanel(here)
+        this.closed(waiting)
+      }
+      window.addEventListener('popstate', landed, { once: true })
       this.history.go(-1)
       // A memory history has moved already.
-      if (this.here().key !== here.key) return this.closed(waiting)
+      if (this.here().key !== here.key) return landed()
       // The browser can drop the step. No link of the app may wait for it without an end.
       setTimeout(() => {
         if (this.waiting !== waiting) return
@@ -187,7 +196,8 @@ export class NewTaskPanelNavigation {
       }
     }
     const keeps = panel !== null && !target.newTask && (target.project === null || this.same(target.project, panel))
-    this.history[method](to, keeps ? withPanel(state, { project: panel }) : state, options)
+    const opened = method === 'replace' && panelState(here).opened === true
+    this.history[method](to, keeps ? withPanel(state, { project: panel, ...(opened ? { opened } : {}) }) : state, options)
   }
 }
 

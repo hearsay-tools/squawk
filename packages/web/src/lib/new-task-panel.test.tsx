@@ -219,6 +219,54 @@ describe('pages and projects beside the panel', () => {
     expect(view()).toBe('/p/a/working?q=two | closed')
   })
 
+  /** The page before, the page, and its panel. */
+  const openOnSecondPage = async () => {
+    start('/p/a/needs-you')
+    await step(() => go('/p/a/working'))
+    await step(() => go('/p/a/new'))
+  }
+  const filter = (q: string) => search({ q }, { replace: true })
+
+  it.each([['one filter', ['one']], ['two filters', ['one', 'two']]])('after %s Close keeps the filter, and one Back leaves the page', async (_name, filters) => {
+    await openOnSecondPage()
+    for (const q of filters) await step(() => filter(q))
+    const key = text('key')
+    await travel(() => panel.close())
+    expect(view()).toBe(`/p/a/working?q=${filters.at(-1)} | closed`)
+    expect(text('key')).toBe(key)
+    await travel(() => window.history.back())
+    expect(view()).toBe('/p/a/needs-you | closed')
+  })
+
+  it('after a filter Back takes the panel and the filter away, and Forward brings them again', async () => {
+    await openOnSecondPage()
+    await step(() => filter('one'))
+    await travel(() => window.history.back())
+    expect(view()).toBe('/p/a/working | closed')
+    await travel(() => window.history.forward())
+    expect(view()).toBe('/p/a/working?q=one | a')
+  })
+
+  it('a filter while Close is on its way stays, and one Back leaves the page', async () => {
+    await openOnSecondPage()
+    await step(() => filter('one'))
+    await travel(() => { panel.close(); filter('two') })
+    expect(view()).toBe('/p/a/working?q=two | closed')
+    await travel(() => window.history.back())
+    expect(view()).toBe('/p/a/needs-you | closed')
+  })
+
+  it('after a replace to a page without a project Close stays there, with the state of the caller', async () => {
+    await openOnSecondPage()
+    await step(() => go('/needs-you', { replace: true, state: { from: 'redirect' } }))
+    expect(view()).toBe('/needs-you | a')
+    await travel(() => panel.close())
+    expect(view()).toBe('/needs-you | closed')
+    expect(JSON.parse(text('state') ?? '')).toMatchObject({ from: 'redirect' })
+    await travel(() => window.history.back())
+    expect(view()).toBe('/p/a/needs-you | closed')
+  })
+
   it('a relative target keeps the panel', async () => {
     start('/p/a/tasks/1')
     await step(() => go('/p/a/new'))
