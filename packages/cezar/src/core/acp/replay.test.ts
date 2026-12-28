@@ -30,17 +30,22 @@ it('drops a recorded update that the runner filters, as the live session does', 
   expect(texts).toEqual(['kept']);
 });
 
-it('matches AcpSession when a prompt response has an invalid stopReason and another prompt follows', async () => {
+it('matches AcpSession when a prompt response has an invalid stopReason, cancellation, and later prompts follow', async () => {
   const input = new PassThrough();
   const output = new PassThrough();
   const wire: Array<{ from: 'client' | 'agent'; frame: Record<string, unknown> }> = [];
   const live: UiEvent[] = [];
   let promptCalls = 0;
+  let cancelledPromptId: unknown;
   const send = (frame: Record<string, unknown>) => {
     const full = { jsonrpc: '2.0', ...frame };
     wire.push({ from: 'agent', frame: full });
     output.write(`${JSON.stringify(full)}\n`);
   };
+  const session = new AcpSession({ input, output }, {
+    backend: 'fixture', clientInfo: { name: 'test', version: '1' },
+    uiEvent: event => live.push(event),
+  });
   let pendingLine = '';
   input.on('data', data => {
     pendingLine += String(data);
@@ -57,22 +62,27 @@ it('matches AcpSession when a prompt response has an invalid stopReason and anot
         if (promptCalls === 1) {
           send({ method: 'session/update', params: { sessionId: 's1', update: chunk('before bad stopReason') } });
           send({ id: frame.id, result: { stopReason: 'unexpected_stop_reason' } });
+        } else if (promptCalls === 2) {
+          cancelledPromptId = frame.id;
+          session.cancel();
+        } else if (promptCalls === 3) {
+          send({ id: frame.id, error: { code: -32603, message: 'after cancel' } });
         } else {
           send({ method: 'session/update', params: { sessionId: 's1', update: chunk('next turn reply') } });
           send({ id: frame.id, result: { stopReason: 'end_turn' } });
         }
+      } else if (frame.method === 'session/cancel') {
+        send({ id: cancelledPromptId, result: { stopReason: 'unexpected_stop_reason' } });
       }
     }
   });
 
-  const session = new AcpSession({ input, output }, {
-    backend: 'fixture', clientInfo: { name: 'test', version: '1' },
-    uiEvent: event => live.push(event),
-  });
   await session.initialize();
   await session.open({ cwd: '/repo' });
   await expect(session.prompt([{ type: 'text', text: 'first' }])).rejects.toThrow();
-  await expect(session.prompt([{ type: 'text', text: 'second' }])).resolves.toMatchObject({ stopReason: 'end_turn' });
+  await expect(session.prompt([{ type: 'text', text: 'cancelled' }])).rejects.toThrow();
+  await expect(session.prompt([{ type: 'text', text: 'after-cancel-error' }])).rejects.toThrow();
+  await expect(session.prompt([{ type: 'text', text: 'fourth' }])).resolves.toMatchObject({ stopReason: 'end_turn' });
   output.end();
   await session.transport.completion;
 
@@ -83,7 +93,11 @@ it('matches AcpSession when a prompt response has an invalid stopReason and anot
     { type: 'turn.started', turnId: 'acp-turn-1' },
     { type: 'turn.completed', turnId: 'acp-turn-1', stopReason: 'error' },
     { type: 'turn.started', turnId: 'acp-turn-3' },
-    { type: 'turn.completed', turnId: 'acp-turn-3', stopReason: 'end_turn' },
+    { type: 'turn.completed', turnId: 'acp-turn-3', stopReason: 'cancelled' },
+    { type: 'turn.started', turnId: 'acp-turn-4' },
+    { type: 'turn.completed', turnId: 'acp-turn-4', stopReason: 'error' },
+    { type: 'turn.started', turnId: 'acp-turn-5' },
+    { type: 'turn.completed', turnId: 'acp-turn-5', stopReason: 'end_turn' },
   ]);
 });
 

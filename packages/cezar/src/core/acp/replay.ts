@@ -16,6 +16,7 @@ export interface AcpReplayState {
   /** The IDs of the open prompts, oldest first. */
   readonly prompts: Array<string | number>;
   promptUsage?: TokenUsage | undefined;
+  turnCancelled?: boolean | undefined;
   /** A session/load request whose history replay is not live work. */
   loading?: string | number | undefined;
 }
@@ -60,6 +61,7 @@ function clientFrame(frame: Record<string, unknown>, state: AcpReplayState): voi
     if (!state.prompts.length) beginPrompt(state);
     state.prompts.push(id);
   }
+  if (frame.method === 'session/cancel') state.turnCancelled = true;
   if (frame.method === 'session/load') state.loading = requestIdSchema.parse(frame.id);
 }
 
@@ -74,6 +76,7 @@ function agentFrame(frame: Record<string, unknown>, state: AcpReplayState): void
 
 function beginPrompt(state: AcpReplayState): void {
   delete state.promptUsage;
+  delete state.turnCancelled;
   if (state.events.agentTurn) state.events.adopt();
   else state.events.begin();
 }
@@ -86,10 +89,11 @@ function finishResponse(frame: Record<string, unknown>, state: AcpReplayState): 
   const usage = result?.success ? state.agent.hooks.normalizeUsage?.(result.data.usage) : undefined;
   if (usage) state.promptUsage = addUsage(state.promptUsage, usage);
   if (index !== 0) return;
-  const reason = result?.success ? result.data.stopReason : 'error';
+  const reason = result?.success ? result.data.stopReason : state.turnCancelled ? 'cancelled' : 'error';
   // The steered prompt still pending carries the turn: the agent ended this prompt to read it.
   if (state.prompts.length && reason === 'end_turn') return;
   state.events.finish(reason === 'max_turn_requests' ? 'max_tokens' : reason, state.promptUsage);
   delete state.promptUsage;
+  delete state.turnCancelled;
   if (state.prompts.length) beginPrompt(state);
 }
