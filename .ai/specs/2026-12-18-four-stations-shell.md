@@ -508,3 +508,7 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | This spec at hearsay-tools/squawk#5907, §9: `J` and `K` move in the rows of a station page, from slice 1. | Moved to the slices that change the station pages because of D17. |
 | This spec at hearsay-tools/squawk#5907, §9: Escape is active while the user types in a field. | Kept for an open menu, panel or dialog. Dropped for leaving a Ground page because of D17. |
 | This spec at hearsay-tools/squawk#5907, Plan: four parts, with the bar drawn above the breadcrumb in a dev build only. | Dropped because of D22. The seven parts of the Plan replace them. |
+| This spec before slice 6, Out of scope: "Swipe between stations on the phone (slice 6). A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes." | Moved into §7. D9 supplies the rule that Plan row 6 was waiting for. |
+| This spec before slice 6, §7: "Row swipes do not change." | Dropped because of D9. On a phone the swipe changes stations even over a row. The desktop thread list keeps its swipe. |
+| [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: "Swipe gestures on a phone. They stay as they are." | Kept for slice 3 only. Slice 6 replaces the phone rule in §7 of this spec. |
+| [Mobile guide](../../docs/mobile.md), Gestures: a left swipe on a read result shows Archive and a long swipe archives it. | Dropped for both project and All projects lists because of D9. The row menu keeps Archive with Undo. |
