@@ -11,6 +11,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import {
   conversationDeliveryExplanation,
   conversationDeliveryLabel,
+  conversationHistory,
   isPeerMessage,
   conversationDirection,
   counterpartTitle,
@@ -94,16 +95,22 @@ describe('recipient backend for queued guidance', () => {
 })
 
 describe('conversation delivery labels (#505)', () => {
-  it('names a message the recipient read', async () => {
-    const { conversationDeliveryLabel } = await import('./conversation-presentation')
-    expect(conversationDeliveryLabel('consumed')).toBe('Read')
+  it('keeps the read receipt without borrowing delivery time for an invalid read time', () => {
+    const delivered = new Date(2026, 8, 8, 14, 32)
+    const time = delivered.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    expect(conversationHistory({ delivery: 'consumed', deliveredAt: delivered.toISOString(), consumedAt: 'invalid' }, 'inbound')).toEqual([
+      { text: 'Sent' }, { text: `delivered ${time}` }, { text: 'read' },
+    ])
   })
 })
 
 describe('worker question outcome labels (#505)', () => {
-  it('names a question the parent could not receive', async () => {
-    const { conversationOutcomeLabel } = await import('./conversation-presentation')
-    expect(conversationOutcomeLabel('human-fallback')).toBe('Sent to a human')
+  it('shows the human handoff as the status but keeps failed delivery in the history', () => {
+    const question = { messageKind: 'request', delivery: 'not-delivered', outcome: { status: 'human-fallback' } } as const
+    expect(conversationStatusLabel(question)).toBe('Sent to a human')
+    expect(conversationHistory(question, 'outbound')).toEqual([
+      { text: 'Sent' }, { strong: 'not delivered', text: '' }, { strong: 'sent to a human', text: '' },
+    ])
   })
 })
 

@@ -82,6 +82,9 @@ describe('settledSessionSeq', () => {
   it('a malformed line without a numeric seq is skipped, not fatal', () => {
     const bad = { ts: '', type: 'session.ended' } as unknown as RunEvent
     expect(settledSessionSeq([bad])).toBe(0)
+    const end = line(8, 'session.ended')
+    const stringSeq = { ...bad, seq: '9' } as unknown as RunEvent
+    expect(settledSessionSeq([end, stringSeq])).toBe(8)
   })
 })
 
