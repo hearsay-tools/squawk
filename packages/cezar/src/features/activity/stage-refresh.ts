@@ -1,10 +1,11 @@
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
-import { CHECKS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
+import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { isLiveStatus, isOpenWorkerStatus, stagePrKey } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import type { ActivityDemand } from './demand.ts';
 import type { LoadedProject } from './sources.ts';
 
 const INTERVAL = 60_000;
+const LIMIT = Math.min(CHECKS_MAX, REFERENCE_STATUS_MAX);
 type Resolver = ServerPluginContext['resolveCachedProjectForge'];
 type Forge = NonNullable<Awaited<ReturnType<Resolver>>>;
 type Store = LoadedProject['store'];
@@ -21,8 +22,8 @@ function working(store: Store): Set<string> {
   return ids;
 }
 
-/** Read held statuses only; this never asks for a ref or for a PR. Merge is final. */
-function statuses(store: Store, forge: Forge, targets: Map<number, string[]>): void {
+/** A forge without refStatus may still hold results from other readers. */
+function heldStatuses(store: Store, forge: Forge, targets: Map<number, string[]>): void {
   const { client, remote } = forge;
   const numbers = [...targets.keys()];
   const states = client.cachedRefStatuses?.(numbers).prs;
@@ -40,7 +41,7 @@ function statuses(store: Store, forge: Forge, targets: Map<number, string[]>): v
   }
 }
 
-function targetsOf(store: Store, remote: Forge['remote'], openOnly: boolean): Map<number, string[]> {
+function targetsOf(store: Store, remote: Forge['remote'], cooling?: Map<number, number>): Map<number, string[]> {
   const targets = new Map<number, string[]>();
   for (const id of working(store)) {
     if (store.claims.runOwnership(id) !== 'held') continue;
@@ -49,7 +50,8 @@ function targetsOf(store: Store, remote: Forge['remote'], openOnly: boolean): Ma
     for (const pr of run.pullRequests ?? []) {
       if (!store.stagePrs.own(pr, remote)) continue;
       const state = run.stageHistory?.prs?.[stagePrKey(pr)]?.state;
-      if (state === 'merged' || (openOnly && state === 'closed')) continue;
+      if (state === 'merged' || (!cooling && state === 'closed')) continue;
+      if (state !== 'closed') cooling?.delete(pr.number);
       const ids = targets.get(pr.number) ?? [];
       ids.push(id);
       targets.set(pr.number, ids);
@@ -65,6 +67,7 @@ class ProjectRefresh {
   private next = 0;
   private busy = false;
   private offset = 0;
+  private readonly closedUntil = new Map<number, number>();
   private stopped = false;
   private detach: () => void;
 
@@ -101,21 +104,55 @@ class ProjectRefresh {
     }, Math.max(0, this.next - performance.now())).unref();
   }
 
+  private batch(candidates: Map<number, string[]>): number[] {
+    const now = performance.now();
+    for (const [number, until] of this.closedUntil) {
+      if (!candidates.has(number) || now >= until) this.closedUntil.delete(number);
+    }
+    // Rotate oversized projects rather than exceed either limit or starve later PRs.
+    const numbers = [...candidates.keys()].filter(n => !this.closedUntil.has(n)).sort((a, b) => a - b);
+    this.offset = numbers.length <= LIMIT ? 0 : this.offset % numbers.length;
+    const batch = numbers.slice(this.offset, this.offset + LIMIT);
+    this.offset += batch.length;
+    return batch;
+  }
+
+  private async statuses(forge: Forge, targets: Map<number, string[]>, prs: number[]): Promise<void> {
+    const { client, remote } = forge;
+    const { store } = this.project;
+    if (!client.refStatus) return heldStatuses(store, forge, targets);
+    const start = Date.now();
+    const answer = await client.refStatus({ prs }, { refresh: true });
+    if (this.stopped || store.isClosed || !answer.available || (answer.sync && answer.sync.status !== 'fresh')) return;
+    const active = working(store);
+    for (const number of prs) {
+      const status = answer.prs[number];
+      if (!status) continue;
+      const state = status === 'merged' || status === 'closed' ? status : 'open';
+      for (const id of targets.get(number)!) {
+        if (active.has(id)) store.stagePrs.observe(id, remote, number, { at: answer.startedAt ?? start, state });
+      }
+      if (state === 'closed' && answer.recheckAfterMs) this.closedUntil.set(number, performance.now() + answer.recheckAfterMs);
+    }
+  }
+
   private async refresh(): Promise<void> {
     const { store, root } = this.project;
     const forge = await this.resolve(root);
     if (!forge || !this.wanted()) return;
-    const { client, remote } = forge;
-    const candidates = targetsOf(store, remote, false);
-    if (!candidates.size) return;
-    statuses(store, forge, candidates);
-    const targets = targetsOf(store, remote, true);
-    if (!targets.size || !client.checks || !this.wanted()) return;
-    // Rotate oversized projects rather than exceed the route's limit or starve later PRs.
-    const numbers = [...targets.keys()].sort((a, b) => a - b);
-    this.offset = numbers.length <= CHECKS_MAX ? 0 : this.offset % numbers.length;
-    const batch = numbers.slice(this.offset, this.offset + CHECKS_MAX);
-    this.offset += batch.length;
+    const candidates = targetsOf(store, remote, this.closedUntil);
+    const prs = this.batch(candidates);
+    if (!prs.length) return;
+    await this.statuses(forge, candidates, prs).catch(() => { /* Checks can still succeed. */ });
+    if (this.wanted()) await this.checks(forge, prs);
+  }
+
+  private async checks({ client, remote }: Forge, prs: number[]): Promise<void> {
+    if (!client.checks) return;
+    const { store } = this.project;
+    const targets = targetsOf(store, remote);
+    const batch = prs.filter(number => targets.has(number));
+    if (!batch.length) return;
     const start = Date.now();
     const answer = await client.checks(batch, { refresh: true });
     if (this.stopped || store.isClosed || !answer.available || (answer.sync && answer.sync.status !== 'fresh')) return;

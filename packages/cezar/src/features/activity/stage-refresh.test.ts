@@ -13,22 +13,26 @@ const remote = { host: 'github.com', owner: 'acme', repo: 'repo' };
 const created = (number: number) => ({ number, source: 'created' as const });
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+function statuses(prs: Record<number, 'closed' | 'open' | 'merged'>) {
+  return { available: true as const, prs, issues: {}, recheckAfterMs: 600_000 };
+}
 function fixture() {
   const { store, run, root } = boundaryOrderFixture();
   store.updateRun(run.id, { pullRequests: [created(1)] });
   const project = { store, root, id: 'one' } as LoadedProject;
   const checks = vi.fn<NonNullable<Port['client']['checks']>>().mockResolvedValue({ available: true, checks: { 1: 'passing' } });
-  const client: Port['client'] = { checks };
+  const refStatus = vi.fn<NonNullable<Port['client']['refStatus']>>().mockResolvedValue(statuses({}));
+  const client: Port['client'] = { checks, refStatus };
   vi.useFakeTimers();
   const demand = new ActivityDemand();
   const resolve = vi.fn(async () => ({ remote, client }));
   const refresh = new StageRefresh(demand, resolve);
   refresh.loaded(project);
-  return { store, run, client, checks, demand, refresh, resolve, stage: () => taskStage(run) };
+  return { store, run, client, checks, refStatus, demand, refresh, resolve, stage: () => taskStage(run) };
 }
 
 it('no watcher costs nothing; three tasks with four PRs cost one batch a minute until the last watcher leaves during a read', async () => {
-  const { store, run, checks, demand, resolve, stage } = fixture();
+  const { store, run, checks, refStatus, demand, resolve, stage } = fixture();
   for (const numbers of [[1, 2], [3, 4], [5]]) {
     const task = store.createRun({ task: 't', title: 'T', workflow: 'test', steps: [] });
     setRunStatus(store, task.id, numbers[0] === 5 ? RUN_STATUS.done : RUN_STATUS.waiting);
@@ -36,10 +40,12 @@ it('no watcher costs nothing; three tasks with four PRs cost one batch a minute 
   }
   await vi.advanceTimersByTimeAsync(120_000);
   expect(resolve).not.toHaveBeenCalled();
+  expect(refStatus).not.toHaveBeenCalled();
   const stop = demand.watch();
   const stopProject = demand.watch('one');
   expect(checks).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(59_999);
+  expect(refStatus).toHaveBeenCalledExactlyOnceWith({ prs: [1, 2, 3, 4] }, { refresh: true });
   expect(checks).toHaveBeenCalledExactlyOnceWith([1, 2, 3, 4], { refresh: true });
   expect(stage()).toBe('deliver');
   const history = run.stageHistory;
@@ -52,16 +58,17 @@ it('no watcher costs nothing; three tasks with four PRs cost one batch a minute 
   finish();
   await vi.advanceTimersByTimeAsync(125_000);
   expect(checks).toHaveBeenCalledTimes(2);
+  expect(refStatus).toHaveBeenCalledTimes(2);
   expect(run.stageHistory).toEqual(history);
 });
 
 it('a known open PR with no checks yet shows Deliver until registration; a missing PR stays Verify', async () => {
-  const { client, checks, demand, stage } = fixture();
+  const { refStatus, checks, demand, stage } = fixture();
   checks.mockResolvedValue({ available: true, checks: { 1: null } });
   demand.watch();
   await vi.advanceTimersByTimeAsync(1);
   expect(stage()).toBe('verify');
-  client.cachedRefStatuses = () => ({ prs: { 1: 'open' }, issues: {} });
+  refStatus.mockResolvedValue(statuses({ 1: 'open' }));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(stage()).toBe('deliver');
   checks.mockResolvedValue({ available: true, checks: { 1: 'pending' } });
@@ -92,9 +99,9 @@ it('keeps state across a batch change and failed reads; stale cache and a flight
 });
 
 it('HTTP demand expires; skips declared, foreign, closed and merged entries and never refreshes after shutdown', async () => {
-  const { store, run, checks, client, refresh, demand } = fixture();
+  const { store, run, checks, refStatus, refresh, demand } = fixture();
   store.updateRun(run.id, { pullRequests: [created(1), created(2), created(3), { number: 4, source: 'declared' }, { ...created(5), url: 'https://github.com/acme/other/pull/5' }] });
-  client.cachedRefStatuses = () => ({ prs: { 2: 'closed', 3: 'merged' }, issues: {} });
+  refStatus.mockResolvedValue(statuses({ 2: 'closed', 3: 'merged' }));
   demand.markRead('one');
   await vi.advanceTimersByTimeAsync(120_000);
   expect(checks).toHaveBeenCalledExactlyOnceWith([1], { refresh: true });
@@ -102,4 +109,44 @@ it('HTTP demand expires; skips declared, foreign, closed and merged entries and 
   refresh.release();
   await vi.advanceTimersByTimeAsync(120_000);
   expect(checks).toHaveBeenCalledTimes(1);
+});
+
+it('reads status on a cold cache; no checks pass, closed falls back to Build, merged ends both reads', async () => {
+  const { store, run, refStatus, checks, demand, stage } = fixture();
+  store.updateRun(run.id, { worktreePath: 'work', diffStat: { files: 1, adds: 1, dels: 0 } });
+  checks.mockResolvedValue({ available: true, checks: { 1: null } });
+  refStatus.mockResolvedValueOnce(statuses({ 1: 'open' }))
+    .mockResolvedValueOnce(statuses({ 1: 'closed' }))
+    .mockResolvedValueOnce(statuses({ 1: 'merged' }));
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stage()).toBe('deliver');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(stage()).toBe('build');
+  await vi.advanceTimersByTimeAsync(599_998);
+  expect(refStatus).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(stage()).toBe('deliver');
+  expect(refStatus).toHaveBeenCalledTimes(3);
+  expect(checks).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the successful half of a refresh; stale and pre-push status cannot validate a null answer', async () => {
+  const { store, run, refStatus, checks, demand, stage } = fixture();
+  refStatus.mockRejectedValueOnce(new Error('offline'));
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stage()).toBe('deliver');
+  const at = Date.now();
+  store.stagePrs.pushed(run.id, remote, [1], at);
+  checks.mockResolvedValue({ available: true, checks: { 1: null } });
+  const open = statuses({ 1: 'open' });
+  refStatus.mockResolvedValueOnce({ ...open, startedAt: at - 1 })
+    .mockResolvedValueOnce({ ...open, sync: { status: 'stale', syncedAt: new Date(at + 1).toISOString() } })
+    .mockResolvedValueOnce({ ...open, startedAt: at + 1 });
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(stage()).toBe('verify');
+  checks.mockRejectedValueOnce(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(stage()).toBe('deliver');
 });

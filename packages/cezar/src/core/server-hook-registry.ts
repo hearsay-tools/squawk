@@ -13,7 +13,7 @@ import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { WorkspaceProject } from '../workspace/config.ts';
-import type { GithubChecksData } from '@open-mercato/cezar-contract/github';
+import type { GithubChecksData, GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import type { ForgeProjectClient, ForgeRemote, ProjectLogins } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { RunnerModelCatalog } from './runner-model-catalog.ts';
@@ -166,7 +166,8 @@ export interface ServerPluginContext {
   resolveCachedProjectForge(root: string): Promise<{
     remote: ForgeRemote;
     client: Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestReads'> & {
-      checks?(numbers: number[], options?: { refresh?: boolean }): Promise<GithubChecksData & { startedAt?: number }>;
+      refStatus?(input: { prs: number[] }, options: { refresh: true }): Promise<GithubRefStatusData & { startedAt?: number }>;
+      checks?(numbers: number[], options: { refresh: true }): Promise<GithubChecksData & { startedAt?: number }>;
     };
   } | null>;
   /** The Cockpit logins of one project, for the `gh` calls of a feature. */

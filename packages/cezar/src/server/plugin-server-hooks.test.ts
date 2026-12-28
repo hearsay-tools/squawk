@@ -112,7 +112,8 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     let now = 10;
     const roots: string[] = [];
     const checks = vi.fn(async () => ({ available: true as const, checks: { 12: 'passing' as const } }));
-    const projectForge = projectForgeOf(fakeForge({ client: { checks } }));
+    const refStatus = vi.fn(async () => ({ available: true as const, prs: { 12: 'open' as const }, issues: {}, recheckAfterMs: 60_000 }));
+    const projectForge = projectForgeOf(fakeForge({ client: { checks, refStatus } }));
     const resolvers = new Map<string, () => ReturnType<import('../core/server-hook-registry.ts').ServerPluginContext['resolveCachedProjectForge']>>();
     const app = createApp({
       home: testHome(), repoRoot, bootProjectId: boot.id, store, manager: {} as RunManager, contexts, version: 'test',
@@ -127,15 +128,19 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
       const port = await resolvers.get(project.id)!();
       expect(roots.at(-1)).toBe(project.root);
       const read = () => port!.client.checks!([12], { refresh: true });
+      const status = () => port!.client.refStatus!({ prs: [12] }, { refresh: true });
       const at = now;
+      const firstStatus = status();
       const first = read();
       now += 10;
       const joined = read();
-      const answers = await Promise.all([first, joined]);
+      const answers = await Promise.all([first, joined, firstStatus, status()]);
       for (const answer of answers) expect(answer).toMatchObject({ startedAt: at, sync: { status: 'fresh' } });
       expect(await read()).toMatchObject({ startedAt: now });
+      expect(await status()).toMatchObject({ startedAt: now });
     }
     expect(checks).toHaveBeenCalledTimes(4);
+    expect(refStatus).toHaveBeenCalledTimes(4);
     serverAppLifecycle(app)?.onServerStop();
   });
 

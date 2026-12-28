@@ -105,20 +105,25 @@ export interface CachedForgeClientOptions {
  * when a second caller joined or its response arrived. */
 const flightStarts = new WeakMap<FlightRecord, number>();
 
+async function datedRead<T>(read: () => Promise<T>) {
+  let sync: ForgeSyncState | undefined;
+  let startedAt: number | undefined;
+  const value = await withForgeSyncObserver((state, start) => {
+    sync = state;
+    startedAt = start;
+  }, read);
+  return { ...value, ...(sync && { sync }), ...(startedAt !== undefined && { startedAt }) };
+}
+
 export function cachedCheckPort(client: ForgeProjectClient) {
-  const checks = client.checks;
+  const { checks, refStatus } = client;
   return {
     ...(client.cachedRefStatuses && { cachedRefStatuses: client.cachedRefStatuses.bind(client) }),
     ...(client.cachedPullRequestReads && { cachedPullRequestReads: client.cachedPullRequestReads.bind(client) }),
-    ...(checks && { checks: async (numbers: number[], options?: { refresh?: boolean }) => {
-      let sync: ForgeSyncState | undefined;
-      let startedAt: number | undefined;
-      const value = await withForgeSyncObserver((state, start) => {
-        sync = state;
-        startedAt = start ?? (state.syncedAt ? Date.parse(state.syncedAt) : undefined);
-      }, () => checks.call(client, numbers, options));
-      return { ...value, ...(sync && { sync }), ...(startedAt !== undefined && { startedAt }) };
-    } }),
+    ...(refStatus && { refStatus: (input: { prs: number[] }, options: { refresh: true }) =>
+      datedRead(() => refStatus.call(client, input, options)) }),
+    ...(checks && { checks: (numbers: number[], options: { refresh: true }) =>
+      datedRead(() => checks.call(client, numbers, options)) }),
   };
 }
 
@@ -288,7 +293,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       swr: this.swr,
       now: this.now,
       pausedUntil: this.pausedUntil,
-      emitSync: (sync) => this.emitForegroundSync(sync),
+      emitSync: (sync, start) => this.emitForegroundSync(sync, start),
     };
   }
 

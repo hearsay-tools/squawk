@@ -45,8 +45,10 @@ export interface RefStatusReaderEnv {
   readonly swr: boolean;
   readonly now: () => number;
   readonly pausedUntil: (() => number | undefined) | undefined;
-  readonly emitSync: (sync: ForgeSyncState) => void;
+  readonly emitSync: (sync: ForgeSyncState, startedAt?: number) => void;
 }
+
+const refStarts = new WeakMap<FlightRecord, number>();
 
 type RefHitMap = Map<number, { entry: ForgeCacheEntry; parsed: StoredRefStatusEntry }>;
 
@@ -309,6 +311,7 @@ function startRefBatchFlight(
     }
   })();
   flight = env.coordinator.registerRefBatchFlight(ctx.key, forgeId, batchKey, allNumbers, ctx.persistOnDisk, promise);
+  refStarts.set(flight, env.now());
   return flight;
 }
 
@@ -373,7 +376,7 @@ async function fetchRefBatchForeground(
     if (!current()) return { available: false, reason: 'Read superseded. Refresh to try again.', recheckAfterMs: SWR_POLL_AFTER_MS };
     if (result.available) {
       const oldest = keepHits ? Math.min(syncedAt, oldestSyncedAt(keepHits, syncedAt)) : syncedAt;
-      env.emitSync({ status: 'fresh', syncedAt: isoTime(oldest) });
+      env.emitSync({ status: 'fresh', syncedAt: isoTime(oldest) }, refStarts.get(flight));
       return keepHits?.size ? mergeRefStatusResponses(assembleRefStatus(keepHits), result) : result;
     }
     return fallback ? preserveRefBatch(env, result.reason, fallback) ?? result : result;
