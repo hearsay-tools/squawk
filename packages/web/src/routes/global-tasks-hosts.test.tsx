@@ -1,4 +1,5 @@
 // real-clock: component tests use Testing Library waitFor with real timers.
+import { chooseAction } from './hangar.testkit'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -19,7 +20,7 @@ beforeEach(() => { resetHostContextForTests() })
 afterEach(() => { act(() => resetToasts()); cleanup(); resetHostContextForTests(); vi.unstubAllGlobals() })
 
 describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preservation', () => {
-  it('merges colliding (projectId, runId) across local and two hosts with plain <a> links, HostBadge, ref statuses, and per-host row/bulk routing', async () => {
+  it('merges colliding (projectId, runId) across local and two hosts with plain <a> links, host names, ref statuses, and per-host row/bulk routing', async () => {
     const sharedProj = makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })
     const done = { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z' } as const
     const { requests } = mountAllTasks({
@@ -44,17 +45,17 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       holdPaths: { '/api/v1/hosts/lab-a/api/v1/p/shared/github/ref-status?prs=77': new Promise<void>(() => {}) },
       failPaths: { '/api/v1/hosts/lab-b/api/v1/p/shared/runs/unread/read': { status: 503, body: { code: 'host-unreachable', error: 'tunnel dropped' } } },
     })
-    await waitFor(() => expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(4))
-    const localRow = document.querySelector('[data-slot="global-task-row"]:not([data-host-id])') as HTMLElement
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="hangar-read-row"]')).toHaveLength(4))
+    const localRow = document.querySelector('[data-slot="hangar-read-row"]:not([data-host-id])') as HTMLElement
     expect(localRow.querySelector('a[data-task-control="title"]')?.getAttribute('href')).toBe('/p/shared/tasks/same-run')
-    const labARow = document.querySelector('[data-slot="global-task-row"][data-host-id="lab-a"]') as HTMLElement
+    const labARow = document.querySelector('[data-slot="hangar-read-row"][data-host-id="lab-a"]') as HTMLElement
     expect(within(labARow).getByText('Lab A')).toBeTruthy()
     expect(labARow.querySelector('a[data-task-control="title"]')?.getAttribute('href')).toBe('/h/lab-a/p/shared/tasks/same-run')
     await waitFor(() => expect(requests.some((r) => r.url.startsWith('/api/v1/hosts/lab-a/api/v1/p/shared/github/ref-status'))).toBe(true))
-    expect(labARow.querySelector('[data-slot="pr-chip"][data-status="ready"][data-conflicting="true"]')).toBeTruthy()
+    expect(labARow.textContent).toContain('PR #77 merge conflicts')
     expect(document.body.textContent).not.toMatch(/sshAlias|installId/)
 
-    fireEvent.click(labARow.querySelector('[data-slot="pin-toggle"]') as HTMLButtonElement)
+    await chooseAction('Lab A task', 'Pin')
     await waitFor(() => expect(requests.some((r) => r.method === 'POST' && r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/same-run/pin')).toBe(true))
     expect(document.querySelector('[data-slot="global-bulk-excluded-hosts"]')?.textContent).toContain('Lab Off')
     fireEvent.click(screen.getAllByRole('button', { name: /Mark all read/i })[0]!)
@@ -90,14 +91,14 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       hostRuns: [makeHostRunEntry('stale-h', 'p1', 'r1', { title: 'Cached stale task', pullRequestUrl: 'https://github.com/acme/app/pull/5' })],
     })
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/api/v1/workspace/runs-index'))).toBe(true))
-    expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-slot="hangar-read-row"]')).toHaveLength(0)
     expect(screen.queryByRole('button', { name: /Archive read results/i })).toBeNull()
     releaseDiscovery()
     await waitFor(() => expect(screen.getByText('Cached stale task')).toBeTruthy())
     expect(screen.getByText('Local task')).toBeTruthy()
-    const staleRow = document.querySelector('[data-slot="global-task-row"][data-host-id="stale-h"]') as HTMLElement
+    const staleRow = document.querySelector('[data-slot="hangar-read-row"][data-host-id="stale-h"]') as HTMLElement
     expect(staleRow.getAttribute('data-host-stale')).toBe('true')
-    expect(within(staleRow).getByText('Stale')).toBeTruthy()
+    expect(within(staleRow).getByText('host is offline')).toBeTruthy()
     const statusText = document.querySelector('[data-slot="global-hosts-status"]')?.textContent ?? ''
     expect(statusText).toContain('Down Box')
     expect(statusText).toContain('No tasks loaded yet.')
@@ -277,7 +278,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       { type: 'change', change: { type: 'deleted', hostId: 'lab-a', project: 'p1', seq: 11, id: 'live-hit' } },
     ]).index
     act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterDelete))
-    await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="live-hit"]')).toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-slot="hangar-read-row"][data-run-id="live-hit"]')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: /Filter by host/i }))
     fireEvent.click(await screen.findByRole('option', { name: /Lab A/i }))
     expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="live-hit"]')).toBeNull()
@@ -289,7 +290,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     ]).index
     act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterEnter))
     await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).toBeNull())
-    expect(document.querySelector('[data-slot="global-task-row"][data-run-id="old-hit"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="hangar-read-row"][data-run-id="old-hit"]')).not.toBeNull()
     selectSpy.mockRestore()
   })
 
@@ -316,6 +317,8 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
         makeHostRunEntry('lab-b', 'p1', 'b-direct', { ...done, title: 'Lab B direct' }),
       ],
     })
+    const filter = await screen.findByRole('button', { name: /^Filter$/ })
+    if (filter.getAttribute('aria-expanded') === 'false') fireEvent.click(filter)
     await waitFor(() => {
       const chips = [...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin'))
       expect(chips).toEqual(['all', 'direct', 'nightly', 'automations'])
@@ -351,6 +354,8 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
 
     // Later host reconciliation invalidates host health and recovers lab-a's nightly filter chip.
     await act(async () => { await Promise.all(reconcileMainHosts(client, false)) })
+    const filter = await screen.findByRole('button', { name: /^Filter$/ })
+    if (filter.getAttribute('aria-expanded') === 'false') fireEvent.click(filter)
     await waitFor(() => {
       const chips = [...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin'))
       expect(chips).toEqual(['all', 'direct', 'nightly'])
