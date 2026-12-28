@@ -98,7 +98,7 @@ export function TaskReadNotice({ tasks }: { tasks: GithubTasks }) {
   if (!tasks.retry) return null
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      Could not read the tasks of this project.
+      {tasks.addressUnknown ? 'Could not read the project address.' : 'Could not read the tasks of this project.'}
       <Button variant="outline" size="sm" disabled={tasks.retrying} onClick={tasks.retry}>Retry reading tasks</Button>
     </div>
   )

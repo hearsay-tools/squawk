@@ -5,7 +5,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { currentUrl, GITHUB, ISSUE_139, ISSUE_142, jsonResponse, PR_137, renderAt, rowLink, rows, stubFetch } from './github.testkit'
+import { currentUrl, GITHUB, health, ISSUE_139, ISSUE_142, jsonResponse, PR_137, renderAt, rowLink, rows, stubFetch } from './github.testkit'
 
 const prs = Array.from({ length: 12 }, (_, index) => {
   const number = 205 - index
@@ -78,7 +78,6 @@ it('uses live deferred checks for draft and requested changes, not the issue num
     'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(page),
     'GET /api/v1/run-summaries': () => jsonResponse([active]),
     [status]: statuses,
-    [status.replace('?prs=', '?refresh=1&prs=')]: statuses,
     [checks]: () => pending,
     [`${checks}&refresh=1`]: () => jsonResponse({ available: true, checks: { 205: 'failing', 204: 'failing', 202: 'failing' } }),
   })
@@ -312,4 +311,50 @@ it.each([
     expect(action(1).textContent).toBe('Start task')
     expect(action(1).querySelector('a')).toBeNull()
   }
+})
+
+it('waits for the project address before offering a start, but keeps links by number', async () => {
+  const active = summaryOf({
+    id: 'active', title: 'Review', task: 'Review', workflow: 'quick-task', status: RUN_STATUS.running,
+    createdAt: PR_137.createdAt, tokensUsed: 0, archived: false, steps: [],
+    referencedIssueUrl: ISSUE_142.url, issueNumber: 139,
+  })
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  stubFetch({
+    'GET /api/v1/health': async () => { await pending; return jsonResponse({ ...health(['claude']), repo: { root: '/repo', branch: 'main' } }) },
+    'GET /api/v1/run-summaries': () => jsonResponse([active]),
+  })
+  const client = renderAt('/github')
+  // The shell, not Intake, owns the registry read.
+  const registry = client.fetchQuery({ queryKey: workspaceQueryKeys.projects, queryFn: async () => {
+    await pending
+    return { projects: [{ id: 'default', repoUrl: 'https://github.com/acme/demo' }] }
+  } })
+  const action = (n: number) => rowLink(n)?.nextElementSibling
+  const start = (n: number) => action(n)!.querySelector<HTMLButtonElement>('[data-action="gh-row-start"]')!
+  await waitFor(() => expect(action(139)?.textContent).toBe('Open task'))
+  expect(start(142).disabled).toBe(true)
+  expect(start(137).disabled).toBe(true)
+  expect(screen.queryByText('Retry reading tasks')).toBeNull()
+  await act(async () => { release(); await registry })
+  await waitFor(() => expect(action(142)?.querySelector('a')?.getAttribute('href')).toBe('/tasks/active'))
+  expect(start(137).disabled).toBe(false)
+})
+
+it('offers one retry when the registry has no project entry and health has no address', async () => {
+  const sent = stubFetch({
+    'GET /api/v1/health': () => jsonResponse({ ...health(['claude']), repo: { root: '/repo', branch: 'main' } }),
+    'GET /api/v1/projects': () => jsonResponse({ projects: [{ id: 'default', repoUrl: 'https://github.com/acme/demo' }] }),
+  })
+  const client = renderAt('/github')
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [] })
+  await screen.findByText('Could not read the project address.')
+  const start = () => rowLink(142).parentElement!.querySelector<HTMLButtonElement>('[data-action="gh-row-start"]')!
+  expect(start().disabled).toBe(true)
+  expect(sent.some(r => r.path.endsWith('/projects'))).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Retry reading tasks' }))
+  await waitFor(() => expect(start().disabled).toBe(false))
+  expect(screen.queryByText('Could not read the project address.')).toBeNull()
+  expect(sent.filter(r => r.path.endsWith('/projects'))).toHaveLength(1)
 })

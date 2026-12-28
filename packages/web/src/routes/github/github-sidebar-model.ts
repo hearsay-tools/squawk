@@ -99,7 +99,7 @@ const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
 /** Task URLs can predate a rename. Keep the remote alongside GitHub's current name. */
-export type GithubTaskRepo = string | readonly [current: string, remote: string] | undefined
+export type GithubTaskRepo = string | readonly [current: string, remote: string] | { nameOnly: string } | undefined
 
 export function githubTaskRepo(base: string | undefined, repo: string | undefined): GithubTaskRepo {
   if (!base || !repo) return base
@@ -116,11 +116,11 @@ export function githubTaskRepo(base: string | undefined, repo: string | undefine
  * Numbers of this repo's issues that a live task references: non-archived runs of THIS project,
  * read through `taskReferences` (the same rule the chips use), Issue references only.
  *
- * A reference with a URL must name this repository; without a known repo such a reference cannot
- * be verified and is skipped. A bare number is the project's own (`taskReferences` tags it with
+ * Match the host and repository when known. Only a confirmed absence of a project address
+ * allows matching by owner/name alone. A bare number is the project's own (`taskReferences` tags it with
  * the project, and is called without a `repoBase` so nothing is synthesized). Transcript
  * candidates are never read — the set is exactly what the task records say, so it can undercount
- * (a task that never named its issue) but never claims a foreign issue.
+ * (a task that never named its issue). Without a host, identical repository names cannot be distinguished.
  */
 export function issueNumbersWithTask(
   runs: readonly RunSummary[],
@@ -136,9 +136,20 @@ function ownIssueNumbers(run: RunSummary, repo: GithubTaskRepo, projectId: strin
 }
 
 function ownReferences(run: RunSummary, repo: GithubTaskRepo, projectId: string | undefined) {
-  return taskReferences(run, undefined, projectId).filter(ref =>
-    typeof repo === 'object' ? repo.some(base => isOwnRepoReference(ref, base)) : isOwnRepoReference(ref, repo),
-  )
+  return taskReferences(run, undefined, projectId).filter(ref => {
+    if (typeof repo !== 'object') return isOwnRepoReference(ref, repo)
+    if ('nameOnly' in repo) return !ref.url || repoOfUrl(ref.url) === repo.nameOnly
+    return repo.some(base => isOwnRepoReference(ref, base))
+  })
+}
+
+function repoOfUrl(url: string): string | undefined {
+  try {
+    const [owner, name] = new URL(url).pathname.split('/').filter(Boolean)
+    return owner && name ? `${owner}/${name}`.toLowerCase() : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Parent and ordinary task history for an issue, including archived runs. Input is the project's runs

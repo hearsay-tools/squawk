@@ -69,7 +69,7 @@ export function GithubRow({
   const stateLabel = (conflicting ? REFERENCE_CONFLICT : state)?.label
   const title = splitTitlePrefix(item.title)
 
-  // Warm the thread on hover/focus (#664) so the detail page is usually
+  // Warm the thread on hover/focus (hearsay-tools/squawk#664) so the detail page is usually
   // instant — best-effort, deduped by React Query, with the detail's exact query key/staleTime.
   const prefetchThread = () => {
     void queryClient.prefetchQuery({

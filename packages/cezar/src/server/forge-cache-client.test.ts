@@ -398,6 +398,21 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
     expect((await first).available).toBe(false);
   });
 
+  it('drops cached status for a batch first mounted after a list refresh', async () => {
+    const result = { available: true, issues: {}, recheckAfterMs: null };
+    const refStatus = vi.fn().mockResolvedValueOnce({ ...result, prs: { 42: 'open' } })
+      .mockResolvedValue({ ...result, prs: { 42: 'merged' } });
+    const client = { refStatus, list: async () => makeListData('Updated') };
+    const projectForge = openedForge(fakeForge({ client }), repoRoot, FAKE_FORGE_REMOTE);
+    const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home })) });
+    const read = () => cached.refStatus!({ prs: [42] });
+    expect(await read()).toMatchObject({ prs: { 42: 'open' } });
+    await cached.list!({ limit: 50 });
+    expect(await read()).toMatchObject({ prs: { 42: 'open' } });
+    await cached.list!({ limit: 50, refresh: true });
+    expect(await read()).toMatchObject({ prs: { 42: 'merged' } });
+  });
+
   it('forces checks and search through both cache layers without changing the key', async () => {
     const checks = vi.fn().mockResolvedValue({ available: true, checks: {} });
     const searchItems = vi.fn().mockResolvedValue({ available: true, items: [] });

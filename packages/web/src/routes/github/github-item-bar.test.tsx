@@ -3,10 +3,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 
+import { queryKeys } from '@/api/queries'
 import { resetToasts } from '@/components/ui/toaster'
 import { summaryOf } from '@/test/run-summary-fixture'
 
-import { detail, jsonResponse, renderAt, stubFetch } from './github.testkit'
+import { detail, health, jsonResponse, renderAt, stubFetch } from './github.testkit'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 
 const RUN: RunRecord = {
@@ -146,6 +147,7 @@ it.each([403, 503])('keeps the finished task after a %s and enables only Start t
     'GET /api/v1/run-summaries': () => failing ? jsonResponse({ error: 'failed' }, code) : jsonResponse([finished]),
   })
   const client = renderAt('/github/issues/142')
+  client.setQueryData(queryKeys.health, health(['claude']))
   const start = () => document.querySelector<HTMLButtonElement>('[data-action="gh-header-start"]')!
   const task = () => document.querySelector('[data-action="gh-header-view-task"]')
   await waitFor(() => expect(task()?.getAttribute('href')).toBe('/tasks/run-9'))

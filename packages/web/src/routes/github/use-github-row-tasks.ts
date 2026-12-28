@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { GithubItem, RunSummary } from '@open-mercato/cezar-api-client'
 
+import { useProjectRepoAddress } from '@/api/queries-workspace'
 import { useQueryScope } from '@/api/project-scope-context'
 import { useProjectRunsForStart } from '@/api/project-runs'
 import { newTaskContentKey, useNewTaskContent, type StartedTask } from '@/lib/new-task-content'
@@ -8,7 +9,7 @@ import { newTaskDraftId } from '@/lib/new-task-item'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 
-import { newestItemTasks, preferredTask, type GithubTaskRepo } from './github-sidebar-model'
+import { githubTaskRepo, newestItemTasks, preferredTask, type GithubTaskRepo } from './github-sidebar-model'
 
 /** The task of an item: the newest live one that names it, or the one that just started from it. */
 export interface GithubRowTask {
@@ -17,11 +18,11 @@ export interface GithubRowTask {
   status: StatusPresentation | null
   /** Done, failed or cancelled: the item can start the next one. */
   finished: boolean
-  /** A later read failed. The link still works but we cannot rule out newer tasks. */
+  /** A read failed or the repository is unknown. The link still works but we cannot rule out newer tasks. */
   readFailed?: boolean
 }
 
-/** Null: the item has no task. `unknown`: nobody read the list of tasks yet, or it did not load. */
+/** Null: the item has no task. `unknown`: the task list or project address is missing or could not be read. */
 export type ItemTaskState = GithubRowTask | null | 'unknown'
 
 /** The item can start a task: it has none, or its task is over. */
@@ -32,6 +33,32 @@ export interface GithubTasks {
   newest: ReturnType<typeof newestItemTasks>
   retry: (() => void) | null
   retrying: boolean
+  addressUnknown?: boolean
+}
+
+/** Intake observes the shell's reads. Never infer the project host from a row or a task URL. */
+export function useGithubPageTasks(currentRepo: string | undefined): { repo: GithubTaskRepo; tasks: GithubTasks } {
+  const { base, registered, healthQuery, registry } = useProjectRepoAddress(undefined, { enabled: false })
+  // An empty registry can mean a failed workspace read. Only a complete entry can rule out an address.
+  const absent = !base && !!registered && !registered.detailsPending && registry.isSuccess && healthQuery.isSuccess
+  const repo = useMemo(() => {
+    if (absent && currentRepo) return { nameOnly: currentRepo.toLowerCase() }
+    return githubTaskRepo(base, currentRepo)
+  }, [absent, base, currentRepo])
+  const tasks = useGithubTasks(repo)
+  if (base || absent) return { repo, tasks }
+  const loading = healthQuery.isLoading || registry.isLoading
+  const retry = () => {
+    tasks.retry?.()
+    void healthQuery.refetch()
+    void registry.refetch()
+  }
+  return { repo, tasks: {
+    ...tasks,
+    addressUnknown: true,
+    retry: loading ? tasks.retry : retry,
+    retrying: tasks.retrying || healthQuery.fetchStatus !== 'idle' || registry.fetchStatus !== 'idle',
+  } }
 }
 
 /**
@@ -54,13 +81,14 @@ export function useItemTask(item: Pick<GithubItem, 'kind' | 'number' | 'title' |
   return itemTask(item, tasks, started)
 }
 
-function itemTask({ kind, number }: Pick<GithubItem, 'kind' | 'number'>, { runs, newest, retry }: GithubTasks, started: StartedTask | null): ItemTaskState {
+function itemTask({ kind, number }: Pick<GithubItem, 'kind' | 'number'>, { runs, newest, retry, addressUnknown }: GithubTasks, started: StartedTask | null): ItemTaskState {
   const mine = started ? runs?.find(({ id }) => id === started.runId) : undefined
   if (started && !mine && !started.listed) return { runId: started.runId, status: null, finished: false }
   if (!runs) return 'unknown'
   const linked = newest[kind].get(number)
   // The started task can reach the list before its reference. It competes on the same terms.
   const run = mine && !mine.archived ? preferredTask(linked, mine) : linked
-  if (!run) return retry ? 'unknown' : null
-  return { runId: run.id, status: runStatusPresentation(run), finished: isFinishedOrArchived(run), readFailed: !!retry }
+  const incomplete = !!retry || !!addressUnknown
+  if (!run) return incomplete ? 'unknown' : null
+  return { runId: run.id, status: runStatusPresentation(run), finished: isFinishedOrArchived(run), readFailed: incomplete }
 }

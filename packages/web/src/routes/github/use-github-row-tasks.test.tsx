@@ -7,14 +7,15 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import { useProjectRuns } from '@/api/queries'
+import { queryKeys, useProjectRuns, workspaceQueryKeys } from '@/api/queries'
+import { BesideProjectScope } from '@/api/project-scope-context'
 import { newTaskContentKey, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
 import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { summaryOf } from '@/test/run-summary-fixture'
 
-import { canStartTask, useGithubTasks, useItemTask } from './use-github-row-tasks'
+import { canStartTask, useGithubPageTasks, useGithubTasks, useItemTask } from './use-github-row-tasks'
 
 const REPO = 'https://github.com/acme/shop'
 const ISSUE: NewTaskItem = { kind: 'issue', number: 7, title: 'Header jumps', url: `${REPO}/issues/7` }
@@ -50,6 +51,31 @@ const list = (...runs: RunRecord[]) => act(async () => {
 const started = (item: NewTaskItem, listed: boolean) => act(() => updateNewTaskContent(newTaskContentKey(newTaskDraftId('default', item)), { started: { runId: 'new', listed } }))
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
 const show = (item: NewTaskItem, except?: string) => renderHook(() => useItemTask(item, useGithubTasks(REPO, except)), { wrapper }).result
+
+it.each(['default', 'other'])('uses the repository name only after the address is known to be absent in %s', projectId => {
+  const active = run('active', { referencedIssueUrl: 'https://git.example.com/Acme/Shop/issues/7' })
+  const foreign = run('foreign', { pullRequestUrl: 'https://git.example.com/acme/elsewhere/pull/7' })
+  client.setQueryData([projectId, 'runs', 'list'], [summaryOf(active), summaryOf(foreign)])
+  client.setQueryData(queryKeys.health, { bootProject: 'default', repo: { remote: 'git@git.example.com:acme/shop.git' } })
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [{ id: projectId }] })
+  const { result } = renderHook(() => {
+    const { tasks } = useGithubPageTasks('acme/shop')
+    return { issue: useItemTask(ISSUE, tasks), pr: useItemTask(PR, tasks), retry: tasks.retry }
+  }, { wrapper: ({ children }) => (
+    <QueryClientProvider client={client}><BesideProjectScope projectId={projectId}>{children}</BesideProjectScope></QueryClientProvider>
+  ) })
+  expect(result.current.issue).toEqual(shown(active, false))
+  expect(result.current.pr).toBeNull()
+  expect(result.current.retry).toBeNull()
+})
+
+it('does not treat a late registry probe as proof that the project has no address', async () => {
+  await list(run('active', { referencedIssueUrl: ISSUE.url }))
+  client.setQueryData(queryKeys.health, { bootProject: 'default' })
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [{ id: 'default', detailsPending: true }] })
+  const { result } = renderHook(() => useItemTask(ISSUE, useGithubPageTasks('acme/shop').tasks), { wrapper })
+  expect(result.current).toBe('unknown')
+})
 
 it('prefers an unfinished task even when a newer issue task finished', async () => {
   const old = ofIssue('old')

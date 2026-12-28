@@ -494,17 +494,24 @@ export function useProjectRepoBase(
   explicitProjectId?: string,
   options?: { retryOnMount?: boolean; enabled?: boolean },
 ): string | undefined {
-  const health = useHealth(options?.enabled).data
-  const projects = useProjects(options).data?.projects
+  return useProjectRepoAddress(explicitProjectId, options).base
+}
+
+/** A reader that needs to distinguish an unknown address from a failed lookup can retry both sources. */
+export function useProjectRepoAddress(explicitProjectId?: string, options?: { retryOnMount?: boolean; enabled?: boolean }) {
+  const healthQuery = useHealth(options?.enabled)
+  const registry = useProjects(options)
+  const health = healthQuery.data
+  const projects = registry.data?.projects
   const scope = useProjectScope()
   // A surface standing in a project other than the routed one (the sidebar's per-project lists)
   // names it; everyone else reads the route's.
   const projectId = explicitProjectId ?? scope.projectId
   const scopedId = projectId ?? health?.bootProject ?? undefined
   const registered = scopedId === undefined ? undefined : projects?.find((project) => project.id === scopedId)
-  if (registered?.repoUrl) return registered.repoUrl
   const isBootProject = health?.bootProject !== null && (projectId === null || projectId === health?.bootProject)
-  return isBootProject ? githubRepoBase(health?.repo?.remote) : undefined
+  const base = registered?.repoUrl || (isBootProject ? githubRepoBase(health?.repo?.remote) : undefined)
+  return { base, registered, healthQuery, registry }
 }
 
 /**

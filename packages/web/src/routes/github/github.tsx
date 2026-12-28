@@ -5,12 +5,12 @@ import './github-layout.css'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { pageEntryKey, useNewTaskPanelItem } from '@/lib/new-task-panel'
 import { useLocation, useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
-import { useGithubPages, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
+import { useGithubPages, useReferenceProjectId } from '@/api/queries'
 import type {
   GithubData,
   GithubItem,
@@ -38,14 +38,14 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  countTitle, formatCount, githubTaskRepo, type GithubTaskRepo, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
+  countTitle, formatCount, type GithubTaskRepo, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { GithubItemBar, useGithubItemBarSlot } from './github-item-bar'
 import { ItemStartAction, StartTaskButton, TaskReadNotice, useStartTask } from './item-start-action'
 import { useGithubBadges, type GithubBadges } from './use-github-badges'
-import { canStartTask, useGithubTasks, useItemTask, type GithubTasks } from './use-github-row-tasks'
+import { canStartTask, useGithubPageTasks, useItemTask, type GithubTasks } from './use-github-row-tasks'
 import {
   useGithubFilterParam, useGithubListFilters, useGithubSidebarFilter,
   type GithubFilterGate, type GithubListFilters, type GithubSidebarFilter,
@@ -130,10 +130,7 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
   const filters = useGithubListFilters(filterParam)
-  // The shell already reads the project host, even when both open lists are empty.
-  const base = useProjectRepoBase(undefined, { enabled: false })
-  const currentRepo = gh?.repo
-  const repo = useMemo(() => githubTaskRepo(base, currentRepo), [base, currentRepo])
+  const { repo, tasks } = useGithubPageTasks(gh?.repo)
   const sidebar = useGithubSidebarFilter(view, gh, filterParam, repo)
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
@@ -143,7 +140,6 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, extraPrs)
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
-  const tasks = useGithubTasks(repo)
 
   if (!gh) {
     if (list.isError) {

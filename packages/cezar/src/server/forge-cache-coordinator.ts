@@ -27,6 +27,7 @@ export const EXPLICIT_REFRESH_DEPENDENT_METHODS = [
   'searchItems',
   'checks',
   'commentCounts',
+  'refStatus',
   'pullRequestComments',
   'issueComments',
 ] as const;

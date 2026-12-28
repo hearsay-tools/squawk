@@ -275,7 +275,7 @@ export const health = (backends: readonly Runner[]): HealthResponse => ({
   bootProject: 'default',
   plugins: { loaded: [], failed: [] },
   repoRoot: '/repo',
-  repo: { root: '/repo', branch: 'main' },
+  repo: { root: '/repo', branch: 'main', remote: 'git@github.com:acme/demo.git' },
   checks: backends.map((name) => ({ name, available: true })),
   defaultRunner: backends[0] ?? 'claude',
   forge: null,

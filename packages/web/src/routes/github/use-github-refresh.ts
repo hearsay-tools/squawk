@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-
 import type { GithubData } from '@open-mercato/cezar-api-client'
 
 import { getGithub } from '@/api/client'
-import { queryKeys, refreshGithubReaders } from '@/api/queries'
+import { queryKeys } from '@/api/queries'
 import type { GithubPageParam } from '@/api/github-pages'
 import { toast } from '@/components/ui/toaster'
 
@@ -23,8 +23,8 @@ export function useGithubRefresh() {
       await client.cancelQueries({ queryKey: key, exact: true })
       client.setQueryData<InfiniteData<GithubData, GithubPageParam>>(key, { pages: [data], pageParams: [{}] })
 
-      // A list refresh does not evict reference status. Ask the mounted batches for a
-      // fresh read too, after cancelling any initial reads that could overwrite it.
+      // A successful list refresh evicts these on the server, including batches not mounted yet.
+      // Cancel earlier reads before updating the active readers.
       const dependent = {
         queryKey: key.slice(0, 2),
         predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
@@ -32,7 +32,7 @@ export function useGithubRefresh() {
       }
       client.removeQueries({ ...dependent, type: 'inactive' })
       await client.cancelQueries(dependent)
-      void refreshGithubReaders(client, dependent)
+      void client.invalidateQueries({ ...dependent, type: 'active' })
     },
     onError: (error) => toast(error.message, { tone: 'danger' }),
   })

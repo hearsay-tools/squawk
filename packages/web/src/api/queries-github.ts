@@ -1,6 +1,6 @@
 import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useEffect, useMemo } from 'react'
-import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryFilters, type QueryFunctionContext } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubChecksData, GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
@@ -272,22 +272,6 @@ export function refStatusRecheckAfter(data: GithubRefStatusData | undefined): nu
   return data.recheckAfterMs
 }
 
-// A failed fetch also sets isInvalidated. Mark only the active batches that Refresh
-// starts now, not a later retry, poll, focus read or mount of the same query.
-const forcedBatches = new WeakSet<readonly unknown[]>()
-
-export function refreshGithubReaders(client: QueryClient, filters: QueryFilters) {
-  const active = { ...filters, type: 'active' as const }
-  const batches = client.getQueryCache().findAll(active).filter(query => query.queryKey[2] === 'ref-status')
-  for (const batch of batches) forcedBatches.add(batch.queryKey)
-  try {
-    return client.invalidateQueries(active)
-  } finally {
-    // Invalidation starts the readers synchronously. A paused reader must not keep the flag.
-    for (const batch of batches) forcedBatches.delete(batch.queryKey)
-  }
-}
-
 /**
  * Status for every PR/issue chip on screen, in bounded batches per project.
  */
@@ -308,10 +292,10 @@ export function useReferenceStatuses(
     combine: answers => answers.map(({ data, error }) => ({ data, error })),
     queries: groups.map((group) => ({
       queryKey: queryKeys.githubRefStatus(group.projectId, group.prs, group.issues, group.hostId),
-      queryFn: ({ signal, queryKey }: QueryFunctionContext) =>
+      queryFn: ({ signal }: QueryFunctionContext) =>
         getGithubRefStatus(
           group.projectId,
-          { prs: group.prs, issues: group.issues, refresh: forcedBatches.delete(queryKey) },
+          { prs: group.prs, issues: group.issues },
           { signal, ...(group.hostId === undefined ? {} : { hostId: group.hostId }) },
         ),
       // A retired batch must not mask a newer answer when the visible set changes back.

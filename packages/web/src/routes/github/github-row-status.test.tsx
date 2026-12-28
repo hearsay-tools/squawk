@@ -50,11 +50,11 @@ it('reads 101 open PRs in two batches and keeps known states while a changed bat
 
 it('keeps conflict beside the state, never guesses a state and refreshes the batch', async () => {
   const page = { ...GITHUB, prs: prs.slice(-3) }
+  let refreshed = false
   const sent = stubFetch({
     'GET /api/v1/github?limit=50': () => jsonResponse(page),
-    'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(page),
-    [batch([1, 2, 3])]: () => answer({ 3: 'ready', 2: 'changes-requested' }, [3]),
-    'GET /api/v1/github/ref-status?refresh=1&prs=1%2C2%2C3': () => answer({ 3: 'checks-pending' }),
+    'GET /api/v1/github?limit=50&refresh=1': () => { refreshed = true; return jsonResponse(page) },
+    [batch([1, 2, 3])]: () => refreshed ? answer({ 3: 'checks-pending' }) : answer({ 3: 'ready', 2: 'changes-requested' }, [3]),
   })
   renderAt('/github/prs')
   await waitFor(() => expect(state(3)).toBe('Ready to merge'))
@@ -66,25 +66,27 @@ it('keeps conflict beside the state, never guesses a state and refreshes the bat
   fireEvent.click(document.querySelector('[data-slot="gh-refresh"]')!)
   const reads = () => sent.filter(r => r.path.includes('/ref-status')).map(r => `GET ${r.path}`)
   await waitFor(() => expect(reads()).toHaveLength(2))
-  expect(reads()).toEqual([batch([1, 2, 3]), 'GET /api/v1/github/ref-status?refresh=1&prs=1%2C2%2C3'])
+  expect(reads()).toEqual([batch([1, 2, 3]), batch([1, 2, 3])])
   await waitFor(() => expect(state(3)).toBe('Checks running'))
   expect(rowLink(3).textContent).not.toContain('Merge conflicts')
   expect(actions(3).textContent).toBe('Review')
   expect(state(2)).toBeUndefined()
 })
 
-it.each(['poll', 'retry'])('forces just the first status read on Refresh, not its %s', async mode => {
+it.each(['poll', 'retry'])('uses ordinary status reads on Refresh and its %s', async mode => {
   const page = { ...GITHUB, prs: prs.slice(-1) }
   const normal = batch([1])
-  const forced = 'GET /api/v1/github/ref-status?refresh=1&prs=1'
+  let reads = 0
   const sent = stubFetch({
     'GET /api/v1/github?limit=50': () => jsonResponse(page),
     'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(page),
-    [normal]: () => answer({ 1: 'ready' }),
-    [forced]: () => mode === 'retry' ? jsonResponse({ error: 'offline' }, 503) : jsonResponse({
-      available: true, prs: { 1: 'checks-pending' }, issues: {}, recheckAfterMs: null,
-      sync: { status: 'refreshing', pollAfterMs: 1_000 },
-    }),
+    [normal]: () => {
+      if (++reads !== 2) return answer({ 1: 'ready' })
+      return mode === 'retry' ? jsonResponse({ error: 'offline' }, 503) : jsonResponse({
+        available: true, prs: { 1: 'checks-pending' }, issues: {}, recheckAfterMs: null,
+        sync: { status: 'refreshing', pollAfterMs: 1_000 },
+      })
+    },
   })
   renderAt('/github/prs')
   await waitFor(() => expect(state(1)).toBe('Ready to merge'))
@@ -93,7 +95,7 @@ it.each(['poll', 'retry'])('forces just the first status read on Refresh, not it
     fireEvent.click(document.querySelector('[data-slot="gh-refresh"]')!)
     await act(() => vi.advanceTimersByTimeAsync(10))
     await act(() => vi.advanceTimersByTimeAsync(1_100))
-    expect(sent.filter(r => r.path.includes('/ref-status')).map(r => `GET ${r.path}`)).toEqual([normal, forced, normal])
+    expect(sent.filter(r => r.path.includes('/ref-status')).map(r => `GET ${r.path}`)).toEqual([normal, normal, normal])
   } finally {
     vi.useRealTimers()
   }
