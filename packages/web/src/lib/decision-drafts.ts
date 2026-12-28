@@ -79,8 +79,9 @@ function queryRead(key: readonly unknown[], data: unknown): Lookup | undefined {
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
-  // The drafts that a frame shows, each with whether the last read of its decision found it closed.
-  const held = new Map<string, boolean>()
+  // The drafts that a frame shows or a write needs: how many hold each one, and whether the last
+  // read of its decision found it closed.
+  const held = new Map<string, { holders: number; closed: boolean }>()
   const prune = (lookup: Lookup, manual = false) => {
     for (const key of store.keys('tower')) {
       const [project, runId, decision, version, hostId] = JSON.parse(key) as [string, string, string, string | null, string | undefined]
@@ -91,7 +92,8 @@ const useStore = pageDraftStore(client => {
       if (manual && run?.archived) continue
       if (run === undefined) continue
       const closed = run === null || !stillOpen(run, decision, version)
-      if (held.has(key)) held.set(key, closed)
+      const inUse = held.get(key)
+      if (inUse) inUse.closed = closed
       else if (closed) store.drop('tower', key)
     }
   }
@@ -104,12 +106,16 @@ const useStore = pageDraftStore(client => {
     const lookup = queryRead(queryKey, data)
     if (lookup) prune(lookup, event.action.manual)
   })
-  /** Until the release, a read that closes the decision does not take the text from the user. */
+  /** Until the last release, a read that closes the decision does not take the text from the user. */
   const hold = (key: string) => {
-    held.set(key, false)
+    const inUse = held.get(key) ?? { holders: 0, closed: false }
+    inUse.holders += 1
+    held.set(key, inUse)
     return () => {
-      if (held.get(key)) store.drop('tower', key)
+      inUse.holders -= 1
+      if (inUse.holders > 0) return
       held.delete(key)
+      if (inUse.closed) store.drop('tower', key)
     }
   }
   return { ...store, hold }

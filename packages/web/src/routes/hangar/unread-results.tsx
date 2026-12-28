@@ -107,7 +107,7 @@ export function UnreadResults({ source, now, showCost, marked = [], onSettled }:
       unreadable={display.hostId === undefined && unreadable.includes(display.address.projectId)}
       marked={marked.includes(display.key)} hasNext={selection.visible.some(row => row.key !== display.key)}
       setDetailStale={selection.setDetailStale} onSettled={() => selection.resolve(display.key)} onChanged={() => read(display)} />
-      : <p className="px-1 py-2 text-sm text-muted-foreground">{emptyText(source)}</p>}
+      : <p className="px-1 py-2 text-sm text-muted-foreground">{emptyText({ ...source, all: all.filter(row => !selection.isSettled(row.key)) })}</p>}
   </div>
   const closed = (row: Result) => <ResultRow key={row.key} row={row} now={now} showCost={showCost} onOpen={() => selection.select(row.key)}
     settled={selection.isSettled(row.key)} notRead={notRead.includes(row.key)} onReadAgain={() => void read(row)} />

@@ -230,6 +230,7 @@ One key has one meaning on every page.
 | --- | --- |
 | `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
 | `J`, `K` | The next and the previous item of the list at hand. In slice 1 that is only the task list in a thread. The rows of a station page follow with the slice that changes that page. |
+| `E` | Archive the open result on Hangar. |
 | `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. |
 | `[` | Open or close the task list in a thread. |
 | `P` | Open the project switch. |
@@ -237,7 +238,7 @@ One key has one meaning on every page.
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K`, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K`, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 

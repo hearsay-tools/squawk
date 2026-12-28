@@ -36,6 +36,8 @@ export async function readResultAgain(client: QueryClient, result: Result): Prom
 
 interface WriteOptions {
   row: Result
+  /** Keeps the text of the result until the write is settled, also when its frame is gone. */
+  holdNote: () => () => void
   /** Takes the text of the result out of its draft, and gives the way to put it back. */
   takeNote: () => () => void
   onAccepted: () => void
@@ -45,26 +47,29 @@ interface WriteOptions {
 
 /** Archive and Mark read of the open result, on the host that owns it. Nothing is shown before the
  *  server accepts: until the list is read again, the result is still in its one place. */
-export function useResultWrites({ row, takeNote, onAccepted, onChanged }: WriteOptions) {
+export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged }: WriteOptions) {
   const start = useStartDecisionWrite()
   const { address, runId, title, pinned } = row
   const write = async (request: () => Promise<unknown>, accepted?: (putBack: () => void) => void) => {
     const release = start()
     if (!release) return
+    const letGo = holdNote()
     try {
       await request()
     } catch (error) {
+      letGo()
       release(formatApiError(error), true)
       return
     }
     const putBack = takeNote()
+    letGo()
     onAccepted()
     release()
     void onChanged()
     accepted?.(putBack)
   }
   const undo = async (putBack: () => void) => {
-    const back = await undoArchive(address, [runId], pinned ? [runId] : [], title)
+    const back = await undoArchive(address, [runId], pinned ? [runId] : [], title, () => void undo(putBack))
     // A read from before the Undo still says that the task is archived, and would take the text again.
     await onChanged()
     if (back) putBack()

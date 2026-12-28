@@ -21,7 +21,8 @@ function refusal(rows: readonly Result[], answers: readonly PromiseSettledResult
     if (answer.status === 'rejected' && !reasons.has(host)) reasons.set(host, formatApiError(answer.reason))
   })
   if (reasons.size === 0) return null
-  const rest = answers.some(answer => answer.status === 'fulfilled') ? ' The other results are read.' : ''
+  const others = answers.filter(answer => answer.status === 'fulfilled')
+  const rest = others.length > 0 && others.every(({ value }) => value === 'marked') ? ' The other results are read.' : ''
   return `Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.${rest}`
 }
 
@@ -84,7 +85,11 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
   const [asking, setAsking] = React.useState(false)
   const [asked, setAsked] = React.useState(rows)
   const button = React.useRef<HTMLButtonElement>(null)
-  if (rows.length === 0) return null
+  if (rows.length === 0) {
+    // Nothing is left to ask about. The next result needs a new press.
+    if (asking) setAsking(false)
+    return null
+  }
   const failures = (of: readonly Result[]) => of.filter(row => row.run.status === 'failed').length
   const failed = failures(asked)
   const press = () => {

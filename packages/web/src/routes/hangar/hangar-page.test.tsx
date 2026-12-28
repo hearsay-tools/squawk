@@ -137,7 +137,7 @@ function open(name: keyof typeof PAGES = 'project') {
     {shown ? <Shell name={name} client={client}>{content}</Shell> : null}<Toaster />
   </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>
   const view = render(page(true))
-  return { client, leave: () => view.rerender(page(false)), refresh: () => act(async () => { await client.invalidateQueries() }) }
+  return { client, leave: () => view.rerender(page(false)), back: () => view.rerender(page(true)), refresh: () => act(async () => { await client.invalidateQueries() }) }
 }
 
 const frame = () => document.querySelector<HTMLElement>('[data-slot="hangar-result-frame"]')
@@ -463,6 +463,38 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(screen.queryByText(/Mark all read failed/)).toBeNull()
   })
 
+  it('does not say that the other results are read when one of them finished again', async () => {
+    startCockpit(Array.from({ length: 6 }, (_, index) => task(`t${index}`, `Task ${index}`, index + 1)))
+    const page = open(name)
+    await waitFor(() => expect(closedRows()).toHaveLength(5))
+    const waiting: (() => void)[] = []
+    gate = url => new Promise(resolve => { waiting.push(() => resolve(jsonResponse({ error: 'Not now' }, url.includes('/t5/') ? 409 : 200))) })
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 6' }))
+    await waitFor(() => expect(waiting).toHaveLength(4))
+    patch('t0', undefined, { finishedAt: '2026-12-27T12:00:00.000Z' })
+    await page.refresh()
+    await waitFor(() => expect(row('t0').querySelector('time')?.getAttribute('datetime')).toBe('2026-12-27T12:00:00.000Z'))
+    gate = undefined
+    await act(async () => waiting.forEach(answer => answer()))
+    expect((await screen.findByText(/Mark all read failed/)).textContent).not.toContain('The other results are read')
+    expect(find('t0')?.seenAt).toBeUndefined()
+  })
+
+  it('closes the question when no result is left, and does not open it again for a new one', async () => {
+    startCockpit(three())
+    const page = open(name)
+    await note()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    await screen.findByRole('alertdialog')
+    tasks = tasks.map(item => ({ ...item, seenAt: SEEN }))
+    await page.refresh()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    tasks = [...tasks, failed({ id: 'late', finishedAt: '2026-12-27T12:00:00.000Z' })]
+    await page.refresh()
+    await screen.findByRole('button', { name: 'Mark all read 1' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
   it('marks no result that finished again while the question was open', async () => {
     startCockpit(three())
     const page = open(name)
@@ -621,6 +653,18 @@ describe('a list that cannot be read after an accepted action', () => {
     expect(posts()).toEqual(['/p/acme/runs/bad/read'])
   })
 
+  it('does not blame the search when the last result was read', async () => {
+    startCockpit([failed()])
+    const { client } = open()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    await note()
+    readList = () => jsonResponse({ error: 'Down' }, 500)
+    fireEvent.click(button('Mark read'))
+    await within(await waitFor(() => row('bad') ?? expect.fail('The row is not closed.'))).findByRole('button', { name: 'Read again' })
+    expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
+    expect(screen.queryByText('No unread result matches the search and the filters.')).toBeNull()
+  })
+
   it('is named on the row of another host too', async () => {
     host = makeHostRunsIndexState('lab', { label: 'Lab' })
     startCockpit([failed({ id: 'far', hostId: 'lab' }), task('far2', 'Second', 8, { hostId: 'lab' })])
@@ -642,6 +686,10 @@ describe('a typed note', () => {
   const type = async (value: string) => fireEvent.change(await note(), { target: { value } })
   const readElsewhere = () => patch('bad', undefined, { seenAt: SEEN })
   const unreadElsewhere = () => patch('bad', undefined, { seenAt: undefined })
+  /** A read of the list that another page of the cockpit asks for. */
+  const reread = ({ client }: { client: QueryClient }) => act(async () => {
+    await client.fetchQuery({ queryKey: queryKeys.runs.list('acme'), queryFn: () => tasks.map(summary), staleTime: 0 })
+  })
 
   it('is still in the field when only the detail knew that the result was read elsewhere', async () => {
     startCockpit(three())
@@ -745,6 +793,59 @@ describe('a typed note', () => {
     await waitFor(() => expect(row('bad')).toBeUndefined())
     await waitFor(() => expect(reads).toHaveLength(2))
     await act(async () => reads[1]!())
+    fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
+    await waitFor(async () => expect((await note()).value).toBe('Use the other table'))
+  })
+
+  it.each(['the next result', 'another page'])('comes back with Undo after a slow Archive that a read overtook while the user went to %s', async (place) => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    const answer = hold(/bad\/archive$/)
+    press('e')
+    if (place === 'another page') page.leave()
+    else press('j')
+    patch('bad', undefined, { archived: true })
+    await page.refresh()
+    await reread(page)
+    await answer()
+    gate = undefined
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(find('bad')?.archived).toBe(false))
+    page.back()
+    fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
+    await waitFor(async () => expect((await note()).value).toBe('Use the other table'))
+  })
+
+  it.each(['Mark read', 'Archive', 'Retry'])('is still there after a slow %s that the server refuses, when a read closed the result meanwhile', async (action) => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    const answer = hold(/\/bad\//)
+    fireEvent.click(button(action))
+    press('j')
+    readElsewhere()
+    await page.refresh()
+    unreadElsewhere()
+    await page.refresh()
+    await answer(jsonResponse({ error: 'Not now' }, 409))
+    fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it('comes back when the user presses Undo again after a refused Undo', async () => {
+    startCockpit(three())
+    open()
+    await type('Use the other table')
+    press('e')
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    gate = () => jsonResponse({ error: 'Not now' }, 409)
+    fireEvent.click(undo)
+    const refused = await screen.findByText(/Migrate the table: .*Not now/)
+    gate = undefined
+    fireEvent.click(within(refused.closest('[data-slot="toast"]')!).getByRole('button', { name: 'Undo' }))
     fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
     await waitFor(async () => expect((await note()).value).toBe('Use the other table'))
   })

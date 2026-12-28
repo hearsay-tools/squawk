@@ -768,7 +768,7 @@ describe('TasksOverview — header', () => {
     expect(document.querySelector('[data-slot="unread-marker"]')).toBeNull()
   })
 
-  it('marks an unread failed row, in the desktop and phone frame (#617)', () => {
+  it('marks an unread failed row, in the desktop and phone frame (hearsay-tools/squawk#617)', () => {
     renderOverview({ runs: [run({ id: 'boom', status: RUN_STATUS.failed, finishedAt: ago(60_000) })] })
     const row = () => document.querySelector('[data-slot="hangar-unread"] [data-slot="hangar-result-frame"][data-run-id="boom"]')
     expect(row()).not.toBeNull()

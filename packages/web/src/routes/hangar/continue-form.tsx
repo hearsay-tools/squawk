@@ -17,6 +17,8 @@ interface ContinueFormProps {
   /** The host of the task cannot take a message now. */
   offline?: boolean
   onText?: () => void
+  /** The message is on its way. The answer runs when the server has taken or refused it. */
+  onSend?: () => () => void
   /** The server took the message. */
   onSent: () => void
   onRefused?: (reason: string) => void
@@ -25,15 +27,20 @@ interface ContinueFormProps {
 }
 
 /** The message field that continues a finished or failed task. A failed task needs no text. */
-export function ContinueForm({ run, address, draft: { draft, update }, action, offline = false, onText, onSent, onRefused, children }: ContinueFormProps) {
+export function ContinueForm({ run, address, draft: { draft, update }, action, offline = false, onText, onSend, onSent, onRefused, children }: ContinueFormProps) {
   const id = useId()
   const delivery = useDecisionDelivery(run, address.projectId, address.hostId)
   const failed = run.status === 'failed'
   const off = offline || delivery.isPending || delivery.blockedBy !== undefined
   const send = async () => {
-    const error = await delivery.send(draft.text.trim() || RETRY_PROMPT)
-    if (error === undefined) onSent()
-    else onRefused?.(error)
+    const settled = onSend?.()
+    try {
+      const error = await delivery.send(draft.text.trim() || RETRY_PROMPT)
+      if (error === undefined) onSent()
+      else onRefused?.(error)
+    } finally {
+      settled?.()
+    }
   }
   if (delivery.mode === 'unavailable') {
     return <>

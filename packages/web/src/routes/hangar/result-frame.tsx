@@ -121,7 +121,7 @@ function FrameBody(props: ResultFrameProps) {
   React.useLayoutEffect(store.hold, [store.hold])
   const [refusal, setRefusal] = React.useState<string>()
   const { run, expired, failed, reload } = useResultDetail(row, !props.gone && !offline)
-  const writes = useResultWrites({ row, takeNote: store.take, onAccepted: onSettled, onChanged })
+  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged })
   if (props.gone || expired) {
     if (busy) return null
     return <GoneResult note={store.draft.text} error={refusal} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
@@ -139,7 +139,7 @@ function FrameBody(props: ResultFrameProps) {
     <div className={cn('mt-3', !offline && formHeight(row.run.status === 'failed'))}>
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
-        onText={() => setRefusal(undefined)} onSent={sent} onRefused={setRefusal} />
+        onText={() => setRefusal(undefined)} onSend={store.hold} onSent={sent} onRefused={setRefusal} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
         : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
     </div>

@@ -31,6 +31,7 @@ export function archivedToastMessage(input: { title: string } | { count: number 
  * per id in sequence, and every call settles; failures show ONE danger toast with the server's
  * own message, after the `title` when it is for one named task. `address` is the one captured when
  * the archive happened: the user may be in another project by the time they press Undo.
+ * `again` puts an Undo on that toast when a task is not back.
  * Resolves whether every task is back, also when its pin is not.
  */
 export async function undoArchive(
@@ -38,6 +39,7 @@ export async function undoArchive(
   ids: readonly string[],
   pinnedIds: readonly string[],
   title?: string,
+  again?: () => void,
 ): Promise<boolean> {
   const pinned = new Set(pinnedIds)
   let back = 0
@@ -51,8 +53,11 @@ export async function undoArchive(
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
   if (!failed) return true
   const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
-  toast(title === undefined ? reason : `${title}: ${reason}`, { tone: 'danger' })
-  return back === ids.length
+  const allBack = back === ids.length
+  toast(title === undefined ? reason : `${title}: ${reason}`, {
+    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: again } } : {}),
+  })
+  return allBack
 }
 
 /** True when focus has nowhere useful to be: nothing, <body>, or a node that left the page. */
