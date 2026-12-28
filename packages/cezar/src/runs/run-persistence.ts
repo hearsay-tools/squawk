@@ -13,7 +13,7 @@ import type { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
 import type { RunPersistence } from './ports.ts';
 import { encodeRawRecord, type RawExtras } from './raw-record.ts';
-import { stageChange } from './task-stage.ts';
+import { stageChange, type StagePr } from './task-stage.ts';
 import { stageCommit } from './record-write-rules.ts';
 import type { RunArchiveTopic } from './run-archive.ts';
 import { familyKey, type ClaimOwner } from './run-claims.ts';
@@ -53,6 +53,7 @@ export interface PersistenceState {
   openFailure(): RunStoreOpenError | undefined;
   /** The repository this project is, once `setRepoHandle` armed it. */
   repoHandle(): RepoHandle | null | undefined;
+  latestStagePr(fact: StagePr): StagePr;
   /** `open()`'s `keepLive`, used when decoding a cold row (`coldBase`) on a conflict. */
   keepLive(): boolean;
   readonly held: Map<string, RunRecord>;
@@ -130,7 +131,7 @@ export class RunPersistenceTopic implements RunPersistence {
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: nothing can be saved');
     this.assertWritable(staged);
     for (const [id, run] of staged) {
-      const stageHistory = run && stageChange(run, before.get(id), this.repoHandle);
+      const stageHistory = run && stageChange(run, before.get(id), this.repoHandle, this.state.latestStagePr);
       if (run && stageHistory) staged.set(id, { ...run, stageHistory });
     }
     this.persist(staged, write.archive);
@@ -214,7 +215,7 @@ export class RunPersistenceTopic implements RunPersistence {
 
   /** Save `run` debounced and publish it; `before` is the record at the write's entry (none: created). */
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void {
-    const history = stageChange(run, before, this.repoHandle);
+    const history = stageChange(run, before, this.repoHandle, this.state.latestStagePr);
     if (history) run.stageHistory = history;
     this.dirty.add(run.id);
     this.scheduleSave();

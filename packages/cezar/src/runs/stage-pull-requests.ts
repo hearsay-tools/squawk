@@ -82,7 +82,8 @@ function applyWaits(start: StagePr | undefined, waits: PrWaitEntry[], number: nu
 
 /** Keep one entry per created PR, migrating a project number to its URL. Only the wait's
  * own timestamps count, not the time another write happens to see a stored wait. */
-export function foldWaits(run: RunRecord, before: Readonly<RunRecord> | undefined, repo: RepoHandle | null | undefined): StageHistory | undefined {
+export function foldWaits(run: RunRecord, before: Readonly<RunRecord> | undefined, repo: RepoHandle | null | undefined,
+  latest: (fact: StagePr) => StagePr): StageHistory | undefined {
   const history = run.stageHistory;
   if (!repo || !run.pullRequests?.length) return history;
   if (!waitInputsChanged(run, before)) return history;
@@ -94,7 +95,8 @@ export function foldWaits(run: RunRecord, before: Readonly<RunRecord> | undefine
     if (!ownCreated(entry, remote)) continue;
     const key = stagePrKey(entry);
     const previous = prs[key];
-    const next = applyWaits(previous ?? prs[entry.number], waits, entry.number, remote);
+    const stored = previous ?? prs[entry.number];
+    const next = applyWaits(stored && latest(stored), waits, entry.number, remote);
     if (next && previous !== next) {
       if (entry.url) delete prs[entry.number];
       prs[key] = next;
@@ -109,6 +111,9 @@ export function foldWaits(run: RunRecord, before: Readonly<RunRecord> | undefine
 export class StagePullRequests {
   private readonly watermarks = new WeakMap<StagePr, StagePr>();
   constructor(private readonly store: RunStore) {}
+
+  /** A wait write may replace the fact object. Carry the latest times into its replacement. */
+  readonly latest = (stored: StagePr): StagePr => this.watermarks.get(stored) ?? stored;
 
   own(entry: RunPullRequest, remote: ForgeRemote): boolean { return ownCreated(entry, remote); }
 
@@ -126,7 +131,9 @@ export class StagePullRequests {
     const key = stagePrKey(entry);
     const prs = run.stageHistory?.prs;
     const previous = prs?.[key] ?? {};
-    const next = merge(this.watermarks.get(previous) ?? previous, observation);
+    const latest = this.latest(previous);
+    const next = merge(latest, observation);
+    if (next === latest) return;
     if (observation.headSha !== null && next.state === previous.state && next.headSha === previous.headSha && next.checks === previous.checks) {
       this.watermarks.set(previous, next);
       return;

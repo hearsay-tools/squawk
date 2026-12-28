@@ -275,6 +275,7 @@ export class RunStore {
       change: (id, apply) => this.change(id, apply),
     });
     this.persistence = new RunPersistenceTopic(dataDir, persist, {
+      latestStagePr: this.stagePrs.latest,
       db: () => this.db, owner: () => this.owner, openFailure: () => this.openFailure, repoHandle: () => this.repoScope.repoHandle,
       keepLive: () => this.keepLive,
       held: this.held, committing: this.committing, dirty: this.dirty, deleted: this.deleted, historyOwed: this.historyOwed,

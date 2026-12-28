@@ -109,3 +109,35 @@ it('a newer head from a wait invalidates a pass; late checks for the old head do
   read('passing', 50);
   expect(stage()).toBe('deliver');
 });
+
+it.each(['refresh', 'live wait', 'stored wait'])('keeps an equal newer %s across a wait fold and rejects every older writer', writer => {
+  const { store, run, stage, wait, read } = fixture();
+  const settle = (outcome: 'passed' | 'failed', at: number) => {
+    const result = { outcome, observedAt: new Date(at).toISOString(), headSha: a, checks: [], totalChecks: 1, truncated: false };
+    seedWaits(store, run.id, { lastWaits: [{ ...wait, phase: WAIT_PHASE.delivered, result }] });
+  };
+  settle('passed', 20);
+  const live = (checks: 'passing' | 'failing', at: number) => store.stagePrs.observe(run.id, remote, 12, { checks, at, headSha: a, state: 'open' });
+  if (writer === 'refresh') read('passing', 40);
+  else if (writer === 'live wait') live('passing', 40);
+  else settle('passed', 40);
+  seedWaits(store, run.id, { waits: [wait] });
+  settle('failed', 30);
+  expect(stage(), 'older wait result').toBe('deliver');
+  const changed = vi.fn();
+  store.lifecycle.subscribe({ 'run.updated': changed });
+  read('failing', 31);
+  live('failing', 32);
+  store.stagePrs.pushed(run.id, remote, [12], 33);
+  expect(stage()).toBe('deliver');
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it('a push on a merged pull request sends no frame', () => {
+  const { store, run } = fixture();
+  store.stagePrs.observe(run.id, remote, 12, { state: 'merged', at: 20 });
+  const changed = vi.fn();
+  store.lifecycle.subscribe({ 'run.updated': changed });
+  store.stagePrs.pushed(run.id, remote, [12], 30);
+  expect(changed).not.toHaveBeenCalled();
+});

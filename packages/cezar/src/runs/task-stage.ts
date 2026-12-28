@@ -13,9 +13,10 @@ function nextTime(history: StageHistory | undefined): number {
 
 /** Fold facts into the writer's existing transaction, never a second write from a subscriber.
  *  An old record's initial stage has unknown age. An unstaged report replaces only the text. */
-export function stageChange(run: RunRecord, before: Readonly<RunRecord> | undefined, repo: RepoHandle | null | undefined): StageHistory | undefined {
+export function stageChange(run: RunRecord, before: Readonly<RunRecord> | undefined, repo: RepoHandle | null | undefined,
+  latest: (fact: StagePr) => StagePr): StageHistory | undefined {
   try {
-    let history = foldWaits(run, before, repo);
+    let history = foldWaits(run, before, repo, latest);
     const value = derivedStage(history === run.stageHistory ? run : { ...run, stageHistory: history });
     if (value !== (before && derivedStage(before))) {
       history = { ...history, derived: { value, at: nextTime(history) } };
