@@ -292,7 +292,7 @@ describe('host admission', () => {
     expect(pumps).toBe(2);
   });
 
-  it('reads one cached sample without subscribing or changing hysteresis', () => {
+  it('previews only the current sample before subscription and retains no hold after stale data', () => {
     const host = hostFeed(sample(.95, .4, 5999));
     const sem = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true } });
     expect(sem.resourceStatus()).toEqual({ state: 'held', reason: 'host-cpu', cpuPct: 95, memoryPct: 40, freshForMs: 1 });
