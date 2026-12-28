@@ -5,7 +5,7 @@
 import { execFile, type ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { productEnv } from '../core/product-env.ts';
@@ -19,6 +19,8 @@ import { PluginSourceError, type CommandRunner } from './sources.ts';
 export interface PluginTestCockpitOptions {
   /** The folder of the built plugin. Default: `HSQ_PLUGIN_DIR`, which `hsq plugins compat` sets, or the current folder. */
   readonly plugin?: string;
+  /** Folder of mock agent executables to put first on the server's PATH. */
+  readonly binDir?: string;
 }
 
 export interface PluginTestCockpit {
@@ -32,6 +34,10 @@ export interface PluginTestCockpit {
   readonly squawkVersion: string;
   /** Read `/api/v1<path>` as JSON. Rejects when the status is not 2xx. */
   get(path: string): Promise<unknown>;
+  /** Start a quick task on the named runner and return the task id, without waiting for completion. */
+  startTask(input: { runner: string; task: string; model?: string; effort?: string }): Promise<string>;
+  /** Request cancellation. False if the task was not running. */
+  cancelTask(id: string): Promise<boolean>;
   /** Stop the cockpit and every process that it started, and remove its files. */
   close(): Promise<void>;
 }
@@ -118,6 +124,29 @@ async function stop(server: ChildProcess): Promise<string[]> {
   return [...(ended ? [] : [`group ${server.pid}`]), ...pids.map(String)];
 }
 
+function taskClient(origin: string, project: string): Pick<PluginTestCockpit, 'startTask' | 'cancelTask'> {
+  const post = async (suffix: string, body: object) => {
+    const path = `/api/v1/p/${project}/runs${suffix}`;
+    const response = await fetch(origin + path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_LIMIT_MS),
+    });
+    if (!response.ok) throw new Error(`POST ${path} answered ${response.status}: ${await response.text()}`);
+    return response.json();
+  };
+  return {
+    async startTask({ runner, task, model, effort }) {
+      if (!runner?.trim()) throw new Error('A runner is required');
+      const run = await post('', { workflow: 'quick-task', runner, task, model, effort }) as { id: string };
+      return run.id;
+    },
+    async cancelTask(id) {
+      const result = await post(`/${encodeURIComponent(id)}/cancel`, {}) as { cancelled: boolean };
+      return result.cancelled;
+    },
+  };
+}
+
 /**
  * Start a cockpit on a free port of this computer, with a temporary home, the plugin packed as npm
  * publishes it and installed as `hsq plugins install` does it, one project and an agent that fails
@@ -148,6 +177,7 @@ export async function startPluginTestCockpit(options: PluginTestCockpitOptions =
     await run('git', ['commit', '-q', '--allow-empty', '-m', 'Start'], { cwd: project, env });
     const pluginDir = await packPlugin(plugin, join(dir, 'plugin'), { run, env });
     await run(node, [...hsq, 'plugins', 'install', pluginDir, '--yes'], { cwd: dir, env });
+    if (options.binDir) env.PATH = [resolve(options.binDir), env.PATH].filter(Boolean).join(delimiter);
     server = spawnDetached(node, ['--import', STOP_WITH_PARENT, ...hsq, 'serve', '--repo', project, '--port', '0', '--no-open'], { cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const { origin, printed } = await address(server);
     const get = async (path: string): Promise<unknown> => {
@@ -159,7 +189,8 @@ export async function startPluginTestCockpit(options: PluginTestCockpitOptions =
     const { plugins } = await get('/health') as { plugins: { failed: ReadonlyArray<{ error: string }> } };
     if (plugins.failed.length > 0) throw new Error(`hsq serve did not load the plugin: ${plugins.failed[0]!.error}\n${printed()}`);
     const { projects } = await get('/projects') as { projects: ReadonlyArray<{ id: string }> };
-    return { origin, project: projects[0]!.id, pluginDir, squawkVersion: runningSquawkVersion(), get, close };
+    const projectId = projects[0]!.id;
+    return { origin, project: projectId, pluginDir, squawkVersion: runningSquawkVersion(), get, close, ...taskClient(origin, projectId) };
   } catch (error) {
     await close().catch((unclean: unknown) => { throw new AggregateError([error, unclean], `${String(error)}\n${String(unclean)}`); });
     throw error;

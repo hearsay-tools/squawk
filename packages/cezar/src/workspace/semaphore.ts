@@ -1,6 +1,6 @@
 import { currentHostResources, HOST_STALE_AFTER_MS, onHostResources, type HostResourcesSnapshot } from '../core/host-resources.ts';
 import type { QueueReason, WorkspaceResourceStatus } from '@open-mercato/cezar-contract/workspace';
-import { DEFAULT_CPU_WATERMARKS, DEFAULT_MEMORY_WATERMARKS } from '@open-mercato/cezar-contract/resource-limits';
+import { LoadPolicy, freshPair, criticalMemory, type HostReason, type Watermarks } from './load-policy.ts';
 import { MANAGED_WORKTREE } from '../project-paths.ts';
 import type { Home } from '../home/home.ts';
 import { realpathSync } from 'node:fs';
@@ -76,8 +76,6 @@ export interface AccountHolds {
   inFlight: ReadonlySet<string>;
 }
 
-type Watermarks = { low: number; high: number };
-type HostReason = 'host-cpu' | 'host-memory';
 export type { QueueReason };
 type Admission = {
   mode: 'disabled' | 'count-only' | 'load-aware-normal' | 'load-aware-held';
@@ -85,14 +83,6 @@ type Admission = {
   cpu?: number;
   memory?: number;
 };
-
-function freshPair(snapshot: HostResourcesSnapshot) {
-  const { ageMs, availability, cpu, memory } = snapshot;
-  if (availability !== 'available' || ageMs === null || !(ageMs >= 0 && ageMs < HOST_STALE_AFTER_MS)) return;
-  if (cpu.kind !== 'available' || memory.kind !== 'available') return;
-  if (![cpu.utilization, memory.utilization].every(value => value >= 0 && value <= 1)) return;
-  return { cpu: cpu.utilization, memory: memory.utilization };
-}
 
 /** A prepared manager offers its next eligible entry. Claim synchronously, then compare again. */
 export type QueueOffer = { wake: boolean; at: number; order: number; claim(): void };
@@ -121,6 +111,8 @@ export interface SemaphoreParticipant {
    *  (hearsay-tools/cezarion#1236). A manager holding a wake is pumped before any manager whose
    *  queue holds only unstarted runs. Optional so a stub participant sorts as before. */
   oldestWakeAt?(): number | null;
+  /** Includes new workers even though they have wake priority. */
+  hasQueuedStart?(): boolean;
   /**
    * Agent accounts this participant is holding, by KIND (spec
    * 2026-08-03-auto-resume-after-usage-limit, `RunManager.accountHolds`).
@@ -169,7 +161,7 @@ async function loadResourceLimits(home: Home): Promise<WorkspaceResourceLimits> 
 
 export interface WorkspaceSemaphoreOptions {
   home: Home;
-  host?: { current: typeof currentHostResources; subscribe: typeof onHostResources };
+  host?: { now?: () => number; current: typeof currentHostResources; subscribe: typeof onHostResources };
   /** Snapshot source for `refresh()` — tests inject a stub; production keeps
    *  the `~/.cezar/config.json` reader. */
   load?: () => Promise<WorkspaceResourceLimits>;
@@ -182,8 +174,9 @@ export interface WorkspaceSemaphoreOptions {
 export class WorkspaceSemaphore {
   private readonly host: NonNullable<WorkspaceSemaphoreOptions['host']>;
   private unsubscribe: (() => void) | undefined;
-  private held = false;
-  private lastSampleHeld = false;
+  private policy = new LoadPolicy();
+  private pacing = false;
+  private nextStart: number | undefined;
   private readonly participants = new Set<SemaphoreParticipant>();
   private readonly load: () => Promise<WorkspaceResourceLimits>;
   private limits: WorkspaceResourceLimits;
@@ -219,16 +212,56 @@ export class WorkspaceSemaphore {
     if (!this.limits.loadAware || !this.participants.size) {
       this.unsubscribe?.();
       this.unsubscribe = undefined;
-      this.lastSampleHeld = this.held = false;
+      this.policy = new LoadPolicy();
+      this.stopPacing();
       return;
     }
-    this.unsubscribe ??= this.host.subscribe(() => {
-      // A diagnostic read can already see stale data before the expiry notification arrives.
-      const wasHeld = this.lastSampleHeld;
-      this.lastSampleHeld = this.admission().mode === 'load-aware-held';
-      if (wasHeld && !this.lastSampleHeld) void this.release();
-    });
-    this.lastSampleHeld = this.admission().mode === 'load-aware-held';
+    if (this.unsubscribe) return;
+    this.unsubscribe = this.host.subscribe(snapshot => this.onSample(snapshot));
+    this.policy.observe(this.host.current(), this.limits, this.now());
+  }
+
+  private now(): number { return this.host.now?.() ?? performance.now(); }
+
+  private onSample(snapshot: HostResourcesSnapshot): void {
+    const held = this.policy.reason;
+    const wasBlocked = held || this.startDelayed();
+    const now = this.now();
+    this.policy.observe(snapshot, this.limits, now);
+    if (this.policy.reason || !freshPair(snapshot)) this.stopPacing();
+    else if (held) this.pacing = this.hasBacklog();
+    else if (this.pacing && !this.hasBacklog()) this.stopPacing();
+    if (this.nextStart !== undefined && now >= this.nextStart) this.nextStart = undefined;
+    if (wasBlocked && !this.policy.reason && !this.startDelayed()) void this.release();
+  }
+
+  private hasBacklog(): boolean {
+    for (const participant of this.participants) {
+      if (participant.hasQueuedStart?.()) return true;
+    }
+    return false;
+  }
+
+  private stopPacing(): void {
+    this.pacing = false;
+    this.nextStart = undefined;
+  }
+
+  // The host sampler wakes the queue at the first observation after the deadline.
+  startDelayed(): boolean { return this.nextStart !== undefined; }
+
+  claimStart(): void {
+    if (!this.pacing) return;
+    if (this.hasBacklog()) this.nextStart = this.now() + 10_000;
+    else this.stopPacing();
+  }
+
+  loadQueueStatus(): { reason: HostReason; freshForMs: number } | undefined {
+    if (!this.limits.loadAware) return;
+    const snapshot = this.host.current();
+    if (snapshot.ageMs === null || (!freshPair(snapshot) && !criticalMemory(snapshot))) return;
+    const reason = this.loadReason(snapshot);
+    if (reason) return { reason, freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
   }
 
   /** Read the sampler cache for UI status. This never starts a sample or changes admission. */
@@ -236,28 +269,31 @@ export class WorkspaceSemaphore {
     if (!this.limits.loadAware) return { state: 'disabled' };
     const snapshot = this.host.current();
     const pair = freshPair(snapshot);
-    if (!pair || snapshot.ageMs === null) return { state: 'unavailable' };
+    if (snapshot.ageMs === null) return { state: 'unavailable' };
+    if (!pair) {
+      if (!criticalMemory(snapshot) || snapshot.memory.kind !== 'available') return { state: 'unavailable' };
+      return { state: 'memory-only', reason: 'host-memory', memoryPct: snapshot.memory.utilization * 100,
+        freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
+    }
     const readings = { cpuPct: pair.cpu * 100, memoryPct: pair.memory * 100, freshForMs: HOST_STALE_AFTER_MS - snapshot.ageMs };
-    const reason = this.loadReason(pair);
+    const reason = this.loadReason(snapshot);
     return reason ? { state: 'held', reason, ...readings } : { state: 'normal', ...readings };
   }
 
-  private loadReason(pair: { cpu: number; memory: number }): HostReason | undefined {
-    const cpu = this.limits.cpuWatermarks ?? DEFAULT_CPU_WATERMARKS;
-    const memory = this.limits.memoryWatermarks ?? DEFAULT_MEMORY_WATERMARKS;
-    const highCpu = pair.cpu >= cpu.high;
-    const highMemory = pair.memory >= memory.high;
-    const held = highCpu || highMemory || (this.held && (pair.cpu > cpu.low || pair.memory > memory.low));
-    if (!held) return;
-    return highCpu || (!highMemory && pair.cpu > cpu.low) ? 'host-cpu' : 'host-memory';
+  private loadReason(snapshot: HostResourcesSnapshot): HostReason | undefined {
+    if (this.unsubscribe) return this.policy.reason;
+    // Before the first manager registers, show the current reading without retaining it.
+    const preview = new LoadPolicy();
+    preview.observe(snapshot, this.limits, this.now());
+    return preview.reason;
   }
 
   admission(): Admission {
     if (!this.limits.loadAware) return { mode: 'disabled' };
-    const pair = freshPair(this.host.current());
-    const reason = pair && this.loadReason(pair);
-    this.held = !!reason;
-    if (!pair) return { mode: 'count-only' };
+    const snapshot = this.host.current();
+    const pair = freshPair(snapshot);
+    if (!pair && !criticalMemory(snapshot)) return { mode: 'count-only' };
+    const reason = this.loadReason(snapshot);
     if (!reason) return { mode: 'load-aware-normal', ...pair };
     return { mode: 'load-aware-held', reason, ...pair };
   }
@@ -389,7 +425,10 @@ export class WorkspaceSemaphore {
         if (!offer) continue;
         if (!best || precedes(offer, best)) best = offer;
       }
-      if (!best) return;
+      if (!best) {
+        if (this.pacing && !this.hasBacklog()) this.stopPacing();
+        return;
+      }
       best.claim();
     }
   }
@@ -427,6 +466,7 @@ export class WorkspaceSemaphore {
       return; // Keep the last good settings and queue unchanged.
     }
     this.syncSampling();
+    this.policy.evaluate(this.limits);
     // A raised cap is capacity appearing everywhere at once — same sweep.
     await this.release();
   }

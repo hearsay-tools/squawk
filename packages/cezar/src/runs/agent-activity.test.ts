@@ -181,14 +181,18 @@ describe('foreign scratch after a project move', () => {
     sweep();
     now.mockReturnValue(Date.now() + grace);
     let calls = 0;
+    let launchError: unknown;
     sweep(() => {
       if (++calls !== 3) return false;
       if (event === 'return') mkdirSync(project);
-      if (event === 'use') expect(() => active()).toThrow('cleanup in progress');
+      if (event === 'use') {
+        try { active(); } catch (error) { launchError = error; }
+      }
       if (event === 'owner') writeFileSync(join(scratch, '.cez-owner'), 'changed');
       return event === 'gate';
     });
     expect(calls).toBe(3);
+    if (event === 'use') expect(launchError).toMatchObject({ message: expect.stringContaining('cleanup in progress') });
     expect(existsSync(scratch)).toBe(true);
   });
 

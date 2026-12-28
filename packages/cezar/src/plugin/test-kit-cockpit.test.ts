@@ -51,6 +51,28 @@ const alive = (file: string) => pids(file).filter(pidExists);
 const cockpitFolders = (temp: string) => readdirSync(temp).filter(name => name.startsWith('hsq-plugin-cockpit-'));
 
 describe('startPluginTestCockpit', () => {
+  it('starts the installed ACP runner in the project and stops its task', async () => {
+    const fixture = join(import.meta.dirname, '__fixtures__', 'external-acp-runner');
+    const runner = 'ext-acp-runner';
+    const bin = tempFolder('agent');
+    symlinkSync(process.execPath, join(bin, runner));
+    const plugin = pluginProject({
+      'package.json': JSON.stringify({ name: '@fixture/acp', version: '1.0.0', type: 'module', main: './index.mjs', engines: { squawk: '*' } }),
+      'index.mjs': readFileSync(join(fixture, 'index.mjs'), 'utf8'),
+      'adapter.mjs': readFileSync(join(fixture, 'adapter.mjs'), 'utf8'),
+    });
+    const cockpit = await startPluginTestCockpit({ plugin, binDir: bin });
+    cockpits.push(cockpit);
+    await expect(cockpit.startTask({ runner: ' ', task: 'hello' })).rejects.toThrow('runner is required');
+    await expect(cockpit.startTask({ runner: 'absent', task: 'hello' })).rejects.toThrow(/400/);
+    const id = await cockpit.startTask({ runner, task: 'mock:permission-race-perm-first' });
+    const path = `/p/${cockpit.project}/runs/${id}`;
+    await vi.waitFor(async () => {
+      expect(await cockpit.get(path)).toMatchObject({ runner, steps: [expect.objectContaining({ backend: runner, sessionId: expect.any(String) })] });
+    }, { timeout: 20_000, interval: 100 });
+    expect(await cockpit.cancelTask(id)).toBe(true);
+  }, 90_000);
+
   it('installs the plugin of HSQ_PLUGIN_DIR in an empty home, nothing of the calling session reaches it, and close() ends the CLI checks and a detached child that still run', async () => {
     const realHome = tempFolder('real-home');
     const checks = lateCli();

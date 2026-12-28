@@ -11,6 +11,7 @@ import { PluginManifestError, resolvePluginEntry } from '../../plugin/manifest.t
 import { PluginDiscovery, type PluginDiscoveryOptions } from './discovery.ts';
 import { pluginEntryCandidates } from './github-source.ts';
 import { pluginManifest, RegistryFixture } from './registry-fixture.testkit.ts';
+import { SourceReader } from './source-reader.ts';
 
 const MINUTE = 60_000;
 const START = Date.parse('2026-12-25T10:00:00Z');
@@ -315,9 +316,24 @@ describe('a source that gives no answer', () => {
     expect(githubDown.sources).toMatchObject({ npm: { state: 'ok' }, github: { state: 'offline', syncedAt: null } });
   });
 
+  // With npm held, only GitHub can finish. Freeze both deadlines until its detail reads finish too.
+  async function browseUntilLimit(marketplace: PluginDiscovery, limitMs: number) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    using sync = vi.spyOn(SourceReader.prototype, 'sync');
+    try {
+      let answered = false;
+      const answer = browse(marketplace).then(result => { answered = true; return result; });
+      await Promise.race(sync.mock.results.map(result => result.value));
+      await vi.advanceTimersByTimeAsync(limitMs - 1);
+      expect(answered).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      return await answer;
+    } finally { vi.useRealTimers(); }
+  }
+
   it('a request over its time limit makes the source offline', async () => {
     registries.replace('npm', () => undefined);
-    const { sources } = await browse(discovery({ requestTimeoutMs: 40 }));
+    const { sources } = await browseUntilLimit(discovery({ requestTimeoutMs: 40 }), 40);
     expect(sources).toMatchObject({ npm: { state: 'offline' }, github: { state: 'ok' } });
   });
 
@@ -348,10 +364,11 @@ describe('a source that gives no answer', () => {
   it('waits for the first answer up to the limit, sends what it has, and finishes in the background', async () => {
     const release = registries.hold('npm');
     const marketplace = discovery({ firstAnswerWaitMs: 200 });
-    const first = await browse(marketplace);
-    expect(first.entries.map(entry => entry.id)).toEqual(['github:ann/tools']);
-    expect(first.sources).toMatchObject({ npm: { state: 'stale', syncedAt: null, refreshing: true }, github: { state: 'ok', refreshing: false } });
-    release();
+    try {
+      const first = await browseUntilLimit(marketplace, 200);
+      expect(first.entries.map(entry => entry.id)).toEqual(['github:ann/tools']);
+      expect(first.sources).toMatchObject({ npm: { state: 'stale', syncedAt: null, refreshing: true }, github: { state: 'ok', refreshing: false } });
+    } finally { release(); }
     await settled(marketplace);
     expect((await browse(marketplace)).entries.map(entry => entry.id)).toEqual(['npm:notes', 'github:ann/tools']);
   });
@@ -550,15 +567,15 @@ describe('saved answers', () => {
     expect(readFileSync(cache, 'utf8')).toBe('a file where the folder should be');
   });
 
-  it('a read-only folder leaves the answers in memory', async () => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a read-only folder leaves the answers in memory', async () => {
     mkdirSync(cache, { mode: 0o500 });
-    const marketplace = discovery();
-    expect((await browse(marketplace)).entries).toHaveLength(2);
-    registries.take();
-    expect((await browse(marketplace)).entries).toHaveLength(2);
-    expect(registries.take()).toEqual([]);
-    chmodSync(cache, 0o700);
+    try {
+      const marketplace = discovery();
+      expect((await browse(marketplace)).entries).toHaveLength(2);
+      registries.take();
+      expect((await browse(marketplace)).entries).toHaveLength(2);
+      expect(registries.take()).toEqual([]);
+    } finally { chmodSync(cache, 0o700); }
     expect(existsSync(file())).toBe(false);
   });
 

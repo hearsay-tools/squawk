@@ -14,6 +14,7 @@ function statusText(status: WorkspaceResourceStatus | undefined) {
   switch (status?.state) {
     case 'disabled': return 'Load checks off'
     case 'unavailable': return 'No fresh readings. Count limits still apply.'
+    case 'memory-only': return 'Waiting for memory use to fall'
     case 'normal': return 'Load is within limits'
     case 'held': return status.reason === 'host-cpu' ? 'Waiting for CPU use to fall' : 'Waiting for memory use to fall'
     default: return 'Load status unavailable'
@@ -25,6 +26,9 @@ function LiveStatus() {
   return (
     <div data-slot="resources-live" className="text-[13px]">
       <p className="font-medium">{statusText(status)}</p>
+      {status?.state === 'memory-only' && (
+        <p className="text-muted-foreground tabular-nums">Memory {status.memoryPct.toFixed(1)}% · CPU unavailable</p>
+      )}
       {status && 'cpuPct' in status && (
         <p className="text-muted-foreground tabular-nums">CPU {status.cpuPct.toFixed(1)}% · Memory {status.memoryPct.toFixed(1)}%</p>
       )}
@@ -93,7 +97,7 @@ export function LoadControls({ resources, save }: Props) {
     <>
       <SettingsField
         title="Host load limits"
-        hint="Hold new tasks across all projects when CPU or memory reaches its stop level."
+        hint="Hold starts when average CPU (30s) or memory (10s) reaches its stop level. At 95% memory use, the hold is immediate."
         saved={cue.saved}
         toggle={
           <Switch
@@ -107,7 +111,7 @@ export function LoadControls({ resources, save }: Props) {
       >
         <LiveStatus />
       </SettingsField>
-      <SettingsField title="Load thresholds" hint="Starts resume when both readings are at or below their resume levels." reportsDirty>
+      <SettingsField title="Load thresholds" hint="Both averages must stay at or below their resume levels for 10 seconds. Then one task starts every 10 seconds across all projects until the queue clears." reportsDirty>
         <div className="grid gap-3">
           <Thresholds name="CPU" draft={cpu} disabled={save.isPending} />
           <Thresholds name="Memory" draft={memory} disabled={save.isPending} />

@@ -53,9 +53,9 @@ describe('isInstructionalCopyNeedle', () => {
   it('skips short non-phrases, HTML tags, entities, attributes, URLs, scripts, and hex escapes', () => {
     expect(isInstructionalCopyNeedle('single', 'single')).toBe(false);
     expect(isInstructionalCopyNeedle('two words', 'two words')).toBe(false);
-    expect(isInstructionalCopyNeedle('<span>Hello world</span>', '<span>Hello world</span>')).toBe(false);
+    expect(isInstructionalCopyNeedle('<span>Waiting for workers</span>', '<span>Waiting for workers</span>')).toBe(false);
     expect(isInstructionalCopyNeedle('Press &nbsp; to continue', 'Press &nbsp; to continue')).toBe(false);
-    expect(isInstructionalCopyNeedle('data-slot="paused hint"', 'data-slot="paused hint"')).toBe(false);
+    expect(isInstructionalCopyNeedle('data-slot="Waiting for workers"', 'data-slot="Waiting for workers"')).toBe(false);
     expect(isInstructionalCopyNeedle('aria-label="Waiting for workers"', 'aria-label="Waiting for workers"')).toBe(false);
     expect(isInstructionalCopyNeedle('https://example.com/some path here', 'https://example.com/some path here')).toBe(false);
     expect(isInstructionalCopyNeedle('javascript:alert(1) with words', 'javascript:alert(1) with words')).toBe(false);

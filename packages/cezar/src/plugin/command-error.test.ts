@@ -21,7 +21,7 @@ interface Failure {
   readonly argv: string[];
   readonly env?: NodeJS.ProcessEnv;
   readonly context?: PluginsCommandOptions['context'];
-  readonly home?: () => Home;
+  readonly home?: Home;
   /** `update <id>` reports the failure in its result. Every other failure is one error object. */
   readonly inResult?: true;
 }
@@ -30,7 +30,7 @@ interface Failure {
 const failures: Readonly<Record<PluginErrorCode, (home: Home) => Failure>> = {
   usage: () => ({ argv: ['install'] }),
   'task-context': () => ({ argv: ['install', './new', '--yes'], env: { HSQ_TASK_ID: 'task-42' } }),
-  'legacy-home': () => ({ argv: ['install', './new', '--yes'], home: () => Home.sandbox(storeRoot(), { layout: 'legacy' }) }),
+  'legacy-home': () => ({ argv: ['install', './new', '--yes'], home: Home.sandbox(storeRoot(), { layout: 'legacy' }) }),
   'source-invalid': () => ({ argv: ['install', 'new.tgz', '--yes'] }),
   'fetch-failed': () => ({ argv: ['install', './missing', '--yes'] }),
   'package-refused': () => { writeFileSync(join(work, 'new', 'package.json'), '{}'); return { argv: ['install', './new', '--yes'] }; },
@@ -55,7 +55,8 @@ const failures: Readonly<Record<PluginErrorCode, (home: Home) => Failure>> = {
 
 /** Run one command line in a home where `greeter` is installed and `<work>/new` can be. */
 async function run(code: PluginErrorCode, flags: string[]) {
-  const home = Home.sandbox(storeRoot());
+  const root = storeRoot();
+  const home = Home.sandbox(root);
   await installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home));
   writePlugin(join(work, 'new'), { name: 'new' });
   const failure = failures[code](home);
@@ -63,13 +64,13 @@ async function run(code: PluginErrorCode, flags: string[]) {
   const { home: _home, ...defaults } = context(home, { io, ...failure.context });
   const { lines } = defaults.io;
   const error = vi.fn((line: string) => { lines.err.push(line); });
-  const exit = await runPluginsCommand([...failure.argv, ...flags], failure.env ?? {}, { log: vi.fn(), error } as unknown as Console, { home: failure.home ?? (() => home), context: defaults });
-  return { exit, lines, inResult: failure.inResult === true };
+  const exit = await runPluginsCommand([...failure.argv, ...flags], failure.env ?? {}, { log: vi.fn(), error } as unknown as Console, { home: () => failure.home ?? home, context: defaults });
+  return { exit, lines, inResult: failure.inResult === true, root: failure.home?.root ?? root };
 }
 
 describe('the error codes of the plugin commands', () => {
-  it.each(PLUGIN_ERROR_CODES)('%s: --json prints it with its message on stdout; the exit code and the text on stderr are the same without it', async code => {
-    const { exit, lines, inResult } = await run(code, ['--json']);
+  it.each(PLUGIN_ERROR_CODES)('%s: text mode reports the same failure and exit code as --json', async code => {
+    const { exit, lines, inResult, root } = await run(code, ['--json']);
     expect(exit).toBe(code === 'trust-required' ? 2 : 1);
     expect(lines.out).toHaveLength(1);
     const printed = JSON.parse(lines.out[0]!) as unknown;
@@ -82,7 +83,14 @@ describe('the error codes of the plugin commands', () => {
     const text = await run(code, []);
     expect(text.exit).toBe(exit);
     expect(text.lines.out).toEqual([]);
-    expect(text.lines.err.at(-1)).toMatch(/./);
+    // Each run has its own home. Only the temporary directory may differ.
+    const inTextHome = (line: string) => line.replaceAll(root, text.root);
+    if (inResult) {
+      const [{ error }] = printed as [{ error: string }];
+      expect(text.lines.err.at(-1)).toBe(`Plugin "greeter" was not updated: ${inTextHome(error)}`);
+    } else {
+      expect(text.lines.err).toEqual(lines.err.map(inTextHome));
+    }
   });
 
   it('reports a failed `update <id> --expect-digest` in the result, with its code', async () => {

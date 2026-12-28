@@ -12,15 +12,21 @@ export function sample(cpu: number, memory: number, ageMs = 0): HostResourcesSna
 
 export function hostFeed(initial: HostResourcesSnapshot) {
   let value = initial;
+  let now = 0;
   const listeners = new Set<(snapshot: HostResourcesSnapshot) => void>();
   return {
+    now: () => now,
     current: () => value,
     listeners,
     subscribe(listener: (snapshot: HostResourcesSnapshot) => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    publish(snapshot: HostResourcesSnapshot) {
+    repeat(snapshot: HostResourcesSnapshot, count: number) {
+      for (let i = 0; i < count; i++) this.publish(snapshot);
+    },
+    publish(snapshot: HostResourcesSnapshot, elapsed = 2000) {
+      now += elapsed;
       value = snapshot;
       for (const listener of listeners) listener(value);
     },

@@ -15,9 +15,12 @@ const REMOVE: PluginOperationRequest = { action: 'remove', id: 'notes' };
 const exited = (code: number | null, output: unknown): CommandEnd => ({ kind: 'exited', code, stdout: typeof output === 'string' ? output : JSON.stringify(output) });
 
 it('uses the ids, digests and codes of the command', () => {
-  const pattern = (schema: { _zod: { def: { checks?: ReadonlyArray<{ _zod: { def: unknown } }> | undefined } } }) => (schema._zod.def.checks![0]!._zod.def as { pattern: RegExp }).pattern;
-  expect(pattern(pluginIdSchema)).toEqual(PLUGIN_ID_PATTERN);
-  expect(pattern(pluginDigestSchema)).toEqual(PLUGIN_DIGEST_PATTERN);
+  for (const id of ['a', 'a'.repeat(80), 'a'.repeat(81), 'my.notes_2-x', '', 'A', '1note', '-note', 'a/b', 'aB']) {
+    expect(pluginIdSchema.safeParse(id).success, id).toBe(PLUGIN_ID_PATTERN.test(id));
+  }
+  for (const digest of [DIGEST, `sha256:${'09af'.repeat(16)}`, DIGEST.slice(0, -1), `${DIGEST}0`, `sha256:${'A'.repeat(64)}`, DIGEST.slice(7), `sha256:${'g'.repeat(64)}`]) {
+    expect(pluginDigestSchema.safeParse(digest).success, digest).toBe(PLUGIN_DIGEST_PATTERN.test(digest));
+  }
   expect(pluginOperationErrorCodeSchema.options).toEqual([...PLUGIN_ERROR_CODES, 'timeout']);
 });
 

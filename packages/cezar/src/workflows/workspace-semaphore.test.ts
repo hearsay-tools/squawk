@@ -133,6 +133,31 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     process.env.HSQ_DRY_RUN = '1';
   });
 
+  it('spaces new starts across projects after recovery, then stops pacing an empty backlog', async () => {
+    const host = hostFeed(sample(.95, .4));
+    const semaphore = new WorkspaceSemaphore({ home: testHome(), host, initial: { loadAware: true, maxParallel: 4 } });
+    const a = project('cez-paced-a-', semaphore);
+    const b = project('cez-paced-b-', semaphore);
+    const first = a.manager.startRun(INSTANT, { task: 'first' });
+    const second = b.manager.startRun(INSTANT, { task: 'second' });
+    await pumpsSettled(a.manager, b.manager);
+    host.repeat(sample(.1, .4), 20);
+    await waitFor(() => a.store.getRun(first.id)?.status === 'done', 'first queued start');
+    const third = a.manager.startRun(INSTANT, { task: 'third' });
+    host.repeat(sample(.1, .4), 4);
+    await pumpsSettled(a.manager, b.manager);
+    expect(b.store.getRun(second.id)?.status).toBe('queued');
+    expect(a.store.getRun(third.id)?.status).toBe('queued');
+    host.publish(sample(.1, .4));
+    await waitFor(() => b.store.getRun(second.id)?.status === 'done', 'second queued start');
+    // bound: the second run finished and the injected clock has not advanced.
+    expect(a.store.getRun(third.id)?.status).toBe('queued');
+    host.repeat(sample(.1, .4), 5);
+    await waitFor(() => a.store.getRun(third.id)?.status === 'done', 'third queued start');
+    const next = b.manager.startRun(INSTANT, { task: 'no backlog' });
+    await waitFor(() => b.store.getRun(next.id)?.status === 'done', 'normal scheduling');
+  });
+
   it('recompares projects after each claim, clears cancelled reasons and falls back when stale', async () => {
     const host = hostFeed(sample(.5, .9));
     let maxParallel = 2;
@@ -167,7 +192,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     holder.release();
     await waitFor(() => semaphore.busy() === 0, 'running work to finish despite pressure');
     expect(a.manager.queueReason(last.id)).toBe('host-cpu');
-    host.publish(sample(.65, .70));
+    host.repeat(sample(.65, .70), 20);
     await waitFor(() => a.store.getRun(last.id)?.status === 'done', 'low-watermark release');
     expect(a.manager.queueReason(last.id)).toBeUndefined();
   });
@@ -191,7 +216,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     await pumpsSettled(manager);
     expect(manager.queueReason(job.id)).toBe('host-cpu');
     expect(semaphore.busy()).toBe(0);
-    host.publish(sample(.6, .7));
+    host.repeat(sample(.6, .7), 20);
     await waitFor(() => store.getRun(job.id)?.status === 'done', 'recovered job to finish');
   });
 

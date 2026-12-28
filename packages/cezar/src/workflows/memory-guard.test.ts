@@ -119,7 +119,7 @@ describe('RunManager memory guard', () => {
 
   it('does not pause on host pressure and still enforces RSS after fallback', async () => {
     const id = await start();
-    host.publish(hostSample(.1, .9));
+    host.repeat(hostSample(.1, .9), 5);
     expect(f.semaphore.admission().reason).toBe('host-memory');
     const next = f.manager.startRun(f.SINGLE_STEP, { task: 'queued', runner: 'claude' });
     sample(id, 5);

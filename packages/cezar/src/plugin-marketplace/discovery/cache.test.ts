@@ -141,8 +141,7 @@ describe('MarketplaceCache after a failure', () => {
     expect(onDisk(['a', 'b'])).toEqual(['a']);
   });
 
-  it('a folder that refuses writes after the start keeps the saved answers', () => {
-    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a folder that refuses writes after the start keeps the saved answers', () => {
     filled({}, ['a']).close();
     chmodSync(cache, 0o500);
     const store = new MarketplaceCache({ cache }, { now: () => now });

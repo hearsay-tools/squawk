@@ -725,3 +725,18 @@ it('keeps unsaved limits on live refresh and a failed save, then retries', async
   await waitFor(() => expect(state.resources.cpuWatermarks?.high).toBe(.8175))
   await waitFor(() => expect(state.resources.memoryLimitMb).toBe(1024))
 })
+
+it('shows a critical memory hold without inventing a CPU reading', async () => {
+  serve({ loadAware: true })
+  const fallback = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if (String(input).endsWith('/workspace/resources')) {
+      return Response.json({ state: 'memory-only', reason: 'host-memory', memoryPct: 96, freshForMs: 6000 })
+    }
+    return fallback(input, init)
+  })
+  renderResources()
+  await screen.findByText('Waiting for memory use to fall')
+  await screen.findByText('Memory 96.0% · CPU unavailable')
+  expect(screen.queryByText('No fresh readings. Count limits still apply.')).toBeNull()
+})

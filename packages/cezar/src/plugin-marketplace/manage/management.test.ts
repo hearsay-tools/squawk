@@ -41,8 +41,7 @@ function manager(options: { home?: Home; report?: PluginLoadReport; proof?: () =
   return { management, run, proof, ends, settled };
 }
 
-const seedPlugins = (source: InstalledPluginSource) => {
-  const home = Home.sandbox(storeRoot());
+const seedPlugins = (source: InstalledPluginSource, home = Home.sandbox(storeRoot())) => {
   const entry = {
     id: 'notes', packageName: 'notes', version: '1.0.0', entry: 'index.mjs', squawkEngine: '>=0.19.0', source,
     releaseDir: `releases/${'a'.repeat(16)}`, digest: DIGEST, installedAt: '2026-12-24T10:00:00.000Z', trustedAt: '2026-12-24T10:00:00.000Z',
@@ -211,6 +210,7 @@ it.each(['http://github.com/ann/notes', 'git://github.com/ann/notes'])('never sh
 });
 
 it('lists no installed plugin of a legacy home, whose file has another meaning', () => {
-  const home = Home.sandbox(storeRoot(), { layout: 'legacy' });
+  const home = seedPlugins(NPM, Home.sandbox(storeRoot(), { layout: 'legacy' }));
+  expect(manager({ home: seedPlugins(NPM) }).management.installed(LOCAL).plugins.map(plugin => plugin.id)).toEqual(['notes']);
   expect(manager({ home }).management.installed(LOCAL)).toEqual({ plugins: [] });
 });
