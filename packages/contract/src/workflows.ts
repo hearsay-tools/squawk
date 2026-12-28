@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { taskStageSchema } from './run-status.ts';
 import { runnerSchema, type Runner } from './runner.ts';
 import { configuredSpawnGrantSchema } from './spawn-grant.ts';
 import { wakeLimitShape } from './task-options.ts';
@@ -24,6 +25,8 @@ export const workflowStepDefSchema = z
   .object({
     id: z.string().min(1),
     name: z.string().optional(),
+    // An older workflow could put anything in this then-ignored field. Keep the step readable.
+    stage: taskStageSchema.optional().catch(undefined),
     // agent step
     prompt: z.string().optional(),
     skill: z.string().optional(),

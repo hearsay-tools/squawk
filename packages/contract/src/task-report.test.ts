@@ -34,6 +34,7 @@ describe('taskReportSchema', () => {
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     ['headline', { headline: 'x'.repeat(L.headline) }, { headline: 'x'.repeat(L.headline + 1) }],
+    ['stage', { stage: 'build' }, { stage: 'other' }],
     ['state', { state: 'x'.repeat(L.state) }, { state: 'x'.repeat(L.state + 1) }],
     ['done', { done: Array(L.done).fill('a') }, { done: Array(L.done + 1).fill('a') }],
     ['done.0', { done: [line] }, { done: [`${line}x`] }],

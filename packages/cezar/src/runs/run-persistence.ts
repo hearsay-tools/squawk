@@ -13,6 +13,7 @@ import type { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
 import type { RunPersistence } from './ports.ts';
 import { encodeRawRecord, type RawExtras } from './raw-record.ts';
+import { stageChange } from './task-stage.ts';
 import { stageCommit } from './record-write-rules.ts';
 import type { RunArchiveTopic } from './run-archive.ts';
 import { familyKey, type ClaimOwner } from './run-claims.ts';
@@ -128,6 +129,10 @@ export class RunPersistenceTopic implements RunPersistence {
     const before = new Map([...staged].map(([id, next]) => [id, next ? write.before?.get(id) ?? snapshotRun(this.peek(id)) : undefined]));
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: nothing can be saved');
     this.assertWritable(staged);
+    for (const [id, run] of staged) {
+      const stageHistory = run && stageChange(run, before.get(id));
+      if (run && stageHistory) staged.set(id, { ...run, stageHistory });
+    }
     this.persist(staged, write.archive);
     const committed = new Map([...staged].map(([id, next]) => [id, snapshotRun(next ?? undefined)]));
     // Preserve existing record references, but expose the entire transaction before its first event, which
@@ -209,6 +214,8 @@ export class RunPersistenceTopic implements RunPersistence {
 
   /** Save `run` debounced and publish it; `before` is the record at the write's entry (none: created). */
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void {
+    const history = stageChange(run, before);
+    if (history) run.stageHistory = history;
     this.dirty.add(run.id);
     this.scheduleSave();
     publishRunWrite(this.published, run, before, undefined, exit);
