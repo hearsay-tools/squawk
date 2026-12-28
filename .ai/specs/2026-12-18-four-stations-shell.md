@@ -246,14 +246,14 @@ In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as toda
 
 In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deliver**. No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
 
-**Source 1: derived from facts.** A pure function over the task summary, the same for every runner, with no prompt.
+**Source 1: derived from facts.** A pure function over what Squawk knows of the task, the same for every runner, with no prompt.
 
 | Stage | A one-step task is in it when | Fact |
 | --- | --- | --- |
-| Plan | It has no changed file and no pull request | `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
+| Plan | It has its own worktree, no changed file and no pull request | `worktreePath`; `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
 | Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
-| Verify | At least one pull request it created has checks that are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state is a new summary fact |
-| Deliver | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same new fact |
+| Verify | At least one pull request it created has checks that are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state comes from the forge cache ([In flight](2026-12-28-in-flight-page.md) §2) |
+| Deliver | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same check state |
 
 - The rows are read from the bottom: the last row that matches gives the stage. A pull request with no checks at all counts as passed.
 - A task can create several pull requests. One of them with checks not passed keeps the task in Verify. A merged pull request counts as passed. A pull request closed without a merge is left out.
@@ -265,7 +265,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 
 **The join.** Squawk records the time at which the derived stage last changed its value. Any cause counts: the first changed file, the last changed file reverted, a created pull request, a change of check state, a change of status, a step change. A fact that changes while the derived stage stays the same records nothing. No stage is a value too: a change to it or from it is recorded. The declared stage shows while its report is newer than that time. After a newer change the derived stage shows, also when that is no stage. A declared stage is never checked against the facts: the newer source wins, in both directions, so an agent can move a task back from Verify to Build.
 
-**The clock.** Both times are the times Squawk stores the value, on one clock. The changed-file fact is read at the end of a turn today, so a file changed before a report would get a later time than that report and hide it. Slice 4 closes this: when a report with a `stage` arrives, Squawk first reads the facts again and records a change of the derived stage, and then stores the report. A change the agent made before its report is thus never recorded after it.
+**The clock.** Both times are the times Squawk stores the value, on one clock. The changed-file fact is read at the end of a turn today, so a file changed before a report would get a later time than that report and hide it. Slice 4 closes this: when a report with a `stage` arrives, Squawk first reads the changed files again and records a change of the derived stage, and then stores the report. A change the agent made before its report is thus never recorded after it.
 
 **No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
 
@@ -333,7 +333,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D10 | The mockups and the code | Where a mockup shows a control the code does not have, the code wins: the first mockup set's `NOTES.md` lists these under "Where the brief and the code differ". A slice that wants such a control specifies it. |
 | D11 | Ease of use first | The owner adopted the twelve refinements of the second mockup set on 2026-12-25, with two corrections: the Hangar count states one fact (§1), and the task list opens by default only where the reading column keeps 820 px (§6). The test for every screen: a person who has never seen the cockpit can say within five seconds what needs them and where to click. |
 | D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
-| D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts tasks that need the user, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
+| D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts tasks that need the user, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first; tasks with output in the last minute keep their order ([In flight](2026-12-28-in-flight-page.md) §4). The author's proposals. |
 | D14 | Where a stage comes from | Facts first, the agent's report second (§10). The owner chose it on 2026-12-25. A stage set only by `squawk_report` was not chosen: reports come at milestones, so the stage goes stale between them; agents on different runners follow a prompt rule unevenly; and a report can contradict the facts. Facts alone were not chosen: they cannot see a settled plan or a local verification. |
 | D15 | Data the server does not send | Slice 1 starts with server data (§11): the saved project list of a host that is not connected, and the start of every wait. Without them, the projects of an offline host vanish from the switch and the age of a permission or a review is wrong. The owner approved D15 to D22 on 2026-12-25. |
 | D16 | Functions that only the sidebar has | Each gets one home in the new shell (§8). `sidebarMark` keeps its public name, so plugins do not change. |
