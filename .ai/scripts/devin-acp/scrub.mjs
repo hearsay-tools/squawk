@@ -19,7 +19,7 @@ const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * `text` scrubs one string and `frame` one JSON-RPC frame. `leaks` names what a finished text still holds.
  */
 export function createScrubber({ paths, values = [] }) {
-  const ordered = Object.entries(paths).filter(([from]) => from.length > 1).sort((a, b) => b[0].length - a[0].length);
+  const ordered = Object.entries(paths).filter(([from, to]) => from.length > 1 && from !== to).sort((a, b) => b[0].length - a[0].length);
   const hidden = [...new Set(values.filter(value => value.length >= 3))].sort((a, b) => b.length - a.length);
   const opaque = new Map();
   const placeholder = match => {
@@ -97,9 +97,44 @@ export function createScrubber({ paths, values = [] }) {
     ...hidden.filter(value => new RegExp(`(?<![A-Za-z0-9])${escape(value)}(?![A-Za-z0-9])`, 'i').test(output)).map(() => 'an account value'),
     ...(output.match(EMAIL) ?? []).filter(match => !SAFE_EMAIL.test(match)).map(() => 'an email address'),
     ...(output.match(KEY_PREFIX) ?? []).map(() => 'an API key'),
+    ...(output.match(ACCOUNT_ID) ?? []).map(() => 'an account id'),
   ])];
 
   return { text, frame, rows, leaks };
+}
+
+const streamMetaKey = meta => {
+  if (!meta || typeof meta !== 'object') return '';
+  const { ['cognition.ai/timestamp']: _, ...rest } = meta;
+  return JSON.stringify(rest);
+};
+
+const streamChunkKey = row => {
+  if (!row || row.from !== 'agent') return null;
+  const frame = row.frame;
+  if (!frame || frame.method !== 'session/update') return null;
+  const params = frame.params || {};
+  const update = params.update;
+  if (!update || (update.sessionUpdate !== 'agent_message_chunk' && update.sessionUpdate !== 'agent_thought_chunk')) return null;
+  const content = update.content;
+  if (!content || content.type !== 'text' || typeof content.text !== 'string') return null;
+  return JSON.stringify([params.sessionId, update.sessionUpdate, streamMetaKey(params._meta), streamMetaKey(update._meta)]);
+};
+
+/** Merges adjacent agent text chunks that share session, update kind, and non-timestamp metadata. */
+export function compactStreamChunks(inputRows) {
+  const out = [];
+  let prevKey = null;
+  for (const row of inputRows) {
+    const key = streamChunkKey(row);
+    if (key && key === prevKey) {
+      out.at(-1).frame.params.update.content.text += row.frame.params.update.content.text;
+    } else {
+      out.push(structuredClone(row));
+      prevKey = key;
+    }
+  }
+  return out;
 }
 
 /** The account values that `devin auth status` prints. The caller hides them and never prints them. */

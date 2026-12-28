@@ -81,7 +81,7 @@ Measured on `devin 3000.18.13 (ff4183aacc5a)`, `linux-x64`, signed into a Devin 
 
 - Both **stdio** (`mcp-tool.ndjson`) and **streamable HTTP with `Authorization: Bearer` headers** (`mcp-http.ndjson`) work in `session/new.params.mcpServers`. The HTTP descriptor matches `acpMcpBridge` verbatim (`{ type: "http", name, url, headers: [{ name: "Authorization", value: "Bearer …" }] }`).
 - Devin discovers tools lazily via a built-in `mcp_list_tools` tool call (`rawInput: { server_name: "squawk" }`), then invokes `mcp__squawk__probe_ping` (`_meta["cognition.ai/toolName"]` and `_meta["cognition.ai/inferenceToolName"]` both equal `mcp__squawk__probe_ping`, `_meta["cognition.ai/eventType"]` is `mcp_tool_call`).
-- Foreground subagents inherit the session's MCP servers and can call `mcp_list_tools` and `mcp__squawk__probe_ping`, forwarding `session/request_permission` to the ACP client (`subagent-foreground.part*.ndjson`).
+- Foreground subagents inherit the session's MCP servers and can call `mcp_list_tools` and `mcp__squawk__probe_ping`, forwarding `session/request_permission` to the ACP client (`subagent-foreground.ndjson`).
 
 ### Native questions (`elicitation/create`)
 
@@ -94,12 +94,12 @@ Measured on `devin 3000.18.13 (ff4183aacc5a)`, `linux-x64`, signed into a Devin 
 ### Cancel (`Stop`) and shutdown
 
 - **Cancel (`cancel.ndjson`)**: Sending `session/cancel` while a foreground `exec` (`sleep <marker>`, `timeout: 60000`) is running immediately (< 5 ms) marks the tool `failed` (`"Canceled due to user interrupt"`, `_meta["cognition.ai/canceled"]: true`), emits `_cognition.ai/agent_stopped { cause: "cancelled" }`, resolves `session/prompt` with `stopReason: "cancelled"`, and kills the child `sleep` process (`command left running: false`). A follow-up `session/prompt` on the same session succeeds (`end_turn`).
-- **Shutdown (`shutdown.ndjson`)**: Closing stdin while a background `exec` (`timeout: 0`) is running causes `devin acp --process-model in-process` to exit `0` and terminate the background command (`command running after close: false`).
+- **Shutdown (`shutdown.ndjson`)**: Closing stdin while a background `exec` (`timeout: 0`) is running causes `devin acp --process-model in-process` to exit `0` (`exit 0`). In the recorded run, `client.close()` also sent `SIGKILL` to the process group before the post-close check (`command running after close: false`, proving the background `sleep` stayed in Devin's process group); the recorder now checks survivors before `killGroup()` so future runs separate Devin's own stdin-close reaping from process-group cleanup.
 
 ### Mid-turn input and skills
 
 - **Mid-turn steer (`midturn.ndjson`)**: Sending a second `session/prompt` while a foreground `exec` (`sleep 8 && echo slept`) is running causes Devin to move the shell into the background 2 ms later (`cognition.ai/background: true`), run an intermediate model step that reads the new prompt, wait for the shell via `get_output`, and answer with `PINEAPPLE`. Both `session/prompt` requests stay open until the turn ends, then **both** resolve within 4 ms of each other with `stopReason: "end_turn"`, **identical** `usage`, and **identical** `_meta["cognition.ai/userMessageId"]`.
-- **Skills (`skills.part*.ndjson`)**:
+- **Skills (`skills.ndjson`)**:
   - Skill directories (`devin skills paths`): global `~/.config/devin/skills`, `~/.config/cognition/skills`, `~/.agents/skills`; project `.devin/skills`, `.cognition/skills`, `.agents/skills`.
   - Project and user skills appear in `available_commands_update` (alongside 22 built-in slash commands and built-in skills).
   - A skill added on disk after `session/new` (`/probe-late`) executes immediately without restarting the session (`skillsSeenBySession: 'live'`), though no new `available_commands_update` is pushed.
@@ -114,7 +114,7 @@ Measured on `devin 3000.18.13 (ff4183aacc5a)`, `linux-x64`, signed into a Devin 
 
 ### Subagents (foreground and background)
 
-- **Foreground (`subagent-foreground.part*.ndjson`, with `_meta["cognition.ai/subagentSupport"]: true`)**:
+- **Foreground (`subagent-foreground.ndjson`, with `_meta["cognition.ai/subagentSupport"]: true`)**:
   - Parent calls `run_subagent` (`call-<uuid>`), followed immediately by a synthetic `tool_call_update` whose `toolCallId` is the 8-hex child `agentId` (`4ddcde87`) carrying `_meta["cognition.ai/subagent_started"]`.
   - Every child `tool_call`, `tool_call_update`, `usage_update`, `agent_thought_chunk`, and `agent_message_chunk` arrives on the parent ACP stream tagged with `_meta["cognition.ai/subagent_context"]: { parentAgentId: "<agentId>" }`.
   - Child `exec` and `mcp__squawk__probe_ping` calls forward `session/request_permission` to the ACP client (2 requests; `child command ran: true`).
@@ -138,29 +138,29 @@ Measured on `devin 3000.18.13 (ff4183aacc5a)`, `linux-x64`, signed into a Devin 
 
 ## `RunnerFacts` for Devin
 
-All 19 fields from [`packages/cezar/src/core/runner-facts.ts`](../../packages/cezar/src/core/runner-facts.ts):
+All 19 top-level fields from [`packages/cezar/src/core/runner-facts.ts`](../../packages/cezar/src/core/runner-facts.ts), with `inputDelivery` expanded into its 5 `InputDelivery` properties from [`packages/cezar/src/core/agent-runner.ts`](../../packages/cezar/src/core/agent-runner.ts) (`mode`, `consumption`, `acknowledgement`, `humanInputAtTurnEnd`, `via`):
 
 | Field | Value | Evidence |
 | --- | --- | --- |
-| `skillTriggerMidTurn` | `true` | `skills.part*.ndjson`: `/probe-user` sent during foreground `sleep 6 && echo slept` backgrounded the shell, expanded the skill (`USER-SKILL`), and finished the turn. |
-| `skillUnknownName` | `'error'` (with `updateError`) or `'silent'` (raw) | `skills.part*.ndjson`: `/probe-unknown` makes no model call and returns `agent_message_chunk` `"Unknown command: /probe-unknown. Use /help to see available commands."` with `stopReason: "end_turn"`. Mapping `acpTextFailure(/^Unknown command: \//)` gives `'error'`; leaving it as plain text gives `'silent'`. |
-| `skillsSeenBySession` | `'live'` | `skills.part*.ndjson`: `.agents/skills/probe-late/SKILL.md` written after `session/new` ran immediately on `/probe-late` (`LATE-SKILL`). |
+| `skillTriggerMidTurn` | `true` | `skills.ndjson`: `/probe-user` sent during foreground `sleep 6 && echo slept` backgrounded the shell, expanded the skill (`USER-SKILL`), and finished the turn. |
+| `skillUnknownName` | `'error'` (with `updateError`) or `'silent'` (raw) | `skills.ndjson`: `/probe-unknown` makes no model call and returns `agent_message_chunk` `"Unknown command: /probe-unknown. Use /help to see available commands."` with `stopReason: "end_turn"`. Mapping `acpTextFailure(/^Unknown command: \//)` gives `'error'`; leaving it as plain text gives `'silent'`. |
+| `skillsSeenBySession` | `'live'` | `skills.ndjson`: `.agents/skills/probe-late/SKILL.md` written after `session/new` ran immediately on `/probe-late` (`LATE-SKILL`). |
 | `inputDelivery.mode` | `'steer'` | `midturn.ndjson`: second `session/prompt` sent during `sleep 8 && echo slept` backgrounded the command in 2 ms, ran a model step reading the steer, and included `PINEAPPLE` in the final reply. |
 | `inputDelivery.consumption` | `'unobservable'` | `midturn.ndjson`: no wire frame reports when the steered prompt was read. |
-| `inputDelivery.acknowledgement` | `'response'` | `midturn.ndjson`, `skills.part*.ndjson`: both prompts settle at turn end (0–4 ms apart); an opening prompt is acknowledged by its first work update (or response), and a steer by its response. |
+| `inputDelivery.acknowledgement` | `'response'` | `midturn.ndjson`, `skills.ndjson`: both prompts settle at turn end (0–4 ms apart); an opening prompt is acknowledged by its first work update (or response), and a steer by its response. |
 | `inputDelivery.humanInputAtTurnEnd` | `'held-when-late'` (not separately probed; safe default) | Mid-turn steer during a command was read in-turn (`midturn.ndjson`), but a steer arriving during the final tool-free text chunk was not separately probed. Default to `'held-when-late'` until a late-chunk probe proves `'never-held'`. |
 | `inputDelivery.via` | `'ACP session/prompt over stdio'` | `midturn.ndjson`. |
 | `systemPromptOnResume` | `'in-thread'` | No wire field carries a system prompt on `initialize`, `session/new`, or `session/load`; prepending `spec.systemPrompt` to turn 1 keeps it in thread history across `session/load` (`continue.ndjson`, `continue-2.ndjson`). |
 | `missingSessionOnResume` | `'replaced'` | `missing-session.ndjson`: `session/load` returns `-32016: Session not found`; `AcpAgentSession.openSession` catches `AcpRpcError` and opens a fresh `session/new`. |
 | `nativeAsk` | `'answerable'` (with `elicitation.form`) or `'none'` (without) | `question.ndjson`: declaring `clientCapabilities.elicitation.form = {}` enables `ask_user_question` via `elicitation/create` and returns `"Red"`. `question-unsupported.ndjson`: omitting it hides `ask_user_question` (`NO-TOOL`), routing questions through `squawk_ask`. |
-| `nativeSubagents` | `'turn-held'` | `subagent-foreground.part*.ndjson` and `subagent-background.ndjson`: `session/prompt` stayed open across both foreground and background subagents until `cognition.ai/subagent_completed` and the parent's reply. Verify with a long-running (> 15 s) background subagent when building the plugin; if Devin releases the turn early for slow background children, switch to `'reported'` using `cognition.ai/subagent_started` / `cognition.ai/subagent_completed`. |
-| `childWork` | `'nested'` | `subagent-foreground.part*.ndjson`, `tool-limits.ndjson`, `hooks.ndjson`: child tool calls, messages, thoughts and usage stream directly over the parent ACP pipe with `_meta["cognition.ai/subagent_context"].parentAgentId` matching `cognition.ai/subagent_started.agentId`. |
+| `nativeSubagents` | `'turn-held'` | `subagent-foreground.ndjson` and `subagent-background.ndjson`: `session/prompt` stayed open across both foreground and background subagents until `cognition.ai/subagent_completed` and the parent's reply. Verify with a long-running (> 15 s) background subagent when building the plugin; if Devin releases the turn early for slow background children, switch to `'reported'` using `cognition.ai/subagent_started` / `cognition.ai/subagent_completed`. |
+| `childWork` | `'nested'` | `subagent-foreground.ndjson`, `tool-limits.ndjson`, `hooks.ndjson`: child tool calls, messages, thoughts and usage stream directly over the parent ACP pipe with `_meta["cognition.ai/subagent_context"].parentAgentId` matching `cognition.ai/subagent_started.agentId`. |
 | `hookEvents` | `'reported'` | `hooks.ndjson`: hook blocks arrive directly on the ACP wire as `tool_call` frames with `_meta["cognition.ai/eventType"]: "hook_execution"` (with `durationMs`, `executionId`, `hookId`). |
 | `humanPromptHold` | `'acknowledgement'` | `midturn.ndjson`: no consumption signal exists on the wire. |
 | `nativePermission` | `'after-turn'` | `background-command.ndjson`: a background command completed 11 s after `end_turn`, woke the idle session, and sent `session/request_permission` (`touch woke.txt`) with no prompt open. |
-| `shutdownDescendants` | `'process-group'` (or `'observed-tree'` via `AcpProcess`) | `shutdown.ndjson`: closing stdin caused `devin acp --process-model in-process` to exit `0` and terminate the background `sleep <marker>` child (`command running after close: false`). `cancel.ndjson`: `session/cancel` also killed the foreground `sleep <marker>` child. |
+| `shutdownDescendants` | `'process-group'` (or `'observed-tree'` via `AcpProcess`) | `shutdown.ndjson`: closing stdin caused `devin acp --process-model in-process` to exit `0`, and signalling the process group terminated the background `sleep <marker>` child (`command running after close: false`). `cancel.ndjson`: `session/cancel` also killed the foreground `sleep <marker>` child. |
 | `transport` | `'stdio'` | Every fixture uses `devin acp --process-model in-process` over stdin/stdout. |
-| `nativeTimerTool` | `null` | No native timer or schedule tool appears in `available_commands_update` or tool definitions (`prompt-edit.ndjson`, `skills.part*.ndjson`). |
+| `nativeTimerTool` | `null` | No native timer or schedule tool appears in `available_commands_update` or tool definitions (`prompt-edit.ndjson`, `skills.ndjson`). |
 | `costReport` | `'per-turn'` | `continue.ndjson`, `continue-2.ndjson`, `prompt-command.ndjson`: `session/prompt` returns per-turn `usage` (specifically the last inference step's token counts, not a cumulative session sum); `usage_update` carries no USD `cost` object. |
 | `sessionIdSource` | `'native'` | `session/new` mints its own slug id (`config-options.ndjson`: `exciting-textbook`). |
 | `claudeModelAliases` | `false` | `config-options.ndjson` and `devin models list --format json`: uses Devin `model_uid` values (`swe-2-flash-medium`, `claude-sonnet-5-6-medium`, etc.), not bare Claude aliases (`sonnet`, `haiku`). |
@@ -175,11 +175,11 @@ combining Devin's launch config deny rules, `PreToolUse` hooks, and ACP permissi
 | --- | --- | --- | --- | --- |
 | Launch `--config <path>` with `permissions.deny` (`tool-limits.ndjson`) | **Enforced**, even in `bypass` mode | **Enforced**, even in `bypass` mode | **Enforced** | Blocked `exec` (`touch main-shell.txt`, `touch child-shell.txt`) and `write` (`main-edit.txt`, `child-edit.txt`) after `session/set_mode bypass`. Note: `permission_mode: "dangerous"` in `--config` did **not** override `session/new`'s default `accept-edits` mode. |
 | `.devin/hooks.v1.json` `PreToolUse` command hook exiting `2` (`hooks.ndjson`, `hooks.hook-log.ndjson`) | **Enforced**, even in `bypass` mode | **Enforced**, even in `bypass` mode | Runs in harness | Hook received `SessionStart`, main `exec` (blocked), `run_subagent` (allowed), and child `exec` (blocked inside the subagent). Enforces fine-grained rules (`bashAllowlist` prefixes, path checks, MCP tool filters). Caveat: hook stdin carries `session_id` and `tool_use_id`, not `parentAgentId`. |
-| ACP `session/request_permission` via `acpToolPolicy` (`prompt-command.ndjson`, `permission-reject.ndjson`, `subagent-foreground.part*.ndjson`, `subagent-background.ndjson`) | **Enforced for `exec` and MCP** in `accept-edits` mode; **bypassed for file edits** (`prompt-edit.ndjson`) | **Enforced for `exec` and MCP** (forwarded to client) | **Auto-denied** by Devin (0 permission requests) | In default `accept-edits` mode, `write`/`edit` run with 0 permission requests. To gate edits through `session/request_permission` or block them, pair `acpToolPolicy` with `--config` `permissions.deny` / `PreToolUse` hooks (or launch with a stricter permission mode). |
+| ACP `session/request_permission` via `acpToolPolicy` (`prompt-command.ndjson`, `permission-reject.ndjson`, `subagent-foreground.ndjson`, `subagent-background.ndjson`) | **Enforced for `exec` and MCP** in `accept-edits` mode; **bypassed for file edits** (`prompt-edit.ndjson`) | **Enforced for `exec` and MCP** (forwarded to client) | **Auto-denied** by Devin (0 permission requests) | In default `accept-edits` mode, `write`/`edit` run with 0 permission requests. To gate edits through `session/request_permission` or block them, pair `acpToolPolicy` with `--config` `permissions.deny` / `PreToolUse` hooks (or launch with a stricter permission mode). |
 
 **Subagent safety (`isSubagentToolCall` and `squawk_done`):**
 
-- Foreground subagents can call Squawk's MCP tools (`subagent-foreground.part*.ndjson`: child called `mcp__squawk__probe_ping`).
+- Foreground subagents can call Squawk's MCP tools (`subagent-foreground.ndjson`: child called `mcp__squawk__probe_ping`).
 - Every child `tool_call` carries `_meta["cognition.ai/subagent_context"] = { parentAgentId: "<8-hex>" }`, whereas root calls carry either no `subagent_context` or `{ parentAgentId: "root" }` (on `usage_update`).
 - However, `session/request_permission` does **not** repeat `cognition.ai/subagent_context`. The Devin adapter must record child `toolCallId`s from `tool_call` updates and refuse any child call to parent-only Squawk tools (`squawk_done`, `squawk_ask`, etc.) inside `permissionPolicy` **before** `acpToolPolicy`'s `trustedNames` fast-path approves them.
 
@@ -194,7 +194,7 @@ Concrete changes needed in `@hearsay-tools/squawk/plugin/acp` before a Devin plu
 
 1. **Custom `initialize` `clientCapabilities` (`core/acp/session.ts`, `core/acp/protocol.ts`)**
    - `AcpSession.initialize()` hardcodes `clientCapabilities: { fs: { readTextFile, writeTextFile: false } }`.
-   - Add an optional `clientCapabilities` (or hook) to `AcpSessionOptions` / `AcpHooks` so a plugin can advertise `elicitation: { form: {} }` (required to enable `ask_user_question`, `question.ndjson`) and `_meta: { 'cognition.ai/subagentSupport': true }` (`subagent-foreground.part*.ndjson`).
+   - Add an optional `clientCapabilities` (or hook) to `AcpSessionOptions` / `AcpHooks` so a plugin can advertise `elicitation: { form: {} }` (required to enable `ask_user_question`, `question.ndjson`) and `_meta: { 'cognition.ai/subagentSupport': true }` (`subagent-foreground.ndjson`).
 2. **Client-side `elicitation/create` support for native questions (`core/acp/session.ts`, `core/acp/protocol.ts`)**
    - `AcpSession.request()` only accepts `fs/read_text_file` and `session/request_permission`, rejecting `elicitation/create` with `-32601`.
    - `AcpSession.cancelPermissions()` resolves all pending requests with `{ outcome: { outcome: 'cancelled' } }`, which is invalid for `elicitation/create` (needs `{ action: 'cancel' }`).
@@ -208,14 +208,14 @@ Concrete changes needed in `@hearsay-tools/squawk/plugin/acp` before a Devin plu
    - Devin sends `_cognition.ai/agent_stopped` (`{ cause: "complete" | "cancelled" }`) at the exact end of agent-started turns after background commands (`background-command.ndjson`).
    - Forward non-`session/update` notifications to an optional `AcpHooks.notification?(method, params)` hook (and allow `agentWorkEnds` or a session helper to close an agent-started turn from it), both live and in `mapAcpFrame`.
 5. **Subagent-tagged `agent_message_chunk` / `agent_thought_chunk` / `usage_update` handling (`core/acp/events.ts`)**
-   - Devin streams child assistant text, thoughts, and token usage on the parent pipe with `_meta["cognition.ai/subagent_context"] = { parentAgentId: "<8-hex>" }` (`subagent-foreground.part*.ndjson`, `hooks.ndjson`).
+   - Devin streams child assistant text, thoughts, and token usage on the parent pipe with `_meta["cognition.ai/subagent_context"] = { parentAgentId: "<8-hex>" }` (`subagent-foreground.ndjson`, `hooks.ndjson`).
    - `AcpEvents.content()` currently merges all `agent_message_chunk` updates into the parent's top-level assistant message and v1 `output.text`, and `AcpEvents.usage()` emits every `usage_update` (Devin emits two identical root `usage_update` frames per step plus child `usage_update` frames).
    - Allow `AcpHooks` (or `AcpEvents`) to nest or filter subagent chunks cleanly without polluting parent text or emitting spurious `tool` cards for synthetic `<agentId>` `tool_call_update` frames.
 6. **Hook event (`UiHookItem`) emission in `AcpEvents` (`core/acp/events.ts`, `core/acp/protocol.ts`)**
    - Devin reports hook blocks on the wire as `tool_call` frames with `_meta["cognition.ai/eventType"]: "hook_execution"` (`hooks.ndjson`).
    - `AcpEvents.tool()` always maps `tool_call` to `UiToolItem` (`kind: 'tool'`). Add a hook in `AcpEvents` so an adapter can map provider hook frames to `UiHookItem` (`kind: 'hook'`) in order (after flushing open text blocks), working identically in live sessions and `mapAcpFrame` replay.
 7. **Mid-turn steer usage deduplication (`core/acp/session.ts`, `core/acp/replay.ts`)**
-   - On a mid-turn steer (`midturn.ndjson`, `skills.part*.ndjson`), Devin resolves **both** `session/prompt` requests at turn end with identical `usage` and identical `_meta["cognition.ai/userMessageId"]`.
+   - On a mid-turn steer (`midturn.ndjson`, `skills.ndjson`), Devin resolves **both** `session/prompt` requests at turn end with identical `usage` and identical `_meta["cognition.ai/userMessageId"]`.
    - `AcpSession.finishPrompt()` and `replay.ts` sum `usage` across every prompt response in the turn (`addUsage`), which double-counts tokens on steered turns.
    - Pass the full prompt result (including `_meta`) to `normalizeUsage` or let the runner deduplicate repeated steer-result usage by `userMessageId`.
 8. **Model + effort composition and `session/set_mode` (`core/acp/agent-session.ts`, `core/acp/session.ts`)**
@@ -229,10 +229,11 @@ Concrete changes needed in `@hearsay-tools/squawk/plugin/acp` before a Devin plu
 All fixtures are stored in [`docs/runners/devin-fixtures/`](./devin-fixtures/). Each `.ndjson` line
 is `{"t": <seconds since launch>, "from": "client" | "agent", "frame": <JSON-RPC frame>}` (except
 `hooks.hook-log.ndjson`, which holds the scrubbed JSON stdin payloads received by the hook script).
-Recordings over 90 KB split on line boundaries into `.part1.ndjson`, `.part2.ndjson`, … so every
-file stays under GitHub's 100 KiB per-file patch limit. Host paths are replaced with `/work`,
-`/home/user`, `/tmp`, and `/recorder/`. No credentials, account names, emails, or tokens appear in
-any file.
+On the live wire Devin streams small word/token text chunks ~8 ms apart; the recorder coalesces
+adjacent `agent_thought_chunk` / `agent_message_chunk` frames with identical `_meta` other than
+`cognition.ai/timestamp` so every fixture stays compact and readable while keeping all text,
+subagent tags, and protocol events intact. Host paths are replaced with `/work`, `/home/user`,
+`/tmp`, and `/recorder/`. No credentials, account names, emails, or tokens appear in any file.
 
 | File | Scenario | What it shows |
 | --- | --- | --- |
@@ -249,11 +250,11 @@ any file.
 | [`question.ndjson`](./devin-fixtures/question.ndjson) | `question` | With `clientCapabilities.elicitation.form = {}`, `ask_user_question` sends `elicitation/create` and receives `{ action: "accept", content: { q0: "Red" } }` |
 | [`question-unsupported.ndjson`](./devin-fixtures/question-unsupported.ndjson) | `question-unsupported` | Without `elicitation.form`, Devin hides `ask_user_question` and replies `NO-TOOL` |
 | [`background-command.ndjson`](./devin-fixtures/background-command.ndjson) | `background-command` | Background command finishes 11 s after `end_turn`, wakes the idle session, asks `session/request_permission` for `touch woke.txt`, runs it, and ends with `_cognition.ai/agent_stopped` |
-| [`shutdown.ndjson`](./devin-fixtures/shutdown.ndjson) | `shutdown` | Closing stdin exits `0` and terminates the background `sleep` child |
-| [`subagent-foreground.part1.ndjson`](./devin-fixtures/subagent-foreground.part1.ndjson), [`subagent-foreground.part2.ndjson`](./devin-fixtures/subagent-foreground.part2.ndjson) | `subagent-foreground` | Foreground subagent (`cognition.ai/subagentSupport: true`) forwards `exec` and `mcp__squawk__probe_ping` permissions, tags child frames with `parentAgentId`, and completes `run_subagent` |
+| [`shutdown.ndjson`](./devin-fixtures/shutdown.ndjson) | `shutdown` | Closing stdin exits `0` and process-group cleanup terminates the background `sleep` child |
+| [`subagent-foreground.ndjson`](./devin-fixtures/subagent-foreground.ndjson) | `subagent-foreground` | Foreground subagent (`cognition.ai/subagentSupport: true`) forwards `exec` and `mcp__squawk__probe_ping` permissions, tags child frames with `parentAgentId`, and completes `run_subagent` |
 | [`subagent-background.ndjson`](./devin-fixtures/subagent-background.ndjson) | `subagent-background` | Background subagent holds the parent prompt until completion and auto-denies unapproved `exec` with 0 permission requests |
 | [`tool-limits.ndjson`](./devin-fixtures/tool-limits.ndjson) | `tool-limits` | `--config` `permissions.deny: ["exec", "edit", "write"]` blocks both shell and file writes in both main agent and foreground subagent even after `session/set_mode bypass` |
 | [`mcp-tool.ndjson`](./devin-fixtures/mcp-tool.ndjson) | `mcp-tool` | Stdio MCP server (`squawk`) discovered via `mcp_list_tools` and called via `mcp__squawk__probe_ping` with permission request |
 | [`mcp-http.ndjson`](./devin-fixtures/mcp-http.ndjson) | `mcp-http` | Streamable HTTP MCP server with `Authorization: Bearer` header (`acpMcpBridge` shape) succeeds end-to-end |
-| [`skills.part1.ndjson`](./devin-fixtures/skills.part1.ndjson), [`skills.part2.ndjson`](./devin-fixtures/skills.part2.ndjson) | `skills` | Project skill, live late skill added mid-session, unknown `/probe-unknown` command, and mid-turn `/probe-user` skill steer |
+| [`skills.ndjson`](./devin-fixtures/skills.ndjson) | `skills` | Project skill, live late skill added mid-session, unknown `/probe-unknown` command, and mid-turn `/probe-user` skill steer |
 | [`hooks.ndjson`](./devin-fixtures/hooks.ndjson), [`hooks.hook-log.ndjson`](./devin-fixtures/hooks.hook-log.ndjson) | `hooks` | `.devin/hooks.v1.json` `PreToolUse` hook exiting `2` blocks `exec` in both main agent and foreground subagent (even in `bypass` mode) and emits `hook_execution` wire frames |
