@@ -10,7 +10,7 @@ import { pageEntryKey, useNewTaskPanelItem } from '@/lib/new-task-panel'
 import { useLocation, useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
-import { useGithubPages, useReferenceProjectId } from '@/api/queries'
+import { useGithubPages, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import type {
   GithubData,
   GithubItem,
@@ -38,7 +38,7 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  countTitle, formatCount, githubFilterPath, githubTaskRepo, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
+  countTitle, formatCount, githubFilterPath, GITHUB_PAGE_SIZE, openCount, rowIdOf, type FilterCount,
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -130,7 +130,10 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
   const filters = useGithubListFilters(filterParam)
-  const sidebar = useGithubSidebarFilter(view, gh, filterParam)
+  // The shell owns both reads. Only its registry and health identify the repository,
+  // even when a search has hits but neither open list has a row.
+  const repo = useProjectRepoBase(undefined, { enabled: false })
+  const sidebar = useGithubSidebarFilter(view, gh, filterParam, repo)
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
   const exact = useExactGithubItem(view, gh, selection.selectedNumber, sidebar, selection.remoteDetail)
@@ -139,7 +142,6 @@ function GithubPage({ view, changes, preview, fromPreview }: {
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, extraPrs)
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
-  const repo = githubTaskRepo(gh, exact.exactDetail ?? selection.remoteDetail ?? search.searchHits[0] ?? sidebar.openItems[0])
   const tasks = useGithubTasks(repo)
 
   if (!gh) {
@@ -238,7 +240,7 @@ function GithubPage({ view, changes, preview, fromPreview }: {
             <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
             <TaskReadNotice tasks={tasks} />
             {preview ? null : <GithubTabs view={view} gh={gh} />}
-            <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
+            <GithubFilterPicker repo={repo} view={view} activeFilter={activeFilter} narrows={narrows} />
             <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
           </header>
           <GithubListPane view={view} rows={rows} verdict={verdict} search={search} sidebar={sidebar} list={list} paging={paging} />
@@ -424,8 +426,8 @@ function GithubTabs({ view, gh }: {
 }
 
 /** The active view’s chips at every width. */
-function GithubFilterPicker({ view, activeFilter, narrows }: { view: GithubView; activeFilter: GithubFilter; narrows: string }) {
-  const model = useGithubFilterModel(queryScope())
+function GithubFilterPicker({ view, activeFilter, narrows, repo }: { view: GithubView; activeFilter: GithubFilter; narrows: string; repo: string | undefined }) {
+  const model = useGithubFilterModel(queryScope(), repo)
   return <GithubFilterPills model={model} view={view} activeId={rowIdOf(view, activeFilter)} narrows={narrows} />
 }
 

@@ -10,7 +10,7 @@ import { useSearchParamsWriter, type SearchParamsUpdate } from '@/lib/use-search
 import { parseGithubFilter, type GithubFilter } from './github-filter-names'
 import type { GithubView } from './github'
 import {
-  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, githubTaskRepo, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
+  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, rowsFromSearch, searchQueryFor,
 } from './github-sidebar-model'
 
 /**
@@ -148,13 +148,13 @@ export function useGithubSidebarFilter(
   view: GithubView,
   gh: GithubData | undefined,
   { filter, activeFilter }: GithubFilterParam,
+  repo: string | undefined,
 ) {
   // Task join (Has a task / No task yet): this project's live runs, read through `taskReferences`.
   // Fetched only while such a filter is on; the sidebar asks for the same cache entry anyway.
   const projectScope = queryScope()
   const taskFilter = view === 'issues' && (activeFilter === 'no-task' || activeFilter === 'has-task')
   const runsQuery = useProjectRuns(projectScope, taskFilter)
-  const repo = githubTaskRepo(gh)
   const taskNumbers = useMemo(
     () => (runsQuery.data ? issueNumbersWithTask(runsQuery.data, repo, projectScope) : null),
     [runsQuery.data, repo, projectScope],

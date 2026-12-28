@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { queryKeys } from '@/api/queries'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
@@ -267,7 +267,8 @@ it('takes the forge host from the page, not another task with the same repositor
     'GET /api/v1/github?limit=50': () => jsonResponse(page),
     'GET /api/v1/run-summaries': () => jsonResponse([active, { ...active, id: 'own', referencedIssueUrl: atForge(GITHUB.issues[0]!).url, pullRequestUrl: undefined }]),
   })
-  renderAt('/github?filter=has-task')
+  const client = renderAt('/github?filter=has-task')
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [{ id: 'default', repoUrl: 'https://git.example.com/acme/demo' }] })
   await waitFor(() => expect(rowLink(142)?.nextElementSibling?.textContent).toBe('Open task'))
   expect(rows().map(row => row.dataset.number)).toEqual(['142', '137'])
   expect(rowLink(137).nextElementSibling?.textContent).toBe('Start task')

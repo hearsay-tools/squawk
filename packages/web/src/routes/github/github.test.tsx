@@ -1359,7 +1359,8 @@ describe('issue linked tasks (#750)', () => {
       task('foreign', { referencedIssueUrl: 'https://github.com/other/repo/issues/142' }),
       task('pr-only', { issueNumber: undefined, prNumber: 142 }),
     ]) })
-    renderAt('/github/issues/142')
+    const client = renderAt('/github/issues/142')
+    client.setQueryData(queryKeys.health, { ...health(['claude']), repo: { remote: 'git@github.com:acme/demo.git' } })
     await expand()
     await screen.findByRole('heading', { name: 'Linked tasks (2)' })
     const links = within(linked()).getAllByRole('link')

@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { summaryOf } from '@/test/run-summary-fixture'
 import type { GithubData, GithubItem, GithubSearchData, HealthResponse, RunRecord } from '@open-mercato/cezar-api-client'
 
@@ -105,8 +106,11 @@ function Where() {
 }
 
 function renderAt(entry: string) {
+  const client = createQueryClient()
+  // The shell already read the registry. Even a stale entry must not cause another read here.
+  client.setQueryData(workspaceQueryKeys.projects, { projects: [{ id: 'default', repoUrl: 'https://github.com/acme/demo' }] }, { updatedAt: 1 })
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <main data-slot="main"><Routes>
           <Route path="/github" element={<GithubRoute view="issues" />} />
@@ -184,6 +188,19 @@ describe('Issues filters in the URL', () => {
     has.unmount()
     renderAt('/github?filter=no-task')
     await waitFor(() => expect(numbers()).toEqual([2, 3]))
+  })
+
+  it.each([['has-task', 7], ['no-task', 8]] as const)('uses the shell repository for %s on closed hits with no open rows', async (filter, number) => {
+    const sent = stub({
+      gh: { ...GITHUB, issues: [], prs: [] },
+      runs: [run({ referencedIssueUrl: issue(7).url }), run({ referencedIssueUrl: 'https://other.example/acme/demo/issues/8' })],
+      search: q => ({ available: true, items: q === 'closed' ? [issue(7), issue(8)] : [] }),
+    })
+    renderAt(`/github?filter=${filter}&q=closed`)
+    await screen.findByText('Found on GitHub')
+    expect(numbers()).toEqual([number])
+    expect(rowLink(number).nextElementSibling?.textContent).toBe(number === 7 ? 'Open task' : 'Start task')
+    expect(sent).not.toContain('/api/v1/projects')
   })
 
   it('does not classify everything as "no task" while the runs are unavailable', async () => {

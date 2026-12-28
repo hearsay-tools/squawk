@@ -98,19 +98,6 @@ export const appLoginReason = (viewerLogin: string | undefined): string | null =
 const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
-/** The list names owner/repo. Its item URLs supply the forge host, even on a custom domain.
- * An empty list can still have an exact item or a search hit. Never infer the host from a task. */
-export function githubTaskRepo(gh: GithubData | undefined, fallback?: GithubItem | null): string | undefined {
-  if (!gh?.available || !gh.repo) return undefined
-  const item = gh.issues[0] ?? gh.prs[0] ?? fallback
-  if (!item) return undefined
-  try {
-    return `${new URL(item.url).origin}/${gh.repo}`
-  } catch {
-    return undefined
-  }
-}
-
 /**
  * Numbers of this repo's issues that a live task references: non-archived runs of THIS project,
  * read through `taskReferences` (the same rule the chips use), Issue references only.

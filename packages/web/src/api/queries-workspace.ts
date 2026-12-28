@@ -112,14 +112,15 @@ export function useRetryProviderAuth() {
 /** The workspace project registry (`GET /api/projects`): the `/p/:projectId` route gate's
  *  known/unknown answer, the boot slug behind the `/p/default` alias, and the list the
  *  unknown-project screen offers. Step 3.3's sidebar reads it too. */
-export function useProjects(options: { retryOnMount?: boolean } = {}) {
+export function useProjects(options: { retryOnMount?: boolean; enabled?: boolean } = {}) {
   const { projectId } = useProjectScope()
   return useQuery({
     queryKey: workspaceQueryKeys.projects,
     queryFn: ({ signal }) => getProjects({ signal }),
     // ProjectScopeRoute mounts its scope on error. A child retry on mount would send the
     // gate back to loading, unmount the child and repeat on every failure. Retry stays explicit.
-    ...(projectId === null ? options : { retryOnMount: false }),
+    ...options,
+    ...(projectId === null ? {} : { retryOnMount: false }),
   })
 }
 
@@ -476,8 +477,9 @@ export function useHealthSubscription(): void {
 
 /** Version + update check + repo/branch + tool probes. Feeds the sidebar's repo and version
  *  chips and (Step 4.2) the Tools menu. */
-export function useHealth() {
+export function useHealth(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth({ signal }),
   })
@@ -490,9 +492,9 @@ export function useHealth() {
  */
 export function useProjectRepoBase(
   explicitProjectId?: string,
-  options?: { retryOnMount?: boolean },
+  options?: { retryOnMount?: boolean; enabled?: boolean },
 ): string | undefined {
-  const health = useHealth().data
+  const health = useHealth(options?.enabled).data
   const projects = useProjects(options).data?.projects
   const scope = useProjectScope()
   // A surface standing in a project other than the routed one (the sidebar's per-project lists)
