@@ -133,9 +133,12 @@ describe('card answers in the run cache', () => {
     await submit(Q_MANUAL)
     expect(hook.result.current.dock.activeTab?.id).toBe(Q_START)
 
-    // The refetch started before the answers is cancelled; the one after them brings the server truth.
-    await act(async () => server.release(runWith([closed(qCard, PHASE.submitted), qStart, closed(qManual, PHASE.submitted)])))
-    await waitFor(() => expect(hook.result.current.run.cards?.filter(entry => entry.phase === PHASE.open)).toEqual([qStart]))
+    // Only the refetch can bring the new title. The answer writes already closed the other cards.
+    const openCards = () => hook.result.current.run.cards?.filter(entry => entry.phase === PHASE.open)
+    expect(openCards()).toEqual([qStart])
+    const refreshed = { ...qStart, title: 'Start the follow-up task' }
+    await act(async () => server.release(runWith([closed(qCard, PHASE.submitted), refreshed, closed(qManual, PHASE.submitted)])))
+    await waitFor(() => expect(openCards()).toEqual([refreshed]))
     expect(hook.result.current.dock.activeTab?.id).toBe(Q_START)
   })
 
