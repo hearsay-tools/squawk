@@ -9,7 +9,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
+import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
 import { StationPageContext } from '@/components/shell-contexts'
@@ -107,6 +107,7 @@ afterEach(async () => {
   // Drafts outlive a page. A read without the tasks lets each store drop its own.
   for (const client of clients.splice(0)) {
     await client.fetchQuery({ queryKey: queryKeys.runs.list('acme'), queryFn: () => [], staleTime: 0 })
+    await client.fetchQuery({ queryKey: hostRunDetailKey('lab', 'acme', 'bad'), queryFn: () => failed({ archived: true }), staleTime: 0 })
   }
   act(() => resetToasts())
   api.restore()
@@ -145,6 +146,8 @@ const closedRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot=
 const row = (id: string) => closedRows().find(item => item.dataset.runId === id)!
 const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="task-summary-row"][data-run-id="${id}"], [data-slot="global-task-row"][data-run-id="${id}"]`).length
 const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url.replace(/^.*?\/api\/v1/, ''))
+/** The texts that Retry or Send gave to the task. */
+const retried = (id: string) => api.requests.filter(({ method, url }) => method === 'POST' && url.endsWith(`/runs/${id}/continue`)).map(({ body }) => (body as { text?: string }).text)
 const details = () => api.requests.filter(({ method, url }) => method === 'GET' && /\/p\/acme\/runs\/\w+$/.test(url)).map(({ url }) => url.split('/').at(-1))
 const press = (key: string, extra = {}) => fireEvent.keyDown(document.body, { key, ...extra })
 const button = (name: string) => within(frame()!).getByRole('button', { name })
@@ -532,6 +535,24 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(hasUnsentInput()).toBe(false)
   })
 
+  it.each(['read', 'archived'])('gives the note back to the field when a result %s elsewhere is unread again', async (change) => {
+    startCockpit(three())
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Use the other table' } })
+    patch('bad', undefined, change === 'read' ? { seenAt: SEEN } : { archived: true })
+    await page.refresh()
+    expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Use the other table')
+    patch('bad', undefined, { seenAt: undefined, archived: false })
+    await page.refresh()
+    expect((await note()).value).toBe('Use the other table')
+    expect(hasUnsentInput()).toBe(true)
+    await waitFor(() => expect(button('Retry').matches(':disabled')).toBe(false))
+    fireEvent.click(button('Retry'))
+    await waitFor(() => expect(openId()).toBe('new'))
+    expect(retried('bad')).toEqual(['Use the other table'])
+    expect(hasUnsentInput()).toBe(false)
+  })
+
   it('shows a second failure as a new result with an empty note', async () => {
     startCockpit([failed()])
     const page = open(name)
@@ -614,6 +635,145 @@ describe('a list that cannot be read after an accepted action', () => {
     fireEvent.click(again)
     await waitFor(() => expect(row('far')).toBeUndefined())
     expect(posts()).toHaveLength(1)
+  })
+})
+
+describe('a typed note', () => {
+  const type = async (value: string) => fireEvent.change(await note(), { target: { value } })
+  const readElsewhere = () => patch('bad', undefined, { seenAt: SEEN })
+  const unreadElsewhere = () => patch('bad', undefined, { seenAt: undefined })
+
+  it('is still in the field when only the detail knew that the result was read elsewhere', async () => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    const reread = () => act(async () => { await page.client.invalidateQueries({ queryKey: queryKeys.runs.detail('bad', 'acme') }) })
+    readElsewhere()
+    await reread()
+    expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Use the other table')
+    unreadElsewhere()
+    await reread()
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it.each(['Mark read', 'Archive', 'Retry'])('is still in the field after a refused %s that crossed a read elsewhere', async (action) => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    const answer = hold(/\/bad\//)
+    fireEvent.click(button(action))
+    readElsewhere()
+    await page.refresh()
+    await answer(jsonResponse({ error: 'Not now' }, 409))
+    expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Use the other table')
+    unreadElsewhere()
+    await page.refresh()
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it('is still in the field when Mark all read took its result and it is unread again', async () => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read 3' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all read' }))
+    expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Use the other table')
+    unreadElsewhere()
+    await page.refresh()
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it('goes with the user from a result that is gone, also when the page is left', async () => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    readElsewhere()
+    await page.refresh()
+    await screen.findByLabelText('Unsent note')
+    page.leave()
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('stays while its project cannot be read, also when the user goes on', async () => {
+    startCockpit(three())
+    const page = open('workspace')
+    await type('Use the other table')
+    unreadProjects = ['acme']
+    const all = tasks
+    tasks = []
+    await page.refresh()
+    expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Use the other table')
+    fireEvent.click(button('Close'))
+    unreadProjects = []
+    tasks = all
+    await page.refresh()
+    await waitFor(() => expect(openId()).toBe('bad'))
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it('stays while its host is offline', async () => {
+    host = makeHostRunsIndexState('lab', { label: 'Lab' })
+    startCockpit([failed({ hostId: 'lab' })])
+    const page = open('workspace')
+    await type('Use the other table')
+    host = makeHostRunsIndexState('lab', { label: 'Lab', state: 'unreachable', stale: true })
+    await page.refresh()
+    expect(await screen.findByText(/Lab is offline/)).toBeTruthy()
+    host = makeHostRunsIndexState('lab', { label: 'Lab' })
+    await page.refresh()
+    await waitFor(() => expect(screen.queryByText(/Lab is offline/)).toBeNull())
+    expect((await note()).value).toBe('Use the other table')
+  })
+
+  it('comes back with Undo while an older read of the list still says that the task is archived', async () => {
+    host = makeHostRunsIndexState('lab', { label: 'Lab' })
+    startCockpit([failed({ hostId: 'lab' }), task('far2', 'Second', 8, { hostId: 'lab' })])
+    open('workspace')
+    await type('Use the other table')
+    const reads: (() => void)[] = []
+    api.prepend({ path: /\/hosts\/runs-index\?hostId=lab$/, respond: () => {
+      const answer = jsonResponse(makeHostsRunsIndexResponse({
+        hosts: [host!], runs: tasks.map(item => ({ ...summary(item), projectId: 'acme', hostId: 'lab' })), eventSeq: ++eventSeq,
+      }))
+      return new Promise<Response>(resolve => { reads.push(() => resolve(answer)) })
+    } })
+    press('e')
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(find('bad', 'lab')?.archived).toBe(false))
+    await act(async () => reads[0]!())
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    await waitFor(() => expect(reads).toHaveLength(2))
+    await act(async () => reads[1]!())
+    fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
+    await waitFor(async () => expect((await note()).value).toBe('Use the other table'))
+  })
+
+  it('does not come back over a newer text when Undo is late', async () => {
+    startCockpit(three())
+    const page = open()
+    await type('First words')
+    press('e')
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(row('bad')).toBeUndefined())
+    patch('bad', undefined, { archived: false })
+    await page.refresh()
+    fireEvent.click(await waitFor(() => row('bad') ?? expect.fail('The result is not back.')))
+    await type('Newer words')
+    fireEvent.click(undo)
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    await page.refresh()
+    expect((await note()).value).toBe('Newer words')
+  })
+
+  it('does not stay with a closed result that was read elsewhere', async () => {
+    startCockpit(three())
+    const page = open()
+    await type('Use the other table')
+    press('j')
+    readElsewhere()
+    await page.refresh()
+    expect(hasUnsentInput()).toBe(false)
   })
 })
 

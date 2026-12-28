@@ -79,6 +79,8 @@ function queryRead(key: readonly unknown[], data: unknown): Lookup | undefined {
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
+  // The drafts that a frame shows, each with whether the last read of its decision found it closed.
+  const held = new Map<string, boolean>()
   const prune = (lookup: Lookup, manual = false) => {
     for (const key of store.keys('tower')) {
       const [project, runId, decision, version, hostId] = JSON.parse(key) as [string, string, string, string | null, string | undefined]
@@ -87,7 +89,10 @@ const useStore = pageDraftStore(client => {
       if (manual && decision === 'result') continue
       const run = lookup(project, runId, hostId)
       if (manual && run?.archived) continue
-      if (run === null || (run && !stillOpen(run, decision, version))) store.drop('tower', key)
+      if (run === undefined) continue
+      const closed = run === null || !stillOpen(run, decision, version)
+      if (held.has(key)) held.set(key, closed)
+      else if (closed) store.drop('tower', key)
     }
   }
   runsIndexSync(client).onSnapshot(index => prune(workspaceRead(index)))
@@ -99,7 +104,15 @@ const useStore = pageDraftStore(client => {
     const lookup = queryRead(queryKey, data)
     if (lookup) prune(lookup, event.action.manual)
   })
-  return store
+  /** Until the release, a read that closes the decision does not take the text from the user. */
+  const hold = (key: string) => {
+    held.set(key, false)
+    return () => {
+      if (held.get(key)) store.drop('tower', key)
+      held.delete(key)
+    }
+  }
+  return { ...store, hold }
 })
 
 export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null, hostId?: string) {
@@ -113,5 +126,12 @@ export function useDecisionDraft(projectId: string, runId: string, decision: str
     store.write('tower', key, change)
   }, [key, store])
   const clear = useCallback(() => store.drop('tower', key), [key, store])
-  return { draft, update, clear }
+  const hold = useCallback(() => store.hold(key), [key, store])
+  /** Clears the draft, and gives the way to put it back. A newer text stays. */
+  const take = useCallback(() => {
+    const taken = store.read('tower', key)
+    store.drop('tower', key)
+    return () => store.write('tower', key, previous => previous.text.trim() === '' ? taken : previous)
+  }, [key, store])
+  return { draft, update, clear, hold, take }
 }

@@ -16,7 +16,7 @@ interface ContinueFormProps {
   action: string
   /** The host of the task cannot take a message now. */
   offline?: boolean
-  onText?: (text: string) => void
+  onText?: () => void
   /** The server took the message. */
   onSent: () => void
   onRefused?: (reason: string) => void
@@ -48,7 +48,7 @@ export function ContinueForm({ run, address, draft: { draft, update }, action, o
         value={draft.text} disabled={off}
         onChange={(event) => {
           const text = event.target.value
-          onText?.(text)
+          onText?.()
           update(previous => ({ ...previous, text }))
         }}
         className="min-h-9 min-w-0 flex-[1_1_16rem] bg-background text-base md:text-[13px]" />

@@ -100,9 +100,9 @@ export function createRunDraftStore<T>(empty: T, unsent: (value: T) => boolean):
  * One store per page: the query client lives as long as the page, and a test's fresh client
  * starts with no drafts. `create` gets that client, so a store can follow its cache.
  */
-export function pageDraftStore<T>(create: (client: QueryClient) => RunDraftStore<T>) {
-  const stores = new WeakMap<QueryClient, RunDraftStore<T>>()
-  return function usePageDraftStore(): RunDraftStore<T> {
+export function pageDraftStore<S>(create: (client: QueryClient) => S) {
+  const stores = new WeakMap<QueryClient, S>()
+  return function usePageDraftStore(): S {
     const client = useQueryClient()
     let store = stores.get(client)
     if (!store) stores.set(client, store = create(client))

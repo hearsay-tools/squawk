@@ -40,7 +40,7 @@ interface WriteOptions {
   takeNote: () => () => void
   onAccepted: () => void
   /** The list must be read again: after the write, and after an Undo. */
-  onChanged: () => void
+  onChanged: () => Promise<void>
 }
 
 /** Archive and Mark read of the open result, on the host that owns it. Nothing is shown before the
@@ -60,12 +60,14 @@ export function useResultWrites({ row, takeNote, onAccepted, onChanged }: WriteO
     const putBack = takeNote()
     onAccepted()
     release()
-    onChanged()
+    void onChanged()
     accepted?.(putBack)
   }
   const undo = async (putBack: () => void) => {
-    if (await undoArchive(address, [runId], pinned ? [runId] : [], title)) putBack()
-    onChanged()
+    const back = await undoArchive(address, [runId], pinned ? [runId] : [], title)
+    // A read from before the Undo still says that the task is archived, and would take the text again.
+    await onChanged()
+    if (back) putBack()
   }
   return {
     markRead: () => void write(() => setRunRead(runAddress(runId, address), true)),

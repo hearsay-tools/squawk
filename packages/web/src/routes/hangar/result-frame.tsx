@@ -34,7 +34,7 @@ export interface ResultFrameProps {
   /** The server accepted an action, or the user goes on from a result that is gone. */
   onSettled: () => void
   /** The list must be read again. */
-  onChanged: () => void
+  onChanged: () => Promise<void>
   setDetailStale: (shown: boolean) => void
 }
 
@@ -64,7 +64,7 @@ function GoneResult({ note, error, unreadable, marked, hasNext, onNext, setDetai
   onNext: () => void
   setDetailStale: (shown: boolean) => void
 }) {
-  // The draft store lets go of a result that is no longer unread. This is the last copy.
+  // The draft store lets go of the note when this frame goes away.
   useUnsentDraft(note !== '')
   React.useLayoutEffect(() => {
     setDetailStale(true)
@@ -116,26 +116,22 @@ function FrameBody(props: ResultFrameProps) {
   const busy = useDecisionBusy()
   const offline = hostIsOffline(row)
   const store = useDecisionDraft(address.projectId, runId, 'result', version, address.hostId)
-  // The store drops the text when a read says that the result is no longer unread, which can be
-  // before the list says so. The frame keeps its own copy.
-  const [note, setNote] = React.useState(store.draft.text)
+  // The note stays in the store for as long as this frame shows it, also when a read says that the
+  // result is no longer unread.
+  React.useLayoutEffect(store.hold, [store.hold])
   const [refusal, setRefusal] = React.useState<string>()
   const { run, expired, failed, reload } = useResultDetail(row, !props.gone && !offline)
-  const takeNote = () => {
-    store.clear()
-    return () => { if (note) store.update(previous => ({ ...previous, text: note })) }
-  }
-  const writes = useResultWrites({ row, takeNote, onAccepted: onSettled, onChanged })
+  const writes = useResultWrites({ row, takeNote: store.take, onAccepted: onSettled, onChanged })
   if (props.gone || expired) {
     if (busy) return null
-    return <GoneResult note={note} error={refusal} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
+    return <GoneResult note={store.draft.text} error={refusal} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
       onNext={onSettled} setDetailStale={props.setDetailStale} />
   }
   const sent = () => {
-    takeNote()
+    store.clear()
     toast(row.run.status === 'failed' ? `Retry started: ${title}` : `Message sent: ${title}`)
     onSettled()
-    onChanged()
+    void onChanged()
   }
   return <>
     <div className="mt-3 min-h-5 text-sm"><ResultText row={row} run={run} /></div>
@@ -143,7 +139,7 @@ function FrameBody(props: ResultFrameProps) {
     <div className={cn('mt-3', !offline && formHeight(row.run.status === 'failed'))}>
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
-        onText={text => { setNote(text); setRefusal(undefined) }} onSent={sent} onRefused={setRefusal} />
+        onText={() => setRefusal(undefined)} onSent={sent} onRefused={setRefusal} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
         : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
     </div>
