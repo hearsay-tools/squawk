@@ -26,6 +26,7 @@ import {
   resolveAutoApply,
 } from '@/lib/prompt-templates'
 import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import {
@@ -128,12 +129,22 @@ function applyArrivalMode(existing: NewTaskDraft, handoff: HostDraftHandoff, mod
  * A request of the earlier task goes on alone: it no longer owns the form, and its end gives a notice.
  */
 function startAnotherTask(contentKey: string): void {
-  const { attachments } = readNewTaskContent(contentKey)
-  updateNewTaskContent(contentKey, { attachments: [], plan: null, options: new Map(), error: null, running: null })
+  const { attachments, task } = readNewTaskContent(contentKey)
+  updateNewTaskContent(contentKey, { task: task + 1, attachments: [], plan: null, options: new Map(), error: null, running: null })
   if (attachments.length === 0) return
-  toast(attachments.length === 1 ? 'The file of your earlier task was removed.' : `The ${attachments.length} files of your earlier task were removed.`, {
-    action: { label: 'Add again', onAction: () => { for (const file of attachments) addNewTaskAttachment(contentKey, file) } },
-  })
+  offerFiles(contentKey, attachments, attachments.length === 1 ? 'The file of your earlier task was removed.' : `The ${attachments.length} files of your earlier task were removed.`)
+}
+
+function offerFiles(contentKey: string, files: readonly PendingAttachment[], message: string): void {
+  toast(message, { action: { label: 'Add again', onAction: () => { for (const file of files) addNewTaskAttachment(contentKey, file) } } })
+}
+
+/** A file is read. The task it was picked for can be on its way or gone by now: then it must not go
+ *  with another one. */
+export function takeReadFile(contentKey: string, pickedFor: number, file: PendingAttachment): void {
+  const { task, running } = readNewTaskContent(contentKey)
+  if (task === pickedFor && running === null) addNewTaskAttachment(contentKey, file)
+  else offerFiles(contentKey, [file], `“${file.name}” was not added: your task was already sent or replaced.`)
 }
 
 function finalizeHandoff(arrival: PendingHostArrival): void {
@@ -843,7 +854,8 @@ export function useNewTaskSubmit(input: {
       // The user has the form back. The answer closes nothing and opens no page.
       if (holdsOnlySent(contentKey, draftProjectId, sent)) {
         clearStartedDraft(draftProjectId)
-        updateNewTaskContent(contentKey, { attachments: [], plan: null, emptied: readNewTaskContent(contentKey).emptied + 1 })
+        const { task, emptied } = readNewTaskContent(contentKey)
+        updateNewTaskContent(contentKey, { task: task + 1, attachments: [], plan: null, emptied: emptied + 1 })
       }
       return notice()
     }
@@ -851,6 +863,7 @@ export function useNewTaskSubmit(input: {
     input.clearStarted(submittedRevision)
     clearSentText(draftProjectId, sent.text)
     clearSentAttachments(contentKey, sent.images)
+    updateNewTaskContent(contentKey, { task: readNewTaskContent(contentKey).task + 1 })
     if (input.surface === 'page' && mounted.current) return void navigate(thread)
     panel?.close(projectId)
     notice()

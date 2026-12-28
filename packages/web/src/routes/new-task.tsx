@@ -36,7 +36,6 @@ import {
   skillKey,
 } from '@/lib/skills'
 import {
-  addNewTaskAttachment,
   showNewTaskForm,
   updateNewTaskContent,
   useNewTaskContent,
@@ -57,6 +56,7 @@ import {
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
+  takeReadFile,
   useFocusAfterRequest,
   useProviderReadyFocus,
   useSourceSelection,
@@ -165,7 +165,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   //    (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const draftProjectId = useProjectScope().projectId
   const contentKey = useFormContentKey(urlProjectId)
-  const { attachments } = useNewTaskContent(contentKey)
+  const { attachments, task } = useNewTaskContent(contentKey)
   const { composerRef, planRef, focusPrompt } = useFormFocus(contentKey)
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
@@ -267,7 +267,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
           externalError={view.externalError}
           attachments={attachments}
           onAttachmentsValueChange={(next) => updateNewTaskContent(contentKey, { attachments: next })}
-          onAttachmentRead={(file) => addNewTaskAttachment(contentKey, file)}
+          onAttachmentRead={(file) => takeReadFile(contentKey, task, file)}
           clearOnSuccess={mode.clearOnSuccess}
           pending={running !== null}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}

@@ -16,6 +16,8 @@ import type { PendingPlan } from '@/routes/new-task-plan'
  * files.
  */
 export interface NewTaskContent {
+  /** Goes up when another task takes the form: a file that is still being read belongs to the earlier one. */
+  task: number
   attachments: PendingAttachment[]
   plan: PendingPlan | null
   options: ReadonlyMap<string, OptionChoice>
@@ -50,7 +52,7 @@ export interface StartError {
   unanswered: RunningRequest | null
 }
 
-const EMPTY: NewTaskContent = { attachments: [], plan: null, options: new Map(), error: null, running: null, emptied: 0 }
+const EMPTY: NewTaskContent = { task: 0, attachments: [], plan: null, options: new Map(), error: null, running: null, emptied: 0 }
 
 const contents = new Map<string, NewTaskContent>()
 const listeners = new Set<() => void>()

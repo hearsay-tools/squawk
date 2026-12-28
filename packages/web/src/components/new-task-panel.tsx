@@ -1,3 +1,4 @@
+import { FocusScope } from 'radix-ui/internal'
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType, type RefObject } from 'react'
 
 import { useProjects } from '@/api/queries'
@@ -65,38 +66,44 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
   return (
     <>
       {beside ? null : <DimmedPage panel={panel} onClose={onClose} />}
-      <section
-        ref={panel}
-        tabIndex={-1}
-        data-slot="new-task-panel"
-        role={beside ? 'region' : 'dialog'}
-        aria-modal={beside ? undefined : true}
-        aria-label="New task"
-        className={beside
-          ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none'
-          : 'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
-      >
-        <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
-          <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
-            New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
-          </h2>
-          <Button type="button" variant="outline" size="sm" aria-label="Close" onClick={onClose}>
-            Close
-            <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground max-md:hidden">Esc</kbd>
-          </Button>
-        </header>
-        <div data-slot="new-task-panel-body" className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain px-4 pt-1 pb-6 md:px-6">
-          <BesideProjectScope projectId={project}>
-            <Form projectId={project} onPickProject={onPickProject} />
-          </BesideProjectScope>
-          <p className="pt-4 text-xs text-muted-foreground">
-            Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
-          </p>
-        </div>
-      </section>
+      {/* As a dialog it keeps Tab inside. Beside the page, Tab goes on to the page. */}
+      <FocusScope.FocusScope asChild trapped={!beside} loop={!beside} onMountAutoFocus={keepFocus} onUnmountAutoFocus={keepFocus}>
+        <section
+          ref={panel}
+          tabIndex={-1}
+          data-slot="new-task-panel"
+          role={beside ? 'region' : 'dialog'}
+          aria-modal={beside ? undefined : true}
+          aria-label="New task"
+          className={beside
+            ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none'
+            : 'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
+        >
+          <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
+            <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
+              New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
+            </h2>
+            <Button type="button" variant="outline" size="sm" aria-label="Close" onClick={onClose}>
+              Close
+              <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground max-md:hidden">Esc</kbd>
+            </Button>
+          </header>
+          <div data-slot="new-task-panel-body" className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain px-4 pt-1 pb-6 md:px-6">
+            <BesideProjectScope projectId={project}>
+              <Form projectId={project} onPickProject={onPickProject} />
+            </BesideProjectScope>
+            <p className="pt-4 text-xs text-muted-foreground">
+              Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
+            </p>
+          </div>
+        </section>
+      </FocusScope.FocusScope>
     </>
   )
 }
+
+/** `usePanelFocus` moves the focus, not the scope. */
+const keepFocus = (event: Event) => event.preventDefault()
 
 /** The name of the panel first, then the prompt: the form focuses it when it can take text. */
 function usePanelFocus(panel: RefObject<HTMLElement | null>, held: RefObject<boolean>) {

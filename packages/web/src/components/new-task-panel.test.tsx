@@ -172,6 +172,46 @@ describe('what the panel keeps', () => {
     expect(attached()).not.toBeNull()
   })
 
+  it('does not add a file to another task when it is read late, and offers it again', async () => {
+    await open()
+    await openPanel()
+    let read!: () => void
+    const bytes = vi.spyOn(File.prototype, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { read = () => resolve(new ArrayBuffer(4)) }))
+    type('Fix the header')
+    paste()
+    act(() => { void go('/p/acme/new?ref=Another%20task') })
+    await waitFor(() => expect(textarea().value).toBe('Another task'))
+    await ready()
+    await act(async () => { read() })
+    bytes.mockRestore()
+    expect(attached()).toBeNull()
+    expect(screen.getByText('“notes.txt” was not added: your task was already sent or replaced.')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add again' }))
+    expect(attached()).not.toBeNull()
+  })
+
+  it('does not add a file to the next task when a start took the one it was picked for', async () => {
+    const answer = deferredJson<{ id: string }>()
+    serve({ scoped: true, projects: PROJECTS, createRun: answer.fetch })
+    await open()
+    await openPanel()
+    let read!: () => void
+    const bytes = vi.spyOn(File.prototype, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { read = () => resolve(new ArrayBuffer(4)) }))
+    type('Fix the header')
+    paste()
+    await closePanel()
+    await openPanel()
+    start()
+    await started()
+    await act(async () => answer.release({ id: 'r9' }))
+    await closed()
+    await act(async () => { read() })
+    bytes.mockRestore()
+    expect(screen.getByText(/“notes.txt” was not added/)).not.toBeNull()
+    await openPanel()
+    expect(attached()).toBeNull()
+  })
+
   it('a link with only a skill keeps the text and its files', async () => {
     await open()
     await openPanel()
@@ -659,6 +699,25 @@ describe('keys and focus', () => {
     expect(panel()).not.toBeNull()
     fireEvent.keyDown(textarea(), { key: 'Escape' })
     await closed()
+  })
+
+  it('keeps Tab inside below 1280 px, and lets it go on to the page beside the panel', async () => {
+    await open()
+    await openPanel()
+    const tab = (shiftKey: boolean) => fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey })
+    const close = () => screen.getByRole('button', { name: 'Close' })
+    close().focus()
+    expect(tab(true)).toBe(true)
+    await closePanel()
+    width = 1024
+    fireEvent(window, new Event('resize'))
+    await openPanel()
+    close().focus()
+    expect(tab(true)).toBe(false)
+    expect(document.activeElement).not.toBe(close())
+    expect(panel()!.contains(document.activeElement)).toBe(true)
+    expect(tab(false)).toBe(false)
+    expect(document.activeElement).toBe(close())
   })
 
   it('below 1280 px it is a dialog, and the page behind it is out of use', async () => {
