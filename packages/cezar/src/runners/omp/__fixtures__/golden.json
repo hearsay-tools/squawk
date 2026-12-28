@@ -109,8 +109,6 @@
         "read,grep"
       ],
       "empty": [
-        "--extension",
-        "omp-ci-wait.mjs",
         "--no-tools"
       ],
       "bash-allowlist": [

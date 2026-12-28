@@ -119,6 +119,12 @@ function ompMcpNamePart(value: string, fallback: string): string {
   return part.length > 0 ? part : fallback;
 }
 
+/** OMP rejects --extension with --no-tools, including when a retry drops the last tool. */
+function launchTools(spec: AgentRunSpec, exclude?: readonly string[]) {
+  const selection = ompTools(spec.toolGrant, { exclude });
+  return { ...selection, extension: Boolean(spec.squawkTools) && selection.flag !== 'no-tools' };
+}
+
 /** `omp --mode rpc` argv, in the order of the spec's spawn block. */
 export function buildOmpArgs(
   spec: AgentRunSpec,
@@ -128,7 +134,8 @@ export function buildOmpArgs(
 ): string[] {
   const args = ['--mode', 'rpc'];
   if (spec.minimal) args.push(...OMP_MINIMAL_ARGS);
-  if (spec.squawkTools) args.push('--extension', fileURLToPath(new URL('./omp-ci-wait.mjs', import.meta.url)));
+  const selection = launchTools(spec, excludeTools);
+  if (selection.extension) args.push('--extension', fileURLToPath(new URL('./omp-ci-wait.mjs', import.meta.url)));
   // OMP has no --session-id: a fresh session mints its id, which get_state reports.
   if (spec.resume && spec.sessionId) args.push('--resume', spec.sessionId);
   if (spec.systemPrompt) args.push('--append-system-prompt', spec.systemPrompt);
@@ -137,7 +144,6 @@ export function buildOmpArgs(
   if (effort) args.push('--thinking', effort);
   if (!opts.omitAddDir) for (const dir of spec.additionalDirectories ?? []) args.push('--add-dir', dir);
   // OMP 19.8 validates --tools before Squawk's extension registers its tools.
-  const selection = ompTools(spec.toolGrant, { exclude: excludeTools });
   if (selection.flag === 'tools') args.push('--tools', selection.tools.join(','));
   else if (selection.flag === 'no-tools') args.push('--no-tools');
   return args;
@@ -397,16 +403,16 @@ export class OmpRunner implements AgentRunner {
       interruptKillTimer.unref?.();
     };
 
-    const dropped = ompTools(spec.toolGrant, {}).dropped;
+    const { dropped, extension } = launchTools(spec);
     if (dropped.length > 0) {
       onEvent?.({ type: 'note', message: `omp: dropped tools with no OMP equivalent: ${dropped.join(', ')}` });
     }
     const rpcStartup = new PiRpcStartup(spec, (id) => { sessionId = id; }, sendMessage, onEvent, opts.onAgentInputReady);
     // OMP can emit ready even when the extension failed. Hold all prompts until get_state confirms it.
-    if (spec.squawkTools) rpcStartup.pending = true;
+    if (extension) rpcStartup.pending = true;
     const startup = (): void => {
       // Spec § Session lifecycle: OMP queues these until it is ready.
-      write({ id: 'cezar-state', type: 'get_state', ...(spec.squawkTools ? { dumpTools: true } : {}) });
+      write({ id: 'cezar-state', type: 'get_state', ...(extension ? { dumpTools: true } : {}) });
       // #551 parity: OMP defaults steeringMode to one-at-a-time, and sendAgentMessage requires
       // every accepted steer at the next model call.
       write({ id: 'cezar-steering', type: 'set_steering_mode', mode: 'all' });
@@ -454,7 +460,7 @@ export class OmpRunner implements AgentRunner {
       if (usageReport.costUsd !== undefined) onEvent?.({ type: 'cost', usd: usageReport.costUsd });
     };
     const adoptState = (value: Record<string, unknown>, data: Record<string, unknown>): void => {
-      if (spec.squawkTools && rpcStartup.pending && (value.id === 'cezar-state' || value.id === undefined)) {
+      if (rpcStartup.pending && launchTools(spec, refusedTools).extension && (value.id === 'cezar-state' || value.id === undefined)) {
         const missing = missingLifecycleTools(data.dumpTools);
         if (missing.length) return failInput(child, new Error(`Squawk extension missing required tools: ${missing.join(', ')}`));
       }

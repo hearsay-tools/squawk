@@ -208,7 +208,7 @@ describe('buildOmpArgs', () => {
     const prefix = ['--mode', 'rpc', '--extension', expect.stringMatching(/runners\/omp\/omp-ci-wait\.mjs$/)];
     expect(buildOmpArgs(spec)).toEqual([...prefix, '--tools', 'read,task']);
     expect(buildOmpArgs(spec, ['task'])).toEqual([...prefix, '--tools', 'read']);
-    expect(buildOmpArgs(spec, ['read', 'task'])).toEqual([...prefix, '--no-tools']);
+    expect(buildOmpArgs(spec, ['read', 'task'])).toEqual(['--mode', 'rpc', '--no-tools']);
   });
 
   it('passes no tools flag without allowedTools, --no-tools for an empty grant, and no auto effort', () => {
@@ -327,6 +327,13 @@ describe('OmpRunner session over the mock', () => {
       { id: 'cezar-event-filter', type: 'set_event_filter', events: null, messageUpdates: 'delta' },
       { type: 'prompt', id: 'cezar-prompt-1', message: 'inspect the working tree' },
     ]);
+  });
+
+  it('runs an empty grant without loading or requiring the Squawk extension', async () => {
+    const { result } = await runSession(spec('plan', { squawkTools: ciServer, toolGrant: explicitToolGrant([]) }));
+    expect(lines('args.ndjson')).toEqual([['--mode', 'rpc', '--no-tools']]);
+    expect(lines('commands.ndjson')[0]).not.toHaveProperty('dumpTools');
+    expect(result.text).toBe('Investigating: plan\nDone with the first pass.');
   });
 
   it('never sends a prompt when OMP reports ready without the Squawk extension', async () => {
@@ -1072,6 +1079,7 @@ process.exit(2);
     ])('respawns once without the names OMP refused: %s', async (_label, allowedTools, disabled, first, second, named) => {
       const { events, ui, result } = await runSession(spec('inspect the working tree', {
         toolGrant: explicitToolGrant(allowedTools),
+        squawkTools: ciServer,
         env: { HSQ_MOCK_OMP_DISABLED_TOOLS: disabled },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];

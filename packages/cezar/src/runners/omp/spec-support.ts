@@ -12,7 +12,7 @@ export const OMP_MINIMAL_ARGS = ['--no-extensions', '--no-skills', '--no-rules',
  * support). Held against the mock's recorded argv and RPC by the harness parity matrix.
  */
 export const OMP_SPEC_SUPPORT: AgentRunSpecSupport = {
-  squawkTools: { honored: true, via: `explicit CI --extension, independent of the built-in --tools list` },
+  squawkTools: { honored: true, via: `explicit CI --extension unless the effective grant requires --no-tools` },
   ...SQUAWK_SIDE_SPEC_SUPPORT,
   systemPrompt: { honored: true, via: '--append-system-prompt' },
   skill: { honored: true, via: 'RPC prompt /skill:id args' },
