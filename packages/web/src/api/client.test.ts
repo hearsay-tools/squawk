@@ -647,6 +647,28 @@ describe('errors', () => {
     expect((error as DOMException).name).toBe('AbortError')
   })
 
+  const broken = (status: number, cause: unknown) => fetchMock.mockResolvedValue(
+    new Response(new ReadableStream({ start: (body) => body.error(cause) }), { status }),
+  )
+
+  it.each([
+    [200, 'the answer of the Squawk server to /run-summaries broke off'],
+    [500, '500 request failed'],
+  ])('keeps the status of a %i whose body breaks off, and the cause', async (status, message) => {
+    const cause = new TypeError('network error')
+    broken(status, cause)
+    const error = (await getRuns(projectAddress()).catch((e: unknown) => e)) as ApiError
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status, message, cause })
+  })
+
+  it('lets an abort during the body through as an AbortError', async () => {
+    broken(200, new DOMException('The operation was aborted.', 'AbortError'))
+    const error = await getRuns(projectAddress()).catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(ApiError)
+    expect((error as DOMException).name).toBe('AbortError')
+  })
+
   it('rejects a 200 that is not JSON on a JSON endpoint', async () => {
     fetchMock.mockResolvedValue(new Response('not json', { status: 200 }))
     const error = (await getRuns(projectAddress()).catch((e: unknown) => e)) as ApiError

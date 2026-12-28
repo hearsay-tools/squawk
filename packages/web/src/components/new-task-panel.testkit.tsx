@@ -108,6 +108,8 @@ export const startPlan = () => fireEvent.click(document.querySelector('[data-slo
 export const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
 export const starts = () => requests.filter(({ method, url }) => method === 'POST' && url.endsWith('/runs'))
 export const refusal = (error: string) => new Response(JSON.stringify({ error }), { status: 503, headers: { 'content-type': 'application/json' } })
+/** An answer whose body ends with an error of the network. */
+export const brokenAnswer = (status: number) => new Response(new ReadableStream({ start: (body) => body.error(new TypeError('network error')) }), { status })
 export const started = () => waitFor(() => expect(starts().length).toBeGreaterThan(0))
 
 /** The hooks of a test file of the panel. The tests are in more files, because one would be over the

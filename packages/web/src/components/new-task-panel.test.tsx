@@ -6,7 +6,7 @@ import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { readDraft } from '@/routes/new-task-draft'
 import { deferredJson, HEALTH, location, requests, serve, textarea } from '@/routes/new-task.testkit'
 import {
-  attached, client, closed, closePanel, fill, go, newTaskButton, open, openPanel, panel, paste,
+  attached, brokenAnswer, client, closed, closePanel, fill, go, newTaskButton, open, openPanel, panel, paste,
   PROJECTS, ready, refusal, reviewPlan, setUpPanel, setWidth, start, started, starts, type,
 } from './new-task-panel.testkit'
 
@@ -283,6 +283,10 @@ describe('a start', () => {
 
   it.each([
     ['refuses', () => refusal('No free slot'), 'No free slotYour draft is kept.', 'No free slot'],
+    ['refuses with an answer that breaks off', () => brokenAnswer(500), '500 request failedYour draft is kept.', '500 request failed'],
+    ['starts it with an answer that breaks off', () => brokenAnswer(201),
+      /broke off.*Could not confirm the start\. Check In flight before you start again\. Your draft is kept\.$/,
+      /^Could not confirm the start\. Check In flight before you start again\. \(.*broke off\)/],
     ['does not answer', () => { throw new TypeError('Failed to fetch') },
       /^cannot reach the Squawk server .*Could not confirm the start\. Check In flight before you start again\. Your draft is kept\.$/,
       /^Could not confirm the start\. Check In flight before you start again\. \(cannot reach/],
@@ -298,9 +302,12 @@ describe('a start', () => {
     expect(within(panel()!).getByRole('alert').textContent).toMatch(later)
   })
 
-  it('does not say "Not started" in the notice when nobody knows', async () => {
+  it.each([
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 201 that breaks off', () => Promise.resolve(brokenAnswer(201))],
+  ])('does not say "Not started" in the notice after %s, when nobody knows', async (_name, end) => {
     let fail!: () => void
-    serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise((_, reject) => { fail = () => reject(new TypeError('Failed to fetch')) }) })
+    serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise((resolve) => { fail = () => resolve(end()) }) })
     await open()
     await openPanel()
     type('Fix the header')
@@ -309,7 +316,7 @@ describe('a start', () => {
     await closePanel()
     await act(async () => { fail() })
     const notice = await screen.findByText(/Fix the header/)
-    expect(notice.textContent).toContain('Could not confirm the start.')
+    expect(notice.textContent).toContain('Could not confirm the start. Check In flight')
     expect(notice.textContent).not.toContain('Not started')
   })
 
