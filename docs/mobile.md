@@ -90,7 +90,8 @@ takes you back.
 
 Start away from the screen edges. The name shows which station will open.
 Release after a long swipe or a quick flick. A short, slow swipe stays on the page.
-To archive a read result on Hangar, tap **⋯**, then **Archive**. Tap **Undo** to restore it.
+To archive a read result on Hangar, tap **⋯**, then **Archive**. In one project,
+tap **Undo** to restore the task. On **All projects**, restore it from **Archive**.
 
 A gesture that starts in a text field or in an area that scrolls sideways does
 nothing.
