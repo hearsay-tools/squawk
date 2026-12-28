@@ -4,6 +4,7 @@ import { isPrWait } from '../../runs/wait-helpers.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { atContinue } from './launch-read-resolver.ts';
+import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { holdsOwedResults, isSquawkHumanWait, openWaits } from '../waits.ts';
@@ -18,11 +19,11 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
-import { archivedMessageResults, canReconcileMessage, holdFailedMessageResults, repairMessageAnswers } from './question-card-bridge.ts';
+import { archivedMessageResults, canReconcileMessage, hasSubmittedMessageAnswer, holdFailedMessageResults, recoverWorkerMessageAnswers, repairMessageAnswers } from './question-card-bridge.ts';
 import { claimRunFamily, executionBlockedByRootFinish, familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { QuestionSettlement } from './question-settlement.ts';
-import type { WorkerQuestions } from './worker-questions.ts';
+import { isSupervisorQuestionNotice, questionNoticeId, type WorkerQuestions } from './worker-questions.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import type { RunControl } from './run-control.ts';
@@ -502,6 +503,9 @@ export class RunRecovery {
         : `Squawk restarted — could not resume worker CI recovery (${resumed.error ?? 'unknown'})` });
       return undefined;
     }
+    // A detached message barrier is not evidence that unrelated work finished.
+    if (hasSubmittedMessageAnswer(run) && (hasBlockingOpenCard(run) || atContinue.checkpoint(run) ||
+      run.queuedMessages?.length || this.peers.wakeAdmission.owesWake(run))) return undefined;
     const finishedAt = new Date().toISOString();
     for (const step of run.steps) {
       if (step.status === 'waiting' || step.status === 'running') {
@@ -558,7 +562,27 @@ export class RunRecovery {
     if (run.status === 'failed') holdFailedMessageResults(run, this.peers.waitEngine);
     // Continue beside an unanswered card can leave it without a wait. Once submitted
     // it no longer appears in the open-card scan, so repair its history here too.
-    if (!run.archived) repairMessageAnswers(store, run.id);
+    if (run.archived) return;
+    repairMessageAnswers(store, run.id);
+    if (run.delegation?.role === 'worker' && run.status !== 'failed') this.repairWorkerAnswers(run);
+  }
+
+  /** Finish a live worker's answer before either family member decides how to resume.
+   * Parking first would turn an interrupted running step into a closed waiting one. */
+  private repairWorkerAnswers(run: RunRecord): void {
+    const store = this.context.store;
+    const supervisorId = supervisorIdOf(run);
+    if (!supervisorId || store.claims.writeRefusal(supervisorId)) return;
+    const supervisor = store.getRun(supervisorId);
+    if (!supervisor || familyOf(supervisor) !== familyOf(run) || this.workerStopped(supervisorId)) return;
+    if (!canReconcileMessage(supervisor) || (supervisor.status === 'failed' && !supervisedByFamilyRecord(run))) return;
+    const root = store.getRun(familyOf(run));
+    if (!isFamilyRecord(root) || !canReconcileMessage(root)) return;
+    recoverWorkerMessageAnswers(store, this.peers.waitEngine, run.id, askSeq => {
+      const id = questionNoticeId(run.id, askSeq);
+      const notice = store.getRun(supervisorId)?.agentInputs?.find(input => input.id === id);
+      if (notice && isSupervisorQuestionNotice(notice)) this.peers.workerQuestions.retireUnreadParentQuestion(supervisorId, id);
+    });
   }
 
   /** Archive repair can resolve a sibling result without authorizing a Continue.

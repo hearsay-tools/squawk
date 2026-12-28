@@ -165,11 +165,30 @@ function submittedMessage(card: SupervisorCard) {
   return data;
 }
 
-function provenBarrierMember(run: RunRecord, cardId: string): boolean {
-  const card = run.cards?.find(entry => entry.id === cardId);
+function provenBarrierMember(run: RunRecord, card: SupervisorCard | undefined): boolean {
   if (!card?.blocking || sendingMessage(card.submitToken)) return false;
   if (card.phase === 'submitting') return hasMessageReceipt(run.id, card);
   return submittedMessage(card)?.deliveredAsMessage === true;
+}
+
+export function hasSubmittedMessageAnswer(run: RunRecord): boolean {
+  return run.cards?.some(card => submittedMessage(card)?.deliveredAsMessage === true) ?? false;
+}
+
+/** Complete only message answers with proof. The caller owns the family and must retire
+ * the notice even when a previous recovery already detached the card before crashing. */
+export function recoverWorkerMessageAnswers(store: RunStore, waitEngine: WaitEngine, runId: string, retire: (askSeq: number) => void): void {
+  for (const { id } of store.getRun(runId)?.cards ?? []) {
+    const run = store.getRun(runId);
+    if (!run || run.archived || !canReconcileMessage(run) || run.status === 'failed') return;
+    const card = run.cards?.find(entry => entry.id === id);
+    if (!card || !provenBarrierMember(run, card)) continue;
+    if (card.phase === 'submitting') recoverMessage(store, waitEngine, runId, card);
+    else detachRecoveredMessage(store, waitEngine, runId, card);
+    const closed = store.getRun(runId)?.cards?.find(entry => entry.id === id);
+    const seq = closed && questionCardAskSeq(closed);
+    if (closed && seq !== undefined && submittedMessage(closed)?.deliveredAsMessage === true) retire(seq);
+  }
 }
 
 /** A failed run keeps resolved results but cancels open waits on its first update.
@@ -178,7 +197,7 @@ function provenBarrierMember(run: RunRecord, cardId: string): boolean {
 export function holdFailedMessageResults(run: RunRecord, waitEngine: WaitEngine): void {
   const barrier = openCardBarrierWait(run);
   if (!barrier?.outcomes?.length || !barrier.cardIds.length) return;
-  if (!barrier.cardIds.every(id => provenBarrierMember(run, id))) return;
+  if (!barrier.cardIds.every(id => provenBarrierMember(run, run.cards?.find(card => card.id === id)))) return;
   if (run.cards?.some(card => card.blocking && isOpenCardPhase(card.phase) && !barrier.cardIds.includes(card.id))) return;
   waitEngine.resolveWait(run.id, barrier.id, { cardIds: [], outcomes: barrier.outcomes }, undefined, undefined, { queueWake: false });
 }
