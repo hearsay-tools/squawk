@@ -63,8 +63,8 @@ afterAll(async () => {
 })
 
 const pages = [
-  { name: 'project', path: () => `/p/${project}/finished`, row: '[data-slot="task-card"], [data-slot="task-table-row"]' },
-  { name: 'global', path: () => '/finished', row: '[data-slot="global-task-row"]' },
+  { name: 'project', path: () => `/p/${project}/finished`, row: (width: number) => width === 360 ? '[data-slot="task-card"]' : '[data-slot="task-summary-row"]' },
+  { name: 'global', path: () => '/finished', row: () => '[data-slot="global-task-row"]' },
 ]
 
 describe('task status groups and origin filter', () => {
@@ -97,7 +97,7 @@ describe('task status groups and origin filter', () => {
         (tone: string | null) => tone === 'danger')).toBe('danger')
       expect(browser.text(`${group('Archived')} [data-slot="status-group-toggle"]`)).toContain('3')
 
-      expect(browser.count(page.row)).toBe(3)
+      expect(browser.count(page.row(width))).toBe(3)
 
       // The origin line names the automation's recorded id when no definition exists.
       expect(browser.text('body')).toContain('nightly-sweep')

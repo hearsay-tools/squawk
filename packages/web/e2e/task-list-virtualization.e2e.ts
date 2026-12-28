@@ -160,7 +160,8 @@ it.each([['summary', 2], ['detailed', 2], ['phone', 34], ['global', 8]] as const
     if (presentation === 'detailed') {
       browser.click('[data-slot="task-columns-trigger"]')
       browser.click('[data-slot="popover-content"] button')
-      browser.press('Escape')
+      // Escape restores focus to Columns. Finish that scroll before measuring the footer.
+      dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
     }
     const footer = presentation === 'global' ? '[data-slot="task-list-items"]' : '[data-route="finished"] button.self-center'
     browser.waitForFunction(`document.querySelector('${footer}') !== null && window.__cezIdle`)
