@@ -1,3 +1,4 @@
+import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract';
 import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, ActivityWorker, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk/plugin/contract/activity';
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
@@ -183,7 +184,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
   return {
     runId: run.id,
     ...(squawkCode === undefined ? {} : { squawkCode }),
-    title: run.titleSummary ?? run.title,
+    title: savedRunTitle(run),
     status: run.status,
     rung: deriveAttention(run).rung,
     ...(run.runner === undefined ? {} : { runner: run.runner }),

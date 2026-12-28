@@ -1,3 +1,4 @@
+import { savedRunTitle } from '@open-mercato/cezar-contract/github-task-title';
 import { deriveAttention, type AttentionBucket } from '@open-mercato/cezar-contract/attention';
 import { openCardsOf } from '@open-mercato/cezar-contract/cards';
 import type { ApiRun, RunStatus, RunSummary } from '@open-mercato/cezar-contract';
@@ -23,8 +24,8 @@ function defined<T extends Record<string, unknown>>(value: T): Partial<T> {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
 }
 
-export function runTitle(run: Pick<ApiRun, 'title' | 'titleSummary'>): string {
-  return run.titleSummary ?? run.title;
+export function runTitle(run: Pick<ApiRun, 'title' | 'titleSummary' | 'titleOrigin'>): string {
+  return savedRunTitle(run);
 }
 
 export interface AttentionFields {

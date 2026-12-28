@@ -142,7 +142,7 @@ Rules:
 2. **One word names one product concept.** A word that names nothing the product records is not used.
 3. **The plain word stays in view.** Each station page starts with the station name as an eyebrow and a plain heading under it that states the count ("HANGAR", then "4 unread results"). Each station's tooltip gives the plain name. The command palette finds a place by both words ("Hangar" and "Finished").
 4. **Machine names do not change:** routes, API fields, CLI words, webhook states and `ProjectSignal` fields.
-5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. Issue and pull request numbers stay in front of their titles.
+5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. In Tower only, when non-archived root tasks in the same project have matching display titles, put the code before the title instead so it remains visible when the title clips. Issue and pull request numbers stay in front of their titles.
 6. **A new word needs a row** in the table below, added by the spec that introduces it, and a reason why the plain word does not serve.
 
 Words in use after slice 1:

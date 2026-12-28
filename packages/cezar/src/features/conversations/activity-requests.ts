@@ -1,3 +1,4 @@
+import { savedRunTitle } from '@hearsay-tools/squawk/plugin/contract';
 import type { ActivityRequest, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@hearsay-tools/squawk/plugin/contract/activity';
 import { SQUAWK_CODE_PATTERN } from '@hearsay-tools/squawk/plugin/contract/run-limits';
@@ -13,7 +14,7 @@ import { conversationOf, historyDeleting, reconcileConversationState } from './c
 
 /** The root whose ledger a run's family requests sit in. */
 const familyRoot = (run: RunRecord): string => run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
-const displayTitle = (run: RunRecord | undefined): string | undefined => run && (run.titleSummary ?? run.title);
+const displayTitle = (run: RunRecord | undefined): string | undefined => run && savedRunTitle(run);
 
 const validCode = (run: RunRecord | undefined): string | undefined =>
   run?.squawkCode && SQUAWK_CODE_PATTERN.test(run.squawkCode) ? run.squawkCode : undefined;

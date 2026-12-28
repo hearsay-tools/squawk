@@ -30,6 +30,12 @@ describe('projectStatus', () => {
   const run = { id: 'r1', title: 'Task', status: RUN_STATUS.waiting } as unknown as ApiRun;
   const questions = [{ header: 'Choice', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }];
 
+  it('recovers a saved GitHub subject unless the title was set explicitly', () => {
+    const title = '1350: /dev-flow Fix GitHub issue #1350: [Task]: Review the plan…';
+    expect(projectStatus({ ...run, title }, 'u').title).toBe('1350: Review the plan…');
+    expect(projectStatus({ ...run, title, titleOrigin: 'user' }, 'u').title).toBe(title);
+  });
+
   it('carries a pending question with its context', () => {
     expect(projectStatus(run, 'u', { questions, context: '## Draft' })).toMatchObject({ question: questions, questionContext: '## Draft' });
   });

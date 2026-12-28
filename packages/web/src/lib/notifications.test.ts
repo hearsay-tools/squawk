@@ -194,7 +194,7 @@ describe('notificationSupport', () => {
 })
 
 describe('describeRunNotification', () => {
-  it('titles with the display title (#389: titleSummary ?? title) and bodies with the attention label', () => {
+  it('titles with the display title and bodies with the attention label', () => {
     expect(describeRunNotification(run({ status: RUN_STATUS.waiting }))).toEqual({
       title: 'Normalize the agent-event protocol',
       body: 'Task needs you',
@@ -204,6 +204,11 @@ describe('describeRunNotification', () => {
       describeRunNotification(run({ status: RUN_STATUS.review, titleSummary: 'Protocol cleanup' })).title,
     ).toBe('Protocol cleanup')
     expect(describeRunNotification(run({ status: RUN_STATUS.failed })).body).toBe('Task failed')
+  })
+
+  it('uses the saved GitHub subject instead of the launch command', () => {
+    const title = '1350: /dev-flow Fix GitHub issue #1350: [Task]: Review the plan…'
+    expect(describeRunNotification(run({ title })).title).toBe('1350: Review the plan…')
   })
 
   it('tags stay stable per run, so a later transition replaces rather than piles up', () => {

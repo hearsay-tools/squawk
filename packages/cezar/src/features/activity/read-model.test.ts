@@ -42,6 +42,11 @@ const card = (runs: readonly RunRecord[], id: string, options?: Parameters<typeo
 const outcome = (taskId: string) => ({ taskId, revision: 0, reason: 'settled' as const, relation: 'supervised' as const, status: WORKER_OUTCOME_STATUS.done, observedAt: iso(-1_000) });
 
 describe('the activity snapshot', () => {
+  it('shows the saved GitHub subject on activity cards', () => {
+    const root = makeRoot({ title: '1350: /dev-flow Fix GitHub issue #1350: [Task]: Review the plan…' });
+    expect(card([root], root.id).title).toBe('1350: Review the plan…');
+  });
+
   it('stamps the read time and validates against the contract', () => {
     const root = makeRoot({ squawkCode: '3867' });
     const worker = makeWorker(root, { squawkCode: '3867.1' });

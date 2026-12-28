@@ -1,3 +1,4 @@
+import { savedRunTitle } from '@open-mercato/cezar-api-client/contract/github-task-title'
 import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunSummary, RunStatus } from '@open-mercato/cezar-api-client'
 import { ATTENTION_RANK, deriveAttention, wantsAttention } from './attention'
@@ -126,7 +127,7 @@ export interface RunNotificationContent {
   tag: string
 }
 
-/** What the notification says: the run's display title (#389: `titleSummary ?? title`) and the
+/** What the notification says: the run's display title and the
  *  attention label — the same phrase the dot's tooltip uses, from the same one function. When a
  *  quiet run wants attention solely because of open supervisor cards, describe the pending action. */
 export function describeRunNotification(run: RunSummary): RunNotificationContent {
@@ -135,13 +136,13 @@ export function describeRunNotification(run: RunSummary): RunNotificationContent
     const cards = openCardsOf(run)
     const body = cards.length === 1 && cards[0] ? `Action needed: ${cards[0].title}` : `${cards.length} actions needed`
     return {
-      title: run.titleSummary ?? run.title,
+      title: savedRunTitle(run),
       body,
       tag: `cezar-run-${run.id}`,
     }
   }
   return {
-    title: run.titleSummary ?? run.title,
+    title: savedRunTitle(run),
     body: `Task ${attention.label}`,
     tag: `cezar-run-${run.id}`,
   }
