@@ -91,7 +91,7 @@ afterAll(async () => {
 /** Open the project Finished list (which has task cards and the inline New task button). */
 function openList(): void {
   browser.goto(`${base}${scoped('/finished')}`)
-  browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="hangar-read-row"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
   // The unread result above the cards grows when its details load: a click before that misses its card.
   browser.waitForFunction(`document.querySelector('[data-slot="hangar-result-frame"]:not(:has([role="status"]))') !== null`)
 }
@@ -216,7 +216,7 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
   it('shows a pushed task screen: no tab bar, back / title up top, facet tabs, and Back returns to the list', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
-    browser.click(`[data-slot="task-card"][data-run-id="${RUN_ID}"] a[href]`)
+    browser.click(`[data-slot="hangar-read-row"][data-run-id="${RUN_ID}"] a[href]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(`/tasks/${RUN_ID}`))} && document.querySelector('${TOP_BAR} [data-slot="mobile-run-title"]') !== null`)
 
     const screen = waitForSettledSample(browser, `(() => {

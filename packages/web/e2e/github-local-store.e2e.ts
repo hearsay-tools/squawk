@@ -65,7 +65,7 @@ async function restore(browser: AgentBrowser, page: string, api: string, setMode
       if (event.sessionId === sessionId && event.method === 'Network.responseReceived') reads.push(event.params?.response?.url ?? '')
     })
     try {
-      browser.goto(`${page}/finished`)
+      browser.goto(`${page}/finished?archived=1`)
       browser.waitForFunction(`document.querySelector('${chip}') !== null`)
       browser.goto(`${page}/github/prs`)
       browser.waitForFunction(`${rows}?.includes('Saved release notes') && document.body.innerText.includes('Updating') && ${filters}`)
@@ -96,7 +96,7 @@ it.each(['local', 'gateway'])('restores saved GitHub rows, chips and filters the
     mkdirSync(repo, { recursive: true })
     initFixtureGitRepo(repo, 'Demo')
     execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git'])
-    seedRuns(repo, [{ id: 'release', title: 'Release notes', pinned: true, pullRequestUrl: 'https://github.com/acme/demo/pull/70' }])
+    seedRuns(repo, [{ id: 'release', title: 'Release notes', pinned: true, archived: true, pullRequestUrl: 'https://github.com/acme/demo/pull/70' }])
     const bin = join(root, 'bin')
     const setMode = installForge(bin)
     setMode('saved')

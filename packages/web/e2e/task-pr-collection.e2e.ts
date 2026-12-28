@@ -41,7 +41,7 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
   git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
   const record = ({ id, title: 'Split work', task: 'Split work', workflow: 'quick-task', status: RUN_STATUS.done,
-    archived: false, pinned: true, createdAt: new Date().toISOString(), tokensUsed: 0, steps: [],
+    archived: true, pinned: true, createdAt: new Date().toISOString(), tokensUsed: 0, steps: [],
     pullRequests: numbers.map(number => ({ number, url: `https://github.com/mock/repo/pull/${number}`, source: 'created' as const })),
     issueNumber: 142 } satisfies Partial<RunRecord>)
   const wide = ({ ...record, id: 'wide', title: 'Wide collection', runner: 'claude', inputTokens: 100000, outputTokens: 200000,
@@ -141,7 +141,7 @@ describe('complete task PR collection', () => {
   it('keeps every reference of a Finished row reachable with hover and keyboard in both themes', () => {
     browser.setViewport(1280, 900)
     for (const theme of ['light', 'dark']) {
-      browser.goto(`${base}/finished`)
+      browser.goto(`${base}/finished?archived=1`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
       const trigger = `${globalRow} [data-slot="reference-overflow"]`
       browser.waitForFunction(`window.__cezIdle === true && !!document.querySelector('${trigger}')`)
@@ -163,7 +163,7 @@ describe('complete task PR collection', () => {
     await withTouchBrowser(`pr-collection-mobile-${process.pid}`, async () => {
       for (const width of [320, 360]) {
         browser.setViewport(width, 640)
-        browser.goto(`${base}/finished`)
+        browser.goto(`${base}/finished?archived=1`)
         const search = (query: string, matches: boolean, legacy = false) => {
           browser.fill('input[aria-label="Search tasks across projects"]', query)
           // The row also exists before search. The page writes the debounced draft to the URL, so
@@ -194,7 +194,7 @@ describe('complete task PR collection', () => {
 
   it('scrolls a long collection inside a small touch viewport', async () => {
     browser.setViewport(360, 640)
-    browser.goto(`${base}/finished`)
+    browser.goto(`${base}/finished?archived=1`)
     browser.fill('input[aria-label="Search tasks across projects"]', 'Long collection')
     browser.evaluate(`document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light')`)
     browser.waitForValue(`!!document.querySelector('[data-slot="global-task-row"][data-run-id="long"] [data-slot="reference-overflow"]')`)
@@ -214,7 +214,7 @@ describe('complete task PR collection', () => {
   it('touch overflow opens without navigating', async () => {
     await withTouchBrowser(`pr-collection-touch-${process.pid}`, async () => {
       browser.setViewport(1280, 900)
-      browser.goto(`${base}/finished`)
+      browser.goto(`${base}/finished?archived=1`)
       const single = `${globalRow} [data-slot="reference-overflow"]`
       const hitArea = waitForSettledSample<number>(browser, `(() => {
         const el = document.querySelector('${single}'); if (!el) return null

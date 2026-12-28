@@ -270,7 +270,7 @@ it('unpinning keeps the row and keyboard focus, and the task stays on /working a
 
     browser.goto(`${base}/p/${project}/finished`)
     const finishedPageIds = browser.waitForValue<string[]>(`(() => {
-      const ids = [...document.querySelectorAll('[data-route="finished"] [data-task-row="true"]')]
+      const ids = [...document.querySelectorAll('[data-route="finished"] [data-slot="hangar-read-row"]')]
         .map(el => el.dataset.runId)
       return ids.includes('done-pin-1') && ids.includes('done-unpinned') ? ids.sort() : null
     })()`)

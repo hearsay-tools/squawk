@@ -59,6 +59,7 @@ describe('finished tasks — no tasks yet', () => {
     expect(
       browser.evaluate(`document.querySelector('[data-slot="tasks-empty"]').dataset.emptyKind`)
     ).toBe('no-tasks')
+    expect(browser.count('[data-slot="hangar-read-row"]')).toBe(0)
     // And no table pretending otherwise.
     expect(browser.count('[data-slot="task-table-row"]')).toBe(0)
     const backdrop = browser.evaluate(`(() => {

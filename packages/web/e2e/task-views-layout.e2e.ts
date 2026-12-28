@@ -31,10 +31,10 @@ beforeAll(async () => {
     writeFileSync(join(worktreePath, 'comparison.md'), `# Variant ${variant}\nDifferent implementation ${variant}.\n`)
     execFileSync('git', ['-C', worktreePath, 'add', 'comparison.md'])
     execFileSync('git', ['-C', worktreePath, 'commit', '-qm', `Variant ${variant}`])
-    // Read results: an unread one stands in the column above the table, and these tests are about the table.
-    return ({ ...record, seenAt: record.finishedAt, id: `fixture-${variant}`, title: `Validate task views (${variant})`, status: RUN_STATUS.done, archived: false, worktreePath, branch: `cez/fixture-${variant}`, inputTokens: 42000, outputTokens: 6000, costUsd: 0.42, peakRssBytes: 440401920, diffStat: { adds: 2, dels: 0, files: 1 } } satisfies Partial<RunRecord>)
+    // The archive keeps both presentations of the table.
+    return ({ ...record, seenAt: record.finishedAt, id: `fixture-${variant}`, title: `Validate task views (${variant})`, status: RUN_STATUS.done, archived: true, worktreePath, branch: `cez/fixture-${variant}`, inputTokens: 42000, outputTokens: 6000, costUsd: 0.42, peakRssBytes: 440401920, diffStat: { adds: 2, dels: 0, files: 1 } } satisfies Partial<RunRecord>)
   })
-  seedRuns(root, runs)
+  seedRuns(root, [...runs, { id: 'read', title: 'Validate the results', status: RUN_STATUS.done }])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root, { HSQ_AUTOMATIONS: '1' }), stdio: 'ignore' })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
@@ -55,7 +55,7 @@ const prepare = (width: number, theme: string, idle = true) => {
 }
 it('renders assigned task flows at 1440 Wide, 402 and 360 in both themes without page overflow', () => {
   const pages: Array<[string, string, string]> = [
-    ['project', scoped('/finished'), '[data-slot="tasks-summary"], [data-slot="task-cards"]'], ['global', '/finished?group=project', '[data-slot="global-task-row"]'],
+    ['project', scoped('/finished?archived=1'), '[data-slot="tasks-summary"], [data-slot="task-cards"]'], ['global', '/finished?archived=1&group=project', '[data-slot="global-task-row"]'],
     ['automations', scoped('/automations'), '[data-route="automations"] [data-slot="automation-card"]'],
     ['editor', scoped(`/automations/${automationId}`), '#automation-name'],
   ]
@@ -82,7 +82,7 @@ it('persists column choices, filters projects, and expands mobile resources thro
     body: JSON.stringify({ taskTable: { expandedColumns: { branch: false } } }),
   })
   expect(reset.ok).toBe(true)
-  browser.goto(base + scoped('/finished')); prepare(1440, 'light')
+  browser.goto(base + scoped('/finished?archived=1')); prepare(1440, 'light')
   browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="task-cards"]') !== null`)
   browser.click('[data-slot="task-columns-trigger"]')
   // The popover zooms in: a click on its small checkbox counts only once it has stopped moving.
@@ -104,7 +104,7 @@ it('persists column choices, filters projects, and expands mobile resources thro
     return state.taskTable?.expandedColumns?.branch === true ? state : undefined
   }, () => 'workspace UI state never persisted expanded branch column', { timeoutMs: 10_000 })
   expect(state.taskTable?.expandedColumns?.branch).toBe(true)
-  browser.goto(base + scoped('/finished')); prepare(360, 'dark')
+  browser.goto(base + scoped('/finished?archived=1')); prepare(360, 'dark')
   browser.waitForFunction(`document.querySelector('[data-slot="task-card"]') !== null`)
   const toggle = '[data-slot="task-card"][data-run-id="fixture-A"] [data-slot="task-usage-trigger"]'
   // The native click helper scrolls only outside the viewport, not past fixed phone navigation.
@@ -114,7 +114,7 @@ it('persists column choices, filters projects, and expands mobile resources thro
   expect(browser.waitForValue(`document.querySelector('[data-slot="task-telemetry-popover"]')?.textContent.includes('Memory')`)).toBe(true)
   dismissWithEscape(browser, { content: '[data-slot="task-telemetry-popover"]', focus: toggle })
   browser.screenshotElement('[data-slot="task-card"][data-run-id="fixture-B"]', join(artifacts, 'last-mobile-card-clear.png'))
-  browser.goto(base + '/finished?project=missing&group=project')
+  browser.goto(base + '/finished?archived=1&project=missing&group=project')
   browser.waitForFunction(`document.body.textContent.includes('No matching tasks')`)
   browser.click('[data-action="clear-filters"]')
   browser.waitForFunction(`document.querySelectorAll('[data-slot="global-task-row"]').length === 2`)
@@ -159,7 +159,7 @@ it('renders loading, retryable error, and filtered-empty states in both themes a
       browser.screenshot(join(artifacts, `error-${width}-${theme}.png`))
       writeFileSync(faultFile, 'none')
       browser.click('[data-route="finished"] [role="alert"] button')
-      browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="task-cards"]') !== null`)
+      browser.waitForFunction(`document.querySelector('[data-slot="hangar-read-row"][data-run-id="read"]') !== null`)
       expect(browser.url()).toContain(scoped('/finished'))
       browser.fill('[aria-label="Search tasks"]', 'nothing-matches-this-fixture')
       browser.waitForFunction(`document.body.textContent.includes('No matching tasks')`)
