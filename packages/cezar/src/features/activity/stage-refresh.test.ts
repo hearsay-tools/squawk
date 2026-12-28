@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
+import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { taskStage } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
@@ -172,4 +173,42 @@ it('decodes the working set once before, between and after the two forge reads',
   await vi.advanceTimersByTimeAsync(1);
   expect(stage()).toBe('deliver');
   expect(summaries).toHaveBeenCalledTimes(3);
+});
+
+it('rotates both reads across a large project, once per PR in each round', async () => {
+  const { store, run, demand, refStatus, checks } = fixture();
+  const limit = Math.min(CHECKS_MAX, REFERENCE_STATUS_MAX);
+  const numbers = Array.from({ length: limit + 1 }, (_, i) => i + 1);
+  store.updateRun(run.id, { pullRequests: numbers.map(created) });
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(180_001);
+  const round = [numbers.slice(0, limit), numbers.slice(limit)];
+  expect(refStatus.mock.calls.map(([request]) => request.prs)).toEqual([...round, ...round]);
+  expect(checks.mock.calls.map(([batch]) => batch)).toEqual([...round, ...round]);
+});
+
+it('discards a status read if the store closes before it answers', async () => {
+  const { store, demand, refStatus, checks } = fixture();
+  const observe = vi.spyOn(store.stagePrs, 'observe');
+  let finish!: () => void;
+  refStatus.mockImplementationOnce(() => new Promise(done => { finish = () => done(statuses({ 1: 'open' })); }));
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(1);
+  store.close();
+  finish();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(observe).not.toHaveBeenCalled();
+  expect(checks).not.toHaveBeenCalled();
+  expect(refStatus).toHaveBeenCalledTimes(1);
+});
+
+it('neither refreshes nor writes a run that another process owns', async () => {
+  const { store, demand, refStatus, checks } = fixture();
+  vi.spyOn(store.claims, 'runOwnership').mockReturnValue('foreign');
+  const update = vi.spyOn(store, 'updateRun');
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(refStatus).not.toHaveBeenCalled();
+  expect(checks).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
 });

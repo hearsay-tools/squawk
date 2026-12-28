@@ -43,12 +43,13 @@ it('keeps an equal read as an in-memory fence but emits no run write or summary'
   expect(changed).not.toHaveBeenCalled();
 });
 
-it('uses a stored result immediately, ignores older waits and keeps a merge through restart', () => {
+it('uses live rows immediately, ignores older waits and keeps a merge through restart', () => {
   const { store, run, context, wait, stage, read } = fixture();
   function settle(outcome: 'passed' | 'failed' | 'merged', at: number) {
     const result = { outcome, observedAt: new Date(at).toISOString(), headSha: a, checks: [], totalChecks: 1, truncated: false };
     seedWaits(store, run.id, { lastWaits: [makePrWait({ registeredAt: wait.registeredAt, phase: WAIT_PHASE.delivered, result })] });
   }
+  store.stagePrs.observe(run.id, remote, 12, { checks: 'passing', at: 14, headSha: a });
   settle('passed', 15);
   expect(stage()).toBe('deliver');
   read('pending', 40);
@@ -113,17 +114,17 @@ it('a newer head from a wait invalidates a pass; late checks for the old head do
   expect(stage()).toBe('deliver');
 });
 
-it.each(['refresh', 'live wait', 'stored wait'])('keeps an equal newer %s across a wait fold and rejects every older writer', writer => {
+it.each(['refresh', 'live wait'])('keeps an equal newer %s across a wait fold and rejects every older writer', writer => {
   const { store, run, stage, wait, read } = fixture();
   const settle = (outcome: 'passed' | 'failed', at: number) => {
     const result = { outcome, observedAt: new Date(at).toISOString(), headSha: a, checks: [], totalChecks: 1, truncated: false };
     seedWaits(store, run.id, { lastWaits: [{ ...wait, phase: WAIT_PHASE.delivered, result }] });
   };
+  read('passing', 20);
   settle('passed', 20);
   const live = (checks: 'passing' | 'failing', at: number) => store.stagePrs.observe(run.id, remote, 12, { checks, at, headSha: a });
   if (writer === 'refresh') read('passing', 40);
-  else if (writer === 'live wait') live('passing', 40);
-  else settle('passed', 40);
+  else live('passing', 40);
   seedWaits(store, run.id, { waits: [wait] });
   settle('failed', 30);
   expect(stage(), 'older wait result').toBe('deliver');
@@ -154,7 +155,7 @@ function watchSummary(headSha: string, at: number, checks = counts) {
   };
 }
 
-it('takes pending and failing from partial waits, but only full reads can declare a pass', () => {
+it('takes checks from live rows, never from a scoped summary or settlement', () => {
   const { store, run, stage, wait, read } = fixture();
   const scoped = { ...wait, checks: 'required' as const };
   function summary(at: number, checks: typeof counts) {
@@ -165,12 +166,16 @@ it('takes pending and failing from partial waits, but only full reads can declar
   read('passing', 30);
   expect(stage()).toBe('deliver');
   summary(40, { ...counts, passed: 0, pending: 1 });
+  expect(stage(), 'a summary does not replace rows').toBe('deliver');
+  read('pending', 41);
   expect(stage()).toBe('verify');
   const result = { outcome: 'passed' as const, observedAt: new Date(50).toISOString(), headSha: a, checks: [], totalChecks: 1, truncated: false };
   seedWaits(store, run.id, { lastWaits: [{ ...scoped, phase: WAIT_PHASE.delivered, result }] });
   expect(stage(), 'a scoped settlement cannot overwrite full progress').toBe('verify');
   read('passing', 60);
   summary(70, { ...counts, passed: 0, failed: 1 });
+  expect(stage()).toBe('deliver');
+  read('failing', 71);
   expect(stage()).toBe('verify');
 });
 
@@ -239,10 +244,10 @@ function supply(f: ReturnType<typeof fixture>, input: Input, headSha: string, at
 }
 
 function expectNewer(input: Input, headSha: string, state: string | undefined, fact: StagePr | undefined, label: string) {
-  const withHead = !['status', 'checks', 'push'].includes(input);
+  const withHead = !['status', 'checks', 'push', 'settlement'].includes(input);
   const reset = input === 'push' || (withHead && headSha === b);
   const lifecycle = input === 'status' || input === 'summary';
-  const full = ['live', 'summary', 'settlement', 'checks'].includes(input);
+  const full = input === 'live' || input === 'checks';
   expect(fact?.state, label).toBe(lifecycle ? 'open' : reset && state === 'open' ? undefined : state);
   expect(fact?.headSha, label).toBe(input === 'push' ? undefined : withHead ? headSha : a);
   expect(fact?.checks, label).toBe(full ? 'passing' : reset ? undefined : 'pending');
@@ -268,7 +273,7 @@ it.each(inputs)('%s updates only observed facts across lifecycle, head and read 
   }
 });
 
-it('excludes a closed PR until explicit reopen; a partial empty summary cannot prove a pass', () => {
+it('excludes a closed PR until explicit reopen; neither scoped nor complete summaries prove a pass', () => {
   const f = fixture();
   const { store, run, stage, wait } = f;
   store.updateRun(run.id, { diffStat: { files: 1, adds: 1, dels: 0 } });
@@ -281,6 +286,86 @@ it('excludes a closed PR until explicit reopen; a partial empty summary cannot p
   seedWaits(store, run.id, { waits: [{ ...wait, lastObservationSummary, checks: 'required' }] });
   expect(stage()).toBe('verify');
   seedWaits(store, run.id, { waits: [{ ...wait, lastObservationSummary, checks: 'all' }] });
+  expect(stage()).toBe('verify');
+  f.read(null, 60);
   expect(run.stageHistory?.prs?.[12]?.checks).toBeNull();
   expect(stage()).toBe('deliver');
+});
+
+function delayedWait() {
+  const f = fixture();
+  const { store, run, wait } = f;
+  seedWaits(store, run.id, { waits: [wait] });
+  const progress = new CiProgressRegistry();
+  store.stagePrs.follow(progress, run.id, wait, new AbortController().signal);
+  function settle(outcome: 'passed' | 'skipped' | 'no_checks', options: { required?: boolean; truncated?: boolean } = {}) {
+    const result = {
+      outcome, observedAt: new Date(40).toISOString(), headSha: a,
+      checks: outcome === 'no_checks' ? [] : progress.read(wait.id)!.checks.map(row => ({
+        name: row.name, state: row.bucket === 'cancel' ? 'CANCELLED' : 'SUCCESS', link: '',
+      })),
+      totalChecks: progress.read(wait.id)!.checks.length, truncated: options.truncated ?? false,
+    };
+    const checks = options.required ? 'required' as const : 'all' as const;
+    seedWaits(store, run.id, { waits: [], lastWaits: [{ ...wait, checks, phase: WAIT_PHASE.delivered, result }] });
+  }
+  return { ...f, settle, progress };
+}
+
+it.each(['push', 'refresh'] as const)('a delayed passing settlement cannot overwrite a newer %s', source => {
+  const { store, run, stage, wait, progress, settle, read } = delayedWait();
+  progress.publish(wait.id, [pass], { headSha: a, at: 20 });
+  expect(stage()).toBe('deliver');
+  if (source === 'push') store.stagePrs.pushed(run.id, remote, [12], 30);
+  else read('pending', 30);
+  const before = run.stageHistory?.derived;
+  settle('passed');
+  expect(stage()).toBe('verify');
+  expect(run.stageHistory?.derived).toEqual(before);
+});
+
+it.each(['passed', 'skipped'] as const)('an optional cancellation still counts after a %s wait, replay and restart', outcome => {
+  const { store, run, context, stage, wait, progress, settle } = delayedWait();
+  const cancel = { ...pass, name: 'signal', state: 'CANCELLED', bucket: 'cancel' as const };
+  progress.publish(wait.id, [{ ...pass, required: true }, cancel], { headSha: a, at: 20 });
+  expect(stage()).toBe('verify');
+  settle(outcome);
+  expect(stage()).toBe('verify');
+  seedWaits(store, run.id, { waits: [] });
+  expect(run.stageHistory?.prs?.[12]?.checksAt).toBe(20);
+  store.persistence.flush();
+  const reopened = RunStore.open(context.dataDir);
+  try { expect(taskStage(reopened.getRun(run.id)!)).toBe('verify'); }
+  finally { reopened.close(); }
+});
+
+it.each(['empty', 'pending', 'failing', 'passing', 'required', 'truncated', 'push'] as const)(
+  'no_checks without a watcher only confirms complete empty reads on the same head: %s', kind => {
+    const { store, run, stage, wait, progress, settle, read } = delayedWait();
+    progress.publish(wait.id, [], { headSha: a, at: 20 });
+    if (kind === 'pending' || kind === 'failing' || kind === 'passing') read(kind, 30);
+    if (kind === 'push') store.stagePrs.pushed(run.id, remote, [12], 30);
+    const before = run.stageHistory?.prs?.[12];
+    settle('no_checks', { required: kind === 'required', truncated: kind === 'truncated' });
+    if (kind !== 'empty') expect(run.stageHistory?.prs?.[12]).toEqual(before);
+    expect(stage()).toBe(kind === 'empty' || kind === 'passing' ? 'deliver' : 'verify');
+  },
+);
+
+it('no_checks preserves the empty read time so a delayed newer refresh still wins', () => {
+  const { run, wait, progress, settle, stage, read } = delayedWait();
+  progress.publish(wait.id, [], { headSha: a, at: 20 });
+  settle('no_checks');
+  expect(stage()).toBe('deliver');
+  expect(run.stageHistory?.prs?.[12]?.checksAt).toBe(20);
+  read('pending', 30);
+  expect(stage()).toBe('verify');
+});
+
+it.each(['closed', 'merged'] as const)('a %s settlement changes lifecycle, not the current head or rows', outcome => {
+  const { store, run, wait } = fixture();
+  store.stagePrs.observe(run.id, remote, 12, { at: 30, headSha: b, checks: 'pending' });
+  const result = { outcome, observedAt: new Date(40).toISOString(), headSha: a, checks: [], totalChecks: 0, truncated: false };
+  seedWaits(store, run.id, { lastWaits: [{ ...wait, phase: WAIT_PHASE.delivered, result }] });
+  expect(run.stageHistory?.prs?.[12]).toMatchObject({ state: outcome, headSha: b, checks: 'pending', checksAt: 30 });
 });
