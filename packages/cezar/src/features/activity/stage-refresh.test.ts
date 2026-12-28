@@ -163,3 +163,13 @@ it('warns once per project on unexpected errors and retries on later ticks', asy
   await vi.advanceTimersByTimeAsync(60_000);
   expect(stage()).toBe('deliver');
 });
+
+it('decodes the working set once before, between and after the two forge reads', async () => {
+  const { store, demand, refStatus, stage } = fixture();
+  refStatus.mockResolvedValue(statuses({ 1: 'open' }));
+  const summaries = vi.spyOn(store.queries, 'listRunSummaries');
+  demand.watch();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stage()).toBe('deliver');
+  expect(summaries).toHaveBeenCalledTimes(3);
+});

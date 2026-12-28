@@ -23,8 +23,9 @@ For a **one-step task**, Squawk uses the task's work instead. A task with its ow
 in Plan and moves to Build when files change. A shared worker gets neither stage from files.
 A pull request the task created moves it to Verify until all such pull requests pass checks,
 then Deliver. A merged pull request counts as passed. Squawk ignores a pull request closed
-without a merge. A task in review stays in Verify. If the worktree points at another branch,
-Squawk derives no stage.
+without a merge. If the task created a pull request in another repository, Squawk cannot read
+its checks and keeps the task in Verify. A task in review also stays in Verify. If the worktree
+points at another branch, Squawk derives no stage.
 
 An agent can declare a stage in its [task report](waits.md). The declaration wins until the
 derived stage changes, including a change to no stage. A wait or a step change that leaves

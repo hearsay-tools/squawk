@@ -41,9 +41,9 @@ function heldStatuses(store: Store, forge: Forge, targets: Map<number, string[]>
   }
 }
 
-function targetsOf(store: Store, remote: Forge['remote'], cooling?: Map<number, number>): Map<number, string[]> {
+function targetsOf(store: Store, remote: Forge['remote'], active = working(store), cooling?: Map<number, number>): Map<number, string[]> {
   const targets = new Map<number, string[]>();
-  for (const id of working(store)) {
+  for (const id of active) {
     if (store.claims.runOwnership(id) !== 'held') continue;
     const run = store.getRun(id);
     if (!run || run.stopping) continue;
@@ -121,10 +121,13 @@ class ProjectRefresh {
     return batch;
   }
 
-  private async statuses(forge: Forge, targets: Map<number, string[]>, prs: number[]): Promise<void> {
+  private async statuses(forge: Forge, targets: Map<number, string[]>, prs: number[]): Promise<Set<string> | undefined> {
     const { client, remote } = forge;
     const { store } = this.project;
-    if (!client.refStatus) return heldStatuses(store, forge, targets);
+    if (!client.refStatus) {
+      heldStatuses(store, forge, targets);
+      return;
+    }
     const start = Date.now();
     const answer = await client.refStatus({ prs }, { refresh: true }).catch(() => null);
     if (this.stopped || store.isClosed || !answer?.available || (answer.sync && answer.sync.status !== 'fresh')) return;
@@ -138,23 +141,24 @@ class ProjectRefresh {
       }
       if (state === 'closed' && answer.recheckAfterMs) this.closedUntil.set(number, performance.now() + answer.recheckAfterMs);
     }
+    return active;
   }
 
   private async refresh(): Promise<void> {
     const { store, root } = this.project;
     const forge = await this.resolve(root).catch(() => null);
     if (!forge || !this.wanted()) return;
-    const candidates = targetsOf(store, forge.remote, this.closedUntil);
+    const candidates = targetsOf(store, forge.remote, working(store), this.closedUntil);
     const prs = this.batch(candidates);
     if (!prs.length) return;
-    await this.statuses(forge, candidates, prs);
-    if (this.wanted()) await this.checks(forge, prs);
+    const active = await this.statuses(forge, candidates, prs);
+    if (this.wanted()) await this.checks(forge, prs, active);
   }
 
-  private async checks({ client, remote }: Forge, prs: number[]): Promise<void> {
+  private async checks({ client, remote }: Forge, prs: number[], afterStatus?: Set<string>): Promise<void> {
     if (!client.checks) return;
     const { store } = this.project;
-    const targets = targetsOf(store, remote);
+    const targets = targetsOf(store, remote, afterStatus);
     const batch = prs.filter(number => targets.has(number));
     if (!batch.length) return;
     const start = Date.now();
