@@ -1,3 +1,4 @@
 [
-  { "name": "template", "repository": "hearsay-tools/squawk-plugin-template", "commit": "08ee97646678688fe946ea52bb0439c04249f8f2" }
+  { "name": "template", "repository": "hearsay-tools/squawk-plugin-template", "commit": "08ee97646678688fe946ea52bb0439c04249f8f2" },
+  { "name": "acp", "repository": "hearsay-tools/squawk-plugin-acp", "commit": "847ce5623cca7ea87b655799d3576ed8624078ec" }
 ]
