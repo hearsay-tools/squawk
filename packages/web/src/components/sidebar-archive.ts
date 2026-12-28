@@ -40,21 +40,21 @@ export async function undoArchive(
   ids: readonly string[],
   pinnedIds: readonly string[],
   title?: string,
-  again?: () => void,
+  again?: (missing: string[]) => void,
 ): Promise<boolean> {
   const pinned = new Set(pinnedIds)
-  let back = 0
+  const missing = new Set(ids)
   const results = await settleAll(ids, async id => {
     await archiveRun(runAddress(id, address), false)
-    back += 1
+    missing.delete(id)
     if (pinned.has(id)) await pinRun(runAddress(id, address), true)
   })
   const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
   if (!failed) return true
   const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
-  const allBack = back === ids.length
+  const allBack = missing.size === 0
   toast(title === undefined ? reason : `${title}: ${reason}`, {
-    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: again } } : {}),
+    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: () => again([...missing]) } } : {}),
   })
   return allBack
 }

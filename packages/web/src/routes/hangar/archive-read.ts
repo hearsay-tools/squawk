@@ -67,21 +67,25 @@ async function refresh(client: QueryClient, groups: readonly Group[]) {
   ])
 }
 
+async function undoGroups(client: QueryClient, groups: (Group & { pinned: string[] })[]) {
+  await Promise.all(groups.map(group => undoArchive(group.address, group.ids, group.pinned, group.label,
+    ids => void undoGroups(client, [{ ...group, ids }]))))
+  await refresh(client, groups)
+}
+
 async function archiveRead(client: QueryClient, rows: readonly TaskRowModel[]) {
   const answers = await Promise.all(byOwner(rows).map(archiveGroup))
   const taken = answers.filter(answer => answer.ids.length > 0)
   const failures = answers.flatMap(answer => answer.failure ? [answer.failure] : [])
-  const undo = async () => {
-    await Promise.all(taken.map(({ address, ids, pinned, label }) => undoArchive(address, ids, pinned, label)))
-    await refresh(client, taken)
-  }
   const count = taken.reduce((sum, group) => sum + group.ids.length, 0)
-  const message = count ? archivedToastMessage({ count }) : 'No results archived'
-  toast(failures.length ? `${message}. Archive read results failed on ${failures.join('; ')}` : message, {
+  const success = count ? archivedToastMessage({ count }) : ''
+  const failure = failures.length ? `Archive read results failed on ${failures.join('; ')}` : ''
+  toast([success, failure].filter(Boolean).join('. ') || 'No results archived', {
     tone: failures.length ? 'danger' : 'default',
-    ...(count ? { action: { label: 'Undo', onAction: () => void undo() } } : {}),
+    ...(count ? { action: { label: 'Undo', onAction: () => void undoGroups(client, taken) } } : {}),
   })
-  await refresh(client, answers.filter(answer => !answer.failure || answer.ids.length > 0))
+  // The host may have taken the tasks even if its answer never arrived.
+  await refresh(client, answers)
 }
 
 /** Both pages pass their filtered rows, never their unfiltered counts or the whole project. */

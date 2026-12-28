@@ -145,7 +145,7 @@ export function mountAllTasks(fixture: AllTasksFixture) {
   const onRender = vi.fn()
   render(
     <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/finished']}><SidebarOriginProvider>
-      <Profiler id="all-tasks" onRender={onRender}><WorkspaceFinishedRoute /></Profiler><Toaster />
+      <Profiler id="all-tasks" onRender={onRender}><main data-slot="main"><WorkspaceFinishedRoute /></main></Profiler><Toaster />
     </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
   )
   return { client, requests, onRender }

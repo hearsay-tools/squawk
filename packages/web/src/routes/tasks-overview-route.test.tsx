@@ -538,14 +538,16 @@ describe('ProjectFinishedRoute — wired to the app', () => {
   })
 
   it('keeps query and rows on archive failure and exposes a retryable action', async () => {
-    renderApp([run({ id: 'failure', title: 'Keep me' })])
+    const rows = [run({ id: 'failure', title: 'Keep me' })]
+    renderApp(rows)
     await waitFor(() => expect(tableRow('failure')).not.toBeNull())
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'Keep' } })
     fetchMock.mockImplementation(async input => String(input).replace('?archived=recent', '').endsWith('archive-finished')
       ? json({ error: 'Archive unavailable. Try again.' }, 503)
-      : json([]))
+      : json(String(input).includes('/run-summaries') ? rows : []))
     fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
     expect(await screen.findByText(/Archive unavailable. Try again./)).not.toBeNull()
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/run-summaries')).length).toBeGreaterThan(1))
     expect(tableRow('failure')).not.toBeNull()
     expect((screen.getByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement).value).toBe('Keep')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Archive read results 1' }).hasAttribute('disabled')).toBe(false))

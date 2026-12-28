@@ -207,6 +207,41 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(find('two')?.pinned).toBe(true)
   })
 
+  it('reads the list again after losing an archive response and never offers a guessed Undo', async () => {
+    startCockpit([task('lost', 'Lost answer', 8, { seenAt: SEEN })])
+    open(name)
+    gate = () => {
+      patch('lost', undefined, { archived: true })
+      return jsonResponse({ error: 'Response lost' }, 503)
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 1' }))
+    const notice = await screen.findByText(/Response lost/)
+    await waitFor(() => expect(places('lost')).toBe(0))
+    expect(notice.textContent).not.toContain('No results archived')
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  })
+
+  it('retries a refused bulk Undo only for the task still missing and restores its pin', async () => {
+    startCockpit(['one', 'two'].map(id => task(id, id, 8, { seenAt: SEEN, pinned: id === 'two' })))
+    open(name)
+    gate = () => {
+      for (const id of ['one', 'two']) patch(id, undefined, { archived: true, pinned: false })
+      return jsonResponse({ archived: 2, ids: ['one', 'two'], pinnedIds: ['two'] })
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 2' }))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    gate = url => url.endsWith('/two/archive') ? jsonResponse({ error: 'Not now' }, 409) : undefined
+    fireEvent.click(undo)
+    const failure = (await screen.findByText(/Not now/)).closest<HTMLElement>('[data-slot="toast"]')!
+    await waitFor(() => expect(places('one')).toBe(1))
+    expect(places('two')).toBe(0)
+    gate = undefined
+    fireEvent.click(within(failure).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(places('two')).toBe(1))
+    expect(posts().slice(1)).toEqual(['one/archive', 'two/archive', 'two/archive', 'two/pin'].map(path => `/p/acme/runs/${path}`))
+    expect(find('two')?.pinned).toBe(true)
+  })
+
   it('leaves the unsent note of a result read elsewhere in its frame through bulk archive and Undo', async () => {
     startCockpit([failed()])
     const page = open(name)

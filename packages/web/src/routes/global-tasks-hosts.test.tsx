@@ -143,6 +143,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       },
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 1001' }))
+    expect(document.querySelector('[data-slot="task-list-items"][data-virtualized="true"]')).toBeTruthy()
     await waitFor(() => expect(batches).toHaveLength(1))
     expect(batches[0]).toHaveLength(1000)
     const first = batches[0]![0]!
