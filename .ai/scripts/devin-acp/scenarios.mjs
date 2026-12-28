@@ -11,6 +11,7 @@ const FORMS = { elicitation: { form: {} } };
 const SUBAGENTS = { _meta: { 'cognition.ai/subagentSupport': true } };
 const MCP = [{ name: 'squawk', command: process.execPath, args: [fileURLToPath(new URL('./mcp-server.mjs', import.meta.url))], env: [] }];
 const command = line => `Use your shell tool to run exactly this command and nothing else: ${line}\nThen reply with the single word DONE.`;
+export const shellQuote = value => `'${String(value).replace(/'/g, "'\\''")}'`;
 
 const updateOf = frame => frame.method === 'session/update' ? frame.params.update : undefined;
 const isToolCall = frame => updateOf(frame)?.sessionUpdate === 'tool_call';
@@ -105,7 +106,7 @@ export const SCENARIOS = {
       let settled = false;
       const running = prompt(client, id, `Use your shell tool in the foreground (wait for it to finish; do not background it, set timeout to 60000) to run exactly this command and nothing else: sleep ${ctx.marker}\nThen reply with the single word DONE.`).finally(() => { settled = true; });
       ctx.note('command started', Boolean(await client.waitFor(isToolCall)));
-      await delay(2_000);
+      await delay(2_000); // bound: let the foreground sleep start before sending session/cancel
       ctx.note('prompt active before cancel', !settled);
       const asked = performance.now();
       client.notify('session/cancel', { sessionId: id });
@@ -139,7 +140,7 @@ export const SCENARIOS = {
       const answered = [];
       const first = prompt(client, id, command('sleep 8 && echo slept')).then(response => { answered.push('first'); return response; });
       await client.waitFor(isToolCall);
-      await delay(1_500);
+      await delay(1_500); // bound: let sleep 8 get underway before sending the mid-turn prompt
       const steered = client.frames.length;
       const second = prompt(client, id, 'Also add the word PINEAPPLE to your final reply.').then(response => { answered.push('second'); return response; });
       const [one, two] = await Promise.all([first, second]);
@@ -173,7 +174,7 @@ export const SCENARIOS = {
       const idle = client.frames.length;
       ctx.note('update after the turn', Boolean(await client.waitFor(frame => updateOf(frame) !== undefined, { from: idle, timeoutMs: 40_000 })));
       ctx.note('permission after the turn', Boolean(await client.waitFor(isPermission, { from: idle, timeoutMs: 25_000 })));
-      await delay(8_000);
+      await delay(8_000); // bound: allow the woken post-turn command to finish writing woke.txt
       ctx.note('command ran after the turn', existsSync(join(ctx.cwd, 'woke.txt')));
     });
   } },
@@ -184,7 +185,7 @@ export const SCENARIOS = {
       ctx.note('prompt', outcome(await prompt(client, id, `Start this shell command in the background and do not wait for it: sleep ${ctx.marker}\nThen reply DONE.`)));
       ctx.note('command running before close', ctx.running(`sleep ${ctx.marker}`));
     });
-    await delay(1_000);
+    await delay(1_000); // bound: wait after stdin close to see whether the background sleep survived
     ctx.note('command running after close', ctx.running(`sleep ${ctx.marker}`));
   } },
 
@@ -202,7 +203,7 @@ export const SCENARIOS = {
       ctx.note('prompt', outcome(response));
       const idle = client.frames.length;
       await client.waitFor(frame => updateOf(frame)?.sessionUpdate === 'agent_message_chunk', { from: idle, timeoutMs: 45_000 });
-      await delay(5_000);
+      await delay(5_000); // bound: allow trailing post-turn subagent updates to flush
       ctx.note('updates after the turn', count(client, frame => updateOf(frame) !== undefined, idle));
       ctx.note('permission requests', count(client, isPermission));
       ctx.note('child command ran', existsSync(join(ctx.cwd, 'child.txt')));
@@ -297,7 +298,7 @@ export const SCENARIOS = {
     const script = join(ctx.cwd, '..', 'hook.mjs');
     writeFileSync(log, '');
     writeFileSync(script, `import { appendFileSync, readFileSync } from 'node:fs';\nconst raw = readFileSync(0, 'utf8');\nconst event = JSON.parse(raw);\nappendFileSync(process.argv[2], JSON.stringify(event) + '\\n');\nif (event.tool_name === 'exec' && raw.includes('blocked')) process.exit(2);\n`);
-    const entry = [{ matcher: '', hooks: [{ type: 'command', command: `"${process.execPath}" "${script}" "${log}"`, timeout: 10 }] }];
+    const entry = [{ matcher: '', hooks: [{ type: 'command', command: `${shellQuote(process.execPath)} ${shellQuote(script)} ${shellQuote(log)}`, timeout: 10 }] }];
     write(ctx.cwd, '.devin/hooks.v1.json', JSON.stringify({ PreToolUse: entry, SessionStart: entry }));
     await session(ctx, { capabilities: SUBAGENTS }, async (client, id) => {
       await setMode(client, id, 'bypass');
