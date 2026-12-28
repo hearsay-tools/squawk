@@ -306,7 +306,8 @@ it('peeks at a pending permission read-only and restores focus without answering
 it('does not claim the workspace is clear when a project could not be read', async () => {
   const url = await open('partial')
   browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Could not read 1 project')`)
-  expect(browser.evaluate(`document.querySelector('${page}').innerText`)).not.toContain('Clear skies')
+  expect(browser.text('h1')).toBe('Tower is not complete')
+  expect(browser.count('[role="region"][aria-label="No remaining decisions"]')).toBe(0)
   expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
   expect(browser.url()).toBe(url)
@@ -453,12 +454,12 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
   browser.waitForFunction(`location.pathname === '/p/${project}/tasks/00000000-0000-4000-8000-000000000001' && document.body.innerText.includes('Radar task 0801')`)
 }, 60_000)
 
-it('never shows the radar or Clear skies when workspace config fails to load', async () => {
+it('shows an incomplete Tower instead of the radar when workspace config fails to load', async () => {
   await openRadar('project', { runningCount: 2, workspaceMax: 4, configError: true })
   browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
   expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
-  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Clear skies')
+  expect(browser.text('h1')).toBe('Tower is not complete')
 })
 
 it.each([[1440, 1000], [360, 640]] as const)('plots 16 running and 12 holding radar dots without overlap or clipping at %i × %i in both themes', async (width, height) => {

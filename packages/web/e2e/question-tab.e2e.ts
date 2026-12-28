@@ -592,12 +592,38 @@ describe('the Needs you tab', () => {
     })
     browser.press('ArrowUp')
     browser.waitForFunction(`${outline} === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('${first}')).boxShadow !== 'none'`)
-    browser.press('Enter')
-    routeShown(livePage)
-    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
-    browser.press('Enter')
-    browser.waitForStable(`window.__cezIdle === true`, { holdMs: 200 })
-    expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="user-bubble"]')].filter(el => el.textContent.includes(${JSON.stringify(label)})).length`)).toBe(1)
+    // Hold the real answer before the server can replace the question with Session.
+    browser.evaluate(`(() => {
+      const send = window.fetch;
+      const gate = new Promise(resolve => { window.releaseAnswer = resolve });
+      window.answerPosts = 0;
+      window.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+        if ((init?.method ?? input.method) === 'POST' && path.includes('/runs/${livePage}/') &&
+            (path.endsWith('/submit') || path.endsWith('/messages'))) {
+          window.answerPosts++;
+          await gate;
+        }
+        return send(input, init);
+      };
+      window.restoreFetch = () => { window.fetch = send };
+    })()`)
+    try {
+      browser.press('Enter')
+      browser.waitForFunction(`window.answerPosts > 0 && document.querySelector('${first}')?.disabled`)
+      expect(browser.evaluate(`document.activeElement === document.querySelector('${list}')`)).toBe(true)
+      // Pending clears the mark. Try to mark and activate the first option again.
+      browser.press('ArrowDown')
+      browser.press('Enter')
+      expect(waitForSettledSample(browser, `window.answerPosts`, undefined, list)).toBe(1)
+      browser.evaluate('window.releaseAnswer()')
+      routeShown(livePage)
+      browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
+      expect(browser.evaluate('window.answerPosts')).toBe(1)
+      expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="user-bubble"]')].filter(el => el.textContent.includes(${JSON.stringify(label)})).length`)).toBe(1)
+    } finally {
+      browser.evaluate('window.releaseAnswer(); window.restoreFetch()')
+    }
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBeNull()
   })
 
@@ -679,6 +705,29 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`location.pathname === ${JSON.stringify(path(WAITING))} && document.querySelector('[data-slot="ask-origin"]') !== null`)
     browser.waitForValue(`document.activeElement === document.querySelector('[data-slot="ask-origin"]')`,
       (value): value is true => value === true, { failure: 'Session did not focus the place the question was asked' })
+  })
+
+  it('stacks the origin label on two lines in a question header narrower than 360 px', () => {
+    open(WAITING, 360, 640, 'off', 'needs-you')
+    routeShown(WAITING, 'needs-you')
+    const origin = `${VIEW_CARD} [data-slot="ask-header"][data-compact] [data-slot="ask-show-origin"]`
+    browser.waitForFunction(`document.querySelector('${origin}') !== null`)
+    browser.evaluate(`document.querySelector('${origin}').scrollIntoView({ block: 'center' })`)
+    expect(waitForSettledSample(browser, `(() => {
+      const button = document.querySelector('${origin}');
+      const dock = button.closest('[data-slot="action-view-card"]');
+      const header = button.closest('[data-slot="ask-header"]');
+      const box = button.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const lines = [...text.getClientRects()].filter(rect => rect.width && rect.height);
+      return {
+        narrow: dock.clientWidth < 360,
+        label: button.textContent.trim(),
+        lines: new Set(lines.map(rect => rect.top)).size,
+        fits: lines.every(rect => rect.top >= box.top && rect.bottom <= box.bottom) && header.scrollWidth <= header.clientWidth,
+      };
+    })()`, undefined, origin)).toEqual({ narrow: true, label: 'Where asked', lines: 2, fits: true })
   })
 
   it('walks the tab at 390 px: Needs you tab is reachable without scrolling, Context opens the view, and the footer is reachable', () => {
