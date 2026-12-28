@@ -7,7 +7,7 @@ import {
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { GITHUB_PAGE_SIZE, githubSideExhausted } from '@/api/github-pages'
-import { isOwnedWorker } from '@/lib/task-groups'
+import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 import { taskReferences } from '@/lib/tasks-table'
 
 /**
@@ -168,11 +168,12 @@ export function issueNumbersWithTask(
 }
 
 function ownIssueNumbers(run: RunSummary, repo: string | undefined, projectId: string | undefined): number[] {
+  return ownReferences(run, repo, projectId).filter(ref => ref.kind === 'Issue').map(ref => ref.number)
+}
+
+function ownReferences(run: RunSummary, repo: string | undefined, projectId: string | undefined) {
   const own = repo?.toLowerCase()
-  return taskReferences(run, undefined, projectId)
-    .filter((reference) => reference.kind === 'Issue'
-      && (!reference.url || (own !== undefined && repoOfUrl(reference.url) === own)))
-    .map((reference) => reference.number)
+  return taskReferences(run, undefined, projectId).filter(ref => !ref.url || (own !== undefined && repoOfUrl(ref.url) === own))
 }
 
 /** Parent and ordinary task history for an issue, including archived runs. Input is the project's runs
@@ -191,19 +192,22 @@ export function linkedIssueTasks(
     Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
 }
 
-/** The newest live task of each of this repo's issues: non-archived parent tasks, joined by the
- *  rule `linkedIssueTasks` uses. A list row shows this task's state. */
-export function newestIssueTasks(
-  runs: readonly RunSummary[],
-  repo: string | undefined,
-  projectId: string | undefined,
-): Map<number, RunSummary> {
-  const newest = new Map<number, RunSummary>()
+/** A newer result must never hide work still in progress on the same item. */
+export function preferredTask(current: RunSummary | undefined, other: RunSummary): RunSummary {
+  if (!current) return other
+  const finished = isFinishedOrArchived(current)
+  if (finished !== isFinishedOrArchived(other)) return finished ? other : current
+  return Date.parse(other.createdAt) > Date.parse(current.createdAt) ? other : current
+}
+
+/** Join the project's tasks once, not once per row. A task may name several items. */
+export function newestItemTasks(runs: readonly RunSummary[], repo: string | undefined, projectId: string | undefined) {
+  const newest = { issue: new Map<number, RunSummary>(), pr: new Map<number, RunSummary>() }
   for (const run of runs) {
     if (run.archived || isOwnedWorker(run)) continue
-    for (const number of ownIssueNumbers(run, repo, projectId)) {
-      const current = newest.get(number)
-      if (!current || Date.parse(run.createdAt) > Date.parse(current.createdAt)) newest.set(number, run)
+    for (const { kind, number } of ownReferences(run, repo, projectId)) {
+      const tasks = kind === 'PR' ? newest.pr : newest.issue
+      tasks.set(number, preferredTask(tasks.get(number), run))
     }
   }
   return newest

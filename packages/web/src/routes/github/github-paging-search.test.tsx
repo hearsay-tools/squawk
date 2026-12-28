@@ -1,5 +1,5 @@
 /** GitHub list paging and cross-state search. */
-import { ISSUE_142, ISSUE_139, PR_137, GITHUB, type SentRequest, jsonResponse, stubFetch, renderAt, rows, detail, expandRow } from './github.testkit'
+import { ISSUE_142, ISSUE_139, PR_137, GITHUB, type SentRequest, jsonResponse, stubFetch, renderAt, rows, detail, rowLink } from './github.testkit'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GithubItem } from '@open-mercato/cezar-api-client'
@@ -310,9 +310,9 @@ describe('cross-state search fallback (#730)', () => {
 
   const searchBox = () => document.querySelector<HTMLInputElement>('[data-slot="gh-search"]')!
   const hits = () => document.querySelector('[data-slot="gh-search-hits"]')
-  /** Open a Found on GitHub row's detail page: its summary, then the summary's Open link. */
+  /** Open a Found on GitHub row's detail page: its item link. */
   const openHit = async (number: string) =>
-    fireEvent.click((await expandRow(number)).querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
+    fireEvent.click(rowLink(number))
 
   it.each(['4507', '#4507'])('searches exact numeric %s despite an open substring match', async (query) => {
     const sent = stubFetch({

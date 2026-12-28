@@ -19,7 +19,7 @@ import { taskItemTabs, taskReferences } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
 import { GitTabLoadError } from '../task-git/git-tab-loading'
-import { ItemStartAction } from '../github/item-start-action'
+import { ItemStartAction, TaskReadNotice } from '../github/item-start-action'
 import { useGithubTasks, useItemTask } from '../github/use-github-row-tasks'
 import { TaskGithubItemLoading } from './task-github-loading'
 
@@ -204,10 +204,12 @@ function ItemLoaded({
   checks: GithubItem['checks']
 }) {
   // This page is the page of its own task, so only another one counts.
-  const task = useItemTask(item, useGithubTasks(repo, run.id))
+  const tasks = useGithubTasks(repo, run.id)
+  const task = useItemTask(item, tasks)
   return (
     // The detail's own padding is the GitHub pane's; nudged so its edge lines up with the header's.
     <div className="min-w-0 px-0.5 md:px-2">
+      <TaskReadNotice tasks={tasks} />
       <GithubItemDetail
         item={item}
         colors={labelColors ?? {}}

@@ -1,13 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { GithubItem } from '@open-mercato/cezar-api-client'
+import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { isNewTaskPanelCovered } from '@/lib/new-task-panel'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 
-import { ItemStartAction } from './item-start-action'
+import { ItemStartAction, RowActions } from './item-start-action'
 import type { GithubRowTask, ItemTaskState } from './use-github-row-tasks'
 
 const open = vi.hoisted(() => vi.fn())
@@ -91,6 +92,53 @@ describe('Start task', () => {
   it('waits for the list of tasks and says so', () => {
     draw('unknown')
     expect(startButton()!.disabled).toBe(true)
-    expect(startButton()!.title).toBe('Waits for the tasks of this project. If a read fails, the page tries again.')
+    expect(startButton()!.title).toBe('Waits for the tasks of this project. If the read fails, use Retry reading tasks.')
   })
+})
+
+describe('one primary action per row', () => {
+  it.each<[string, ItemTaskState, string, boolean]>([
+    ['no task or archived only', null, 'Start task', false],
+    ['not read', 'unknown', 'Start task', false],
+    ['just started', QUEUED, 'Open task', false],
+    ['running', LIVE, 'Open task', false],
+    ['finished', DONE, 'Open task', true],
+  ])('issue with %s', (_case, task, action, menu) => {
+    const { container } = render(<MemoryRouter><RowActions item={ISSUE} task={task} detailPath="/github/issues/5067" /></MemoryRouter>)
+    expect(container.textContent).toBe(action)
+    expect(container.querySelector('button:disabled') !== null).toBe(task === 'unknown')
+    expect(container.querySelector('[aria-haspopup="menu"]') !== null).toBe(menu)
+  })
+
+  it.each<[string, ItemTaskState, boolean, string, boolean]>([
+    ['active beats failure', LIVE, true, 'Open task', false],
+    ['just started', QUEUED, false, 'Open task', false],
+    ['no failure known', null, false, 'Review', false],
+    ['failed or conflicting', null, true, 'Start task', false],
+    ['tasks not read', 'unknown', true, 'Start task', false],
+    ['finished', DONE, false, 'Review', true],
+    ['finished but failing', DONE, true, 'Start task', true],
+  ])('PR: %s', (_case, task, blocked, action, menu) => {
+    const { container } = render(<MemoryRouter><RowActions item={{ ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr }} task={task} blocked={blocked} detailPath="/github/prs/5067" /></MemoryRouter>)
+    expect(container.textContent).toBe(action)
+    expect(container.querySelector('button:disabled') !== null).toBe(task === 'unknown')
+    if (action === 'Review') expect(container.querySelector('a')?.getAttribute('href')).toBe('/github/prs/5067')
+    expect(container.querySelector('[aria-haspopup="menu"]') !== null).toBe(menu)
+  })
+})
+
+it('starts another issue task only from the finished task menu', async () => {
+  render(<MemoryRouter><RowActions item={ISSUE} task={DONE} detailPath="/github/issues/5067" /></MemoryRouter>)
+  fireEvent.keyDown(screen.getByRole('button', { name: /More actions/ }), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Start task' }))
+  await waitFor(() => expect(open).toHaveBeenCalledOnce())
+})
+
+it('links the finished PR task from the menu, not a second start or a merge', async () => {
+  const item = { ...ISSUE, kind: githubItemSchema.shape.kind.enum.pr }
+  render(<MemoryRouter><RowActions item={item} task={DONE} detailPath="/github/prs/5067" /></MemoryRouter>)
+  fireEvent.keyDown(screen.getByRole('button', { name: /More actions/ }), { key: 'Enter' })
+  const menu = await screen.findByRole('menuitem')
+  expect(menu.textContent).toBe('Open task')
+  expect(menu.getAttribute('href')).toBe('/tasks/run-7')
 })

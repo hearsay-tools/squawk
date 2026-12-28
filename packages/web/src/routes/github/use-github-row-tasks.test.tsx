@@ -51,14 +51,14 @@ const started = (item: NewTaskItem, listed: boolean) => act(() => updateNewTaskC
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
 const show = (item: NewTaskItem, except?: string) => renderHook(() => useItemTask(item, useGithubTasks(REPO, except)), { wrapper }).result
 
-it('is the newest live task of an issue, and can start the next one when it is over', async () => {
+it('prefers an unfinished task even when a newer issue task finished', async () => {
   const old = ofIssue('old')
   const done = ofIssue('done', { status: RUN_STATUS.done, createdAt: new Date(Date.UTC(2026, 9, 2)).toISOString() })
   await list(old, done, ofIssue('archived', { archived: true, createdAt: new Date(Date.UTC(2026, 9, 3)).toISOString() }))
   const task = show(ISSUE)
-  expect(task.current).toEqual(shown(done, true))
-  await list(old)
   expect(task.current).toEqual(shown(old, false))
+  await list(done)
+  expect(task.current).toEqual(shown(done, true))
 })
 
 it('does not count the task whose page shows the issue', async () => {
@@ -70,6 +70,7 @@ it('does not count the task whose page shows the issue', async () => {
 it('is unknown for an issue until the list of tasks is read', async () => {
   const task = show(ISSUE)
   expect(task.current).toBe('unknown')
+  expect(show(PR).current).toBe('unknown')
   expect(canStartTask(task.current)).toBe(false)
   await list()
   expect(task.current).toBeNull()
@@ -146,4 +147,35 @@ it('is not the task that started from another item', async () => {
   await list()
   started(PR, false)
   expect(show(ISSUE).current).toBeNull()
+})
+
+it('opens the newest unfinished PR task even after an earlier start in this window', async () => {
+  started(PR, true)
+  const older = run('new', { prNumber: 7 })
+  const latest = run('another', { pullRequestUrl: PR.url, createdAt: new Date(Date.UTC(2026, 9, 2)).toISOString() })
+  const finished = run('done', { prNumber: 7, createdAt: new Date(Date.UTC(2026, 9, 3)).toISOString(), status: RUN_STATUS.done })
+  await list(older, latest, finished)
+  const task = show(PR)
+  expect(task.current).toEqual(shown(latest, false))
+  await list(finished, older)
+  expect(task.current).toEqual(shown(older, false))
+  await list(finished)
+  expect(task.current).toEqual(shown(finished, true))
+})
+
+it('ignores a foreign PR, an archived task and an owned worker', async () => {
+  await list(run('foreign', { pullRequestUrl: 'https://github.com/acme/other/pull/7' }),
+    run('old', { prNumber: 7, archived: true }), run('child', { prNumber: 7, delegation: { role: 'worker', parentRunId: 'old' } as RunRecord['delegation'] }))
+  expect(show(PR).current).toBeNull()
+})
+
+it.each([
+  [RUN_STATUS.queued, false], [RUN_STATUS.running, false], [RUN_STATUS.waiting, false], [RUN_STATUS.review, false],
+  [RUN_STATUS.done, true], [RUN_STATUS.failed, true], [RUN_STATUS.cancelled, true],
+] as const)('shows the task list state for an issue with a %s task', async (status, finished) => {
+  const record = ofIssue('one', { status })
+  await list(record)
+  const task = show(ISSUE).current
+  expect(task).toEqual(shown(record, finished))
+  expect(canStartTask(task)).toBe(finished)
 })

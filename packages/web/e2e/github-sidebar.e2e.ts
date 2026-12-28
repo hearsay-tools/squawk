@@ -172,14 +172,9 @@ const currentJs = (container: string) => `(() => {
   return [...box.querySelectorAll('[data-gh-filter][aria-current="page"]')].map((row) => row.getAttribute('data-gh-filter'));
 })()`
 
-/** Open #`number` from the list: click its row, then the Open link in the summary it opens. Each
- *  click waits for a settled in-view box first: a scroll followed at once by a click races the
- *  virtualized list's layout. */
+/** Wait for the virtual row to settle in view before opening the item. */
 function openRow(browser: AgentBrowser, number: number): void {
-  const open = `[data-slot="gh-row"][data-number="${number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`
   clickInView(browser, `[data-slot="gh-row"][data-number="${number}"]`)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
-  clickInView(browser, open)
 }
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)

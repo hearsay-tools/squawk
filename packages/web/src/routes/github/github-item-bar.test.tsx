@@ -116,3 +116,25 @@ describe('a GitHub item on a desktop', () => {
     expect(link.getAttribute('aria-label')).toBeNull()
   })
 })
+
+it('opens an unfinished task from the PR page even beside a newer finished task', async () => {
+  const active = { ...RUN, prNumber: 137 }
+  const finished = { ...active, id: 'later', createdAt: new Date(Date.UTC(2026, 9, 2)).toISOString(), status: RUN_STATUS.done }
+  stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([summaryOf(finished), summaryOf(active)]) })
+  renderAt('/github/prs/137')
+  await waitFor(() => expect(document.querySelector('[data-action="gh-header-view-task"]')?.getAttribute('href')).toBe('/tasks/run-9'))
+  expect(document.querySelector('[data-action="gh-header-start"]')).toBeNull()
+})
+
+it('keeps Start task off after a refusal and lets the user retry once for the page', async () => {
+  let refused = true
+  stubFetch({ 'GET /api/v1/run-summaries': () => refused ? jsonResponse({ error: 'refused' }, 403) : jsonResponse([]) })
+  renderAt('/github')
+  const retry = await screen.findByRole('button', { name: 'Retry reading tasks' })
+  const starts = () => [...document.querySelectorAll<HTMLButtonElement>('[data-action="gh-row-start"]')]
+  expect(starts().map(button => button.disabled)).toEqual([true, true])
+  expect(starts()[0]!.title).toMatch(/tasks of this project/)
+  refused = false
+  fireEvent.click(retry)
+  await waitFor(() => expect(starts().map(button => button.disabled)).toEqual([false, false]))
+})

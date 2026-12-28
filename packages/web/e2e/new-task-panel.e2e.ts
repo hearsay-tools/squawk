@@ -187,8 +187,8 @@ const start = () => {
   waitForPanel(false)
 }
 /** The task that the shown item links to. It is running, or it is already over. */
-const linkedTask = async (place: 'header' | 'row') => {
-  const id = browser.waitForValue<string>(`document.querySelector('${openTask(place)}')?.getAttribute('href').split('/').pop()`)
+const linkedTask = async (place: 'header' | 'row', row = '') => {
+  const id = browser.waitForValue<string>(`document.querySelector('${row}${openTask(place)}')?.getAttribute('href').split('/').pop()`)
   return getJson<{ id: string; task: string; issueNumber?: number }>(`${baseUrl}/api/v1/runs/${id}`)
 }
 
@@ -218,8 +218,21 @@ it('the issue page scrolls beside the panel, and a task that starts there shows 
   browser.goto(`${baseUrl}${project}/github?filter=all`)
   const row = `[data-slot="gh-row"][data-number="${ISSUE}"]`
   browser.waitForFunction(`document.querySelector('${row}') !== null`)
-  clickInView(browser, row)
-  expect((await linkedTask('row')).id).toBe(task.id)
+  expect((await linkedTask('row', `${row} + [data-slot="gh-row-actions"] `)).id).toBe(task.id)
+}, 90_000)
+
+it('a start from an issue row keeps the list and links that row to the new task', async () => {
+  const actions = '[data-slot="gh-row"][data-number="139"] + [data-slot="gh-row-actions"] '
+  browser.goto(`${baseUrl}${project}/github`)
+  clickInView(browser, `${actions}[data-action="gh-row-start"]`)
+  promptFocused()
+  pathShown(browser, `${project}/github`)
+  browser.fill(prompt, 'Work on the issue from Intake.')
+  start()
+  pathShown(browser, `${project}/github`)
+  const task = await linkedTask('row', actions)
+  expect(task.issueNumber).toBe(139)
+  expect(task.task).toContain('Work on the issue from Intake.')
 }, 90_000)
 
 it('a task that starts from a pull request has the link to it, and its page links to the task', async () => {

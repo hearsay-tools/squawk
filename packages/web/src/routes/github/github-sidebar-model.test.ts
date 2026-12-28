@@ -15,7 +15,7 @@ import {
   githubListNarrows,
   issueNumbersWithTask,
   linkedIssueTasks,
-  newestIssueTasks,
+  newestItemTasks,
   parseGithubFilter,
   rowsFromSearch,
 } from './github-sidebar-model'
@@ -175,12 +175,12 @@ describe('filterCounts', () => {
 })
 
 
-describe('newestIssueTasks', () => {
+describe('newestItemTasks', () => {
   const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString()
   const linked = (over: Record<string, unknown>) => run({ issueNumber: 7, createdAt: day(1), ...over })
 
   it('keeps the newest live parent task of each own-repository issue', () => {
-    const newest = newestIssueTasks([
+    const newest = newestItemTasks([
       linked({ id: 'older' }),
       linked({ id: 'newer', createdAt: day(2) }),
       linked({ id: 'archived', archived: true, createdAt: day(9) }),
@@ -188,7 +188,7 @@ describe('newestIssueTasks', () => {
       linked({ id: 'foreign', issueNumber: undefined, referencedIssueUrl: 'https://github.com/other/repo/issues/7', createdAt: day(9) }),
       linked({ id: 'other-issue', issueNumber: 8 }),
     ], 'acme/demo', 'p1')
-    expect([...newest].map(([number, task]) => [number, task.id])).toEqual([[7, 'newer'], [8, 'other-issue']])
+    expect([...newest.issue].map(([number, task]) => [number, task.id])).toEqual([[7, 'newer'], [8, 'other-issue']])
   })
 })
 

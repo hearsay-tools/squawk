@@ -12,7 +12,7 @@ import type { GithubData, GithubItem, GithubSearchData, HealthResponse, RunRecor
 import { GithubRoute } from './github'
 import { GithubSidebar } from './github-sidebar'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { expandRow } from './github.testkit'
+import { rowLink } from './github.testkit'
 
 /**
  * The GitHub view's sidebar filters (#622) through the real route: URL state, the task join,
@@ -124,12 +124,12 @@ function renderAt(entry: string, extra?: React.ReactNode) {
 
 const numbers = () => [...document.querySelectorAll<HTMLElement>('[data-slot="gh-row"]')].map((row) => Number(row.dataset.number))
 const where = () => screen.getByTestId('where').textContent
-/** The detail link a row's summary opens to. */
+/** The detail link of a row. */
 const openHref = async (number: number) =>
-  (await expandRow(String(number))).querySelector('[data-action="gh-row-open"]')?.getAttribute('href')
-/** Open #`number` from the list: its summary, then the summary's Open link. */
+  rowLink(String(number)).getAttribute('href')
+/** Open #`number` from the list: its item link. */
 const openRowDetail = async (number: number) =>
-  fireEvent.click((await expandRow(String(number))).querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
+  fireEvent.click(rowLink(String(number)))
 function setDesktop(desktop: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: desktop && query === '(min-width: 48rem)', addEventListener() {}, removeEventListener() {} }))
 }

@@ -283,24 +283,15 @@ export const health = (backends: readonly Runner[]): HealthResponse => ({
 })
 
 /** Open item #`number`'s detail page from wherever the route is: Back to the list when a detail
- *  is open, then the row's summary, then its Open link. */
+ *  is open, then its row link. */
 export async function openItem(number: number | string): Promise<void> {
   const back = document.querySelector<HTMLElement>('[data-slot="gh-back"]')
   if (back) {
     fireEvent.click(back)
     await waitFor(() => expect(rows().length).toBeGreaterThan(0))
   }
-  const summary = await expandRow(String(number))
-  fireEvent.click(summary.querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
+  fireEvent.click(rowLink(number))
   await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
 }
 
-/** Click the list row for `number` and return the summary it opens in place. */
-export async function expandRow(number: string): Promise<HTMLElement> {
-  fireEvent.click(document.querySelector<HTMLElement>(`[data-slot="gh-row"][data-number="${number}"]`)!)
-  return waitFor(() => {
-    const summary = document.querySelector<HTMLElement>(`[data-slot="gh-row"][data-number="${number}"] + [data-slot="gh-row-summary"]`)
-    if (!summary) throw new Error(`row #${number} has no open summary`)
-    return summary
-  })
-}
+export const rowLink = (number: string | number) => document.querySelector<HTMLAnchorElement>(`[data-slot="gh-row"][data-number="${number}"]`)!

@@ -99,11 +99,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     browser.waitForFunction(
       `document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`,
     )
-    // A row opens its summary in place; the summary's Open link goes to the detail page.
     clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"]`)
-    const open = `[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
-    clickInView(browser, open)
 
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
     expect(browser.url()).toBe(`${baseUrl}${scoped(`/github/issues/${first.number}`)}`)

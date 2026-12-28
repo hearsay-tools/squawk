@@ -191,11 +191,10 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
 
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     const hit = await waitFor(
-      () => within(hits() as HTMLElement).getByRole('button', { name: new RegExp(CLOSED_ISSUE.title) }),
+      () => within(hits() as HTMLElement).getByRole('link', { name: new RegExp(CLOSED_ISSUE.title) }),
       ROUTE_WAIT,
     )
     fireEvent.click(hit)
-    fireEvent.click(await waitFor(() => hits()!.querySelector<HTMLElement>('[data-action="gh-row-open"]')!, ROUTE_WAIT))
 
     // The destination URL and the hit's detail, from the route that kept the search mounted.
     await waitFor(() => {
@@ -207,11 +206,10 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
     fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back"]')!)
     await waitFor(() => {
       expect(searchBox()?.value).toBe('4507')
-      expect(within(hits() as HTMLElement).getByRole('button', { name: new RegExp(CLOSED_ISSUE.title) })).toBeTruthy()
+      expect(within(hits() as HTMLElement).getByRole('link', { name: new RegExp(CLOSED_ISSUE.title) })).toBeTruthy()
     }, ROUTE_WAIT)
-    // Back lands on the hit it opened, still open.
-    const row = within(hits() as HTMLElement).getByRole('button', { name: new RegExp(CLOSED_ISSUE.title) })
-    expect(row.getAttribute('aria-expanded')).toBe('true')
+    // Back lands on the hit it opened.
+    const row = within(hits() as HTMLElement).getByRole('link', { name: new RegExp(CLOSED_ISSUE.title) })
     expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(row)
   }, TEST_TIMEOUT)
 
@@ -223,11 +221,10 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
 
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     const hit = await waitFor(
-      () => within(hits() as HTMLElement).getByRole('button', { name: new RegExp(MERGED_PR.title) }),
+      () => within(hits() as HTMLElement).getByRole('link', { name: new RegExp(MERGED_PR.title) }),
       ROUTE_WAIT,
     )
     fireEvent.click(hit)
-    fireEvent.click(await waitFor(() => hits()!.querySelector<HTMLElement>('[data-action="gh-row-open"]')!, ROUTE_WAIT))
 
     // The destination URL and the hit's detail, from the route that kept the search mounted.
     await waitFor(() => {
@@ -239,7 +236,7 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
     fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back"]')!)
     await waitFor(() => {
       expect(searchBox()?.value).toBe('4507')
-      expect(within(hits() as HTMLElement).getByRole('button', { name: new RegExp(MERGED_PR.title) })).toBeTruthy()
+      expect(within(hits() as HTMLElement).getByRole('link', { name: new RegExp(MERGED_PR.title) })).toBeTruthy()
     }, ROUTE_WAIT)
   }, TEST_TIMEOUT)
 })

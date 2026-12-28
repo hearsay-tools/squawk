@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetToasts } from '@/components/ui/toaster'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { currentUrl, expandRow, GITHUB, ISSUE_139, ISSUE_142, jsonResponse, renderAt, rows, stubFetch } from './github.testkit'
+import { currentUrl, rowLink, GITHUB, ISSUE_139, ISSUE_142, jsonResponse, renderAt, rows, stubFetch } from './github.testkit'
 
 // The GitHub list's narrows live in the URL (hearsay-tools/squawk#4390): a reload, a copied link
 // and Back keep the search text and the labels.
@@ -74,11 +74,11 @@ describe('GitHub filters in the URL', () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
     renderAt('/github?filter=all&label=auth')
     await waitFor(() => expect(listed()).toEqual(['142']))
-    const summary = await expandRow('142')
-    expect(summary.querySelector('[data-action="gh-row-open"]')?.getAttribute('href'))
+    const link = rowLink(142)
+    expect(link.getAttribute('href'))
       .toBe('/github/issues/142?filter=all&label=auth')
     expect(screen.getByRole('link', { name: /Pull requests ·/ }).getAttribute('href')).toBe('/github/prs')
-    fireEvent.click(summary.querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
+    fireEvent.click(link)
     await waitFor(() => expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href'))
       .toBe('/github?filter=all&label=auth'))
   })

@@ -46,7 +46,7 @@ import {
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { GithubItemBar, useGithubItemBarSlot } from './github-item-bar'
-import { ItemStartAction, StartTaskButton, useStartTask } from './item-start-action'
+import { ItemStartAction, StartTaskButton, TaskReadNotice, useStartTask } from './item-start-action'
 import { useGithubBadges, type GithubBadges } from './use-github-badges'
 import { canStartTask, useGithubTasks, useItemTask, type GithubTasks } from './use-github-row-tasks'
 import {
@@ -65,7 +65,7 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
  * checks badge, drag-to-composer, Start task — with every surface a URL: `/github` (issues), `/github/prs`, `/github/issues/:n`, `/github/prs/:n`.
  *
  * The list is one full-width column inside `TablePage`, like Skills
- * (hearsay-tools/squawk#4417): a row opens a compact summary in place, and the full detail and
+ * (hearsay-tools/squawk#4417): a row links to the item. The full detail and
  * the PR diff are pages of their own with a Back link to the same list. PR rows also carry a
  * compact checks glyph (#400) — the same tones as the detail's `ChecksBadge`, just the symbol.
  *
@@ -121,8 +121,8 @@ export function GithubRoute({
   const saveGithubView = useSaveGithubView()
   const uiState = useUiState()
   const restorePrs = restoresPrs({ index, isDesktop, listInUrl, rememberedView: uiState.data?.githubView })
-  // The one row whose summary is open, by URL; a list opens one row at a time, like Skills.
-  const [expandedUrl, setExpandedUrl] = useState<string | null>(null)
+  // Remember the row across the detail hop, not a scroll offset that depends on the page width.
+  const [returnUrl, setReturnUrl] = useState<string | null>(null)
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
@@ -176,8 +176,8 @@ export function GithubRoute({
     remoteDetail: selection.remoteDetail,
     exactDetail: exact.exactDetail,
   })
-  const expanded = n === undefined
-    ? [...search.items, ...search.searchHits].find((item) => item.url === expandedUrl) ?? null
+  const returning = n === undefined
+    ? [...search.items, ...search.searchHits].find((item) => item.url === returnUrl) ?? null
     : null
   const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, narrows)
   const rows: GithubRowContext = {
@@ -185,8 +185,8 @@ export function GithubRoute({
     filter: linkFilter,
     narrows,
     colors: labelColors,
-    expandedUrl: expanded?.url ?? null,
-    onToggle: (item) => setExpandedUrl((current) => (current === item.url ? null : item.url)),
+    returnUrl: returning?.url ?? null,
+    onOpen: (item) => setReturnUrl(item.url),
     checksMap: badges.checksMap,
     commentsOf: badges.commentsOf,
     tasks,
@@ -215,6 +215,7 @@ export function GithubRoute({
         {/* List, search and badge reads answer after the detail paints: only a failure may
             mount above Back (hearsay-tools/squawk#5607). The list masthead shows freshness. */}
         <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
+        <TaskReadNotice tasks={tasks} />
         <GithubDetailPane
           view={view}
           selected={selected}
@@ -245,6 +246,7 @@ export function GithubRoute({
     >
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
         <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
+        <TaskReadNotice tasks={tasks} />
         <GithubTabs view={view} gh={gh} onSaveView={saveGithubView} />
         <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
@@ -517,9 +519,9 @@ type GithubRowContext = {
   /** The list's narrows (`githubListNarrows`), carried with `filter`. */
   narrows: string
   colors: Record<string, string>
-  /** The row whose summary is open. */
-  expandedUrl: string | null
-  onToggle: (item: GithubItem) => void
+  /** The row to bring into view on return. */
+  returnUrl: string | null
+  onOpen: (item: GithubItem) => void
   checksMap: GithubBadges['checksMap']
   commentsOf: GithubBadges['commentsOf']
   tasks: GithubTasks
@@ -543,8 +545,8 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = 
       filter={rows.filter}
       narrows={rows.narrows}
       colors={rows.colors}
-      expanded={rows.expandedUrl === item.url}
-      onToggle={() => rows.onToggle(item)}
+      returning={rows.returnUrl === item.url}
+      onOpen={() => rows.onOpen(item)}
       checks={resolvedChecks(item, rows.checksMap)}
       comments={rows.commentsOf(item)}
       status={rowReferenceStatus(item, crossState)}
@@ -611,17 +613,16 @@ function GithubListRows({ items, rows, paging }: {
 }) {
   const { setRowsEl, scrollOwner, listEl, scrollOwnerRef, startMargin } = paging
   const virtualizer = useRef<VirtualizerHandle>(null)
-  // Back from a detail page lands on the row it was opened from (the route kept that row open),
+  // Back from a detail page lands on the row it was opened from,
   // not the top of the list. Once per mount, after the virtualizer exists: the shell's own reset
   // to the top runs in a layout effect, before this.
   const revealed = useRef(false)
   useEffect(() => {
     if (revealed.current || !scrollOwner) return
     revealed.current = true
-    const index = items.findIndex((item) => item.url === rows.expandedUrl)
-    // Start, not center: an open summary taller than the view would push its row above it.
+    const index = items.findIndex((item) => item.url === rows.returnUrl)
     if (index >= 0) virtualizer.current?.scrollToIndex(index, { align: 'start' })
-  }, [scrollOwner, items, rows.expandedUrl])
+  }, [scrollOwner, items, rows.returnUrl])
   // The item wrapper carries what the old `ul > li` selectors did: a virtualizer puts
   // its own element around each child, so a sibling selector cannot reach the next row.
   const rendered = items.map((item, index) => (
@@ -704,13 +705,13 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
   searchPayload: GithubSearchData | null
   rows: GithubRowContext
 }) {
-  // A hit sits outside the virtualized rows, so Back reveals its open row by element.
+  // A hit sits outside the virtualized rows, so Back reveals its row by element.
   const list = useRef<HTMLUListElement>(null)
   const revealed = useRef(false)
   useEffect(() => {
     if (revealed.current) return
     revealed.current = true
-    const open = list.current?.querySelector('[data-slot="gh-row"][aria-expanded="true"]')
+    const open = list.current?.querySelector('[data-slot="gh-row"][data-returning="true"]')
     open?.scrollIntoView({ block: 'start' })
   }, [])
   // A hit can be closed or merged and the search payload does not say which, so the hits' number
