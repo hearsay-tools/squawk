@@ -78,6 +78,7 @@ describe('the panel of an item', () => {
     start()
     await started()
     expect(body()).toMatchObject({ workflow: 'quick-task' })
+    await closed()
   })
 })
 

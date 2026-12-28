@@ -192,6 +192,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const {
     draft,
     update,
+    edits,
     clearStarted,
     submissionPending,
     submittingDraft,
@@ -222,7 +223,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     attachmentCount: attachments.length,
     submissionPending,
   })
-  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, update })
+  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
   useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
@@ -245,7 +246,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     clearStarted,
   })
   useFocusAfterRequest(running)
-  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
+  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, hasFiles: attachments.length > 0, update })
 
   const { providers, providersReady } = engine
   const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })

@@ -69,6 +69,8 @@ export function serveRunOn(overrides: {
   providerStatus?: ProviderStatusResponse
   hostPrefix?: string | null
   onCreateRun?: () => Promise<Response>
+  workflows?: () => Promise<Response>
+  uiState?: Record<string, unknown>
 } = {}): Recorded[] {
   const localProjects = overrides.localProjects ?? [makeProject('local-app', 'squawk')]
   const bootProject = overrides.bootProject === undefined ? localProjects[0]?.id ?? null : overrides.bootProject
@@ -109,9 +111,9 @@ export function serveRunOn(overrides: {
     { path: `${apiPrefix}/api/v1/providers/status`, respond: () => answerFixture(overrides.providerStatus ?? PROVIDERS_CONNECTED) },
     { path: `${apiPrefix}/api/v1/models?runner=claude`, respond: () => jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false }) },
     { path: /\/api\/v1\/runner-skills\?runner=/, respond: () => jsonResponse({ runner: 'claude', skills: SKILLS, problems: [], source: 'live' }) },
-    { method: 'GET', path: `${apiPrefix}/api/v1/workflows`, respond: () => jsonResponse(WORKFLOWS) },
+    { method: 'GET', path: `${apiPrefix}/api/v1/workflows`, respond: () => answerFixture(overrides.workflows ?? WORKFLOWS) },
     { path: `${apiPrefix}/api/v1/repo`, respond: () => answerFixture(REPO) },
-    { method: 'GET', path: `${apiPrefix}/api/v1/ui-state`, respond: () => jsonResponse({}) },
+    { method: 'GET', path: `${apiPrefix}/api/v1/ui-state`, respond: () => jsonResponse(overrides.uiState ?? {}) },
     { method: 'PUT', path: `${apiPrefix}/api/v1/ui-state`, respond: ({ body }) => jsonResponse(body ?? {}) },
     { method: 'GET', path: `${apiPrefix}/api/v1/config`, respond: () => jsonResponse(CONFIG) },
     { method: 'GET', path: `${apiPrefix}/api/v1/workspace/config`, respond: () => jsonResponse(WORKSPACE_CONFIG) },

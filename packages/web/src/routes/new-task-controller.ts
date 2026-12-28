@@ -50,7 +50,7 @@ import { githubTaskRef } from '@/lib/github-task'
 import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { useNavigate } from '@/lib/project-router'
 
-import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
+import { linkNotice } from './new-task-prefill'
 import {
   claimMountedDraft,
   clearForeignHostDraftHandoffs,
@@ -114,9 +114,29 @@ type WorkspaceConfigQuery = ReturnType<typeof useWorkspaceConfig>
 type UiStateQuery = ReturnType<typeof useUiState>
 type MountedRef = RefObject<boolean>
 
+/** What the user changed since the form opened. An answer that lands late must not undo it. */
+interface UserEdits {
+  form: boolean
+  text: boolean
+  source: boolean
+  /** The text changed after the last choice of a skill or workflow: its template must not come back. */
+  textAfterSource: boolean
+}
+
 /** A picker with its own runner must not inherit a different draft identity. */
 function linkedRunnerPatch(runner: Runner, account: string | undefined, stored: Runner | null): Partial<NewTaskDraft> {
   return { runner, agentProfile: account || null, ...(runner !== stored ? { model: null, effort: null } : {}) }
+}
+
+function withEdit(edits: UserEdits, patch: Partial<NewTaskDraft>): UserEdits {
+  const text = patch.text !== undefined
+  const source = patch.source !== undefined
+  return {
+    form: true,
+    text: edits.text || text,
+    source: edits.source || source,
+    textAfterSource: text || (edits.textAfterSource && !source),
+  }
 }
 
 export interface PendingHostArrival {
@@ -336,6 +356,7 @@ export function useNewTaskDraft(
   }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, item, urlProjectId])
 
   const userEdited = useRef(false)
+  const edits = useRef<UserEdits>({ form: false, text: false, source: false, textAfterSource: false })
   const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
   useEffect(() => {
@@ -368,6 +389,7 @@ export function useNewTaskDraft(
   const update: DraftUpdate = (patch, byUser = true) => {
     if (!mounted.current || submissionPending.current) return
     userEdited.current = true
+    if (byUser) edits.current = withEdit(edits.current, patch)
     const next = { ...currentDraft.current, ...patch }
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
@@ -416,6 +438,7 @@ export function useNewTaskDraft(
       setArrivalError(ARRIVAL_STORAGE_ERROR)
       return
     }
+    edits.current = withEdit(edits.current, mode === 'replace' ? { text: next.text, source: next.source } : { text: next.text })
     currentDraft.current = next
     setDraft(next)
     // The appended text joins the task that is here, with its files.
@@ -442,6 +465,7 @@ export function useNewTaskDraft(
   return {
     draft,
     update,
+    edits,
     clearStarted,
     submissionPending,
     submittingDraft,
@@ -498,9 +522,10 @@ export function usePromptTemplates(input: {
   draftText: string
   item: NewTaskItem | null
   submissionPending: RefObject<boolean>
+  edits: RefObject<UserEdits>
   update: DraftUpdate
 }) {
-  const { uiState, source, sourcesReady, draftText, item, submissionPending, update } = input
+  const { uiState, source, sourcesReady, draftText, item, submissionPending, edits, update } = input
   const promptTemplates = uiState.data?.promptTemplates
   const templates = useMemo(
     () => normalizePromptTemplates(promptTemplates),
@@ -513,7 +538,8 @@ export function usePromptTemplates(input: {
   useEffect(() => {
     // Wait for the pickers' data: before it lands `source` is still a provisional guess, and
     // auto-applying against it would flash text in for a skill the user may not end up on.
-    if (!sourcesReady || submissionPending.current) return
+    // An answer that lands late changes no text of the user. The next choice of a skill can.
+    if (!sourcesReady || submissionPending.current || edits.current.textAfterSource) return
     const resolved = resolveAutoApply(draftTextRef.current, autoAppliedRef.current, autoText, item ? githubTaskRef(item) : '')
     autoAppliedRef.current = resolved.applied
     if (resolved.text !== draftTextRef.current) update({ text: resolved.text }, false)
@@ -726,12 +752,14 @@ export function useNewTaskDeepLink(input: {
   listUnchecked?: boolean
   sourcesReady: boolean
   skillList: readonly RunnerSkill[]
+  edits: RefObject<UserEdits>
+  hasFiles: boolean
   update: DraftUpdate
 }) {
   const navigate = useNavigate()
   const [pending, setPending] = useState(() => input.deepLink.ref !== '' || input.deepLink.skillPath !== undefined)
   useDeepLinkUrlCleanup(input.search, navigate)
-  usePrefillNotice({ pending, setPending, deepLink: input.deepLink, sourcesReady: input.sourcesReady, listUnchecked: input.listUnchecked, skillList: input.skillList, update: input.update })
+  usePrefillNotice({ pending, setPending, deepLink: input.deepLink, sourcesReady: input.sourcesReady, listUnchecked: input.listUnchecked, skillList: input.skillList, edits: input.edits, hasFiles: input.hasFiles, update: input.update })
 }
 
 /**
@@ -749,9 +777,13 @@ function useDeepLinkUrlCleanup(search: URLSearchParams, navigate: Navigate) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+const isPromptOrNothingFocused = () =>
+  document.activeElement === document.body || document.activeElement instanceof HTMLTextAreaElement
+
 /**
  * The prefill toast waits for the pickers' data: whether the skill exists decides the
- * wording. An unknown skill with a linked ref puts that intent into the text for quick-task.
+ * wording. An unknown skill with a linked ref puts that intent into the text for quick-task,
+ * unless the user changed the text or chose a skill first.
  * Without a ref, the warning leaves the saved draft untouched.
  */
 function usePrefillNotice(input: {
@@ -761,23 +793,22 @@ function usePrefillNotice(input: {
   deepLink: NewTaskParams
   sourcesReady: boolean
   skillList: readonly RunnerSkill[]
+  edits: RefObject<UserEdits>
+  hasFiles: boolean
   update: DraftUpdate
 }) {
   const { pending, sourcesReady, deepLink } = input
   useEffect(() => {
     if (!pending || !sourcesReady) return
     input.setPending(false)
-    const unknownSkill =
+    const unknown =
       !input.listUnchecked && deepLink.skill !== '' && !sourceExists({ source: 'skill', ref: deepLink.skill,
         ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) }, input.skillList, [])
-        ? deepLink.skill
-        : ''
-    if (unknownSkill !== '' && deepLink.ref !== '') {
-      // `null` is the quick-task run, and needs no catalog lookup to say so.
-      input.update({ text: unknownSkillPrefillText(deepLink.skill, deepLink.ref), source: null })
-    }
-    const { message, tone } = prefillToast(unknownSkill, deepLink.ref !== '')
-    toast(message, { tone })
+    const { patch, notice } = linkNotice(deepLink, unknown, input.edits.current)
+    if (patch !== null) input.update(patch, false)
+    if (notice !== null) toast(notice.message, { tone: notice.tone })
+    // In a form that the user works in, the next Space or Enter would start the task.
+    if (input.edits.current.form || input.hasFiles || !isPromptOrNothingFocused()) return
     // Focus the Start button so a bare Enter submits the reviewed form.
     document
       .querySelector<HTMLButtonElement>(

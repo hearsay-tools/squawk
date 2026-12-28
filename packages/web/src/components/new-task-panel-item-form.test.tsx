@@ -112,6 +112,7 @@ it.each([['Shift+Enter', { shiftKey: true }, 0], ['Ctrl+Enter', { ctrlKey: true 
   await act(async () => { fireEvent.keyDown(textarea(), { key: 'Enter', ...keys }) })
   if (count > 0) await started()
   expect(starts()).toHaveLength(count)
+  if (count > 0) await closed()
 })
 
 describe('the reload of the page on an update', () => {
