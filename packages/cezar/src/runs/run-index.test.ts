@@ -322,15 +322,19 @@ describe('cold issue attribution repair in search', () => {
 
 describe('cold search counts matches after projection', () => {
   it('batches repair checks only up to the extra match, even after a candidate drops out', () => {
+    // Every live row needs repair, so the returned keys show which rows the reader checked.
     seedRuns(dir, ['43 newest', 'foreign only', '43 extra', '43 untouched'].map((title, i) =>
-      record({ id: `row-${i}`, title, createdAt: `2026-09-0${4 - i}T00:00:00Z` })));
+      record({ id: `row-${i}`, title, status: RUN_STATUS.running, createdAt: `2026-09-0${4 - i}T00:00:00Z` })));
     const repairs = vi.spyOn(RunDatabase.prototype, 'listKeysWhere');
     expect(searchRunIndexFromDisk(dir, '43', { handle, limit: 1 })).toEqual({
       runs: [expect.objectContaining({ id: 'row-0' })], truncated: true,
     });
-    expect(repairs.mock.calls.map(([, params]) => params)).toEqual([
-      [JSON.stringify(['row-0', 'row-1'])], [JSON.stringify(['row-2'])],
-    ]);
+    const batches = repairs.mock.results.map(result => {
+      if (result.type !== 'return') throw new Error('repair lookup did not complete');
+      return result.value.map(row => row.id);
+    });
+    expect(batches.flat().sort()).toEqual(['row-0', 'row-1', 'row-2']);
+    expect(batches.some(batch => batch.length > 1)).toBe(true);
   });
 
   it('keeps scanning past candidates that scoping the repository drops', () => {

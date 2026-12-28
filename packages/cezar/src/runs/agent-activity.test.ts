@@ -109,14 +109,18 @@ describe('foreign scratch after a project move', () => {
       using inner = vi.spyOn(store.taskExecutions.scopes, 'spawnScope').mockReturnValue({
         command: (file, args) => [file, [...args]], started: vi.fn(),
       });
-      const first = new ScratchActivity(store.taskExecutions, id, randomUUID());
+      const firstGeneration = randomUUID();
+      const first = new ScratchActivity(store.taskExecutions, id, firstGeneration);
       first.hold(scratch);
       const scope = store.taskExecutions.spawnScope(id)!;
       const attempt = spawnWithEvidence(scope, () => new ChildProcess());
+      const firstRecord = () => JSON.parse(readFileSync(join(scratch, '.cez-active-' + firstGeneration), 'utf8'));
+      expect(firstRecord().pending).toHaveLength(1);
       const generation = randomUUID();
       const second = new ScratchActivity(store.taskExecutions, id, generation);
       second.hold(scratch);
       attempt.started(2147483647);
+      expect(firstRecord()).toMatchObject({ children: [2147483647], pending: [] });
       first.release();
       expect(inner).toHaveBeenCalledOnce();
       expect(ScratchActivity.current(store.taskExecutions, id)).toBe(second);

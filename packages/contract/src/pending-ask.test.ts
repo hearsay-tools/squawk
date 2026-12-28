@@ -110,7 +110,9 @@ const transcripts: Array<{
 
 describe('the pending ask', () => {
   describe.each(transcripts)('for $name', ({ events: entries, steps, request, cards }) => {
-    const build = () => structuredClone(entries).map((event, index) => ({ ...event, seq: index + 1 }));
+    // Read fresh transcript data so a projection cannot mutate its own expected questions.
+    const transcript = JSON.stringify(entries.map((event, index) => ({ ...event, seq: index + 1 })));
+    const build = (): RunEvent[] => JSON.parse(transcript);
     const expected = steps.at(-1);
 
     it('folds to the facts the transcript index kept, and to the same object on the fold step by step', () => {
