@@ -329,6 +329,7 @@ it('hides the side column and its focus targets below 1100px of page width', asy
 it('balances wide Tower gutters and gives the decision more room than the radar', async () => {
   await open('capture', 1726, 1000)
   browser.waitForFunction(`document.querySelector('${expanded}')?.checkVisibility()`)
+  browser.recordLayout('wide-tower', { page: '.tower-page', columns: '.tower-columns', card: expanded, side: '.tower-side' })
   expect(browser.evaluate(`(() => {
     const page = document.querySelector('.tower-page').getBoundingClientRect();
     const columns = document.querySelector('.tower-columns').getBoundingClientRect();
@@ -414,6 +415,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
   }
 
+  browser.recordLayout('calm-tower', { page: '.tower-page', heading: 'h1', dial: '[data-slot="tower-scope-dial"]' })
   expect(Math.abs(metrics.dialW - 304)).toBeLessThanOrEqual(1)
   expect(Math.abs(metrics.dialH - 304)).toBeLessThanOrEqual(1)
   expect(metrics.ariaHidden).toBe('true')
