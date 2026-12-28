@@ -515,7 +515,7 @@ export type ArchivedPages = {
 const ARCHIVED_SEARCH_DEBOUNCE_MS = 150
 
 /**
- * The archive's reach past the run list's window (#864). The list carries the newest
+ * The archive's reach past the run list's window (hearsay-tools/squawk#864). The list carries the newest
  * `ARCHIVED_WINDOW` archived tasks; when it holds that many there may be older ones, so the page
  * reads the server's pages (the first one overlaps the window, which is what lets the next one
  * add rows rather than repeat them). A search in the archive asks the server too, debounced, since

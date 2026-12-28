@@ -555,7 +555,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
 })
 
 describe('TasksOverview — pinned tasks (#935)', () => {
-  it('sorts pinned rows to the top of the read list, as the sidebar does (#811)', () => {
+  it('sorts pinned rows to the top of the read list, as the sidebar does (hearsay-tools/squawk#811)', () => {
     const onTogglePin = vi.fn()
     renderOverview({
       runs: [
