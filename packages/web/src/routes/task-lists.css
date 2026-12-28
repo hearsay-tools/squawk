@@ -105,19 +105,13 @@
   contain-intrinsic-block-size: auto 63px;
 }
 
-/* Reserve room for the Finished total so Archived stays put when the list arrives. */
-[data-slot="tasks-view-tabs"] [data-view="active"] {
-  flex: 0 0 8em;
-  justify-content: flex-start;
-}
-
 :is([data-route="finished"], [data-route="global-finished"]) [data-slot="page-shell-header-eyebrow"] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* The tabs sit below the title and actions at every width. */
+/* Keep the title and the primary action on the same line. */
 @media (min-width: 768px) {
   [data-route="finished"] [data-slot="page-shell-header-row"],
   [data-route="global-finished"] [data-slot="page-shell-header-row"] {

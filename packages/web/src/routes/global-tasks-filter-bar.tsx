@@ -63,10 +63,12 @@ export function useQueryDraft(query: string, send: (query: string) => void) {
 export function FiltersToggleButton({
   open,
   narrowing,
+  label = 'Filters',
   onClick,
 }: {
   open: boolean
   narrowing: number
+  label?: string
   onClick: () => void
 }) {
   return (
@@ -84,7 +86,7 @@ export function FiltersToggleButton({
       onClick={onClick}
     >
       <SlidersHorizontalIcon aria-hidden="true" />
-      <span className="max-md:sr-only">Filters</span>
+      <span className="max-md:sr-only">{label}</span>
       {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
     </Button>
   )
@@ -176,7 +178,7 @@ export function FilterBar({
   onClearFacet: (facet: FacetId) => void
   onClearAll: () => void
   groupBy: GroupBy
-  onGroupByChange: (next: GroupBy) => void
+  onGroupByChange?: ((next: GroupBy) => void) | undefined
   projects: readonly ProjectListEntry[]
   /** Saved remote hosts on root All tasks; empty hides the Host facet completely. */
   hosts?: readonly { id: string; label: string }[]
@@ -287,7 +289,7 @@ export function FilterBar({
           options={workflowOptions}
           emptyLabel="No tasks to filter"
         />
-        <div data-slot="group-controls" className="flex flex-wrap items-center gap-2"><span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+        {onGroupByChange && <div data-slot="group-controls" className="flex flex-wrap items-center gap-2"><span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
         <span className="text-xs font-medium text-soft-foreground">Group by</span>
         {/* Pressing the pressed one releases it — see `toggleGroupBy`, which is why there is
             no "None" button to hunt for. */}
@@ -297,7 +299,7 @@ export function FilterBar({
           value={groupBy}
           options={GROUP_BY_OPTIONS}
           onChange={(picked) => onGroupByChange(toggleGroupBy(groupBy, picked))}
-        /></div>
+        /></div>}
         {canReset({ filters, groupBy }) ? (
           <button
             type="button"
@@ -345,7 +347,7 @@ export function FilterBar({
           <Link to="/settings/global/projects" className="font-medium text-accent-text hover:underline">
             {controlLocation('projects')}
           </Link>{' '}
-          to group their tasks together here.
+          {onGroupByChange ? 'to group their tasks together here.' : 'to filter their results together here.'}
         </p>
       )}
     </div>

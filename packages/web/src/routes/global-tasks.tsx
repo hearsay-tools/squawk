@@ -76,7 +76,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const { filters, metrics, originsKnown, projects, remote, setQueryDraft, taskFilters, taskTableColumns, view } = data
   const now = useNow(30_000)
   const { tasks, visible, rows, allUnread, shownUnread, sections } = useWorkspaceRows(data, now)
-  const { tabCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
+  const { viewCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
   const truncated = useTruncatedProjects(data)
   const unreadProjects = useUnreadProjects(data)
   const unreadable = data.index.data?.unread
@@ -110,7 +110,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
       pending: awaitingFirstAnswer(projects),
     },
     newTaskTo: newTaskProject === null ? null : scopeTo(newTaskProject ?? 'default', '/new'),
-    tabCounts,
+    viewCounts,
     count: {
       text: `${visible.length} of ${tasks.length}${truncated.length > 0 ? ' loaded' : ''}`,
       quiet: !filtered && truncated.length === 0,
@@ -142,7 +142,8 @@ function useWorkspaceFinishedSource(): FinishedSource {
       toggle: (
         <FiltersToggleButton
           open={data.filterDetailsOpen}
-          narrowing={data.narrowing}
+          label={view === 'active' ? 'Filter' : 'Filters'}
+          narrowing={data.narrowing + Number(view === 'active' && origin !== 'all')}
           onClick={() => data.setFilterDetailsOpen((open) => !open)}
         />
       ),
@@ -221,7 +222,7 @@ function useWorkspaceRows(
       }),
     [runners.data, today, metrics.tokens, metrics.cost],
   )
-  const listed = React.useMemo(() => visible.filter((task) => resultPlace(task.run) !== 'unread'), [visible])
+  const listed = React.useMemo(() => visible.filter((task) => resultPlace(task.run) === (view === 'archived' ? 'archive' : 'read')), [visible, view])
   const rows = React.useMemo(() => listed.map(toRow), [listed, toRow])
   const allUnread = React.useMemo(
     () => unreadResults(tasks.filter((task) => resultPlace(task.run) === 'unread').map(toRow)),
@@ -233,7 +234,7 @@ function useWorkspaceRows(
   }, [allUnread, visible])
   const sections = React.useMemo<FinishedSource['sections']>(
     () =>
-      groupBy === 'none'
+      view !== 'archived' || groupBy === 'none'
         ? undefined
         : {
             by: groupBy,
@@ -243,7 +244,7 @@ function useWorkspaceRows(
               rows: group.tasks.map(toRow),
             })),
           },
-    [groupBy, listed, toRow],
+    [view, groupBy, listed, toRow],
   )
   return { tasks, visible, rows, allUnread, shownUnread, sections }
 }
@@ -265,14 +266,14 @@ function useWorkspaceCounts(
       ),
     [origin, tasks, visible, filters, view, taskFilters],
   )
-  const tabCounts = React.useMemo(() => {
+  const viewCounts = React.useMemo(() => {
     const runs = tasks.map((task) => task.run)
     return {
       active: originCounts(runs, 'active', taskFilters)[origin] ?? 0,
       archived: originCounts(runs, 'archived', taskFilters)[origin] ?? 0,
     }
   }, [tasks, origin, taskFilters])
-  return { originTotals, tabCounts }
+  return { originTotals, viewCounts }
 }
 
 /** Distinct `(hostId, projectId)` pairs across the local registry, live host projects and
@@ -382,8 +383,8 @@ function WorkspaceFacets({
         data.setQueryDraft('')
         data.commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
       }}
-      groupBy={data.groupBy}
-      onGroupByChange={data.setGroupBy}
+      groupBy={data.view === 'archived' ? data.groupBy : 'none'}
+      onGroupByChange={data.view === 'archived' ? data.setGroupBy : undefined}
       projects={projects}
       hosts={remote.hostFilterOptions}
       tasks={tasks}

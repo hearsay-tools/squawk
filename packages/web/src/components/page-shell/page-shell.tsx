@@ -112,7 +112,7 @@ export function PageShellActionButton({
   )
 }
 
-function PageShellHeader({
+export function PageShellHeader({
   eyebrow,
   title,
   scope,

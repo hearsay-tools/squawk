@@ -13,12 +13,13 @@ interface TaskRowTarget {
   hostId?: string | undefined
   projectId: string
   runId: string
+  title: string
 }
 
 const addressOf = ({ hostId, projectId, runId }: TaskRowTarget): RunAddress => runAddress(runId, { projectId, hostId })
 
-function targetOf({ hostId, projectId, runId }: TaskRowModel): TaskRowTarget | undefined {
-  return projectId ? { hostId, projectId, runId } : undefined
+function targetOf({ hostId, projectId, runId, title }: TaskRowModel): TaskRowTarget | undefined {
+  return projectId ? { hostId, projectId, runId, title } : undefined
 }
 
 /** One write to one indexed run: shown at once, put back when the server refuses it. */
@@ -30,9 +31,9 @@ function useTargetWrite(
   return useMutation({
     mutationFn: ({ target, on }: { target: TaskRowTarget; on: boolean }) => request(addressOf(target), on),
     onMutate: ({ target, on }) => writer.patchIndex(addressOf(target), () => patch(on)),
-    onError: (error: Error, _variables, context) => {
+    onError: (error: Error, { target }, context) => {
       context?.rollback()
-      toast(formatApiError(error), { tone: 'danger' })
+      toast(`${target.title}: ${formatApiError(error)}`, { tone: 'danger' })
     },
     onSettled: (_data, _error, { target }, context) => {
       if (context) context.settle()

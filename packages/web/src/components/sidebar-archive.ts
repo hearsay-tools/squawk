@@ -155,7 +155,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
           return true
         },
         (error: Error) => {
-          toast(error.message, { tone: 'danger' })
+          toast(`${runTitle(run)}: ${error.message}`, { tone: 'danger' })
           return false
         },
       )

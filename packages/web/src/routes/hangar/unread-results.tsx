@@ -1,12 +1,11 @@
 import * as React from 'react'
-import { RelativeTime } from '@/components/data-primitives'
 import { StationPageContext } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useSelection } from '@/routes/needs-you/use-selection'
 import type { Result } from './hangar-model'
 import { ResultFrame } from './result-frame'
-import { ResultGlyph, RowFacts } from './result-facts'
+import { ResultLine } from './result-facts'
 import { useReadResultAgain } from './use-result-writes'
 
 /** The unread results of a Finished page. */
@@ -35,14 +34,7 @@ interface ResultRowProps {
 }
 
 function ResultRow({ row, now, showCost, onOpen, settled, notRead, onReadAgain }: ResultRowProps) {
-  const content = <>
-    <ResultGlyph failed={row.run.status === 'failed'} className="mt-0.5" />
-    <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span data-slot="result-title" className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{row.title}</span>
-      <RowFacts row={row} showCost={showCost} />
-    </span>
-    <RelativeTime iso={row.version} now={now} ago className="mt-0.5 shrink-0 text-xs text-muted-foreground" />
-  </>
+  const content = <ResultLine row={row} showCost={showCost} now={now} />
   const line = 'flex min-h-tap w-full min-w-0 items-start gap-3 px-3 py-3 text-start md:px-4'
   const divided = '[[data-slot=hangar-result-row]+&]:border-t border-border'
   if (!settled) {

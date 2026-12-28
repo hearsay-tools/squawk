@@ -36,6 +36,14 @@ export function useMarkAllRead(shown: readonly Result[], all: readonly Result[])
   const [pending, setPending] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [accepted, setAccepted] = React.useState<readonly string[]>([])
+  // Keep the mark for the frame's first render without its result, then let it go.
+  // Mark unread can bring back the same finish. Its next removal is a different action.
+  React.useEffect(() => {
+    if (!accepted.length) return
+    const unread = new Set(all.map(row => row.key))
+    const remaining = accepted.filter(key => unread.has(key))
+    if (remaining.length !== accepted.length) setAccepted(remaining)
+  }, [accepted, all])
   const rows = shown.filter(row => !hostIsOffline(row))
   const mark = async (taken: readonly Result[]) => {
     if (pending || taken.length === 0) return
@@ -83,7 +91,7 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
     setAsking(true)
   }
   return <>
-    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className={cn('-my-px -mr-1 ml-auto px-1', OFF)} aria-disabled={pending} aria-busy={pending}
+    <Button ref={button} type="button" variant="ghost" size="sm" data-slot="mark-all-read" className={cn('-my-px px-1', OFF)} aria-disabled={pending} aria-busy={pending}
       onClick={press}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>

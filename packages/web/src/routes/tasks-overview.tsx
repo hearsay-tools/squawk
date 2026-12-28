@@ -2,17 +2,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
-import { patchRun, setRunRead } from '@/api/client'
+import { formatApiError, patchRun, pinRun, setRunRead } from '@/api/client'
 import {
   queryKeys,
   useHealth,
-  usePinRun,
   useProjectRepoBase,
   useProjects,
   useReferenceProjectId,
   useRuns,
 } from '@/api/queries'
-import { projectAddress, runAddress } from '@/api/run-address'
+import { projectAddress, runAddress, type RunAddress } from '@/api/run-address'
 import { useRunners } from '@/api/runners'
 import { useStableArchiveOne } from '@/components/sidebar-archive'
 import { toast } from '@/components/ui/toaster'
@@ -137,26 +136,25 @@ function useProjectFinishedData(): ProjectFinishedData {
 
 function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const queryClient = useQueryClient()
-  const markRead = useMutation({
-    mutationFn: ({ id, read }: { id: string; read: boolean }) => setRunRead(runAddress(id, { projectId: projectAddress().projectId }), read),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+  const { mutate, isPending } = useMutation({
+    mutationFn: ({ address, write, on }: { address: RunAddress; title: string; write: typeof setRunRead | typeof pinRun; on: boolean }) => write(address, on),
+    onSuccess: (_, { address }) => queryClient.invalidateQueries({ queryKey: [address.projectId, 'runs'] }),
+    onError: (error: Error, { title }) => toast(`${title}: ${formatApiError(error)}`, { tone: 'danger' }),
   })
   const { mutate: renameRun } = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) => patchRun(id, { title }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
-  const { mutate: pinRun } = usePinRun()
   const archiveOne = useStableArchiveOne()
   const actions = React.useMemo<FinishedSource['actions']>(
     () => ({
       archive: (row) => archiveOne(row.run),
-      togglePin: (row, pinned) => pinRun({ id: row.runId, pinned }),
-      setRead: (row, read) => markRead.mutate({ id: row.runId, read }),
-      busy: markRead.isPending,
+      togglePin: (row, pinned) => mutate({ address: runAddress(row.runId), title: row.title, write: pinRun, on: pinned }),
+      setRead: (row, read) => mutate({ address: runAddress(row.runId), title: row.title, write: setRunRead, on: read }),
+      busy: isPending,
     }),
-    [archiveOne, markRead, pinRun],
+    [archiveOne, isPending, mutate],
   )
   return {
     actions,
@@ -188,7 +186,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
       projectRunToTaskModel({ run, runners, now: today, showTokens: metrics.tokens, showCost: metrics.cost }),
     [runners, today, metrics.tokens, metrics.cost],
   )
-  const rows = React.useMemo(() => listed.filter((run) => resultPlace(run) !== 'unread').map(toRow), [listed, toRow])
+  const rows = React.useMemo(() => listed.filter((run) => resultPlace(run) === (view === 'archived' ? 'archive' : 'read')).map(toRow), [listed, view, toRow])
   const allUnread = React.useMemo(
     () => unreadResults(all.filter((run) => resultPlace(run) === 'unread').map(toRow)),
     [all, toRow],
@@ -223,7 +221,7 @@ export function useProjectFinishedSource(data: ProjectFinishedData): FinishedSou
     setView: url.setView,
     scope: data.scope,
     newTaskTo: useProjectPath()('/new'),
-    tabCounts: counts.tabs,
+    viewCounts: counts.views,
     count:
       listed.length > 0
         ? { text: resultCaption(listed.length, counts.incomplete, needle), quiet: needle === '' && !counts.incomplete }
@@ -298,7 +296,7 @@ function countProjectRuns({
 }) {
   const withPages = withArchivedPages(all, pages?.query === '' ? pages.runs : [])
   return {
-    tabs: {
+    views: {
       active: originCounts(all, 'active', taskFilters)[origin] ?? 0,
       archived: archivedTabCount(all, withPages, origin, pages?.plainHasMore, total, taskFilters),
     },

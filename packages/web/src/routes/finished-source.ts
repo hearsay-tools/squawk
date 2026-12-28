@@ -32,8 +32,8 @@ export interface FinishedSource {
   scope: { label: ReactNode; pending: boolean }
   /** Where New task leads; `null` while there is no project to start one in. */
   newTaskTo: To | null
-  tabCounts: Record<ListView, number | string>
-  /** The count beside the tabs. `quiet` keeps it for assistive technology only. */
+  viewCounts: Record<ListView, number | string>
+  /** The count beside the search. `quiet` keeps it for assistive technology only. */
   count?: { text: string; quiet: boolean } | undefined
   search: { text: string; set: (text: string) => void }
   origin: {
@@ -56,7 +56,7 @@ export interface FinishedSource {
     repoBase?: string | undefined
     requests: readonly ReferenceStatusRequest[]
   }
-  /** The unread results. They stand over the list, but not in the archive. */
+  /** The unread results. They stand before the list, but not in the archive. */
   unread: UnreadSource
   /** What to say when no row matches; absent when another part of the page already explains it. */
   empty?: FinishedEmpty | undefined
@@ -135,5 +135,5 @@ export interface ResourceTableProps {
   choices: FinishedColumns
   now: number
   onArchive: TaskRowActions['archive']
-  onTogglePin: TaskRowActions['togglePin']
+  onTogglePin?: TaskRowActions['togglePin']
 }

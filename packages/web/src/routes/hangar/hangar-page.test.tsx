@@ -1,5 +1,6 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
 import type { ApiRun, HostRunsIndexState, RunSummary } from '@open-mercato/cezar-api-client'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
@@ -60,6 +61,7 @@ function patch(id: string, hostId: string | undefined, change: Partial<Task>) {
 }
 const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
   read: () => ({ seenAt: SEEN }),
+  unread: () => ({ seenAt: undefined }),
   archive: body => ({ archived: body.archived === true, pinned: false }),
   pin: body => ({ pinned: body.pinned === true }),
   continue: () => ({ status: RUN_STATUS.running, finishedAt: undefined }),
@@ -72,7 +74,7 @@ function startCockpit(list: Task[]) {
       const { ids } = body as { ids: string[] }
       return gate?.(url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
     } },
-    { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|archive|pin|continue)$/, respond: ({ url, body }, match) => {
+    { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|unread|archive|pin|continue)$/, respond: ({ url, body }, match) => {
       const answer = gate?.(url)
       const act = () => {
         const result = patch(match![2]!, match![1], NEXT[match![3]!]!((body ?? {}) as Record<string, unknown>))
@@ -148,7 +150,14 @@ const frame = () => document.querySelector<HTMLElement>('[data-slot="hangar-resu
 const openId = () => frame()?.dataset.runId
 const closedRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="hangar-result-row"]')]
 const row = (id: string) => closedRows().find(item => item.dataset.runId === id)!
-const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="task-summary-row"][data-run-id="${id}"], [data-slot="global-task-row"][data-run-id="${id}"]`).length
+const places = (id: string) => document.querySelectorAll(`[data-slot="hangar-unread"] [data-run-id="${id}"], [data-slot="hangar-read-row"][data-run-id="${id}"]`).length
+const readRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="hangar-read-row"]')]
+const readRow = (id: string) => readRows().find(item => item.dataset.runId === id)!
+const openMenu = async (id: string) => {
+  const trigger = within(readRow(id)).getByRole('button')
+  fireEvent.keyDown(trigger, { key: 'Enter' })
+  return within(await screen.findByRole('menu'))
+}
 const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url.replace(/^.*?\/api\/v1/, ''))
 /** The texts that Retry or Send gave to the task. */
 const retried = (id: string) => api.requests.filter(({ method, url }) => method === 'POST' && url.endsWith(`/runs/${id}/continue`)).map(({ body }) => (body as { text?: string }).text)
@@ -167,6 +176,76 @@ function hold(pattern: RegExp) {
 }
 
 describe.each(['project', 'workspace'] as const)('the unread results of the %s', (name) => {
+  it('lists pinned results first, then newest finish, including cancelled but not Tower decisions', async () => {
+    startCockpit([
+      task('cancel', 'Stopped', 10, { status: RUN_STATUS.cancelled }),
+      failed({ seenAt: SEEN }), task('pin', 'Pinned task', 6, { seenAt: SEEN, pinned: true }),
+      task('newest', 'Newest task', 11, { seenAt: SEEN }),
+      task('decide', 'On Tower', 12, { seenAt: SEEN, cards: [{
+        id: '00000000-0000-4000-8000-000000000001', title: 'Choose', kind: 'manual', authority: 'supervisor', blocking: true,
+        phase: cardPhaseSchema.enum.open, createdAt: SEEN, updatedAt: SEEN, createdByRunId: 'decide', notify: 'while-open', payload: {},
+      }] }),
+    ])
+    open(name)
+    await waitFor(() => expect(readRows().map(item => item.dataset.runId)).toEqual(['pin', 'newest', 'cancel', 'bad']))
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(within(readRow('bad')).getByRole('img', { name: 'Failed' })).toBeTruthy()
+    const stopped = within(readRow('cancel'))
+    expect(stopped.getByRole('img', { name: 'Cancelled' })).toBeTruthy()
+    expect(stopped.getByRole('link').getAttribute('href')).toBe('/p/acme/tasks/cancel')
+    expect(stopped.getByRole('link').contains(stopped.getByRole('button'))).toBe(false)
+    const menu = await openMenu('cancel')
+    expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pin', 'Archive'])
+  })
+
+  it.each(['Pin', 'Mark unread', 'Archive'])('names the task when %s fails after leaving the page', async label => {
+    startCockpit([failed({ seenAt: SEEN })])
+    const page = open(name)
+    await waitFor(() => expect(readRow('bad')).toBeTruthy())
+    const done = hold(/runs\/bad\//)
+    fireEvent.click((await openMenu('bad')).getByRole('menuitem', { name: label }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    page.leave()
+    await done(jsonResponse({ error: 'Write refused' }, 409))
+    expect((await screen.findByText(/Write refused/)).textContent).toContain('Migrate the table')
+  })
+
+  it('treats a result marked unread after Mark all read as unread even when the finish did not change', async () => {
+    startCockpit([task('old', 'Health', 9)])
+    const page = open(name)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all read 1' }))
+    await screen.findByRole('region', { name: 'No unread results' })
+    fireEvent.click((await openMenu('old')).getByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(openId()).toBe('old'))
+    tasks.push(task('new', 'Checkout', 10))
+    await page.refresh()
+    await waitFor(() => expect(row('new')).toBeTruthy())
+    patch('old', undefined, { seenAt: SEEN })
+    await page.refresh()
+    expect(await screen.findByText('This result is no longer unread.')).toBeTruthy()
+    expect(button('Next')).toBeTruthy()
+  })
+
+  it('moves a read result to unread without replacing the open frame, text or focus', async () => {
+    startCockpit([failed(), failed({ id: 'later', title: 'Later failure', finishedAt: SEEN, seenAt: SEEN })])
+    open(name)
+    const field = await note()
+    fireEvent.change(field, { target: { value: 'Save this note' } })
+    const menu = await openMenu('later')
+    const done = hold(/later\/unread$/)
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(posts()).toEqual(['/p/acme/runs/later/unread']))
+    field.focus()
+    await done()
+    await waitFor(() => expect(row('later')).toBeTruthy())
+    expect(places('later')).toBe(1)
+    expect(find('later')?.finishedAt).toBe(SEEN)
+    expect(openId()).toBe('bad')
+    expect(await note()).toBe(field)
+    expect(field.value).toBe('Save this note')
+    expect(document.activeElement).toBe(field)
+  })
+
   it('archives only matching read roots, not workers, and keeps the heading count of the bar', async () => {
     const parent = '74c3c0d8-cf52-4229-9af0-40163bd57590'
     const child = '4b2d1366-bf60-4de5-8e10-5127ca0514c5'
@@ -404,10 +483,10 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(button('Send').matches(':disabled')).toBe(true)
     press('k')
     expect((await note()).value).toBe('For this one')
-    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="archived"]')!)
+    fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="archived"]')!)
     await waitFor(() => expect(frame()).toBeNull())
     expect(screen.queryByRole('button', { name: /Mark all read/ })).toBeNull()
-    fireEvent.click(document.querySelector('[data-slot="overview-tab"][data-view="active"]')!)
+    fireEvent.click(document.querySelector('[data-slot="hangar-view-link"][data-view="active"]')!)
     expect((await note()).value).toBe('For this one')
     page.leave()
     expect(hasUnsentInput()).toBe(true)
@@ -1038,6 +1117,30 @@ describe('the open frame', () => {
 describe('the results of another host', () => {
   const lab = (extra: Partial<HostRunsIndexState> = {}) => makeHostRunsIndexState('lab', { label: 'Lab', ...extra })
   const remote = () => failed({ id: 'far', title: 'Far away', hostId: 'lab' })
+
+  it('puts read results of other hosts last, routes their menus and disables offline rows', async () => {
+    host = lab()
+    startCockpit([task('near', 'Local', 6, { seenAt: SEEN }), ...['first', 'second', 'third', 'last'].map(id =>
+      task(id, id, 11, { seenAt: SEEN, hostId: 'lab', pinned: true }))])
+    const page = open('workspace')
+    await waitFor(() => expect(readRows()).toHaveLength(5))
+    expect(readRows()[0]?.dataset.runId).toBe('near')
+    expect(screen.getByRole('heading', { name: 'On other hosts' })).toBeTruthy()
+    expect(readRow('first').textContent).toContain('Lab')
+    expect(within(readRow('first')).getByRole('link').getAttribute('href')).toBe('/h/lab/p/acme/tasks/first')
+    for (const [id, label, action] of [['first', 'Unpin', 'pin'], ['second', 'Mark unread', 'unread'], ['third', 'Archive', 'archive']] as const) {
+      const menu = await openMenu(id)
+      fireEvent.click(menu.getByRole('menuitem', { name: label }))
+      await waitFor(() => expect(api.requests.some(r => r.url === `/api/v1/hosts/lab/api/v1/p/acme/runs/${id}/${action}`)).toBe(true))
+      await waitFor(() => expect(within(readRow('last')).getByRole('button').matches(':disabled')).toBe(false))
+    }
+    host = lab({ state: 'unreachable', stale: true })
+    await page.refresh()
+    await waitFor(() => expect(readRow('last').textContent).toContain('host is offline'))
+    expect(within(readRow('last')).getByRole('button').matches(':disabled')).toBe(true)
+    expect(within(readRow('last')).queryByRole('link')).toBeNull()
+    expect(posts()).toHaveLength(3)
+  })
 
   it('stand under their own heading and take every action on that host', async () => {
     host = lab()

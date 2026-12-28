@@ -136,7 +136,7 @@ describe('useSidebarArchive', () => {
     api.archiveRun.mockRejectedValue(new Error('Nope'))
     const { result } = renderHook(() => useSidebarArchive(projectAddress({ projectId: 'p1' })), { wrapper })
     act(() => { void result.current.archiveOne(record()) })
-    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Nope', { tone: 'danger' }))
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith('Fix the thing: Nope', { tone: 'danger' }))
   })
 })
 
