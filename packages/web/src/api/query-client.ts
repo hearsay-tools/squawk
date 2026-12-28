@@ -1,4 +1,4 @@
-import { MutationCache, QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 
 import { isHostPrefixed } from '@/lib/host-context'
 import { ApiError } from './client'
@@ -8,6 +8,7 @@ import {
   isHostGatewayOfflineError,
   subscribeHostConnection,
 } from './host-connection'
+import { settleProjectRuns } from './project-runs'
 import { hostsRunsIndexSync } from './runs-index-sync'
 
 /**
@@ -17,6 +18,7 @@ import { hostsRunsIndexSync } from './runs-index-sync'
 export function createQueryClient(): QueryClient {
   installHostOnlineManager()
   const client = new QueryClient({
+    queryCache: new QueryCache({ onSettled: settleProjectRuns }),
     mutationCache: new MutationCache({
       onError(error) {
         // Every failed remote-host mutation passes through here: queue one held slice read of that

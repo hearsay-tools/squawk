@@ -1,12 +1,35 @@
-import { hashKey, useQuery, type QueryClient } from '@tanstack/react-query'
+import { hashKey, useQuery, useQueryClient, type Query, type QueryClient } from '@tanstack/react-query'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { ApiError, getRuns } from './client'
 import { projectCacheScopes } from './project-cache'
+import { queryKeys } from './query-keys'
 import { projectAddress } from './run-address'
 
 const FAILED_READ_MS = 5_000
+
+// A stream patch clears the query error, and starting Retry clears its failure reason.
+// Cache settlement runs only for full reads. Keep their verdict for the query's lifetime,
+// including readers that mount halfway through recovery.
+type RunListQuery = Pick<Query, 'queryKey'>
+const failedLists = new WeakSet<RunListQuery>()
+
+export function settleProjectRuns(_data: unknown, error: Error | null, query: RunListQuery) {
+  const key = query.queryKey
+  if (key[1] !== 'runs' || key[2] !== 'list' || key.length !== 3) return
+  if (error !== null) failedLists.add(query)
+  else failedLists.delete(query)
+}
+
+/** A start needs a successful list read, not just a cached task. */
+export function useProjectRunsForStart(projectId: string) {
+  const client = useQueryClient()
+  const { data, isError, failureReason, fetchStatus, refetch } = useProjectRuns(projectId, true, undefined, true)
+  const query = client.getQueryCache().get(hashKey(queryKeys.runs.list(projectId)))
+  const failed = isError || failureReason !== null || (query && failedLists.has(query))
+  return { data, retry: failed ? () => void refetch() : null, retrying: fetchStatus !== 'idle' }
+}
 
 /** A list that could not be read is read again. The server's own no (4xx) stays, as in the query client. */
 const failedRunsInterval = ({ state: { fetchFailureReason: error } }: { state: { fetchFailureReason: Error | null } }): number | false =>
@@ -26,7 +49,7 @@ const failedRunsInterval = ({ state: { fetchFailureReason: error } }: { state: {
  */
 export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = true, select?: (runs: RunSummary[]) => T, recover = false) {
   return useQuery<RunSummary[], Error, T>({
-    queryKey: [projectId, 'runs', 'list'] as const,
+    queryKey: queryKeys.runs.list(projectId),
     queryFn: ({ signal }) => getRuns(projectAddress({ projectId }), { signal }),
     enabled,
     ...(recover ? { refetchInterval: liveRefetchInterval(failedRunsInterval) } : {}),
