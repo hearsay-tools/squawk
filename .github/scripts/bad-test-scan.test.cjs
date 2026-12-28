@@ -1148,7 +1148,7 @@ async function missedFiles(t, seed) {
   return [...live.keys()].filter((file) => touchedAt.has(file) && !(scannedAt.get(file) >= touchedAt.get(file)));
 }
 
-for (const seed of [11, 23, 47]) {
+for (const seed of [23758, 182138, 221733]) {
   test(`no last version of a test file is missed over random history (seed ${seed})`, async (t) => {
     assert.deepEqual(await missedFiles(t, seed), []);
   });
