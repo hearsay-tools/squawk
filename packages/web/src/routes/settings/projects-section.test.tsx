@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
@@ -327,7 +327,7 @@ describe('Global settings → Projects', () => {
   })
 
   it('has nothing unsaved after a save of the checkout root', async () => {
-    const stop = trackTyping()
+    onTestFinished(trackTyping())
     serve()
     renderProjects()
     await waitFor(() => expect(rootInput()).not.toBeNull())
@@ -338,7 +338,6 @@ describe('Global settings → Projects', () => {
     await waitFor(() => expect(saveRoot()).toBeNull())
     expect(rootInput()!.value).toBe('~/code')
     expect(hasUnsavedPageInput()).toBe(false)
-    stop()
   })
 
   it('saves the browse folder independently without refreshing the clone destination', async () => {
@@ -358,10 +357,11 @@ describe('Global settings → Projects', () => {
         { method: 'PUT', url: '/api/v1/workspace/config', body: { browseRoot: '~/source' } },
       ]),
     )
+    await waitFor(() => expect(saveBrowse()).toBeNull())
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.fsBrowse(null))?.isInvalidated).toBe(true))
     expect(rootInput()!.value).toBe('~/squawk/projects')
     expect(rootInput()!.placeholder).toBe('~/squawk/projects')
     expect(requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/projects')).toHaveLength(0)
-    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.fsBrowse(null))?.isInvalidated).toBe(true))
   })
 
   it('removes a project only after a confirm that promises no files are deleted', async () => {

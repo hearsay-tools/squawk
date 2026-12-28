@@ -152,7 +152,9 @@ describe('the settings shell', () => {
     // The active section is marked for assistive tech, not just by color.
     expect(nav.querySelector('[aria-current="page"]')?.getAttribute('data-section')).toBe('agent-defaults')
     // The page's own list is its first column, never a second list inside the section.
-    expect(document.querySelector('[data-slot="section-page-content"] [data-slot="settings-nav"]')).toBeNull()
+    const content = nav.closest('[data-slot="section-page-content"]')
+    expect(content).not.toBeNull()
+    expect(content!.querySelector('[data-slot="settings-nav"]')).toBeNull()
   })
 
   it('names the directly linked section in the mobile disclosure', async () => {

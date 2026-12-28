@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { WorkspaceToolsRoute } from './workspace-tools'
+import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
+import { isPainted, paintClasses } from '@/test/paint'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 const mocks = vi.hoisted(() => ({
@@ -217,7 +219,8 @@ describe('Workspace tools', () => {
     expect(codex.textContent).not.toContain('HSQ_DRY_RUN')
     expect(codex.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('neutral')
     expect(codex.querySelector('[data-slot="status-dot"]')?.getAttribute('data-shape')).toBe('ring')
-    expect(pill?.className).toContain('bg-muted')
+    expect(paintClasses(pill!, 'ink')).toEqual([SEMANTIC_TEXT_CLASS.neutral])
+    expect(isPainted(paintClasses(pill!, 'fill'))).toBe(true)
     // A real version still reads inline.
     expect(container.querySelector('[data-slot="tool-row"][data-tool="git"]')?.textContent).toContain('Installed· 2.50')
   })
