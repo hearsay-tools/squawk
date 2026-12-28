@@ -1,13 +1,14 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { ForgeProjectLogin } from '../../../core/forge-registry.ts';
+import { GithubRequestGate } from '../../../core/github-request-gate.ts';
 import { GithubCiClient } from './github.ts';
 import { mergedPullRequestObservations } from '../merge-observations.ts';
 
 const identity = { owner: 'org', repo: 'repo', number: 42 };
 const pr = { prUrl: 'https://github.com/org/repo/pull/42', repository: 'org/repo', prNumber: 42, headSha: 'a'.repeat(40) };
 const body = { number: 42, url: pr.prUrl, state: 'MERGED', mergedAt: '2026-01-02T00:00:00Z', headRefOid: pr.headSha };
-function client(patch = {}, login?: ForgeProjectLogin) {
-  return new GithubCiClient({ login, command: { file: process.execPath, args: ['-e', `process.stdout.write(${JSON.stringify(JSON.stringify({ ...body, ...patch }))})`] } });
+function client(patch = {}, login?: ForgeProjectLogin, gate?: GithubRequestGate) {
+  return new GithubCiClient({ login, ...(gate ? { gate } : {}), command: { file: process.execPath, args: ['-e', `process.stdout.write(${JSON.stringify(JSON.stringify({ ...body, ...patch }))})`] } });
 }
 beforeEach(() => mergedPullRequestObservations.clear());
 
@@ -47,7 +48,17 @@ function changingLogin(...keys: string[]): ForgeProjectLogin {
 }
 
 it('keeps the observation under the login that got the reply, when the login changes later', async () => {
-  await client({}, changingLogin('first:1', 'first:1', 'first:1', 'second:1')).mergeState(pr, new AbortController().signal);
+  let key = 'first:1';
+  const login = { key: () => key, environment: async () => ({ env: {}, gitConfig: [] }) };
+  // The gate records the command reply before mergeState publishes the observation.
+  class SwitchAfterReply extends GithubRequestGate {
+    override record(rateLimited: boolean) {
+      super.record(rateLimited);
+      key = 'second:1';
+    }
+  }
+  await client({}, login, new SwitchAfterReply()).mergeState(pr, new AbortController().signal);
+  expect(login.key()).toBe('second:1');
   expect(mergedPullRequestObservations.get('first:1', identity)).toEqual({ ...identity, mergedAt: body.mergedAt });
   expect(mergedPullRequestObservations.get('second:1', identity)).toBeUndefined();
 });

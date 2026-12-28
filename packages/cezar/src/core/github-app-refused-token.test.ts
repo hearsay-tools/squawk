@@ -342,10 +342,11 @@ describe('a gh call of the cockpit', () => {
   it('of a folder login shows the first error without a check', async () => {
     const folder = f.addLogin('other', { login: 'other-bot', id: 5 });
     f.cockpit({ [f.repo]: 'other' });
+    const checks = f.calls().length;
     f.refuse('repos/acme/demo', BAD);
     await expect(call()).rejects.toMatchObject({ stderr: expect.stringContaining('HTTP 401') });
     expect(f.requests()).toEqual([{ folder, args: expect.any(String) }]);
-    expect(f.calls().at(-1)).toMatch(/^proxied/);
+    expect(f.calls().slice(checks)).toEqual([expect.stringMatching(/^proxied/)]);
     expect(app.sent().filter(request => request === TOKEN)).toHaveLength(1);
   });
 });

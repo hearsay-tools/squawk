@@ -42,7 +42,11 @@ const candidate = { eventId: 'e', event: 'issue.opened' as const, timestamp: '20
 const definition = { filters: {} } as never;
 const signal = () => new AbortController().signal;
 
-afterEach(() => { vi.useRealTimers(); gh.calls.length = 0; });
+afterEach(() => {
+  vi.useRealTimers();
+  gh.calls.length = 0;
+  gh.reply = async () => '';
+});
 
 describe('the three pollers share one gate', () => {
   it('queues automation and archive-on-merge requests behind PR-wait queries that hold every permit', async () => {
@@ -99,11 +103,19 @@ describe('the three pollers share one gate', () => {
     expect(githubRequestGate.pausedUntil()).toBeUndefined();
   });
   it('sends automation repository-name discovery through the gate, so a pause refuses it', async () => {
-    githubRequestGate.record(true);
-    expect(githubRequestGate.pausedUntil()).toBeDefined();
-    const repository = githubRepository('/repo', 'https://github.com/o/r.git', () => undefined);
-    await expect(repository!.canonical!()).resolves.toEqual({ owner: 'o', repo: 'r' });
-    expect(gh.calls).toHaveLength(0);
+    const repository = githubRepository('/automation', 'https://github.com/o/r.git', () => undefined)!;
+    gh.reply = async () => 'o/renamed';
+    const pause = vi.spyOn(githubRequestGate, 'pausedUntil').mockReturnValue(Date.now() + GITHUB_PAUSE_MIN_MS);
+    try {
+      await expect(repository.canonical!()).resolves.toEqual({ owner: 'o', repo: 'r' });
+      expect(gh.calls).toHaveLength(0);
+      pause.mockReturnValue(undefined);
+      await expect(repository.canonical!()).resolves.toEqual({ owner: 'o', repo: 'renamed' });
+      expect(gh.calls).toHaveLength(1);
+    } finally {
+      pause.mockRestore();
+      repository.forget!();
+    }
   });
 });
 
