@@ -20,7 +20,7 @@ export function mainRegionProps(pathname: string, search: string, sessionLayoutO
     'data-session-layout': locked ? '' : undefined,
     className: locked
       ? 'col-start-1 row-start-3 min-h-0 min-w-0 overflow-hidden'
-      : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain',
+      : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain motion-safe:max-md:[translate:var(--station-shift,none)] motion-safe:max-md:transition-[translate] motion-safe:max-md:duration-200 motion-safe:max-md:ease-out motion-safe:max-md:peer-data-[slot=station-swipe]/station:duration-0',
   }
 }
 

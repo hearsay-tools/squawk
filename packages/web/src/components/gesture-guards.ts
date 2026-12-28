@@ -1,10 +1,16 @@
 /**
- * Shared rules for the phone shell's touch gestures (pull to refresh, edge swipe).
+ * Shared rules for the phone shell's touch gestures (pull to refresh, edge and station swipes).
  *
  * A gesture does not start in a text field or a contenteditable: there a drag selects text or
  * moves the caret. It also does not start in a horizontal scroller: there a sideways drag scrolls
  * it. Both checks walk from the touch target up to the gesture's root, the root included.
  */
+
+/** Pull and swipe decide on the same move. A diagonal tie belongs to vertical scrolling. */
+export function gestureAxis(dx: number, dy: number): 'x' | 'y' | null {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return null
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+}
 
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
@@ -121,11 +127,17 @@ export function bindTouchGesture(root: HTMLElement, gesture: TouchGesture): () =
     if (origin) gesture.cancel()
     origin = null
   }
+  // A second finger can land (and lift) outside the root, e.g. on the tab bar.
+  const onExtraTouch = (event: TouchEvent) => {
+    if (origin && event.touches.length > 1) onCancel()
+  }
+  document.addEventListener('touchstart', onExtraTouch, { capture: true, passive: true })
   root.addEventListener('touchstart', onStart, { passive: true })
   root.addEventListener('touchmove', onMove, { passive: false })
   root.addEventListener('touchend', onEnd, { passive: true })
   root.addEventListener('touchcancel', onCancel, { passive: true })
   return () => {
+    document.removeEventListener('touchstart', onExtraTouch, true)
     root.removeEventListener('touchstart', onStart)
     root.removeEventListener('touchmove', onMove)
     root.removeEventListener('touchend', onEnd)

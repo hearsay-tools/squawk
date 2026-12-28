@@ -1,6 +1,6 @@
 import * as React from 'react'
 
-import { bindTouchGesture, startsInIgnoredTarget, startsInScrolledArea, swallowNextClick, vibrate } from '@/components/gesture-guards'
+import { bindTouchGesture, gestureAxis, startsInIgnoredTarget, startsInScrolledArea, swallowNextClick, vibrate } from '@/components/gesture-guards'
 
 /**
  * Pull down at the top of the shell's scroller to refresh. Touch events only, no dependency; the
@@ -18,7 +18,6 @@ import { bindTouchGesture, startsInIgnoredTarget, startsInScrolledArea, swallowN
  *  - A touch that starts in a text field, a contenteditable or a horizontal scroller is ignored.
  */
 
-export const AXIS_LOCK_PX = 10
 export const TRIGGER_PX = 64
 export const MAX_PX = 112
 export const HOLD_PX = 48
@@ -89,12 +88,15 @@ export function usePullToRefresh({ scrollerRef, enabled, onRefresh }: {
         if (!g) return
         if (g.axis === null) {
           // Down and mostly vertical: keep the browser off this pan from the first move.
-          if (dy <= 0 || Math.abs(dx) > dy) {
-            if (Math.max(Math.abs(dx), Math.abs(dy)) >= AXIS_LOCK_PX || dy < 0) gesture = null
+          const axis = gestureAxis(dx, dy)
+          if (axis === 'x' || dy < 0) {
+            gesture = null
             return
           }
-          if (event.cancelable) event.preventDefault()
-          if (dy < AXIS_LOCK_PX) return
+          if (axis === null) {
+            if (dy > 0 && dy >= Math.abs(dx) && event.cancelable) event.preventDefault()
+            return
+          }
           g.axis = 'y'
         }
         // Above where it started the finger pulls nothing, so the browser may have that move.

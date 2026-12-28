@@ -253,9 +253,12 @@ export function AppShell(props: AppShellProps) {
               </div>
             ) : null}
 
-            {/* Phone only: pull to refresh, and the left-edge swipe back. Before
+            {/* Phone only: pull to refresh, station swipe and edge back. Before
                 `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
-            <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack} />
+            <ShellGestures
+              mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack}
+              tabs={nav.tabs} activeTo={tabBar ? activeTo : null}
+            />
             <main
               ref={mainRef}
               data-slot="main"
