@@ -671,7 +671,8 @@ Each entry names a `repository` of hearsay-tools and a full `commit`. The job ru
 `contents: read` and no secret. Name a commit of a branch or a merged pull request of that repository: GitHub also
 serves the commits of a fork by SHA. A plugin needs the scripts `build`, `test:built`, `typecheck` and
 `check:package`. Pin the [ACP plugin](https://github.com/hearsay-tools/squawk-plugin-acp) to the commit used for its latest release.
-When adding a plugin, budget 23 minutes per plugin plus at least five minutes for job setup.
+Budget 11 minutes per plugin plus five minutes for setup. Keep the build and plugin job limits together
+below the 45-minute merge queue timeout. The queue clock also includes scheduling and other jobs.
 The template pin can be older than the plugin: the daily run of the
 [plugin template](https://github.com/hearsay-tools/squawk-plugin-template) tests its newest commit.
 
