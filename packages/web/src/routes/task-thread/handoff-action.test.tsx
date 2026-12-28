@@ -106,13 +106,27 @@ const itemsRead = (sent: ReturnType<typeof serve>) => sent.some((r) => r.path.en
 
 describe('Plugin task actions in the run actions menu', () => {
   it('offers no plugin rows or badge when cockpit-items returns none', async () => {
-    const sent = serve('none')
-    renderHeader(run())
-    await waitFor(() => expect(itemsRead(sent)).toBe(true))
+    const client = createQueryClient()
+    let state: PluginPlaceState = 'active'
+    serve(async () => json(pluginItems(state)))
+    renderHeader(run(), 'session', client)
+    expect(await screen.findByRole('img', { name: 'In review: Alice' })).toBeTruthy()
     const menu = await openActions()
-    expect(dialogItem(menu)).toBeNull()
-    expect(pluginRows()).toEqual([])
-    expect(badge()).toBeNull()
+    expect(noteItem(menu)).not.toBeNull()
+    expect(menu.getByRole('menuitem', { name: 'Approve review' })).toBeTruthy()
+
+    state = 'none'
+    const queryKey = queryKeys.runs.cockpitItems('r1')
+    await act(async () => { await client.refetchQueries({ queryKey }, { throwOnError: true }) })
+    expect(client.getQueryState(queryKey)).toMatchObject({ status: 'success', data: { actions: [], badges: [] } })
+    await waitFor(() => {
+      const refreshed = within(screen.getByRole('menu'))
+      expect(dialogItem(refreshed)).toBeNull()
+      expect(noteItem(refreshed)).toBeNull()
+      expect(refreshed.queryByRole('menuitem', { name: 'Approve review' })).toBeNull()
+      expect(pluginRows()).toEqual([])
+      expect(badge()).toBeNull()
+    })
   })
 
   it('leaves the title row with the task list button, the title, the status, the badge and the menu buttons only', async () => {
