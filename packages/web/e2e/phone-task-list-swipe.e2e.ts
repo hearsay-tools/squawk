@@ -152,12 +152,16 @@ afterAll(async () => {
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
 })
 
-function archive(id: string) {
+async function archive(id: string) {
   box(id)
   browser.click(`${cardSel(id)} [data-task-control="menu"]`)
   browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
-  browser.press('End')
-  browser.waitForFunction(`document.querySelector('[role="menuitem"][data-highlighted]:focus')?.innerText === 'Archive'`)
+  // A render can move focus. Repeat End, never the Enter that archives the result.
+  await pollFor(() => {
+    browser.press('End')
+    const focused = browser.evaluate(`document.querySelector('[role="menuitem"][data-highlighted]:focus')?.innerText`)
+    return focused === 'Archive' ? true : undefined
+  }, () => `Archive did not take focus in the menu for ${id}`)
   browser.press('Enter')
   browser.waitForFunction(`document.querySelector('${cardSel(id)}') === null && document.querySelector('[data-slot="toast-action"]') !== null`)
 }
@@ -170,7 +174,7 @@ describe('phone gestures on Hangar', () => {
     await leftSwipe({ ...row, right: row.right - 72 }, 160)
     expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(hangar)
     expect((await stored('ph-1')).archived).toBeFalsy()
-    archive('ph-1')
+    await archive('ph-1')
     expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
     expect((await stored('ph-1')).archived).toBe(true)
     checkUndoPlacement()
@@ -178,7 +182,7 @@ describe('phone gestures on Hangar', () => {
 
   it('uses the rendered 241px phone room and clears the short viewport after dismissal', async () => {
     await open(`/p/${project}/finished`, 'dark')
-    archive('ph-7')
+    await archive('ph-7')
     expect((await stored('ph-7')).archived).toBe(true)
     // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
     box('ph-0')
