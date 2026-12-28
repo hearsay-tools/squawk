@@ -110,7 +110,8 @@ const focusInFrame = () => browser.waitForFunction(`document.activeElement === d
 const runUrl = (id: string) => `${origin}/api/v1/p/${project}/runs/${id}`
 const seen = async (id: string) => (await getJson<RunRecord>(runUrl(id))).seenAt
 
-const heading = () => browser.text('[data-slot="page-shell-header-title"]')
+const headingSelector = '[data-slot="page-shell-header-title"]'
+const heading = () => browser.text(headingSelector)
 
 function undo() {
   const action = '[data-slot="toast"] [data-slot="toast-action"]'
@@ -251,8 +252,11 @@ it('says that nothing is unread after the last action', async () => {
   browser.setViewport(1440, 900)
   browser.goto(`${origin}/p/${project}/finished`)
   browser.click('[data-slot="mark-all-read"]')
-  browser.waitForFunction(`document.querySelector('${column} [role="region"][aria-label="No unread results"]') !== null`)
-  expect(heading()).toBe('No unread results')
+  // The project list can clear before the workspace index updates the heading.
+  const empty = `${column} [role="region"][aria-label="No unread results"]`
+  const title = browser.waitForValue(`document.querySelector('${empty}') ? document.querySelector('${headingSelector}')?.textContent : null`,
+    value => value === 'No unread results')
+  expect(title).toBe('No unread results')
   expect(await seen(EXPORT)).toBeDefined()
   pictures('none-unread')
 }, 90_000)
