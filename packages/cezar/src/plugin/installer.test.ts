@@ -195,7 +195,7 @@ describe('hsq plugins install: refusals', () => {
   });
 
   it.for([
-    ['lists @hearsay-tools/squawk in dependencies', () => writePlugin(join(work, 'p'), { packageJson: { dependencies: { '@hearsay-tools/squawk': '^0.19.0' } } }), /dependencies lists @hearsay-tools\/squawk/],
+    ['lists @hearsay-tools/squawk in dependencies', () => writePlugin(join(work, 'p'), { packageJson: { dependencies: { '@hearsay-tools/squawk': '^0.19.0' } } }), /dependencies lists @hearsay-tools\/squawk; put it in devDependencies/],
     ['bundles node_modules/@hearsay-tools/squawk', () => {
       // packFolder needs POSIX cp. A folder ships node_modules only with a runtime dependency.
       const folder = writePlugin(join(work, 'p'), {
