@@ -44,7 +44,7 @@ export type OptionChoice = { label: string } & (
 
 export interface StartError {
   message: string
-  /** The host did not answer. The error goes when the host is back. */
+  /** The host did not answer. The error goes when the host is back, unless it is unconfirmed. */
   connection: boolean
   /** The connection failed, so the task may have started. */
   unconfirmed: boolean
@@ -80,10 +80,28 @@ export function useNewTaskContent(key: string): NewTaskContent {
   return useSyncExternalStore(subscribeNewTaskContent, () => readNewTaskContent(key))
 }
 
-/** Add a file. Reading it can end after its form closed. */
-export function addNewTaskAttachment(key: string, file: PendingAttachment): void {
+/** The task in a form, for something that starts now and ends later. */
+export interface TaskOwner {
+  key: string
+  task: number
+}
+
+export type OwnerState = 'open' | 'requested' | 'reviewing' | 'replaced'
+
+/** Everything that ends late asks this first: does its task still have the form, and can the form change? */
+export function ownerState({ key, task }: TaskOwner): OwnerState {
+  const { task: now, running, plan } = readNewTaskContent(key)
+  if (now !== task) return 'replaced'
+  if (running !== null) return 'requested'
+  return plan === null ? 'open' : 'reviewing'
+}
+
+/** Add a file. False when the form has no room for it. */
+export function addNewTaskAttachment(key: string, file: PendingAttachment): boolean {
   const { attachments } = readNewTaskContent(key)
-  if (attachments.length < MAX_ATTACHMENTS) updateNewTaskContent(key, { attachments: [...attachments, file] })
+  if (attachments.length >= MAX_ATTACHMENTS) return false
+  updateNewTaskContent(key, { attachments: [...attachments, file] })
+  return true
 }
 
 /** Take away the files that a start has sent. A file added since stays. */

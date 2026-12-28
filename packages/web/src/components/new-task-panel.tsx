@@ -1,7 +1,7 @@
 import { FocusScope } from 'radix-ui/internal'
-import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
 
-import { useProjects } from '@/api/queries'
+import { useHealth, useProjects } from '@/api/queries'
 import { BesideProjectScope } from '@/api/project-scope-context'
 import { Button } from '@/components/ui/button'
 import { isOverlayOpen } from '@/lib/bare-keys'
@@ -58,7 +58,8 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
 }) {
   const beside = useNewTaskPanelBeside()
   const panel = useRef<HTMLElement>(null)
-  const name = useProjects().data?.projects.find(({ id }) => id === project)?.name ?? project
+  // A failed list is not read again here: the page would go while it loads (routes.tsx, ProjectScopeRoute).
+  const name = useProjects({ retryOnMount: false }).data?.projects.find(({ id }) => id === project)?.name ?? project
   // On a phone the panel ends above the keyboard, so that Start can scroll into view.
   useKeyboardInsetVar()
   usePanelFocus(panel, heldFocus)
@@ -89,7 +90,7 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
             </Button>
           </header>
           <div data-slot="new-task-panel-body" className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain px-4 pt-1 pb-6 md:px-6">
-            {project === 'default' ? <p className="py-6 text-center text-xs text-soft-foreground">Loading…</p> : (
+            {project === 'default' ? <ProjectLoading /> : (
               <>
                 <BesideProjectScope projectId={project}>
                   <Form projectId={project} onPickProject={onPickProject} />
@@ -103,6 +104,23 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
         </section>
       </FocusScope.FocusScope>
     </>
+  )
+}
+
+/** Nobody named the boot project yet. When both sources fail, the user can ask them again. */
+function ProjectLoading() {
+  const projects = useProjects({ retryOnMount: false })
+  const health = useHealth()
+  const [asked, setAsked] = useState(false)
+  const failed = projects.isError && health.isError
+  return (
+    <div className="flex flex-col items-center gap-3 py-6 text-center text-xs text-soft-foreground">
+      <p role="status">{failed ? 'The project did not load.' : 'Loading…'}</p>
+      {/* The button stays while it asks again, so that the focus stays in the panel. */}
+      {failed || asked ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => { setAsked(true); void projects.refetch(); void health.refetch() }}>Try again</Button>
+      ) : null}
+    </div>
   )
 }
 

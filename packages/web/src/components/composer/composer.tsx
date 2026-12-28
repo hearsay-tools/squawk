@@ -145,7 +145,7 @@ export interface ComposerProps {
    */
   attachments?: PendingAttachment[] | undefined
   onAttachmentsValueChange?: ((attachments: PendingAttachment[]) => void) | undefined
-  /** The host takes a file when it is read, also when the composer closed before that. */
+  /** The host takes every file when it is read, also when the composer sent its message or closed before that. */
   onAttachmentRead?: ((attachment: PendingAttachment) => void) | undefined
   /** The host stores the text itself (the /new draft writes localStorage), so unsent text alone
    *  does not hold back the reload on upgrade. Attachments and a dictation in progress still do. */
@@ -595,12 +595,12 @@ export function Composer(props: ComposerProps) {
     for (const file of intake.accepted) {
       void fileToPendingAttachment(file).then(
         (attachment) => {
+          if (onAttachmentRead) return onAttachmentRead(attachment)
           // Stop never submits the draft: finish reads already accepted before it.
-          const stale = (!mounted.current && !onAttachmentRead)
+          const stale = !mounted.current
             || (retainDraftUntilSuccess && busyRef.current && !stopPendingRef.current)
             || epoch !== attachmentEpoch.current
           if (stale) return
-          if (onAttachmentRead) return onAttachmentRead(attachment)
           setImages((prev) => (prev.length >= MAX_ATTACHMENTS ? prev : [...prev, attachment]))
         },
         () => toast(composerAttachmentReadError(file.name), { tone: 'danger' }),

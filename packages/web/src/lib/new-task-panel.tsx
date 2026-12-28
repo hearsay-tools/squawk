@@ -190,10 +190,10 @@ const BootProjectContext = createContext<string | null | undefined>(undefined)
 /** Below the router and above everything that navigates. */
 export function NewTaskPanelRouter({ children }: { children: ReactNode }) {
   const navigation = useContext(UNSAFE_NavigationContext)
-  const { data: registry, isError } = useProjects()
+  const registry = useProjects().data
   const health = useHealth().data
-  // As in the project gate (routes.tsx): health names the boot project when the registry fails.
-  const bootProject = registry ? registry.bootProject : isError ? health?.bootProject : undefined
+  // The first of the two that answers. The registry can fail and load again: the name must not go then.
+  const bootProject = registry ? registry.bootProject : health?.bootProject
   const panel = useMemo(() => new NewTaskPanelNavigation(navigation.basename, navigation.navigator), [navigation])
   panel.bootProject = bootProject
   panel.defaultProject = defaultNewTaskProject(registry) ?? null

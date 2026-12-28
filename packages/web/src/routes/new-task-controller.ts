@@ -26,7 +26,7 @@ import {
   resolveAutoApply,
 } from '@/lib/prompt-templates'
 import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
-import type { PendingAttachment } from '@/components/composer/composer-attachments'
+import { MAX_ATTACHMENTS, type PendingAttachment } from '@/components/composer/composer-attachments'
 import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import {
@@ -34,12 +34,15 @@ import {
   clearSentAttachments,
   isNewTaskFormShown,
   newTaskContentKey,
+  ownerState,
   readNewTaskContent,
   updateNewTaskContent,
   useNewTaskContent,
   type NewTaskContent,
   type OptionChoice as Choice,
+  type OwnerState,
   type RunningRequest,
+  type TaskOwner,
 } from '@/lib/new-task-content'
 import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
 import { useNavigate } from '@/lib/project-router'
@@ -136,15 +139,23 @@ function startAnotherTask(contentKey: string): void {
 }
 
 function offerFiles(contentKey: string, files: readonly PendingAttachment[], message: string): void {
-  toast(message, { action: { label: 'Add again', onAction: () => { for (const file of files) addNewTaskAttachment(contentKey, file) } } })
+  // The press is a new choice: the files go to the task that is in the form then.
+  toast(message, { action: { label: 'Add again', onAction: () => takeFiles({ key: contentKey, task: readNewTaskContent(contentKey).task }, files) } })
 }
 
-/** A file is read. The task it was picked for can be on its way or gone by now: then it must not go
- *  with another one. */
-export function takeReadFile(contentKey: string, pickedFor: number, file: PendingAttachment): void {
-  const { task, running } = readNewTaskContent(contentKey)
-  if (task === pickedFor && running === null) addNewTaskAttachment(contentKey, file)
-  else offerFiles(contentKey, [file], `“${file.name}” was not added: your task was already sent or replaced.`)
+const NOT_ADDED: Record<OwnerState, string> = {
+  open: `a task takes at most ${MAX_ATTACHMENTS} files`,
+  requested: 'a request is on its way',
+  reviewing: 'a plan is under review',
+  replaced: 'your task was already sent or replaced',
+}
+
+/** Files enter only the form of their own task, while it can change. Otherwise the notice keeps them. */
+export function takeFiles(owner: TaskOwner, files: readonly PendingAttachment[]): void {
+  const state = ownerState(owner)
+  const left = state === 'open' ? files.filter((file) => !addNewTaskAttachment(owner.key, file)) : files
+  if (left.length === 0) return
+  offerFiles(owner.key, left, `${left.map(({ name }) => `“${name}”`).join(', ')} ${left.length === 1 ? 'was' : 'were'} not added: ${NOT_ADDED[state]}.`)
 }
 
 function finalizeHandoff(arrival: PendingHostArrival): void {
@@ -793,25 +804,39 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     .catch(() => {})
 }
 
-/** The task in the form and every choice for it. A form that closes and opens again keeps it. */
-function formSettings(contentKey: string, draftProjectId: string | null) {
-  const { task, options } = readNewTaskContent(contentKey)
-  return { task, options, draft: JSON.stringify(readDraft(draftProjectId)) }
+/** What a request sent, and all that the form held then. */
+interface SentTask {
+  owner: TaskOwner
+  text: string
+  images: AttachmentInput[]
+  plan: PendingPlan | null
+  options: NewTaskContent['options']
+  /** The saved draft as text. A form that closes and opens again keeps it. */
+  draft: string
 }
 
-/** Does the form still hold just what a request sent? Then its late answer may empty the form. */
-function holdsOnlySent(contentKey: string, draftProjectId: string | null, sent: SentTask): boolean {
-  const { attachments, plan, running } = readNewTaskContent(contentKey)
-  const settings = formSettings(contentKey, draftProjectId)
-  return running === null
-    && settings.task === sent.settings.task && settings.options === sent.settings.options && settings.draft === sent.settings.draft
-    && readDraft(draftProjectId).text.trim() === sent.text.trim()
+function sentTask(contentKey: string, draftProjectId: string | null, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
+  const { task, options } = readNewTaskContent(contentKey)
+  return { owner: { key: contentKey, task }, text, images, plan, options, draft: JSON.stringify(readDraft(draftProjectId)) }
+}
+
+/** A choice that the page put in review is no change by the user. */
+const sameChoices = (sent: SentTask['options'], now: SentTask['options']) =>
+  now.size === sent.size && [...now].every(([id, choice]) => choice.state === 'review' || choice === sent.get(id))
+
+/** Does the form still hold just what a request sent? Then its late answer may take that away. */
+function holdsOnlySent(draftProjectId: string | null, sent: SentTask): boolean {
+  const state = ownerState(sent.owner)
+  if (state === 'requested' || state === 'replaced') return false
+  const { attachments, plan, options } = readNewTaskContent(sent.owner.key)
+  const draft = readDraft(draftProjectId)
+  return JSON.stringify(draft) === sent.draft
+    && draft.text.trim() === sent.text.trim()
+    && sameChoices(sent.options, options)
     && (plan === null || plan === sent.plan)
     && attachments.length === sent.images.length
     && attachments.every(({ data }, index) => data === sent.images[index]?.data)
 }
-
-interface SentTask { text: string; images: AttachmentInput[]; plan: PendingPlan | null; settings: ReturnType<typeof formSettings> }
 
 /** Plan mode (#383 + spec 008) and the two ways the form starts a run. */
 export function useNewTaskSubmit(input: {
@@ -843,7 +868,9 @@ export function useNewTaskSubmit(input: {
     if (readNewTaskContent(contentKey).error !== null) updateNewTaskContent(contentKey, { error: null })
   }
   useOnHostRecover(() => {
-    if (readNewTaskContent(contentKey).error?.connection) clearError()
+    // The host is back, but nobody knows yet if the task started.
+    const { error } = readNewTaskContent(contentKey)
+    if (error?.connection && !error.unconfirmed) clearError()
   })
   const accessOptions = {
     archiveWhenDone: draft.archiveWhenDone,
@@ -860,10 +887,10 @@ export function useNewTaskSubmit(input: {
     const notice = () => toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
     if (late) {
       // The user has the form back. The answer closes nothing and opens no page.
-      if (holdsOnlySent(contentKey, draftProjectId, sent)) {
+      if (holdsOnlySent(draftProjectId, sent)) {
         clearStartedDraft(draftProjectId)
         const { task, emptied } = readNewTaskContent(contentKey)
-        updateNewTaskContent(contentKey, { task: task + 1, attachments: [], plan: null, emptied: emptied + 1 })
+        updateNewTaskContent(contentKey, { task: task + 1, attachments: [], plan: null, options: new Map(), emptied: emptied + 1 })
       }
       return notice()
     }
@@ -871,7 +898,7 @@ export function useNewTaskSubmit(input: {
     input.clearStarted(submittedRevision)
     clearSentText(draftProjectId, sent.text)
     clearSentAttachments(contentKey, sent.images)
-    updateNewTaskContent(contentKey, { task: readNewTaskContent(contentKey).task + 1 })
+    updateNewTaskContent(contentKey, { task: readNewTaskContent(contentKey).task + 1, options: new Map() })
     if (input.surface === 'page' && mounted.current) return void navigate(thread)
     panel?.close(projectId)
     notice()
@@ -887,7 +914,7 @@ export function useNewTaskSubmit(input: {
   // The original draft stays while planning, so Discard returns to it unchanged.
   const planned = (sent: SentTask, answer: Awaited<ReturnType<typeof postPlan>>, late: boolean) => {
     const wanted = () => readDraft(draftProjectId).planFirst && readNewTaskContent(contentKey).plan === null
-      && holdsOnlySent(contentKey, draftProjectId, sent)
+      && holdsOnlySent(draftProjectId, sent)
     if (late && !wanted()) return
     setPlan(pendingPlanOf(sent.text, sent.images, answer))
     if (!isNewTaskFormShown(contentKey)) toast('The plan for your new task is ready.', { action: openForm })
@@ -900,7 +927,7 @@ export function useNewTaskSubmit(input: {
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
     const kind = draft.planFirst ? 'plan' : 'start'
-    const sent: SentTask = { text, images, plan: null, settings: formSettings(contentKey, draftProjectId) }
+    const sent = sentTask(contentKey, draftProjectId, { text, images, plan: null })
     const refusedLate = (error: unknown) => refusedNotice(kind, text, error)
     const start = () => createRun(withPluginOptions(
         buildCreateRunBody({
@@ -947,7 +974,7 @@ export function useNewTaskSubmit(input: {
     if (plan === null || plan.steps.length === 0 || running !== null || !providersReady || runner === null) return
     if (draft.agentProfile && !input.accountsSettled) return
     const submittedRevision = draftRevision(draftProjectId)
-    const sent: SentTask = { text: plan.task, images: plan.images, plan, settings: formSettings(contentKey, draftProjectId) }
+    const sent = sentTask(contentKey, draftProjectId, { text: plan.task, images: plan.images, plan })
     try {
       await runRequest(contentKey, 'start', {
         send: () => createRun(withPluginOptions(

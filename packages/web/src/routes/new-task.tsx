@@ -56,7 +56,7 @@ import {
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
-  takeReadFile,
+  takeFiles,
   useFocusAfterRequest,
   useProviderReadyFocus,
   useSourceSelection,
@@ -267,7 +267,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
           externalError={view.externalError}
           attachments={attachments}
           onAttachmentsValueChange={(next) => updateNewTaskContent(contentKey, { attachments: next })}
-          onAttachmentRead={(file) => takeReadFile(contentKey, task, file)}
+          onAttachmentRead={(file) => takeFiles({ key: contentKey, task }, [file])}
           clearOnSuccess={mode.clearOnSuccess}
           pending={running !== null}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}

@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { HostProjectsEntry } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
 import { mainQueryKeys } from '@/api/hosts'
 import { resetToasts } from '@/components/ui/toaster'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
@@ -18,6 +19,7 @@ import {
   resetDraft,
   writeVerifiedHostDraftHandoff,
 } from './new-task-draft'
+import { CHECK_IN_FLIGHT } from './new-task-request'
 import {
   resolveRunOnTargets,
   setHostBackNavigatorForTests,
@@ -36,7 +38,7 @@ import {
   SHARED_IDENTITY,
   waitForRunOnPill,
 } from './new-task-run-on.testkit'
-import { PROVIDERS_NONE, textarea } from './new-task.testkit'
+import { pillReady, PROVIDERS_NONE, textarea } from './new-task.testkit'
 
 beforeEach(() => {
   resetDraft()
@@ -305,6 +307,31 @@ describe('Run on at the root composer', () => {
 
     fireEvent.keyDown(screen.getByTestId('run-on-pill-menu'), { key: 'Escape' })
     await waitFor(() => expect(document.querySelector('[data-slot="run-on-pill"]')).toBeNull())
+  })
+})
+
+describe('a start on a host that does not answer', () => {
+  afterEach(() => resetHostConnectionForTests())
+
+  it('still warns that the task may be there when the host is back', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    serveRunOn({
+      hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')],
+      onCreateRun: () => Promise.reject(new TypeError('Failed to fetch')),
+    })
+    renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: null })
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    await pillReady()
+    fireEvent.change(textarea(), { target: { value: 'Fix the header' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+    const warning = async () => (await screen.findByRole('alert')).textContent
+    expect(await warning()).toContain(CHECK_IN_FLIGHT)
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable'); reportHostGatewayError('remote-b', 'host-unreachable') })
+    act(() => { reportHostConnected('remote-b') })
+    expect(await warning()).toContain(CHECK_IN_FLIGHT)
+    expect(textarea().value).toBe('Fix the header')
+    fireEvent.change(textarea(), { target: { value: 'Fix the footer' } })
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })
 

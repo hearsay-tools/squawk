@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams, type NavigateFunction } from 'react-router'
@@ -8,13 +8,15 @@ import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
+import { newTaskContentKey, readNewTaskContent, updateNewTaskContent, type NewTaskContent, type OwnerState } from '@/lib/new-task-content'
 import { NewTaskPanelRouter } from '@/lib/new-task-panel'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
+import { takeFiles } from '@/routes/new-task-controller'
 import { NO_ANSWER_MS } from '@/routes/new-task-request'
 import { readDraft, resetDraft } from '@/routes/new-task-draft'
-import { deferredJson, LocationProbe, location, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
+import { deferredJson, HEALTH, LocationProbe, location, PLAN, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
 
 const project = (id: string) => ({ id, name: `${id} name`, root: `/${id}`, status: 'ok' })
 const PROJECTS = { bootProject: 'acme', projects: [project('acme'), project('other')] }
@@ -32,10 +34,13 @@ function Scoped({ children }: { children: ReactNode }) {
   return <ProjectScopeProvider key={projectId} projectId={projectId}>{children}</ProjectScopeProvider>
 }
 
+let client: QueryClient
+
 async function open(at = '/p/acme/needs-you') {
   window.history.pushState({ usr: null, key: 'page', idx: 0 }, '', at)
+  client = createQueryClient()
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <BrowserRouter>
         <NewTaskPanelRouter>
           <AppShell newTaskForm={NewTaskPanelForm}>
@@ -124,7 +129,7 @@ describe('what the panel keeps', () => {
 
   it('takes no content before the boot project has its name, and then keeps it after the redirect', async () => {
     const projects = deferredJson<unknown>()
-    serve({ scoped: true, projects: projects.fetch })
+    serve({ scoped: true, projects: projects.fetch, health: () => new Promise(() => {}) })
     await open('/p/default/working')
     act(() => { void go('/p/default/new') })
     await waitFor(() => expect(panel()).not.toBeNull())
@@ -140,6 +145,39 @@ describe('what the panel keeps', () => {
     await openPanel()
     expect(textarea().value).toBe('Fix the header')
     expect(attached()).not.toBeNull()
+  })
+
+  it.each([
+    ['the projects', { projects: () => Promise.resolve(Response.json(PROJECTS)) }],
+    ['health', { health: { ...HEALTH, bootProject: 'acme' } }],
+  ])('says that the project did not load, and opens the form when %s answers again', async (_name, answer) => {
+    const fail = () => Promise.resolve(refusal('Not now'))
+    serve({ scoped: true, projects: fail, health: fail })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await open('/p/default/working')
+      act(() => { void go('/p/default/new') })
+      await waitFor(() => expect(panel()).not.toBeNull())
+      // The queries ask twice.
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(within(panel()!).getByText('The project did not load.')).not.toBeNull()
+      const again = within(panel()!).getByRole('button', { name: 'Try again' })
+      again.focus()
+      fireEvent.click(again)
+      await act(async () => {})
+      expect(document.activeElement).toBe(again)
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      expect(within(panel()!).getByText('The project did not load.')).not.toBeNull()
+      serve({ scoped: true, projects: fail, health: fail, ...answer })
+      fireEvent.click(within(panel()!).getByRole('button', { name: 'Try again' }))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      await ready()
+      expect(textarea()).toBe(document.activeElement)
+      type('Fix the header')
+      expect(readDraft('acme').text).toBe('Fix the header')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a file that is still being read when it closes', async () => {
@@ -404,7 +442,10 @@ describe('a start', () => {
     await closePanel()
     await act(async () => { refuse() })
     expect((await screen.findByText(/Fix the header/)).textContent).toContain('No free slot')
-    await openPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Open New task' }))
+    await waitFor(() => expect(panel()).not.toBeNull())
+    await ready()
+    expect(location()).toBe('/p/acme/needs-you')
     expect(textarea().value).toBe('Fix the header')
     expect(attached()).not.toBeNull()
   })
@@ -810,5 +851,189 @@ describe('keys and focus', () => {
     fireEvent.click(newTaskButton())
     expect(document.activeElement).toBe(textarea())
     expect(forms()).toBe(1)
+  })
+})
+
+describe('what ends late asks whose form it is', () => {
+  const key = () => newTaskContentKey('acme')
+  const content = () => readNewTaskContent(key())
+  const file = { name: 'notes.txt', isImage: false, mediaType: 'text/plain', data: 'bm90ZXM=' }
+  /** The form when the late end comes. */
+  const states: Record<OwnerState, () => Partial<NewTaskContent>> = {
+    open: () => ({}),
+    requested: () => ({ running: { kind: 'start', since: Date.now(), stop: () => {} } }),
+    reviewing: () => ({ plan: { task: 'Fix the header', images: [], steps: [], rationale: '', fallback: false } as NonNullable<NewTaskContent['plan']> }),
+    replaced: () => ({ task: content().task + 1 }),
+  }
+  const files = () => content().attachments.map(({ name }) => name)
+  const notAdded = () => screen.queryByText(/not added/)?.textContent ?? null
+
+  /** Start something that ends later, in an open form with a text. The result ends it. */
+  const ends = {
+    'a file read': async () => {
+      let read!: () => void
+      const bytes = vi.spyOn(File.prototype, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { read = () => resolve(new ArrayBuffer(4)) }))
+      paste()
+      bytes.mockRestore()
+      return { end: () => read(), result: () => [files(), notAdded()] }
+    },
+    '"Add again"': async () => {
+      act(() => takeFiles({ key: key(), task: -1 }, [file]))
+      const again = screen.getByRole('button', { name: 'Add again' })
+      return { end: () => { fireEvent.click(again) }, result: () => [files(), notAdded()] }
+    },
+    'a start': async () => {
+      start()
+      const answer = await stopWaiting('/runs')
+      return { end: () => answer({ id: 'r1' }), result: () => readDraft('acme').text }
+    },
+    'a plan': async () => {
+      fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+      const answer = await stopWaiting('/plan')
+      return { end: () => answer(PLAN), result: () => content().plan?.rationale ?? null }
+    },
+  }
+  let release: (body: unknown) => void
+  async function stopWaiting(path: string) {
+    await waitFor(() => expect(requests.some(({ method, url }) => method === 'POST' && url.endsWith(path))).toBe(true))
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }))
+    await waitFor(() => expect(textarea().readOnly).toBe(false))
+    return (body: unknown) => release(body)
+  }
+
+  /** The notice that was pressed goes with a short animation. */
+  const land = async (end: () => void) => {
+    await act(async () => { end() })
+    act(() => { vi.advanceTimersByTime(250) })
+  }
+  const added = [['notes.txt'], null]
+  const refused = (why: string) => [[], `“notes.txt” was not added: ${why}.`]
+  const rules: Record<keyof typeof ends, Record<OwnerState, unknown>> = {
+    'a file read': {
+      open: added,
+      requested: refused('a request is on its way'),
+      reviewing: refused('a plan is under review'),
+      replaced: refused('your task was already sent or replaced'),
+    },
+    // The press is a new choice, so the task that is in the form now takes the file.
+    '"Add again"': {
+      open: added,
+      requested: refused('a request is on its way'),
+      reviewing: refused('a plan is under review'),
+      replaced: added,
+    },
+    'a start': { open: '', requested: 'Fix the header', reviewing: 'Fix the header', replaced: 'Fix the header' },
+    'a plan': { open: PLAN.rationale, requested: null, reviewing: '', replaced: null },
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const held = () => new Promise<Response>((resolve) => { release = (body) => resolve(Response.json(body, { status: 201 })) })
+    serve({ scoped: true, projects: PROJECTS, createRun: held, plan: held })
+    await open()
+    await openPanel()
+    type('Fix the header')
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each(Object.keys(ends).flatMap((end) => Object.keys(states).map((state) => [end, state] as [keyof typeof ends, OwnerState])))(
+    '%s, form %s', async (name, state) => {
+      const { end, result } = await ends[name]()
+      act(() => updateNewTaskContent(key(), states[state]()))
+      await land(end)
+      expect(result()).toEqual(rules[name][state])
+    })
+
+  it('offers a file again when the start of its own form took the task first', async () => {
+    const { end } = await ends['a file read']()
+    start()
+    await started()
+    await act(async () => { end() })
+    expect(notAdded()).toBe('“notes.txt” was not added: a request is on its way.')
+    fireEvent.click(screen.getByRole('button', { name: 'Add again' }))
+    expect(files()).toEqual([])
+    await act(async () => { release({ id: 'r1' }) })
+    await closed()
+    expect(files()).toEqual([])
+  })
+
+  it('says that a task has no room for the file, and offers it again', async () => {
+    const { end } = await ends['"Add again"']()
+    act(() => updateNewTaskContent(key(), { attachments: ['1', '2', '3', '4'].map((name) => ({ ...file, name })) }))
+    await land(end)
+    expect(files()).toEqual(['1', '2', '3', '4'])
+    expect(notAdded()).toBe('“notes.txt” was not added: a task takes at most 4 files.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add again' }))
+    expect(files()).toEqual(['2', '3', '4', 'notes.txt'])
+  })
+})
+
+describe('the plugin options of a task', () => {
+  const option = { id: 'review', group: 'run', kind: 'toggle', order: 10, label: 'Request review', defaultValue: false,
+    hint: 'Ask for review', slot: 'review-option-toggle', hintSlot: 'review-option-subtitle',
+    title: 'Send to review.example', titleOn: 'Goes to review.example' }
+  const toggle = () => document.querySelector<HTMLElement>('[data-slot="review-option-toggle"]')
+  const on = () => toggle()?.getAttribute('aria-checked')
+  let answer: (body: unknown) => void
+  let options: unknown[]
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    options = [option]
+    const held = () => new Promise<Response>((resolve) => { answer = (body) => resolve(Response.json(body, { status: 201 })) })
+    serve({ scoped: true, projects: PROJECTS, createRun: held, options: () => Promise.resolve(Response.json(options)) })
+    await open()
+    await openPanel()
+    type('Fix the header')
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    expect(on()).toBe('true')
+    start()
+    await started()
+    expect(starts()[0]!.body).toMatchObject({ pluginOptions: { review: true } })
+  })
+  afterEach(() => { vi.useRealTimers() })
+  const stopWaiting = async () => {
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }))
+    await waitFor(() => expect(textarea().readOnly).toBe(false))
+  }
+
+  it('go with a start', async () => {
+    await act(async () => { answer({ id: 'r1' }) })
+    await closed()
+    await openPanel()
+    await waitFor(() => expect(on()).toBe('false'))
+  })
+
+  it('go with a late answer to an unchanged form', async () => {
+    await stopWaiting()
+    await act(async () => { answer({ id: 'r1' }) })
+    expect([textarea().value, on()]).toEqual(['', 'false'])
+  })
+
+  it('stay with a form that the user changed', async () => {
+    await stopWaiting()
+    type('Something else')
+    await act(async () => { answer({ id: 'r1' }) })
+    expect([textarea().value, on()]).toEqual(['Something else', 'true'])
+  })
+
+  it.each([
+    ['is no change by the user', null, ''],
+    ['is a change after the user decided', 'Use updated option', 'Fix the header'],
+  ])('a review that the page asks for %s, and holds the next start until then', async (_name, decision, text) => {
+    await stopWaiting()
+    options = [{ ...option, titleOn: 'Goes to new.example' }]
+    await act(async () => { await client.invalidateQueries({ predicate: ({ queryKey }) => queryKey.includes('new-task-options') }) })
+    const decide = await screen.findByRole('button', { name: 'Use updated option' })
+    await act(async () => { fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true }) })
+    expect(starts()).toHaveLength(1)
+    if (decision) fireEvent.click(decide)
+    await act(async () => { answer({ id: 'r1' }) })
+    expect(textarea().value).toBe(text)
   })
 })
