@@ -120,27 +120,6 @@ describe('phone shell gestures', () => {
     pathShown(browser, station('finished'))
   })
 
-  it('keeps native horizontal scrolling inside the station page', async () => {
-    await openList('light')
-    // Hangar has no wide table in this fixture. Give it a nested overflow area.
-    browser.evaluate(`(() => {
-      const strip = document.createElement('div')
-      strip.id = 'scroll-strip'
-      strip.style.cssText = 'height:80px;overflow-x:auto'
-      const content = document.createElement('div')
-      content.style.cssText = 'height:60px;width:900px'
-      strip.append(content)
-      document.querySelector('main').prepend(strip)
-      strip.scrollLeft = 300
-    })()`)
-    const strip = `document.getElementById('scroll-strip')`
-    const from = inMain(30)
-    browser.waitForFunction(`${strip}.contains(document.elementFromPoint(${from.x}, ${from.y})) && ${strip}.scrollLeft === 300`)
-    await browser.touchDrag(path(from, 120, 0))
-    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
-    expect(waitForSettledSample<number>(browser, `${strip}.scrollLeft`)).toBeLessThan(300)
-  })
-
   it('returns from a short drag but opens the same neighbor with a quick flick', async () => {
     await openList('light')
     const drag = path(inMain(320), 60, 2, 4)

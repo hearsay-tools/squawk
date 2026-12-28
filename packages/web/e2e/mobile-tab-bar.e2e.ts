@@ -141,6 +141,26 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     }
   })
 
+  it('scrolls the Intake filters both ways without swiping back to Hangar', async () => {
+    browser.setViewport(390, 844)
+    await browser.enableTouch()
+    browser.goto(`${base}${scoped('/github')}`)
+    const strip = `document.querySelector('[data-slot="gh-filter-pills"]')`
+    const y = browser.waitForStable<number>(`(() => {
+      const filters = ${strip}
+      if (!filters || filters.scrollWidth <= filters.clientWidth) return null
+      const r = filters.getBoundingClientRect(), y = r.top + r.height / 2
+      return filters.contains(document.elementFromPoint(195, y)) ? y : null
+    })()`, { holdMs: 150, failure: 'No visible scrolling strip of issue filters' })
+    const points = [280, 220, 160, 100].map(x => ({ x, y }))
+    await browser.touchDrag(points)
+    const offset = waitForSettledSample<number>(browser, `${strip}.scrollLeft`)
+    expect(offset).toBeGreaterThan(0)
+    await browser.touchDrag(points.reverse())
+    expect(waitForSettledSample<number>(browser, `${strip}.scrollLeft`)).toBeLessThan(offset)
+    expect(browser.url()).toBe(base + scoped('/github'))
+  })
+
   it('walks every view from the tab bar and the Ground sheet', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
