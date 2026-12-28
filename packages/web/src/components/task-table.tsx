@@ -714,19 +714,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   onArchive,
   busy,
   cardSlot,
-}: {
-  model: TaskRowModel
-  now: number
-  scoped: boolean
-  showProject: boolean
-  showTokens: boolean
-  showCost: boolean
-  liveUsageSource: 'stream' | 'snapshot'
-  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
-  onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
-  onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
-  onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
-  busy: boolean
+}: Omit<TaskRowRenderContext, 'compact' | 'allowRename'> & {
   cardSlot: string
 }) {
   const navigateTo = useTaskRowNavigation(scoped)

@@ -1,4 +1,4 @@
-import { execFileSync, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
-import { initFixtureGitRepo } from './multi-host.testkit'
 import { pathShown } from './route-shown'
 import { openGroundSheet } from './phone-sheets.testkit'
 import { pollFor } from './poll'
@@ -17,7 +16,7 @@ import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 // real-clock: the seeded results are dated relative to the fixture server's clock.
-// Real CDP input over Hangar links and menu triggers. Swipes change station; only the menu archives.
+// Real CDP input over Hangar read results. Without Intake, only a right swipe changes station.
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-task-list-swipe')
 const now = Date.now()
@@ -73,11 +72,11 @@ const box = (id: string) => {
 }
 
 /** A left swipe from near the card's right edge by `dx` px, in six slow moves (never a fling). */
-const leftSwipe = (r: { right: number; cy: number }, dx: number, whileDown?: string) => {
-  const start = { x: r.right - 24, y: r.cy }
+const leftSwipe = (r: { right: number; cy: number }, dx: number) => {
+  const start = { x: r.right - 30, y: r.cy }
   return browser.touchDrag(
     [start, ...Array.from({ length: 6 }, (_, i) => ({ x: start.x - (dx * (i + 1)) / 6, y: r.cy }))],
-    { stepMs: 150, whileDown },
+    { stepMs: 150 },
   )
 }
 
@@ -137,8 +136,6 @@ function checkUndoPlacement() {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-phone-swipe-'))
-  initFixtureGitRepo(dataRoot, 'Shop')
-  execFileSync('git', ['-C', dataRoot, 'remote', 'add', 'origin', 'https://github.com/acme/shop.git'], { env: fixtureServeEnv(dataRoot) })
   seedRuns(dataRoot, FIXTURE)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot), stdio: 'ignore',
@@ -166,25 +163,12 @@ function archive(id: string) {
 }
 
 describe('phone gestures on Hangar', () => {
-  it('swipes over a read result to Intake, goes back and archives only from the menu', async () => {
+  it('stops at a read result without Intake and archives only from the menu', async () => {
     const hangar = `/p/${project}/finished`
     await open(hangar, 'light')
-    browser.waitForFunction(`document.querySelector('[data-tab="/github"]') !== null`)
     const row = box('ph-1')
-    // Start on the title link. Nothing opens until release.
-    const held = await leftSwipe({ ...row, right: row.right - 72 }, 160,
-      `${hint}?.hasAttribute('data-past') && { name: ${hint}.textContent, path: location.pathname }`)
-    expect(held).toEqual({ name: 'Intake', path: hangar })
-    pathShown(browser, `/p/${project}/github`)
-    expect((await stored('ph-1')).archived).toBeFalsy()
-    browser.evaluate('history.back()')
-    pathShown(browser, hangar)
-    // The trigger also leaves a horizontal drag to the station.
-    await leftSwipe(box('ph-1'), 140)
-    pathShown(browser, `/p/${project}/github`)
-    expect(browser.count('[role="menu"]')).toBe(0)
-    await browser.touchDrag([{ x: 180, y: 460 }, { x: 220, y: 460 }, { x: 320, y: 460 }])
-    pathShown(browser, hangar)
+    await leftSwipe({ ...row, right: row.right - 72 }, 160)
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(hangar)
     expect((await stored('ph-1')).archived).toBeFalsy()
     archive('ph-1')
     expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
@@ -241,7 +225,7 @@ describe('phone gestures on Hangar', () => {
       return (el ?? document.scrollingElement).scrollTop
     })()`
     const before = waitForSettledSample<number>(browser, scrollTop)
-    await browser.touchDrag([{ x: r.right - 24, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
+    await browser.touchDrag([{ x: r.right - 30, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
     expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(`/p/${project}/finished`)
     // The drag was the browser's own pan: the list scrolled.
     expect(waitForSettledSample<number>(browser, scrollTop)).toBeGreaterThan(before)
