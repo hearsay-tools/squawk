@@ -11,7 +11,7 @@ import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeE
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { closeSheet, GROUND_SHEET, GROUND_TAB, groundRow, openGroundSheet, openSwitchSheet, SWITCH_SHEET, waitForSheetGone } from './phone-sheets.testkit'
-import { pathShown } from './route-shown'
+import { pathShown, urlShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
@@ -158,7 +158,7 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     expect(offset).toBeGreaterThan(0)
     await browser.touchDrag(points.reverse())
     expect(waitForSettledSample<number>(browser, `${strip}.scrollLeft`)).toBeLessThan(offset)
-    expect(browser.url()).toBe(base + scoped('/github'))
+    urlShown(browser, scoped('/github'))
   })
 
   it('walks every view from the tab bar and the Ground sheet', () => {
