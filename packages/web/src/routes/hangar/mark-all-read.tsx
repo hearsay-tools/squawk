@@ -71,7 +71,7 @@ export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: Retur
   if (rows.length === 0) return null
   const failed = rows.filter(row => row.run.status === 'failed').length
   return <>
-    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
+    <Button type="button" variant="ghost" size="sm" data-slot="mark-all-read" className="-my-px -mr-1 ml-auto px-1" disabled={pending} aria-busy={pending}
       onClick={() => { if (failed > 0) setAsking(true); else mark() }}>
       <span className="underline decoration-dotted underline-offset-4">Mark all read</span> <Count value={rows.length} className="text-muted-foreground" />
     </Button>
