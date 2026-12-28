@@ -21,6 +21,7 @@ import { git, gitEnv, gitRepository, gitServer, installFixtures, manifestOf, pac
 import { PLUGIN_FAILURE_TEXT } from '../plugin/loader.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
+import { serverAppLifecycle } from './plugin-server-hooks.ts';
 import { createApp } from './server.ts';
 import { startServer } from './start-server.ts';
 
@@ -68,6 +69,10 @@ const installed = async (app: App) => pluginsInstalledResponseSchema.parse(await
 /** Run one operation to its end. */
 async function run(app: App, body: PluginOperationRequest): Promise<PluginOperation> {
   const { id } = await start(app, body);
+  return completed(app, id);
+}
+
+async function completed(app: App, id: string): Promise<PluginOperation> {
   // bound: a hang guard for one start of the command from source, which takes seconds on a loaded host.
   return vi.waitFor(async () => {
     const operation = await current(app);
@@ -255,18 +260,20 @@ it('a large install never holds up a timer of the server', { timeout: COMMANDS_M
   }
   registry.publish(NAME, '1.0.0', packFolder(folder, join(work, 'large.tgz')));
   const { digest } = await review(app, { action: 'review-install', source: NAME, name: 'notes' });
-  let longest = 0;
-  let last = performance.now();
-  const timer = setInterval(() => {
-    const now = performance.now();
-    longest = Math.max(longest, now - last);
-    last = now;
-  }, 5);
+  // The review already downloaded this archive. Force the install to fetch it again.
+  vi.stubEnv('npm_config_cache', join(work, 'install-cache'));
+  registry.holdArchives = true;
   try {
-    expect(await run(app, { action: 'install', source: NAME, name: 'notes', expectDigest: digest })).toMatchObject({ state: 'succeeded' });
+    const { id } = await start(app, { action: 'install', source: NAME, name: 'notes', expectDigest: digest });
+    // bound: wait for the real installer to reach the held download.
+    await vi.waitFor(() => expect(registry.downloads).toBeGreaterThan(0), { timeout: 60_000 });
+    // The timer must see this install running before the registry sends the remaining bytes.
+    const tick = new Promise<PluginOperation | null>(resolve => setTimeout(() => resolve(current(app)), 0));
+    expect(await tick).toMatchObject({ id, state: 'running' });
+    registry.releaseArchives();
+    expect(await completed(app, id)).toMatchObject({ state: 'succeeded', result: { kind: 'installed', digest } });
   } finally {
-    clearInterval(timer);
+    registry.releaseArchives();
+    await serverAppLifecycle(app)?.onServerStop();
   }
-  // The same install in this process holds the timer up for about a second.
-  expect(longest).toBeLessThan(250);
 });

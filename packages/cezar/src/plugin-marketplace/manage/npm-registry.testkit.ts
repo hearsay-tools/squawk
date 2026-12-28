@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 /** An npm registry on loopback that the real npm installs from. */
 export class NpmRegistry {
   private readonly versions = new Map<string, Map<string, Buffer>>();
-  private readonly held: ServerResponse[] = [];
+  private readonly held: Array<() => void> = [];
   /** Keep every archive back after its first bytes, so a command stays in its download. */
   holdArchives = false;
   private readonly server = createServer((request, response) => { this.answer(decodeURIComponent(request.url!.slice(1)), response); });
@@ -40,6 +40,11 @@ export class NpmRegistry {
     return this.held.length;
   }
 
+  releaseArchives(): void {
+    this.holdArchives = false;
+    for (const release of this.held.splice(0)) release();
+  }
+
   private answer(path: string, response: ServerResponse): void {
     const [name, archive] = path.split('/-/') as [string, string | undefined];
     const versions = this.versions.get(name);
@@ -48,7 +53,7 @@ export class NpmRegistry {
     const bytes = versions.get(archive.replace('.tgz', ''))!;
     if (!this.holdArchives) return void response.end(bytes);
     response.writeHead(200, { 'content-length': bytes.length }).write(bytes.subarray(0, 100));
-    this.held.push(response);
+    this.held.push(() => { response.end(bytes.subarray(100)); });
   }
 
   private document(name: string, versions: ReadonlyMap<string, Buffer>) {
