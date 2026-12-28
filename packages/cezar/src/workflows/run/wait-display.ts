@@ -33,13 +33,7 @@ export function owedDisplayLabel(prefix: string, run: Pick<RunRecord, 'status'>)
   return clipDisplayText(`${prefix} — ${owed}`);
 }
 
-/** Display title of a run, matching the cockpit's `runTitle` rule (hearsay-tools/squawk#5421). */
-export function displayRunTitle(run: Pick<RunRecord, 'title' | 'titleSummary' | 'titleOrigin'>): string {
-  const summary = run.titleSummary;
-  if (summary === undefined) return run.title;
-  const protectedTitle = run.titleOrigin === 'user' || run.titleOrigin === 'marker';
-  return !protectedTitle && /[.!?][A-Z]/.test(summary) ? run.title : summary;
-}
+export { savedRunTitle as displayRunTitle } from '@open-mercato/cezar-contract/github-task-title';
 
 /** Default projection for a plugin wait (used both by plugins without a custom `describe` and by
  *  unregistered stored plugin waits whose plugin is no longer loaded). */

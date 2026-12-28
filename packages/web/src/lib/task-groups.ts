@@ -1,4 +1,4 @@
-import { githubTaskTitle } from '@open-mercato/cezar-api-client/contract/github-task-title'
+import { savedRunTitle } from '@open-mercato/cezar-api-client/contract/github-task-title'
 import { deriveAttention, needsYou } from './attention'
 import { hasBlockingOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -143,13 +143,7 @@ export function isFinishedOrArchived(run: Parameters<typeof needsYou>[0]): boole
 export type RunTitleInput = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 
 export function runTitle(run: RunTitleInput): string {
-  const summary = run.titleSummary
-  const protectedTitle = run.titleOrigin === 'user' || run.titleOrigin === 'marker'
-  if (protectedTitle) return summary ?? run.title
-  if (summary !== undefined && !/[.!?][A-Z]/.test(summary)) return summary
-  // Older queued titles already lost the tail. Recover the subject without changing saved runs.
-  const header = /^\d+: /.test(run.title) ? githubTaskTitle(run.title) : undefined
-  return header ? `${header.number}: ${header.subject}` : run.title
+  return savedRunTitle(run)
 }
 
 /**

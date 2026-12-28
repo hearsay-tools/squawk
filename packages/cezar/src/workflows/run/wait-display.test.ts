@@ -136,6 +136,15 @@ describe('projectWaitDisplay', () => {
     ]);
   });
 
+  it('shows the saved GitHub subject instead of the launch command in peer waits', () => {
+    const peer = makeRunRecord({
+      id: uuid(20), title: '1350: /apptension-sdlc:dev-flow Fix GitHub issue #1350: [Task]: Review the plan…',
+    });
+    const wait = makePeerWait({ ids: [peer.id], revisions: [{ taskId: peer.id, revision: 0 }] });
+    const run = makeRunRecord({ status: RUN_STATUS.waiting, waits: [wait] });
+    expect(projectWaitDisplay(run, makeStore([peer]))?.open[0]?.label).toBe('1350: Review the plan…');
+  });
+
   it('projects peer waits with task links (outside activity) and omits any-mode detail on all-mode waits', () => {
     const peer = makeRunRecord({ id: uuid(20), title: '5014: emptying layer-import baseline' });
     const wait = makePeerWait({
