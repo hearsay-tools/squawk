@@ -618,24 +618,21 @@ describe('Views group', () => {
     renderPalette()
     const input = document.createElement('input')
     document.body.appendChild(input)
+    onTestFinished(() => input.remove())
     input.focus()
 
     fireEvent.keyDown(input, { key: 'c' })
 
     expect(location()).toBe('/')
-    input.remove()
   })
 
   it('`c` is inert while a dialog is open', () => {
     renderPalette()
-    const open = document.createElement('div')
-    open.setAttribute('role', 'dialog')
-    document.body.appendChild(open)
+    cover('dialog')
 
     fireEvent.keyDown(window, { key: 'c' })
 
     expect(location()).toBe('/')
-    open.remove()
   })
 
   /** A dialog or a menu of the page. */
