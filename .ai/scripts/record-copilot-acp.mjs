@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WireClient } from './devin-acp/client.mjs';
 import { compactStreamChunks, createScrubber } from './devin-acp/scrub.mjs';
-import { scenarios, skill } from './copilot-acp/scenarios.mjs';
+import { ProbeError, scenarios, skill } from './copilot-acp/scenarios.mjs';
 
 // Match the Devin recorder's network allowlist, not the host login or task environment.
 const NETWORK = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'];
@@ -80,19 +80,19 @@ async function record(name, scenario, home, out) {
       frames.push({ args, exit, signedOut: !!options.signedOut }, ...client.frames);
     }
   };
-  let failed = false;
+  let failure;
   try {
     await scenario(run, home);
-  } catch {
-    failed = true;
-    frames.push({ incomplete: true });
+  } catch (error) {
+    failure = error instanceof ProbeError ? error.message : 'Probe failed; inspect the partial recording';
+    frames.push({ incomplete: true, reason: failure });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
   const paths = { [cwd]: '/repo', [root]: '/scratch', [home]: '/home/probe', [resolve(fileURLToPath(new URL('../..', import.meta.url)))]: '/source', [process.execPath]: '/bin/node', [homedir()]: '/host' };
   writeFileSync(join(out, `${name}.ndjson`), serialize(frames, paths), { mode: 0o600 });
-  if (failed) {
-    console.error(`${name}: incomplete recording`);
+  if (failure) {
+    console.error(`${name}: incomplete recording: ${failure}`);
     process.exitCode = 1;
   } else console.log(name, frames.length);
 }

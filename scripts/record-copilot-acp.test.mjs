@@ -95,6 +95,8 @@ test('a symlinked recorder saves partial evidence and continues without exposing
   const partial = readFileSync(join(out, 'steering.ndjson'), 'utf8');
   assert.match(partial, /session\/prompt/);
   assert.match(partial, /"incomplete":true/);
+  assert.match(partial, /No tool call to interrupt/);
+  assert.match(result.stderr, /steering: incomplete recording: No tool call to interrupt/);
   assert.match(readFileSync(join(out, 'squawk.ndjson'), 'utf8'), /\/source\/packages\/cezar\/scripts\/mock-wire-tools.mjs/);
 });
 

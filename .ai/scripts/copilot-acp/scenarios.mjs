@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+// Only recorder-authored diagnostics may appear in fixtures and on stderr.
+export class ProbeError extends Error {}
+
 const skillText = (name, word) => `---\nname: ${name}\ndescription: Recording probe ${name}\n---\nReply only ${word}.\n`;
 
 export function skill(home, name, word) {
@@ -26,7 +29,7 @@ async function during(client, prompt, send) {
   const from = client.frames.length;
   const pending = prompt(long);
   const active = client.waitFor(f => f.params?.update?.sessionUpdate === 'tool_call', { from });
-  if (!await Promise.race([active, pending.then(() => false)])) throw new Error('No tool call to interrupt');
+  if (!await Promise.race([active, pending.then(() => false)])) throw new ProbeError('No tool call to interrupt');
   await Promise.all([pending, send()]);
 }
 
@@ -56,7 +59,7 @@ export const scenarios = {
   async skills(run, home) {
     const late = join(home, '.copilot/skills/wire-later/SKILL.md');
     if (existsSync(late)) {
-      if (readFileSync(late, 'utf8') !== skillText('wire-later', 'LATER-OK')) throw new Error('Unexpected wire-later skill');
+      if (readFileSync(late, 'utf8') !== skillText('wire-later', 'LATER-OK')) throw new ProbeError('Unexpected wire-later skill');
       unlinkSync(late);
     }
     await run({}, async ({ prompt }) => {
