@@ -450,8 +450,7 @@ describe('tasks table overview', () => {
     browser.click('[data-slot="hangar-view-link"][data-view="active"]')
     browser.waitForFunction(`document.querySelectorAll('[data-slot="hangar-read-row"]').length === 2`)
     browser.click('[data-slot="hangar-view-link"][data-view="archived"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"]') !== null`)
-    showResourceTable()
+    browser.waitForFunction(`document.querySelector('[data-slot="tasks-table"]') !== null`)
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-archived"]') !== null`)
     expect(browser.count(TABLE_ROW)).toBe(3)
     // A client-side visit to the archived task: the list beside it still shows live runs (#211).
