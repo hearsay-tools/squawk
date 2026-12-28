@@ -139,7 +139,7 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   })
   return {
     ...heading,
-    // In the row of the tabs: a line of its own would move the tabs when a result arrives.
+    // In the row of the tabs while the page has tabs: above them, it would move them when a result arrives.
     ...taskListHeader({ ready: scope.ready, status: <>{tabs}<MarkAllReadButton all={markAll} /></> }),
     secondaryActions: <TaskBulkActions surface="desktop" view={view} {...bulk} />,
     primaryAction:

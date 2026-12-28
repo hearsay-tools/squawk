@@ -65,7 +65,7 @@ export function useMarkAllRead(shown: readonly Result[]) {
   return { rows, pending, error, /** The keys that the last press marked. */ accepted, dismissError: () => setError(null), mark: () => void mark() }
 }
 
-/** Stands at the end of the row of the tabs. It asks first when a failed result is among them. */
+/** It asks first when a failed result is among them. */
 export function MarkAllReadButton({ all: { rows, pending, mark } }: { all: ReturnType<typeof useMarkAllRead> }) {
   const [asking, setAsking] = React.useState(false)
   if (rows.length === 0) return null
