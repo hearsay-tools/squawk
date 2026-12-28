@@ -676,6 +676,22 @@ describe('keys and focus', () => {
     expect(document.activeElement).toBe(newTaskButton())
   })
 
+  it('ends above the keyboard of a phone that lays it over the page', async () => {
+    width = 390
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
+    vi.stubGlobal('visualViewport', viewport)
+    const inset = () => document.documentElement.style.getPropertyValue('--kb')
+    await open()
+    fireEvent.click(screen.getAllByRole('link', { name: 'New task' })[0]!)
+    await waitFor(() => expect(panel()).not.toBeNull())
+    viewport.height -= 336
+    act(() => { viewport.dispatchEvent(new Event('resize')) })
+    expect(inset()).toBe('336px')
+    expect(panel()!.className).toContain('var(--kb,0px)')
+    await closePanel()
+    expect(inset()).toBe('0px')
+  })
+
   it('never shows two forms: New task on the full page focuses its form', async () => {
     await open()
     await openPanel()

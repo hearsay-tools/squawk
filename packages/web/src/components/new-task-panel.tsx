@@ -4,6 +4,7 @@ import { useProjects } from '@/api/queries'
 import { BesideProjectScope } from '@/api/project-scope-context'
 import { Button } from '@/components/ui/button'
 import { isOverlayOpen } from '@/lib/bare-keys'
+import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
 import { useNewTaskPanelBeside, useNewTaskPanelNavigation, useNewTaskPanelProject } from '@/lib/new-task-panel'
 
 export type NewTaskPanelFormProps = { projectId: string; onPickProject: (projectId: string) => void }
@@ -57,6 +58,8 @@ function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPic
   const beside = useNewTaskPanelBeside()
   const panel = useRef<HTMLElement>(null)
   const name = useProjects().data?.projects.find(({ id }) => id === project)?.name ?? project
+  // On a phone the panel ends above the keyboard, so that Start can scroll into view.
+  useKeyboardInsetVar()
   usePanelFocus(panel, heldFocus)
   usePanelEscape(panel, !beside, onClose)
   return (
