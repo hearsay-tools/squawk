@@ -1,7 +1,9 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { newTaskContentKey, readNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
+import { UNSAVED_INPUT_NOTICE } from '@/lib/unsaved-input'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { location, serve, textarea } from '@/routes/new-task.testkit'
 import {
   closed, closePanel, go, newTaskButton, open, openPanel, panel, PROJECTS, ready, reviewPlan, setUpPanel,
@@ -183,5 +185,40 @@ describe('keys and focus', () => {
     fireEvent.click(newTaskButton())
     expect(document.activeElement).toBe(textarea())
     expect(forms()).toBe(1)
+  })
+})
+
+describe('unsaved input of the page', () => {
+  const keys = [
+    ['c', () => fireEvent.keyDown(document.body, { key: 'c' })],
+    ['Ctrl+N', () => fireEvent.keyDown(document.body, { key: 'n', ctrlKey: true })],
+  ] as const
+  const notice = () => screen.queryByText(UNSAVED_INPUT_NOTICE)
+  const allProjects = async (unsaved: boolean) => {
+    serve({ scoped: true, projects: () => new Promise(() => {}) })
+    await open('/needs-you')
+    if (unsaved) renderHook(() => useUnsentDraft(true))
+  }
+
+  it.each(keys)('stops %s where New task leaves the page, and a notice says why', async (_name, press) => {
+    await allProjects(true)
+    act(() => { press() })
+    expect(location()).toBe('/needs-you')
+    expect(notice()).not.toBeNull()
+  })
+
+  it.each(keys)('%s goes to the full page when there is none', async (_name, press) => {
+    await allProjects(false)
+    act(() => { press() })
+    await waitFor(() => expect(location()).toBe('/new'))
+    expect(notice()).toBeNull()
+  })
+
+  it.each(keys)('does not stop %s where the panel opens beside the page', async (_name, press) => {
+    await open()
+    renderHook(() => useUnsentDraft(true))
+    act(() => { press() })
+    await waitFor(() => expect(panel()).not.toBeNull())
+    expect(notice()).toBeNull()
   })
 })

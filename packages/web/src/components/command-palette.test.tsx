@@ -37,6 +37,7 @@ import {
   paletteScore,
 } from '@/components/command-palette'
 import { orderSkills } from '@/lib/skills'
+import { trackTyping } from '@/lib/version-reload'
 import { ThemeProvider } from '@/components/theme-provider'
 import { THEME_STORAGE_KEY, type Theme } from '@/lib/theme'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
@@ -664,6 +665,17 @@ describe('Views group', () => {
     choose()
     expect(location()).toBe(address)
     await waitFor(() => expect(input()).toBeNull())
+  })
+
+  it('Ctrl+N does not take the search of the palette for unsaved input', async () => {
+    onTestFinished(trackTyping())
+    renderPalette()
+    openWith({ ctrlKey: true })
+    await waitFor(() => expect(input()).not.toBeNull())
+    act(() => input()!.focus())
+    fireEvent.input(input()!, { target: { value: 'fix' } })
+    fireEvent.keyDown(input()!, { key: 'n', ctrlKey: true })
+    expect(location()).toBe('/new')
   })
 
   it.each(ways)('%s in the palette over a question only closes the palette', async (_name, choose) => {

@@ -110,6 +110,12 @@ export class NewTaskPanelNavigation {
     })
   }
 
+  /** Does this link to New task leave the page? It does where nobody names the project of the panel. */
+  leavesPage(to: To): boolean {
+    const target = this.place(to)
+    return target.search !== '' || this.newTask(target, panelProject(this.here())) === null
+  }
+
   /** Leave for the full page of another project: the picker of the form names it. */
   openPage(project: string): void {
     const base = this.basename === '/' ? '' : this.basename

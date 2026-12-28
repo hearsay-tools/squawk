@@ -13,7 +13,8 @@ import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
-import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
+import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
+import { scopeTo, useActiveProjectId, useIsOpen, useNavigate, useProjectPath } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
@@ -41,6 +42,7 @@ import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import { isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
+import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
 
@@ -352,13 +354,18 @@ export function CommandPalette({
 } = {}) {
   const [open, setOpen] = React.useState(false)
   const navigate = useNavigate()
+  const toScoped = useProjectPath()
+  const atNewTask = useIsOpen()('/new')
+  const panel = useNewTaskPanelNavigation()
 
   useCommandShortcut('k', () => setOpen((current) => !current))
   const newTask = React.useCallback(() => {
     if (!canCreateTask) return
     setOpen(false)
-    if (!newTaskIsCovered()) navigate('/new')
-  }, [canCreateTask, navigate])
+    if (newTaskIsCovered()) return
+    const leaves = !atNewTask && (panel?.leavesPage(toScoped('/new')) ?? true)
+    if (!leaves || !unsavedInputBlocksKey()) navigate('/new')
+  }, [canCreateTask, navigate, atNewTask, panel, toScoped])
   // Most browsers reserve ⌘N (new window), so the page rarely sees it. `c`-to-create
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.

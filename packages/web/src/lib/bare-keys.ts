@@ -6,7 +6,8 @@ import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 /**
  * Every bare key of the cockpit: a key that acts on the page with no modifier. One key has one
  * meaning on every page (`.ai/specs/2026-12-18-four-stations-shell.md` §9). A key that `leaves` the
- * page does nothing while the page has unsaved input, as Escape does, and a notice says why.
+ * page does nothing while the page has unsaved input, as Escape does, and a notice says why. New task
+ * opens beside the page. Where it leaves the page, its handler asks the same (command-palette.tsx).
  */
 export const BARE_KEYS = [
   { key: '1', action: 'station-1', leaves: true },
