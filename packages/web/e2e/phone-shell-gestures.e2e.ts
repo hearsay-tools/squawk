@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { openGroundSheet, GROUND_SHEET } from './phone-sheets.testkit'
+import { pathShown } from './route-shown'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
@@ -84,7 +86,58 @@ const apiReads = `performance.getEntriesByType('resource').filter(entry => entry
 /** What a swipe from the edge can leave behind: a sheet, the hint of the gesture, another page. */
 const edgeSwipeDid = `({ dialogs: document.querySelectorAll('[role="dialog"]').length, hints: document.querySelectorAll('[data-slot="edge-swipe"][data-past]').length, path: location.pathname })`
 
+const hint = `document.querySelector('[data-slot="station-swipe"]')`
+const station = (name: string) => `/p/${project}/${name}`
+
 describe('phone shell gestures', () => {
+  it('crosses In flight both ways and swipes over a decision without opening its task', async () => {
+    await openList('dark')
+    // This project has no GitHub remote: Hangar is the last station.
+    await browser.touchDrag(path(inMain(320), -140, 0))
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    await browser.touchDrag(path(inMain(320), 140, 0))
+    pathShown(browser, station('working'))
+    await browser.touchDrag(path(inMain(320), 140, 0))
+    pathShown(browser, station('needs-you'))
+    const link = '[data-slot="decision-frame"] footer a[href$="/tasks/gesture-other"]'
+    const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
+      const a = document.querySelector('${link}')
+      if (!a) return null
+      a.scrollIntoView({ block: 'center', behavior: 'instant' })
+      const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+      return a.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+    })()`, { holdMs: 150, failure: 'No visible task link in the Tower decision' })
+    await browser.touchDrag(path(point, -110, 0))
+    pathShown(browser, station('working'))
+    await browser.touchDrag(path(inMain(320), -140, 0))
+    pathShown(browser, station('finished'))
+  })
+
+  it('returns from a short drag but opens the same neighbor with a quick flick', async () => {
+    await openList('light')
+    const drag = path(inMain(320), 60, 2, 4)
+    const held = await browser.touchDrag(drag, {
+      stepMs: 120,
+      whileDown: `!${hint}?.hasAttribute('data-past') && document.querySelector('main').getBoundingClientRect().x > 0 && ${hint}?.textContent`,
+    })
+    expect(held).toBe('In flight')
+    browser.waitForFunction(`${hint} === null && document.querySelector('main').getBoundingClientRect().x === 0`)
+    expect(browser.url()).toBe(base + station('finished'))
+    await browser.touchDrag(drag, { stepMs: 120, inputGapMs: 16 })
+    pathShown(browser, station('working'))
+  })
+
+  it('does not navigate behind a sheet or on a 768px touch screen', async () => {
+    await openList('dark')
+    openGroundSheet(browser)
+    await browser.touchDrag(path(inMain(320), 120, 0))
+    expect(waitForSettledSample(browser, `Boolean(document.querySelector('${GROUND_SHEET}')) && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    browser.setViewport(768, 844)
+    browser.waitForFunction(`document.querySelector('[data-slot="edge-swipe"]') === null`)
+    await browser.touchDrag(path(inMain(320), 120, 0))
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+  })
+
   it.each(['dark', 'light'] as const)('pulls to refresh a list screen: a live resync, not a reload (%s)', async (theme) => {
     await openList(theme)
     browser.evaluate(`window.__gestureMarker = true`)

@@ -1,4 +1,4 @@
-import type { ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,17 +8,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { initFixtureGitRepo } from './multi-host.testkit'
+import { pathShown } from './route-shown'
 import { openGroundSheet } from './phone-sheets.testkit'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
-/**
- * Swipe a finished task card left to archive it on the phone task lists (Project Tasks and All
- * tasks), as the sidebar row does (hearsay-tools/squawk#780 §7). Real CDP touch at 390×844, so `touch-action: pan-y`
- * and the browser's own panning apply; jsdom has neither.
- */
+// real-clock: the seeded results are dated relative to the fixture server's clock.
+// Real CDP input over Hangar links and menu triggers. Swipes change station; only the menu archives.
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-task-list-swipe')
 const now = Date.now()
@@ -41,21 +40,14 @@ const finishedRun = (id: string, title: string, minutesAgo: number, extra: Parti
 
 const longTitle = 'Keep unsaved edits when switching between task editors'
 const FIXTURE = [
-  // Not finished: it waits out a usage limit, so it has no swipe.
-  finishedRun('ph-live', 'Waiting out a usage limit', 1, {
-    status: RUN_STATUS.waiting, finishedAt: undefined, seenAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
-  }),
-  // 21 finished tasks leave 16 unarchived rows even when all 5 archiving tests run before the
-  // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
+  // Keep the list taller than the viewport even after the archive tests.
   finishedRun('ph-0', longTitle, 10),
   ...Array.from({ length: 20 }, (_, i) => finishedRun(`ph-${i + 1}`, `Finished task ${i + 1}`, 11 + i)),
 ]
 
 const CARD = '[data-slot="hangar-read-row"]'
-const SWIPE = '[data-slot="task-row-swipe"][data-swipe="on"]'
 const cardSel = (id: string) => `${CARD}[data-run-id="${id}"]`
-const surfaceSel = (id: string) => `${SWIPE}:has(> ${cardSel(id)})`
-const actionSel = (id: string) => `${surfaceSel(id)} [data-slot="task-row-swipe-action"]`
+const hint = `document.querySelector('[data-slot="station-swipe"]')`
 
 let browser: AgentBrowser
 let server: ChildProcess
@@ -96,7 +88,7 @@ async function open(path: string, theme: 'light' | 'dark', reducedMotion = false
   browser.goto(`${baseUrl}${path}`)
   browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
   browser.goto(`${baseUrl}${path}`)
-  browser.waitForFunction(`document.querySelector('${SWIPE} > ${CARD}') !== null && window.__cezIdle === true`)
+  browser.waitForFunction(`document.querySelector('${CARD}') !== null && window.__cezIdle === true`)
 }
 
 function focusUndo(toast: string) {
@@ -145,6 +137,8 @@ function checkUndoPlacement() {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-phone-swipe-'))
+  initFixtureGitRepo(dataRoot, 'Shop')
+  execFileSync('git', ['-C', dataRoot, 'remote', 'add', 'origin', 'https://github.com/acme/shop.git'], { env: fixtureServeEnv(dataRoot) })
   seedRuns(dataRoot, FIXTURE)
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot), stdio: 'ignore',
@@ -161,28 +155,38 @@ afterAll(async () => {
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
 })
 
-describe('swipe to archive on the phone task lists', () => {
-  it('Project Finished: only finished cards swipe; a short swipe parks, a tap on Archive archives with Undo', async () => {
-    await open(`/p/${project}/finished`, 'dark')
-    expect(browser.count(`${SWIPE} > ${cardSel('ph-live')}`)).toBe(0)
-    await leftSwipe(box('ph-1'), 60)
-    const parked = browser.waitForValue<{ label: string }>(`(() => {
-      const surface = document.querySelector('${surfaceSel('ph-1')}')
-      const action = document.querySelector('${actionSel('ph-1')}')
-      return surface?.dataset.phase === 'open' && action ? { label: action.textContent } : null
-    })()`)
-    expect(parked.label).toBe('Archive')
-    // The drag started on the row menu. It opened neither the menu nor the task.
-    expect(browser.count('[role="menu"]')).toBe(0)
-    expect(browser.url()).toBe(`${baseUrl}/p/${project}/finished`)
+function archive(id: string) {
+  box(id)
+  browser.click(`${cardSel(id)} [data-task-control="menu"]`)
+  browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
+  browser.press('End')
+  browser.waitForFunction(`document.querySelector('[role="menuitem"][data-highlighted]:focus')?.innerText === 'Archive'`)
+  browser.press('Enter')
+  browser.waitForFunction(`document.querySelector('${cardSel(id)}') === null && document.querySelector('[data-slot="toast-action"]') !== null`)
+}
+
+describe('phone gestures on Hangar', () => {
+  it('swipes over a read result to Intake, goes back and archives only from the menu', async () => {
+    const hangar = `/p/${project}/finished`
+    await open(hangar, 'light')
+    browser.waitForFunction(`document.querySelector('[data-tab="/github"]') !== null`)
+    const row = box('ph-1')
+    // Start on the title link. Nothing opens until release.
+    const held = await leftSwipe({ ...row, right: row.right - 72 }, 160,
+      `${hint}?.hasAttribute('data-past') && { name: ${hint}.textContent, path: location.pathname }`)
+    expect(held).toEqual({ name: 'Intake', path: hangar })
+    pathShown(browser, `/p/${project}/github`)
     expect((await stored('ph-1')).archived).toBeFalsy()
-    browser.screenshot(join(artifacts, 'project-tasks-parked-dark-390.png'))
-    await open(`/p/${project}/finished`, 'light')
-    await leftSwipe(box('ph-1'), 60)
-    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-1')}')?.dataset.phase === 'open'`)
-    browser.screenshot(join(artifacts, 'project-tasks-parked-light-390.png'))
-    browser.click(`${actionSel('ph-1')} button`)
-    browser.waitForFunction(`document.querySelector('${cardSel('ph-1')}') === null`)
+    browser.evaluate('history.back()')
+    pathShown(browser, hangar)
+    // The trigger also leaves a horizontal drag to the station.
+    await leftSwipe(box('ph-1'), 140)
+    pathShown(browser, `/p/${project}/github`)
+    expect(browser.count('[role="menu"]')).toBe(0)
+    await browser.touchDrag([{ x: 180, y: 460 }, { x: 220, y: 460 }, { x: 320, y: 460 }])
+    pathShown(browser, hangar)
+    expect((await stored('ph-1')).archived).toBeFalsy()
+    archive('ph-1')
     expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
     expect((await stored('ph-1')).archived).toBe(true)
     checkUndoPlacement()
@@ -190,10 +194,7 @@ describe('swipe to archive on the phone task lists', () => {
 
   it('uses the rendered 241px phone room and clears the short viewport after dismissal', async () => {
     await open(`/p/${project}/finished`, 'dark')
-    await leftSwipe(box('ph-7'), 60)
-    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-7')}')?.dataset.phase === 'open'`)
-    browser.click(`${actionSel('ph-7')} button`)
-    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    archive('ph-7')
     expect((await stored('ph-7')).archived).toBe(true)
     // Navigate in-app so the archive toast survives the switch to a real two-line task bar.
     box('ph-0')
@@ -230,17 +231,6 @@ describe('swipe to archive on the phone task lists', () => {
     browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))
   })
 
-  it('Project Finished: a short fast fling archives, timed by input time', async () => {
-    await open(`/p/${project}/finished`, 'dark')
-    const r = box('ph-6')
-    const start = { x: r.right - 24, y: r.cy }
-    // 100px, under the release-to-archive width, in four moves 16ms apart by their input stamps
-    // but 120ms apart in real time: only gesture code that reads the event's `timeStamp` sees a fling.
-    await browser.touchDrag([start, ...Array.from({ length: 4 }, (_, i) => ({ x: start.x - (100 * (i + 1)) / 4, y: r.cy }))], { stepMs: 120, inputGapMs: 16 })
-    browser.waitForFunction(`document.querySelector('${cardSel('ph-6')}') === null`)
-    expect((await stored('ph-6')).archived).toBe(true)
-  })
-
   it('Project Finished: a vertical drag scrolls and never moves or archives a card', async () => {
     await open(`/p/${project}/finished`, 'dark')
     const r = box('ph-3')
@@ -252,39 +242,22 @@ describe('swipe to archive on the phone task lists', () => {
     })()`
     const before = waitForSettledSample<number>(browser, scrollTop)
     await browser.touchDrag([{ x: r.right - 24, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
-    const after = waitForSettledSample<{ transform: string; phase: string | undefined }>(browser, `(() => {
-      const card = document.querySelector('${cardSel('ph-3')}')
-      return { transform: card.style.transform, phase: card.closest('${SWIPE}')?.dataset.phase }
-    })()`)
-    expect(after).toEqual({ transform: '', phase: 'idle' })
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(`/p/${project}/finished`)
     // The drag was the browser's own pan: the list scrolled.
     expect(waitForSettledSample<number>(browser, scrollTop)).toBeGreaterThan(before)
     expect((await stored('ph-3')).archived).toBeFalsy()
   })
 
-  it('Workspace Finished: a long swipe shows "Release to archive" and archives on release', async () => {
-    await open('/finished', 'dark')
-    await leftSwipe(box('ph-5'), 60)
-    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-5')}')?.dataset.phase === 'open'`)
-    browser.screenshot(join(artifacts, 'all-tasks-parked-dark-390.png'))
-    const r = box('ph-2')
-    const held = (await leftSwipe(r, r.width * 0.8,
-      `(() => { const a = document.querySelector('${actionSel('ph-2')}'); return a?.dataset.past === 'true' ? a.textContent : null })()`,
-    )) as string | null
-    expect(held).toBe('Release to archive')
-    browser.waitForFunction(`document.querySelector('${cardSel('ph-2')}') === null`)
-    expect((await stored('ph-2')).archived).toBe(true)
-  })
-
-  it('Workspace Finished: with reduced motion the card does not animate, and the swipe still archives', async () => {
+  it('All projects stops at Hangar, and a right swipe opens In flight without sliding under reduced motion', async () => {
     await open('/finished', 'light', true)
-    const r = box('ph-4')
-    await leftSwipe(r, 60)
-    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-4')}')?.dataset.phase === 'open'`)
-    expect(browser.evaluate(`getComputedStyle(document.querySelector('${cardSel('ph-4')}')).transitionDuration`)).toBe('0s')
-    browser.screenshot(join(artifacts, 'all-tasks-parked-light-390.png'))
-    browser.click(`${actionSel('ph-4')} button`)
-    browser.waitForFunction(`document.querySelector('${cardSel('ph-4')}') === null`)
-    expect((await stored('ph-4')).archived).toBe(true)
+    await leftSwipe(box('ph-2'), 160)
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe('/finished')
+    expect((await stored('ph-2')).archived).toBeFalsy()
+    const { cy: y } = box('ph-2')
+    const held = await browser.touchDrag([{ x: 80, y }, { x: 140, y }, { x: 240, y }], {
+      whileDown: `${hint}?.hasAttribute('data-past') && { name: ${hint}.textContent, x: document.querySelector('main').getBoundingClientRect().x }`,
+    })
+    expect(held).toEqual({ name: 'In flight', x: 0 })
+    pathShown(browser, '/working')
   })
 })
