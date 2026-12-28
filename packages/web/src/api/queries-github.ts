@@ -214,13 +214,20 @@ export function useGithubSearch(kind: 'issue' | 'pr', query: string, enabled = t
   return useProjectGithubSearch(queryScope(), kind, query, enabled)
 }
 
-const REF_STATUS_MAX = REFERENCE_STATUS_MAX
+type ReferenceBucket = { hostId?: string | undefined; projectId: string; prs: Set<number>; issues: Set<number> }
 
-function cappedNumbers(numbers: Iterable<number>): number[] {
-  return [...numbers]
-    .sort((a, b) => b - a)
-    .slice(0, REF_STATUS_MAX)
-    .sort((a, b) => a - b)
+/** Each kind has its own cap. Fill the newest batch first so paging in older items keeps full
+ *  batches and their query keys. Within each batch the API gets the numbers in ascending order. */
+function referenceBatches({ prs, issues, ...owner }: ReferenceBucket) {
+  const descending = (numbers: Set<number>) => [...numbers].sort((a, b) => b - a)
+  const pulls = descending(prs)
+  const tickets = descending(issues)
+  const batches = []
+  for (let i = 0; i < Math.max(prs.size, issues.size); i += REFERENCE_STATUS_MAX) {
+    const end = i + REFERENCE_STATUS_MAX
+    batches.push({ ...owner, prs: pulls.slice(i, end).reverse(), issues: tickets.slice(i, end).reverse() })
+  }
+  return batches
 }
 
 /**
@@ -240,8 +247,7 @@ export function refStatusRecheckAfter(data: GithubRefStatusData | undefined): nu
 }
 
 /**
- * Status for every PR/issue chip a surface is painting, in as few requests as there are projects
- * on screen.
+ * Status for every PR/issue chip on screen, in bounded batches per project.
  */
 export function useReferenceStatuses(
   refs: readonly ReferenceStatusRequest[],
@@ -252,7 +258,7 @@ export function useReferenceStatuses(
     .sort()
     .join('|')
   const groups = useMemo(() => {
-    const byOwner = new Map<string, { hostId?: string | undefined; projectId: string; prs: Set<number>; issues: Set<number> }>()
+    const byOwner = new Map<string, ReferenceBucket>()
     for (const ref of refs) {
       const ownerKey = ref.hostId === undefined ? ref.projectId : `host:${ref.hostId}\u0000${ref.projectId}`
       const bucket = byOwner.get(ownerKey) ?? {
@@ -264,12 +270,7 @@ export function useReferenceStatuses(
       bucket[ref.kind === 'PR' ? 'prs' : 'issues'].add(ref.number)
       byOwner.set(ownerKey, bucket)
     }
-    return [...byOwner.values()].map((bucket) => ({
-      ...(bucket.hostId === undefined ? {} : { hostId: bucket.hostId }),
-      projectId: bucket.projectId,
-      prs: cappedNumbers(bucket.prs),
-      issues: cappedNumbers(bucket.issues),
-    }))
+    return [...byOwner.values()].flatMap(referenceBatches)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `signature` IS the content of `refs`
   }, [signature])
 

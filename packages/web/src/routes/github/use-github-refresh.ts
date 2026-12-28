@@ -9,8 +9,7 @@ import { toast } from '@/components/ui/toaster'
 import { GITHUB_PAGE_SIZE } from './github-sidebar-model'
 import { refetchExactItem, type ExactTarget } from './use-github-selection'
 
-/** Refresh the first page and its mounted readers. Both an expanded row and a
- * detail page mount a comments query, including when there is no number in the URL. */
+/** Refresh the first page and its mounted readers. Only the detail mounts a comments query. */
 export function useGithubRefresh() {
   const client = useQueryClient()
   return useMutation({
@@ -29,7 +28,7 @@ export function useGithubRefresh() {
       const dependent = {
         queryKey: key.slice(0, 2),
         predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-          ['comments', 'comment-counts', 'checks', 'search'].includes(String(queryKey[2])),
+          ['comments', 'comment-counts', 'checks', 'search', 'ref-status'].includes(String(queryKey[2])),
       }
       client.removeQueries({ ...dependent, type: 'inactive' })
       await client.cancelQueries(dependent)

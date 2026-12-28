@@ -251,15 +251,17 @@ export function GithubRoute({
         <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
       </header>
-      <GithubListPane
-        view={view}
-        rows={rows}
-        verdict={verdict}
-        search={search}
-        sidebar={sidebar}
-        list={list}
-        paging={paging}
-      />
+      <GithubListStatuses search={search}>
+        <GithubListPane
+          view={view}
+          rows={rows}
+          verdict={verdict}
+          search={search}
+          sidebar={sidebar}
+          list={list}
+          paging={paging}
+        />
+      </GithubListStatuses>
     </TablePage>
   )
 }
@@ -556,6 +558,17 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = 
   )
 }
 
+/** The open list knows its issues are open. Open PRs need review and conflict facts, and a
+ *  search hit of either kind can be closed or merged. Share one subscription across the lists. */
+function GithubListStatuses({ search, children }: { search: GithubCrossStateSearch; children: ReactNode }) {
+  const projectId = useReferenceProjectId()
+  const items = [...search.items.filter(item => item.kind === 'pr'), ...search.searchHits]
+  const requests = projectId
+    ? items.map(item => ({ projectId, kind: item.kind === 'pr' ? 'PR' as const : 'Issue' as const, number: item.number }))
+    : []
+  return <ReferenceStatusProvider projectId={projectId} requests={requests}>{children}</ReferenceStatusProvider>
+}
+
 /** The full-width list: the open rows or the empty list's verdict, the paging footer, the list's
  *  notes and the cross-state hits. The page's `main` scrolls it. */
 function GithubListPane({ view, rows, verdict, search, sidebar, list, paging }: {
@@ -714,14 +727,7 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
     const open = list.current?.querySelector('[data-slot="gh-row"][data-returning="true"]')
     open?.scrollIntoView({ block: 'start' })
   }, [])
-  // A hit can be closed or merged and the search payload does not say which, so the hits' number
-  // chips read the status batch the task lists' chips use.
-  const projectId = useReferenceProjectId()
-  const requests = projectId
-    ? hits.map((item) => ({ projectId, kind: item.kind === 'pr' ? 'PR' as const : 'Issue' as const, number: item.number }))
-    : []
   return (
-    <ReferenceStatusProvider projectId={projectId} requests={requests}>
     <div data-slot="gh-search-hits">
       <p className="px-4 pt-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
         Found on GitHub{searchPayload?.truncated ? ' (first matches)' : ''}
@@ -734,7 +740,6 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
         ))}
       </ul>
     </div>
-    </ReferenceStatusProvider>
   )
 }
 

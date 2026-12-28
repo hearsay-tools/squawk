@@ -25,8 +25,8 @@ import {
  * trips were real and the chips lit up in waves as each answered.
  *
  * So a surface REGISTERS what it is painting and the registry unions it. `useReferenceStatuses`
- * still groups by project, so the union comes out as one request per project no matter how many
- * surfaces contributed to it — and a reference two surfaces share is asked about once.
+ * groups the union into bounded batches per project. A reference shared by two surfaces is
+ * asked about once.
  *
  * A surface with no registry above it (a bare render, a test) keeps fetching for itself, so
  * mounting this is an optimisation and never a requirement.
