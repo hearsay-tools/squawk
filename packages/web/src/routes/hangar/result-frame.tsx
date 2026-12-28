@@ -106,6 +106,10 @@ function useResultDetail({ address, runId, version }: Result, enabled: boolean) 
   return { run, expired, failed: detail.isError && run === undefined, reload: () => void detail.refetch() }
 }
 
+/** The usual height of the loaded form, so the list under the frame stays in place. The text above
+ *  keeps one line for the same reason. */
+const loadingHeight = (failed: boolean) => failed ? 'min-h-[90px] md:min-h-[62px]' : 'min-h-[68px] md:min-h-[62px]'
+
 function FrameBody(props: ResultFrameProps) {
   const { row, onSettled, onChanged, showCost } = props
   const { address, runId, version, title } = row
@@ -134,14 +138,14 @@ function FrameBody(props: ResultFrameProps) {
     onChanged()
   }
   return <>
-    <div className="mt-3 text-sm"><ResultText row={row} run={run} /></div>
+    <div className="mt-3 min-h-5 text-sm"><ResultText row={row} run={run} /></div>
     <FrameFacts row={row} showCost={showCost} />
     <div className="mt-3">
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
         onText={text => { setNote(text); setRefusal(undefined) }} onSent={sent} onRefused={setRefusal} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
-        : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
+        : offline ? null : <p role="status" className={cn('text-xs text-muted-foreground', loadingHeight(row.run.status === 'failed'))}>Loading task details…</p>}
     </div>
     <ResultActions row={row} offline={offline} writes={writes} />
   </>
