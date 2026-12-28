@@ -31,10 +31,10 @@ const OPEN_OVERLAY = [
   '[role="listbox"][data-state="open"]',
 ].join(', ')
 
-/** Is a menu, panel or dialog open, other than `except`? Its keys are its own: a menu finds an item
- *  by typing. The New task panel beside the page is a region, not an overlay. */
-export function isOverlayOpen(root: ParentNode = document, except: Element | null = null): boolean {
-  return [...root.querySelectorAll(OPEN_OVERLAY)].some((overlay) => overlay !== except)
+/** Is a menu, panel or dialog open, other than those in `except`? Its keys are its own: a menu finds
+ *  an item by typing. The New task panel beside the page is a region, not an overlay. */
+export function isOverlayOpen(root: ParentNode = document, ...except: (Element | null)[]): boolean {
+  return [...root.querySelectorAll(OPEN_OVERLAY)].some((overlay) => !except.includes(overlay))
 }
 
 /** The other keys act on the page, and the user is not on the page here. */

@@ -40,7 +40,7 @@ import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
-import { useBareKeys } from '@/lib/bare-keys'
+import { isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
 import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
 
@@ -335,6 +335,14 @@ export function orderProjects(
   ]
 }
 
+/** Would the New task panel open behind a dialog or a menu? Not counted: the panel itself, which takes
+ *  the focus, and the palette, which closes first. */
+const newTaskIsCovered = () => isOverlayOpen(
+  document,
+  document.querySelector('[data-slot="new-task-panel"]'),
+  document.querySelector('[data-slot="dialog-content"]:has([cmdk-root])'),
+)
+
 export function CommandPalette({
   canCreateTask = true,
   onNavigateHostHref = (href: string) => window.location.assign(href),
@@ -349,7 +357,7 @@ export function CommandPalette({
   const newTask = React.useCallback(() => {
     if (!canCreateTask) return
     setOpen(false)
-    navigate('/new')
+    if (!newTaskIsCovered()) navigate('/new')
   }, [canCreateTask, navigate])
   // Most browsers reserve ⌘N (new window), so the page rarely sees it. `c`-to-create
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
@@ -739,7 +747,7 @@ function paletteResults({ search, answeredSearch, searching, recentlyFinished, g
             value="new task"
             data-slot="palette-view"
             data-nav-to="/new"
-            onSelect={() => go('/new')}
+            onSelect={() => { if (newTaskIsCovered()) close(); else go('/new') }}
           >
             <PlusIcon aria-hidden="true" />
             New task

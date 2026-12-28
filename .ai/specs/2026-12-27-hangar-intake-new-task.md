@@ -173,6 +173,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Closed, with a draft of issue A | **Start task** on A after A was closed on GitHub | The draft of A, as for an open issue |
 | Closed, with a draft that has a workflow | The draft opens after the workflow was removed | The text; no workflow is chosen, as on `/new` today |
 | Open with text | Escape in an open menu of the form | The menu closes; the panel stays |
+| A dialog or a menu of the page is open | ⌘N, or **New task** in the palette | No panel opens behind it: the dialog or menu stays, and the palette closes |
 | Open with text | Another project | The panel closes; the text stays with the first project |
 | Open with an attachment | Close, then open | The same text and attachment |
 | Open with an attachment | Reload | The text; the attachment is gone, as today |

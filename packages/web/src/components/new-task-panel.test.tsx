@@ -577,6 +577,16 @@ describe('keys and focus', () => {
     expect(inset()).toBe('0px')
   })
 
+  it('Ctrl+N puts the focus back in the prompt, also below 1280 px where the panel is a dialog', async () => {
+    setWidth(1024)
+    await open()
+    await openPanel()
+    const close = screen.getByRole('button', { name: 'Close' })
+    close.focus()
+    fireEvent.keyDown(close, { key: 'n', ctrlKey: true })
+    expect(document.activeElement).toBe(textarea())
+  })
+
   it('never shows two forms: New task on the full page focuses its form', async () => {
     await open()
     await openPanel()

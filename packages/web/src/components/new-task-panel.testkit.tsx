@@ -8,6 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
+import { CommandPalette } from '@/components/command-palette'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { newTaskContentKey, readNewTaskContent } from '@/lib/new-task-content'
 import { NewTaskPanelRouter } from '@/lib/new-task-panel'
@@ -51,6 +52,7 @@ export async function open(at = '/p/acme/needs-you', usr: unknown = null) {
               <Route path="*" element={<Page name="All projects page" />} />
             </Routes>
           </AppShell>
+          <CommandPalette />
           <LocationProbe />
           <Toaster />
         </NewTaskPanelRouter>
