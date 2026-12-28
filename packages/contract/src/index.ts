@@ -25,6 +25,7 @@ export * from './attachments.ts';
 export * from './attention.ts';
 export * from './repo.ts';
 export * from './github.ts';
+export * from './github-task-title.ts';
 export * from './reference-status.ts';
 export * from './projects.ts';
 export * from './project-limits.ts';
