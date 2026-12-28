@@ -25,11 +25,8 @@ export type GithubFilterParam = ReturnType<typeof useGithubFilterParam>
 export type GithubListFilters = ReturnType<typeof useGithubListFilters>
 export type GithubSidebarFilter = ReturnType<typeof useGithubSidebarFilter>
 
-/** The sidebar list's state (#622) lives in the URL: `?filter=` names one of the view's filters.
- *  Absent = the legacy unfiltered list; present (even `all`) also means "this list, not the desktop's
- *  remembered-tab redirect". The list narrows (`q`, `label`,
- *  hearsay-tools/squawk#4390) live there too and mean the same. One writer serves every key, so
- *  writes made in one render compose. */
+/** The address names the view's filter, search text and labels. One writer serves every key,
+ *  so writes made in one render compose. */
 export function useGithubFilterParam(view: GithubView) {
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
   const rawFilterParam = searchParams.get('filter')
@@ -46,8 +43,7 @@ export function useGithubFilterParam(view: GithubView) {
     const params = new URLSearchParams(narrows)
     return { query: params.get('q') ?? '', labels: params.getAll('label') }
   }, [narrows])
-  // A list the URL names stays named: removing its last narrow leaves `?filter=all`, never the
-  // bare `/github`, which on desktop means the remembered-tab redirect.
+  // A list the URL names stays named: removing its last narrow leaves `?filter=all`.
   const writeNarrows = useCallback((update: SearchParamsUpdate) => writeSearchParams((current) => {
     const next = update(current)
     const named = current.has('filter') || githubListNarrows(current) !== ''
@@ -71,7 +67,7 @@ function setAll(key: string, values: readonly string[]): SearchParamsUpdate {
  *  two on issues and pull requests. Each is read from the URL and written back to it. Whose work
  *  a list shows is the sidebar filter's question (`useGithubSidebarFilter`), never a narrow's. */
 export function useGithubListFilters({ rawFilterParam, filter, narrows, url, writeNarrows }: GithubFilterParam) {
-  // The bare entry (no list key) may be the desktop's remembered-tab redirect.
+  // Returning to a bare entry clears any pending text from the previous filter.
   const search = useGithubQueryParam(url.query, rawFilterParam !== null || narrows !== '', writeNarrows)
   const { query, setQuery } = search
   const labelFilter = url.labels

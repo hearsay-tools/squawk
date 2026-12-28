@@ -238,12 +238,12 @@ export function renderAt(entry: string, barSlot: HTMLElement | null = null) {
         <MobileRunBarSlotContext.Provider value={barSlot}>
         <Routes>
           <Route path="/p/:projectId/tasks/:id" element={<p>Task destination</p>} />
-          <Route path="/github" element={<GithubRoute view="issues" index />} />
+          <Route path="/github" element={<GithubRoute view="issues" />} />
           <Route path="/github/prs" element={<GithubRoute view="prs" />} />
           <Route path="/github/issues/:n" element={<GithubRoute view="issues" />} />
           <Route path="/github/prs/:n" element={<GithubRoute view="prs" />} />
           <Route path="/github/prs/:n/changes" element={<GithubRoute view="prs" changes />} />
-          <Route path="/p/:projectId/github" element={<GithubRoute view="issues" index />} />
+          <Route path="/p/:projectId/github" element={<GithubRoute view="issues" />} />
           <Route path="/p/:projectId/github/prs" element={<GithubRoute view="prs" />} />
           <Route path="/p/:projectId/github/issues/:n" element={<GithubRoute view="issues" />} />
           <Route path="/p/:projectId/github/prs/:n" element={<GithubRoute view="prs" />} />

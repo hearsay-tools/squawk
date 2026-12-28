@@ -536,20 +536,14 @@ function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
       </Route>
       {/* The GitHub tab (R6 Step 1.1): issues and PRs are separate list URLs, each item a
           deep link. The nav item is forge-gated in the shell; the routes stay reachable so a
-          pasted link renders the honest unavailable explainer instead of a 404. The bare
-          `/github` is the one URL that restores the last-selected tab (#417) — `/github/prs`
-          and the `:n` deep links are always exactly what they say. */}
+          pasted link renders the honest unavailable explainer instead of a 404. */}
       <Route element={<GithubLayout />}>
         <Route
           path="github"
           element={
             <Suspense fallback={<GithubLoading />}>
-              {/* `GithubRoute` itself, with `index`, rather than a wrapper component: React
-                  reconciles by element type, so any other type here would unmount the route on
-                  the hop to `github/issues/:n` and reset its search text — losing the very
-                  cross-state hit the user clicked (#730). The `prs` pair below already renders
-                  one type across its two paths, which is why it never had that bug. */}
-              <GithubRoute view="issues" index />
+              {/* The list and detail must share a component type so the search survives (#730). */}
+              <GithubRoute view="issues" />
             </Suspense>
           }
         />

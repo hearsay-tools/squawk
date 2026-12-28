@@ -397,29 +397,20 @@ describe('the GitHub tab lists', () => {
   })
 })
 
-describe('remembering the last-selected tab (#417)', () => {
-  it('clicking Pull requests persists the choice via PUT /api/v1/ui-state', async () => {
+describe('the address chooses the list', () => {
+  it('clicking Pull requests changes the list without saving a tab preference', async () => {
     const sent = stubFetch()
     renderAt('/github')
     await waitFor(() => expect(rows()).toHaveLength(2))
-
     fireEvent.click(screen.getByRole('link', { name: /Pull requests/ }))
-
-    await waitFor(() =>
-      expect(sent.some((request) => request.method === 'PUT' && request.path === '/api/v1/ui-state')).toBe(
-        true,
-      ),
-    )
-    const put = sent.find((request) => request.method === 'PUT' && request.path === '/api/v1/ui-state')
-    expect(put?.body).toEqual({ githubView: 'prs' })
+    await waitFor(() => expect(rows().map(row => row.dataset.kind)).toEqual(['pr']))
+    expect(sent.filter(request => request.method === 'PUT' && request.path === '/api/v1/ui-state')).toEqual([])
   })
 
-  it('opening /github restores "prs" when that was the last-selected tab', async () => {
+  it('opening /github ignores a saved Pull requests tab', async () => {
     stubFetch({ 'GET /api/v1/ui-state': () => jsonResponse({ githubView: 'prs' }) })
     renderAt('/github')
-
-    await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]?.dataset.kind).toBe('pr')
+    await waitFor(() => expect(rows().map(row => row.dataset.kind)).toEqual(['issue', 'issue']))
   })
 
   it('opening /github falls back to Issues when nothing was ever remembered', async () => {
@@ -431,9 +422,6 @@ describe('remembering the last-selected tab (#417)', () => {
   })
 
   it('clicking Issues while "prs" is remembered switches to Issues instead of bouncing back', async () => {
-    // The regression this guards: without eagerly patching the query cache on click, the
-    // index route would still read the stale "prs" remembered choice and redirect the click
-    // straight back to /github/prs, making the Issues tab unclickable.
     stubFetch({ 'GET /api/v1/ui-state': () => jsonResponse({ githubView: 'prs' }) })
     renderAt('/github/prs')
     await waitFor(() => expect(rows()).toHaveLength(1))

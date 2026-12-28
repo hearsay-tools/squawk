@@ -9,16 +9,13 @@ const sessionId = `e2e-ghs-${process.pid}`
 
 let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
-let api: GitHubFixture['api']
 let scoped: GitHubFixture['scoped']
-let rememberGithubView: GitHubFixture['rememberGithubView']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, api, scoped, rememberGithubView } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, scoped } = await createGitHubFixture(sessionId))
 })
 
-beforeEach(async () => {
-  await rememberGithubView('issues')
+beforeEach(() => {
   browser.setViewport(DESKTOP.width, DESKTOP.height)
   browser.goto('about:blank')
 })
@@ -27,13 +24,9 @@ afterAll(() => {
   browser?.close()
 })
 
-it.each(['loading', 'empty', 'error'].flatMap(state => ['light', 'dark'].map(theme => ({ state, theme }))))('renders GitHub $state in $theme without losing navigation', async ({ state, theme }) => {
+it.each(['loading', 'empty', 'error'].flatMap(state => ['light', 'dark'].map(theme => ({ state, theme }))))('renders GitHub $state in $theme without losing navigation', ({ state, theme }) => {
   const stateBrowser = AgentBrowser.open(`${sessionId}-${state}-${theme}`)
-  const previous = await api<{ githubView?: 'issues' | 'prs' }>('/api/v1/ui-state')
   try {
-    // The bare Issues list restores the last tab (#417); set a deterministic fixture
-    // before this fresh browser loads its UI-state cache, and restore it below.
-    await rememberGithubView('issues')
     stateBrowser.setViewport(402, 900)
     stateBrowser.goto(`${baseUrl}${scoped('/')}`)
     stateBrowser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"] a[href="${scoped('/github')}"]') !== null`)
@@ -46,8 +39,6 @@ it.each(['loading', 'empty', 'error'].flatMap(state => ['light', 'dark'].map(the
         }
         return nativeFetch(input, init);
       };
-      // These states are about the list route itself, so reach it by its explicit-filter URL,
-      // which skips the desktop's remembered-tab redirect.
       history.pushState(null, '', '${scoped('/github?filter=all')}'); dispatchEvent(new PopStateEvent('popstate'));
     })()`)
     const expected = state === 'loading' ? 'Loading GitHub' : state === 'error' ? 'Could not load GitHub' : 'No open issues'
@@ -56,5 +47,5 @@ it.each(['loading', 'empty', 'error'].flatMap(state => ['light', 'dark'].map(the
     settleVisual(stateBrowser, '[data-route="github"]', { theme, width: 'wide' })
     expect(stateBrowser.evaluate(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true)
     stateBrowser.screenshot(`${artifactsDir}/revised-github-${state}-${theme}.png`, { viewport: true })
-  } finally { stateBrowser.close(); await rememberGithubView(previous.githubView ?? 'issues') }
+  } finally { stateBrowser.close() }
 }, 90_000)

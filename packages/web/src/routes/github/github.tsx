@@ -1,22 +1,18 @@
 import { GithubSync } from '@/components/github-sync'
 import { githubSync } from '@/api/github-sync'
 import './github-layout.css'
-import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { Navigate } from '@/lib/project-router'
 
-import { putUiState } from '@/api/client'
-import { queryKeys, useGithubPages, useReferenceProjectId, useUiState } from '@/api/queries'
+import { useGithubPages, useReferenceProjectId } from '@/api/queries'
 import type {
   GithubData,
   GithubItem,
   GithubSearchData,
-  UiState,
 } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
@@ -27,7 +23,6 @@ import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
 
 import { IssueLinkedTasks } from './issue-linked-tasks'
@@ -83,44 +78,21 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
 
 export type GithubView = 'issues' | 'prs'
 
-/**
- * The GitHub tab itself, and — under `index` — the bare `/github` entry point.
- *
- * **`index` (#417)** restores the last-selected sub-tab instead of always defaulting to Issues.
- * Only the bare path redirects — `/github/prs` and the `:n` deep links always
- * render exactly what their URL says, memory or not, so a pasted link never surprises.
- *
- * A one-way check, not a live sync: it reads `ui-state.json` once per mount and either renders
- * Issues or hands off to `/github/prs`. It never redirects back to Issues from `/github/prs` —
- * that URL is authoritative on its own.
- *
- * It is an `index` FLAG on this component rather than a wrapper component of its own, and that
- * matters: React reconciles by element TYPE at a position, so a `/github` route rendering some
- * other component unmounts `GithubRoute` on the hop to `/github/issues/:n` and takes its state
- * with it — including the search text, which is the only thing that can resolve a cross-state
- * hit (#730). See the `index` early return below.
- */
+/** Lists and details share this route type so cross-state search survives the detail hop. */
 export function GithubRoute({
   view,
   changes = false,
-  index = false,
 }: {
   view: GithubView
   changes?: boolean
-  /** This is the bare `/github` index (#417): restore the remembered sub-tab before rendering. */
-  index?: boolean
 }) {
   const { n } = useParams()
   const stationContext = useContext(StationPageContext)
   const filterParam = useGithubFilterParam(view)
   const { rawFilterParam, activeFilter, narrows } = filterParam
-  const listInUrl = rawFilterParam !== null || narrows !== ''
   const isDesktop = useIsDesktop()
   // Paged (hearsay-tools/cezarion#1183): `list` is the infinite query, `gh` every loaded page.
   const { pages: list, data: gh } = useGithubPages(GITHUB_PAGE_SIZE)
-  const saveGithubView = useSaveGithubView()
-  const uiState = useUiState()
-  const restorePrs = restoresPrs({ index, isDesktop, listInUrl, rememberedView: uiState.data?.githubView })
   // Remember the row across the detail hop, not a scroll offset that depends on the page width.
   const [returnUrl, setReturnUrl] = useState<string | null>(null)
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
@@ -135,17 +107,6 @@ export function GithubRoute({
   const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
   const tasks = useGithubTasks(gh?.available ? gh.repo : undefined)
-
-  // The bare `/github` restores the remembered sub-tab (#417). It lives HERE rather than in a
-  // wrapper component so `/github` and `/github/issues/:n` render the same element type: React
-  // reconciles by type, so a wrapper made the hop between them a full remount, resetting `query`
-  // to '' — and with the query gone, `searchHits` is empty and the cross-state item the user just
-  // clicked resolves to "not among the open issues". `/github/prs` and `/github/prs/:n` never had
-  // the bug precisely because they already shared one element type. Below the hooks, like every
-  // other early return in this component.
-  if (restorePrs) {
-    return <Navigate to="/github/prs" replace />
-  }
 
   if (!gh) {
     if (list.isError) {
@@ -247,7 +208,7 @@ export function GithubRoute({
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
         <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
         <TaskReadNotice tasks={tasks} />
-        <GithubTabs view={view} gh={gh} onSaveView={saveGithubView} />
+        <GithubTabs view={view} gh={gh} />
         <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
       </header>
@@ -264,40 +225,6 @@ export function GithubRoute({
       </GithubListStatuses>
     </TablePage>
   )
-}
-
-/** Whether the bare `/github` hands off to the remembered Pull requests tab: desktop only (#417).
- *  A phone opens it on the All open issues, with the filters as pills above them
- *  (hearsay-tools/squawk#5169). A `?filter=` (even `all`) or a list narrow
- *  (hearsay-tools/squawk#4390) renders exactly what the URL says instead. */
-function restoresPrs({ index, isDesktop, listInUrl, rememberedView }: {
-  index: boolean
-  isDesktop: boolean
-  listInUrl: boolean
-  rememberedView: UiState['githubView']
-}): boolean {
-  return index && isDesktop && !listInUrl && rememberedView === 'prs'
-}
-
-/** Persist the tab choice (#417), mirroring the appearance provider's read-then-write
- *  pattern. The cache is patched BEFORE the PUT resolves — not just for optimism, but so
- *  `GithubIndexRoute`'s check (which reads the same cache) sees the new choice immediately
- *  if the click just navigated `/github/prs` → `/github`: without the eager patch it would
- *  still read the stale "prs" and bounce the Issues tab straight back. */
-function useSaveGithubView() {
-  const queryClient = useQueryClient()
-  const saveGithubView = (next: GithubView) => {
-    queryClient.setQueryData<UiState>(queryKeys.uiState, (prev) => ({ ...prev, githubView: next }))
-    putUiState({ githubView: next })
-      .then((merged) => queryClient.setQueryData(queryKeys.uiState, merged))
-      .catch((error: unknown) => {
-        toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
-        // The write failed — fall back to the server's truth rather than keep the tab
-        // claiming a persistence it never got.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.uiState })
-      })
-  }
-  return saveGithubView
 }
 
 /** The label chips' colors and the label narrow's options. A closed item often wears labels no
@@ -441,17 +368,16 @@ function GithubUnavailable({ titleScope, reason, refreshing, onRetry }: {
 
 /** The Issues / Pull requests tabs with their open totals, at every width. On a phone each tab is
  *  a 44px tap target. */
-function GithubTabs({ view, gh, onSaveView }: {
+function GithubTabs({ view, gh }: {
   view: GithubView
   gh: GithubData
-  onSaveView: (next: GithubView) => void
 }) {
   return (
     <div data-slot="gh-tabs" className="flex min-h-tap flex-wrap items-center gap-3">
-      <TabLink to="/github" active={view === 'issues'} onClick={() => onSaveView('issues')} className="max-md:h-tap">
+      <TabLink to="/github" active={view === 'issues'} className="max-md:h-tap">
         Issues · {gh.issuesTotal ?? gh.issues.length}
       </TabLink>
-      <TabLink to="/github/prs" active={view === 'prs'} onClick={() => onSaveView('prs')} className="max-md:h-tap">
+      <TabLink to="/github/prs" active={view === 'prs'} className="max-md:h-tap">
         Pull requests · {gh.prsTotal ?? gh.prs.length}
       </TabLink>
     </div>

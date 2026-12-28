@@ -50,15 +50,6 @@ export async function createGitHubFixture(sessionId: string) {
    *  every project link is scoped. */
   const scoped = (path: string) => `/p/${bootProject}${path}`
 
-  async function rememberGithubView(githubView: 'issues' | 'prs'): Promise<void> {
-    const response = await fetch(`${baseUrl}/api/v1/ui-state`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ githubView }),
-    })
-    if (!response.ok) throw new Error(`cezar e2e: PUT /api/v1/ui-state answered ${response.status}`)
-  }
-
   function githubNavFailure(target: AgentBrowser, cause: unknown): Error {
     let url = '(url unavailable)'
     let tabMarkup = ''
@@ -93,21 +84,10 @@ export async function createGitHubFixture(sessionId: string) {
   /** `path` may carry a query (`/github?filter=all`): the surface wait reads the pathname only. */
   async function openGitHub(path: string, target: AgentBrowser = browser): Promise<void> {
     const pathname = path.split('?')[0]!
-    if (pathname === '/github') await rememberGithubView('issues')
     target.goto(`${baseUrl}${scoped(path)}`)
     waitForGitHubSurface(scoped(pathname), target)
   }
 
-  /** Click a sub-tab, then wait until the server stores the choice that click persists. A phone
-   *  list has the same tabs above its filter pills (hearsay-tools/squawk#5169).
-   *
-   *  The tab click PUTs `githubView` from the page (`saveGithubView`, routes/github/github.tsx)
-   *  and nobody awaits it. A later `rememberGithubView` from the spec could then land BEFORE
-   *  that write, and the stale view wins: the next cold load of `/github` restores `prs` and
-   *  redirects to `/github/prs` (hearsay-tools/cezarion#985). Read from the page so the seam stays synchronous; the unscoped
-   *  path is the boot project's, which `rememberGithubView` writes. agent-browser's `eval`
-   *  awaits a returned promise and reports its settled value (a 1.5 s `setTimeout` promise
-   *  returns `42` after 1508 ms), so each sample is the server's stored view, not a wrapper. */
   function clickGitHubTab(path: '/github' | '/github/prs', target: AgentBrowser = browser): void {
     const href = scoped(path)
     try {
@@ -116,13 +96,9 @@ export async function createGitHubFixture(sessionId: string) {
       throw githubNavFailure(target, cause)
     }
     waitForGitHubSurface(href, target)
-    const view = path === '/github' ? 'issues' : 'prs'
-    target.waitForValue(
-      `fetch('/api/v1/ui-state', { cache: 'no-store' }).then(r => r.json()).then(s => s.githubView === ${JSON.stringify(view)} || null)`,
-    )
   }
 
-  return { browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab }
+  return { browser, baseUrl, forgeAvailable, api, scoped, waitForGitHubSurface, openGitHub, clickGitHubTab }
 }
 
 export type GitHubFixture = Awaited<ReturnType<typeof createGitHubFixture>>

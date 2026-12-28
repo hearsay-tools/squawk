@@ -28,28 +28,20 @@ let baseUrl: GitHubFixture['baseUrl']
 let forgeAvailable: GitHubFixture['forgeAvailable']
 let api: GitHubFixture['api']
 let scoped: GitHubFixture['scoped']
-let rememberGithubView: GitHubFixture['rememberGithubView']
 let openGitHub: GitHubFixture['openGitHub']
 let clickGitHubTab: GitHubFixture['clickGitHubTab']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, forgeAvailable, api, scoped, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
 })
 
-beforeEach(async () => {
-  await rememberGithubView('issues')
+beforeEach(() => {
   browser.setViewport(DESKTOP.width, DESKTOP.height)
   browser.goto('about:blank')
 })
 
-afterAll(async () => {
-  try {
-    browser?.close()
-  } finally {
-    // Tests in this file click the Pull requests tab, which persists githubView: 'prs' on the
-    // shared server; reset it so later specs in a shuffled shard do not inherit it.
-    await rememberGithubView?.('issues')
-  }
+afterAll(() => {
+  browser?.close()
 })
 
 describe('the GitHub tab against the live dry-run server', () => {

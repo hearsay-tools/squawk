@@ -12,14 +12,12 @@ let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
 let api: GitHubFixture['api']
 let scoped: GitHubFixture['scoped']
-let rememberGithubView: GitHubFixture['rememberGithubView']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, api, scoped, rememberGithubView } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, api, scoped } = await createGitHubFixture(sessionId))
 })
 
-beforeEach(async () => {
-  await rememberGithubView('issues')
+beforeEach(() => {
   browser.setViewport(DESKTOP.width, DESKTOP.height)
   browser.goto('about:blank')
 })

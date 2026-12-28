@@ -215,8 +215,6 @@ export const uiStateSchema = z.looseObject({
   /** Skill selection frequency (#408): name → times chosen, across BOTH composers. */
   skillUsage: z.record(z.string(), z.number()).optional(),
   runsView: z.enum(['list', 'table']).optional(),
-  /** The GitHub tab's last-selected sub-tab (#417). Absent → issues. */
-  githubView: z.enum(['issues', 'prs']).optional(),
   /** Settings → Appearance. The theme itself stays in localStorage (`cez-theme`) — it must
    *  pre-paint, and it is per-browser by design. */
   appearance: appearanceSchema.optional(),

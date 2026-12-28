@@ -110,7 +110,7 @@ function renderAt(entry: string, extra?: React.ReactNode) {
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
         <main data-slot="main"><Routes>
-          <Route path="/github" element={<GithubRoute view="issues" index />} />
+          <Route path="/github" element={<GithubRoute view="issues" />} />
           <Route path="/github/prs" element={<GithubRoute view="prs" />} />
           <Route path="/github/issues/:n" element={<GithubRoute view="issues" />} />
           <Route path="/github/prs/:n" element={<GithubRoute view="prs" />} />
@@ -425,7 +425,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
       .toEqual(['gh-search', 'gh-label-filter', 'gh-clear-filters'])
   })
 
-  it('an explicit filter bypasses the remembered-tab redirect, bare desktop /github keeps it', async () => {
+  it('the desktop opens issues with or without an explicit filter, even with a saved PR preference', async () => {
     setDesktop(true)
     stub({ uiState: { githubView: 'prs' } })
     const explicit = renderAt('/github?filter=all')
@@ -433,7 +433,8 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     expect(where()).toBe('/github?filter=all')
     explicit.unmount()
     renderAt('/github')
-    await waitFor(() => expect(where()).toBe('/github/prs'))
+    await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
+    expect(where()).toBe('/github')
   })
 
   it('Back from an unfiltered issue on a phone returns to the bare list', async () => {

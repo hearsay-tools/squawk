@@ -1,3 +1,4 @@
+import { readProjectUiState } from '../ui-state.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -56,6 +57,11 @@ describe('workspace migrations', () => {
     // nothing to import → the global ui-state file is not created
     expect(existsSync(workspaceUiStatePath(testHome()))).toBe(false);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('reads other project preferences from a saved file with a remembered GitHub tab', async () => {
+    writeRepoFile('ui-state.json', { githubView: 'prs', lastWorktree: false, skillUsage: { review: 4 } });
+    expect(await readProjectUiState(repoRoot)).toMatchObject({ lastWorktree: false, skillUsage: { review: 4 } });
   });
 
   it('imports the boot repo resource + ui-state keys, leaving repo files untouched', async () => {

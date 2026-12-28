@@ -213,13 +213,6 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-async function remember(githubView: 'issues' | 'prs'): Promise<void> {
-  const response = await fetch(`${base}/api/v1/ui-state`, {
-    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ githubView }),
-  })
-  if (!response.ok) throw new Error(`cezar e2e: PUT /api/v1/ui-state answered ${response.status}`)
-}
-
 const EXPECTED_COUNTS = {
   assigned: '2', 'no-task': '4', 'has-task': '2', all: '6', review: '2', mine: '2', failing: `${SEARCH_MAX}+`, 'all-prs': '5',
 }
@@ -227,8 +220,7 @@ const EXPECTED_COUNTS = {
 const EXPECTED_ZEROS = { assigned: '0', 'no-task': '0', 'has-task': '0', all: '0', review: '0', mine: '0', failing: '0', 'all-prs': '0' }
 
 describe('GitHub filter list (#622), the first column of the page (hearsay-tools/squawk#5570)', () => {
-  it('lists all eight filters with honest counts, joined to same-project, non-archived, same-repo tasks', async () => {
-    await remember('issues')
+  it('lists all eight filters with honest counts, joined to same-project, non-archived, same-repo tasks', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
@@ -241,8 +233,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     browser.screenshot(`${artifactsDir}/github-sidebar-counts.png`, { viewport: true })
   }, 90_000)
 
-  it('each issue filter narrows the main list and keeps the choice in the URL', async () => {
-    await remember('issues')
+  it('each issue filter narrows the main list and keeps the choice in the URL', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === 6`)
@@ -260,8 +251,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     }
   }, 90_000)
 
-  it('each PR filter renders its rows from the search hits, not from the open list', async () => {
-    await remember('issues')
+  it('each PR filter renders its rows from the search hits, not from the open list', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github/prs?filter=all')}`)
     browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${PRS.length}`)
@@ -282,8 +272,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202, 203, 204, 205]))).toEqual([201, 202, 203, 204, 205])
   }, 90_000)
 
-  it('reloading reapplies the filter, an explicit filter bypasses the remembered view, bare PR links still work', async () => {
-    await remember('prs')
+  it('reloading reapplies the filter, bare PR and issue links still work', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
@@ -295,11 +284,11 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     browser.goto(`${base}${scoped('/github/prs')}`)
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202, 203, 204, 205]))).toEqual([201, 202, 203, 204, 205])
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
-    await remember('issues')
+    browser.goto(`${base}${scoped('/github')}`)
+    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
   }, 90_000)
 
-  it('keeps the filter through an issue detail, its Back link and a reload', async () => {
-    await remember('issues')
+  it('keeps the filter through an issue detail, its Back link and a reload', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="104"]') !== null`)
@@ -320,8 +309,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
   }, 90_000)
 
-  it('keeps a search hit that is not in the open list selected across a reload', async () => {
-    await remember('issues')
+  it('keeps a search hit that is not in the open list selected across a reload', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github/prs/210?filter=review')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"] [data-slot="gh-meta"]')?.textContent.includes('#210') === true`)
@@ -330,8 +318,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
   }, 90_000)
 
-  it('sets the active filter apart in light and dark without horizontal overflow', async () => {
-    await remember('issues')
+  it('sets the active filter apart in light and dark without horizontal overflow', () => {
     for (const theme of ['light', 'dark'] as const) {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
       browser.goto(`${base}${scoped('/github?filter=all')}`)
@@ -358,8 +345,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     }
   }, 90_000)
 
-  it('titles the board main header by the active filter in light and dark without overflow', async () => {
-    await remember('issues')
+  it('titles the board main header by the active filter in light and dark without overflow', () => {
     for (const theme of ['light', 'dark'] as const) {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
       browser.goto(`${base}${scoped('/github?filter=no-task')}`)
@@ -385,15 +371,14 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     }
   }, 90_000)
 
-  it('shows the list on a wide page and the pills on a narrow one, never both (hearsay-tools/squawk#5570)', async () => {
-    await remember('issues')
+  it('shows the list on a wide page and the pills on a narrow one, never both (hearsay-tools/squawk#5570)', () => {
     expectSectionPage(browser, {
       url: `${base}${scoped('/github?filter=all')}`, ready: ROWS,
       list: SIDEBAR, picker: PILLS, shot: `${artifactsDir}/section-page-github`,
     })
   }, 90_000)
 
-  it('draws no task list outside a thread, and the GitHub filters on the GitHub page only', async () => {
+  it('draws no task list outside a thread, and the GitHub filters on the GitHub page only', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
@@ -493,8 +478,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
   }
 
-  it('opens on the All open issues from the GitHub tab, even when another view is remembered', async () => {
-    await remember('prs')
+  it('opens on the All open issues from the GitHub tab', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('${TAB_BAR} a[data-tab="/github"]') !== null`)
@@ -504,7 +488,6 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
     expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])
-    await remember('issues')
   }, 90_000)
 
   it('draws the repo header, both tabs and the view\'s pills as touch targets with honest counts, the list on the first screen', () => {
@@ -587,6 +570,8 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     openList()
     browser.click(`[data-slot="gh-tabs"] a[href="${scoped('/github/prs')}"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
+    browser.goto(`${base}${scoped('/github')}`)
+    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
     expect(browser.waitForValue(pillIdsJs, sameJson(PR_PILLS))).toEqual(PR_PILLS)
     expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
     browser.click(`${PILLS} [data-gh-filter="review"]`)

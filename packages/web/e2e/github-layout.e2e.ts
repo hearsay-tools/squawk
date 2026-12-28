@@ -20,29 +20,21 @@ let baseUrl: GitHubFixture['baseUrl']
 let forgeAvailable: GitHubFixture['forgeAvailable']
 let api: GitHubFixture['api']
 let scoped: GitHubFixture['scoped']
-let rememberGithubView: GitHubFixture['rememberGithubView']
 let waitForGitHubSurface: GitHubFixture['waitForGitHubSurface']
 let openGitHub: GitHubFixture['openGitHub']
 let clickGitHubTab: GitHubFixture['clickGitHubTab']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, forgeAvailable, api, scoped, waitForGitHubSurface, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
 })
 
-beforeEach(async () => {
-  await rememberGithubView('issues')
+beforeEach(() => {
   browser.setViewport(DESKTOP.width, DESKTOP.height)
   browser.goto('about:blank')
 })
 
-afterAll(async () => {
-  try {
-    browser?.close()
-  } finally {
-    // Tests in this file click the Pull requests tab, which persists githubView: 'prs' on the
-    // shared server; reset it so later specs in a shuffled shard do not inherit it.
-    await rememberGithubView?.('issues')
-  }
+afterAll(() => {
+  browser?.close()
 })
 
 /** The link to GitHub that the shell has at this width: the bar's station, else the phone's tab. */
@@ -180,7 +172,6 @@ describe('the GitHub tab against the live dry-run server', () => {
       // Land somewhere else first, install the stub, then reach GitHub by a CLIENT
       // navigation — the same order the loading/empty/error cases below use, because a
       // `goto` would reload the page and take the stub with it.
-      await rememberGithubView('issues')
       browser.goto(`${baseUrl}${scoped('/')}`)
       browser.waitForFunction(`document.querySelector('${githubLink(viewport.width)}') !== null`)
       browser.evaluate(`(() => {
