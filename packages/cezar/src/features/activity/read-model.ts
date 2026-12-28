@@ -16,6 +16,7 @@ export type { CiProgressSource } from './wait.ts';
 
 /** A run's latest tool call and its tool-call rate. The tool activity tracker implements it. */
 export interface ToolActivitySource {
+  output?(runId: string): RunRecord['lastOutput'];
   read(runId: string, now: number): { tool?: ActivityTool | undefined; rate: readonly number[] } | undefined;
 }
 
@@ -171,7 +172,10 @@ function activityRoot(store: ActivityStore, root: RunRecord, context: RunContext
 const validSquawkCode = (code: string | undefined): string | undefined =>
   code && SQUAWK_CODE_PATTERN.test(code) ? code : undefined;
 
-function outputFields(output: RunRecord['lastOutput']) {
+function outputFields(run: RunRecord, tools: ToolActivitySource) {
+  const saved = run.lastOutput;
+  const live = tools.output?.(run.id);
+  const output = live && (!saved || Date.parse(live.at) >= Date.parse(saved.at)) ? live : saved;
   if (!output) return {};
   return { lastOutputAt: output.at, ...(output.lines.length ? { outputs: [...output.lines] } : {}) };
 }
@@ -197,7 +201,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
     ...(run.createdAt === undefined ? {} : { createdAt: run.createdAt }),
     ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
     ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
-    ...outputFields(run.lastOutput),
+    ...outputFields(run, context.tools),
     ...(wait === undefined ? {} : { wait }),
     ...(activity?.tool === undefined ? {} : { tool: activity.tool }),
     rate: activity?.rate.length === ACTIVITY_RATE_SECONDS ? [...activity.rate] : Array.from({ length: ACTIVITY_RATE_SECONDS }, () => 0),

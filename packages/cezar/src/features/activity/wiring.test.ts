@@ -3,7 +3,7 @@ import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
 import { ACTIVITY_RATE_SECONDS, activityToolSchema } from '@open-mercato/cezar-contract/activity';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePrWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { fakeStore, makeRoot, NOW } from './activity.testkit.ts';
+import { fakeStore, iso, makeRoot, makeWorker, NOW } from './activity.testkit.ts';
 import { ACTIVITY_COALESCE_MS } from './publisher.ts';
 import { createActivityRoutes } from './routes.ts';
 import { createActivityService } from './service.ts';
@@ -98,6 +98,27 @@ describe('activity route wiring', () => {
     const card = frames[0]!.projects[0]!.tasks[0]!;
     expect(card.tool?.title).toBe('Ran three');
     expect(card.rate.at(-1)).toBe(3);
+    stop();
+  });
+
+  it('coalesces a worker’s streaming output at 500 ms and sends no quiet ticks', async () => {
+    const root = makeRoot();
+    const worker = makeWorker(root);
+    const { see, subscribe } = wire({ boot: [root, worker] });
+    const { frames, stop } = await subscribe('boot');
+    see(worker.id, { type: 'item.started', item: { kind: 'message', role: 'assistant', id: 'm', text: 'Starting' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frames[0]?.projects[0]?.tasks[0]?.workers[0]).toMatchObject({ outputs: ['Starting'], lastOutputAt: iso(0) });
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(49);
+      see(worker.id, { type: 'item.delta', itemId: 'm', field: 'text', delta: 'more' });
+    }
+    await vi.advanceTimersByTimeAsync(9);
+    expect(frames).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(frames[1]?.projects[0]?.tasks[0]?.workers[0]).toMatchObject({ outputs: ['Starting'], lastOutputAt: iso(490) });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(frames).toHaveLength(2);
     stop();
   });
 

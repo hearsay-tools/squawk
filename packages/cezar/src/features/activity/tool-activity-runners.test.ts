@@ -61,7 +61,10 @@ function track(fixture: string, runId = 'run-1'): ToolActivityTracker {
 describe('tool activity from each runner’s mapper output', () => {
   it.each(BUILT_IN_RUNNER_IDS)('%s: its tool items reach the tracker through the UI event sink and the store', (runner) => {
     const { fixture, calls, latest } = golden(runner);
-    const read = track(fixture).read('run-1', NOW);
+    const tracker = track(fixture);
+    const read = tracker.read('run-1', NOW);
+    expect(tracker.output('run-1')?.at).toBe(AT);
+    expect(tracker.output('run-1')?.lines.length).toBeGreaterThan(0);
     expect(read?.tool).toEqual({ ...latest, startedAt: AT, endedAt: AT });
     expect(read?.rate.at(-1)).toBe(calls);
     expect(read?.rate.slice(0, -1).every((count) => count === 0)).toBe(true);

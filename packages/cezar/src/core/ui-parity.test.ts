@@ -70,6 +70,7 @@ const CAPABILITIES: ReadonlyArray<[name: string, produced: (events: UiEvent[]) =
     (events) => events.some((e) => e.type === 'plan.updated' && e.entries.length > 0),
     'UI1',
   ],
+  ['assistant message snapshots', (events) => items(events).some(item => item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '')],
   ['tool status: running', (events) => hasToolStatus(events, 'running')],
   ['tool status: completed', (events) => hasToolStatus(events, 'completed')],
   ['tool status: failed', (events) => hasToolStatus(events, 'failed')],

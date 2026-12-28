@@ -4,6 +4,7 @@ import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicat
 import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import type { RunLifecycleSource, RunLookup } from '../../runs/ports.ts';
+import { RunOutput } from './output.ts';
 import type { ToolActivitySource } from './read-model.ts';
 import { clampText } from '../../core/clamp-text.ts';
 
@@ -23,6 +24,7 @@ export interface ToolActivityStore extends RunLookup {
 
 /** A store's attachment, as the entries it made name it. */
 interface FeedOwner {
+  store: ToolActivityStore;
   /** Whether the run is not live right now: an entry it creates starts marked stopped. */
   stopped(runId: string): boolean;
 }
@@ -52,11 +54,12 @@ interface RunActivity {
 
 /**
  * The latest tool call and the tool-call rate of every run this process serves (spec
- * 2026-11-05-live-activity-view, Tool activity tracker). It lives in memory only (D6): a restart
- * starts it empty, and it never reads a run's saved history. It stores the title the task thread
- * shows, clamped from the store's redacted event, never a tool's input or output.
+ * 2026-11-05-live-activity-view, Tool activity tracker). Both are memory-only (D6). The same
+ * feed tracks the last agent output separately: its lines survive idle time and seed from the
+ * saved checkpoint, never the transcript. Both use redacted titles, never a tool's input or output.
  */
 export class ToolActivityTracker implements ToolActivitySource {
+  private readonly outputs = new Map<string, { owner: FeedOwner; output: RunOutput }>();
   private readonly runs = new Map<string, RunActivity>();
   private readonly now: () => number;
   /** The second of the last prune sweep: observe() sweeps at most once a second. */
@@ -67,7 +70,7 @@ export class ToolActivityTracker implements ToolActivitySource {
     this.now = options.now ?? Date.now;
   }
 
-  /** Call `listener` after any change of the latest tool a read shows: a new call, its status, its
+  /** Call `listener` on agent output or a change to the latest tool: a new call, its status, its
    *  end or its title. The activity topics listen while they have subscribers. Returns the release. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -78,19 +81,30 @@ export class ToolActivityTracker implements ToolActivitySource {
     for (const listener of [...this.listeners]) listener();
   }
 
-  /**
-   * One event of `runId`, as its store published it: persisted or live-only, already redacted by
-   * the store (the transcript's policy), so a title is redacted first and clamped after and no part
-   * of a secret that the clamp would cut can stay. Only tool items count.
-   */
+  output(runId: string): RunRecord['lastOutput'] {
+    return this.outputs.get(runId)?.output.read();
+  }
+
+  /** A change to either projection wakes the same coalesced publisher. Only a tool event
+   *  touches the heartbeat and its idle clock. */
   private record(owner: FeedOwner, runId: string, event: RunEvent): void {
+    if (event.type === 'session.started') this.outputs.get(runId)?.output.newSession();
+    if (event.type !== 'item.started' && event.type !== 'item.updated' && event.type !== 'item.completed' && event.type !== 'item.delta') return;
     const tool = toolEvent(event);
-    if (!tool) return;
-    // Every change of what read() shows replaces the latest tool object: a new call, a status, an
-    // end, a title (also of a completed or backgrounded call). One comparison signals them all.
     const before = this.runs.get(runId)?.latest?.tool;
-    this.apply(owner, runId, tool.type, tool.item);
-    if (this.runs.get(runId)?.latest?.tool !== before) this.changed();
+    if (tool) this.apply(owner, runId, tool.type, tool.item);
+    if (this.trackOutput(owner, runId, event) || this.runs.get(runId)?.latest?.tool !== before) this.changed();
+  }
+
+  private trackOutput(owner: FeedOwner, runId: string, event: RunEvent): boolean {
+    const current = this.outputs.get(runId);
+    if (current) return current.output.observe(event);
+    const run = owner.store.getRun(runId);
+    if (!run || !isLiveStatus(run.status)) return false;
+    const output = new RunOutput(run.lastOutput);
+    if (!output.observe(event)) return false;
+    this.outputs.set(runId, { owner, output });
+    return true;
   }
 
   private apply(owner: FeedOwner, runId: string, type: 'item.started' | 'item.updated' | 'item.completed', item: UiToolItem): void {
@@ -141,6 +155,7 @@ export class ToolActivityTracker implements ToolActivitySource {
 
   /** Forget a run: it left the active set. */
   drop(runId: string): void {
+    this.outputs.delete(runId);
     this.runs.delete(runId);
   }
 
@@ -160,6 +175,7 @@ export class ToolActivityTracker implements ToolActivitySource {
    */
   attach(store: ToolActivityStore): () => void {
     const owner: FeedOwner = {
+      store,
       // The held record for a live run: one read, only when an event would create an entry.
       stopped: (runId) => {
         const run = store.getRun(runId);
@@ -172,6 +188,7 @@ export class ToolActivityTracker implements ToolActivitySource {
     // conflict's payload is the other writer's record.
     const onRun = (run: RunRecord) => {
       if (isLiveStatus(run.status)) {
+        if (this.outputs.get(run.id)?.output.superseded(run.lastOutput)) this.outputs.delete(run.id);
         if (this.runs.get(run.id)?.stopped) this.runs.delete(run.id);
       } else {
         this.stop(run.id, owner);
@@ -181,6 +198,7 @@ export class ToolActivityTracker implements ToolActivitySource {
       if (!attached) return;
       attached = false;
       unsubscribe();
+      for (const [runId, entry] of this.outputs) if (entry.owner === owner) this.outputs.delete(runId);
       for (const [runId, run] of this.runs) if (run.owner === owner) this.runs.delete(runId);
     };
     const unsubscribe = store.lifecycle.subscribe({
@@ -195,6 +213,7 @@ export class ToolActivityTracker implements ToolActivitySource {
 
   /** Replace the run's entry with an empty, marked one: the run left the live set. */
   private stop(runId: string, owner: FeedOwner): void {
+    this.outputs.delete(runId);
     const at = this.now();
     this.sweep(at);
     this.runs.set(runId, { open: new Set(), completed: [], buckets: zeros(), second: secondOf(at), lastEventAt: at, stopped: true, owner });

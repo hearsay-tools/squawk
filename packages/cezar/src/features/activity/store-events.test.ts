@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { activityToolSchema } from '@open-mercato/cezar-contract/activity';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { activitySnapshotSchema, activityToolSchema } from '@open-mercato/cezar-contract/activity';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { UiToolItem } from '../../core/ui-events.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RunStore } from '../../runs/store.ts';
 import { recordCutOffWork } from '../../workflows/run/cut-off-work.ts';
+import { buildActivitySnapshot } from './read-model.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 
 const TOOL_STATUS = activityToolSchema.shape.status.enum;
@@ -40,8 +41,117 @@ describe('tool activity from a real run store', () => {
     OTHER = runningRun(store, 'Other');
   });
   afterEach(() => {
+    vi.useRealTimers();
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const shown = (tools: ToolActivityTracker, id = RUN) => {
+    const snapshot = buildActivitySnapshot([{ projectId: 'shop', name: 'Shop', loaded: { store, isActive: () => true } }], { tools });
+    return activitySnapshotSchema.parse(snapshot).projects[0]!.tasks.find(task => task.runId === id)!;
+  };
+  const message = (id: string, text: string) => ({ kind: 'message', role: 'assistant', id, text });
+
+  it('times agent items and live deltas without writing the run or publishing a summary change', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const changed = vi.fn();
+    store.lifecycle.subscribe({ 'run.updated': changed });
+    const secret = 'Zq7-session-secret-0123456789';
+    store.redaction.registerSessionSecret(secret);
+    const log = store.eventLog;
+    const start = log.appendEvent(RUN, { type: 'item.started', item: message('m', '') });
+    expect(shown(tracked).lastOutputAt).toBe(start.ts);
+    vi.setSystemTime(NOW + 1);
+    for (const delta of [secret.slice(0, 9), secret.slice(9)]) log.emitEphemeral(RUN, { type: 'item.delta', itemId: 'm', field: 'text', delta });
+    expect(shown(tracked).lastOutputAt).toBe(new Date(NOW + 1).toISOString());
+    expect(shown(tracked).outputs).toBeUndefined();
+    vi.setSystemTime(NOW + 2);
+    const text = `  \r\n ${'x'.repeat(150)}${secret} tail`;
+    const reply = log.appendEvent(RUN, { type: 'item.completed', item: message('m', text) });
+    const lines = [`${'x'.repeat(150)}[REDACTED]`];
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: reply.ts, outputs: lines });
+    vi.setSystemTime(NOW + 3);
+    const thought = log.appendEvent(RUN, { type: 'item.started', item: { kind: 'reasoning', id: 'r', text: 'private' } });
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: thought.ts, outputs: lines });
+    vi.setSystemTime(NOW + 4);
+    const call = log.emitEphemeral(RUN, { type: 'item.updated', item: tool('child', { parentItemId: 'spawn', title: 'Search' }) });
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: call.ts, outputs: ['Search', ...lines] });
+    expect(store.getRun(RUN)?.lastOutput).toBeUndefined();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('promotes one line per item, even if an older tool ends last, and keeps only three valid lines', () => {
+    const tracked = new ToolActivityTracker();
+    tracked.attach(store);
+    const log = store.eventLog;
+    log.appendEvent(RUN, { type: 'item.started', item: tool('old', { title: 'Start\rhidden' }) });
+    log.appendEvent(RUN, { type: 'item.started', item: { ...message('m', 'Hello\u2028hidden'), parentItemId: 'spawn' } });
+    expect(shown(tracked).outputs).toEqual(['Hello', 'Start']);
+    log.emitEphemeral(RUN, { type: 'item.updated', item: tool('old', { title: 'Renamed\u2029hidden' }) });
+    log.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Final\rhidden') });
+    log.appendEvent(RUN, { type: 'item.started', item: tool('new') });
+    log.appendEvent(RUN, { type: 'item.completed', item: tool('old', { title: '', status: TOOL_STATUS.completed }) });
+    expect(shown(tracked)).toMatchObject({ outputs: ['Renamed', 'Ran new', 'Final'], tool: { title: 'Ran new' } });
+    log.appendEvent(RUN, { type: 'item.completed', item: message('other', 'More') });
+    log.appendEvent(RUN, { type: 'item.completed', item: message('blank', '  \n ') });
+    expect(shown(tracked).outputs).toEqual(['More', 'Renamed', 'Ran new']);
+  });
+
+  it('ignores user items and their deltas, hooks, usage, lifecycle, conversation and synthetic or late events', () => {
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const log = store.eventLog;
+    log.appendEvent(RUN, { type: 'item.started', item: { ...message('u', 'Question'), role: 'user' } });
+    log.emitEphemeral(RUN, { type: 'item.delta', field: 'text', itemId: 'u', delta: 'more' });
+    log.appendEvent(RUN, { type: 'item.completed', item: { kind: 'hook', id: 'h' } });
+    log.appendEvent(RUN, { type: 'item.updated', item: tool('late'), late: true });
+    log.appendEvent(RUN, { type: 'item.completed', item: tool('cut') }, { synthetic: true });
+    for (const type of ['usage.updated', 'lifecycle', 'conversation', 'text', 'tool-call']) log.appendEvent(RUN, { type, text: 'ignore' });
+    expect(shown(tracked).lastOutputAt).toBeUndefined();
+    expect(shown(tracked).outputs).toBeUndefined();
+  });
+
+  it('keeps quiet output while waiting without extending the tool or its rate', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const end = store.eventLog.appendEvent(RUN, { type: 'item.completed', item: tool('old', { status: TOOL_STATUS.completed }) });
+    setRunStatus(store, RUN, RUN_STATUS.waiting);
+    vi.setSystemTime(NOW + 120_000);
+    const task = shown(tracked);
+    expect(task).toMatchObject({ lastOutputAt: end.ts, outputs: ['Ran old'] });
+    expect(task.tool).toBeUndefined();
+    expect(task.rate.every(n => n === 0)).toBe(true);
+  });
+
+  it('prefers newer saved output and carries its lines into subsequent live reasoning', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const log = store.eventLog;
+    log.appendEvent(RUN, { type: 'item.started', item: message('m', 'Local') });
+    const at = new Date(NOW + 1).toISOString();
+    store.updateRun(RUN, { lastOutput: { at, lines: ['Newer'] } });
+    log.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Old') });
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: at, outputs: ['Newer'] });
+    vi.setSystemTime(NOW + 2);
+    const thought = log.appendEvent(RUN, { type: 'item.started', item: { kind: 'reasoning', id: 'r' } });
+    expect(shown(tracked)).toMatchObject({ lastOutputAt: thought.ts, outputs: ['Newer'] });
+  });
+
+  it('keeps the previous session’s line when the new session reuses an item id', () => {
+    const tracked = fixedTracker();
+    tracked.attach(store);
+    const log = store.eventLog;
+    log.appendEvent(RUN, { type: 'item.completed', item: message('m', 'First') });
+    log.appendEvent(RUN, { type: 'session.started' });
+    log.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Second') });
+    expect(shown(tracked).outputs).toEqual(['Second', 'First']);
   });
 
   it('takes persisted and live-only tool events, redacted before the clamp, so no part of a secret at the boundary stays', () => {
