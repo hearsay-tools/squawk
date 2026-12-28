@@ -435,6 +435,7 @@ export class CiWatcherSupervisor {
      * checks have settled or none exist, the head's workflow runs (hearsay-tools/squawk#3972).
      */
     const snapshot = async (): Promise<CiWaitResult | undefined> => {
+      const at = Date.now();
       const seen = await reads.readChecks(wait, signal);
       signal.throwIfAborted();
       metadata = { headSha: seen.headSha, ...mergeability(seen) };
@@ -445,7 +446,7 @@ export class CiWatcherSupervisor {
       rows = seen.checks;
       await required.observe(rows, read => reads.requiredContexts(wait, read), signal);
       signal.throwIfAborted();
-      this.progress.publish(wait.id, [...rows, ...required.pendingRows()]);
+      this.progress.publish(wait.id, [...rows, ...required.pendingRows()], { at, headSha: seen.headSha });
       const conflicting = conflict();
       if (conflicting) return conflicting;
       const { scoped, narrowed } = checksScope(wait, rows, required.missing);

@@ -364,7 +364,7 @@ export async function evaluateChecksTick(input: {
   // The live progress and the stored summary count the same watched checks, a missing required one
   // as pending: the task's label and the merge hint read them (hearsay-tools/squawk#5288).
   const watched = [...scoped, ...required.pendingRows()];
-  progress.publish(progressKey, watched);
+  progress.publish(progressKey, watched, { at: nowMs, headSha: seen.headSha });
   const summary = summarizeChecks(watched);
   queued.observe(scoped);
 

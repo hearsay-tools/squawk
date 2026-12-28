@@ -771,6 +771,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const forge = await projectForge(repoRoot);
       if (forge) {
         const own = ownPullRequestNumbers(run, projectForgeWebRoot(forge));
+        c.get('project').store.stagePrs.pushed(run.id, forge.remote, own);
         forge.client.branchPushed?.(own);
         prLifecycle()?.branchPushed(`${forge.remote.owner}/${forge.remote.repo}`, own);
         forgetPullRequestStatuses(forge, own);

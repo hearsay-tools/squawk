@@ -267,7 +267,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       void taskCleanup.enforceRetention();
       taskCleanup.reapTerminalScratch(id);
     },
-  }, MAX_AUTO_CONTINUES);
+  }, MAX_AUTO_CONTINUES, undefined, () => host.ciResources.progress);
 
   const humanWaits = new HumanWaits(context, {
     waitEngine,

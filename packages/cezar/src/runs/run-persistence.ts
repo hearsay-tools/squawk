@@ -130,7 +130,7 @@ export class RunPersistenceTopic implements RunPersistence {
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: nothing can be saved');
     this.assertWritable(staged);
     for (const [id, run] of staged) {
-      const stageHistory = run && stageChange(run, before.get(id));
+      const stageHistory = run && stageChange(run, before.get(id), this.repoHandle);
       if (run && stageHistory) staged.set(id, { ...run, stageHistory });
     }
     this.persist(staged, write.archive);
@@ -214,7 +214,7 @@ export class RunPersistenceTopic implements RunPersistence {
 
   /** Save `run` debounced and publish it; `before` is the record at the write's entry (none: created). */
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void {
-    const history = stageChange(run, before);
+    const history = stageChange(run, before, this.repoHandle);
     if (history) run.stageHistory = history;
     this.dirty.add(run.id);
     this.scheduleSave();

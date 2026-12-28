@@ -1,4 +1,6 @@
 import { derivedStage } from '@open-mercato/cezar-contract/run-predicates';
+import { foldWaits } from './stage-pull-requests.ts';
+import type { RepoHandle } from './store.ts';
 import type { RunRecord } from './run-decode.ts';
 
 export type StageHistory = NonNullable<RunRecord['stageHistory']>;
@@ -11,10 +13,10 @@ function nextTime(history: StageHistory | undefined): number {
 
 /** Fold facts into the writer's existing transaction, never a second write from a subscriber.
  *  An old record's initial stage has unknown age. An unstaged report replaces only the text. */
-export function stageChange(run: RunRecord, before: Readonly<RunRecord> | undefined): StageHistory | undefined {
+export function stageChange(run: RunRecord, before: Readonly<RunRecord> | undefined, repo: RepoHandle | null | undefined): StageHistory | undefined {
   try {
-    const value = derivedStage(run);
-    let history = run.stageHistory;
+    let history = foldWaits(run, before, repo);
+    const value = derivedStage(history === run.stageHistory ? run : { ...run, stageHistory: history });
     if (value !== (before && derivedStage(before))) {
       history = { ...history, derived: { value, at: nextTime(history) } };
     }
