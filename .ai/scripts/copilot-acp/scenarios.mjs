@@ -1,12 +1,14 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+const skillText = (name, word) => `---\nname: ${name}\ndescription: Recording probe ${name}\n---\nReply only ${word}.\n`;
+
 export function skill(home, name, word) {
   const dir = join(home, '.copilot/skills', name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Recording probe ${name}\n---\nReply only ${word}.\n`);
+  writeFileSync(join(dir, 'SKILL.md'), skillText(name, word));
 }
 
 const servers = [{ name: 'squawk', command: process.execPath, args: [fileURLToPath(new URL('../devin-acp/mcp-server.mjs', import.meta.url))], env: [] }];
@@ -51,12 +53,19 @@ export const scenarios = {
   permission: run => run({}, ({ prompt }) => prompt('Run `touch marker` via bash. If denied, stop and say DENIED.')),
   mcp: run => run({ ...allow, servers }, ({ prompt }) => prompt('Call the squawk probe_ping tool with word cobalt. Reply with its result.')),
   squawk: run => run({ ...allow, servers: squawk }, ({ prompt }) => prompt('Call the squawk_report MCP tool once with headline Recording. State its result. Do not retry.')),
-  skills: run => run({}, async ({ home, prompt }) => {
-    await prompt('/wire-probe');
-    skill(home, 'wire-later', 'LATER-OK');
-    await prompt('/wire-later');
-    await prompt('/wire-unknown');
-  }),
+  async skills(run, home) {
+    const late = join(home, '.copilot/skills/wire-later/SKILL.md');
+    if (existsSync(late)) {
+      if (readFileSync(late, 'utf8') !== skillText('wire-later', 'LATER-OK')) throw new Error('Unexpected wire-later skill');
+      unlinkSync(late);
+    }
+    await run({}, async ({ prompt }) => {
+      await prompt('/wire-probe');
+      skill(home, 'wire-later', 'LATER-OK');
+      await prompt('/wire-later');
+      await prompt('/wire-unknown');
+    });
+  },
   config: run => run({}, async ({ client, sessionId }) => {
     for (const [configId, value] of [['model','auto'], ['model','gpt-5.6-sol'], ['reasoning_effort','high'], ['effort','low'], ['available_tools','view'], ['model','sonnet']]) {
       await client.request('session/set_config_option', { sessionId, configId, value });

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { scenarios } from '../.ai/scripts/copilot-acp/scenarios.mjs';
 import { test } from 'node:test';
 import { serialize } from '../.ai/scripts/record-copilot-acp.mjs';
@@ -42,4 +44,22 @@ test('Stop precedes load of the same session and child limits have filesystem ev
   assert.ok(frames.slice(stop, load).some(f => f.result?.stopReason === 'cancelled'));
   assert.deepEqual(recording('allowlist').at(-1), { parent: false, child: false });
   assert.equal(recording('limited-background').at(-1).child, false);
+});
+
+function scratch(t) {
+  const root = mkdtempSync(join(tmpdir(), 'copilot-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('each skills run adds the late skill only after opening the session', async t => {
+  const home = scratch(t);
+  const late = join(home, '.copilot/skills/wire-later/SKILL.md');
+  const run = async (_, action) => {
+    assert.equal(existsSync(late), false);
+    await action({ home, prompt: async () => {} });
+    assert.equal(existsSync(late), true);
+  };
+  await scenarios.skills(run, home);
+  await scenarios.skills(run, home);
 });

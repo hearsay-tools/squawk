@@ -73,7 +73,7 @@ async function record(name, scenario, home, out) {
       frames.push({ args, exit, signedOut: !!options.signedOut }, ...client.frames);
     }
   };
-  try { await scenario(run); } finally { rmSync(root, { recursive: true, force: true }); }
+  try { await scenario(run, home); } finally { rmSync(root, { recursive: true, force: true }); }
   const paths = { [cwd]: '/repo', [root]: '/scratch', [home]: '/home/probe', [process.cwd()]: '/source', [process.execPath]: '/bin/node', [homedir()]: '/host' };
   writeFileSync(join(out, `${name}.ndjson`), serialize(frames, paths), { mode: 0o600 });
   console.log(name, frames.length);
