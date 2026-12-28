@@ -10,7 +10,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { SUBAGENT_STATUS, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunnerDefinition } from '../core/runner-definition.ts';
 import { exemptionReasonProblem } from '../core/exemption-reason.testkit.ts';
-import { observationClock } from '../core/observation-clock.testkit.ts';
+import { livenessClock } from './liveness-clock.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { reportsNativeSubagents } from './run/subagent-waits.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
@@ -46,9 +46,6 @@ const nudges = (id: string) => store.eventLog.readEvents(id).filter(event => eve
 /** Wakes the waits spent: the count less the no-wait nudges a mock's markerless reply earns. */
 const wakes = (id: string) => (store.getRun(id)?.automaticWakes ?? 0) - nudges(id);
 const wakeInputs = (id: string, waitId: string) => (store.getRun(id)?.agentInputs ?? []).filter(input => input.id === waitId);
-/** The grace a child end arms (`SubagentWaits.armGrace`), on a fake clock the cell moves; the
- *  mock runner keeps real time. */
-const graceClock = () => observationClock(() => /SubagentWaits\.armGrace/.test(new Error().stack ?? ''));
 
 /** A run parked on the subagent wait; `release()` lets the mock end its children. */
 async function parkedOnSubagents(runner: string, tokens = '') {
@@ -95,7 +92,7 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
           turnId: 'seed', seconds: 600, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString() };
         store.commitWait(id, timer);
         const turns = store.eventLog.readEvents(id).filter(event => event.type === 'turn.started').length;
-        const grace = graceClock();
+        const grace = livenessClock({ kind: 'subagent-grace', runId: id, delayMs: 200 });
         release();
         await until(() => settledOf(id, wait.id)?.phase === WAIT_PHASE.cancelled);
         expect(settledOf(id, wait.id)).toMatchObject({ result: { reason: 'superseded' } });
@@ -122,7 +119,7 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
 
       cell('U35', async () => {
         const { id, wait, release } = await parkedOnSubagents(runner, 'subagent-duplicate');
-        const grace = graceClock();
+        const grace = livenessClock({ kind: 'subagent-grace', runId: id, delayMs: 200 });
         release();
         await until(() => grace.pending > 0);
         await grace.advance(200);
@@ -150,6 +147,7 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
         const accept = vi.spyOn(manager, 'acceptDone');
         expect(manager.sendMessage(id, [{ type: 'text', text: toolCall('squawk_done', {}) }])).toBe(true);
         await until(() => terminal.includes(store.getRun(id)?.status ?? '') && !manager.isActive(id));
+        expect(store.getRun(id)?.status).toBe(RUN_STATUS.done);
         expect(accept.mock.results.map(result => result.value)).toEqual([expect.objectContaining({ ok: true, finishes: 'at_turn_end' })]);
         expect(settledOf(id, wait.id)).toMatchObject({ phase: WAIT_PHASE.cancelled, children: [expect.objectContaining({ status: SUBAGENT_STATUS.running })] });
       });
