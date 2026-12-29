@@ -30,7 +30,7 @@ export function browserDisclosure(storageKey: string) {
 
   // Another tab made a newer choice, or cleared the storage (no key). It counts on every page, also
   // where the control is hidden.
-  window.addEventListener('storage', ({ key }) => {
+  if (typeof window !== 'undefined') window.addEventListener('storage', ({ key }) => {
     if (key !== null && key !== storageKey) return
     unsaved = null
     for (const listener of listeners) listener()

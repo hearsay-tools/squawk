@@ -53,6 +53,18 @@ interface RosterEntry {
   shown?: ShownWorkerStatus | undefined
 }
 
+/** Both the Overview filters and the thread count each receipt once, even before its status arrives. */
+export function useWorkerTally(run: ApiRun, data: RunRelationships | undefined) {
+  const shownStatus = useShownWorkerStatus()
+  const workers = new Map(data?.workers.map(worker => [worker.workerId, worker]))
+  const entries: RosterEntry[] = workerIdsOf(run.delegation, data).map(id => {
+    const worker = workers.get(id)
+    return { id, worker, shown: worker ? shownStatus(worker) : undefined }
+  })
+  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.shown === mark.status).length })).filter(mark => mark.count > 0)
+  return { entries, tally }
+}
+
 /** A worker the bulk clean up takes: finished, with cleanup still owed. A worker at its review gate
  *  is left out, because a reviewer has not read its work yet. */
 function bulkCleanable(entry: RosterEntry): entry is RosterEntry & { worker: WorkerInspection } {
@@ -72,14 +84,8 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
   const [filter, setFilter] = useState<ShownWorkerStatus | 'all'>('all')
   const [showAll, setShowAll] = useState(false)
   const [peekWorkerId, setPeekWorkerId] = useState<string | null>(null)
-  const shownStatus = useShownWorkerStatus()
   const titleOfRun = useRelatedRunTitle(query.data)
-  const workers = new Map(query.data?.workers.map(worker => [worker.workerId, worker]))
-  const entries: RosterEntry[] = workerIdsOf(run.delegation, query.data).map(id => {
-    const worker = workers.get(id)
-    return { id, worker, shown: worker ? shownStatus(worker) : undefined }
-  })
-  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.shown === mark.status).length })).filter(mark => mark.count > 0)
+  const { entries, tally } = useWorkerTally(run, query.data)
   // A filter whose last worker changed status shows everything again instead of an empty list.
   const active = filter !== 'all' && tally.some(mark => mark.status === filter) ? filter : 'all'
   const shown = active === 'all' ? entries : entries.filter(entry => entry.shown === active)

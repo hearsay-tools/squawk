@@ -174,6 +174,14 @@ export function useReferenceStatus(
   return context.lookup({ ...(hostId === undefined ? {} : { hostId }), projectId: owner, kind, number })
 }
 
+/** Read a variable number of pull requests from one provider without registering a second list. */
+export function usePullRequestLookup() {
+  const context = useContext(ReferenceStatusContext)
+  return (number: number): ReferenceStatusEntry => context?.projectId
+    ? context.lookup({ projectId: context.projectId, kind: 'PR', number })
+    : IDLE
+}
+
 /** Which of these PR numbers the surrounding provider knows to be conflicting — the roll-up a
  *  summary row paints without rendering every chip (hearsay-tools/cezarion#1333). Empty outside a
  *  provider, like every other read here. */

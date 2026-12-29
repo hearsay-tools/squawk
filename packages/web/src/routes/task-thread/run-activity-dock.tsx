@@ -451,7 +451,7 @@ function FoldedSummary({
   )
 }
 
-function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activity: SessionActivity } & SectionDisclosure) {
+export function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activity: SessionActivity } & SectionDisclosure) {
   const { line, waitReferences } = activity
   const workerWait = hasWorkerWaitDetails(run)
   return (
@@ -484,7 +484,7 @@ function StatusSection({ run, activity, open, onToggle }: { run: ApiRun; activit
   )
 }
 
-function WorkflowSection({ run, desktop, open, onToggle }: { run: ApiRun; desktop: boolean } & SectionDisclosure) {
+export function WorkflowSection({ run, desktop, open, onToggle }: { run: ApiRun; desktop: boolean } & SectionDisclosure) {
   const workflowName = workflowLabel(run)
   const active = activeWorkflowStep(run)
   const { data } = useCockpitTaskItems(run.id)
@@ -535,7 +535,7 @@ export function SubagentsSection({
 
 /** A root lists its family; a worker that may start a worker lists the ones it started. A worker's
  *  parent link is always visible in the task header. */
-function WorkersSection({ run, onOpenTask, open, onToggle }: { run: ApiRun; onOpenTask?: (() => void) | undefined } & SectionDisclosure) {
+export function WorkersSection({ run, onOpenTask, open, onToggle }: { run: ApiRun; onOpenTask?: (() => void) | undefined } & SectionDisclosure) {
   if (!listsWorkers(run)) return null
   return <WorkerActivitySection run={run} open={open} onToggle={onToggle} onOpenTask={onOpenTask} />
 }
@@ -564,7 +564,7 @@ export function PlanSection({ activity, desktop, card, open, onToggle }: { activ
   )
 }
 
-function UsageSection({
+export function UsageSection({
   run,
   identity,
   activity,
@@ -596,11 +596,12 @@ function UsageSection({
   )
 }
 
-function WorkspaceSection({
+export function WorkspaceSection({
   run,
   references,
   conflicts,
   hasReferences,
+  column,
   onResume,
   open,
   onToggle,
@@ -609,9 +610,10 @@ function WorkspaceSection({
   references: TaskReference[]
   conflicts: number[]
   hasReferences: boolean
+  column?: boolean
   onResume: () => void
 } & SectionDisclosure) {
-  if (!showsWorkspace(run, hasReferences)) return null
+  if (!showsWorkspace(run, hasReferences) && !column) return null
   const conflictText = workspaceConflictText(conflicts)
   return (
     <ActivityRow
@@ -627,7 +629,7 @@ function WorkspaceSection({
       open={open}
       onToggle={onToggle}
     >
-      <WorkspaceDetails run={run} onResume={onResume} />
+      <WorkspaceDetails run={run} onResume={onResume} column={column} />
     </ActivityRow>
   )
 }
@@ -648,17 +650,19 @@ export function WorkspaceConflicts({ conflicts }: { conflicts: number[] }) {
 }
 
 /** The Workspace section's body: cleanup state, linked references, branch, worktree and tools. */
-export function WorkspaceDetails({ run, onResume }: { run: ApiRun; onResume: () => void }) {
+export function WorkspaceDetails({ run, onResume, column }: { run: ApiRun; onResume: () => void; column?: boolean | undefined }) {
   const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
+  const removed = column && (run.worktreeReclaimedAt || run.workspaceRemoval || (cleanup && !cleanup.remaining.includes('worktree')))
   return (
     <div className="flex min-w-0 flex-col gap-3 text-[13px] text-muted-foreground">
       {cleanup ? <Cleanup state={cleanup} /> : null}
       <LinkedReferences run={run} />
       {run.branch ? <DetailLine label="Branch"><BranchCopy branch={run.branch} /></DetailLine> : null}
-      {run.worktreePath ? (
+      {column && run.baseBranch ? <DetailLine label="Base"><span className="break-all font-mono text-[12px]">{run.baseBranch}</span></DetailLine> : null}
+      {removed ? <span>Worktree removed</span> : run.worktreePath ? (
         <DetailLine label="Worktree"><span className="min-w-0 break-all font-mono text-[12px] text-foreground">{run.worktreePath}</span></DetailLine>
       ) : null}
-      <WorkspaceTools run={run} canResume={runActionFlags(run).terminal} onResume={onResume} />
+      {!removed ? <WorkspaceTools run={run} canResume={runActionFlags(run).terminal} onResume={onResume} /> : null}
     </div>
   )
 }

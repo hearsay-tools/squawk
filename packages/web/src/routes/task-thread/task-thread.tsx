@@ -1,7 +1,7 @@
 import './session-layout.css'
 import { deriveAttention } from '@/lib/attention'
 import { MessageSquareTextIcon, SearchXIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
 import { Link } from '@/lib/project-router'
@@ -42,7 +42,9 @@ import { PermissionCard } from './permission-card'
 import { useAskAnswer } from './ask-answer'
 import { useRunRecordReconcile } from './run-reconcile'
 import { useActiveProviderAvailability } from './active-provider'
-import { ThreadLoading } from './thread-loading'
+import { ThreadLoading, ThreadLoadingState } from './thread-loading'
+import { ThreadFactsColumn } from './thread-facts-column'
+import { ThreadRightContext } from './preview/thread-right'
 import { threadRenderMode } from './thread-scroll'
 import { useThreadScroll, type ThreadScrollControls } from './thread-scroller'
 import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-ask-navigation'
@@ -81,10 +83,6 @@ import {
 export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
   const { run, history, thread, currentThread } = useTaskThreads(id)
-  const paneKind = useSplitPaneKind()
-  const activityInteractive = paneKind !== 'overview'
-  const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.data?.id ?? id ?? '', activityInteractive)
-
   const suppressAutoRead = useRef<string | undefined>(undefined)
   // Registered before the loading returns below: the header above the split offers Mark unread
   // as soon as the run loads, and its click must stop this route's auto-read from then on.
@@ -131,54 +129,52 @@ export function TaskThreadRoute() {
     )
   }
 
-  const activityProps = {
-    run: run.data,
-    thread,
-    currentThread,
-    currentComplete: !history.isPending && history.currentComplete,
-    interactive: activityInteractive,
-    open: activityOpen,
-    onOpenChange: setActivityOpen,
-  }
-
-  return (
-    <>
-      <SessionHeaderPortal
-        desktop={<DesktopActivityHeaderControl {...activityProps} />}
-        mobile={<MobileActivityHeaderControl {...activityProps} />}
-      />
-      {history.isPending ? (
-        <ThreadLoading />
-      ) : (
-        <ThreadView
-          run={run.data}
-          thread={thread}
-          currentThread={currentThread}
-          history={history}
-          portalActivity={false}
-        />
-      )}
-    </>
-  )
+  return <ThreadView run={run.data} thread={thread} currentThread={currentThread} history={history} />
 }
 
-/** The loaded thread. The thread body stays presentational — tests drive it with reduced fixture
- *  states directly. */
-export function ThreadView({
-  run,
-  thread,
-  currentThread = thread,
-  history,
-  portalActivity = true,
-}: {
+interface ThreadViewProps {
   run: ApiRun
   thread: ThreadState
   currentThread?: ThreadState
   history?: RunHistoryState | undefined
-  /** False when `TaskThreadRoute` owns the single header portal across `history.isPending` and
-   *  loaded renders so clicks during loading open the popover and survive into the loaded thread. */
-  portalActivity?: boolean
-}) {
+}
+
+/** Only the conversation waits for history. Its sibling and the header portal keep their mounts,
+ *  including the reader's open rows and an open popover, when that history arrives. */
+export function ThreadView({ run, thread, currentThread = thread, history }: ThreadViewProps) {
+  const pending = history?.isPending ?? false
+  const viewportRef = useSessionViewport(pending)
+  const { facts } = useContext(ThreadRightContext)
+  const interactive = useSplitPaneKind() !== 'overview'
+  const { open, setOpen } = useActivityPopoverState(run.id, interactive)
+  const content = { run, thread, currentThread }
+  const activity = { ...content, currentComplete: !pending && (history?.currentComplete ?? true) }
+  const control = { ...activity, interactive, open, onOpenChange: setOpen }
+  return (
+    <ReadingPage
+      route="task-thread"
+      density={pending ? 'sparse' : thread.turns.length === 0 ? 'empty' : 'full'}
+      fillHeight
+      flushPadding
+      rootRef={viewportRef}
+      rootProps={{ 'data-run-id': run.id }}
+      className="overflow-clip"
+    >
+      <SessionHeaderPortal
+        desktop={<DesktopActivityHeaderControl {...control} />}
+        mobile={<MobileActivityHeaderControl {...control} />}
+      />
+      <div data-slot="thread-workspace">
+        <div data-slot="thread-main">
+          {pending ? <ThreadLoadingState /> : <Conversation {...content} history={history} viewportRef={viewportRef} />}
+        </div>
+        {facts ? <ThreadFactsColumn key={run.id} {...activity} /> : null}
+      </div>
+    </ReadingPage>
+  )
+}
+
+function Conversation({ run, thread, currentThread, history, viewportRef }: ThreadViewProps & { currentThread: ThreadState; viewportRef: ReturnType<typeof useSessionViewport> }) {
   const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
   const attention = deriveAttention(run)
   const footer = threadFooter(run.status, run.error, thread)
@@ -190,10 +186,7 @@ export function ThreadView({
   const needsAnswer = transcriptAsk || asksQuestion(run)
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
-  // While the side pane shows Overview, the header status chip stays inert without opening a duplicate popover.
   const paneKind = useSplitPaneKind()
-  const activityInteractive = paneKind !== 'overview'
-  const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.id, activityInteractive)
   const sendMessage = useSendMessage(run.id)
   const reply = useAskAnswer(run)
   const activeProvider = useActiveProviderAvailability(run)
@@ -236,7 +229,6 @@ export function ThreadView({
   })
   const settledAskIdRef = useRef(pendingAskId)
   if (!historyLoading) settledAskIdRef.current = pendingAskId
-  const viewportRef = useSessionViewport()
   const navigationRef = useRef({ reveal: revealOrigin.reveal })
   navigationRef.current = { reveal: revealOrigin.reveal }
   // Needs you on the whole page asked for the question's place before Session mounted.
@@ -266,89 +258,59 @@ export function ThreadView({
   }, [run, focusPinnedQuestion, phone])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
-  const currentComplete = history?.currentComplete ?? true
-  const activityControlProps = {
-    run,
-    thread,
-    currentThread,
-    currentComplete,
-    interactive: activityInteractive,
-    open: activityOpen,
-    onOpenChange: setActivityOpen,
-  }
-
   return (
-    <ReadingPage
-      route="task-thread"
-      density={thread.turns.length === 0 ? 'empty' : 'full'}
-      fillHeight
-      flushPadding
-      rootRef={viewportRef}
-      rootProps={{ 'data-run-id': run.id }}
-      className="overflow-clip"
-    >
-      {portalActivity ? (
-        <SessionHeaderPortal
-          desktop={<DesktopActivityHeaderControl {...activityControlProps} />}
-          mobile={<MobileActivityHeaderControl {...activityControlProps} />}
+    <>
+      <div
+        data-slot="thread-transcript"
+        role="region"
+        aria-label="Session transcript"
+        tabIndex={0}
+      >
+        <ThreadTranscript
+          run={run}
+          thread={thread}
+          history={history}
+          footer={footer}
+          sections={sections}
+          renderAsk={renderAsk}
+          renderPermission={renderPermission}
+          messageActions={messageActions}
+          scroll={scroll}
+          mode={mode}
+          taskTitles={taskTitles}
+          recipientBackends={recipientBackends}
         />
-      ) : null}
-
-      <div data-slot="thread-workspace">
-        <div data-slot="thread-main">
-          <div
-            data-slot="thread-transcript"
-            role="region"
-            aria-label="Session transcript"
-            tabIndex={0}
-          >
-            <ThreadTranscript
-              run={run}
-              thread={thread}
-              history={history}
-              footer={footer}
-              sections={sections}
-              renderAsk={renderAsk}
-              renderPermission={renderPermission}
-              messageActions={messageActions}
-              scroll={scroll}
-              mode={mode}
-              taskTitles={taskTitles}
-              recipientBackends={recipientBackends}
-            />
-          </div>
-
-          <ThreadDecisionZone
-            run={run}
-            thread={thread}
-            pinnedAsk={pinnedAsk}
-            besideNeedsYou={paneKind === 'needs-you'}
-            pendingQuestions={pendingQuestions}
-            scroll={scroll}
-            onJump={() => {
-              const askId = pendingQuestions > 0 ? pinnedAsk?.id : undefined
-              scroll.jumpToLatest(askId === undefined ? undefined : pinnedAskFocus(askId, () => settledAskIdRef.current === askId))
-            }}
-            onShowOrigin={(targetAsk) =>
-              navigationRef.current.reveal(targetAsk ? { id: targetAsk.id, askSeq: targetAsk.askSeq } : undefined)
-            }
-            sessionOpen={sessionOpen}
-            attention={attention}
-            queued={queued}
-            continuable={continuable}
-            continueAction={continueAction}
-            stopAction={stopAction}
-            finishAction={finishAction}
-            needsAnswer={needsAnswer}
-            sendMessage={sendMessage}
-            reply={reply}
-            providerBlocked={providerBlocked}
-            providerReason={providerReason}
-            removedRunnerNotice={removedRunnerNotice}
-          />
-        </div>
       </div>
-    </ReadingPage>
+
+      <ThreadDecisionZone
+        run={run}
+        thread={thread}
+        pinnedAsk={pinnedAsk}
+        besideNeedsYou={paneKind === 'needs-you'}
+        pendingQuestions={pendingQuestions}
+        scroll={scroll}
+        onJump={() => {
+          const askId = pendingQuestions > 0 ? pinnedAsk?.id : undefined
+          scroll.jumpToLatest(askId === undefined ? undefined : pinnedAskFocus(askId, () => settledAskIdRef.current === askId))
+        }}
+        onShowOrigin={(targetAsk) =>
+          navigationRef.current.reveal(targetAsk ? { id: targetAsk.id, askSeq: targetAsk.askSeq } : undefined)
+        }
+        sessionOpen={sessionOpen}
+        attention={attention}
+        queued={queued}
+        continuable={continuable}
+        continueAction={continueAction}
+        stopAction={stopAction}
+        finishAction={finishAction}
+        needsAnswer={needsAnswer}
+        sendMessage={sendMessage}
+        reply={reply}
+        providerBlocked={providerBlocked}
+        providerReason={providerReason}
+        removedRunnerNotice={removedRunnerNotice}
+      />
+    </>
   )
 }
 
