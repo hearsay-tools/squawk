@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import { makePrWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
-import { seedWaits } from './run-store.testkit.ts';
+import { seedRuns, seedWaits } from './run-store.testkit.ts';
 import type { StagePr } from './task-stage.ts';
 import { RunStore } from './store.ts';
 import { CiProgressRegistry } from '../ci-wait/progress.ts';
@@ -368,4 +368,35 @@ it.each(['closed', 'merged'] as const)('a %s settlement changes lifecycle, not t
   const result = { outcome, observedAt: new Date(40).toISOString(), headSha: a, checks: [], totalChecks: 0, truncated: false };
   seedWaits(store, run.id, { lastWaits: [{ ...wait, phase: WAIT_PHASE.delivered, result }] });
   expect(run.stageHistory?.prs?.[12]).toMatchObject({ state: outcome, headSha: b, checks: 'pending', checksAt: 30 });
+});
+
+it.each([
+  { source: 'created', number: 12, stage: 'deliver' },
+  { source: 'created', number: 13, stage: 'verify' },
+  { source: 'declared', number: 12, stage: undefined },
+] as const)('folds a saved merge for PR 12 once on first write: $source PR $number', ({ source, number, stage }) => {
+  const { root, run } = boundaryOrderFixture();
+  const wait = makePrWait({
+    until: 'merge', phase: WAIT_PHASE.delivered,
+    result: { outcome: 'merged', observedAt: '2026-10-26T00:01:00.000Z', headSha: a, checks: [], totalChecks: 0, truncated: false },
+  });
+  seedRuns(root, [{ ...run, stageHistory: undefined, pullRequests: [{ number, source }], lastWaits: [wait] }]);
+  const store = RunStore.open(root);
+  try {
+    store.repoScope.setRepoHandle({ owner: remote.owner, name: remote.repo });
+    const saved = store.getRun(run.id)!;
+    expect(saved.stageHistory).toBeUndefined();
+    using scans = vi.spyOn(saved.lastWaits!, Symbol.iterator);
+    store.updateRun(run.id, { title: 'First write' });
+    expect(taskStage(saved)).toBe(stage);
+    if (source === 'created') {
+      expect(scans).toHaveBeenCalledOnce();
+    } else {
+      expect(saved.stageHistory).toBeUndefined();
+      expect(scans).not.toHaveBeenCalled();
+    }
+    scans.mockClear();
+    store.updateRun(run.id, { title: 'Later write' });
+    expect(scans).not.toHaveBeenCalled();
+  } finally { store.close(); }
 });
