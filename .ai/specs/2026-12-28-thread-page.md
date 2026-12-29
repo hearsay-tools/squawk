@@ -1,5 +1,5 @@
 # The thread: task facts and the decision beside the conversation
-Status: active
+Status: done
 
 ## Goal
 
@@ -85,7 +85,7 @@ In this order. A row without content is absent.
 
 ### 4. The evidence
 
-A link in a decision opens its evidence in the side pane, and the decision moves to the dock under the conversation. So both are on the screen. Below the width of the side pane the link opens the page of the evidence, as today.
+A link in a decision in the thread, including the Needs you tab, opens its evidence in the side pane, and the decision moves to the dock under the conversation. So both are on the screen. Below the width of the side pane the link keeps its usual destination. Links in the conversation, Tower and Hangar, and clicks that open a new tab or window, do not change.
 
 | Decision | Link | Opens |
 | --- | --- | --- |
@@ -95,9 +95,15 @@ A link in a decision opens its evidence in the side pane, and the decision moves
 | Review comments | The file name over a thread | Changes, at that file; Files when it has no change; the thread on GitHub when the task does not have the file |
 | Any, a report | Its name | The report |
 
-This is the exception to the focus rule of §3: the focus goes to the side pane. When the pane closes, the decision returns to the place that §1 and §3 give it. The focus goes to the link, or to the message field when the card is gone.
+A file link waits for Changes to load. If Changes cannot show the file, Files opens instead. A review thread whose file is known to be unavailable links directly to GitHub. A failed read does not prove that the file is unavailable. Files offers the GitHub link if it cannot show the file. A worktree HTML report opens rendered, even if the file changed.
 
-**The side pane opens for a time only.** The stored choice of the user, on or off and which tab, does not change. The user can go to another tab of the side pane meanwhile. It closes when the user closes it, when the last decision is answered, on a change to another task and on a reload. When the side pane is already on, it stays on, and a link works as a tab does today: Changes and Files are stored as the tab, the page of a pull request and a report are not.
+This is the exception to the focus rule of §3: the focus goes to the side pane, then to the file or title when it arrives. When the pane closes, the decision returns to the place that §1 and §3 give it. If the link opened the pane, focus returns to the latest link, or to the message field when the card is gone. Closing does not interrupt work in another field.
+
+**When the switch was off, the side pane opens for a time only.** The stored choice of the user, on or off and which tab, does not change. The user can go to another tab of the side pane meanwhile. It closes when the user closes it, when the last decision is answered, dismissed or withdrawn, when the pane no longer fits, on a change to another task and on a reload. A pending answer or a refusal keeps the pane open. A late or failed read does not settle a decision.
+
+**Back** follows the tabs visited in the pane and then returns to the page that opened it. Reloading a temporary entry or returning to it after the pane closed shows Session instead. A copied address still opens the usual page.
+
+When the side pane is already on, it stays on, and a link works as a tab does today: Changes and Files are stored as the tab, the page of a pull request and a report are not.
 
 ### 5. Keys
 

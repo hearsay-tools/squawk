@@ -78,7 +78,8 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - **Only this task.** The tab has no control that opens another task. After the last item settles, the tab goes to `/tasks/:id`.
 - **Beside Session** (side pane on, 1280 px or wider): the dock keeps its strip and opens no card; a pill selects the item in the pane and moves focus there. This is today's rule for the question, for every kind. `besideQuestion` becomes `besideNeedsYou`.
 - **Whole page** (side pane off, below 1280 px, or a phone): the strip scrolls sideways, then the action view.
-- `Show context` on a dock question card links to `/tasks/:id/needs-you?card=<id>`.
+- `Show context` on a dock question card links to `/tasks/:id/needs-you?card=<id>`. With the side pane open it shows the decision there. **Where asked** scrolls Session without changing the pane.
+- A link to evidence in this tab follows [Thread §4](2026-12-28-thread-page.md#4-the-evidence). Where the side pane fits, Session shows the decision in the dock beside the evidence.
 
 ### 4. The Needs you page
 

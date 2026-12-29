@@ -1,6 +1,6 @@
 /*
  * What the task page shows (hearsay-tools/squawk#4695): one pure function derives it from the
- * route, the two saved side-pane values, the viewport and the run. No component masks the result.
+ * route, saved pane and tab, temporary visit, available width and run.
  * The saved values belong to the browser you sit at, like the preview's stream quality, so no
  * config key and no `HSQ_*` flag. Storage that is absent, unreadable or hand-edited reads as off.
  */
@@ -22,7 +22,7 @@ export type LinkedItemTab = 'pr' | 'issue' | 'report'
 export type PaneTab = SideTab | 'needs-you' | LinkedItemTab
 
 /** The tab a task route names. `reader` is the full-screen reader of a worktree HTML file
- *  (`/tasks/:id/report?path=…`): not a tab, so it shows alone, with no header. */
+ *  (`/tasks/:id/report?path=…`): it shows alone unless opened as decision evidence. */
 export type TaskRouteTab = 'session' | PaneTab | 'reader'
 
 /** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
@@ -63,7 +63,7 @@ export interface TaskPageInput {
   sidePane: boolean
   /** `cez-side-tab` as stored: any string, or null. */
   savedSideTab: string | null
-  /** The viewport is 1280 px or wider. */
+  /** At least 1280 px remain outside the New task panel. */
   wide: boolean
   /** Preview can show: the run has a worktree and the host can preview. `undefined` while the run
    *  or the health payload loads. */
@@ -129,7 +129,7 @@ function shouldRedirect(input: TaskPageInput) {
     || reportMissing(input)
 }
 
-/** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
+/** A temporary visit shows a pane without saving the tab (Thread §4, hearsay-tools/squawk#6155). */
 export function deriveTaskPage(input: TaskPageInput): TaskPage {
   const redirect = shouldRedirect(input)
   const temporary = input.visit === 'live' && !redirect
