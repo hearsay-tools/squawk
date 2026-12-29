@@ -361,7 +361,7 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   const question = `document.querySelector('[data-slot="column-panel"]')?.textContent.includes('Which implementation should I use?')`
   browser.waitForFunction(question)
   // The Task row opens the workers behind the decision. Reopen the waiting question from its row.
-  browser.click('[data-slot="decision-facts"] > button:first-child')
+  browser.click('[data-slot="decision-task-row"]')
   browser.waitForFunction(`document.querySelector(${JSON.stringify(region)}) !== null`)
   expect(waitForSettledSample(browser, `document.activeElement.matches('[data-slot="run-activity-workers"] > button')`)).toBe(true)
   browser.click('[data-card-row]')

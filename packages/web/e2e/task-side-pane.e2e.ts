@@ -1002,7 +1002,7 @@ describe('links in a decision', () => {
     visit()
     browser.press(']')
     browser.click(readme)
-    focused('[data-slot="file-preview-head"] > span')
+    focused('[data-slot="file-preview-head"] [title="README.md"]')
     browser.click(published)
     browser.waitForFunction(`document.querySelector('${IN_PANE('report')} ${FRAME}') !== null`)
     focused('[data-slot="report-bar"] h1')
@@ -1067,7 +1067,7 @@ describe('links in a decision', () => {
   it('keeps a saved pane on, saves Files like a tab, and leaves focus on the switch', () => {
     open(EVIDENCE, 1440, { pane: 'on', tab: 'overview' })
     browser.click(readme)
-    focused('[data-slot="file-preview-head"] > span')
+    focused('[data-slot="file-preview-head"] [title="README.md"]')
     expectPage({ path: path(EVIDENCE, 'files'), current: ['files'], main: 'session', side: 'files', switch: 'true', saved: { pane: 'on', tab: 'files' } })
     browser.click(SWITCH)
     focused(SWITCH)
