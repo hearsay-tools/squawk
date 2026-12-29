@@ -1,12 +1,11 @@
-import { useContext, useLayoutEffect, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
-import type { useFlightData } from './use-flight-data'
+import { useWorkspaceCount, type useFlightData } from './use-flight-data'
 import { useProjects } from '@/api/queries'
 import { PlusIcon } from '@/components/design-icons'
 import { OptionSelect } from '@/components/option-select'
 import { BoardPage, PageShellActionButton, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
-import { WorkspaceFlightCountContext } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
 import { scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
@@ -81,15 +80,6 @@ function flightNotice({ availability, activity, loading }: FlightPageProps['data
   return partial ? 'Some stages and last outputs are missing.' : undefined
 }
 
-function useWorkspaceCount(count: number | undefined) {
-  const publish = useContext(WorkspaceFlightCountContext)
-  useLayoutEffect(() => {
-    if (count === undefined || !publish) return
-    publish(count)
-    return () => publish(undefined)
-  }, [count, publish])
-}
-
 function Empty({ filtered, clear, projectId }: FlightPageProps) {
   if (filtered) return <PageShellEmptyState slot="working-filtered-empty" title="No matching tasks" description="No tasks in flight match these filters."
     actions={<Button variant="outline" data-action="clear-task-filters" onClick={clear}>Clear filters</Button>} />
@@ -126,13 +116,12 @@ export function FlightPage(props: FlightPageProps) {
   const page = usePageWidth()
   const grouped = group.members.size > 0
   const visible = props.visible.filter(row => !grouped || (!row.global?.hostId && group.members.has(row.key)))
-  const { snapshot } = data
   const local = all.filter(row => !row.global?.hostId)
   const incomplete = waitingForPage(props) || props.unread.length > 0
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
   const notice = flightNotice(data, unread.length > 0)
   // An unread project does not remove known workers from the other projects.
-  useWorkspaceCount(projectId === null && snapshot && !props.pending && !props.failed ? local.length : undefined)
+  useWorkspaceCount(projectId === null && data.hasMembership && !props.pending && !props.failed ? local.length : undefined)
   const header = useStationPageHeading({
     station: 'working', scope: name, loadFailed: incomplete,
     secondaryActions: <ScopeSwitch projectId={projectId} projectName={name} />,

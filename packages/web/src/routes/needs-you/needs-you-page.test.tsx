@@ -9,7 +9,7 @@ import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
-import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
+import { StationPageContext, WorkspaceFlightCountContext, type StationPageContextValue } from '@/components/shell-contexts'
 import { project, run, snapshot, worker } from '../working/activity.testkit'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
@@ -442,10 +442,23 @@ describe('Tower scope', () => {
     queries.useProjects.mockReturnValue({ data: { projects: [] } })
     queries.useRunsIndex.mockReturnValue({ data: { runs } })
     queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 1 } } })
-    live(match([runs[0]!], 'alpha'), project({ projectId: 'beta', tasks: [run({ runId: 'run-2', workers: [worker()] })] }))
-    render(<MemoryRouter initialEntries={['/needs-you']}><Location /><WorkspaceNeedsYouRoute /></MemoryRouter>)
+    const data = snapshot(match([runs[0]!], 'alpha'), project({ projectId: 'beta', tasks: [run({ runId: 'run-2', workers: [worker()] })] }))
+    activity.mockReturnValue({ data, dataUpdatedAt: 0 })
+    const publish = vi.fn()
+    const draw = (offline: boolean) => <MemoryRouter initialEntries={['/needs-you']}>
+      <WorkspaceFlightCountContext.Provider value={publish}><ServerOfflineContext.Provider value={offline}>
+        <Location /><WorkspaceNeedsYouRoute />
+      </ServerOfflineContext.Provider></WorkspaceFlightCountContext.Provider>
+    </MemoryRouter>
+    const view = render(draw(true))
     expect(activity).toHaveBeenCalledWith({ kind: 'workspace' }, true)
     expectInFlight(1, 1)
+    expect(publish).toHaveBeenLastCalledWith(2)
+    view.rerender(draw(false))
+    expectInFlight(1, 1)
+    expect(publish).toHaveBeenLastCalledWith(2)
+    activity.mockReturnValue({ data, dataUpdatedAt: 1 })
+    view.rerender(draw(false))
     fireEvent.click(screen.getByRole('button', { name: /^Task 2 .*Holding/ }))
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })

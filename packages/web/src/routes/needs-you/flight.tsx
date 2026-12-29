@@ -2,7 +2,7 @@ import { compactDuration } from '@/lib/format'
 import { useNow } from '@/lib/use-now'
 import { toGlobalTasks } from '@/lib/global-tasks'
 import { flightRows, projectFlights, type Flight } from '../working/flight-model'
-import { useFlightData } from '../working/use-flight-data'
+import { useFlightData, useWorkspaceCount } from '../working/use-flight-data'
 import { useServerNow } from '../working/use-server-now'
 import type { Project } from './calm'
 
@@ -41,6 +41,8 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const all = workspace
     ? data.workspace(toGlobalTasks(projects.flatMap(p => p.runs.map(run => ({ ...run, projectId: p.id }))), []))
     : project ? projectFlights(project.id, project.runs, live?.find(item => item.projectId === project.id)) : []
+  // TowerSide mounts only after the workspace list was read.
+  useWorkspaceCount(workspace && data.hasMembership ? all.length : undefined)
   const now = useServerNow(data.snapshot?.generatedAt, data.activity.dataUpdatedAt, all)
   const rows = flightRows(all, now)
   const holding = rows.filter(row => row.group === 'Holding')
