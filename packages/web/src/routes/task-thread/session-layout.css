@@ -378,10 +378,11 @@
     padding-block: 8px;
   }
   [data-slot='decision-frame'] { overflow-wrap: anywhere; }
-  [data-slot='ask-context'] { font-size: 14px; line-height: 1.6; }
+  [data-slot='card-context'], [data-slot='ask-context'] { font-size: 14px; line-height: 1.6; }
   [data-slot='action-view'] { scroll-padding-block-end: 4rem; }
   [data-slot='action-view'] > * { flex-shrink: 0; }
-  [data-slot='ask-header'] > div:first-child:has(> span:only-child) { position: absolute; clip-path: inset(50%); }
+  [data-slot='ask-header'] > div:first-child > span:first-child:not([data-slot]) { position: absolute; clip-path: inset(50%); }
+  [data-slot='ask-show-origin'] { padding-inline: 0; }
   [data-slot='ask-header'] > div:last-child { flex: 1; justify-content: space-between; }
   [data-slot='card-fields'], [data-slot='card-toggles'] { grid-template-columns: minmax(0, 1fr); }
   [data-slot='card-fields'] > * { grid-column: auto; }

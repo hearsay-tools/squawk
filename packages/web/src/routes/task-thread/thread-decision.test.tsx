@@ -245,3 +245,21 @@ it('follows a row into the opened card or the facts and Fold back to the same ro
   click(/^Task/)
   expect(document.activeElement).toBe(slot('run-activity-usage')?.querySelector('button'))
 })
+
+it('scrolls only the destination when longer context puts the moved field behind the buttons', () => {
+  const move = show(dock)
+  const field = note()
+  const boxes = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this === field) return new DOMRect(0, 400, 200, 30)
+    if (this.dataset.slot === 'card-actions') return new DOMRect(0, 260, 200, 40)
+    return new DOMRect(0, 100, 200, 200)
+  })
+  try {
+    field.focus()
+    move(column)
+    expect(slot('action-view')?.scrollTop).toBe(174) // Include the focus ring.
+    expect(slot('run-activity-dock')?.scrollTop).toBe(0)
+  } finally {
+    boxes.mockRestore()
+  }
+})

@@ -22,6 +22,20 @@ function beforeMove(panel: HTMLElement, target: HTMLElement, key: string) {
   return { key, field, selection: selection(field), top: scroll.scrollTop, inner }
 }
 
+/** The dock may scroll only the answers, the frame also the context. A saved offset
+ * can put a focused field behind the sticky footer. Never scroll Session to reveal it. */
+export function revealCardControl(view: HTMLElement, field: HTMLElement) {
+  if (!view.contains(field)) return
+  const box = view.getBoundingClientRect()
+  const control = field.getBoundingClientRect()
+  const footer = view.querySelector<HTMLElement>('[data-slot="ask-footer"], [data-slot="card-actions"]')
+  const end = footer && !footer.contains(field) && footer.closest('[data-slot="card-dock-todo"]') === null
+    ? Math.min(box.bottom, footer.getBoundingClientRect().top) : box.bottom
+  const ring = end - box.top >= control.height + 8 ? 4 : 0
+  if (control.top < box.top + ring || control.height > end - box.top) view.scrollTop += control.top - box.top - ring
+  else if (control.bottom > end - ring) view.scrollTop += control.bottom - end + ring
+}
+
 function afterMove(panel: HTMLElement, saved: ReturnType<typeof beforeMove>) {
   const { field } = saved
   if (field && document.activeElement === document.body) {
@@ -29,11 +43,13 @@ function afterMove(panel: HTMLElement, saved: ReturnType<typeof beforeMove>) {
     if (document.activeElement === field) saved.selection?.()
     else (panel.querySelector<HTMLElement>('[data-slot="decision-frame"]') ?? panel).focus({ preventScroll: true })
   }
-  scrollBox(panel).scrollTop = saved.top
+  const view = scrollBox(panel)
+  view.scrollTop = saved.top
   for (const { node, top, left } of saved.inner) {
     node.scrollTop = top
     node.scrollLeft = left
   }
+  if (field && field === document.activeElement) revealCardControl(view, field)
 }
 
 /** A different portal target remounts the form. Keep one target and move it between empty

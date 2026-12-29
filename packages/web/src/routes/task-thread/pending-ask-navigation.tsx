@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react'
 
+import { revealCardControl } from '@/components/card-panel-slot'
 import { Button } from '@/components/ui/button'
 
 /** The section holding the pending ask's answerable copy; its row key is `pending-ask:<askId>`. */
@@ -44,7 +45,8 @@ const PINNED_ASK_SELECTOR = '[data-slot="ask-card"][data-pinned="true"], [data-s
 function revealAnswer(card: HTMLElement) {
   const control = activeAskControl(card)
   const column = card.closest('[data-slot="column-panel"]')
-  if (column) control.scrollIntoView?.({ block: 'nearest' })
+  const view = column?.querySelector<HTMLElement>('[data-slot="action-view"]')
+  if (view) revealCardControl(view, control)
   return control === card && column ? column.querySelector<HTMLElement>('[data-slot="decision-frame"]') : control
 }
 
