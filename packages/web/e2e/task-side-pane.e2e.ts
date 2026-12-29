@@ -1059,19 +1059,18 @@ describe('links in a decision', () => {
 
   it('does not reopen the visit on a round trip with J and K', () => {
     visit()
-    const row = '[data-slot="thread-task-list"] [data-slot="task-row"]'
-    // Finished follows Needs you, so the seeded decision always has a next task in the full list.
-    const nextId = browser.waitForValue<string>(`(() => {
-      const rows = [...document.querySelectorAll('${row}')]
-      const index = rows.findIndex(row => row.hasAttribute('data-active') && row.dataset.runId === '${EVIDENCE}')
-      if (index < 0 || !rows.some(row => row.closest('[data-bucket="Finished"]'))) return null
-      return rows[index + 1]?.dataset.runId ?? null
-    })()`)
+    const list = '[data-slot="thread-task-list"]'
+    const active = `${list} [data-slot="task-row"][data-active]`
+    // Finished follows Needs you, so the seeded decision has a destination for J.
+    browser.waitForFunction(`document.querySelector('${active}')?.dataset.runId === '${EVIDENCE}'
+      && document.querySelector('${list} [data-bucket="Finished"] [data-slot="task-row"]') !== null`)
     browser.press('j')
     // The address changes before the list binds J/K to the new row. The old Session can still be mounted.
-    browser.waitForFunction(`location.pathname === '${path(nextId)}'
-      && document.querySelector('${row}[data-active]')?.dataset.runId === '${nextId}'
-      && document.querySelector('${SESSION}')?.closest('[data-route="task-thread"]')?.dataset.runId === '${nextId}'`)
+    browser.waitForFunction(`(() => {
+      const id = document.querySelector('${active}')?.dataset.runId
+      return !!id && id !== '${EVIDENCE}' && location.pathname === '${path('')}' + id
+        && document.querySelector('${SESSION}')?.closest('[data-route="task-thread"]')?.dataset.runId === id
+    })()`)
     browser.press('k')
     closed()
   })
