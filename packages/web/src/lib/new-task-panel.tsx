@@ -155,6 +155,17 @@ export class NewTaskPanelNavigation {
     })
   }
 
+  /** Is this form still at the present entry? The page shows an entry that the user left until the next one has loaded. */
+  shows(surface: 'page' | 'panel', project: string | null, item: NewTaskItem | null): boolean {
+    const here = this.here()
+    if (surface === 'page') {
+      const at = this.place(here)
+      return at.newTask && (at.project === null || project === null || this.same(at.project, project))
+    }
+    const { project: open, item: shown } = panelState(here)
+    return this.waiting === null && open !== undefined && project !== null && this.same(open, project) && isSameItem(newTaskItemOf(shown), item)
+  }
+
   /** Does this link to New task leave the page? It does where nobody names the project of the panel. */
   leavesPage(to: To): boolean {
     const target = this.place(to)

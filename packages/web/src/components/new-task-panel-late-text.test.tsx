@@ -1,50 +1,16 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import { githubTaskRef } from '@/lib/github-task'
-import type { NewTaskItem } from '@/lib/new-task-item'
-import { ACCOUNTS, heldJson, serve, sourcePill, textarea, WORKFLOWS } from '@/routes/new-task.testkit'
-import { attached, open, openItem, openPanel, paste, PROJECTS, ready, setUpPanel, start, started, starts, type } from './new-task-panel.testkit'
+import { textarea } from '@/routes/new-task.testkit'
+import { ANSWERS, ASSIGNED, hold, ITEM, land, LINK, pick, picker, pickerReady, REFERENCE, TEMPLATE, toastText, toggle } from './new-task-panel-answers.testkit'
+import { attached, open, openItem, openPanel, paste, ready, setUpPanel, start, started, starts, type } from './new-task-panel.testkit'
 
 /** Each answer here lands only after the user changed the form. It must not undo the change. */
 
 setUpPanel()
 
-const ITEM: NewTaskItem = { kind: 'issue', number: 1, title: 'Header jumps', url: 'https://github.com/acme/shop/issues/1' }
-const REFERENCE = githubTaskRef(ITEM)
-const TEMPLATE = 'Follow the fix rules.'
-const ASSIGNED = { promptTemplates: [{ id: 'fix', label: 'Fix rules', text: TEMPLATE, skills: ['om-fix'] }] }
-const LINK = '/p/acme/new?skill=no-such-skill&ref=Linked%20text'
-const EDITS = [['cleared', ''], ['typed', 'My own text']] as const
-const ANSWERS = ['workflows', 'uiState'] as const
-
-const OPTION = { id: 'review', group: 'run', kind: 'toggle', order: 10, label: 'Review', defaultValue: false, hint: 'Ask for review',
-  slot: 'late-option-toggle', hintSlot: 'late-option-subtitle', title: 'Send', titleOn: 'Sent' }
-const toggle = () => document.querySelector<HTMLElement>('[data-slot="late-option-toggle"]')
-
-/** Serve the page with one answer held. */
-function hold(name: 'workflows' | 'uiState' | 'agentProfiles', uiState: Record<string, unknown> = {}) {
-  const answer = heldJson({ workflows: WORKFLOWS, uiState, agentProfiles: ACCOUNTS }[name])
-  serve({ scoped: true, projects: PROJECTS, uiState, options: [OPTION], [name]: answer.fetch })
-  return answer.release
-}
-
-const picker = () => sourcePill() as HTMLButtonElement
-const pickerReady = () => waitFor(() => expect(picker().disabled).toBe(false))
-async function land(release: () => void) {
-  expect(picker().disabled).toBe(true)
-  release()
-  await pickerReady()
-}
-async function pick(skill: string) {
-  await pickerReady()
-  fireEvent.click(picker())
-  await screen.findByPlaceholderText('search skills & workflows…')
-  fireEvent.click(document.querySelector(`[data-slot="source-option"][data-source-ref="${skill}"]`)!)
-  await waitFor(() => expect(picker().textContent).toContain(skill))
-}
-const toastText = () => screen.findByText(/^Unknown skill/).then((toast) => toast.textContent)
 const UNKNOWN = (rest: string) => `Unknown skill "no-such-skill" — ${rest}`
+const EDITS = [['cleared', ''], ['typed', 'My own text']] as const
 
 describe.each(ANSWERS)('with %s held', (answer) => {
   it.each(EDITS)('the text of an item that the user %s stays', async (_name, text) => {
@@ -184,16 +150,4 @@ it('a later choice of a skill fills a cleared text', async () => {
   await land(release)
   await pick('om-fix')
   await waitFor(() => expect(textarea().value).toBe(`${REFERENCE}\n\n${TEMPLATE}`))
-})
-
-it('a start before the answer is refused, and keeps the text', async () => {
-  const release = hold('workflows')
-  await open()
-  openItem('acme', ITEM)
-  await ready()
-  type('My own text')
-  start()
-  await waitFor(() => expect(document.querySelector('[data-slot="composer-status"]')?.textContent).toContain('Still loading workflows'))
-  await land(release)
-  expect([textarea().value, starts().length]).toEqual(['My own text', 0])
 })

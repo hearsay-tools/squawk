@@ -231,6 +231,37 @@ it('Start closes the panel, the page stays, and the notice opens the task', asyn
   expect((await getJson<{ task: string }>(`${baseUrl}/api/v1/runs/${id}`)).task).toBe('Tell me what the README says.')
 }, 90_000)
 
+it('Start while the workflows load waits, a change cancels it, and the next one starts one task', async () => {
+  const button = `${panel} [aria-label="Start task"]`
+  const waiting = `document.querySelector('${button}')?.getAttribute('aria-disabled') === 'true'`
+  const starts = () => browser.evaluate('window.heldStarts')
+  browser.evaluate(`(() => {
+    const fetch = window.fetch;
+    const released = new Promise(resolve => { window.releaseWorkflows = resolve });
+    window.heldStarts = 0;
+    window.fetch = async (input, init) => {
+      if (init?.method === 'POST' && String(input).endsWith('/runs')) window.heldStarts++;
+      if (String(input).endsWith('/workflows')) await released;
+      return fetch(input, init);
+    };
+  })()`)
+  openPanel()
+  browser.fill(prompt, 'Tell me what the README says.')
+  browser.click(button)
+  browser.waitForFunction(waiting)
+  browser.fill(prompt, 'Name the title of the README.')
+  browser.waitForFunction(`!(${waiting}) && document.querySelector('${panel} [data-slot="composer-status"]').textContent.includes('the form changed')`)
+  browser.click(button)
+  browser.waitForFunction(waiting)
+  expect(starts()).toBe(0)
+  browser.evaluate('window.releaseWorkflows()')
+  waitForPanel(false)
+  browser.click('[data-slot="toast"] [data-slot="toast-action"]')
+  const id = pathShown(browser, path => path.includes('/tasks/')).split('/').pop() ?? ''
+  expect((await getJson<{ task: string }>(`${baseUrl}/api/v1/runs/${id}`)).task).toBe('Name the title of the README.')
+  expect(starts()).toBe(1)
+}, 90_000)
+
 const openTask = (place: 'header' | 'row') => `[data-action="gh-${place}-view-task"]`
 const start = () => {
   clickStartTask(browser, panel)

@@ -132,6 +132,7 @@ export function ComposerFeedback({
   externalError,
   stopPending,
   busy,
+  waiting = null,
   pendingLabel,
   failureHint,
   idleFeedback,
@@ -144,6 +145,7 @@ export function ComposerFeedback({
   externalError?: string | null | undefined
   stopPending: boolean
   busy: boolean
+  waiting?: string | null
   pendingLabel: string
   failureHint: string | undefined
   idleFeedback: ReactNode
@@ -160,7 +162,7 @@ export function ComposerFeedback({
         tabIndex={alertMessage === null ? undefined : 0}
         className="break-words"
       >
-        {stopPending ? 'Stopping execution. Your draft is kept.' : busy ? pendingLabel : submissionError !== null ? (
+        {stopPending ? 'Stopping execution. Your draft is kept.' : busy ? pendingLabel : waiting !== null ? waiting : submissionError !== null ? (
           <>
             <p className="font-medium text-foreground">{submissionError}</p>
             <p>{failureHint}</p>
@@ -213,7 +215,8 @@ export function ComposerSubmitRow({
             variant={mode.hasContent ? 'primary' : emptySubmitVariant ?? 'primary'}
             aria-label={mode.submitLabel}
             title={mode.executionOptions ? `${mode.submitLabel} (${submitShortcutHint()})` : undefined}
-            aria-busy={composerAriaBusy(mode.busy, mode.stopPending)}
+            aria-busy={composerAriaBusy(mode.busy || mode.waiting, mode.stopPending)}
+            aria-disabled={mode.waiting || undefined}
             disabled={composerSendDisabled(mode)}
             className={composerSubmitClass(mode, emptySubmitLabel)}
             onClick={onSubmit}

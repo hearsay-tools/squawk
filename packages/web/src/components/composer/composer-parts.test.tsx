@@ -28,6 +28,7 @@ function mode(overrides: Partial<ComposerSubmitMode> = {}): ComposerSubmitMode {
     labelledStop: false,
     submitLabel: 'Send',
     busy: false,
+    waiting: false,
     stopPending: false,
     finishing: false,
     finishLabel: 'Finish',

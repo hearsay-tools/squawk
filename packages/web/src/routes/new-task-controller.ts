@@ -16,7 +16,7 @@ import {
   useWorkflows,
   useWorkspaceConfig,
 } from '@/api/queries'
-import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
+import type { AttachmentInput, RepoResponse, Runner, WakeLimit, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
@@ -495,7 +495,10 @@ export function useSourceSelection(draftSource: TaskSource | null, uiState: UiSt
     workflows.data !== undefined && !uiState.isPending
   // The draft's pick alone — a fresh `/new` selects nothing (see `resolveSource` for what the
   // persisted `lastTask` preselection was load-bearing for, and why it is gone).
-  const source = resolveSource(draftSource, skillList, workflowList, skills.unchecked)
+  // While the workflows load, a saved workflow is still what the form will run.
+  const source = workflows.data === undefined && draftSource?.source === 'workflow'
+    ? draftSource
+    : resolveSource(draftSource, skillList, workflowList, skills.unchecked)
   const selectedSkill: RunnerSkill | undefined = source?.source === 'skill'
     ? skillList.find((skill) => skill.id === source.ref && (source.path === undefined || skill.path === source.path))
     : undefined
@@ -504,7 +507,7 @@ export function useSourceSelection(draftSource: TaskSource | null, uiState: UiSt
     : source.source === 'workflow'
       ? workflowList.find((workflow) => workflow.name === source.ref)
       : undefined
-  return { skillList, skillUsage, workflowList, sourcesReady, source, selectedSkill, selectedWorkflow, skillsSettled: !skills.isPending, listUnchecked: skills.unchecked, unchecked: skills.unchecked || (source?.source === 'skill' && !selectedSkill) }
+  return { skillList, skillUsage, workflowList, workflows, sourcesReady, source, selectedSkill, selectedWorkflow, skillsSettled: !skills.isPending, listUnchecked: skills.unchecked, unchecked: skills.unchecked || (source?.source === 'skill' && !selectedSkill) }
 }
 
 /**
@@ -520,10 +523,12 @@ export function usePromptTemplates(input: {
   draftText: string
   item: NewTaskItem | null
   submissionPending: RefObject<boolean>
+  /** A pressed start waits (`useHeldStart`). A template that lands now applies only when that start is cancelled. */
+  holding: boolean
   edits: RefObject<UserEdits>
   update: DraftUpdate
 }) {
-  const { uiState, source, sourcesReady, draftText, item, submissionPending, edits, update } = input
+  const { uiState, source, sourcesReady, draftText, item, submissionPending, holding, edits, update } = input
   const promptTemplates = uiState.data?.promptTemplates
   const templates = useMemo(
     () => normalizePromptTemplates(promptTemplates),
@@ -537,13 +542,13 @@ export function usePromptTemplates(input: {
     // Wait for the pickers' data: before it lands `source` is still a provisional guess, and
     // auto-applying against it would flash text in for a skill the user may not end up on.
     // An answer that lands late changes no text of the user. The next choice of a skill can.
-    if (!sourcesReady || submissionPending.current || edits.current.textAfterSource) return
+    if (!sourcesReady || submissionPending.current || holding || edits.current.textAfterSource) return
     const resolved = resolveAutoApply(draftTextRef.current, autoAppliedRef.current, autoText, item ? githubTaskRef(item) : '')
     autoAppliedRef.current = resolved.applied
     if (resolved.text !== draftTextRef.current) update({ text: resolved.text }, false)
     // `autoText` is a derived STRING — this fires when the assigned set changes, not every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoText, sourcesReady])
+  }, [autoText, sourcesReady, holding])
   return templates
 }
 
@@ -736,7 +741,8 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     }
     return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
   }
-  return { rows, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
+  const switchedOn = rows.filter(row => row.on && !row.disabled)
+  return { rows, switchedOn, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
     projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
 
@@ -912,7 +918,6 @@ export function useNewTaskSubmit(input: {
   engine: ReturnType<typeof useEngineSelection>
   agentProfile: string | null
   accountsSettled: boolean
-  sourcesReady: boolean
   source: TaskSource | null
   runMode: { worktree: boolean; autonomous: boolean }
   pluginOptions: () => Record<string, boolean>
@@ -992,9 +997,6 @@ export function useNewTaskSubmit(input: {
     if (item !== null) writeDraft(readDraft(draftId), draftId)
     const submittedRevision = draftRevision(draftId)
     if (!providersReady || runner === null) throw new Error(providerUnavailableReason(providers))
-    // Rejection restores the draft — nothing typed is lost to a race with the pickers.
-    if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
-    if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
     const kind = draft.planFirst ? 'plan' : 'start'
     const sent = sentTask(form, { text, images, plan: null })
     const refusedLate = (error: unknown) => refusedNotice(kind, text, error)
@@ -1072,4 +1074,101 @@ export function useNewTaskSubmit(input: {
   }
 
   return { plan, setPlan, running, error, clearError, submit, startPlanned }
+}
+
+type AccountSelection = Pick<ReturnType<typeof useAccountSelection>, 'accountsSettled' | 'agentProfile' | 'repoAccount'>
+
+/** Does the draft name an account while the accounts load? */
+export const isAccountPending = (draft: NewTaskDraft, { accountsSettled }: AccountSelection): boolean =>
+  Boolean(draft.agentProfile) && !accountsSettled
+
+/** The account that will run: the one that the user chose, or else the default account of the project. A chosen account that is gone is not the default account, even when both have the same name. */
+export const shownAccount = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) => {
+  const chosen = isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile
+  return chosen === null ? { projectDefault: accounts.repoAccount?.[displayRunner] } : { chosen }
+}
+
+/** The access and the wake-up limit that the start gets. A default that the user's choice overrides is not in it. */
+export const shownAccess = (draft: NewTaskDraft, { allowWorkers, allowMessaging }: { allowWorkers: boolean; allowMessaging: boolean }, inheritedWakeLimit: WakeLimit) =>
+  [allowWorkers, allowMessaging, draft.wakeLimit ?? inheritedWakeLimit]
+
+/** The saved base branch, and the delegation that the workflow brings. */
+export const shownRunFacts = (repo: RepoResponse | undefined, workflow: Pick<WorkflowDef, 'spawnGrant'> | undefined) =>
+  [repo?.baseBranch, workflow?.spawnGrant]
+
+const FORM_CHANGED = 'Not started, because the form changed. Check it and start again.'
+
+/**
+ * A press of Start before the workflows, the saved settings or the chosen account have loaded
+ * (hearsay-tools/squawk#6212). The start waits, and goes out once, when they are there. It goes out only
+ * for the form that the user pressed Start on: any change, by the user or by an answer that lands,
+ * cancels it. Closing the form or leaving its page does too.
+ *
+ * Call it after `useNewTaskDeepLink`, whose late notice can change the form, and before
+ * `usePromptTemplates`, whose late template must not go with a start that nobody saw it in.
+ */
+export function useHeldStart(input: {
+  form: FormDraft & { contentKey: string }
+  surface: 'page' | 'panel'
+  planFirst: boolean
+  sources: Pick<ReturnType<typeof useSourceSelection>, 'sourcesReady' | 'workflows'>
+  /** The draft names an account, and the accounts have not loaded. */
+  accountPending: boolean
+  providersReady: boolean
+  unavailableReason: string
+  /** What the form shows beside the draft: the choices that loaded settings can change. */
+  shown: readonly unknown[]
+  repo: RepoResponse | undefined
+  submit: () => void
+}) {
+  const { form, sources: { workflows, sourcesReady } } = input
+  const { contentKey } = form
+  const panel = useNewTaskPanelNavigation()
+  const [held, setHeld] = useState<{ sent: SentTask; shown: string; checkedOut: string | undefined } | null>(null)
+  /** Why the last held start did not go out. It stays while the user types on, until the next press. */
+  const [notice, setNotice] = useState<string | null>(null)
+  const ready = sourcesReady && !input.accountPending
+  const shown = JSON.stringify(input.shown)
+  // The default base, when no base branch is saved. Its first answer changes nothing that the user chose; another checkout does.
+  const checkedOut = input.repo?.baseBranch ? undefined : input.repo?.info?.branch
+  const cancel = (reason: string) => {
+    setHeld(null)
+    setNotice(reason)
+  }
+  useEffect(() => {
+    if (held === null) return
+    if (panel?.shows(input.surface, form.projectId, form.item) === false) return setHeld(null)
+    if (!input.providersReady) return cancel(input.unavailableReason)
+    if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel(FORM_CHANGED)
+    if (checkedOut !== held.checkedOut) {
+      if (held.checkedOut !== undefined) return cancel(FORM_CHANGED)
+      setHeld({ ...held, checkedOut })
+    }
+    if (workflows.isError && workflows.data === undefined) {
+      return cancel(`The workflows did not load, so nothing started. ${workflows.error.message}`)
+    }
+    if (!ready) return
+    setHeld(null)
+    input.submit()
+  })
+  const onSubmit = () => {
+    updateNewTaskContent(contentKey, { error: null })
+    setNotice(null)
+    if (workflows.isError) void workflows.refetch()
+    // Dictation can edit and submit in one event: the stored draft has the edit, this render does not.
+    const text = taskText(form.item, readDraft(form.id).text)
+    setHeld({ sent: sentTask(form, { text, images: [], plan: null }), shown, checkedOut })
+  }
+  const waiting = `${input.planFirst ? 'Planning' : 'Your task'} starts when the form has loaded. Change or close the form to cancel.`
+  return {
+    hold: ready ? undefined : { waiting: held === null ? null : waiting, onSubmit },
+    holding: held !== null,
+    notice,
+    /** The user changed a setting that is saved outside the draft. */
+    changed: () => { if (held !== null) cancel(FORM_CHANGED) },
+    release: () => {
+      setHeld(null)
+      setNotice(null)
+    },
+  }
 }

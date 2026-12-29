@@ -12,8 +12,8 @@ export function revealControl(browser: AgentBrowser, selector: string): void {
   })()`)
 }
 
-/** Click Start task once in the New task form inside `form`. The form refuses Start while the
- *  workflows load; the source pill is enabled when they have loaded. */
+/** Click Start task once in the New task form inside `form`. While the workflows load, the
+ *  form holds a start; the source pill is enabled when they have loaded. */
 export function clickStartTask(browser: AgentBrowser, form = 'body'): void {
   browser.waitForFunction(`document.querySelector('${form} [data-slot="source-pill"]')?.disabled === false`)
   browser.click(`${form} [aria-label="Start task"]`)

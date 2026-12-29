@@ -54,6 +54,11 @@ import {
   useFormDraft,
   useNewTaskDeepLink,
   useNewTaskDraft,
+  isAccountPending,
+  shownAccess,
+  shownAccount,
+  shownRunFacts,
+  useHeldStart,
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
@@ -225,13 +230,13 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     attachmentCount: attachments.length,
     submissionPending,
   })
-  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
   useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
+  const inheritedWakeLimit = resolveComposerWakeLimit(config.data, runWorkflow)
   const { plan, setPlan, running, error, clearError, submit, startPlanned } = useNewTaskSubmit({
     form,
     surface,
@@ -239,7 +244,6 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     engine,
     agentProfile: accounts.agentProfile,
     accountsSettled: accounts.accountsSettled,
-    sourcesReady,
     source,
     runMode,
     pluginOptions: composer.pluginOptions,
@@ -249,9 +253,22 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   })
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
+  const { hold, holding, notice, changed, release } = useHeldStart({
+    form,
+    surface,
+    planFirst: draft.planFirst,
+    sources,
+    accountPending: isAccountPending(draft, accounts),
+    providersReady: engine.providersReady,
+    unavailableReason: providerUnavailableReason(engine.providers),
+    repo: repo.data,
+    shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, shownAccount(draft, engine, accounts), runMode, shownAccess(draft, taskAccess, inheritedWakeLimit), ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
+    submit: () => composerRef.current?.submit(),
+  })
+  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, holding, edits, update })
 
   const { providers, providersReady } = engine
-  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice })
   const { mode } = view
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
@@ -271,6 +288,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           taskMentions
           ref={composerRef}
           onSubmit={submit}
+          hold={hold}
           retainDraftUntilSuccess
           idleFeedback={runModeNote({ worktree: runMode.worktree, hasGit })}
           pendingLabel={mode.pendingLabel}
@@ -281,7 +299,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           onAttachmentRead={(file) => takeFiles({ key: contentKey, task }, [file])}
           clearOnSuccess={mode.clearOnSuccess}
           pending={running !== null}
-          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
+          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError, release) }}
           value={draft.text}
           onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); clearError(); update({ text }) }}
           draftPersisted={persisted}
@@ -314,7 +332,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
                   targets={runOn.targets}
                   currentProject={runOn.currentProject}
                   disabled={view.submitting}
-                  onSelectHost={runOn.selectHost}
+                  onSelectHost={(host) => { release(); runOn.selectHost(host) }}
                 />
               }
               engine={engine}
@@ -332,9 +350,10 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
-              inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
+              inheritedWakeLimit={inheritedWakeLimit}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
+              onPickBase={changed}
             />
           }
           footerEnd={
@@ -444,23 +463,24 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst, lock
   )
 }
 
-function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error }: {
+function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error, notice }: {
   running: NewTaskContent['running']
   planFirst: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
   error: NewTaskContent['error']
+  notice: string | null
 }) {
   return {
     submitting: running !== null || submittingDraft,
-    externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? null),
+    externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? notice),
     mode: planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start,
   }
 }
 
-function clearOnPending(pending: boolean, clearMoveError: () => void) {
-  if (pending) clearMoveError()
+function clearOnPending(pending: boolean, ...clear: (() => void)[]) {
+  if (pending) for (const run of clear) run()
 }
 
 function newTaskHeader(reviewingPlan: boolean) {
@@ -713,7 +733,7 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
           <span className="truncate text-start [grid-area:1/1]">{!ready ? '…' : offersWorkflows ? EMPTY_SOURCE_LABELS.workflows : EMPTY_SOURCE_LABELS.skills}</span>
         </span>
       ) : (
-        <span className="max-w-44 truncate">{!ready ? '…' : (skillLabel ?? source.ref)}</span>
+        <span className="max-w-44 truncate">{skillLabel ?? source.ref}</span>
       )}
       {chevron}
     </button>
