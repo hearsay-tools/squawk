@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { Link } from 'react-router'
@@ -47,7 +48,7 @@ export function HostIndexStatusStrip({
   searchTruncated = [],
   searchError = false,
   searchWarning,
-  error,
+  error: indexError,
   onRetry,
 }: {
   entries: readonly HostIndexStatusEntry[]
@@ -62,6 +63,7 @@ export function HostIndexStatusStrip({
   error?: string | undefined
   onRetry?: (() => void) | undefined
 }) {
+  const error = useServerOffline() ? undefined : indexError
   const hasSearchNotice = searchUnanswered.length > 0 || searchTruncated.length > 0 || searchError || Boolean(searchWarning)
   if (entries.length === 0 && excludedBulkHosts.length === 0 && !error && !hasSearchNotice) return null
   return (

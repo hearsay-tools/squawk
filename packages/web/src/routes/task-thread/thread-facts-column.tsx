@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useCockpitTaskItems, useRunRelationships } from '@/api/queries'
@@ -112,6 +113,7 @@ function Branch({ prs, changes }: Pick<Extract<FactRow, { key: 'workspace' }>, '
 }
 
 export function ThreadFactsColumn(props: ColumnProps) {
+  const offline = useServerOffline()
   const column = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const region = column.current
@@ -137,6 +139,7 @@ export function ThreadFactsColumn(props: ColumnProps) {
       {decision?.panel}
       <div data-slot="column-rows" className={open ? 'min-h-0 max-h-[32%] shrink-0 overflow-y-auto overscroll-contain' : 'contents'}>
         {decision && <WaitingRows decision={decision} />}
+        {offline && <p className="pb-2 text-xs font-medium text-muted-foreground">Last known facts</p>}
         <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
       </div>
       <p className={cn('mt-auto text-xs text-soft-foreground', !open && 'pt-4')}>

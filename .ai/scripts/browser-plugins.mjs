@@ -25,7 +25,7 @@ const groups = [
   [['workers', 'conversations'], 'peer-conversation worker-conversation'],
   [['activity', 'workers', 'conversations', 'github', 'hosts'], 'activity'],
   [['workers', 'activity', 'hosts'], 'worker-relationships'],
-  [['activity'], 'agents-dock progressive-history session-footer sidebar-limits task-thread-layout'],
+  [['activity'], 'agents-dock progressive-history server-connection session-footer sidebar-limits task-thread-layout'],
   [['pull-requests'], 'review-gate stored-diff'],
   [['pull-requests', 'activity'], 'task-github-items sidebar-reference-status'],
   [['pull-requests', 'hosts'], 'task-pr-collection'],

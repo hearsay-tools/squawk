@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { useContext, useLayoutEffect, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useActivityLive } from '@/api/activity-live'
@@ -46,8 +47,10 @@ export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
   const availability = useActivityAvailability()
   const enabled = availability === 'available'
   const activity = useActivityLive(scope, enabled)
-  const snapshot = enabled && !activity.isError ? activity.data : undefined
-  return { availability, activity, snapshot, loading: enabled && activity.isPending }
+  const offline = useServerOffline()
+  // The workspace index omits workers. Keep cached membership, not live details, during loss.
+  const snapshot = enabled && (offline || !activity.isError) ? activity.data : undefined
+  return { availability, activity, snapshot, offline, loading: enabled && activity.isPending }
 }
 
 interface FlightPageProps {
@@ -108,12 +111,13 @@ function Notices({ props, notice }: { props: FlightPageProps; notice: string | u
 }
 
 function incompleteRead({ pending, failed, unread, data }: FlightPageProps) {
-  return pending || failed || unread.length > 0 || data.loading || (data.availability === 'available' && data.activity.isError)
+  return data.offline || pending || failed || unread.length > 0 || data.loading || (data.availability === 'available' && data.activity.isError)
 }
 
 export function FlightPage(props: FlightPageProps) {
   const { projectId, name, newTaskProject, data, all, visible, unread } = props
   const { activity, snapshot } = data
+  const flights = data.offline ? visible.map(row => ({ ...row, live: undefined })) : visible
   const local = all.filter(row => !row.global?.hostId)
   const incomplete = incompleteRead(props)
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
@@ -134,8 +138,10 @@ export function FlightPage(props: FlightPageProps) {
     <BoardPage route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
       density={pageShellDensity(visible.length)} bodyClassName="gap-2 md:gap-3.5" rootProps={{ 'data-filter-details': props.details }}>
       {props.children}
-      <Notices props={props} notice={notice} />
-      {visible.length > 0 && <FlightList flights={visible} total={all.length} generatedAt={snapshot?.generatedAt} receivedAt={activity.dataUpdatedAt} />}
+      {data.offline
+        ? <p data-slot="last-known" className="text-sm font-medium text-muted-foreground">Last known tasks in flight</p>
+        : <Notices props={props} notice={notice} />}
+      {visible.length > 0 && <FlightList flights={flights} total={all.length} generatedAt={snapshot?.generatedAt} receivedAt={activity.dataUpdatedAt} />}
       {!visible.length && !props.otherResults && (!incomplete || (props.filtered && all.length > 0)) && <Empty {...props} />}
       {props.extra}
     </BoardPage>

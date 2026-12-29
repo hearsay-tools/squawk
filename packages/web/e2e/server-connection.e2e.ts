@@ -1,0 +1,115 @@
+import type { ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { RunStore } from '../../cezar/src/runs/store.ts'
+import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { seedRuns } from './seed-runs'
+// fixture-server starts: 1
+
+const id = randomUUID()
+const original = 'Check the release candidate'
+const renamed = 'Review the revised candidate'
+let root: string
+let server: ChildProcess | undefined
+let origin: string
+let project: string
+let thread: AgentBrowser
+let flight: AgentBrowser
+
+async function serve() {
+  const port = origin ? new URL(origin).port : '0'
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', port, '--no-open'], { env: fixtureServeEnv(root) })
+  origin = await waitForFixtureServer(server, origin ? { expectedOrigin: origin } : {})
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'hsq-server-connection-'))
+  // real-clock: a timer well beyond both boots keeps this task in flight across recovery.
+  const now = Date.now()
+  const createdAt = new Date(now).toISOString()
+  seedRuns(root, [{
+    id, title: original, titleSummary: original, task: original, runner: 'claude', createdAt, status: RUN_STATUS.waiting,
+    waits: [{
+      id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+      registeredAt: createdAt, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 1800,
+      deadline: new Date(now + 1_800_000).toISOString(),
+    }],
+  }])
+  await serve()
+  project = await bootProjectId(origin)
+  thread = AgentBrowser.open(`e2e-connection-thread-${process.pid}`)
+  flight = AgentBrowser.open(`e2e-connection-flight-${process.pid}`)
+}, 120_000)
+
+afterAll(async () => {
+  thread?.close()
+  flight?.close()
+  await stopFixtureServer(server)
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+interface ViewState {
+  documentStart: number
+  online: boolean
+  title: string | null
+  banner: string | null
+  marker: string | null
+}
+
+function openView(browser: AgentBrowser, path: string, titleSelector: string, markerScope: string) {
+  browser.watchLiveTopic({ topic: 'health', restUrl: `${origin}/api/v1/health`, traceFile: join(root, '.server-home/live-trace.ndjson') })
+  browser.setViewport(1440, 900)
+  browser.goto(`${origin}/p/${project}/${path}`)
+  const sample = `(() => {
+    const visibleText = selector => [...document.querySelectorAll(selector)]
+      .find(node => node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))?.innerText.trim() ?? null
+    return {
+      documentStart: performance.timeOrigin,
+      online: navigator.onLine,
+      title: visibleText('${titleSelector}'),
+      banner: visibleText('[data-slot="server-offline-banner"]'),
+      marker: visibleText('${markerScope} [data-slot="last-known"]'),
+    }
+  })()`
+  const initial = browser.waitForValue<ViewState>(`window.__cezIdle && ${sample}`, state => state.title === original)
+  expect(initial).toMatchObject({ online: true, banner: null, marker: null })
+  return { browser, sample, documentStart: initial.documentStart }
+}
+
+it('keeps the thread and In flight marked Last known until both catch up without reloading', async () => {
+  const views = [
+    openView(thread, `tasks/${id}`, '[data-slot="run-title-row"] h1', '[data-slot="run-activity-status-label"]'),
+    openView(flight, 'working', `[data-slot="flight-row"][data-run-id="${id}"] [data-slot="flight-title"]`, '[data-route="working"]'),
+  ]
+  await stopFixtureServer(server)
+  server = undefined
+  for (const { browser, sample, documentStart } of views) {
+    const offline = browser.waitForStable<ViewState>(sample, {
+      // Span a failed 3 s retry, even if detection takes the 20 s silence backstop.
+      holdMs: 3_500,
+      timeoutMs: 35_000,
+      matcher: state => state.banner?.includes('Connection to Squawk lost.') === true && state.marker?.includes('Last known') === true,
+    })
+    expect(offline).toMatchObject({ documentStart, online: true, title: original })
+  }
+
+  // No live event can deliver this edit. Both pages must reconcile on reconnect.
+  const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true })
+  try {
+    expect(store.updateRun(id, { title: renamed, titleSummary: renamed })?.title).toBe(renamed)
+  } finally {
+    store.close()
+  }
+  await serve()
+  for (const { browser, sample, documentStart } of views) {
+    const recovered = browser.waitForValue<ViewState>(sample, state =>
+      state.title === renamed && state.banner === null && state.marker === null)
+    expect(recovered).toMatchObject({ documentStart, online: true })
+  }
+}, 180_000)

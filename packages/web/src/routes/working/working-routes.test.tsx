@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { activityQueryKey } from '@/api/activity-live'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -144,12 +145,12 @@ function ScopedWorking() {
 
 function renderWorking(
   pathname = '/working',
-  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false } = {},
+  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false, offline = false } = {},
 ) {
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const routes = (
     <Routes>
-      <Route path="/working" element={<WorkspaceWorkingRoute />} />
+      <Route path="/working" element={<ServerOfflineContext.Provider value={offline}><WorkspaceWorkingRoute /></ServerOfflineContext.Provider>} />
       <Route path="/p/:projectId/working" element={<ScopedWorking />} />
       <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
     </Routes>
@@ -553,6 +554,18 @@ describe('Workspace count lifecycle', () => {
     fireEvent.keyDown(screen.getByRole('option', { name: 'alpha' }), { key: 'Enter' })
     await screen.findByText('In flight · alpha')
     expectCounts(2)
+  })
+
+  it('keeps parents of open workers in the last known list without showing cached live details', async () => {
+    const parent = { ...A1, status: RUN_STATUS.done, workers: [worker()] }
+    const body = snapshot(project({ projectId: 'alpha', tasks: [parent] }))
+    const client = createQueryClient()
+    client.setQueryData(activityQueryKey({ kind: 'workspace' }), body)
+    serve({ body, indexRuns: [{ ...INDEX_RUNS[0], status: parent.status }] })
+    renderWorking('/working', { client, offline: true })
+    await screen.findByText(parent.title)
+    expect(screen.getByText('Last known tasks in flight')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
   })
 
   it('counts live parents through filters and partial reads; restores the index on a failed read and on exit', async () => {

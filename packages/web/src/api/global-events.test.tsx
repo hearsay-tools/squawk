@@ -2214,6 +2214,7 @@ describe('useGlobalEvents — reconcile doctrine', () => {
       queryKeys.worktrees, // the Resources panel's list/total (#483)
       queryKeys.repoBranches, // the Git view's branch classes (issue 08)
       workspaceQueryKeys.providerStatus,
+      ['workspace', 'activity'],
       queryKeys.health,
     ]))
   })
