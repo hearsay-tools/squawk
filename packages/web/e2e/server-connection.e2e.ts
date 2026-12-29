@@ -35,6 +35,11 @@ beforeAll(async () => {
   const createdAt = new Date(now).toISOString()
   seedRuns(root, [{
     id, title: original, titleSummary: original, task: original, runner: 'claude', createdAt, status: RUN_STATUS.waiting,
+    cards: [{
+      id: randomUUID(), kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open',
+      title: 'Release notes', createdAt, updatedAt: createdAt, createdByRunId: id, phase: WAIT_PHASE.open,
+      payload: { questions: [{ header: 'Notes', question: 'What should the release notes say?' }] },
+    }],
     waits: [{
       id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       registeredAt: createdAt, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 1800,
@@ -82,11 +87,17 @@ function openView(browser: AgentBrowser, path: string, titleSelector: string, ma
   return { browser, sample, documentStart: initial.documentStart }
 }
 
-it('keeps the thread and In flight marked Last known until both catch up without reloading', async () => {
+it('keeps the column draft through a failed send and marks Session and In flight until both reconnect without reloading', async () => {
   const views = [
     openView(thread, `tasks/${id}`, '[data-slot="run-title-row"] h1', '[data-slot="run-activity-status-label"]'),
     openView(flight, 'working', `[data-slot="flight-row"][data-run-id="${id}"] [data-slot="flight-title"]`, '[data-route="working"]'),
   ]
+  const panel = '[data-slot="column-panel"]'
+  const reply = `${panel} textarea`
+  const draft = 'Release after the migration finishes.'
+  const readDraft = () => thread.evaluate(`document.querySelector('${reply}')?.value`)
+  thread.fill(reply, draft)
+  expect(readDraft()).toBe(draft)
   await stopFixtureServer(server)
   server = undefined
   for (const { browser, sample, documentStart } of views) {
@@ -98,6 +109,11 @@ it('keeps the thread and In flight marked Last known until both catch up without
     })
     expect(offline).toMatchObject({ documentStart, online: true, title: original })
   }
+
+  expect(readDraft()).toBe(draft)
+  thread.click(`${panel} [data-action="card-submit"]`)
+  thread.waitForFunction(`document.querySelector('${panel} [data-slot="card-error"]')?.textContent.includes('Your input is kept')`)
+  expect(readDraft()).toBe(draft)
 
   // No live event can deliver this edit. Both pages must reconcile on reconnect.
   const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true })
@@ -112,4 +128,5 @@ it('keeps the thread and In flight marked Last known until both catch up without
       state.title === renamed && state.banner === null && state.marker === null)
     expect(recovered).toMatchObject({ documentStart, online: true })
   }
+  expect(readDraft()).toBe(draft)
 }, 180_000)

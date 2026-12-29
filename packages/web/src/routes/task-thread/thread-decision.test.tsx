@@ -8,6 +8,7 @@ import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { createQueryClient } from '@/api/query-client'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -54,20 +55,22 @@ function show(where: Parameters<typeof threadRight>[0], initial = run) {
   client.setDefaultOptions({ queries: { retry: false, enabled: false } })
   seedRunners(client)
   document.body.append(pane)
-  const view = (at: typeof where, task: ApiRun) => <MemoryRouter>
+  const view = (at: typeof where, task: ApiRun, offline = false) => <MemoryRouter>
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
         <ThreadRightContext.Provider value={threadRight(at)}>
-          <NeedsYouPaneContext.Provider value={pane}>
-            {at === whole ? <SupervisorCardStack run={task} host={{ needsYou: { key: 'page', cardId: null, clear: vi.fn() } }} /> : <Session run={task} />}
-          </NeedsYouPaneContext.Provider>
+          <ServerOfflineContext.Provider value={offline}>
+            <NeedsYouPaneContext.Provider value={pane}>
+              {at === whole ? <SupervisorCardStack run={task} host={{ needsYou: { key: 'page', cardId: null, clear: vi.fn() } }} /> : <Session run={task} />}
+            </NeedsYouPaneContext.Provider>
+          </ServerOfflineContext.Provider>
         </ThreadRightContext.Provider>
         <Toaster />
       </ProjectScopeProvider>
     </QueryClientProvider>
   </MemoryRouter>
   const page = render(view(where, initial))
-  return (at: typeof where, task = initial) => page.rerender(view(at, task))
+  return (at: typeof where, task = initial, offline = false) => page.rerender(view(at, task, offline))
 }
 
 let routes: ReturnType<typeof installApiRoutes> | undefined
@@ -97,6 +100,18 @@ it('draws one form and no strip in Decision, with the full context but no duplic
     expect(parent?.contains(note)).toBe(true)
     expect(Boolean(slot('run-activity-usage'))).toBe(at === dock)
   }
+})
+
+it('marks only the facts below the open decision and waiting rows when the server stops', () => {
+  const task = { ...run, cards: [card, { ...card, id: 'next', title: 'Sign off' }] }
+  const move = show(column, task)
+  const note = screen.getByLabelText('Note')
+  fireEvent.change(note, { target: { value: 'Ship after verification' } })
+  move(column, task, true)
+  const marker = screen.getByText('Last known facts')
+  expect(marker.previousElementSibling?.contains(screen.getByText('After this'))).toBe(true)
+  expect(marker.nextElementSibling?.contains(screen.getByRole('button', { name: /^Task/ }))).toBe(true)
+  expect(slot('column-panel')?.contains(screen.getByDisplayValue('Ship after verification'))).toBe(true)
 })
 
 it('uses one selection for After this, To do, fold, hide and a new blocking arrival', () => {
