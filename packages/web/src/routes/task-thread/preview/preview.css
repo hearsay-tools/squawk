@@ -41,6 +41,16 @@
 }
 .preview-pane[hidden] { display: none; }
 
+/* The pane and the diff card clip an outer focus ring. The report title sits
+ * immediately above its second line. Keep the shared keyboard outline clear. */
+.preview-pane:focus-visible,
+.preview-pane [data-slot='diff-file-header']:focus-visible { outline-offset: -2px; }
+.preview-pane [data-slot='report-bar'] h1:focus-visible {
+  margin-inline: -2px;
+  padding-inline: 2px;
+  outline-offset: 0;
+}
+
 .preview-divider {
   position: relative;
   flex: 0 0 9px;

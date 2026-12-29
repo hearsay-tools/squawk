@@ -39,6 +39,16 @@ function destination(pane: HTMLElement, path: string | undefined) {
   return pane.querySelector<HTMLElement>('[data-slot="file-preview-head"] > span, [data-slot="file-preview"] h2, [data-slot="gh-description-card"] :is(h1,h2), [data-slot="report-bar"] h1')
 }
 
+/** The flat diff first scrolls over estimated heights. After its first paint the
+ * preceding files have their measured heights. Leave virtual positioning to the diff. */
+function alignFile(header: HTMLElement) {
+  const file = header.closest('[data-virtualized="false"] [data-slot="diff-file"]')
+  if (!file) return
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.activeElement === header) file.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }))
+}
+
 /** The pane stays mounted while a lazy view, a virtual file or a publication redirect arrives.
  * Once the user moves focus elsewhere, the result must not take it back. */
 function focusPane(pane: HTMLElement, path: string | undefined) {
@@ -53,6 +63,7 @@ function focusPane(pane: HTMLElement, path: string | undefined) {
     stop()
     if (!node.hasAttribute('tabindex') && node.tabIndex < 0) node.tabIndex = -1
     node.focus({ preventScroll: true })
+    alignFile(node)
   }
   pane.focus({ preventScroll: true })
   pane.addEventListener('blur', stop)

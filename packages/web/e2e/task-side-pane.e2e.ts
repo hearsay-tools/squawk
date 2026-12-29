@@ -964,6 +964,39 @@ function closed() {
 }
 
 describe('links in a decision', () => {
+  it('keeps the keyboard outline inside the pane and then the file header', () => {
+    open(EVIDENCE, 1440)
+    browser.waitForFunction(`document.querySelector('${changed}') !== null`)
+    browser.evaluate(`(() => {
+      const read = window.fetch
+      window.fetch = async (...args) => {
+        if (new URL(args[0].url ?? args[0], location.href).pathname.endsWith('/runs/${EVIDENCE}/changes')) {
+          window.fetch = read
+          await new Promise(resolve => { window.releaseChanges = resolve })
+        }
+        return read(...args)
+      }
+      document.querySelector('${changed}').focus()
+    })()`)
+    browser.press('Enter')
+    browser.waitForFunction(`typeof window.releaseChanges === 'function'`)
+    const outline = (selector: string) => {
+      focused(selector)
+      expect(waitForSettledSample(browser, `(() => {
+        const style = getComputedStyle(document.activeElement)
+        return [style.outlineStyle, style.outlineWidth, style.outlineOffset]
+      })()`)).toEqual(['solid', '2px', '-2px'])
+    }
+    outline('[data-slot="preview-pane"]')
+    browser.evaluate('window.releaseChanges()')
+    outline(fileHeader)
+    expect(waitForSettledSample(browser, `(() => {
+      const file = document.querySelector('${fileHeader}').closest('[data-slot="diff-file"]')
+      const pane = file.closest('[data-scroll-root]')
+      return Math.abs(file.getBoundingClientRect().top - pane.getBoundingClientRect().top) <= 1
+    })()`, aligned => aligned === true)).toBe(true)
+  })
+
   it('moves focus to the file, the next file and the report, and back to the last link on switch close', () => {
     visit()
     browser.press(']')
