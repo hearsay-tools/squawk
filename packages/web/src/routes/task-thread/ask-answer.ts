@@ -84,6 +84,8 @@ export interface AskAnswerDelivery {
   isPending: boolean
   /** The server's own words for the last failed delivery, cleared when a new one starts. */
   error?: string | undefined
+  /** Read just after send settles, even if the form has since moved to another view. */
+  isConnectionFailure?(): boolean
   /**
    * Deliver the answer. Never rejects: a failure lands in `error` AND comes back from the call,
    * which is one fact offered two ways because two kinds of caller need it differently. The ask
@@ -131,6 +133,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
   })
   const [delivering, setDelivering] = useState(false)
   const deliveringRef = useRef(false)
+  const connectionFailure = useRef(false)
 
   const mode = askDeliveryMode(run)
   const remoteHost = hostId !== undefined
@@ -169,6 +172,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     // Defense in depth — every entry point is already disabled while blocked, and the card
     // renders `reason` on its own, so repeating it as an error would say the same thing twice.
     // The REASON still comes back, for the caller that has no `reason` on screen to repeat.
+    connectionFailure.current = false
     if (blockedBy) return reason
     if (deliveringRef.current) return 'An answer is already being sent.'
     deliveringRef.current = true
@@ -210,7 +214,8 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
       return undefined
     } catch (err) {
       const message = formatApiError(err)
-      setErrorState({ message, clearOnHostRecovery: isHostConnectionError(err) })
+      connectionFailure.current = isHostConnectionError(err)
+      setErrorState({ message, clearOnHostRecovery: connectionFailure.current })
       return message
     } finally {
       deliveringRef.current = false
@@ -224,6 +229,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     reason,
     isPending: delivering || sendMessage.isPending || resume.isPending,
     error,
+    isConnectionFailure: () => connectionFailure.current,
     send,
   }
 }

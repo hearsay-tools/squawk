@@ -1,3 +1,4 @@
+import { PaneNavigation } from './preview/decision-history'
 import { SquawkCode } from '@/components/squawk-code'
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -649,20 +650,22 @@ export function RunHeader({
 
         {phoneBar && <WatchingPrPill run={run} className="mt-2" />}
 
-        <RunTabs
-          run={run}
-          tab={tab}
-          sessionBeside={sessionBeside === true}
-          previewTab={previewTab === true}
-          needsYouTab={needsYouTab}
-          activeItem={activeItem}
-          itemTabs={itemTabs}
-          groupedTabs={groupedTabs}
-          phoneBar={phoneBar}
-          isDesktop={isDesktop}
-          actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}
-          sidePaneOn={sidePane?.on}
-        />
+        <PaneNavigation>
+          <RunTabs
+            run={run}
+            tab={tab}
+            sessionBeside={sessionBeside === true}
+            previewTab={previewTab === true}
+            needsYouTab={needsYouTab}
+            activeItem={activeItem}
+            itemTabs={itemTabs}
+            groupedTabs={groupedTabs}
+            phoneBar={phoneBar}
+            isDesktop={isDesktop}
+            actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}
+            sidePaneOn={sidePane?.on}
+          />
+        </PaneNavigation>
 
         {openChooser ? <OpenInMenuForRun run={run} canResume={runActionFlags(run).terminal} onResume={() => actions.terminal.mutate()} onClose={() => setOpenChooser(false)} /> : null}
       </div>

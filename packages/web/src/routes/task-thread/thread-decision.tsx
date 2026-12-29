@@ -43,8 +43,13 @@ export function useColumnActions(tab: DockTab | undefined, click: (tab: DockTab)
 
 const rowClass = 'flex min-h-tap w-full min-w-0 items-center gap-1.5 border-t border-border py-2.5 text-start text-[13px] wrap-anywhere hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
 
-function DecisionRow({ children, onClick, id }: { children: ReactNode; onClick: () => void; id?: string }) {
-  return <button type="button" className={rowClass} data-card-row={id} onClick={onClick}>
+function DecisionRow({ children, onClick, id, slot }: {
+  children: ReactNode
+  onClick: () => void
+  id?: string
+  slot?: 'decision-task-row' | 'decision-branch-row'
+}) {
+  return <button type="button" className={rowClass} data-slot={slot} data-card-row={id} onClick={onClick}>
     <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground [:hover>&]:text-foreground" />
     {children}
   </button>
@@ -77,10 +82,10 @@ export function ShortFacts({ rows, branch, onOpen }: {
   const task = [stage?.stage, workers && 'text' in workers && workers.text, stage?.time].filter(Boolean).join(' · ')
   const label = 'w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide uppercase'
   return <div data-slot="decision-facts" className="text-muted-foreground">
-    <DecisionRow onClick={() => onOpen('workers')}>
+    <DecisionRow slot="decision-task-row" onClick={() => onOpen('workers')}>
       <span className={label}>Task</span><span>{task || 'Show facts'}</span>
     </DecisionRow>
-    {branch ? <DecisionRow onClick={() => onOpen('workspace')}>
+    {branch ? <DecisionRow slot="decision-branch-row" onClick={() => onOpen('workspace')}>
       <span className={label}>Branch</span><span>{branch}</span>
     </DecisionRow> : null}
   </div>

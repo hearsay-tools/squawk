@@ -263,3 +263,13 @@ it('merges in one click when the brief leaves nothing to decide', async () => {
   expect(row.onReview).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /Review/ })).toBeNull()
 })
+
+it('keeps the Tower decision chip native and file links on the original project route', async () => {
+  const url = 'https://github.com/acme/app/pull/12'
+  mount({ ...merge, context: '[Notes](notes.md)' }, mergeUi(url), 'open')
+  const chip = await screen.findByRole('link', { name: /Open the pull request #12/ })
+  expect(chip.getAttribute('href')).toBe(url)
+  expect(chip.getAttribute('target')).toBe('_blank')
+  expect(fireEvent.click(chip)).toBe(true)
+  expect(screen.getByRole('link', { name: 'Notes' }).getAttribute('href')).toBe('/p/acme/tasks/r/files?path=notes.md')
+})

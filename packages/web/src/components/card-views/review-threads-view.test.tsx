@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { DecisionPane, useDecisionPane } from '@/routes/task-thread/preview/decision-pane'
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -59,19 +62,26 @@ const makeCard = (payload: ReviewThreadsCardInput): SupervisorCard => ({
   payload, pr: input.pr, createdAt: TS, updatedAt: TS, createdByRunId: RUN,
 })
 
-function draw(over: { input?: Partial<ReviewThreadsCardInput>; place?: 'session' | 'page'; hostId?: string } = {}) {
+function EvidencePage({ run, children }: { run: ApiRun; children: ReactNode }) {
+  const pane = useDecisionPane(`/tasks/${run.id}`, true, false, run, 0)
+  const { pathname, search } = useLocation()
+  return <DecisionPane.Provider value={pane}><output>{pathname}{search}</output>{children}</DecisionPane.Provider>
+}
+
+function draw(over: { thread?: boolean; removed?: boolean; input?: Partial<ReviewThreadsCardInput>; place?: 'session' | 'page'; hostId?: string } = {}) {
   const payload = { ...input, ...over.input }
   const card = makeCard(payload)
   const base = { id: RUN, status: RUN_STATUS.waiting, archived: false }
   const run: ApiRun = {
-    ...base, title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', createdAt: TS, tokensUsed: 0, steps: [], cards: [card],
+    ...base, ...(over.removed ? {} : { worktreePath: '/work' }), title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', createdAt: TS, tokensUsed: 0, steps: [], cards: [card],
     cardUis: { [CARD]: reviewThreadsCardKind.describeUi(payload, { run: base, card }) },
   }
   const host: CardViewHost = over.place === 'page' ? { needsYou: { key: 'k', cardId: CARD, clear: () => {} } } : {}
   client = seedRunners(createQueryClient())
+  const stack = <SupervisorCardStack run={run} projectId="acme" hostId={over.hostId} host={host} />
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" hostId={over.hostId} host={host} /><Toaster /></MemoryRouter>
+      <MemoryRouter>{over.thread ? <EvidencePage run={run}>{stack}</EvidencePage> : stack}<Toaster /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -324,4 +334,73 @@ describe('review threads card view', () => {
     await ready()
     expect(firstActionControl(container)).toBe(choice(1, 'Resolve'))
   })
+})
+
+const pathLink = () => box(1).getByRole('link', { name: 'src/a.ts:3' })
+
+it.each([
+  ['changed', 'changes', 0], ['file', 'files?path=src%2Fa.ts', 1], ['failure', 'files?path=src%2Fa.ts', 1],
+  ['unknown', 'changes', 0], ['diff failure', 'changes', 0],
+] as const)('opens a %s review path in the thread with one read per distinct file', async (state, route, reads) => {
+  api.prepend({ path: /\/changes$/, respond: () => {
+    if (state === 'unknown') return new Promise(() => {})
+    if (state === 'diff failure') return jsonResponse({ error: 'Offline' }, 503)
+    return jsonResponse({ files: state === 'changed' ? [{ path: 'src/a.ts' }] : [] })
+  } }, { path: /\/file-link/, respond: () => state === 'failure' ? jsonResponse({ error: 'Offline' }, 503) : jsonResponse({ type: 'file' }) })
+  draw({ thread: true })
+  await ready()
+  if (state !== 'unknown') await waitFor(() => expect(client.isFetching()).toBe(0))
+  await waitFor(() => expect(api.requests.filter(r => r.url.includes('/file-link'))).toHaveLength(reads))
+  expect(pathLink().title).toBe('Open file in the side pane')
+  fireEvent.click(pathLink())
+  expect(document.querySelector('output')!.textContent).toBe(`/tasks/${RUN}/${route}`)
+})
+
+it.each([true, false])('keeps the edit and native thread link for an unavailable file (removed: %s)', async removed => {
+  api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ files: [] }) },
+    { path: /\/file-link/, respond: () => jsonResponse({ type: 'unavailable', reason: 'Missing' }) })
+  draw({ thread: true, removed })
+  await ready()
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  fireEvent.click(choice(1, 'Return to agent'))
+  const link = pathLink()
+  expect(link.title).toBe('Open thread on GitHub')
+  expect(link.getAttribute('href')).toBe(`${PR_URL}#discussion_A1`)
+  expect(link.getAttribute('target')).toBe('_blank')
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  expect(fireEvent.click(link)).toBe(true)
+  expect(chosen(1)).toContain('Return to agent')
+  expect(api.requests.filter(r => r.url.includes('/file-link'))).toHaveLength(removed ? 0 : 1)
+})
+
+it('takes a review path to its stored change even after worktree removal', async () => {
+  const patch = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
+  api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ error: 'No worktree' }, 409) },
+    { path: /\/result\?/, respond: () => jsonResponse({
+      taskId: RUN, revision: 1, observedAt: TS, source: 'stored', status: RUN_STATUS.done, outcome: 'completed',
+      lastExecutionOutcome: 'completed', settled: true, partial: false,
+      workspace: { kind: 'owned', state: 'deleted', branch: 'review' }, summary: { state: 'unavailable', reason: 'no-assistant-output' },
+      head: { state: 'deleted', reason: 'missing', sha: HEAD }, artifacts: { state: 'available', items: [], truncated: false },
+      diff: { state: 'available', truncated: false, bytes: patch.length, patch, patchTruncated: false },
+    }) })
+  draw({ thread: true, removed: true })
+  await ready()
+  await waitFor(() => expect(api.requests.some(r => r.url.includes('/result?'))).toBe(true))
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  fireEvent.click(pathLink())
+  expect(document.querySelector('output')!.textContent).toBe(`/tasks/${RUN}/changes`)
+  expect(api.requests.some(r => r.url.includes('/file-link'))).toBe(false)
+})
+
+it('reads the diff once and each distinct missing file once for a review with many threads', async () => {
+  const threads = Array.from({ length: 9 }, (_, i) => thread(`T${i}`, { path: `src/${i % 3}.ts` }))
+  pull.threads = threads
+  api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ files: [{ path: 'src/0.ts' }] }) },
+    { path: /\/file-link/, respond: () => jsonResponse({ type: 'file' }) })
+  draw({ thread: true, input: { threads: threads.map(({ threadId }) => ({ threadId, recommendation: 'return' })) } })
+  await waitFor(() => expect(box(9).getByRole('link', { name: 'src/2.ts:3' })).toBeTruthy())
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  expect(api.requests.filter(r => r.url.endsWith('/changes'))).toHaveLength(1)
+  const reads = api.requests.filter(r => r.url.includes('/file-link')).map(r => new URL(r.url, 'http://localhost').searchParams.get('path'))
+  expect(reads.sort()).toEqual(['src/1.ts', 'src/2.ts'])
 })

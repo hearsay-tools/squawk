@@ -1,4 +1,5 @@
 // @vitest-environment jsdom -- one live form moves between three Session slots
+import { ThreadCardWrites, useThreadReply, ThreadWrites } from '@/components/thread-card-writes'
 import { useContext } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -7,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
+import { initHostContext } from '@/lib/host-context'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { createQueryClient } from '@/api/query-client'
@@ -58,13 +61,15 @@ function show(where: Parameters<typeof threadRight>[0], initial = run) {
   const view = (at: typeof where, task: ApiRun, offline = false) => <MemoryRouter>
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
-        <ThreadRightContext.Provider value={threadRight(at)}>
-          <ServerOfflineContext.Provider value={offline}>
-            <NeedsYouPaneContext.Provider value={pane}>
-              {at === whole ? <SupervisorCardStack run={task} host={{ needsYou: { key: 'page', cardId: null, clear: vi.fn() } }} /> : <Session run={task} />}
-            </NeedsYouPaneContext.Provider>
-          </ServerOfflineContext.Provider>
-        </ThreadRightContext.Provider>
+        <ThreadCardWrites projectId="cezarion" runId={task.id}>
+          <ThreadRightContext.Provider value={threadRight(at)}>
+            <ServerOfflineContext.Provider value={offline}>
+              <NeedsYouPaneContext.Provider value={pane}>
+                {at === whole ? <SupervisorCardStack run={task} host={{ needsYou: { key: 'page', cardId: null, clear: vi.fn() } }} /> : <Session run={task} />}
+              </NeedsYouPaneContext.Provider>
+            </ServerOfflineContext.Provider>
+          </ThreadRightContext.Provider>
+        </ThreadCardWrites>
         <Toaster />
       </ProjectScopeProvider>
     </QueryClientProvider>
@@ -146,7 +151,7 @@ async function submit() {
   routes = installApiRoutes([{ method: 'POST', path: /\/cards\//, respond: send }])
   fireEvent.click(document.querySelector('[data-action="card-submit"]')!)
   await waitFor(() => expect(send).toHaveBeenCalledOnce())
-  return () => act(async () => finish(jsonResponse({
+  return (response?: Response) => act(async () => finish(response ?? jsonResponse({
     submitted: true, resumed: false, resumeRefusal: 'no_session', card: { ...card, phase: cardPhaseSchema.enum.submitted },
   })))
 }
@@ -298,4 +303,81 @@ it('leaves the next task’s edits, focus and scroll alone after a late submit f
   expect(note().value).toBe('next task')
   expect(slot('action-view')?.scrollTop).toBe(18)
   expect(screen.queryByText(/could not resume/)).toBeNull()
+})
+
+const evidence = { ...column, side: 'changes', route: 'changes' } as const
+
+it('keeps a submit from the whole Needs you page busy beside evidence and shows a late refusal on the card', async () => {
+  const move = show(whole)
+  edit()
+  const finish = await submit()
+  move(evidence)
+  expect(note().disabled).toBe(true)
+  fireEvent.click(document.querySelector('[data-action="card-submit"]')!)
+  expect(routes?.requests.filter(request => request.method === 'POST')).toHaveLength(1)
+  await finish(jsonResponse({ error: 'Cannot send this note' }, 400))
+  expect(await screen.findByText(/Cannot send this note/)).toBeTruthy()
+  move(column)
+  expect(note().disabled).toBe(false)
+  expect(note().value).toBe('later')
+  expect(slot('column-panel')?.textContent).toContain('Cannot send this note')
+})
+
+it('places a late resume refusal from the whole page once at the current decision', async () => {
+  const move = show(whole)
+  const finish = await submit()
+  move(evidence)
+  await finish()
+  expect(slot('card-resume-notice')?.textContent).toContain('could not resume')
+  move(column, { ...run, cards: [] })
+  expect(screen.getAllByText(/could not resume/)).toHaveLength(1)
+  expect(slot('run-activity-dock')?.contains(slot('card-resume-notice'))).toBe(true)
+})
+
+it('keeps an ask answer busy across views and does not let the old page navigate on success', async () => {
+  let finish!: () => void
+  const send = () => new Promise<undefined>(resolve => { finish = () => resolve(undefined) })
+  const leave = vi.fn()
+  function Question({ page }: { page: boolean }) {
+    const host = useThreadReply({ replyDelivery: { mode: 'live', isPending: false, send }, onAnswered: page ? leave : undefined }, 'question')!
+    const accepted = useContext(ThreadWrites)?.accepted
+    return <button disabled={host.replyDelivery?.isPending} onClick={async () => {
+      await host.replyDelivery?.send('yes', undefined, 7)
+      host.onAnswered?.()
+    }}>{accepted?.has('ask:7') ? 'Sent' : 'Send'}</button>
+  }
+  const view = (page: boolean) => <ThreadCardWrites runId="run"><Question key={String(page)} page={page} /></ThreadCardWrites>
+  const { rerender } = render(view(true))
+  click(/^Send$/)
+  rerender(view(false))
+  expect(screen.getByText('Send').hasAttribute('disabled')).toBe(true)
+  await act(async () => finish())
+  expect(screen.getByText('Sent').hasAttribute('disabled')).toBe(false)
+  expect(leave).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('after a view change clears only the connection error on recovery (connection: %s)', async connection => {
+  initHostContext({ pathname: '/h/remote/' })
+  try {
+    function Question() {
+      const delivery = useThreadReply({ replyDelivery: {
+        mode: 'live', isPending: false, send: async () => 'Not delivered', isConnectionFailure: () => connection,
+      } }, 'question')!.replyDelivery!
+      return <button onClick={() => void delivery.send('yes')}>{delivery.error ?? 'Send'}</button>
+    }
+    const view = (key: string) => <ThreadCardWrites runId="run"><Question key={key} /></ThreadCardWrites>
+    const { rerender } = render(view('page'))
+    click(/^Send$/)
+    await screen.findByText('Not delivered')
+    rerender(view('dock'))
+    expect(screen.getByText('Not delivered')).toBeTruthy()
+    act(() => {
+      reportHostGatewayError('remote', 'host-unreachable')
+      reportHostConnected('remote')
+    })
+    expect(screen.getByText(connection ? 'Send' : 'Not delivered')).toBeTruthy()
+  } finally {
+    initHostContext({ pathname: '/' })
+    resetHostConnectionForTests()
+  }
 })

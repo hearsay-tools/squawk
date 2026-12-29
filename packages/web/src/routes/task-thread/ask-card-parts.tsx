@@ -1,3 +1,4 @@
+import { PaneNavigation } from './preview/decision-history'
 import { useId, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
 
@@ -124,7 +125,10 @@ export function PendingAskHeader({
   supervisorNotified?: boolean | undefined
 }) {
   const contextControl = contextHref !== undefined ? (
-    <ShowContextLink href={contextHref} attachmentCount={attachmentCount} compact={compact} className={compact ? 'ms-auto' : undefined} />
+    <>
+      <PaneNavigation><ShowContextLink href={contextHref} attachmentCount={attachmentCount} compact={compact} className={compact ? 'ms-auto' : undefined} /></PaneNavigation>
+      {onShowOrigin && !compact ? <ShowOriginLink onShowOrigin={onShowOrigin} /> : null}
+    </>
   ) : onShowOrigin && compact ? (
     // The long label does not fit the one-row phone header at 320 px: a short visible label
     // names it, since a phone has no hover tooltip (hearsay-tools/squawk#4912).

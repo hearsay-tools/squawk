@@ -404,3 +404,20 @@ describe('task page routes and saved values', () => {
     expect(readSidePane()).toBe(false)
   })
 })
+
+describe('decision evidence beside Session', () => {
+  it.each(['changes', 'files', 'preview', 'overview', 'commits', 'pr', 'issue', 'report', 'needs-you', 'reader'] as const)(
+    'keeps %s in the visit without saving the tab', route => {
+      const page = deriveTaskPage(input({ route, visit: 'live', savedSideTab: 'preview' }))
+      expect(page).toMatchObject({ main: 'session', side: route === 'reader' ? 'report' : route, switch: 'on', remember: null, redirect: false })
+    },
+  )
+
+  it.each([
+    { visit: 'expired', wide: true }, { visit: 'live', wide: false }, { visit: 'live', wide: true, report: false },
+  ] as const)('returns to Session without saving on $visit, wide=$wide, report=$report', change => {
+    expect(deriveTaskPage(input({ route: 'report', ...change }))).toMatchObject({
+      main: 'session', route: 'session', side: null, redirect: true, remember: null,
+    })
+  })
+})

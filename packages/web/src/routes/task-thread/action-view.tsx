@@ -1,3 +1,4 @@
+import { DecisionPullRequest, useDecisionRun } from './decision-links'
 import './action-view.css'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -18,12 +19,10 @@ import type { ThreadAsk } from './thread-state'
 
 /** The pull request a card names, as the shared reference chip. */
 export function CardPullRequestChip({ title, pr }: { title: string; pr: CardPullRequestIdentity }) {
-  return (
-    <ReferenceChip
-      taskTitle={title}
-      reference={{ kind: 'PR', number: pr.number, url: `https://${pr.host ?? DEFAULT_PULL_REQUEST_HOST}/${pr.owner}/${pr.repo}/pull/${pr.number}` }}
-    />
-  )
+  const run = useDecisionRun()
+  const url = `https://${pr.host ?? DEFAULT_PULL_REQUEST_HOST}/${pr.owner}/${pr.repo}/pull/${pr.number}`
+  const chip = <ReferenceChip taskTitle={title} reference={{ kind: 'PR', number: pr.number, url }} />
+  return run ? <DecisionPullRequest number={pr.number} url={url}>{chip}</DecisionPullRequest> : chip
 }
 
 function ActionCardLink({ card }: { card: SupervisorCard }) {

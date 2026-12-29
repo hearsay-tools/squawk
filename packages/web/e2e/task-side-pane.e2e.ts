@@ -7,8 +7,11 @@ import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { BAR_NEW_TASK, NEW_TASK_PANEL } from './desktop-bar.testkit'
+import { PANEL_PROMPT, waitForPanelPrompt } from './new-task-panel.testkit'
 import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
@@ -61,6 +64,10 @@ const AGENTS = randomUUID()
 /** A worktree on its own branch with three commits and an uncommitted file: Commits, Files and
  *  Changes have content, and Commit is offered (hearsay-tools/squawk#4729). */
 const GIT = randomUUID()
+const EVIDENCE = randomUUID()
+const MERGE = randomUUID()
+const APPROVE = randomUUID()
+const CHECK = randomUUID()
 /** Five linked items: PRs 128, 124 and 7 inline, PR 9 and issue 142 in the `+N` menu. */
 const ITEMS = randomUUID()
 const PR = 128
@@ -127,12 +134,26 @@ beforeAll(async () => {
   const source = join(root, 'side-pane-report.html')
   writeFileSync(source, '<!doctype html><title>Side pane report</title><main><h1>Side pane report</h1><p>Report body</p></main>')
   publication = publish(source, WALK)
+  const report = publish(source, EVIDENCE)
   writeFileSync(source, '<!doctype html><title>Linked items report</title><main><h1>Linked items report</h1></main>')
   itemsReport = publish(source, ITEMS)
   rmSync(source)
 
   const worktree = { ...served, worktreePath: project }
+  const continuation = { runner: 'claude', status: RUN_STATUS.done, steps: [
+    { id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: randomUUID() },
+  ] }
   seedRuns(project, [
+    run(EVIDENCE, { ...continuation, worktreePath: gitWorktree, branch: `cez/${GIT.slice(0, 8)}`, baseBranch: 'main', cards: [{
+      id: CHECK, createdByRunId: EVIDENCE, title: 'Verify the walk', kind: 'manual', authority: 'supervisor', blocking: false,
+      notify: 'while-open', phase: cardPhaseSchema.enum.open, createdAt: CREATED, updatedAt: CREATED, payload: {},
+      context: `Compare [Step two](src/step-2.ts) with [the readme](README.md) and ${report.markdown}`,
+    }] }),
+    run(MERGE, { ...worktree, status: RUN_STATUS.done, prNumber: PR, cards: [{
+      id: APPROVE, createdByRunId: MERGE, title: 'Merge the walk', kind: 'merge_pr', authority: 'operator', blocking: false,
+      notify: 'while-open', phase: cardPhaseSchema.enum.open, createdAt: CREATED, updatedAt: CREATED,
+      pr: { owner: 'mock', repo: 'repo', number: PR }, payload: { prNumber: PR, prUrl: `https://github.com/mock/repo/pull/${PR}` },
+    }] }),
     run(WALK, worktree),
     // A second task: it opens with the saved switch and side tab.
     run(FRESH, worktree),
@@ -150,9 +171,10 @@ beforeAll(async () => {
     }),
   ])
   seedTranscript(join(project, '.ai/squawk/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
-  for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT]) {
+  for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT, EVIDENCE, MERGE]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
     // A transcript taller than the pane, so Session has a scroll position to keep.
+    if (id === EVIDENCE) lines.push(...Array.from({ length: 800 }, (_, n) => `Entry ${n} of the paged session.`))
     if (id === ITEMS) lines.push(...Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long session.`))
     seedTranscript(join(project, '.ai/squawk/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
       seq: n + 1, ts: CREATED, type: 'item.completed', item: { kind: 'message', id: `${id}-message-${n}`, role: 'assistant', text },
@@ -638,6 +660,7 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
   it('sends a report the task does not have to /tasks/:id once the list has loaded, replacing the entry', () => {
     open(WALK, 1440)
     browser.goto(`${base}${path(WALK, `report/${randomUUID()}`)}`)
+    browser.waitForFunction(`document.body.innerText.includes('Report missing or deleted')`)
     expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
   })
 
@@ -919,5 +942,173 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
     browser.click(tab(GIT, 'commits'))
     expectPage({ path: path(GIT, 'commits'), current: ['commits'], main: 'commits', side: null, switch: null, saved: { pane: 'on', tab: 'files' } })
     browser.waitForFunction(`document.querySelectorAll('[data-slot="commit-row"]').length === 3`)
+  })
+})
+
+const item = `[data-card-id="${CHECK}"]`
+const changed = `${item} a[href*="step-2.ts"]`
+const readme = `${item} a[href*="README.md"]`
+const published = `${item} a[href*="artifact="]`
+const fileHeader = '[data-slot="diff-file"][data-path="src/step-2.ts"] [data-slot="diff-file-header"]'
+const untouched = { pane: null, tab: 'overview' }
+function focused(selector: string) {
+  expect(browser.waitForValue(`document.activeElement?.matches('${selector}')`)).toBe(true)
+}
+function visit() {
+  open(EVIDENCE, 1440, { tab: 'overview' })
+  browser.click(changed)
+  expectPage({ path: path(EVIDENCE, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: untouched })
+  focused(fileHeader)
+}
+function closed() {
+  expectPage({ path: path(EVIDENCE), current: ['session'], main: 'session', side: null, switch: 'false', saved: untouched })
+}
+
+describe('links in a decision', () => {
+  it('keeps the keyboard outline inside the pane and then the file header', () => {
+    open(EVIDENCE, 1440)
+    browser.waitForFunction(`document.querySelector('${changed}') !== null`)
+    browser.evaluate(`(() => {
+      const read = window.fetch
+      window.fetch = async (...args) => {
+        if (new URL(args[0].url ?? args[0], location.href).pathname.endsWith('/runs/${EVIDENCE}/changes')) {
+          window.fetch = read
+          await new Promise(resolve => { window.releaseChanges = resolve })
+        }
+        return read(...args)
+      }
+      document.querySelector('${changed}').focus()
+    })()`)
+    browser.press('Enter')
+    browser.waitForFunction(`typeof window.releaseChanges === 'function'`)
+    const outline = (selector: string) => {
+      focused(selector)
+      expect(waitForSettledSample(browser, `(() => {
+        const target = document.activeElement
+        const style = getComputedStyle(target)
+        const width = parseFloat(style.outlineWidth)
+        const reach = parseFloat(style.outlineOffset) + width
+        const box = target.getBoundingClientRect()
+        // Overflow clips at the padding edge. Keep fractional pixels at the split divider.
+        let room = Math.min(box.left, box.top, innerWidth - box.right, innerHeight - box.bottom)
+        for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+          const clip = getComputedStyle(parent)
+          const bounds = parent.getBoundingClientRect()
+          if (clip.overflowX !== 'visible') room = Math.min(room,
+            box.left - bounds.left - parseFloat(clip.borderLeftWidth), bounds.right - box.right - parseFloat(clip.borderRightWidth))
+          if (clip.overflowY !== 'visible') room = Math.min(room,
+            box.top - bounds.top - parseFloat(clip.borderTopWidth), bounds.bottom - box.bottom - parseFloat(clip.borderBottomWidth))
+        }
+        return {
+          focused: target.matches('${selector}'),
+          visible: style.outlineStyle !== 'none' && width > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)',
+          inside: reach <= room,
+        }
+      })()`)).toEqual({ focused: true, visible: true, inside: true })
+    }
+    outline('[data-slot="preview-pane"]')
+    browser.evaluate('window.releaseChanges()')
+    outline(fileHeader)
+    expect(waitForSettledSample(browser, `(() => {
+      const file = document.querySelector('${fileHeader}').closest('[data-slot="diff-file"]')
+      const pane = file.closest('[data-scroll-root]')
+      return Math.abs(file.getBoundingClientRect().top - pane.getBoundingClientRect().top) <= 1
+    })()`, aligned => aligned === true)).toBe(true)
+  })
+
+  it('moves focus to the file, the next file and the report, and back to the last link on switch close', () => {
+    visit()
+    browser.press(']')
+    browser.click(readme)
+    focused('[data-slot="file-preview-head"] [title="README.md"]')
+    browser.click(published)
+    browser.waitForFunction(`document.querySelector('${IN_PANE('report')} ${FRAME}') !== null`)
+    focused('[data-slot="report-bar"] h1')
+    browser.click(SWITCH)
+    closed()
+    focused(published)
+  })
+
+  it('focuses the task pull request and returns to the merge chip with Back', () => {
+    open(MERGE, 1440, { tab: 'overview' })
+    const chip = '[data-tab-id] [data-slot="pr-chip"]'
+    browser.click(chip)
+    focused('[data-slot="gh-description-card"] :is(h1,h2)')
+    browser.evaluate('history.back()')
+    expectPage({ path: path(MERGE), current: ['session'], main: 'session', side: null, switch: 'false', saved: untouched })
+    focused(chip)
+  })
+
+  it('keeps the visit through a commit row and Files query changes, then forgets it on reload', () => {
+    visit()
+    browser.click(tab(EVIDENCE, 'commits'))
+    const sha = browser.waitForValue<string>(`document.querySelector('${IN_PANE('commits')} [data-slot="commit-row"]:not([data-selected])')?.dataset.sha ?? null`)
+    browser.click(`${IN_PANE('commits')} [data-slot="commit-row"][data-sha="${sha}"]`)
+    expectPage({ path: path(EVIDENCE, `commits/${sha}`), current: ['commits'], main: 'session', side: 'commits', switch: 'true', saved: untouched })
+    browser.waitForFunction(`document.querySelector('${IN_PANE('commits')} [data-slot="task-commit-preview"][data-sha="${sha}"]') !== null`)
+    browser.click(tab(EVIDENCE, 'files'))
+    browser.click(`${IN_PANE('files')} [data-slot="files-file"][data-path="README.md"]`)
+    searchShown(browser, '?path=README.md')
+    expectPage({ path: path(EVIDENCE, 'files'), current: ['files'], main: 'session', side: 'files', switch: 'true', saved: untouched })
+    browser.evaluate(`document.documentElement.dataset.beforeReload = 'yes'; location.reload()`)
+    browser.waitForFunction(`!document.documentElement.dataset.beforeReload`)
+    closed()
+    browser.evaluate('history.back()')
+    closed()
+  })
+
+  it('does not reopen the visit on a round trip with J and K', () => {
+    visit()
+    const list = '[data-slot="thread-task-list"]'
+    const active = `${list} [data-slot="task-row"][data-active]`
+    // Finished follows Needs you, so the seeded decision has a destination for J.
+    browser.waitForFunction(`document.querySelector('${active}')?.dataset.runId === '${EVIDENCE}'
+      && document.querySelector('${list} [data-bucket="Finished"] [data-slot="task-row"]') !== null`)
+    browser.press('j')
+    // The address changes before the list binds J/K to the new row. The old Session can still be mounted.
+    browser.waitForFunction(`(() => {
+      const id = document.querySelector('${active}')?.dataset.runId
+      return !!id && id !== '${EVIDENCE}' && location.pathname === '${path('')}' + id
+        && document.querySelector('${SESSION}')?.closest('[data-route="task-thread"]')?.dataset.runId === id
+    })()`)
+    browser.press('k')
+    closed()
+  })
+
+  it('drops the visit when the New task panel takes its space', () => {
+    visit()
+    browser.click(BAR_NEW_TASK)
+    browser.waitForFunction(`document.querySelector('${NEW_TASK_PANEL}') !== null && document.querySelector('${DIVIDER}') === null`)
+    waitForPanelPrompt(browser)
+    expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${PANEL_PROMPT}')`)).toBe(true)
+    browser.press('Escape')
+    closed()
+  })
+
+  it('keeps a saved pane on, saves Files like a tab, and leaves focus on the switch', () => {
+    open(EVIDENCE, 1440, { pane: 'on', tab: 'overview' })
+    browser.click(readme)
+    focused('[data-slot="file-preview-head"] [title="README.md"]')
+    expectPage({ path: path(EVIDENCE, 'files'), current: ['files'], main: 'session', side: 'files', switch: 'true', saved: { pane: 'on', tab: 'files' } })
+    browser.click(SWITCH)
+    focused(SWITCH)
+  })
+
+  it('shows the card with the file, then the last answer closes the visit even in a paged session', () => {
+    visit()
+    const submit = `[data-slot="thread-dock"] ${item} [data-action="card-submit"]`
+    browser.recordLayout('decision with changed file', { decision: submit, file: fileHeader })
+    // Click can scroll its target. Check all three boxes together before it does.
+    expect(waitForSettledSample(browser, `['${item}', '${submit}', '${fileHeader}'].every(selector => {
+      const node = document.querySelector(selector)
+      if (!node?.checkVisibility()) return false
+      const { top, left, bottom, right, width, height } = node.getBoundingClientRect()
+      return width > 0 && height > 0 && top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth
+        && node.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+    })`)).toBe(true)
+    browser.click(submit)
+    closed()
+    focused(COMPOSER)
+    expect(browser.waitForValue(`document.querySelectorAll('${item}').length`, count => count === 0)).toBe(0)
   })
 })

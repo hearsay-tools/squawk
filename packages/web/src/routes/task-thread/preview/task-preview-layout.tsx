@@ -1,3 +1,7 @@
+import { useDecisionFocus } from './decision-focus'
+import { DecisionPane, useDecisionPane } from './decision-pane'
+import { PaneNavigation, VisitContext } from './decision-history'
+import { ThreadCardWrites } from '@/components/thread-card-writes'
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
 
@@ -105,10 +109,14 @@ export function TaskPreviewLayout() {
   const taskTabs = useCockpitTaskTabs(id ?? '', artifactId)
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const { items, available: needsYou } = needsYouState(run.data, run.isError)
-  const route = taskRouteTab(location.pathname)
+  const routed = taskRouteTab(location.pathname)
   const report = taskTabs.hasArtifact
-  const page = deriveTaskPage({ route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
+  const sessionPath = `/tasks/${id ?? ''}`
+  const evidence = useDecisionPane(sessionPath, wide, prefs.sidePane, run.data, run.dataUpdatedAt)
+  const route = routed === 'reader' && evidence.target ? 'report' : routed
+  const page = deriveTaskPage({ visit: evidence.state, route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
   const { layout, right } = useThreadRight(page)
+  useDecisionFocus(layout, sessionPath, page, evidence.visit !== null, evidence.target)
   useRememberThread(run, page, projectId, id)
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
@@ -116,12 +124,11 @@ export function TaskPreviewLayout() {
   // Overview keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
   const activityWidth = useTabPaneWidth('overview')
   const width = page.side === 'overview' ? activityWidth : pane
-  const sessionPath = `/tasks/${id ?? ''}`
-  const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
+  const navigation = useTaskNavigation(page, prefs, evidence, pane)
   const locked = boundedPage(page, location.pathname)
   useSessionLayoutOwner(locked)
   const revealRef = useRef<((path: string) => boolean) | null>(null)
-  const workbench = useWorkbench(page, wide, prefs, navigation.goSession, revealRef, run.data?.worktreePath)
+  const workbench = useWorkbench(page, wide, prefs, navigation.goSession, revealRef, run.data?.worktreePath, evidence.visit !== null)
   const enabled = previewAvailable(health.data)
 
   const livePreview = run.data && preview === true
@@ -131,23 +138,29 @@ export function TaskPreviewLayout() {
   const side = sidePaneContent(page, run.data, livePreview, revealRef, setNeedsYouSlot, location.pathname)
   const main = page.main === 'session' ? <SessionView /> : page.preview === 'main' ? <div data-slot="preview-page" className="h-full min-h-0">{livePreview}</div> : <Outlet />
   const reviewRun = run.data && showsReviewGate(run.data) && stripShows(page) ? run.data : undefined
-  return <NeedsYouPaneContext.Provider value={page.side === 'needs-you' ? needsYouSlot : null}>
-    <TaskHistoryProvider runId={page.route === 'reader' ? undefined : id}>
-      <SplitWorkbenchContext.Provider value={workbench}>
-        <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
-          <div ref={layout} data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
-            <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, taskTabs.tabGroups)} tabGroups={taskTabs.tabGroups} preview={preview === true} items={items} onSwitch={workbench.setOn}>
-              <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
-                <ThreadRightContext.Provider value={right}>{main}</ThreadRightContext.Provider>
-              </PreviewSplit>
-            </TaskHeaderFrame>
-            {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
-          </div>
-        </PreviewProvider>
-      </SplitWorkbenchContext.Provider>
-    </TaskHistoryProvider>
-    {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
-    </NeedsYouPaneContext.Provider>
+  return <DecisionPane.Provider value={evidence}>
+    <VisitContext.Provider value={evidence.visit}>
+      <NeedsYouPaneContext.Provider value={page.side === 'needs-you' ? needsYouSlot : null}>
+        <TaskHistoryProvider runId={page.route === 'reader' ? undefined : id}>
+          <SplitWorkbenchContext.Provider value={workbench}>
+            <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
+              <div ref={layout} data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
+                <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, taskTabs.tabGroups)} tabGroups={taskTabs.tabGroups} preview={preview === true} items={items} onSwitch={workbench.setOn}>
+                  <PreviewSplit kind={page.side} pane={<PaneNavigation>{side}</PaneNavigation>} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
+                    <ThreadCardWrites runId={id} projectId={projectId}>
+                      <ThreadRightContext.Provider value={right}>{main}</ThreadRightContext.Provider>
+                    </ThreadCardWrites>
+                  </PreviewSplit>
+                </TaskHeaderFrame>
+                {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
+              </div>
+            </PreviewProvider>
+          </SplitWorkbenchContext.Provider>
+        </TaskHistoryProvider>
+        {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
+      </NeedsYouPaneContext.Provider>
+    </VisitContext.Provider>
+  </DecisionPane.Provider>
 }
 
 /** Record the loaded thread once, not every refresh of its details or a redirecting layout. */
@@ -220,7 +233,8 @@ type SidePanePrefs = ReturnType<typeof useSidePanePrefs>
  * transition, so a move that also changes state runs in one too: the page never renders the new
  * state on the old route, which would unmount Session for one frame.
  */
-function useTaskNavigation(page: TaskPage, prefs: SidePanePrefs, sessionPath: string, pane: PreviewPaneState) {
+function useTaskNavigation(page: TaskPage, prefs: SidePanePrefs, evidence: ReturnType<typeof useDecisionPane>, pane: PreviewPaneState) {
+  const { session: sessionPath, visit, close } = evidence
   const navigate = useNavigate()
   const { remember, redirect, side, route } = page
   const { sideTab, setSideTab } = prefs
@@ -228,19 +242,19 @@ function useTaskNavigation(page: TaskPage, prefs: SidePanePrefs, sessionPath: st
     if (remember !== null && remember !== sideTab) setSideTab(remember)
   }, [remember, sideTab, setSideTab])
   useEffect(() => {
-    if (redirect) void navigate(sessionPath, { replace: true })
-  }, [redirect, navigate, sessionPath])
-  const goSession = useCallback(() => void navigate(sessionPath), [navigate, sessionPath])
+    if (redirect) close()
+  }, [redirect, close])
+  const goSession = useCallback(() => visit ? close() : void navigate(sessionPath), [visit, close, navigate, sessionPath])
   const { ask } = pane
   const openPreview = useCallback((request: PreviewOpenRequest) => startTransition(() => {
     ask(request)
-    if (route !== 'preview') void navigate(`${sessionPath}/preview`)
-  }), [ask, route, navigate, sessionPath])
+    if (route !== 'preview') void navigate(`${sessionPath}/preview`, { state: visit ? { decisionVisit: visit.id } : null })
+  }), [ask, route, navigate, sessionPath, visit])
   const closePreview = useCallback(() => startTransition(() => {
     // The side pane falls back to Changes; the whole page goes back to Session.
-    if (side === 'preview') setSideTab('changes')
+    if (!visit && side === 'preview') setSideTab('changes')
     goSession()
-  }), [side, setSideTab, goSession])
+  }), [side, setSideTab, goSession, visit])
   return { goSession, openPreview, closePreview }
 }
 
@@ -248,18 +262,18 @@ function useTaskNavigation(page: TaskPage, prefs: SidePanePrefs, sessionPath: st
  * The side pane's seam for the switch and the transcript's file links. Switch on: the URL does not
  * change, and Session comes in on the left. Switch off: Session alone at `/tasks/:id`.
  */
-function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSession: () => void, revealRef: RevealRef, worktreePath: string | undefined): SplitWorkbench {
+function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSession: () => void, revealRef: RevealRef, worktreePath: string | undefined, temporary: boolean): SplitWorkbench {
   const showing = page.side === 'changes'
   const { setSidePane } = prefs
   return useMemo<SplitWorkbench>(() => ({
     available: wide,
     showing,
     setOn: (on) => startTransition(() => {
-      setSidePane(on)
+      if (!temporary) setSidePane(on)
       if (!on) goSession()
     }),
     revealChange: (path) => showing && (revealRef.current?.(worktreeRelative(path, worktreePath)) ?? false),
-  }), [wide, showing, setSidePane, goSession, revealRef, worktreePath])
+  }), [wide, showing, setSidePane, goSession, revealRef, worktreePath, temporary])
 }
 
 /** The side tab's view. Changes, Commits, Files, Activity and a linked PR or issue scroll on their

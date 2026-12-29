@@ -154,7 +154,7 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
   const asks = pendingThreadAsk(history, currentThread, run)
   const sectionsAskId = asks.historyLoading ? undefined : (asks.pendingAskId ?? null)
   const pinnedAsk = useMemo(() => findPendingThreadAsk(currentThread, sectionsAskId), [currentThread, sectionsAskId])
-  const cards = useSessionCards(run, pinnedAsk, useRequestSessionReveal(run.id))
+  const cards = useSessionCards(run, pinnedAsk, useRequestSessionReveal(run.id), asks.historyLoading || history?.currentComplete === false)
   const interactive = mode !== 'inert'
   const { open, setOpen } = useActivityPopoverState(run.id, mode === 'popover')
   useBareKeys({ 'toggle-task-facts': mode === 'toggle' ? () => toggleFacts(facts) : undefined })

@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTaskDiff } from '@/routes/task-git/task-diff'
+import { useDecisionRun, useEvidence } from '@/routes/task-thread/decision-links'
+import { worktreeRemoved } from '@/routes/task-thread/preview/preview-state'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLinkIcon } from 'lucide-react'
 import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
@@ -16,7 +19,7 @@ import {
   type ReviewThreadRead,
   type ReviewThreadsCardInput,
 } from '@open-mercato/cezar-api-client/contract/review-threads'
-import { queryKeys, useCardThreads } from '@/api/queries'
+import { queryKeys, useCardThreads, useFileLink } from '@/api/queries'
 import { Avatar, Path, RelativeTime, Sha } from '@/components/data-primitives'
 import { BotIcon, PlusIcon, RefreshCwIcon } from '@/components/design-icons'
 import { SegmentedControl } from '@/components/facet-filter'
@@ -234,6 +237,35 @@ function ThreadFacts({ thread, forge, about }: { thread: ReviewThreadRead; forge
   return thread.state === 'read' ? <Comments thread={thread} forge={forge} about={about} /> : null
 }
 
+const ReviewDiff = createContext<ReturnType<typeof useTaskDiff> | null>(null)
+
+function ReviewPath({ path, thread, children }: { path: string; thread: string; children: ReactNode }) {
+  const run = useDecisionRun()!
+  const { changes, changesRefused, stored, files } = useContext(ReviewDiff)!
+  const known = changes.isSuccess || stored.available
+  const changed = known && Boolean(files?.some(file => file.path === path))
+  const removed = worktreeRemoved(run) || stored.workspaceDeleted
+  const lookup = known && !changed && !removed
+  const file = useFileLink(run.id, lookup ? path : null)
+  const previous = useRef(files)
+  useEffect(() => {
+    const updated = previous.current && previous.current !== files
+    previous.current = files
+    if (lookup && updated) void file.refetch({ cancelRefetch: false })
+  }, [lookup, files, file.refetch])
+  const noWorktree = removed && !changed && (changes.isSuccess || changesRefused) && !stored.pending && !stored.failed
+  const gone = noWorktree || (lookup && file.isSuccess && file.data.type === 'unavailable')
+  const { click } = useEvidence({ type: 'review', path, changed: known ? changed : undefined, thread })
+  return <a href={thread} title={gone ? 'Open thread on GitHub' : 'Open file in the side pane'} target="_blank" rel="noopener noreferrer" onClick={gone ? undefined : click}
+    className="min-w-0 text-link-foreground underline underline-offset-2 max-md:order-1 max-md:basis-full">{children}</a>
+}
+
+function ThreadPath({ read }: { read: Extract<ReviewThreadRead, { state: 'read' }> }) {
+  const value = read.line ? `${read.path}:${read.line}` : read.path
+  return useDecisionRun() ? <ReviewPath path={read.path} thread={read.comments[0]!.url}><Path wrap value={value} /></ReviewPath>
+    : <Path wrap value={value} className="min-w-0 text-muted-foreground max-md:order-1 max-md:basis-full" />
+}
+
 function ThreadHeading({ thread, forge, about }: { thread: ReviewThreadRead | undefined; forge: string; about: string }) {
   const read = thread?.state === 'read' ? thread : undefined
   return (
@@ -241,7 +273,7 @@ function ThreadHeading({ thread, forge, about }: { thread: ReviewThreadRead | un
       <h4 className="text-[13px] font-semibold whitespace-nowrap">{about}</h4>
       {read ? (
         <>
-          <Path wrap value={read.line ? `${read.path}:${read.line}` : read.path} className="min-w-0 text-muted-foreground max-md:order-1 max-md:basis-full" />
+          <ThreadPath read={read} />
           {read.isResolved ? <Pill dot="success" className="max-md:order-1">Resolved</Pill> : null}
           {read.isOutdated ? <Pill title="The code of this thread changed after it was written" className="max-md:order-1">Outdated</Pill> : null}
           <span className="ms-auto flex">
@@ -328,6 +360,7 @@ function ReviewThreadsCardView(props: ViewProps) {
   const address = { projectId, runId: run.id, hostId }
   const query = useCardThreads(address, card)
   const pull = query.data?.available ? query.data : undefined
+  const diff = useTaskDiff(run, Boolean(useDecisionRun() && pull))
   const current = pull && !busy && !query.isFetching && pull.sync?.status !== 'refreshing' ? pull : undefined
   useEffect(() => {
     for (const thread of current?.threads ?? []) followThread(thread, { values, setValue })
@@ -345,7 +378,7 @@ function ReviewThreadsCardView(props: ViewProps) {
       />
       {follows ? <CardNotice slot="review-threads-follows">{threads.length === 1 ? 'This thread' : 'These threads'} changed before you sent your choices, so the agent did nothing on {threads.length === 1 ? 'it' : 'them'}. Look again and choose.</CardNotice> : null}
       {pull ? <PullRequestNotices pull={pull} expected={expectedHeadSha} /> : null}
-      <ol className="flex min-w-0 flex-col gap-3">
+      <ReviewDiff.Provider value={diff}><ol className="flex min-w-0 flex-col gap-3">
         {threads.map((proposal, index) => (
           <Thread
             key={proposal.threadId}
@@ -357,7 +390,7 @@ function ReviewThreadsCardView(props: ViewProps) {
             props={props}
           />
         ))}
-      </ol>
+      </ol></ReviewDiff.Provider>
       {open.length > 0 ? <p data-slot="review-threads-open" role="status" className="text-xs text-muted-foreground">Choose for {open.length === 1 ? 'thread' : 'threads'} {open.join(', ')} before you send.</p> : null}
     </div>
   )

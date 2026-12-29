@@ -1,6 +1,6 @@
 /*
  * What the task page shows (hearsay-tools/squawk#4695): one pure function derives it from the
- * route, the two saved side-pane values, the viewport and the run. No component masks the result.
+ * route, saved pane and tab, temporary visit, available width and run.
  * The saved values belong to the browser you sit at, like the preview's stream quality, so no
  * config key and no `HSQ_*` flag. Storage that is absent, unreadable or hand-edited reads as off.
  */
@@ -22,7 +22,7 @@ export type LinkedItemTab = 'pr' | 'issue' | 'report'
 export type PaneTab = SideTab | 'needs-you' | LinkedItemTab
 
 /** The tab a task route names. `reader` is the full-screen reader of a worktree HTML file
- *  (`/tasks/:id/report?path=…`): not a tab, so it shows alone, with no header. */
+ *  (`/tasks/:id/report?path=…`): it shows alone unless opened as decision evidence. */
 export type TaskRouteTab = 'session' | PaneTab | 'reader'
 
 /** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
@@ -57,11 +57,13 @@ export function taskRouteTab(pathname: string): TaskRouteTab {
 
 export interface TaskPageInput {
   route: TaskRouteTab
+  /** A marked history entry needs its live, in-memory visit. */
+  visit?: 'live' | 'expired' | undefined
   /** `cez-side-pane` reads `on`. */
   sidePane: boolean
   /** `cez-side-tab` as stored: any string, or null. */
   savedSideTab: string | null
-  /** The viewport is 1280 px or wider. */
+  /** At least 1280 px remain outside the New task panel. */
   wide: boolean
   /** Preview can show: the run has a worktree and the host can preview. `undefined` while the run
    *  or the health payload loads. */
@@ -120,15 +122,21 @@ export function reportMissing(input: Pick<TaskPageInput, 'route' | 'report'>): b
   return input.route === 'report' && input.report === false
 }
 
-/** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
-export function deriveTaskPage(input: TaskPageInput): TaskPage {
-  const redirect = (input.route === 'preview' && input.preview === false)
-    || (input.route === 'needs-you' && input.needsYou === false)
+function shouldRedirect(input: TaskPageInput) {
+  const expired = input.visit === 'expired' || (input.visit === 'live' && !input.wide)
+  return expired || (input.route === 'preview' && input.preview === false)
+    || (!input.visit && input.route === 'needs-you' && input.needsYou === false)
     || reportMissing(input)
-  const route: TaskRouteTab = redirect ? 'session' : input.route
+}
+
+/** A temporary visit shows a pane without saving the tab (Thread §4, hearsay-tools/squawk#6155). */
+export function deriveTaskPage(input: TaskPageInput): TaskPage {
+  const redirect = shouldRedirect(input)
+  const temporary = input.visit === 'live' && !redirect
+  const route: TaskRouteTab = redirect ? 'session' : temporary && input.route === 'reader' ? 'report' : input.route
   const routeSide = isPaneTab(route) ? route : null
   const sideable = route !== 'reader'
-  const on = input.sidePane && input.wide && sideable
+  const on = (temporary || input.sidePane) && input.wide && sideable
   const side = on ? (routeSide ?? usableSideTab(input.savedSideTab, input.preview)) : null
   const main = on || route === 'session' ? 'session' : 'route'
   return {
@@ -136,9 +144,9 @@ export function deriveTaskPage(input: TaskPageInput): TaskPage {
     redirect,
     main,
     side,
-    switch: switchState(input, sideable),
+    switch: temporary ? 'on' : switchState(input, sideable),
     // Needs you and a linked item show in the side pane but never become the saved side tab.
-    remember: on && isSideTab(routeSide) ? routeSide : null,
+    remember: !temporary && on && isSideTab(routeSide) ? routeSide : null,
     preview: previewPlace(side, main, route),
   }
 }
