@@ -279,16 +279,25 @@ function ItemBody({
   }
   return (
     <>
-    <GithubSync sync={data.sync} retry={() => retry.mutate(queryKeys.githubItem(kind, number))} pending={retry.isPending} />
-    {hasPr && checksQuery.data?.sync?.status !== 'fresh' && <GithubSync label="Checks" sync={checksQuery.data?.sync} pending={checksQuery.isFetching}
-      retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })} />}
-    <ItemLoaded
-      run={run}
-      repo={repoBase}
-      item={data.item}
-      labelColors={data.labelColors}
-      checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
-    />
+      {/* Match the task inset plus GithubItemDetail's gutter without moving the card. */}
+      <div className={hasPr ? 'px-4.5 md:px-9' : undefined}>
+        <GithubSync sync={data.sync} retry={() => retry.mutate(queryKeys.githubItem(kind, number))} pending={retry.isPending} />
+        {hasPr && checksQuery.data?.sync?.status !== 'fresh' && (
+          <GithubSync
+            label="Checks"
+            sync={checksQuery.data?.sync}
+            pending={checksQuery.isFetching}
+            retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })}
+          />
+        )}
+      </div>
+      <ItemLoaded
+        run={run}
+        repo={repoBase}
+        item={data.item}
+        labelColors={data.labelColors}
+        checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
+      />
     </>
   )
 }

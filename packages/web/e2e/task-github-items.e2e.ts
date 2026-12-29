@@ -132,6 +132,43 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     }
   })
 
+  it.each([
+    { view: 'pane', width: 1440, height: 900 },
+    { view: 'page', width: 1440, height: 900 },
+    { view: 'phone', width: 360, height: 640 },
+  ])('aligns both sync lines with the PR card in the $view', async ({ view, width, height }) => {
+    const itemPath = `/github/items/pr/${PR}`
+    const item = await (await fetch(`${baseUrl}/api/v1${scoped(itemPath)}`)).json() as Record<string, unknown>
+    browser.setViewport(width, height)
+    browser.goto(`${baseUrl}${scoped(`/tasks/${runId}`)}`)
+    // Hold both lines on screen: fresh checks normally hide their own sync line.
+    browser.routeJson(`*${itemPath}`, { ...item, sync: { status: 'fresh', syncedAt: new Date().toISOString() } })
+    browser.routeJson('*/github/checks?*', { available: true, checks: {}, sync: { status: 'refreshing' } })
+    try {
+      if (view === 'pane') browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
+      browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/pr/${PR}`)}`)
+      for (const theme of ['light', 'dark']) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+        const edges = waitForSettledSample<{ card: number; lines: number[]; pane: boolean }>(browser, `(() => {
+          const page = document.querySelector('[data-route="task-github-item"]')
+          const card = page?.querySelector('[data-slot="gh-description-card"]')
+          if (!card || !card.checkVisibility()) return null
+          const lines = [...page.querySelectorAll('[role="status"]')].filter(el =>
+            el.checkVisibility() && /^(Synced |Checks)/.test(el.textContent))
+          if (lines.length < 2) return null
+          return { card: card.getBoundingClientRect().left, lines: lines.map(el => el.getBoundingClientRect().left),
+            pane: !!card.closest('[data-slot="side-pane"]') }
+        })()`)
+        expect(edges.pane).toBe(view === 'pane')
+        expect(edges.lines).toEqual([edges.card, edges.card])
+      }
+    } finally {
+      browser.unroute(`*${itemPath}`)
+      browser.unroute('*/github/checks?*')
+      browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
+    }
+  })
+
   it('the Session activity PR chip opens the PR tab with its merge box, and the issue tab shows the issue body', () => {
     browser.setViewport(1440, 900)
     const active = openPrFromChip('usage')
