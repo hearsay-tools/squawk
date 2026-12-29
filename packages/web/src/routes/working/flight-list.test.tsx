@@ -10,7 +10,8 @@ import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-fact
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { iso, NOW, project, run, RUN_STATUS } from './activity.testkit'
 import { FlightList } from './flight-list'
-import { projectFlights, workspaceFlights, type Flight } from './flight-model'
+import { useServerNow } from './use-server-now'
+import { flightRows, projectFlights, workspaceFlights, type Flight } from './flight-model'
 
 const a = toRunSummary(makeRunRecord({ id: 'a', title: 'Port the client', startedAt: iso(-500_000), status: RUN_STATUS.running }))
 const b = { ...a, id: 'b', title: 'Add a route', startedAt: iso(-400_000) }
@@ -22,9 +23,14 @@ const flights = projectFlights('p', [a, b], data)
 const CLIENT = NOW + 900_000
 
 const onRender = vi.fn()
+function TimedList({ rows, total }: { rows: Flight[]; total: number }) {
+  const now = useServerNow(iso(0), CLIENT, rows)
+  return <FlightList rows={flightRows(rows, now)} total={total} />
+}
+
 function show(rows: Flight[], total = rows.length) {
   return render(<MemoryRouter><Routes>
-    <Route path="/" element={<Profiler id="list" onRender={onRender}><FlightList flights={rows} total={total} generatedAt={iso(0)} receivedAt={CLIENT} /></Profiler>} />
+    <Route path="/" element={<Profiler id="list" onRender={onRender}><TimedList rows={rows} total={total} /></Profiler>} />
     <Route path="/p/p/tasks/a" element={<div>Thread</div>} />
     <Route path="/p/p/needs-you" element={<div>Actions</div>} />
   </Routes></MemoryRouter>)

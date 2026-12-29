@@ -12,7 +12,12 @@ import { useActivityAvailability } from '@/lib/capabilities'
 import { scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
 import { FlightList } from './flight-list'
-import type { Flight } from './flight-model'
+import { usePageWidth } from '@/lib/use-page-width'
+import { flightRows, type Flight } from './flight-model'
+import type { flightGroup } from './flight-group'
+import { flightLayout } from './flight-layout'
+import { FlightScope } from './flight-scope'
+import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
 
 const ALL_PROJECTS = ''
@@ -54,6 +59,7 @@ export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
 }
 
 interface FlightPageProps {
+  group: ReturnType<typeof flightGroup>
   projectId: string | null
   name: string
   newTaskProject: string | null | undefined
@@ -115,9 +121,11 @@ function incompleteRead({ pending, failed, unread, data }: FlightPageProps) {
 }
 
 export function FlightPage(props: FlightPageProps) {
-  const { projectId, name, newTaskProject, data, all, visible, unread } = props
-  const { activity, snapshot } = data
-  const flights = data.offline ? visible.map(row => ({ ...row, live: undefined })) : visible
+  const { projectId, name, newTaskProject, data, all, group, unread } = props
+  const page = usePageWidth()
+  const grouped = group.members.size > 0
+  const visible = props.visible.filter(row => !grouped || (!row.global?.hostId && group.members.has(row.key)))
+  const { snapshot } = data
   const local = all.filter(row => !row.global?.hostId)
   const incomplete = incompleteRead(props)
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
@@ -135,15 +143,42 @@ export function FlightPage(props: FlightPageProps) {
     fullWidthActionsOnMobile: true,
   })
   return (
-    <BoardPage route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
+    <BoardPage rootRef={page.ref} route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
       density={pageShellDensity(visible.length)} bodyClassName="gap-2 md:gap-3.5" rootProps={{ 'data-filter-details': props.details }}>
       {props.children}
       {data.offline
         ? <p data-slot="last-known" className="text-sm font-medium text-muted-foreground">Last known tasks in flight</p>
         : <Notices props={props} notice={notice} />}
-      {visible.length > 0 && <FlightList flights={flights} total={all.length} generatedAt={snapshot?.generatedAt} receivedAt={activity.dataUpdatedAt} />}
-      {!visible.length && !props.otherResults && (!incomplete || (props.filtered && all.length > 0)) && <Empty {...props} />}
-      {props.extra}
+      <FlightBoard key={projectId ?? ''} props={props} visible={visible} wide={page.width >= 1100} />
     </BoardPage>
   )
+}
+
+function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible: Flight[]; wide: boolean }) {
+  const { all, group, data } = props
+  const grouped = group.members.size > 0
+  const incomplete = incompleteRead(props)
+  const { activity, snapshot } = data
+  const now = useServerNow(snapshot?.generatedAt, activity.dataUpdatedAt, all)
+  const keys = new Set(visible.map(row => row.key))
+  const flights = data.offline ? all.map(row => ({ ...row, live: undefined })) : all
+  const ordered = flightRows(flights, now)
+  const rows = ordered.filter(row => keys.has(row.key))
+  const dial = wide && snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable))
+  return <>
+    {grouped && <Button className="self-start" size="sm" variant="outline" onClick={() => group.show([])}>
+      Clear group · {rows.length} ×
+    </Button>}
+    <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1">
+        {rows.length > 0 && <FlightList rows={rows} total={all.length} />}
+        {!rows.length && (grouped || !props.otherResults) && (!incomplete || grouped || (props.filtered && all.length > 0)) &&
+          <Empty {...props} filtered={grouped || props.filtered} clear={() => { group.show([]); props.clear() }} />}
+        {!grouped && props.extra}
+      </div>
+      {dial && <FlightScope layout={flightLayout(rows, now, 400)} onActivate={members => {
+        if (members.length > 1) group.show(members)
+      }} />}
+    </div>
+  </>
 }

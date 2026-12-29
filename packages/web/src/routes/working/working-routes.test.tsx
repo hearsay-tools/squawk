@@ -593,3 +593,61 @@ describe('Workspace count lifecycle', () => {
     expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('2')
   })
 })
+
+describe('In flight scope and group address', () => {
+  function pageWidth(width: number) {
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 900))
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it('plots only visible live rows from a page width of 1100 and keeps an empty group clearable', async () => {
+    pageWidth(1100)
+    serve()
+    renderWorking('/working?flight=alpha/a1&flight=gamma/gone')
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    await within(dial).findByRole('button', { name: /Porting upstream SSE/ })
+    expect(within(dial).getAllByRole('button')).toHaveLength(1)
+    const input = screen.getByLabelText('Search working tasks across projects')
+    fireEvent.change(input, { target: { value: 'verdict' } })
+    await screen.findByText('No matching tasks')
+    expect(within(dial).queryByRole('button')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    await within(dial).findByRole('button', { name: /Adding verdict schema/ })
+    expect(within(dial).getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('narrows the list to a group of live tasks and restores the other rows', async () => {
+    pageWidth(1400)
+    const tasks = Array.from({ length: 6 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}` }))
+    const indexRuns = tasks.map(t => ({ ...INDEX_RUNS[0]!, id: t.runId, title: t.title, titleSummary: t.title }))
+    serve({ indexRuns: [...indexRuns, INDEX_RUNS[1]], body: snapshot(project({ projectId: 'alpha', tasks })) })
+    renderWorking()
+    const [group] = await screen.findAllByRole('button', { name: /tasks: Title/ })
+    const members = group!.getAttribute('aria-label')!.match(/Title \d/g)!
+    expect(screen.getByRole('link', { name: G1.title })).toBeTruthy()
+    fireEvent.click(group!)
+    await screen.findByRole('button', { name: /Clear group/ })
+    expect(screen.queryByRole('link', { name: G1.title })).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="flight-title"]')].map(link => link.textContent)).toEqual(members)
+    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    await screen.findByRole('link', { name: G1.title })
+  })
+
+  it('keeps the project group on a narrow page and omits the dial', async () => {
+    pageWidth(1099)
+    serve()
+    renderWorking('/p/alpha/working?flight=alpha/gone')
+    await screen.findByText('No matching tasks')
+    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
+  })
+
+  it('does not draw a scope without live data even when there is room', async () => {
+    pageWidth(1440)
+    serve({ capabilities: WITHOUT_ACTIVITY })
+    renderWorking('/working', { health: WITHOUT_ACTIVITY })
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
+  })
+})

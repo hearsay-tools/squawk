@@ -7,8 +7,7 @@ import { hostTaskHref } from '@/lib/host-context'
 import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
 import { scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
-import { FLIGHT_GROUPS, flightRows, type Flight, type FlightRow } from './flight-model'
-import { useServerNow } from './use-server-now'
+import { FLIGHT_GROUPS, type FlightRow } from './flight-model'
 import './flight-list.css'
 
 const STAGES = taskStageSchema.options
@@ -98,16 +97,7 @@ function Group({ rows, group, dense }: { rows: FlightRow[]; group: FlightRow['gr
   )
 }
 
-interface FlightListProps {
-  flights: readonly Flight[]
-  total: number
-  generatedAt: string | undefined
-  receivedAt: number
-}
-
-export function FlightList({ flights, total, generatedAt, receivedAt }: FlightListProps) {
-  const now = useServerNow(generatedAt, receivedAt, flights)
-  const rows = flightRows(flights, now)
+export function FlightList({ rows, total }: { rows: FlightRow[]; total: number }) {
   const dense = total > 12
   return (
     <div data-slot="flight-list" data-dense={dense} className="min-w-0 space-y-5">

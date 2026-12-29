@@ -8,6 +8,7 @@ import { HostIndexStatusStrip, HostSearchMoreMatches, defaultNewTaskProject } fr
 import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import { workspaceFlights } from './flight-model'
+import { flightGroup } from './flight-group'
 import { FlightPage, useFlightData } from './flight-page'
 
 type Workspace = ReturnType<typeof useWorkspaceTasksBootstrap>
@@ -56,7 +57,7 @@ export function WorkspaceWorkingRoute() {
   const extra = remote.extraSearchHits.filter(hit => isWorkingRoot(hit.run))
   const origin = filters.origin ?? 'all'
   return (
-    <FlightPage projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
+    <FlightPage group={flightGroup(workspace.searchParams, workspace.writeSearchParams)} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
       all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}

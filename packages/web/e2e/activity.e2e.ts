@@ -259,6 +259,7 @@ describe('In flight', () => {
         import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { MemoryRouter } from 'react-router';
+        import { flightRows } from '../../src/routes/working/flight-model';
         import { FlightList } from '../../src/routes/working/flight-list';
         import '../../src/styles/index.css';
         const now = Date.now();
@@ -271,7 +272,7 @@ describe('In flight', () => {
             live: { lastOutputAt: ago(age), stage: ['plan', 'build', 'verify', 'deliver'][step] } };
         });
         createRoot(document.getElementById('root')).render(<MemoryRouter><div className="p-4 bg-background text-foreground">
-          <FlightList flights={flights} total={flights.length} generatedAt={ago(0)} receivedAt={now}/>
+          <FlightList rows={flightRows(flights, now)} total={flights.length}/>
         </div></MemoryRouter>);`,
     })
     try {
