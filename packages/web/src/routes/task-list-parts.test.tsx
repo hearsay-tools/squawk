@@ -1,9 +1,10 @@
+import { PageShellHeader } from '@/components/page-shell'
 import { unifiedTableColumns } from '@/lib/task-columns'
-import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { TaskControlStrip, TaskColumnsPopover, taskListHeader, useTaskHeaderScope } from './task-list-parts'
 
 afterEach(cleanup)
@@ -51,12 +52,11 @@ describe('TaskControlStrip search clear button', () => {
 })
 
 it('counts a task search as nothing to lose', () => {
-  const stop = trackTyping()
+  onTestFinished(trackTyping())
   render(<Harness initial="" />)
   fireEvent.input(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'deploy' } })
   expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy()
   expect(hasUnsavedPageInput()).toBe(false)
-  stop()
 })
 
 describe('TaskColumnsPopover', () => {
@@ -81,10 +81,10 @@ describe('TaskColumnsPopover', () => {
 describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
   it('mounts the archive status row when the scope is ready', () => {
     const header = taskListHeader({ ready: true, status: <span>Archived 2</span> })
-    expect(Object.keys(header)).toEqual(['headerExtra'])
-    render(<>{header.headerExtra}</>)
-    expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('Archived 2')
-    expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
+    render(<PageShellHeader title="Finished" {...header} />)
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByRole('heading', { level: 1, name: 'Finished' })).not.toBeNull()
+    expect(banner.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('Archived 2')
   })
 
   it("holds a placeholder of the row's height instead of the archive status while the scope is pending", () => {
