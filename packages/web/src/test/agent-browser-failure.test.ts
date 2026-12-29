@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { chmodSync, existsSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
@@ -433,10 +433,20 @@ describe('AgentBrowser failure bundles (#408)', () => {
     expect(lastAttachedBrowser()).toBeNull()
   })
 
-  it('the bundle root falls back to .ai/qa/failures under the repo root', () => {
+  it('the bundle root falls back to .ai/qa/failures under the repo root', ({ onTestFinished }) => {
     const { browser } = open()
     const root = join(import.meta.dirname, '../../../../.ai/qa/failures')
-    mkdirSync(root, { recursive: true })
+    if (mkdirSync(root, { recursive: true })) {
+      onTestFinished(() => {
+        // The disposable spec is gone. Another capture may have claimed or removed the root.
+        try {
+          rmdirSync(root)
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException
+          if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') throw error
+        }
+      })
+    }
     // Reserve a spec of our own: quick-list may hold evidence from a real browser run.
     using specDir = mkdtempDisposableSync(join(root, 'fallback-'))
     configureFailureCapture({ root: undefined })
