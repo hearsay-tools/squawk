@@ -11,6 +11,7 @@ import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { BAR_NEW_TASK, NEW_TASK_PANEL } from './desktop-bar.testkit'
+import { PANEL_PROMPT, waitForPanelPrompt } from './new-task-panel.testkit'
 import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
@@ -1057,6 +1058,8 @@ describe('links in a decision', () => {
     visit()
     browser.click(BAR_NEW_TASK)
     browser.waitForFunction(`document.querySelector('${NEW_TASK_PANEL}') !== null && document.querySelector('${DIVIDER}') === null`)
+    waitForPanelPrompt(browser)
+    expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${PANEL_PROMPT}')`)).toBe(true)
     browser.press('Escape')
     closed()
   })
@@ -1074,6 +1077,14 @@ describe('links in a decision', () => {
     visit()
     const submit = `[data-slot="thread-dock"] ${item} [data-action="card-submit"]`
     browser.recordLayout('decision with changed file', { decision: submit, file: fileHeader })
+    // Click can scroll its target. Check all three boxes together before it does.
+    expect(waitForSettledSample(browser, `['${item}', '${submit}', '${fileHeader}'].every(selector => {
+      const node = document.querySelector(selector)
+      if (!node?.checkVisibility()) return false
+      const { top, left, bottom, right, width, height } = node.getBoundingClientRect()
+      return width > 0 && height > 0 && top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth
+        && node.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+    })`)).toBe(true)
     browser.click(submit)
     closed()
     focused(COMPOSER)
