@@ -144,7 +144,7 @@ function SidePaneSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean)
       variant="ghost"
       size="icon-sm"
       data-slot="side-pane-switch"
-      className={cn(on && 'bg-muted text-accent-text')}
+      className={cn(on && 'bg-muted text-accent-text pointer-hover:text-accent-text')}
       aria-pressed={on}
       aria-label="Side pane"
       title={on ? 'Show Session alone' : 'Show Session beside this tab'}
