@@ -436,3 +436,25 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     )
   })
 })
+
+it('waits for history before showing a dock but can show a known card in the column', () => {
+  const task = taskRun()
+  const run = taskRun({ cards: [{
+    id: 'todo', kind: 'manual', authority: 'supervisor', title: 'Review import',
+    payload: {}, blocking: true, notify: 'while-open', phase: WAIT_PHASE.open,
+    createdAt: task.createdAt, updatedAt: task.createdAt, createdByRunId: task.id,
+  }] })
+  const pending = history([], { isPending: true, currentComplete: false })
+  const loading = (width: number) => page(
+    <SessionHeaderHarness run={run}>
+      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width, choice: null })}>
+        <ThreadView run={run} thread={reduceThread([])} history={pending} />
+      </ThreadRightContext.Provider>
+    </SessionHeaderHarness>, '/tasks/r1')
+  const frame = render(loading(390))
+  expect(document.querySelector('[data-slot="supervisor-card-stack"]')).toBeNull()
+  frame.rerender(loading(1187))
+  expect(document.querySelector('[data-slot="supervisor-card-stack"]')).toBeNull()
+  frame.rerender(loading(1188))
+  expect(view()?.textContent).toContain('Review import')
+})

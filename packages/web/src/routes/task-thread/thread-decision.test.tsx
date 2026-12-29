@@ -156,3 +156,12 @@ it('keeps the toast on the whole Needs you page', async () => {
   expect(await screen.findByText(/could not resume/)).toBeTruthy()
   expect(slot('card-resume-notice')).toBeNull()
 })
+
+it('toasts a late refusal once when Session has unmounted', async () => {
+  const move = show(column)
+  const finish = await submit()
+  move(whole)
+  await finish()
+  expect(await screen.findAllByText(/could not resume/)).toHaveLength(1)
+  expect(slot('card-resume-notice')).toBeNull()
+})

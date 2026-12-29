@@ -78,7 +78,7 @@ function FrameHeader({ failed, fold, tower, kind, since, blocking, position, cou
         <DecisionTime since={since} failed={failed} />
         {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
         {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
-        {fold ? <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={fold}>Fold</Button> : null}
+        {fold ? <Button type="button" size="sm" variant="ghost" className={position > 0 && count > 1 ? undefined : 'ms-auto'} onClick={fold}>Fold</Button> : null}
       </div>
       {fold ? null : <>
         <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>

@@ -176,7 +176,7 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
       />
       <div data-slot="thread-workspace" data-decision={cards.column.panel ? 'open' : undefined}>
         <div data-slot="thread-main">
-          {pending ? <><ThreadLoadingState />{cards.dock}</> : (
+          {pending ? <ThreadLoadingState /> : (
             <Conversation {...content} {...{ asks, sectionsAskId, history, viewportRef, navigationRef, cards }} />
           )}
         </div>

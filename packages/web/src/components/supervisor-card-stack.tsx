@@ -1,5 +1,5 @@
 import { useStartDecisionWrite } from '@/lib/decision-write'
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
@@ -259,7 +259,10 @@ export function useCardControls({
   const [changed, setChanged] = useState<Record<string, true>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
   const noticePlace = useRef(notice)
-  noticePlace.current = notice
+  useLayoutEffect(() => {
+    noticePlace.current = notice
+    return () => { noticePlace.current = 'toast' }
+  }, [notice])
   const activeRunIdRef = useRef(run.id)
   activeRunIdRef.current = run.id
 
