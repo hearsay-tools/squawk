@@ -393,6 +393,7 @@ describe('a start before the answer', () => {
   it.each([
     ['workflow', { workflows: [WORKFLOWS.workflows[0]!], issues: [] }, WORKFLOWS.workflows[1]!.name],
     ['access of the workflow', { workflows: [WORKFLOWS.workflows[0]!, { ...WORKFLOWS.workflows[1]!, allowWorkers: false }], issues: [] }, WORKFLOWS.workflows[1]!.name],
+    ['delegation of the workflow', { workflows: [WORKFLOWS.workflows[0]!, { ...WORKFLOWS.workflows[1]!, spawnGrant: { kinds: ['shared'], live: 1 } }], issues: [] }, WORKFLOWS.workflows[1]!.name],
   ])('is cancelled when the answer changes the shown %s', async (_name, workflows, ref) => {
     saveDraft({ source: { source: 'workflow', ref } })
     const answer = heldJson(workflows)

@@ -16,7 +16,7 @@ import {
   useWorkflows,
   useWorkspaceConfig,
 } from '@/api/queries'
-import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
+import type { AttachmentInput, Runner, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
@@ -1083,6 +1083,10 @@ export const isAccountPending = (draft: NewTaskDraft, { accountsSettled }: Accou
 /** The account that the user chose, and the default account of the project. */
 export const shownAccounts = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) =>
   [isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile, accounts.repoAccount?.[displayRunner]]
+
+/** The base branch, and the delegation that the workflow brings. */
+export const shownRunFacts = (repo: { baseBranch: string | null } | undefined, workflow: Pick<WorkflowDef, 'spawnGrant'> | undefined) =>
+  [repo?.baseBranch, workflow?.spawnGrant]
 
 /**
  * A press of Start before the workflows, the saved settings or the chosen account have loaded
