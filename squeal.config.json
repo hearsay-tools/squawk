@@ -534,7 +534,7 @@
       "package.json"
     ],
     "scripts/test-env-inputs.test.mjs": ["squeal.config.json"],
-    ".github/scripts/ci-squeal-results.workflow.test.cjs": ["squeal.config.json"],
+    ".github/scripts/ci-squeal-results.workflow.test.cjs": ["squeal.config.json", ".node-version"],
     "packages/cezar/src/test-home-runners.test.ts": ["squeal.config.json"],
     "scripts/test-inputs.test.mjs": [
       "squeal.config.json",
