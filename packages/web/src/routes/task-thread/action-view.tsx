@@ -16,6 +16,7 @@ import { AskContext } from './ask-card'
 import { firstAnswerControl } from './pending-ask-navigation'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
+import { useAnswersBelow } from './use-answers-below'
 
 /** The pull request a card names, as the shared reference chip. */
 export function CardPullRequestChip({ title, pr }: { title: string; pr: CardPullRequestIdentity }) {
@@ -126,6 +127,7 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
   const [showJump, setShowJump] = useState(false)
   const column = Boolean(frame?.fold)
   const targetId = tab.kind === 'todo' ? linkedCardId : null
+  useAnswersBelow(viewRef, column)
 
   useLayoutEffect(() => {
     const view = viewRef.current

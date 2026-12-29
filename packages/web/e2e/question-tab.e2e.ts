@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { assistantWidthExpression } from './transcript-measurements'
-import { waitForStatus } from './poll'
+import { pollFor, waitForStatus } from './poll'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
@@ -418,13 +418,101 @@ describe('decisions beside Session', () => {
     shootBothThemes(`column-${name}-1440`)
   })
 
+  it.each([[SHORT, 'one-decision'], [MIXED, 'second-decision']] as const)('fades the answers behind the buttons until the end of the list: %s', (id, name) => {
+    const scroller = `${COLUMN} [data-slot="action-view"]`
+    const state = () => waitForSettledSample(browser, `(() => {
+      const view = document.querySelector('${scroller}'), panel = document.querySelector('${COLUMN}').getBoundingClientRect();
+      const footer = view.querySelector('[data-slot="ask-footer"]'), box = footer.getBoundingClientRect();
+      const last = [...view.querySelectorAll('[role="option"]')].at(-1).getBoundingClientRect();
+      return { fade: getComputedStyle(footer, '::before').content !== 'none', hidden: last.bottom > box.top + 1, buttons: box.top > panel.top && box.bottom <= panel.bottom };
+    })()`)
+    const more = { fade: true, hidden: true, buttons: true }, end = { fade: false, hidden: false, buttons: true }
+    open(id, 1440, 900)
+    expectOneQuestion('column')
+    expect(state()).toEqual(more)
+    shootBothThemes(`column-more-${name}-1440`)
+    browser.evaluate(`document.querySelector('${scroller}').scrollTop = 1e6`)
+    expect(state()).toEqual(end)
+    shootBothThemes(`column-end-${name}-1440`)
+    browser.evaluate(`document.querySelector('${scroller}').scrollTop = 0`)
+    expect(state()).toEqual(more)
+    if (id !== SHORT) return
+    // Only the height of the card changes here: the list neither scrolls nor changes.
+    browser.setViewport(1440, 1400)
+    expect(state()).toEqual(end)
+    browser.setViewport(1440, 900)
+    expect(state()).toEqual(more)
+  })
+
+  it('keeps the marked answer above the fade', () => {
+    open(SHORT, 1440, 900)
+    expectOneQuestion('column')
+    browser.evaluate(`document.querySelector('${COLUMN} [data-slot="ask-options"]').focus({ preventScroll: true })`)
+    for (let index = 0; index < 4; index += 1) {
+      browser.press('ArrowDown')
+      expect(waitForSettledSample(browser, `(() => {
+        const footer = document.querySelector('${COLUMN} [data-slot="ask-footer"]'), list = document.querySelector('${COLUMN} [data-slot="ask-options"]');
+        const marked = document.getElementById(list.getAttribute('aria-activedescendant'));
+        const fade = getComputedStyle(footer, '::before');
+        const top = footer.getBoundingClientRect().top - (fade.content === 'none' ? 0 : parseFloat(fade.height));
+        return { index: [...list.querySelectorAll('[role="option"]')].indexOf(marked), clear: marked.getBoundingClientRect().bottom <= top + 1 };
+      })()`)).toEqual({ index, clear: true })
+    }
+  })
+
+  it('leaves a marked answer that was scrolled away when the card gets less height', () => {
+    open(SHORT, 1440, 640)
+    expectOneQuestion('column')
+    browser.evaluate(`document.querySelector('${COLUMN} [data-slot="ask-options"]').focus({ preventScroll: true })`)
+    browser.press('ArrowDown')
+    const marked = (height: number) => {
+      browser.setViewport(1440, height)
+      return waitForSettledSample(browser, `(() => {
+        const view = document.querySelector('${COLUMN} [data-slot="action-view"]'), first = view.querySelector('[role="option"]');
+        const list = view.querySelector('[data-slot="ask-options"]');
+        return { marked: list.getAttribute('aria-activedescendant') === first.id, away: first.getBoundingClientRect().top < view.getBoundingClientRect().top };
+      })()`)
+    }
+    expect(marked(640)).toEqual({ marked: true, away: false })
+    browser.evaluate(`document.querySelector('${COLUMN} [data-slot="action-view"]').scrollTop = 1e6`)
+    expect(marked(640)).toEqual({ marked: true, away: true })
+    expect(marked(560)).toEqual({ marked: true, away: true })
+  })
+
+  it('keeps a focused answer above the fade when the card moves to the column and gets less height', async () => {
+    open(SHORT, 1404, 900)
+    expectOneQuestion('dock')
+    const card = '[data-slot="ask-card"][data-resolved="false"]'
+    const answer = '[data-slot="ask-options"] ~ * textarea'
+    // The open comment keeps content below the answer, so the fade stays on.
+    await pollFor(() => {
+      if (!browser.evaluate(`!!document.querySelector('${card} [data-slot="ask-additional-comment"]')`)) browser.click(`${card} [data-slot="ask-add-comment"]`)
+      if (browser.evaluate(`document.activeElement === document.querySelector('${card} ${answer}')`)) return true
+      browser.click(`${card} ${browser.count(`${card} ${answer}`) ? answer : '[role="option"]:last-of-type'}`)
+      return undefined
+    }, () => 'the field of the written answer never took the focus')
+    browser.evaluate(`document.querySelector('[data-slot="ask-body"]').scrollTop = 0`)
+    browser.setViewport(1440, 900)
+    expectOneQuestion('column')
+    // A second decision takes height from the card in the same way as a lower window.
+    for (const height of [900, 780]) {
+      browser.setViewport(1440, height)
+      expect(waitForSettledSample(browser, `(() => {
+        const field = document.querySelector('${COLUMN} ${answer}'), footer = document.querySelector('${COLUMN} [data-slot="ask-footer"]');
+        const fade = getComputedStyle(footer, '::before');
+        const top = footer.getBoundingClientRect().top - (fade.content === 'none' ? 0 : parseFloat(fade.height));
+        return { focus: document.activeElement === field, fade: fade.content !== 'none', clear: field.getBoundingClientRect().bottom <= top + 1 };
+      })()`)).toEqual({ focus: true, fade: true, clear: true })
+    }
+  })
+
   it('folds every decision to one waiting row over the facts and keeps the fold across ]', () => {
     open(MIXED, 1440, 900)
     expectOneQuestion('column')
     expect(browser.text('[data-slot="waiting-rows"] h3')).toMatch(/^After this$/i)
     expect(browser.text(`[data-card-row="${MERGE}"]`)).toContain(MERGE_TITLE)
     expect(browser.text('[data-card-row="__todo__"]')).toContain('To do · 2')
-    browser.click(`${COLUMN} [data-slot="action-header"] button`)
+    browser.click(`${COLUMN} [data-action="decision-fold"]`)
     const folded = () => expect(waitForSettledSample(browser, `(() => {
       const facts = document.querySelector('#thread-facts:has([data-slot="run-activity-usage"])');
       if (!facts) return null;

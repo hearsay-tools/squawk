@@ -738,6 +738,7 @@ function PendingAskFooter({
         {stopControl}
         <Button
           type="button"
+          data-action="ask-send"
           size="sm"
           className="px-3.5"
           disabled={state.delivery.isPending || state.blocked || state.freeTextDraft.trim() === ''}

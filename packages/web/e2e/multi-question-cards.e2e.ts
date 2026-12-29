@@ -296,7 +296,7 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
       expect(browser.evaluate(`document.activeElement.closest('${panel}') === null`)).toBe(true)
       browser.click(`${card} [data-slot="ask-mode-reply"]`)
       browser.fill(`${card} [data-slot="ask-free-text"] textarea`, reply)
-      browser.click(`${card} [data-slot="ask-footer"] button:last-of-type`)
+      browser.click(`${card} [data-action="ask-send"]`)
       browser.waitForFunction(`document.querySelector('${card}') === null`)
     }
     expect(waitForSettledSample(browser, `document.querySelector('#thread-facts[aria-label="Task facts"]:has([data-slot="run-activity-usage"])')?.getBoundingClientRect().width`)).toBe(288)

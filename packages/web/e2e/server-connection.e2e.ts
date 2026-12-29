@@ -98,7 +98,7 @@ it('keeps the column draft through a failed send and marks Session and In flight
     openView(flight, `working?flight=${project}/${flightId}`, `[data-slot="flight-row"][data-run-id="${flightId}"] [data-slot="flight-title"]`, '[data-route="working"]'),
   ]
   const panel = '[data-slot="column-panel"]'
-  const reply = `${panel} textarea`
+  const reply = `${panel} [data-field-id="q_0"] textarea`
   const draft = 'Release after the migration finishes.'
   const readDraft = () => thread.waitForValue(`document.querySelector('${reply}')?.value`, value => value === draft)
   thread.fill(reply, draft)

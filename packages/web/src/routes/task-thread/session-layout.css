@@ -378,6 +378,22 @@
   [data-slot='card-context'], [data-slot='ask-context'] { font-size: 14px; line-height: 1.6; }
   [data-slot='action-view'] { scroll-padding-block-end: 4rem; }
   [data-slot='action-view'] > * { flex-shrink: 0; }
+  /* The end fade of a question with more answers behind its buttons (`data-overflow-end`, set by
+   * `use-answers-below.ts`). It ends at the buttons, so they stay clear. The arrow keys keep
+   * the marked answer above it. */
+  [data-slot='action-view'][data-overflow-end] {
+    scroll-padding-block-end: calc(4rem + 56px);
+    [data-slot='ask-footer']::before {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: 100%;
+      block-size: 56px;
+      background: var(--card);
+      mask-image: linear-gradient(to bottom, transparent, black);
+      pointer-events: none;
+    }
+  }
   [data-slot='ask-header'] > div:first-child > span:first-child:not([data-slot]) { position: absolute; clip-path: inset(50%); }
   [data-slot='ask-show-origin'] { padding-inline: 0; }
   [data-slot='ask-header'] > div:last-child { flex: 1; justify-content: space-between; }

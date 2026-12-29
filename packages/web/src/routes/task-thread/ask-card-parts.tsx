@@ -560,7 +560,7 @@ export function SteppedFooterControls({
     </Button>
   ) : null
   const sendButton = onLastQuestion || onCommentStep || allAnswered ? (
-    <Button type="button" size="sm" className="px-3.5" disabled={disabled || !allAnswered} onClick={onSend}>
+    <Button type="button" data-action="ask-send" size="sm" className="px-3.5" disabled={disabled || !allAnswered} onClick={onSend}>
       {label}
     </Button>
   ) : null
@@ -683,6 +683,7 @@ export function SingleAskFooterControls({
         {showSend ? (
           <Button
             type="button"
+            data-action="ask-send"
             size="sm"
             className="px-3.5"
             disabled={disabled}

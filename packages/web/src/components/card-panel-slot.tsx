@@ -22,15 +22,22 @@ function beforeMove(panel: HTMLElement, target: HTMLElement, key: string) {
   return { key, field, selection: selection(field), top: scroll.scrollTop, inner }
 }
 
+/** The lowest viewport position where a control of the card is in plain view: above the sticky
+ * footer, and above the 56px end fade on top of it (`data-overflow-end`, session-layout.css). */
+export function cardControlEnd(view: HTMLElement, field?: HTMLElement) {
+  const { bottom } = view.getBoundingClientRect()
+  const footer = view.querySelector<HTMLElement>('[data-slot="ask-footer"], [data-slot="card-actions"]')
+  if (!footer || (field && footer.contains(field)) || footer.closest('[data-slot="card-dock-todo"]')) return bottom
+  return Math.min(bottom, footer.getBoundingClientRect().top - (view.hasAttribute('data-overflow-end') ? 56 : 0))
+}
+
 /** The dock may scroll only the answers, the frame also the context. A saved offset
- * can put a focused field behind the sticky footer. Never scroll Session to reveal it. */
+ * can put a focused field behind the sticky footer or its fade. Never scroll Session to reveal it. */
 export function revealCardControl(view: HTMLElement, field: HTMLElement) {
   if (!view.contains(field)) return
   const box = view.getBoundingClientRect()
   const control = field.getBoundingClientRect()
-  const footer = view.querySelector<HTMLElement>('[data-slot="ask-footer"], [data-slot="card-actions"]')
-  const end = footer && !footer.contains(field) && footer.closest('[data-slot="card-dock-todo"]') === null
-    ? Math.min(box.bottom, footer.getBoundingClientRect().top) : box.bottom
+  const end = cardControlEnd(view, field)
   const ring = end - box.top >= control.height + 8 ? 4 : 0
   if (control.top < box.top + ring || control.height > end - box.top) view.scrollTop += control.top - box.top - ring
   else if (control.bottom > end - ring) view.scrollTop += control.bottom - end + ring
