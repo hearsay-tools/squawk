@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -30,6 +31,14 @@ export function HostOfflineBanner() {
   useEffect(() => {
     if (!isOffline) setCheckedFeedback(null)
   }, [isOffline])
+
+  if (useServerOffline()) {
+    return (
+      <div data-slot="server-offline-banner" role="alert" className="border-be border-border bg-destructive/10 px-4 py-2 text-sm text-foreground">
+        <strong>Connection to Squawk lost.</strong> Showing last known data. Reconnecting…
+      </div>
+    )
+  }
 
   if (!status || !status.offline || status.state === null) return null
 

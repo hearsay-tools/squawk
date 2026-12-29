@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDownIcon, GitBranchIcon } from '@/components/design-icons'
 
@@ -56,6 +57,7 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
   const activeStep = steps.length > 0 ? steps[activeStepIndex(run.currentStepId, steps)] : undefined
 
   return {
+    stale: useServerOffline(),
     statusText: status.statusText,
     glyph: status.glyph,
     allComplete: status.allComplete,
@@ -72,7 +74,7 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
 }
 
 function triggerAriaLabel(facts: ReturnType<typeof useHeaderActivityFacts>): string {
-  const parts = [`Session activity: ${facts.statusText}`]
+  const parts = [`Session activity: ${facts.stale ? 'Last known: ' : ''}${facts.statusText}`]
   if (facts.line.reason) parts.push(facts.line.reason)
   if (facts.nextCheckText) parts.push(`Next check ${facts.nextCheckText}`)
   if (facts.activeStepName) parts.push(`step ${facts.activeStepName}`)
@@ -181,7 +183,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
       <span data-slot="pill" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
         {facts.glyph}
         <span data-slot="run-activity-status" className={statusColor}>
-          <span data-slot="run-activity-status-label">{facts.statusText}</span>
+          <span data-slot="run-activity-status-label">{facts.stale && <span data-slot="last-known">Last known: </span>}{facts.statusText}</span>
         </span>
       </span>
       {/* The one grid track has a zero minimum: the facts add nothing to the smallest width of
@@ -265,8 +267,8 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
     <>
       {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
           out of the column, but only once every fact has left: the facts' track shrinks first. */}
-      <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4">
-        <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
+      <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline && !facts.stale} className="min-w-0 px-2 py-px text-xs leading-4">
+        <span data-slot="run-activity-status-label" className="truncate">{facts.stale && <span data-slot="last-known">Last known: </span>}{facts.line.label}</span>
       </Pill>
       {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
           line; the summary puts the gap back before its first shown fact (`lead`). */}

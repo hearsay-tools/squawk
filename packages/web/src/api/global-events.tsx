@@ -1,3 +1,4 @@
+import { ServerOfflineContext, useServerConnection } from './server-connection'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
@@ -145,6 +146,8 @@ function invalidateRepoBranchesSoon(queryClient: QueryClient): void {
   }, REPO_BRANCHES_COALESCE_MS)
 }
 
+const activityRoot = ['workspace', 'activity'] as const
+
 function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = false): Promise<void> {
   if (signal?.aborted) return Promise.resolve()
   // Cancel just this reconciliation's demanded families when the document hides or its
@@ -153,7 +156,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
     queryKeys.runs.all, workspaceQueryKeys.runsIndex, workspaceQueryKeys.projects,
     queryKeys.health, queryKeys.worktrees, queryKeys.repoBranches,
     workspaceQueryKeys.providerStatus,
-    ...(!periodic ? [workspaceQueryKeys.agentProfiles] : []),
+    ...(!periodic ? [activityRoot, workspaceQueryKeys.agentProfiles] : []),
   ]
   const exactMainKeys = isHostPrefixed() || periodic
     ? []
@@ -193,6 +196,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
       // Branch classes follow run state (issue 08): a finish, a delete or a reclaim moves them.
       queryClient.invalidateQueries({ queryKey: queryKeys.repoBranches }),
       queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.providerStatus }),
+      !periodic ? reconcileBackgroundQuery(queryClient, activityRoot) : undefined,
       !periodic ? refreshAllAccounts(queryClient) : undefined,
       // GitHub edits never enter this stream. Reconnect (including server restart) must
       // invalidate every project's list, leaving inactive caches stale until revisited.
@@ -595,7 +599,7 @@ function syncExplicitProjectDetail(
  * and a handful of components each opening their own stream would spend that budget on duplicate
  * copies of the same messages and then stall every other request behind them.
  */
-export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPACE_EVENTS_ROUTE)): void {
+export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPACE_EVENTS_ROUTE), report?: ReturnType<typeof useServerConnection>['report']): void {
   const queryClient = useQueryClient()
 
   useEffect(() => {
@@ -738,6 +742,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           // after a reconnect (hearsay-tools/cezarion#2730).
           const lostFrames = (parsed.event.type === 'run-summary' || parsed.event.type === 'run-deleted')
             && seqFence.frame(parsed.event.seq)
+          if (parsed.event.type === 'ping') report?.current('alive')
           if (parsed.event.type === 'ping' && attachmentNeedsReconcile) {
             // #795: the server writes its first ping only AFTER store listeners attach.
             // Open alone may expose headers earlier. This once-per-attachment barrier catches
@@ -836,6 +841,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       })
 
       source.addEventListener('error', () => {
+        report?.current('check')
         // Any drop: events are not reaching the reducers until the next attachment ping.
         setWorkspaceLive(false)
         // No stream is attached now, so it names no generation: a snapshot from a restarted
@@ -887,6 +893,8 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       const key = event.query.queryKey
       if (key.length === queryKeys.health.length && key.every((part: unknown, i: number) => part === queryKeys.health[i])) {
         syncDynamicWorkspaceEvents()
+        if (event.action.type === 'success') report?.current('alive')
+        if (event.action.type === 'error') report?.current('check')
       }
     })
     document.addEventListener('visibilitychange', onVisibilityChange)
@@ -922,7 +930,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       source?.close()
       source = null
     }
-  }, [queryClient, usage, url])
+  }, [queryClient, usage, url, report])
 }
 
 const UsageContext = createContext<UsageStore | null>(null)
@@ -936,12 +944,17 @@ export function GlobalEventsProvider({ children }: { children: ReactNode }) {
   // One store per provider instance, created lazily: a module-level singleton would let one test's
   // ticks bleed into the next, and StrictMode's double-invoked render still yields exactly one.
   const [usage] = useState(createUsageStore)
-  useGlobalEvents(usage)
+  const { offline, report } = useServerConnection()
+  useGlobalEvents(usage, undefined, report)
   // The ONE session-long `health` topic subscription (queries.ts): here, at the root that is
   // mounted for the app's whole life, so health stays live continuously instead of flapping with
   // the lifecycles of the ~15 `useHealth` readers below.
   useHealthSubscription()
-  return <UsageContext.Provider value={usage}>{children}</UsageContext.Provider>
+  return (
+    <ServerOfflineContext.Provider value={offline}>
+      <UsageContext.Provider value={usage}>{children}</UsageContext.Provider>
+    </ServerOfflineContext.Provider>
+  )
 }
 
 /**
