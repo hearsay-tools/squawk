@@ -192,6 +192,7 @@ The rules of §2 decide each row; the table shows examples. A row that the table
 | Shell spec §6, D21 and its case "A thread at 1440 px": the reading column is 820 px | Stays with the facts. With a decision in the column the box is at least 728 px and the text stays 692 px. |
 | In flight spec §2: check states are read while somebody watches In flight or Tower | Gains a thread that shows the stage. |
 | Card views spec, D1: a list with folded rows was not chosen | Stays in the dock; in the column the other cards, and a folded decision, are rows (§3). |
+| Card views spec, D1: a stack with every card open and a next/previous pager were not chosen | D1 no longer lists these alternatives. Neither was chosen. |
 | Card views spec, D5: the active tab of the strip is the one fold control | Stays in the dock; the column has its own fold control. |
 | Shell spec §9: the table of keys and the list of bare keys | Both gain `]`. |
 | [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: the review and merge screens are slice 5 | Refined by "Out of scope", §3 and §4: a merge card shows in the column; the strip "Ready for review" stays where it is. |
