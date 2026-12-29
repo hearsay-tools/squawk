@@ -359,14 +359,11 @@
 }
 
 [data-slot='column-panel'] {
-  container: decision / inline-size;
   flex: 0 1 auto;
   margin-inline: -4px;
   padding: 4px;
-}
 
-/* The frame, not the context or form, bounds the sticky buttons. */
-@container decision (width < 452px) {
+  /* The frame, not the context or form, bounds the sticky buttons. */
   [data-slot='action-view-card'],
   [data-slot='supervisor-card']:not([data-slot='card-dock-todo'] > *),
   [data-slot='ask-card'] { display: contents; }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { DisclosureButton } from '@/components/ui/disclosure'
+import { ChevronRightIcon } from '@/components/design-icons'
 import { DecisionDiamond } from '@/components/decision-frame'
 import { defaultTabTitle, tabKindText } from '@/components/needs-you-card-selector'
 import type { useSupervisorCardStack } from '@/components/supervisor-card-stack'
@@ -43,6 +43,13 @@ export function useColumnActions(tab: DockTab | undefined, click: (tab: DockTab)
 
 const rowClass = 'flex min-h-tap w-full min-w-0 items-center gap-1.5 border-t border-border py-2.5 text-start text-[13px] wrap-anywhere hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
 
+function DecisionRow({ children, onClick, id }: { children: ReactNode; onClick: () => void; id?: string }) {
+  return <button type="button" className={rowClass} data-card-row={id} onClick={onClick}>
+    <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground [:hover>&]:text-foreground" />
+    {children}
+  </button>
+}
+
 /** These are actions on the single open decision, not a second tablist. */
 export function WaitingRows({ decision }: { decision: ColumnDecision }) {
   if (!decision.rows.length) return null
@@ -50,11 +57,11 @@ export function WaitingRows({ decision }: { decision: ColumnDecision }) {
     <div data-slot="waiting-rows" className="min-w-0">
       {decision.panel ? <h3 className="pb-2 font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">After this</h3> : null}
       {decision.rows.map(tab => (
-        <DisclosureButton open={false} className={rowClass} key={tab.id} data-card-row={tab.id} onClick={() => decision.select(tab)}>
+        <DecisionRow key={tab.id} id={tab.id} onClick={() => decision.select(tab)}>
           <DecisionDiamond />
           <span className="min-w-0 flex-1 font-medium">{tab.kind === 'todo' ? tabKindText(tab) : decision.resolveTitle(tab) ?? defaultTabTitle(tab)}</span>
           <span className="text-xs text-muted-foreground">Waiting</span>
-        </DisclosureButton>
+        </DecisionRow>
       ))}
     </div>
   )
@@ -70,11 +77,11 @@ export function ShortFacts({ rows, branch, onOpen }: {
   const task = [stage?.stage, workers && 'text' in workers && workers.text, stage?.time].filter(Boolean).join(' · ')
   const label = 'w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide uppercase'
   return <div data-slot="decision-facts" className="text-muted-foreground">
-    <DisclosureButton open={false} className={rowClass} onClick={() => onOpen('workers')}>
+    <DecisionRow onClick={() => onOpen('workers')}>
       <span className={label}>Task</span><span>{task || 'Show facts'}</span>
-    </DisclosureButton>
-    {branch ? <DisclosureButton open={false} className={rowClass} onClick={() => onOpen('workspace')}>
+    </DecisionRow>
+    {branch ? <DecisionRow onClick={() => onOpen('workspace')}>
       <span className={label}>Branch</span><span>{branch}</span>
-    </DisclosureButton> : null}
+    </DecisionRow> : null}
   </div>
 }

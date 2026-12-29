@@ -106,12 +106,14 @@ it('uses one selection for After this, To do, fold, hide and a new blocking arri
   const move = show(column, task)
   expect(screen.getByText('After this')).toBeTruthy()
   expect(slot('waiting-rows')?.querySelectorAll('button')).toHaveLength(1)
+  expect(slot('waiting-rows')?.querySelector('[aria-expanded]')).toBeNull()
+  expect(slot('decision-facts')?.querySelector('[aria-expanded]')).toBeNull()
   click(/To do.*Waiting/)
   expect(slot('card-dock-todo')).toBeTruthy()
   click(/Release notes.*Waiting/)
   click(/^Branch/)
   expect(slot('run-activity-workspace')?.querySelector('button')?.getAttribute('aria-expanded')).toBe('true')
-  expect(slot('waiting-rows')?.querySelectorAll('[data-slot="disclosure-chevron"]')).toHaveLength(2)
+  expect(slot('waiting-rows')?.querySelectorAll('button > svg:first-child[aria-hidden="true"]')).toHaveLength(2)
   move(hidden)
   expect(slot('card-dock-panel')).toBeNull()
   expect(slot('supervisor-card-stack')).toBeTruthy()
@@ -262,4 +264,23 @@ it('scrolls only the destination when longer context puts the moved field behind
   } finally {
     boxes.mockRestore()
   }
+})
+
+it('leaves the next task’s edits, focus and scroll alone after a late submit from the column', async () => {
+  const move = show(column)
+  edit()
+  slot('action-view')!.scrollTop = 73
+  const finish = await submit()
+  move(column, { ...run, id: 'next' })
+  expect(note().value).toBe('')
+  expect(slot('action-view')?.scrollTop).toBe(0)
+  expect(document.activeElement).not.toBe(note())
+  fireEvent.change(note(), { target: { value: 'next task' } })
+  note().focus()
+  slot('action-view')!.scrollTop = 18
+  await finish()
+  expect(document.activeElement).toBe(note())
+  expect(note().value).toBe('next task')
+  expect(slot('action-view')?.scrollTop).toBe(18)
+  expect(screen.queryByText(/could not resume/)).toBeNull()
 })

@@ -36,7 +36,7 @@ import { useContinueAction } from './follow-up-engine'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread, useRequestSessionReveal, useSessionRevealRequests } from './session-header'
 import { DesktopActivityHeaderControl, MobileActivityHeaderControl, useActivityPopoverState } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
@@ -152,8 +152,7 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
   const asks = pendingThreadAsk(history, currentThread, run)
   const sectionsAskId = asks.historyLoading ? undefined : (asks.pendingAskId ?? null)
   const pinnedAsk = useMemo(() => findPendingThreadAsk(currentThread, sectionsAskId), [currentThread, sectionsAskId])
-  const navigationRef = useRef<ReturnType<typeof useRevealAskOrigin>['reveal']>(() => {})
-  const cards = useSessionCards(run, pinnedAsk, target => navigationRef.current(target))
+  const cards = useSessionCards(run, pinnedAsk, useRequestSessionReveal(run.id))
   const interactive = mode !== 'inert'
   const { open, setOpen } = useActivityPopoverState(run.id, mode === 'popover')
   useBareKeys({ 'toggle-task-facts': mode === 'toggle' ? () => toggleFacts(facts) : undefined })
@@ -177,7 +176,7 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
       <div data-slot="thread-workspace" data-decision={cards.column.panel ? 'open' : undefined}>
         <div data-slot="thread-main">
           {pending ? <ThreadLoadingState /> : (
-            <Conversation {...content} {...{ asks, sectionsAskId, history, viewportRef, navigationRef, cards }} />
+            <Conversation {...content} {...{ asks, sectionsAskId, history, viewportRef, cards }} />
           )}
         </div>
         {facts ? <ThreadFactsColumn key={run.id} {...activity} decision={cards.column} /> : null}
@@ -187,13 +186,12 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
   )
 }
 
-function Conversation({ run, thread, currentThread, history, viewportRef, asks, sectionsAskId, cards, navigationRef }: ThreadViewProps & {
+function Conversation({ run, thread, currentThread, history, viewportRef, asks, sectionsAskId, cards }: ThreadViewProps & {
   currentThread: ThreadState
   viewportRef: ReturnType<typeof useSessionViewport>
   asks: ReturnType<typeof pendingThreadAsk>
   sectionsAskId: string | null | undefined
   cards: ReturnType<typeof useSessionCards>
-  navigationRef: React.RefObject<ReturnType<typeof useRevealAskOrigin>['reveal']>
 }) {
   const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = asks
   const { pinnedAsk } = cards
@@ -245,9 +243,8 @@ function Conversation({ run, thread, currentThread, history, viewportRef, asks, 
   })
   const settledAskIdRef = useRef(pendingAskId)
   if (!historyLoading) settledAskIdRef.current = pendingAskId
-  navigationRef.current = revealOrigin.reveal
-  // Needs you on the whole page asked for the question's place before Session mounted.
-  useSessionRevealRequests(run.id, (target) => navigationRef.current(target))
+  // The column and the whole Needs you page can ask before history is ready.
+  useSessionRevealRequests(run.id, revealOrigin.reveal)
 
   const focusPinnedQuestion = useCallback((targetAsk?: ThreadAsk) => {
     openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined, targetAsk)
@@ -269,8 +266,8 @@ function Conversation({ run, thread, currentThread, history, viewportRef, asks, 
         </div>
       )
     }
-    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => navigationRef.current({ id: ask.id, askSeq: ask.askSeq })} />
-  }, [run, focusPinnedQuestion, phone])
+    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => revealOrigin.reveal({ id: ask.id, askSeq: ask.askSeq })} />
+  }, [run, focusPinnedQuestion, phone, revealOrigin.reveal])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
   return (

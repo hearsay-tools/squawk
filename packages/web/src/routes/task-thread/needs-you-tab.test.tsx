@@ -470,3 +470,22 @@ it('opens a folded standalone question at its marker and focuses the options in 
   fireEvent.click(screen.getByRole('button', { name: 'Go to the question' }))
   expect(document.activeElement).toBe(screen.getByRole('listbox', { name: /Which/ }))
 })
+
+it('takes a Where asked request from the column while Session is waiting for history', async () => {
+  const task = taskRun()
+  const id = '00000000-0000-4000-8000-000000000033'
+  const run = taskRun({ cards: [{
+    id, kind: 'question', authority: 'supervisor', title: 'Duplicate rows', context: CONTEXT,
+    payload: { questions: [rows], askRequestId: 'ask_rows', askSeq: 2 }, blocking: true, notify: 'while-open', phase: WAIT_PHASE.open,
+    createdAt: task.createdAt, updatedAt: task.createdAt, createdByRunId: task.id,
+  }], cardUis: { [id]: { view: { id: 'question' }, fields: [] } } })
+  const session = (state: RunHistoryState) => page(<SessionHeaderHarness run={run}>
+    <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1188, choice: null })}>
+      <ThreadView run={run} thread={reduceThread(state.visibleEvents)} history={state} />
+    </ThreadRightContext.Provider>
+  </SessionHeaderHarness>, '/tasks/r1')
+  const frame = render(session(history([], { isPending: true, currentComplete: false })))
+  fireEvent.click(screen.getByRole('button', { name: /where it was asked/i }))
+  frame.rerender(session(history(oneQuestion)))
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-slot')).toBe('ask-origin'))
+})

@@ -169,9 +169,19 @@ function bootProjectPath(bootProject: string) {
 }
 
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
-export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide') {
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide' | 'fields') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
-  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 2 }[mode])
+  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 2, fields: 0 }[mode])
+  if (mode === 'fields') {
+    const publish = card(randomUUID(), 'release-notes', 'Publish release notes', { authority: 'operator' })
+    records.push(task(ids.release, 'Release billing exports', 35, { cards: [publish], cardUis: {
+      [publish.id]: { submitLabel: 'Publish', fields: [
+        { id: 'revision', type: 'text', label: 'Revision' },
+        { id: 'region', type: 'single_select', label: 'Region', options: [{ value: 'eu', label: 'Dublin' }, { value: 'au', label: 'Sydney' }] },
+        { id: 'draft', type: 'toggle', label: 'Save as draft' },
+      ] },
+    } }))
+  }
   if (mode === 'capture') records.push(radarTaskRecord(1))
   if (mode === 'wide') records.push({ ...threadsTask(), status: RUN_STATUS.running })
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
