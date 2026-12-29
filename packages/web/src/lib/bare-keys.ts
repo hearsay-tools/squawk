@@ -52,7 +52,7 @@ function bareKey(event: KeyboardEvent): BareKeyEntry | null {
 
 /** Handle some of the bare keys for the component's lifetime. A key that has nowhere to go now gets
  *  no handler: it stays silent, also while the page has unsaved input. */
-export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }, scope?: 'tower' | 'hangar' | 'intake'): void {
+export function useBareKeys(handlers: { [Action in BareKeyAction]?: (() => void) | undefined }, scope?: 'tower' | 'hangar' | 'intake' | 'flight'): void {
   const current = React.useRef(handlers)
   React.useLayoutEffect(() => {
     current.current = handlers

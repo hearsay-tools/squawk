@@ -8,6 +8,7 @@ import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display
 import { scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { FLIGHT_GROUPS, type FlightRow } from './flight-model'
+import type { FlightSelection } from './use-flight-selection'
 import './flight-list.css'
 
 const STAGES = taskStageSchema.options
@@ -27,10 +28,15 @@ function Stage({ stage, holding }: { stage: TaskStage | undefined; holding: bool
 }
 
 /** Leave native link behavior (including middle-click), actions and dragging text alone. */
-function openThread(event: MouseEvent<HTMLLIElement>) {
+function activateRow(event: MouseEvent<HTMLLIElement>, row: FlightRow, selection?: FlightSelection) {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
   if (event.target instanceof Element && event.target.closest('a,button')) return
   if (window.getSelection()?.isCollapsed === false) return
+  if (!row.global?.hostId && selection?.select) {
+    event.currentTarget.focus({ preventScroll: true })
+    selection.select(row)
+    return
+  }
   event.currentTarget.querySelector<HTMLAnchorElement>('[data-slot="flight-title"]')?.click()
 }
 
@@ -54,14 +60,30 @@ function Title({ row }: { row: FlightRow }) {
   )
 }
 
-function Row({ row, dense }: { row: FlightRow; dense: boolean }) {
+interface Interactive { selection?: FlightSelection | undefined }
+
+function rowEvents(row: FlightRow, selection?: FlightSelection) {
+  const local = !row.global?.hostId
+  return {
+    'data-flight-key': local ? row.key : undefined,
+    tabIndex: local ? -1 : undefined,
+    'aria-current': selection?.selectedKey === row.key ? true : undefined,
+    'data-highlighted': selection?.hover === row.key,
+    onClick: (event: MouseEvent<HTMLLIElement>) => activateRow(event, row, selection),
+    onMouseEnter: () => selection?.setHover(local ? row.key : null),
+    onMouseLeave: () => selection?.setHover(null),
+  }
+}
+
+function Row({ row, dense, selection }: Interactive & { row: FlightRow; dense: boolean }) {
   const { global, live, line, age, bold, state } = row
   const remote = global?.hostId
   const project = remote ? `${global.hostLabel ?? remote} · ${global.projectName}` : global?.projectName
   const detail = [project, line].filter(Boolean).join(' · ')
   const last = dense && row.group === 'Holding' ? state.replace(/^Waiting for /, '') : !live || remote ? state : age
   return (
-    <li data-slot="flight-row" data-run-id={row.run.id} onClick={openThread} className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted">
+    <li data-slot="flight-row" data-run-id={row.run.id} {...rowEvents(row, selection)}
+      className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted aria-[current=true]:bg-accent/15 aria-[current=true]:inset-ring-1 aria-[current=true]:inset-ring-accent-strong focus-visible:outline-2 focus-visible:outline-ring">
       <StatusDot role="img" aria-label={state} tone="running" shape={row.run.status === 'running' ? 'filled' : 'ring'} />
       <div className="min-w-0">
         <div className="flex items-baseline gap-2 text-sm">
@@ -78,7 +100,7 @@ function Row({ row, dense }: { row: FlightRow; dense: boolean }) {
   )
 }
 
-function Group({ rows, group, dense }: { rows: FlightRow[]; group: FlightRow['group']; dense: boolean }) {
+function Group({ rows, group, dense, selection }: Interactive & { rows: FlightRow[]; group: FlightRow['group']; dense: boolean }) {
   if (!rows.length) return null
   const hasLive = rows.some(row => row.live)
   const waits = dense && group === 'Holding'
@@ -92,16 +114,16 @@ function Group({ rows, group, dense }: { rows: FlightRow[]; group: FlightRow['gr
         {hasLive && <span aria-hidden="true">Stage</span>}
         <span className="col-start-4 whitespace-nowrap text-right" aria-hidden="true">{!hasLive ? 'State' : waits ? 'Waits for' : <><span className="flight-last-prefix">Last </span>output</>}</span>
       </div>
-      <ul>{rows.map(row => <Row key={row.key} row={row} dense={dense} />)}</ul>
+      <ul>{rows.map(row => <Row selection={selection} key={row.key} row={row} dense={dense} />)}</ul>
     </section>
   )
 }
 
-export function FlightList({ rows, total }: { rows: FlightRow[]; total: number }) {
+export function FlightList({ rows, total, selection }: Interactive & { rows: FlightRow[]; total: number }) {
   const dense = total > 12
   return (
-    <div data-slot="flight-list" data-dense={dense} className="min-w-0 space-y-5">
-      {FLIGHT_GROUPS.map(group => <Group key={group} rows={rows.filter(row => row.group === group)} group={group} dense={dense} />)}
+    <div ref={selection?.list} onKeyDown={selection?.onKeyDown} data-slot="flight-list" data-dense={dense} className="min-w-0 space-y-5">
+      {FLIGHT_GROUPS.map(group => <Group selection={selection} key={group} rows={rows.filter(row => row.group === group)} group={group} dense={dense} />)}
     </div>
   )
 }

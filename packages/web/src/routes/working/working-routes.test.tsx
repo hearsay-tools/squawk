@@ -611,7 +611,8 @@ describe('In flight scope and group address', () => {
     fireEvent.change(input, { target: { value: 'verdict' } })
     await screen.findByText('No matching tasks')
     expect(within(dial).queryByRole('button')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    expect(screen.getByRole('button', { name: 'Show all tasks, now 1 of a group' }).textContent).toBe('1 task of a group ')
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
     await within(dial).findByRole('button', { name: /Adding verdict schema/ })
     expect(within(dial).getAllByRole('button')).toHaveLength(1)
   })
@@ -626,10 +627,10 @@ describe('In flight scope and group address', () => {
     const members = group!.getAttribute('aria-label')!.match(/Title \d/g)!
     expect(screen.getByRole('link', { name: G1.title })).toBeTruthy()
     fireEvent.click(group!)
-    await screen.findByRole('button', { name: /Clear group/ })
+    await screen.findByRole('button', { name: /Show all tasks/ })
     expect(screen.queryByRole('link', { name: G1.title })).toBeNull()
     expect([...document.querySelectorAll('[data-slot="flight-title"]')].map(link => link.textContent)).toEqual(members)
-    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
     await screen.findByRole('link', { name: G1.title })
   })
 
@@ -638,9 +639,19 @@ describe('In flight scope and group address', () => {
     serve()
     renderWorking('/p/alpha/working?flight=alpha/gone')
     await screen.findByText('No matching tasks')
-    fireEvent.click(screen.getByRole('button', { name: /Clear group/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
     await screen.findByRole('link', { name: A1.title })
     expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
+  })
+
+  it.each(['/working', '/p/alpha/working'])('clears both group and search on %s with one click', async path => {
+    serve()
+    renderWorking(`${path}?q=missing&flight=alpha/gone`)
+    await screen.findByText('No matching tasks')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('button', { name: /Show all tasks/ })).toBeNull()
+    expect((screen.getByLabelText(/Search working tasks/) as HTMLInputElement).value).toBe('')
   })
 
   it('does not draw a scope without live data even when there is room', async () => {

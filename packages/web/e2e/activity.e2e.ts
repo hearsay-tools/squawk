@@ -246,6 +246,12 @@ describe('In flight', () => {
       checkLayout()
       expect(browser.evaluate(`document.querySelector('${parent} a').getAttribute('href')`)).toBe(`/p/${project}/tasks/${parentId}`)
       browser.click(`${parent} [data-slot="flight-stage"]`)
+      if (width >= 1100) {
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-mark"][aria-current="true"]')?.getAttribute('aria-label').includes('Parser coordinator')`)
+        browser.click('[data-slot="flight-mark"][aria-label*="Coordinate Spec"]')
+        browser.waitForFunction(`document.querySelector('${row(timerId)}[aria-current="true"]')`)
+        browser.click(`${parent} [data-slot="flight-title"]`)
+      }
       browser.waitForFunction(`document.querySelector('[data-slot="run-header"]') && location.pathname === '/p/${project}/tasks/${parentId}'`)
     }
   })

@@ -235,9 +235,9 @@ One key has one meaning on every page.
 | Key | Does |
 | --- | --- |
 | `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
-| `J`, `K` | Open the next and the previous task in a thread, decision on Tower or result on Hangar. On Intake, move focus to the next and the previous row. |
+| `J`, `K` | Open the next and the previous task in a thread, decision on Tower or result on Hangar. On Intake, move focus to the next and the previous row. On In flight, select the next or previous local task, or move focus on a narrow page. |
 | `E` | Archive the open result on Hangar. |
-| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. On Intake, `Enter` opens the focused link or presses the focused button. |
+| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. In the In flight list, arrows move as `K` and `J`, and `Enter` opens the focused task. On Intake and In flight, `Enter` on a link or button activates that control. |
 | `[` | Open or close the task list in a thread. |
 | `]` | Show or hide task facts on Session when the column fits and the side pane is closed. |
 | `P` | Open the project switch. |
@@ -449,7 +449,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | A digit, or `J` or `K` in a thread, while the page has unsaved input | The page and the unsaved values stay; one notice says why |
 | `c` or ⌘N while the page has unsaved input | The panel opens and the unsaved values stay. Where New task opens its full page instead, the page stays and one notice says why |
 | A digit in a thread with an attached image, no field in focus | The station opens; the image is there when the user comes back |
-| `J` or `K` on a station page | Open a decision on Tower or a result on Hangar. Move focus on Intake. No action on In flight. |
+| `J` or `K` on a station page | Open a decision on Tower or a result on Hangar. Move focus on Intake. Select a task on In flight (move focus below 1,100 px). |
 | A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |
 | A Ground page with sections, the page narrower | The section picker; no first column |
 | A thread at 1440 px, the task list open, the side pane closed | With facts, the reading column is 820 px. With facts or an open decision, the text is 692 px wide. |

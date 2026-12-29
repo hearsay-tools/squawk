@@ -1,5 +1,6 @@
 import { useServerOffline } from '@/api/server-connection'
 import { useContext, useLayoutEffect, type ReactNode } from 'react'
+import { XIcon } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
 import { useActivityLive } from '@/api/activity-live'
 import { useProjects } from '@/api/queries'
@@ -17,6 +18,7 @@ import { flightRows, type Flight } from './flight-model'
 import type { flightGroup } from './flight-group'
 import { flightLayout } from './flight-layout'
 import { FlightScope } from './flight-scope'
+import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
 
@@ -154,6 +156,14 @@ export function FlightPage(props: FlightPageProps) {
   )
 }
 
+function GroupChip({ all, group }: FlightPageProps) {
+  const count = all.filter(row => !row.global?.hostId && group.members.has(row.key)).length
+  return <Button className="self-start rounded-full" size="sm" variant="outline" onClick={() => group.show([])}
+    aria-label={`Show all tasks, now ${count} of a group`}>
+    {count} {count === 1 ? 'task' : 'tasks'} of a group <XIcon className="size-3.5" aria-hidden="true" />
+  </Button>
+}
+
 function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible: Flight[]; wide: boolean }) {
   const { all, group, data } = props
   const grouped = group.members.size > 0
@@ -164,21 +174,20 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const flights = data.offline ? all.map(row => ({ ...row, live: undefined })) : all
   const ordered = flightRows(flights, now)
   const rows = ordered.filter(row => keys.has(row.key))
+  const selection = useFlightSelection(ordered, rows, wide)
   const dial = wide && snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable))
   return <>
-    {grouped && <Button className="self-start" size="sm" variant="outline" onClick={() => group.show([])}>
-      Clear group · {rows.length} ×
-    </Button>}
+    {grouped && <GroupChip {...props} />}
     <div className="flex items-start gap-6">
       <div className="min-w-0 flex-1">
-        {rows.length > 0 && <FlightList rows={rows} total={all.length} />}
+        {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
         {!rows.length && (grouped || !props.otherResults) && (!incomplete || grouped || (props.filtered && all.length > 0)) &&
           <Empty {...props} filtered={grouped || props.filtered} clear={() => { group.show([]); props.clear() }} />}
         {!grouped && props.extra}
       </div>
-      {dial && <FlightScope layout={flightLayout(rows, now, 400)} onActivate={members => {
-        if (members.length > 1) group.show(members)
-      }} />}
+      {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
+        hoveredKey={selection.hover} onHover={selection.setHover}
+        onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />}
     </div>
   </>
 }

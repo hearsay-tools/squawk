@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, expect, it } from 'vitest'
+import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { useUnsentDraft } from '@/lib/version-reload'
+import { NOW, RUN_STATUS, run } from './activity.testkit'
+import { FlightList } from './flight-list'
+import { flightRows, type FlightRow } from './flight-model'
+import { flightLayout } from './flight-layout'
+import { FlightScope } from './flight-scope'
+import { useFlightSelection } from './use-flight-selection'
+
+afterEach(cleanup)
+
+function row(id: string) {
+  const summary = toRunSummary(makeRunRecord({ id, title: `Task ${id}`, status: RUN_STATUS.running }))
+  return flightRows([{ key: `p/${id}`, run: summary, projectId: 'p', position: undefined, live: run({ runId: id }) }], NOW)[0]!
+}
+const a = row('a'), b = row('b'), c = row('c')
+const remote: FlightRow = { ...a, key: 'host/p/a', group: 'On other hosts', global: {
+  hostId: 'host', project: undefined, tags: [], projectName: 'Elsewhere', run: { ...a.run, projectId: 'p' },
+} }
+const all = [a, b, c, remote]
+function Board({ ordered, rows, wide }: { ordered: FlightRow[]; rows: FlightRow[]; wide: boolean }) {
+  const selection = useFlightSelection(ordered, rows, wide)
+  useUnsentDraft(true)
+  return <>
+    <input aria-label="Search" />
+    <FlightList rows={rows} total={ordered.length} selection={selection} />
+    {wide && <FlightScope layout={flightLayout(rows, NOW, 400)} selectedKey={selection.selectedKey}
+      hoveredKey={selection.hover} onHover={selection.setHover} onActivate={selection.activate} />}
+    <output>{selection.current?.key}</output>
+  </>
+}
+function draw(ordered = all, rows = ordered, wide = true) {
+  return <MemoryRouter><Routes>
+    <Route path="/" element={<Board ordered={ordered} rows={rows} wide={wide} />} />
+    <Route path="/p/p/tasks/:id" element={<div>Thread</div>} />
+  </Routes></MemoryRouter>
+}
+const element = (task: FlightRow) => document.querySelector<HTMLElement>(`[data-flight-key="${task.key}"]`)!
+const selected = () => document.querySelector('[data-flight-key][aria-current="true"]')
+const press = (key: string, target = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key })
+
+it.each(['j', 'k', 'ArrowUp', 'ArrowDown'])('selects the first local task with %s and stays at the ends', key => {
+  render(draw())
+  expect(selected()).toBeNull()
+  press(key, element(b))
+  expect(selected()).toBe(element(a))
+  press('ArrowUp')
+  expect(document.activeElement).toBe(element(a))
+  press('j'); press('ArrowDown'); press('j')
+  expect(selected()).toBe(element(c))
+  press('k'); press('Enter')
+  expect(screen.getByText('Thread')).toBeTruthy()
+})
+
+it('pins by key across reordering and filters, moving from a hidden pin in the full order', () => {
+  const view = render(draw())
+  view.rerender(draw([c, b, a]))
+  expect(screen.getByRole('status').textContent).toBe(c.key)
+  fireEvent.click(element(b))
+  view.rerender(draw(all, [a, c]))
+  expect(selected()).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe(b.key)
+  press('j'); expect(selected()).toBe(element(c))
+  press('k'); expect(selected()).toBe(element(a))
+  view.rerender(draw([c, b]))
+  press('k'); expect(selected()).toBe(element(c))
+})
+
+it('links hover both ways without selecting and ignores typing, overlays and Enter outside a row', () => {
+  render(draw())
+  const dot = screen.getByRole('button', { name: /Task b/ })
+  fireEvent.mouseEnter(element(b))
+  expect(dot.dataset.highlighted).toBe('true')
+  fireEvent.mouseLeave(element(b)); fireEvent.mouseEnter(dot)
+  expect(element(b).dataset.highlighted).toBe('true')
+  press('j', screen.getByRole('textbox'))
+  const dialog = document.createElement('div')
+  dialog.setAttribute('role', 'dialog')
+  document.body.append(dialog)
+  press('k'); press('ArrowDown', element(a))
+  dialog.remove()
+  expect(selected()).toBeNull()
+  fireEvent.click(dot); press('Enter', document.body)
+  expect(selected()).toBe(element(b))
+  expect(press('Enter', element(a).querySelector('a')!)).toBe(true)
+})
+
+it('clears selection on narrowing and only moves focus until the page widens again', () => {
+  const view = render(draw())
+  fireEvent.click(element(b))
+  view.rerender(draw(all, all, false))
+  expect(selected()).toBeNull()
+  press('j'); expect(document.activeElement).toBe(element(c))
+  press('ArrowUp'); expect(document.activeElement).toBe(element(b))
+  expect(selected()).toBeNull()
+  view.rerender(draw())
+  expect(screen.getByRole('status').textContent).toBe(a.key)
+})
