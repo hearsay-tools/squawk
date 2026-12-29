@@ -59,6 +59,7 @@ beforeAll(async () => {
     task: 'Fix the login refresh.',
     workflow: 'quick-task',
     status: RUN_STATUS.review,
+    worktree: false,
     archived: false,
     createdAt: '2026-09-30T10:00:00Z',
     tokensUsed: 0,
