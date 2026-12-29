@@ -111,6 +111,16 @@ const useStore = pageDraftStore(client => {
   // Closure belongs to one immutable draft, not to future edits under the same key.
   const held = new Map<string, { holders: number; closed?: DecisionDraft }>()
   const confirming = new Map<string, { draft: DecisionDraft; again: boolean }>()
+  function cancelClosure(key: string) {
+    confirming.delete(key)
+    const inUse = held.get(key)
+    if (inUse) delete inUse.closed
+  }
+  function clear(key: string) {
+    // Undo may restore the same object. No earlier check can retire that restored note.
+    cancelClosure(key)
+    store.drop('tower', key)
+  }
   async function confirmClosed(key: string, address: RunAddress, decision: string, version: string | null) {
     const draft = store.read('tower', key)
     if (held.get(key)?.closed === draft) return
@@ -146,9 +156,7 @@ const useStore = pageDraftStore(client => {
       if (run === undefined) continue
       if (run && stillOpen(run, decision, version)) {
         // A result can be unread again before a pending write releases its note.
-        confirming.delete(key)
-        const inUse = held.get(key)
-        if (inUse) delete inUse.closed
+        cancelClosure(key)
         continue
       }
       void confirmClosed(key, { projectId: project, runId, hostId }, decision, version)
@@ -167,7 +175,7 @@ const useStore = pageDraftStore(client => {
       if (inUse.closed === store.read('tower', key)) store.drop('tower', key)
     }
   }
-  return { ...store, hold }
+  return { ...store, hold, clear }
 })
 
 export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null, hostId?: string) {
@@ -180,12 +188,12 @@ export function useDecisionDraft(projectId: string, runId: string, decision: str
   const update = useCallback((change: (previous: DecisionDraft) => DecisionDraft) => {
     store.write('tower', key, change)
   }, [key, store])
-  const clear = useCallback(() => store.drop('tower', key), [key, store])
+  const clear = useCallback(() => store.clear(key), [key, store])
   const hold = useCallback(() => store.hold(key), [key, store])
   /** Clears the draft, and gives the way to put it back. A newer text stays. */
   const take = useCallback(() => {
     const taken = store.read('tower', key)
-    store.drop('tower', key)
+    store.clear(key)
     return () => store.write('tower', key, previous => previous.text.trim() === '' ? taken : previous)
   }, [key, store])
   return { draft, update, clear, hold, take }

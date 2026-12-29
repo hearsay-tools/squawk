@@ -705,3 +705,31 @@ it('checks a real closure that arrives during confirmation of a stale read', asy
   await act(async () => finish())
   expect(result.current.draft.text).toBe('')
 })
+
+it('keeps a note restored by Undo when an earlier archive check finishes late', async () => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'result', first), { wrapper })
+  act(() => result.current.update(prev => ({ ...prev, text: 'Restore this' })))
+  const release = result.current.hold()
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const task = pendingTarget('failed')
+  const archived = { ...task, archived: true }
+  routes = installApiRoutes([{ path: /\/runs\/target$/, respond: async () => {
+    await pending
+    return jsonResponse(archived)
+  } }])
+  const read = (run: ApiRun) => client.fetchQuery({ queryKey: queryKeys.runs.detail('target', 'project'), queryFn: () => run, staleTime: 0 })
+  await read(archived)
+  expect(routes.requests).toHaveLength(1)
+  await act(async () => {
+    const putBack = result.current.take()
+    release()
+    await read(task)
+    putBack()
+  })
+  await act(async () => finish())
+  expect(result.current.draft.text).toBe('Restore this')
+  act(result.current.clear)
+})
