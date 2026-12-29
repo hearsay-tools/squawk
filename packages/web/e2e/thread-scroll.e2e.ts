@@ -395,13 +395,12 @@ describe('thread virtualization on a 1,000-row transcript', () => {
   }, 90_000)
 })
 
-// hearsay-tools/squawk#4374: Activity lives in the header trigger, a popover at every desktop width
-// (hearsay-tools/squawk#4726), so it never sits inside the bottom dock or covers reading history.
-describe('Activity header popover (hearsay-tools/squawk#4374)', () => {
+// Neither form of Activity belongs in the bottom dock.
+describe('Activity header control (hearsay-tools/squawk#4374)', () => {
   const TRIGGER = '[data-slot="run-activity-trigger"]'
 
-  it('opens Activity from the header on 1280px without shifting the transcript or bottom dock', () => {
-    browser.setViewport(1280, 900)
+  it('opens Activity from the header on 1155px without shifting the transcript or bottom dock', () => {
+    browser.setViewport(1155, 900)
     openThread()
     const before = waitForSettledSample<{ dockTop: number; transcriptBottom: number; activityInDock: boolean }>(browser, `(() => {
       const dock = document.querySelector('[data-slot="thread-dock"]')
@@ -426,23 +425,31 @@ describe('Activity header popover (hearsay-tools/squawk#4374)', () => {
     browser.setViewport(1440, 900)
   }, 90_000)
 
-  it('opens the popover from the pill at 1720px, with the switch off and on, and renders no sidebar (hearsay-tools/squawk#4726)', () => {
+  it('keeps the reading position through a row and column toggle, then opens the popover beside Changes at 1720px', () => {
     browser.setViewport(1720, 900)
     openThread()
     const SWITCH = '[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]'
-    const opens = (pressed: 'true' | 'false') => {
-      browser.waitForFunction(`document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') === '${pressed}' && document.querySelector('${TRIGGER}')?.getAttribute('aria-expanded') === 'false'`)
-      expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-dock"]') === null`)).toBe(true)
-      browser.click(TRIGGER)
-      browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]') !== null`)
-      expect(browser.evaluate(`document.querySelectorAll('[data-slot="run-activity-dock"]').length`)).toBe(1)
-      dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: TRIGGER })
-    }
-    opens('false')
-    // With the side pane on Changes, the pill still opens the popover.
+    const column = '[data-slot="run-activity-dock"][data-presentation="column"]'
+    browser.waitForFunction(`document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') === 'false' && document.querySelector('${column}') !== null`)
+    parkAt('(m.scrollHeight - m.clientHeight) / 2')
+    const position = () => waitForSettledSample<number>(browser, `${MAIN}.scrollTop`)
+    const before = position()
+    expect(before).toBeGreaterThan(0)
+    browser.click(`${column} [data-slot="run-activity-usage"] > button`)
+    expect(position()).toBe(before)
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-dock"]') === null`)
+    expect(position()).toBe(before)
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('${column}') !== null`)
+    expect(position()).toBe(before)
     browser.click(SWITCH)
     browser.waitForFunction(`document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="changes"]') !== null`)
-    opens('true')
+    expect(browser.count('[data-slot="run-activity-dock"]')).toBe(0)
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]') !== null`)
+    expect(browser.count('[data-slot="run-activity-dock"]')).toBe(1)
+    dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: TRIGGER })
     browser.click(SWITCH)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(`/tasks/${RUN_ID}`))} && document.querySelector('[data-slot="preview-pane"]') === null`)
     browser.setViewport(1440, 900)

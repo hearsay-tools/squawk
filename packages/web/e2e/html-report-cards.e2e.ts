@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { openSessionActivity } from './session-activity'
 import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
@@ -235,10 +236,7 @@ it.each(['light', 'dark'])('fits the report tab under the tab row on a phone, wi
 it.each([360, 1440])('opens a report from the agent view inside Activity in the tab of the task that published it at %ipx', width => {
   browser.setViewport(width, 640)
   browser.goto(base + `/p/${projectId}/tasks/${agentRunId}`)
-  const trigger = '[data-slot="run-activity-trigger"], [data-slot="run-activity-trigger-mobile"]'
-  browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
-  settleVisual(browser, trigger, { idle: true })
-  browser.click(trigger)
+  openSessionActivity(browser)
   const dock = '[data-slot="run-activity-subagents"]'
   browser.waitForFunction(`document.querySelector('${dock} > button') !== null`)
   browser.evaluate(`document.querySelector('${dock} > button').scrollIntoView({ block: 'center' })`)

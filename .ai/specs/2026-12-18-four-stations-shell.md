@@ -190,7 +190,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - Pin and archive stay as row actions of the list. The plugin task filter is at the top of the list, with its stored choice. A row draws the mark of a plugin label with `sidebarMark`; the public field keeps its name.
 - A button in the thread header and `[` open and close the list. Closed, it takes no width. The choice is stored for the browser, not for each project.
 - With no stored choice, the list is open when the window is at least 1,404 px wide and closed below. That is the width at which the list, the 820 px reading column and the 288 px side column of slice 5 fit with their gutters (248 + 24 + 820 + 24 + 288).
-- At 1440 px, with the list open and the side pane closed, the reading column is 820 px. The side pane of today does not change in slice 1. Slice 5 brings the 288 px side column and the requirement that it fits beside the list and the reading column.
+- At 1440 px, with the list open and the side pane closed, the reading column is 820 px. The [task facts](2026-12-28-thread-page.md) fit beside it on Session. At 1,156 px or more of thread width, without the list or New task panel, the Activity control shows or hides the 288 px column. The side pane replaces it. With the pane open or less room, the control opens the popover unless Overview is visible.
 - `J` and `K` open the next and the previous task of the list (§9).
 - The list is the answer to the largest cost of this change: outside a thread no task list is always in view. See D3.
 
@@ -239,12 +239,13 @@ One key has one meaning on every page.
 | `E` | Archive the open result on Hangar. |
 | `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. On Intake, `Enter` opens the focused link or presses the focused button. |
 | `[` | Open or close the task list in a thread. |
+| `]` | Show or hide task facts on Session when the column fits and the side pane is closed. |
 | `P` | Open the project switch. |
 | ⌘K | Open the command palette. |
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `]`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
