@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { activityQueryKey, useActivityLive } from '@/api/activity-live'
+import { activityQueryKey } from '@/api/activity-live'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -45,10 +45,6 @@ vi.mock('@/api/live-reads', async (original) => ({
     return () => undefined
   },
 }))
-vi.mock('@/api/activity-live', async (original) => {
-  const actual = await original<typeof import('@/api/activity-live')>()
-  return { ...actual, useActivityLive: vi.fn(actual.useActivityLive) }
-})
 
 const fetchMock = vi.fn<typeof fetch>()
 const activityRequests = () =>
@@ -188,7 +184,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  vi.mocked(useActivityLive).mockClear()
 })
 
 describe('Working routes — Activity capability gate & graceful degradation (hearsay-tools/squawk#5453)', () => {
@@ -232,17 +227,15 @@ describe('Working routes — Activity capability gate & graceful degradation (he
     }
   })
 
-  it('reads project Working through useActivityLive with project scope and workspace Working with workspace scope', async () => {
+  it.each([
+    { entry: '/p/alpha/working', link: 'Porting upstream SSE', url: '/api/v1/workspace/activity?project=alpha', topic: 'activity:project:alpha' },
+    { entry: '/working', link: 'Adding verdict schema', url: '/api/v1/workspace/activity', topic: 'activity:workspace' },
+  ])('reads and subscribes to Activity in the scope of $entry', async ({ entry, link, url, topic }) => {
     serve()
-    renderWorking('/p/alpha/working')
-    expect(await screen.findByRole('link', { name: 'Porting upstream SSE' })).toBeTruthy()
-    expect(vi.mocked(useActivityLive).mock.calls.some(([scope, enabled]) => scope.kind === 'project' && scope.projectId === 'alpha' && enabled === true)).toBe(true)
-
-    cleanup()
-    vi.mocked(useActivityLive).mockClear()
-    renderWorking('/working')
-    expect(await screen.findByRole('link', { name: 'Adding verdict schema' })).toBeTruthy()
-    expect(vi.mocked(useActivityLive).mock.calls.some(([scope, enabled]) => scope.kind === 'workspace' && enabled === true)).toBe(true)
+    renderWorking(entry)
+    expect(await screen.findByRole('link', { name: link })).toBeTruthy()
+    expect(activityRequests()).toEqual([url])
+    expect(live.topics.filter((t) => t.startsWith('activity:'))).toEqual([topic])
   })
 })
 
