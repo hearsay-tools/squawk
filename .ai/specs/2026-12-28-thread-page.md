@@ -197,3 +197,6 @@ The rules of §2 decide each row; the table shows examples. A row that the table
 | [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: the review and merge screens are slice 5 | Refined by "Out of scope", §3 and §4: a merge card shows in the column; the strip "Ready for review" stays where it is. |
 | Shell spec, Plan row 5: "a decision card beside the evidence it refers to" | Changed there with this spec (§3, §4): beside the conversation, with links that open other evidence. |
 | Doc comment of `run-activity-header.tsx`: the Activity control opens the popover at every desktop width | Replaced by §1. |
+| Thread spec, Failure: while the local server is stopped and the browser is online, the last values stay | Replaced by Failure: while the server is lost, the column marks the facts "Last known facts" and omits the stage until fresh data arrives. |
+| Thread spec, §4: below the width of the side pane the link opens the page of the evidence | Replaced by §4: below that width the link keeps its usual destination. |
+| Thread spec, §4: the side pane opens for a time only | Limited by §4 to when the switch was off. An already open pane stays open. |
