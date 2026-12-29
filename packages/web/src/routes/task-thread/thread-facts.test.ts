@@ -4,7 +4,7 @@ import type { ApiRun, WaitDisplayRow } from '@open-mercato/cezar-api-client'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { iso, NOW, run, worker } from '../activity/activity.testkit'
+import { iso, NOW, run, worker } from '../working/activity.testkit'
 import { TASK_STAGES } from '@/lib/task-stages'
 import { canShowStage, factRows, preferredPullRequest, stageFor, workerCounts } from './thread-facts'
 
