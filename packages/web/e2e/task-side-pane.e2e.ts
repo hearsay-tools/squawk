@@ -984,9 +984,27 @@ describe('links in a decision', () => {
     const outline = (selector: string) => {
       focused(selector)
       expect(waitForSettledSample(browser, `(() => {
-        const style = getComputedStyle(document.activeElement)
-        return [style.outlineStyle, style.outlineWidth, style.outlineOffset]
-      })()`)).toEqual(['solid', '2px', '-2px'])
+        const target = document.activeElement
+        const style = getComputedStyle(target)
+        const width = parseFloat(style.outlineWidth)
+        const reach = parseFloat(style.outlineOffset) + width
+        const box = target.getBoundingClientRect()
+        // Overflow clips at the padding edge. Keep fractional pixels at the split divider.
+        let room = Math.min(box.left, box.top, innerWidth - box.right, innerHeight - box.bottom)
+        for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+          const clip = getComputedStyle(parent)
+          const bounds = parent.getBoundingClientRect()
+          if (clip.overflowX !== 'visible') room = Math.min(room,
+            box.left - bounds.left - parseFloat(clip.borderLeftWidth), bounds.right - box.right - parseFloat(clip.borderRightWidth))
+          if (clip.overflowY !== 'visible') room = Math.min(room,
+            box.top - bounds.top - parseFloat(clip.borderTopWidth), bounds.bottom - box.bottom - parseFloat(clip.borderBottomWidth))
+        }
+        return {
+          focused: target.matches('${selector}'),
+          visible: style.outlineStyle !== 'none' && width > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)',
+          inside: reach <= room,
+        }
+      })()`)).toEqual({ focused: true, visible: true, inside: true })
     }
     outline('[data-slot="preview-pane"]')
     browser.evaluate('window.releaseChanges()')
