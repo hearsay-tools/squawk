@@ -54,6 +54,7 @@ function branchFact(run: ApiRun, repoBase: string | undefined): FactRow | undefi
 interface FactInput {
   now: number
   status: string
+  stagePending?: boolean
   stage: TaskStage | undefined
   repoBase?: string | undefined
   waitDetails?: boolean
@@ -99,7 +100,7 @@ function timeText(run: ApiRun, { now, status }: FactInput): string {
 export function factRows(run: ApiRun, input: FactInput): FactRow[] {
   const rows: FactRow[] = []
   const time = timeText(run, input)
-  if (input.stage || time) rows.push({ key: 'stage', stage: input.stage, time })
+  if (input.stage || input.stagePending || time) rows.push({ key: 'stage', stage: input.stage, time })
   const wait = waitText(run, input)
   if (wait) rows.push({ key: 'status', text: wait })
   for (const key of ['workers', 'subagents', 'plan', 'workflow'] as const) {

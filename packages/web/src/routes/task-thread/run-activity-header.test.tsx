@@ -16,6 +16,7 @@ import {
   TaskHeaderActivity,
   statusCountsWorkers,
 } from './run-activity-header'
+import { THREAD_FACTS_ID, THREAD_FACTS_KEY, ThreadRightContext } from './preview/thread-right'
 import { SessionHeaderContext, useSessionHeaderSlots } from './session-header'
 import { reduceThread } from './thread-state'
 
@@ -127,7 +128,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(onOpenChange).toHaveBeenCalledWith(true)
   })
 
-  it('opens the popover at every desktop width: the trigger has no sidebar mode (hearsay-tools/squawk#4726)', () => {
+  it('keeps the popover where Session facts cannot stand beside the thread (hearsay-tools/squawk#4726)', () => {
     const onOpenChange = vi.fn()
     const thread = reduceThread([])
     const { container } = render(wrap(
@@ -151,6 +152,31 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]')).not.toBeNull()
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('hides only step, workers and cost while the control points to the facts, and toggles without a popover', () => {
+    const run = makeRun({ delegation: { role: 'root', permissions: [], receipts: [{ workerId: 'w', requestId: 'req', requestHash: 'hash' }] } })
+    const thread = reduceThread(subagentEvents)
+    const changePopover = vi.fn()
+    const view = (facts: boolean) => wrap(
+      <ThreadRightContext.Provider value={{ facts, control: 'toggle' }}>
+        <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={changePopover} />
+      </ThreadRightContext.Provider>,
+    )
+    const { rerender } = render(view(true))
+    const trigger = screen.getByRole('button', { name: 'Session activity: Running; 0/1 subagents' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(trigger.getAttribute('aria-controls')).toBe(THREAD_FACTS_ID)
+    expect([...trigger.querySelectorAll('[data-summary-item]')].map(node => node.getAttribute('data-summary-item'))).toEqual(['subagents'])
+    fireEvent.click(trigger)
+    expect(localStorage.getItem(THREAD_FACTS_KEY)).toBe('closed')
+    rerender(view(false))
+    const hidden = screen.getByRole('button', { name: /Running; step Implement changes; 1 worker; 0\/1 subagents; cost \$0.42/ })
+    expect(hidden.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(hidden)
+    expect(localStorage.getItem(THREAD_FACTS_KEY)).toBe('open')
+    expect(changePopover).not.toHaveBeenCalled()
+    localStorage.removeItem(THREAD_FACTS_KEY)
   })
 
   it('reports Incomplete on a done run with a failed step', () => {

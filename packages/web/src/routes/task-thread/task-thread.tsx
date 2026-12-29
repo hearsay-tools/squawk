@@ -28,6 +28,7 @@ import { RunDiff } from '@/components/run-diff'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
+import { useBareKeys } from '@/lib/bare-keys'
 import { isUnread } from '@/lib/read-state'
 
 import { WorkingIndicator } from './thread-items'
@@ -43,8 +44,9 @@ import { useAskAnswer } from './ask-answer'
 import { useRunRecordReconcile } from './run-reconcile'
 import { useActiveProviderAvailability } from './active-provider'
 import { ThreadLoading, ThreadLoadingState } from './thread-loading'
+import { ThreadStageScope } from './thread-stage'
 import { ThreadFactsColumn } from './thread-facts-column'
-import { ThreadRightContext } from './preview/thread-right'
+import { ThreadRightContext, toggleFacts } from './preview/thread-right'
 import { threadRenderMode } from './thread-scroll'
 import { useThreadScroll, type ThreadScrollControls } from './thread-scroller'
 import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-ask-navigation'
@@ -104,8 +106,6 @@ export function TaskThreadRoute() {
   ])
   useRunRecordReconcile(run.data, history.visibleEvents)
 
-  if (run.isPending) return <ThreadLoading />
-
   if (run.isError) {
     const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
@@ -129,7 +129,11 @@ export function TaskThreadRoute() {
     )
   }
 
-  return <ThreadView run={run.data} thread={thread} currentThread={currentThread} history={history} />
+  return (
+    <ThreadStageScope run={run.data}>
+      {run.isPending ? <ThreadLoading /> : <ThreadView run={run.data} thread={thread} currentThread={currentThread} history={history} />}
+    </ThreadStageScope>
+  )
 }
 
 interface ThreadViewProps {
@@ -144,9 +148,10 @@ interface ThreadViewProps {
 export function ThreadView({ run, thread, currentThread = thread, history }: ThreadViewProps) {
   const pending = history?.isPending ?? false
   const viewportRef = useSessionViewport(pending)
-  const { facts } = useContext(ThreadRightContext)
-  const interactive = useSplitPaneKind() !== 'overview'
-  const { open, setOpen } = useActivityPopoverState(run.id, interactive)
+  const { facts, control: mode } = useContext(ThreadRightContext)
+  const interactive = mode !== 'inert'
+  const { open, setOpen } = useActivityPopoverState(run.id, mode === 'popover')
+  useBareKeys({ 'toggle-task-facts': mode === 'toggle' ? () => toggleFacts(facts) : undefined })
   const content = { run, thread, currentThread }
   const activity = { ...content, currentComplete: !pending && (history?.currentComplete ?? true) }
   const control = { ...activity, interactive, open, onOpenChange: setOpen }

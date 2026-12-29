@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { ChevronDownIcon, GitBranchIcon } from '@/components/design-icons'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -8,6 +8,7 @@ import { Pill } from '@/components/pill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
+import { ThreadRightContext, THREAD_FACTS_ID, toggleFacts } from './preview/thread-right'
 import { ActivitySummary, type SummaryItem } from './activity-summary'
 import { RunActivityDock, useActivityStatusFacts } from './run-activity-dock'
 import { listsWorkers } from './run-relationships'
@@ -29,7 +30,7 @@ export interface ThreadActivityProps {
   interactive?: boolean
 }
 
-/** The Activity popover closes when the task changes or the Activity view opens on screen. */
+/** Close the popover on a task change and whenever the control stops opening a popover. */
 export function useActivityPopoverState(runId: string, interactive: boolean) {
   const [open, setOpen] = useState(false)
   const [selectionRunId, setSelectionRunId] = useState(runId)
@@ -162,7 +163,7 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, status: 
 /**
  * Desktop header Activity control (hearsay-tools/squawk#4374): portaled into `RunHeader`'s
  * status slot on every task tab (from Session while mounted, or `TaskHeaderActivity` on other
- * tabs). Opens the Activity popover at every desktop width; while Activity is already open on
+ * tabs). Toggles task facts where they fit on Session; otherwise opens the popover. With Overview on
  * the whole page or in the side pane (`interactive={false}`), renders the same status, icon and
  * facts as an inert chip without the chevron or hover chrome.
  *
@@ -172,8 +173,12 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, status: 
  */
 export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, open, interactive = true } = props
-  const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
+  const right = useContext(ThreadRightContext)
+  const full = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
+  const facts = right.facts ? { ...full, activeStepName: undefined, shownStepName: undefined, workerCount: 0, cost: undefined } : full
   const label = triggerAriaLabel(facts)
+  const toggle = right.control === 'toggle'
+  const expanded = toggle ? right.facts : open
   const statusColor = facts.allComplete ? 'text-semantic-green' : facts.failed ? 'text-semantic-red' : 'text-foreground'
 
   const content = (
@@ -210,10 +215,17 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
       type="button"
       data-slot="run-activity-trigger"
       aria-label={label}
+      {...(toggle && {
+        'aria-expanded': expanded,
+        'aria-controls': expanded ? THREAD_FACTS_ID : undefined,
+        'aria-keyshortcuts': ']',
+        title: `${expanded ? 'Hide' : 'Show'} task facts (])`,
+        onClick: () => toggleFacts(expanded),
+      })}
       className={cn(
         'inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors',
         'pointer-hover:bg-muted/60 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-        open && 'border-accent-strong/60',
+        expanded && 'border-accent-strong/60',
       )}
     >
       {content}
@@ -221,12 +233,13 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
         aria-hidden="true"
         className={cn(
           'size-3.5 shrink-0 text-soft-foreground motion-safe:transition-transform motion-reduce:transition-none',
-          open && 'rotate-180',
+          expanded && 'rotate-180',
         )}
       />
     </button>
   )
 
+  if (toggle) return button
   // The header's `run-status-slot` holds it (`session-header.tsx`).
   return (
     <ActivityPopover
@@ -318,7 +331,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
 }
 
 /** Portals the Activity header control into `RunHeader`'s status slots on tabs where Session is
- *  not mounted, so every task tab shares one consistent status, facts and popover. */
+ *  not mounted. Those tabs keep the popover unless Overview itself is visible. */
 export function TaskHeaderActivity({ run, interactive }: { run: ApiRun; interactive: boolean }) {
   const history = useTaskHistory(run.id)
   const activeTurn = run.status === 'running'

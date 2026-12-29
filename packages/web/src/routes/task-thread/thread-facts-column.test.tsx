@@ -1,8 +1,9 @@
 // @vitest-environment jsdom -- Session activity disclosures and project subscriptions
+import { Profiler, useEffect } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRunEvent, makeRunRecord, makeStepState, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -12,6 +13,8 @@ import { queryKeys } from '@/api/query-keys'
 import { seedRunners } from '@/test/runners.testkit'
 import { iso, project, run, snapshot } from '../activity/activity.testkit'
 import { resetActivityDisclosureForTests, RunActivityDock } from './run-activity-dock'
+import { ThreadRightContext } from './preview/thread-right'
+import { ThreadStageScope } from './thread-stage'
 import { ThreadFactsColumn } from './thread-facts-column'
 import { reduceThread } from './thread-state'
 
@@ -21,7 +24,9 @@ vi.mock('@/lib/capabilities', async importOriginal => ({ ...await importOriginal
 vi.mock('@/api/live-resources', async importOriginal => ({ ...await importOriginal<typeof import('@/api/live-resources')>(), useQueueReason: live.reason }))
 
 const active = makeRunRecord({ status: RUN_STATUS.running, startedAt: iso(-60_000), steps: [makeStepState({ name: 'Write notes' })], branch: 'notes', baseBranch: 'main', worktreePath: '/work', costUsd: 1.24 })
-const data = snapshot(project({ tasks: [run({ runId: active.id, stage: taskStageSchema.enum.build })] }))
+const other = { ...active, id: 'another-task' }
+const data = snapshot(project({ tasks: [run({ runId: active.id, stage: taskStageSchema.enum.build }), run({ runId: other.id, stage: taskStageSchema.enum.verify })] }))
+const commits: string[] = []
 const thread = reduceThread([
   makeRunEvent({ type: 'turn.started', turnId: 'turn' }),
   makeRunEvent({ type: 'item.completed', item: { id: 'notes', kind: 'tool', name: 'Task', toolKind: 'task', title: 'Review notes', status: 'completed' } }),
@@ -33,22 +38,33 @@ function show(task: ApiRun = active, complete = true, costs = true) {
   client.setDefaultOptions({ queries: { retry: false, enabled: false } })
   seedRunners(client)
   client.setQueryData(queryKeys.health, { capabilities: { costMetrics: costs } })
-  const view = (run: ApiRun, currentComplete: boolean, panel = false) => (
+  const view = (run: ApiRun | null, currentComplete: boolean, panel = false) => (
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
         <MemoryRouter>
-          {panel ? <RunActivityDock run={run} currentThread={thread} presentation="panel" /> :
-            <ThreadFactsColumn key={run.id} run={run} thread={thread} currentThread={thread} currentComplete={currentComplete} />}
+          <ThreadRightContext.Provider value={{ facts: !panel, control: panel ? 'popover' : 'toggle' }}>
+            <ThreadStageScope run={run ?? undefined}>
+              {run && <Profiler id="column" onRender={() => commits.push(currentStage()?.textContent ?? '')}>
+                {panel ? <RunActivityDock run={run} currentThread={thread} presentation="panel" /> :
+                  <ThreadFactsColumn key={run.id} run={run} thread={thread} currentThread={thread} currentComplete={currentComplete} />}
+              </Profiler>}
+            </ThreadStageScope>
+          </ThreadRightContext.Provider>
         </MemoryRouter>
       </ProjectScopeProvider>
     </QueryClientProvider>
   )
   const page = render(view(task, complete))
-  return (next: ApiRun = task, ready = true, panel = false) => page.rerender(view(next, ready, panel))
+  return (next: ApiRun | null = task, ready = true, panel = false) => page.rerender(view(next, ready, panel))
 }
 
 const row = (name: string) => document.querySelector<HTMLButtonElement>(`[data-slot="run-activity-${name}"] > button`)
 const currentStage = () => document.querySelector('[aria-current="step"]')
+
+beforeEach(() => {
+  live.read.mockReturnValue({ dataUpdatedAt: 0 })
+  commits.length = 0
+})
 
 afterEach(() => {
   cleanup()
@@ -59,7 +75,7 @@ afterEach(() => {
 describe('Task facts beside the conversation', () => {
   it('watches the project only for an available stage and drops it on loss without losing the other rows', () => {
     live.available.mockReturnValue('absent')
-    live.read.mockReturnValue({ data, isFetchedAfterMount: true })
+    live.read.mockReturnValue({ data, isFetchedAfterMount: true, dataUpdatedAt: 1 })
     const update = show()
     const scope = { kind: 'project', projectId: 'cezarion' }
     expect(live.read).toHaveBeenLastCalledWith(scope, false)
@@ -82,6 +98,47 @@ describe('Task facts beside the conversation', () => {
     expect(row('usage')?.textContent).toContain('$1.24')
     update({ ...active, status: RUN_STATUS.done })
     expect(live.read).toHaveBeenLastCalledWith(scope, false)
+  })
+
+  it('reserves the stage bar only while the first answer is pending', () => {
+    live.available.mockReturnValue('available')
+    const update = show()
+    const bar = () => document.querySelector('[aria-label="Task stages"]')
+    expect(bar()?.getAttribute('aria-hidden')).toBe('true')
+    expect(bar()?.classList.contains('invisible')).toBe(true)
+    live.read.mockReturnValue({ isError: true })
+    update()
+    expect(bar()).toBeNull()
+    live.read.mockReturnValue({ data: snapshot(project()), isFetchedAfterMount: true })
+    update()
+    expect(bar()).toBeNull()
+  })
+
+  it('keeps one feed and commits the new stage immediately across a task switch', () => {
+    const subscribe = vi.fn()
+    const release = vi.fn()
+    live.available.mockReturnValue('available')
+    live.read.mockImplementation(function useFeed({ projectId }: { projectId: string }, enabled: boolean) {
+      useEffect(() => {
+        if (!enabled) return
+        subscribe(projectId)
+        return release
+      }, [projectId, enabled])
+      return { data, isFetchedAfterMount: true, dataUpdatedAt: 1 }
+    })
+    const update = show()
+    expect(currentStage()?.textContent).toContain('Build')
+    update(null)
+    commits.length = 0
+    update(other)
+    expect(commits.length).toBeGreaterThan(0)
+    for (const stage of commits) expect(stage).toContain('Verify')
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(release).not.toHaveBeenCalled()
+    update(other, true, true)
+    expect(release).toHaveBeenCalledOnce()
+    update(other)
+    expect(currentStage()).toBeNull()
   })
 
   it('adds subagents and plan only with a complete current thread, keeping the open Agent row and single step', () => {

@@ -2,6 +2,7 @@ import { createContext, useLayoutEffect, useRef, useState } from 'react'
 import { browserDisclosure, type BrowserChoice } from '@/lib/browser-disclosure'
 import type { TaskPage } from './task-page'
 
+export const THREAD_FACTS_ID = 'thread-facts'
 export const THREAD_FACTS_KEY = 'cez-thread-facts'
 const { useChoice, saveChoice } = browserDisclosure(THREAD_FACTS_KEY)
 

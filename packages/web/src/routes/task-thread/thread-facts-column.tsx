@@ -1,11 +1,7 @@
-import type { ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { useActivityLive } from '@/api/activity-live'
-import { useHostOffline } from '@/api/host-connection'
-import { useProjectScope } from '@/api/project-scope-context'
 import { useCockpitTaskItems, useRunRelationships } from '@/api/queries'
 import { usePullRequestLookup, useReferenceScope } from '@/components/reference-status'
-import { useActivityAvailability } from '@/lib/capabilities'
 import { REFERENCE_STATUS } from '@/lib/reference-status'
 import { TASK_STAGES } from '@/lib/task-stages'
 import { isOwnRepoReference, workflowLabel } from '@/lib/tasks-table'
@@ -22,7 +18,9 @@ import { hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-rel
 import { statusLineText } from './run-status'
 import { useResumeInTerminal } from './run-workspace'
 import { StepRail, railSteps } from './step-rail'
-import { canShowStage, factRows, preferredPullRequest, stageFor, type FactRow } from './thread-facts'
+import { THREAD_FACTS_ID } from './preview/thread-right'
+import { ThreadStageContext } from './thread-stage'
+import { factRows, preferredPullRequest, type FactRow } from './thread-facts'
 import type { ThreadState } from './thread-state'
 import { useWorkerTally } from './worker-roster'
 
@@ -35,18 +33,6 @@ interface ColumnProps {
 
 const labels: Record<SectionKey, string> = {
   status: 'Waits', workers: 'Workers', subagents: 'Subagents', plan: 'Plan', workflow: 'Workflow', workspace: 'Branch', usage: 'Agent',
-}
-
-/** A cached snapshot predating this view is not evidence that the feed is still live. */
-function useTaskStage(run: ApiRun) {
-  const { projectId } = useProjectScope()
-  const available = useActivityAvailability()
-  const offline = useHostOffline()
-  const enabled = Boolean(projectId) && available === 'available' && canShowStage(run)
-  const feed = useActivityLive({ kind: 'project', projectId: projectId ?? '' }, enabled)
-  if (!enabled || offline || feed.isError || !feed.isFetchedAfterMount) return undefined
-  const project = feed.data?.projects.find(entry => entry.projectId === projectId)
-  return project && !project.unavailable ? stageFor(run, project.tasks) : undefined
 }
 
 function useWorkerCounts(run: ApiRun) {
@@ -73,9 +59,10 @@ function agentCounts({ agents }: SessionActivity) {
 function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
   const { repoBase } = useReferenceScope()
   const { data } = useCockpitTaskItems(run.id)
+  const stage = useContext(ThreadStageContext)
   const { planCounts } = activity
   return factRows(run, {
-    now: useNow(30_000), stage: useTaskStage(run), repoBase,
+    now: useNow(30_000), stage: stage === 'pending' ? undefined : stage, stagePending: stage === 'pending', repoBase,
     status: statusLineText(activity.line), waitDetails: hasWorkerWaitDetails(run),
     workers: useWorkerCounts(run), subagents: agentCounts(activity),
     plan: complete && planCounts.total ? `${planCounts.done} of ${planCounts.total} complete` : undefined,
@@ -84,14 +71,15 @@ function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
 }
 
 function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage' | 'time'>) {
+  const pending = useContext(ThreadStageContext) === 'pending'
   const current = TASK_STAGES.findIndex(item => item.stage === stage)
   return (
     <div data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
-      <div className="flex items-baseline justify-between gap-2 font-mono">
+      <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
         {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
         <span className="text-end">{time}</span>
       </div>
-      {stage ? <ol aria-label="Task stages" className="mt-2.5 grid grid-cols-4 gap-1">
+      {stage || pending ? <ol aria-label="Task stages" aria-hidden={pending} className={cn('mt-2.5 grid grid-cols-4 gap-1', pending && 'invisible')}>
         {TASK_STAGES.map(({ stage: value, label }, index) => (
           <li key={value} aria-current={value === stage ? 'step' : undefined} className={cn('border-t-[3px] pt-1 font-semibold', index < current ? 'border-success' : index === current ? 'border-status-running text-foreground' : 'border-border')}>
             {label}{value === stage ? <><span className="sr-only"> (current stage)</span><span aria-hidden> ●</span></> : null}
@@ -113,9 +101,28 @@ function Branch({ prs, changes }: Pick<Extract<FactRow, { key: 'workspace' }>, '
 }
 
 export function ThreadFactsColumn(props: ColumnProps) {
+  const column = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const region = column.current
+    return () => {
+      if (!region?.contains(document.activeElement)) return
+      const layout = region.closest('[data-slot="task-layout"]')
+      // A width change also replaces the toggle with a popover trigger. Focus its new node.
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body) return
+        const controls = layout?.querySelectorAll<HTMLElement>('[data-slot="run-activity-trigger"], [data-slot="run-activity-trigger-mobile"]')
+        for (const control of controls ?? []) {
+          if (control.getClientRects().length) control.focus({ preventScroll: true })
+        }
+      })
+    }
+  }, [])
   return (
-    <section aria-label="Task facts" data-slot="run-activity-dock" data-presentation="column" data-state="open" className="flex w-[288px] shrink-0 flex-col overflow-y-auto overscroll-contain px-[18px] pt-6 pb-4">
+    <section ref={column} id={THREAD_FACTS_ID} aria-label="Task facts" data-slot="run-activity-dock" data-presentation="column" data-state="open" className="flex w-[288px] shrink-0 flex-col overflow-y-auto overscroll-contain px-[18px] pt-6 pb-4">
       <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
+      <p className="mt-auto pt-4 text-xs text-soft-foreground">
+        <kbd className="rounded-xs border border-border bg-background px-1 font-mono">]</kbd> hide
+      </p>
     </section>
   )
 }
