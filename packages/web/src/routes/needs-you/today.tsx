@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOnHostRecover } from '@/api/host-connection'
 import { getFinishedSince } from '@/api/client'
+import { useHealth } from '@/api/queries'
+import { usageMetricVisibility } from '@/lib/token-metrics'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { useNow } from '@/lib/use-now'
 import type { Project } from './calm'
@@ -40,6 +42,7 @@ function useRecovery(now: number, failedAt: number | undefined, refetch: (option
 }
 
 export function Today({ projects, workspace }: { projects: Project[]; workspace: boolean }) {
+  const health = useHealth()
   const now = useNow(30_000)
   const day = localDay(now)
   const projectId = workspace ? undefined : projects[0]?.id
@@ -69,5 +72,6 @@ export function Today({ projects, workspace }: { projects: Project[]; workspace:
   useRecovery(now, failedAt, refetch)
   if (!result.isSuccess || 'unavailable' in result.data) return null
   const { count, costUsd } = result.data
-  return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{costUsd === undefined ? null : ` · $${costUsd.toFixed(2)}`}</dd></div>
+  const showCost = health.data && usageMetricVisibility(health.data).cost
+  return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{showCost && costUsd !== undefined ? ` · $${costUsd.toFixed(2)}` : null}</dd></div>
 }
