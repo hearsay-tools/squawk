@@ -16,7 +16,7 @@ import {
   TaskHeaderActivity,
   statusCountsWorkers,
 } from './run-activity-header'
-import { THREAD_FACTS_ID, THREAD_FACTS_KEY, ThreadRightContext } from './preview/thread-right'
+import { THREAD_FACTS_ID, THREAD_FACTS_KEY, ThreadRightContext, threadRight } from './preview/thread-right'
 import { SessionHeaderContext, useSessionHeaderSlots } from './session-header'
 import { reduceThread } from './thread-state'
 
@@ -159,7 +159,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     const thread = reduceThread(subagentEvents)
     const changePopover = vi.fn()
     const view = (facts: boolean) => wrap(
-      <ThreadRightContext.Provider value={{ facts, control: 'toggle' }}>
+      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1156, choice: facts ? 'open' : 'closed' })}>
         <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={changePopover} />
       </ThreadRightContext.Provider>,
     )

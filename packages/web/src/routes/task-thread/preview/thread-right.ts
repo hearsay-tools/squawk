@@ -7,17 +7,34 @@ export const THREAD_FACTS_KEY = 'cez-thread-facts'
 const { useChoice, saveChoice } = browserDisclosure(THREAD_FACTS_KEY)
 
 type Location = Pick<TaskPage, 'route' | 'side'>
-export type ThreadRight = { facts: boolean; control: 'toggle' | 'popover' | 'inert' }
+const dock = { open: 'dock', folded: 'strip' } as const
+const column = { open: 'column', folded: 'rows' } as const
+const pane = { open: 'pane', folded: 'pane' } as const
+const page = { open: 'page', folded: 'page' } as const
+
+export type ThreadRight = {
+  /** The facts column exists, even when it leads with a decision. */
+  facts: boolean
+  control: 'toggle' | 'popover' | 'inert'
+  /** The stack owns selection. It and the column read the same destination for that selection. */
+  decision: typeof dock | typeof column | typeof pane | typeof page | null
+  notice: 'column' | 'dock'
+}
 
 /** Only a toggle control also handles `]`. Neither the column nor the side pane changes `width`. */
 export function threadRight({ width, route, side, choice }: Location & { width: number; choice: BrowserChoice }): ThreadRight {
-  if ((side ?? route) === 'overview') return { facts: false, control: 'inert' }
   // 820px reading column, 288px facts and two 24px gutters, even with wide reading enabled.
-  if (side || route !== 'session' || width < 1156) return { facts: false, control: 'popover' }
-  return { facts: choice !== 'closed', control: 'toggle' }
+  const fits = !side && route === 'session' && width >= 1156
+  const facts = fits && choice !== 'closed'
+  const control = fits ? 'toggle' : (side ?? route) === 'overview' ? 'inert' : 'popover'
+  const notice = facts ? 'column' : 'dock'
+  if (!side && route !== 'session') return { facts, control, notice, decision: route === 'needs-you' ? page : null }
+  // 692px of text, 18px on each side, an 8px scrollbar and the 452px decision.
+  const decision = side === 'needs-you' ? pane : facts && width >= 1188 ? column : dock
+  return { facts, control, notice, decision }
 }
 
-export const ThreadRightContext = createContext<ThreadRight>({ facts: false, control: 'popover' })
+export const ThreadRightContext = createContext<ThreadRight>(threadRight({ route: 'session', side: null, width: 0, choice: null }))
 
 export function toggleFacts(shown: boolean): void {
   saveChoice(shown ? 'closed' : 'open')

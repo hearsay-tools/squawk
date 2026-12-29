@@ -16,7 +16,7 @@ import { queryKeys } from '@/api/query-keys'
 import { seedRunners } from '@/test/runners.testkit'
 import { iso, project, run, snapshot } from '../working/activity.testkit'
 import { resetActivityDisclosureForTests, RunActivityDock } from './run-activity-dock'
-import { ThreadRightContext } from './preview/thread-right'
+import { ThreadRightContext, threadRight } from './preview/thread-right'
 import { ThreadStageScope } from './thread-stage'
 import { ThreadFactsColumn } from './thread-facts-column'
 import { reduceThread } from './thread-state'
@@ -53,7 +53,7 @@ function show(task: ApiRun = active, complete = true, costs = true) {
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
         <MemoryRouter>
-          <ThreadRightContext.Provider value={{ facts: !panel, control: panel ? 'popover' : 'toggle' }}>
+          <ThreadRightContext.Provider value={threadRight({ route: 'session', side: panel ? 'changes' : null, width: 1156, choice: null })}>
             <ThreadStageScope run={run ?? undefined}>
               {run && <Profiler id="column" onRender={() => commits.push(currentStage()?.textContent ?? '')}>
                 {panel ? <RunActivityDock run={run} currentThread={thread} presentation="panel" /> :
