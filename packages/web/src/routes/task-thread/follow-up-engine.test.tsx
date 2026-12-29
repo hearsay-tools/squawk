@@ -1,4 +1,5 @@
 import { runAddress } from '@/api/run-address'
+import { setApiTransport } from '@/api/transport'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
@@ -19,6 +20,8 @@ import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
 
 import { BesideProjectScope } from '@/api/project-scope-context'
+import { useFinishRun } from './use-finish-run'
+import { useStopAction } from './stop-action'
 import { useThreadComposerActions } from './thread-composer'
 import { useContinueAction } from './follow-up-engine'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
@@ -1036,4 +1039,35 @@ describe.each([null, 'elsewhere'])('composer beside page scope %s', (page) => {
       setApiScope(null)
     }
   })
+})
+
+it.each(['stop', 'finish'])('refreshes only the original project after %s settles on another task', async action => {
+  const client = createQueryClient()
+  const first = vi.fn(), next = vi.fn()
+  const key = (project: string) => [project, 'runs', 'list']
+  for (const project of ['one', 'two']) client.setQueryData(key(project), [])
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { release = resolve })
+  const request = vi.fn(() => pending)
+  setApiTransport(request)
+  const view = renderHook(({ projectId, onSuccess }) => {
+    const run = makeRun({ id: projectId, status: RUN_STATUS.waiting })
+    const stop = useStopAction(run, runAddress(run.id, { projectId }))
+    const finish = useFinishRun(run.id, { projectId, onSuccess })
+    return action === 'stop' ? stop.stop : () => finish.mutateAsync()
+  }, {
+    initialProps: { projectId: 'one', onSuccess: first },
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  const sent = view.result.current()
+  await waitFor(() => expect(request).toHaveBeenCalledOnce())
+  view.rerender({ projectId: 'two', onSuccess: next })
+  await act(async () => {
+    release(Response.json({ cancelled: true, finished: true }))
+    await sent
+  })
+  expect(client.getQueryState(key('one'))?.isInvalidated).toBe(true)
+  expect(client.getQueryState(key('two'))?.isInvalidated).toBe(false)
+  expect(next).not.toHaveBeenCalled()
+  if (action === 'finish') expect(first).toHaveBeenCalledOnce()
 })

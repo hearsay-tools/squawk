@@ -267,6 +267,25 @@ describe('In flight', () => {
     }
   })
 
+  it('delivers the lock message to the selected task from All projects', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(runningId)} [data-slot="flight-stage"]`)
+    const lock = '[data-slot="flight-lock"]'
+    const field = `${lock} textarea`
+    browser.waitForFunction(`document.querySelector('${field}')?.disabled === false`)
+    const message = 'Report the next checkpoint from In flight'
+    browser.fill(field, message)
+    browser.click(`${lock} [aria-label="Send"]`)
+    browser.waitForFunction(`document.querySelector('${field}')?.value === ''`)
+    const history = await fetch(`${base}/api/v1/p/${project}/runs/${runningId}/history`)
+    expect(history.ok).toBe(true)
+    expect(await history.json()).toMatchObject({
+      events: expect.arrayContaining([expect.objectContaining({ type: 'user-message', text: message })]),
+    })
+  })
+
   it('fits the measured 30-task mix with long project names in one line in both themes', async () => {
     // Render the actual component: the dry-run store cannot produce this mix of live stages.
     const name = 'flight-mix'

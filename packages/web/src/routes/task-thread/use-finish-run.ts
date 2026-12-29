@@ -15,10 +15,11 @@ export function useFinishRun(runId: string, options?: { projectId?: string | und
   const writer = useRunCacheWriter()
   const address = runAddress(runId, options)
   return useMutation({
+    onMutate: () => ({ address, onSuccess: options?.onSuccess }),
     mutationFn: () => finishRun(address.runId, address.projectId),
-    onSuccess: () => {
-      void writer.invalidateAfter('runs', address)
-      options?.onSuccess?.()
+    onSuccess: (_data, _variables, target) => {
+      void writer.invalidateAfter('runs', target.address)
+      target.onSuccess?.()
     },
     onError: useMutationErrorToast(),
   })

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it } from 'vitest'
@@ -25,7 +26,11 @@ function Panel({ rows, uncertain }: { rows: FlightRow[]; uncertain: boolean }) {
   const other = project({ projectId: 'other', requests: [{ ...ask, text: 'Wrong project' }] })
   return <FlightLock now={NOW} projects={[other, source]} selection={selection} uncertain={uncertain} />
 }
-const draw = (rows: FlightRow[], uncertain = false) => <MemoryRouter><Panel rows={rows} uncertain={uncertain} /></MemoryRouter>
+const draw = (rows: FlightRow[], uncertain = false) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><Panel rows={rows} uncertain={uncertain} /></MemoryRouter>
+  </QueryClientProvider>
+)
 afterEach(cleanup)
 
 it('shows live facts and both directions of open requests from this project only', () => {

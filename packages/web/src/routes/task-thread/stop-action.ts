@@ -16,6 +16,7 @@ export function useStopAction(run: ApiRun, address: RunAddress) {
     if (!active || (requestedRun && requestedRun !== run.id)) setRequestedRun(undefined)
   }, [active, run.id, requestedRun])
   const mutation = useMutation({
+    onMutate: () => address,
     mutationFn: async () => {
       setRequestedRun(run.id)
       try {
@@ -26,7 +27,7 @@ export function useStopAction(run: ApiRun, address: RunAddress) {
         throw error
       }
     },
-    onSettled: () => writer.invalidateAfter('runs', address),
+    onSettled: (_data, _error, _variables, target) => target && writer.invalidateAfter('runs', target),
   })
   return {
     stopping: !!run.stopping || mutation.isPending || (active && requestedRun === run.id),

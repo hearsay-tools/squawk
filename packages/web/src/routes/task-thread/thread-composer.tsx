@@ -40,10 +40,10 @@ export function threadProviderState(
 }
 
 /** Both the thread and the lock bind every write and provider decision to the displayed task. */
-export function useThreadComposerActions(run: ApiRun, address: RunAddress) {
+export function useThreadComposerActions(run: ApiRun, address: RunAddress, surface: 'thread' | 'lock' = 'thread') {
   const sessionOpen = hasLiveSession(run)
   const queued = run.status === 'queued'
-  const continueAction = useContinueAction(run, address)
+  const continueAction = useContinueAction(run, address, surface === 'lock')
   const stopAction = useStopAction(run, address)
   const finishAction = useFinishRun(address.runId, address)
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)

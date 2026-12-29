@@ -156,7 +156,7 @@ function continueLabels({ models, model, effortOptions, effort }: ContinueModel)
  * the user typed and the engine they picked have to reach `POST /continue` in ONE request, and
  * the pills' state lives here.
  */
-export function useContinueAction(run: ApiRun, address: RunAddress): ContinueAction {
+export function useContinueAction(run: ApiRun, address: RunAddress, compact = false): ContinueAction {
   const writer = useRunCacheWriter()
   const available = runActionFlags(run).continueRun
   const config = useConfig(address.projectId)
@@ -230,7 +230,7 @@ export function useContinueAction(run: ApiRun, address: RunAddress): ContinueAct
     pills: (
       <EngineControls
         key={pickScope}
-        compact={!desktop || run.status === 'review'}
+        compact={compact || !desktop || run.status === 'review'}
         summary={`${runnerDisplayName(registered.data, runner)} · ${modelLabel} · ${effortLabel}`}
       >
 <PickerPillGroup>

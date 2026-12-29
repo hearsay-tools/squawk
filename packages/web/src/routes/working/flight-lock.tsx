@@ -8,6 +8,7 @@ import { scopeTo } from '@/lib/project-router'
 import { rawRunStatusLabel, SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
 import { prNumber, taskPrUrl } from '@/lib/tasks-table'
+import { FlightComposer } from './flight-composer'
 import { stageName, waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
 import './flight-lock.css'
@@ -86,6 +87,7 @@ export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
     {current ? <Facts now={now} row={current} project={project} /> : <p role="status">
       {uncertain ? 'Could not confirm whether this task is still in flight.' : 'This task has left In flight.'}
     </p>}
+    {current && <FlightComposer key={current.key} row={current} />}
     <Button asChild size="sm" className="justify-self-start"><Link to={scopeTo(projectId, `/tasks/${encodeURIComponent(run.id)}`)}>Open thread</Link></Button>
   </section>
 }

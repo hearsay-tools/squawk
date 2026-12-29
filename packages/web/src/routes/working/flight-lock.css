@@ -27,3 +27,17 @@ li.flight-grid[aria-current] {
   background: var(--muted);
   box-shadow: inset 3px 0 var(--foreground);
 }
+
+/* The expanded session pickers share a row in the thread but not in this narrow column. */
+[data-slot="flight-lock"] .session-engine-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+[data-slot="flight-lock"] .session-composer [data-slot="composer-toolbar"] { display: flex; justify-content: space-between; }
+
+[data-slot="flight-lock"] [data-slot="session-controls"] {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
