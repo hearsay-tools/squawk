@@ -10,6 +10,7 @@ import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-sta
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
@@ -49,10 +50,10 @@ function show(task: ApiRun = active, complete = true, costs = true) {
   client.setDefaultOptions({ queries: { retry: false, enabled: false } })
   seedRunners(client)
   client.setQueryData(queryKeys.health, { capabilities: { costMetrics: costs } })
-  const view = (run: ApiRun | null, currentComplete: boolean, panel = false) => (
+  const view = (run: ApiRun | null, currentComplete: boolean, panel = false, offline = false) => (
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
-        <MemoryRouter>
+        <MemoryRouter><ServerOfflineContext.Provider value={offline}>
           <ThreadRightContext.Provider value={{ facts: !panel, control: panel ? 'popover' : 'toggle' }}>
             <ThreadStageScope run={run ?? undefined}>
               {run && <Profiler id="column" onRender={() => commits.push(currentStage()?.textContent ?? '')}>
@@ -61,12 +62,12 @@ function show(task: ApiRun = active, complete = true, costs = true) {
               </Profiler>}
             </ThreadStageScope>
           </ThreadRightContext.Provider>
-        </MemoryRouter>
+        </ServerOfflineContext.Provider></MemoryRouter>
       </ProjectScopeProvider>
     </QueryClientProvider>
   )
   const page = render(view(task, complete))
-  return (next: ApiRun | null = task, ready = true, panel = false) => page.rerender(view(next, ready, panel))
+  return (next: ApiRun | null = task, ready = true, panel = false, offline = false) => page.rerender(view(next, ready, panel, offline))
 }
 
 const row = (name: string) => document.querySelector<HTMLButtonElement>(`[data-slot="run-activity-${name}"] > button`)
@@ -111,6 +112,24 @@ describe('Task facts beside the conversation', () => {
     expect(row('usage')?.textContent).toContain('$1.24')
     update({ ...active, status: RUN_STATUS.done })
     expect(live.read).toHaveBeenLastCalledWith(scope, false)
+  })
+
+  it('marks cached facts during server loss and waits for fresh stage data', () => {
+    live.available.mockReturnValue('available')
+    const answer = { data, isFetchedAfterMount: true, dataUpdatedAt: 1 }
+    live.read.mockReturnValue(answer)
+    const update = show()
+    expect(currentStage()).not.toBeNull()
+    update(active, true, false, true)
+    expect(currentStage()).toBeNull()
+    expect(screen.getByText('Last known facts')).toBeTruthy()
+    expect(row('usage')).not.toBeNull()
+    update()
+    expect(screen.queryByText('Last known facts')).toBeNull()
+    expect(currentStage()).toBeNull()
+    live.read.mockReturnValue({ ...answer, dataUpdatedAt: 2 })
+    update()
+    expect(currentStage()?.textContent).toContain('Build')
   })
 
   it.each(['browser', 'host'])('releases the stage while the %s is offline and waits for another answer', source => {
