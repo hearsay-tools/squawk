@@ -1,3 +1,4 @@
+import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
 import { waitKindForWait, registeredWaitKinds, type WaitDisarmReason, type WaitFeatureServices, type WaitLifecycle, type WaitRowActionResult, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -103,7 +104,8 @@ export class WaitEngine {
   private readonly waitTimers = new Map<string, { runId: string; timer: NodeJS.Timeout }>();
 
   constructor(private readonly context: RunModuleContext, private readonly host: WaitEngineHost, private readonly maxAutoContinues: number,
-    private readonly processSupervisor: Pick<ProcessWaitSupervisor, 'watch' | 'close'> = new ProcessWaitSupervisor()) {}
+    private readonly processSupervisor: Pick<ProcessWaitSupervisor, 'watch' | 'close'> = new ProcessWaitSupervisor(),
+    private readonly progress?: () => CiProgressRegistry) {}
 
   /** Filter standing watch triggers to those supported by the forge serving `pr`. */
   supportedStandingTriggers(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[] {
@@ -268,6 +270,7 @@ export class WaitEngine {
       worktreeDir: () => recordedDirectory(this.context.store.getRun(runId), this.context.repoRoot),
     };
     this.armedWatches.set(wait.id, { context, abort, armed: false });
+    if (isPrWait(wait) && this.progress) this.context.store.stagePrs.follow(this.progress(), runId, wait, abort.signal);
     return context;
   }
 

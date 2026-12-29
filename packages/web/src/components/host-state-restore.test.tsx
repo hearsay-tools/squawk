@@ -246,13 +246,17 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
 
     // Delayed in-flight /hosts with a changed host label must keep its start fetchGen and not clear a newer 409.
     let now = Date.now(); const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
-    deferHosts = true
-    const pendingRefetch = client.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
-    await waitFor(() => expect(resolveHosts).not.toBeNull())
-    act(() => { reportHostGatewayError('remote-b', 'host-paused') })
-    now += 100; deferHosts = false
-    resolveHosts!(jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'New label')])))
-    await pendingRefetch; nowSpy.mockRestore()
+    try {
+      deferHosts = true
+      const pendingRefetch = client.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
+      await waitFor(() => expect(resolveHosts).not.toBeNull())
+      act(() => { reportHostGatewayError('remote-b', 'host-paused') })
+      now += 100; deferHosts = false
+      resolveHosts!(jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'New label')])))
+      await pendingRefetch
+    } finally {
+      nowSpy.mockRestore()
+    }
     await waitFor(() => expect(screen.getByText(/New label is paused/)).toBeTruthy())
   })
 

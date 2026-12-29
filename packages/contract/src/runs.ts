@@ -10,7 +10,7 @@ import {
 } from './cockpit-items.ts';
 import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerContextSchema, workerDestroyRetrySchema } from './delegation.ts';
 import { runnerSchema } from './runner.ts';
-import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
+import { taskStageSchema, runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
 import { referenceStatusSchema } from './reference-status.ts';
 import { previewServerSchema } from './preview.ts';
 import { createRunInputBaseSchema } from './create-run-input.ts';
@@ -509,6 +509,16 @@ export const runRecordSchema = z.object({
   report: storedTaskReportSchema.optional(),
   /** Activity's last turn checkpoint, not part of the run summary. */
   lastOutput: lastOutputSchema.optional(),
+  /** One value per source, plus the latest facts per created PR. Times are epoch milliseconds. */
+  stageHistory: z.object({
+    derived: z.object({ value: taskStageSchema.optional(), at: z.number().int() }).optional(),
+    declared: z.object({ value: taskStageSchema, at: z.number().int() }).optional(),
+    prs: z.record(z.string(), z.object({
+      state: z.enum(['open', 'closed', 'merged']).optional(), stateAt: z.number().optional(),
+      headSha: z.string().optional(), headAt: z.number().optional(),
+      checks: z.enum(['pending', 'failing', 'passing']).nullable().optional(), checksAt: z.number().optional(),
+    })).optional(),
+  }).optional(),
   /** Supervisor Cards attached to this run (optional; omitted when empty to avoid write amplification). */
   cards: z.array(supervisorCardSchema).optional(),
 });

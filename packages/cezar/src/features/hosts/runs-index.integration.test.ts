@@ -31,7 +31,7 @@ import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { runProjectsCommand } from '../../workspace/projects-cli.ts';
 import { invalidateProjectProbe, registerProject } from '../../workspace/projects.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
-import { GatewayTestRig } from './gateway.testkit.ts';
+import { GatewayTestRig, waitForProjectDetails } from './gateway.testkit.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost } from './registry.ts';
 import { getHostRunsIndexManager } from './runs-index.ts';
@@ -159,8 +159,10 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         await checkProjectEvents(mainOrigin, remotePort, idleRoot);
 
         // A CLI edit bypasses the remote server's event bus but changes its next task snapshot.
+        const remoteOrigin = `http://127.0.0.1:${remotePort}`;
         const digest = async () => {
-          const response = await fetch(`http://127.0.0.1:${remotePort}/api/v1/workspace/runs-index`);
+          await waitForProjectDetails(remoteOrigin);
+          const response = await fetch(`${remoteOrigin}/api/v1/workspace/runs-index`);
           return (await response.json() as { projectsDigest: string }).projectsDigest;
         };
         const before = await digest();
@@ -174,6 +176,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         // Only the Git remote changes; branch, registry and task rows stay the same.
         execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/team/project.git'], { cwd: remoteRepo });
         invalidateProjectProbe(remoteRepo);
+        await waitForProjectDetails(remoteOrigin);
         const linkedList = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
         expect(hostsProjectsResponseSchema.parse(await linkedList.json()).hosts[0]!.projects).toContainEqual(
           expect.objectContaining({ id: remoteProject.id, repoIdentity: 'github.com/team/project', branch: 'main' }),

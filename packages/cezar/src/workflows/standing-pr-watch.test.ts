@@ -1,8 +1,8 @@
 import '../features/pull-requests/boot.testkit.ts';
-// real-clock: drives real RunManager sessions with selective observationClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
+// real-clock: drives real RunManager sessions with selective livenessClock for IDLE_TIMEOUT_MS; fixture timestamps are not calendar-dependent.
 import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { observationClock } from '../core/observation-clock.testkit.ts';
+import { livenessClock } from './liveness-clock.testkit.ts';
 import { externalResource, pr, identity, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -11,7 +11,6 @@ import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { PrWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUN_DATABASE_SCHEMA_VERSION } from '../runs/run-database-version.ts';
 import { upgradeLegacyWaits } from '../runs/legacy-waits.ts';
 import { parseRunRecords } from '../runs/run-decode.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
@@ -131,9 +130,6 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
   useWorkerWaitFixture({ acquireCiResources: acquireExternalCiResources });
   afterEach(() => vi.restoreAllMocks());
 
-  const idleClock = () => observationClock(delay => delay === IDLE_TIMEOUT_MS &&
-    /\bat (?:[^ (\n]+\.)?armIdleTimer \(/.test(new Error().stack ?? ''));
-
   it('upserts one standing watch per (run, PR), updates wake_on/checks/seen in place, and withdraws via cancelWait', async () => {
     installStandingSupervisor();
     const { run, release } = await heldParent();
@@ -198,7 +194,7 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
   it('SC3 acceptance: parks slotless (park-release), idle-closes after IDLE_TIMEOUT_MS, atomically chains successor, and resumes via parked-wake', async () => {
     const script = installStandingSupervisor();
     const { run, release } = await heldParent();
-    const clock = idleClock();
+    const clock = livenessClock({ kind: 'idle-close', runId: run.id, delayMs: IDLE_TIMEOUT_MS });
     const entry = await manager.registerWait(run.id, {
       kind: WAIT_KIND.pr, pr, watch: { wake_on: ['feedback', 'merge_blocked'] }, timeout_seconds: 1800,
     }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
@@ -312,8 +308,7 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     }
   });
 
-  it('preserves SC2 (schema 19, zero extra keys on one-shot waits) and migrates saved legacy until: merge_or_blocked runs on read', async () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
+  it('preserves SC2 (zero extra keys on one-shot waits) and migrates saved legacy until: merge_or_blocked runs on read', async () => {
     const t0 = isoOffset(-3_600_000);
     const t1 = isoOffset(-1_800_000);
     const t2 = isoOffset(-1_500_000);

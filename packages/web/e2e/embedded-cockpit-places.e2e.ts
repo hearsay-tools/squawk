@@ -24,6 +24,8 @@ const QA_REMOTE_ID = '11111111-1111-4111-8111-000000000002'
 const PLAIN_REMOTE_ID = '22222222-2222-4222-8222-000000000002'
 
 const archiveId = (id: string) => id.replace('-00000000000', '-10000000000')
+const archivedRow = (id: string) => `[data-slot="task-status-group"] [data-run-id="${archiveId(id)}"]`
+const archivedBadge = (id: string) => `${archivedRow(id)} [data-slot="task-row-label"][data-label-id="qa-badge"]`
 
 function archivedExamples(qa: string, plain: string) {
   return [qa, plain].map(id => ({ id: archiveId(id), title: id === qa ? 'QA history' : 'Plain history', archived: true, status: RUN_STATUS.done }))
@@ -266,19 +268,21 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     browser.goto(`${mainOrigin}${localPrefix}/finished?archived=1`)
     settleVisual(browser, '[data-slot="origin-filter"] [data-origin="qa-flagged"]', { idle: true })
     expect(browser.text('[data-slot="origin-filter"] [data-origin="qa-flagged"]')).toContain('QA Flagged')
-    expect(browser.text(`[data-run-id="${archiveId(QA_LOCAL_ID)}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
-    expect(browser.count(`[data-run-id="${archiveId(PLAIN_LOCAL_ID)}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe(0)
+    expect(browser.text(archivedBadge(QA_LOCAL_ID))).toBe('QA Ready')
+    expect(browser.count(archivedRow(PLAIN_LOCAL_ID))).toBe(1)
+    expect(browser.count(archivedBadge(PLAIN_LOCAL_ID))).toBe(0)
     browser.screenshot(join(artifactsDir, 'loaded-tasks-list.png'), { viewport: true })
 
     // Filter chip narrows the Tasks list to matching rows only.
     browser.click('[data-slot="origin-filter"] [data-origin="qa-flagged"]')
     searchShown(browser, search => search.includes('origin=qa-flagged'))
-    expect(browser.waitForValue(`document.querySelector('[data-slot="task-status-group"] [data-run-id="${archiveId(QA_LOCAL_ID)}"]') !== null && document.querySelector('[data-slot="task-status-group"] [data-run-id="${archiveId(PLAIN_LOCAL_ID)}"]') === null`, Boolean)).toBe(true)
+    expect(browser.waitForValue(`document.querySelector('${archivedRow(QA_LOCAL_ID)}') !== null && document.querySelector('${archivedRow(PLAIN_LOCAL_ID)}') === null`, Boolean)).toBe(true)
     browser.screenshot(join(artifactsDir, 'loaded-tasks-filtered.png'), { viewport: true })
 
     // Task tab renders in the task header and opens the brief artifact.
     browser.goto(`${mainOrigin}${localPrefix}/tasks/${QA_LOCAL_ID}`)
     settleVisual(browser, `${listRow(QA_LOCAL_ID)} [data-slot="task-row-qa-badge"]`, { idle: true })
+    expect(browser.count(listRow(PLAIN_LOCAL_ID))).toBe(1)
     expect(browser.count(`${listRow(PLAIN_LOCAL_ID)} [data-slot="task-row-qa-badge"]`)).toBe(0)
     browser.waitForFunction(`${tabByTitleSelector('QA Brief')} !== null`)
     browser.evaluate(`${tabByTitleSelector('QA Brief')}.click()`)
@@ -305,6 +309,12 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     expect(Object.hasOwn(absentHealth.capabilities, 'automations')).toBe(false)
     expect(absentHealth.cockpitTaskFilters ?? []).toEqual([])
 
+    // Check the same archived task and label slot, not just the unarchived Finished view.
+    browser.goto(`${mainOrigin}${localPrefix}/finished?archived=1`)
+    settleVisual(browser, archivedRow(QA_LOCAL_ID), { idle: true })
+    expect(browser.count(archivedBadge(QA_LOCAL_ID))).toBe(0)
+    expect(browser.count('[data-slot="origin-filter"]')).toBe(0)
+
     // 2a. Project Tasks (/p/:id/finished): automation-started task renders with no origin filter or row labels.
     browser.goto(`${mainOrigin}${localPrefix}/finished`)
     settleVisual(browser, `[data-slot="hangar-read-row"][data-run-id="${AUTO_LOCAL_ID}"]`, { idle: true })
@@ -320,6 +330,7 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     // 2b. The task list beside a thread: automation-started task renders with no origin filter or marks.
     browser.goto(`${mainOrigin}${localPrefix}/tasks/${PLAIN_LOCAL_ID}`)
     settleVisual(browser, listRow(AUTO_LOCAL_ID), { idle: true })
+    expect(browser.count(listRow(QA_LOCAL_ID))).toBe(1)
     expect(browser.count(`${TASK_LIST} [data-slot="sidebar-origin-filter"]`)).toBe(0)
     expect(browser.count(`${TASK_LIST} [data-slot="origin-filter"]`)).toBe(0)
     expect(browser.count(`${TASK_LIST} [data-slot="task-row-label"]`)).toBe(0)
@@ -357,16 +368,18 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     await withHostNetworkTrace(browser, async (net) => {
       browser.goto(`${mainOrigin}${remotePrefix}/finished?archived=1`)
       settleVisual(browser, '[data-slot="origin-filter"] [data-origin="qa-flagged"]', { idle: true })
-      expect(browser.text(`[data-run-id="${archiveId(QA_REMOTE_ID)}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
-      expect(browser.count(`[data-run-id="${archiveId(PLAIN_REMOTE_ID)}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe(0)
+      expect(browser.text(archivedBadge(QA_REMOTE_ID))).toBe('QA Ready')
+      expect(browser.count(archivedRow(PLAIN_REMOTE_ID))).toBe(1)
+      expect(browser.count(archivedBadge(PLAIN_REMOTE_ID))).toBe(0)
 
       browser.click('[data-slot="origin-filter"] [data-origin="qa-flagged"]')
       searchShown(browser, search => search.includes('origin=qa-flagged'))
-      expect(browser.waitForValue(`document.querySelector('[data-slot="task-status-group"] [data-run-id="${archiveId(QA_REMOTE_ID)}"]') !== null && document.querySelector('[data-slot="task-status-group"] [data-run-id="${archiveId(PLAIN_REMOTE_ID)}"]') === null`, Boolean)).toBe(true)
+      expect(browser.waitForValue(`document.querySelector('${archivedRow(QA_REMOTE_ID)}') !== null && document.querySelector('${archivedRow(PLAIN_REMOTE_ID)}') === null`, Boolean)).toBe(true)
       browser.screenshot(join(artifactsDir, 'remote-tasks-filtered.png'), { viewport: true })
 
       browser.goto(`${mainOrigin}${remotePrefix}/tasks/${QA_REMOTE_ID}`)
       settleVisual(browser, `${listRow(QA_REMOTE_ID)} [data-slot="task-row-qa-badge"]`, { idle: true })
+      expect(browser.count(listRow(PLAIN_REMOTE_ID))).toBe(1)
       expect(browser.count(`${listRow(PLAIN_REMOTE_ID)} [data-slot="task-row-qa-badge"]`)).toBe(0)
       browser.waitForFunction(`${tabByTitleSelector('QA Brief')} !== null`)
       browser.evaluate(`${tabByTitleSelector('QA Brief')}.click()`)

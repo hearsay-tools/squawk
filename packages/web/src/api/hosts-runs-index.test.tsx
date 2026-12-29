@@ -420,8 +420,10 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
       makeHostRunEntry('h1', 'p1', 'a-done', { archived: true, status: RUN_STATUS.done, createdAt: '2026-11-30T12:04:00Z', finishedAt: '2026-11-30T12:06:00Z' }),
     ]
     const archivedTasks = toGlobalTasks([], [], { runs: archivedRuns, hosts: base.hosts, projectsByHost })
-    const archivedPreSorted = groupTaskRows(archivedTasks, 'archived')[0]?.rows.map((r) => r.run.id)
-    const archivedUnsorted = groupTaskRows([archivedTasks[1]!, archivedTasks[0]!], 'archived')[0]?.rows.map((r) => r.run.id)
-    expect(archivedPreSorted).toEqual(archivedUnsorted)
+    for (const tasks of [archivedTasks, [archivedTasks[1]!, archivedTasks[0]!]]) {
+      const groups = groupTaskRows(tasks, 'archived')
+      expect(groups.map(group => group.label)).toEqual(['Archived'])
+      expect(groups[0]!.rows.map(row => row.run.id)).toEqual(['a-done', 'a-fail'])
+    }
   })
 })

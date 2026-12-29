@@ -102,6 +102,17 @@ describe('squawk-session MCP server instructions', () => {
     } finally { await client.close(); await server.close(); }
   });
 
+  it('lists the optional report stage and explains its four values', async () => {
+    const { client, close } = await connect({});
+    try {
+      const report = (await client.listTools()).tools.find(tool => tool.name === 'squawk_report')!;
+      expect(report.inputSchema.required).not.toContain('stage');
+      expect(report.inputSchema.properties?.stage).toMatchObject({
+        enum: ['plan', 'build', 'verify', 'deliver'], description: expect.stringMatching(/Optional.*plan.*build.*verify.*deliver/),
+      });
+    } finally { await close(); }
+  });
+
   // hearsay-tools/squawk#4808: kind "task" moved to task_wait; squawk_wait advertises request fields with their bounds.
   it('lists the request fields of squawk_wait with their bounds and omits task fields', async () => {
     const { client, close } = await connect({});

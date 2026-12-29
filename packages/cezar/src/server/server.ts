@@ -58,7 +58,7 @@ import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
 import { projectLogins } from '../core/project-forge-login.ts';
 import { openRemoteForge, type ProjectForgeResolver } from './project-forge.ts';
-import { createServerForgeResolvers, type ForgeCacheCoordinator } from './forge-cache-client.ts';
+import { cachedCheckPort, createServerForgeResolvers, type ForgeCacheCoordinator } from './forge-cache-client.ts';
 import type { ForgeCacheStore } from './forge-cache-store.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
@@ -814,6 +814,10 @@ export function createApp(deps: ServerDeps): AppType {
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
       projectLogins: (root) => projectLogins(root, deps.home),
+      resolveCachedProjectForge: async (root) => {
+        const project = await cachedProjectForge(root);
+        return project && { remote: project.remote, client: cachedCheckPort(project.client) };
+      },
       resolveProjectForge: async (root) => {
         const projectForge = await liveProjectForge(root);
         return projectForge && { kind: projectForge.forge.id, detect: () => projectForge.client.detect() };

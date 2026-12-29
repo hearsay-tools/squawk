@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { atTaskHead, namingProfileEnv, namingTask, namingSkillHint, narrowTitleConfig } from './launch-read-resolver.ts';
-import { worktreeShortstat } from '../../git-worktree.ts';
 import { autoNamingActive, generateRunName, liveTitleUpdatesEnabled, postValidateTitle } from '../../runs/auto-name.ts';
 import { extractTaskRefs } from '../../runs/task-refs.ts';
 import { parseTaskMarkers } from '../../runs/task-markers.ts';
@@ -115,17 +114,9 @@ export class TurnBookkeeper {
       // deliberately NEVER a title source; see maybeRefreshTitle below. The
       // one exception is an explicit HSQ:TITLE declaration (applied above).
       if (run.worktreePath && existsSync(run.worktreePath)) {
-        // `taskBranch` + `runStartedAt` are what keep this number *this task's* (open-mercato/cezar#751): a
-        // review/QA run repoints the worktree onto the branch under review, and without the
-        // branch to compare HEAD against and the moment it was checked out, the stat would
-        // claim that whole branch's diff.
-        const stat = await worktreeShortstat(run.worktreePath, run.baseBranch ?? 'HEAD', {
-          taskBranch: run.branch,
-          runStartedAt: run.startedAt,
-        });
-        if (isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
-        if (stat) this.context.store.updateRun(runId, { diffStat: stat });
-        else this.context.store.eventLog.appendEvent(runId, { type: 'note', message: 'diff stat unavailable — git diff --shortstat failed in the worktree' });
+        const valid = () => !isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId);
+        await this.context.store.stageFiles.refresh(runId, 'end', valid);
+        if (!valid()) return;
       }
       await this.maybeRefreshTitle(runId, turnText);
     } catch {

@@ -23,7 +23,7 @@ import { promptFor } from './harness-parity-core.testkit.ts';
 import { harnessSignal } from './harness-signal.testkit.ts';
 import { driveObservedRun } from './harness-parity-run-tier.testkit.ts';
 import { settlementGroups, type IdleClosedAnswer, type PendingScratchObservation, type SettlementCells } from './harness-parity-settlement.rows.testkit.ts';
-import { observationClock } from './observation-clock.testkit.ts';
+import { livenessClock } from '../workflows/liveness-clock.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 
 /** Keep the exact fire-and-forget settlement promise owned by the fixture. */
@@ -181,14 +181,9 @@ const disposalCell = (backend: string, continuation: boolean) => async () => {
 };
 
 /** The shipped idle timer, frozen; `whenArmed` ends once the product arms it (its `setTimeout` call). */
-function idleClock() {
+function idleClock(runId: string) {
   const armed = harnessSignal();
-  const clock = observationClock(delay => {
-    const idle = delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? '');
-    // The clock records the timer once this capture returns.
-    if (idle) queueMicrotask(armed.wake);
-    return idle;
-  });
+  const clock = livenessClock({ kind: 'idle-close', runId, delayMs: IDLE_TIMEOUT_MS }, armed.wake);
   return Object.assign(clock, { whenArmed: () => armed.until(() => clock.pending > 0, 'the idle timer to arm') });
 }
 
@@ -219,19 +214,29 @@ const SETTLEMENT_CELLS: SettlementCells = {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   },
   R20: backend => async () => {
-    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, repoRoot }) => {
+    await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId, repoRoot }) => {
       manager.enqueueOwnedRun(runId);
       await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       expect(manager.finish(runId)).toBe(true);
       await waitForProduct(manager, store, () => !manager.isActive(runId) && store.taskExecutions.readTaskExecution(runId)?.phase === 'complete');
       const unrelated = seedSettledFamily(store, repoRoot);
+      // Other checkpoint work can also list workers. Check what reconciliation actually receives.
+      const passes: Set<string>[] = [];
+      const detach = manager.setFamilyReconcileParticipant({
+        beforeFamilyPass: family => { passes.push(new Set(family.map(run => run.id))); },
+        familiesAwaiting: () => [],
+      });
+      const families = vi.spyOn(store.queries, 'listWorkersOf');
       const reads = vi.spyOn(store.eventLog, 'readEvents');
       try {
         cleanupCheckpoint(store, runId);
         expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
+        expect(passes).not.toHaveLength(0);
+        for (const members of passes) expect(members).toEqual(new Set([parentRunId, runId]));
+        expect(new Set(families.mock.calls.map(([id]) => id))).toEqual(new Set([parentRunId]));
         expect(reads.mock.calls.map(([id]) => id)).not.toContain(unrelated.parentId);
         expect(reads.mock.calls.map(([id]) => id)).not.toContain(unrelated.workerId);
-      } finally { reads.mockRestore(); }
+      } finally { detach(); families.mockRestore(); reads.mockRestore(); }
     });
   },
   R28: backend => multiContinueCell(backend, 'done'),
@@ -286,10 +291,11 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(observation.scratch).toBe('pending answer');
     },
     observe: async () => {
-      const idle = idleClock();
+      let idle: ReturnType<typeof idleClock> | undefined;
       let observation!: { active: boolean; status: string | undefined; phase: string | undefined; scratch: string };
       try {
         await withOwnedInputRun(backend, 'ask', async ({ manager, store, runId, repoRoot }) => {
+          idle = idleClock(runId);
           manager.enqueueOwnedRun(runId);
           // bound: the public native or portable ask frame identifies the parked question.
           await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
@@ -304,7 +310,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
             phase: store.taskExecutions.readTaskExecution(runId)?.phase, scratch: readFileSync(join(scratch, 'notes'), 'utf8') };
         });
         return observation;
-      } finally { idle.restore(); }
+      } finally { idle?.restore(); }
     },
   }),
   R129: (backend, ask) => ({
@@ -318,11 +324,12 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(observation.reopened).toBe(1);
     },
     observe: async () => {
-      const idle = idleClock();
+      let idle: ReturnType<typeof idleClock> | undefined;
       let observation!: IdleClosedAnswer;
       try {
         await withOwnedInputRun(backend, ask.scenario, async ({ manager, store, runId, answer }) => {
           const hasOpenAsk = () => hasPendingAsk(store, runId) || hasOpenAgentQuestion(store.getRun(runId));
+          idle = idleClock(runId);
           manager.enqueueOwnedRun(runId);
           // bound: the native ask frame parks the run with its question open.
           await waitForProduct(manager, store, () => store.getRun(runId)?.status === RUN_STATUS.waiting && hasOpenAsk());
@@ -350,7 +357,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
           };
         });
         return observation;
-      } finally { idle.restore(); }
+      } finally { idle?.restore(); }
     },
   }),
   P1: (backend, decision, echo) => async () => {

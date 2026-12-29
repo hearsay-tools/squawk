@@ -531,7 +531,7 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(document.querySelector('[data-slot="run-tab-actions"]')).toBeNull()
   })
 
-  it('keeps the static status pill on the other tabs', () => {
+  it('falls back to the static status pill on Changes without an Activity slot', () => {
     renderScreen('/p/demo/tasks/r1', finished, 'changes')
     const room = topBar().querySelector('[data-slot="mobile-status-room"]') as HTMLElement
     expect(room.querySelector('[data-slot="mobile-run-status"]')?.textContent).toBe('Done')
@@ -627,9 +627,10 @@ describe('plugin task actions and badges on a phone (hearsay-tools/squawk#4581)'
   })
 
   it('shows no badge when cockpit-items returns actions without badges', async () => {
-    const sent = serve('dialog')
+    serve('dialog')
     renderScreen()
-    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/cockpit-items'))).toBe(true))
+    const menu = await openMenu()
+    await menu.findByRole('menuitem', { name: /^Request review…/ })
     expect(topBar().querySelector('[data-slot="review-status"]')).toBeNull()
   })
 })

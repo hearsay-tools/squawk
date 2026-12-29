@@ -1,4 +1,6 @@
-// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+// real-clock: report fixtures use fixed ISO timestamps. Ordering and timeout tests pin the clock.
+import * as git from '../../git-worktree.ts';
+import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import '../../features/pull-requests/boot.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -221,5 +223,66 @@ describe('report fingerprint', () => {
     const update = vi.spyOn(f.store, 'updateRun').mockReturnValue(run);
     expect(await f.report({ headline: 'h' })).toMatchObject({ ok: true });
     expect(update.mock.calls[0]?.[1].report?.fingerprint).toEqual({ pullRequests: [], workers: 'unknown' });
+  });
+});
+
+describe('stage declarations', () => {
+  const request = { headline: 'Checking', stage: 'verify' as const };
+  const empty = { files: 0, adds: 0, dels: 0 };
+  const changed = { ...empty, files: 1 };
+  it('records a changed file before a report in the same turn, then a later revert wins', async () => {
+    const f = fixture();
+    const read = vi.spyOn(git, 'worktreeShortstat').mockResolvedValue(changed);
+    f.store.updateRun(f.run.id, { worktreePath: f.root });
+    await f.report(request);
+    expect(f.run.stageHistory?.derived?.value).toBe('build');
+    expect(taskStage(f.run)).toBe('verify');
+    await f.store.stageFiles.refresh(f.run.id, 'end', () => true);
+    expect(taskStage(f.run)).toBe('verify');
+    read.mockResolvedValue(empty);
+    await f.store.stageFiles.refresh(f.run.id, 'end', () => true);
+    expect(taskStage(f.run)).toBe('plan');
+    expect(await f.report(request)).toHaveProperty('updatedAt');
+    expect(taskStage(f.run)).toBe('verify');
+    expect(await f.report(request)).toEqual({ ok: true, unchanged: true });
+  });
+  it('dates two declarations in a millisecond and preserves the declaration on a report without stage', async () => {
+    const f = fixture();
+    using _clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(f.run.createdAt));
+    await f.report(request);
+    await f.report({ ...request, stage: 'build' });
+    const history = f.run.stageHistory;
+    expect(taskStage(f.run)).toBe('build');
+    await f.report({ headline: 'Progress' });
+    expect(f.run.stageHistory).toEqual(history);
+    expect(taskStage(f.run)).toBe('build');
+  });
+  it('a repoint after a report clears the stage; a report after the repoint wins again', async () => {
+    const f = fixture();
+    vi.spyOn(git, 'worktreeShortstat').mockResolvedValue(null);
+    f.store.updateRun(f.run.id, { worktreePath: f.root });
+    await f.report(request);
+    f.store.updateRun(f.run.id, { diffStat: { ...changed, repointed: true } });
+    expect(taskStage(f.run)).toBeUndefined();
+    await f.report(request);
+    expect(taskStage(f.run)).toBe('verify');
+  });
+  it.each(['report', 'probe'])('bounds a slow %s read and never lets its late result hide the report', async kind => {
+    const f = fixture();
+    let resolve!: (value: typeof changed) => void;
+    const slow = new Promise<typeof changed>(done => { resolve = done; });
+    vi.spyOn(git, 'worktreeShortstat').mockReturnValue(slow);
+    f.store.updateRun(f.run.id, { worktreePath: f.root });
+    vi.useFakeTimers();
+    try {
+      if (kind === 'probe') f.store.eventLog.appendEvent(f.run.id, { type: 'item.completed', item: { kind: 'tool', id: 'tool', toolKind: 'edit' } });
+      const report = f.report(request);
+      await vi.advanceTimersByTimeAsync(3_001);
+      expect(await report).toHaveProperty('updatedAt');
+      resolve(changed);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.run.diffStat).toBeUndefined();
+      expect(taskStage(f.run)).toBe('verify');
+    } finally { vi.useRealTimers(); }
   });
 });

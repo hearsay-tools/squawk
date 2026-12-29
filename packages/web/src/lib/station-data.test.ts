@@ -34,10 +34,31 @@ describe('stationData', () => {
   })
 })
 
-it('takes In flight from the list, which has the workers, and every other count from the index', () => {
-  const [index, list] = [stationData(RUNS), stationData([run('works'), run('works-too')])]
-  expect(mergeStationData(index, list)).toEqual({ ...index, counts: { ...index.counts, inMotion: 2 } })
-  expect([mergeStationData(index, undefined), mergeStationData(undefined, list)]).toEqual([index, list])
+describe('mergeStationData', () => {
+  const EARLIER = new Date(NOW - 60_000).toISOString()
+  const failed = (id: string, finishedAt: string) => run(id, { status: RUN_STATUS.failed, finishedAt })
+  const done = (id: string, over: Partial<RunRecord> = {}) => run(id, { status: RUN_STATUS.done, finishedAt: AT, ...over })
+
+  it('takes In flight and the unread results from the list, and the decisions from the index', () => {
+    const index = stationData([...RUNS, done('done')])
+    const list = stationData([run('works'), run('works-too'), failed('failed', AT), failed('failed-first', EARLIER)])
+    const unread = { failedUnread: 2, finishedUnread: 0, failedUnreadSince: EARLIER }
+    expect(mergeStationData(index, list)).toEqual({
+      ...index, counts: { ...index.counts, ...unread, inMotion: 2 }, signal: { ...index.signal, ...unread },
+    })
+  })
+
+  it('has no unread result and no failure time once the list has every result read', () => {
+    const merged = mergeStationData(stationData([failed('failed', AT), done('done')]), stationData([done('done', { seenAt: AT })]))
+    for (const signal of [merged?.counts, merged?.signal]) {
+      expect(signal).toStrictEqual({ needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 })
+    }
+  })
+
+  it('has the one source that answered', () => {
+    const data = stationData(RUNS)
+    expect([mergeStationData(data, undefined), mergeStationData(undefined, data)]).toEqual([data, data])
+  })
 })
 
 describe('withOpenSignal', () => {

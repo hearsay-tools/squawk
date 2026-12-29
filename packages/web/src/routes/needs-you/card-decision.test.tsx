@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { deliverQueries } from '@/test/deliver-queries'
 import { jsonResponse } from '@/test/fetch-routes'
@@ -37,13 +38,9 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
     cardUis: { [id]: ui, [other]: checklist },
   }
   const writes = vi.fn()
-  let reads = 0
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input instanceof Request ? input.url : input)
-    if (path === base) {
-      reads += 1
-      return jsonResponse(run)
-    }
+    if (path === base) return jsonResponse(run)
     if (path === `${base}/history-context`) return jsonResponse({ asOfSeq: 7, contextEvents: [
       { type: 'ask.requested', ts, seq: 7, requestId: 'legacy', questions },
     ] })
@@ -59,12 +56,16 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
   render(<MemoryRouter><QueryClientProvider client={client}>
     {mode === 'quick' ? <CardQuickAction {...props} readUpdatedAt={readUpdatedAt} onReview={onReview} /> : <CardDecision {...props} />}
   </QueryClientProvider></MemoryRouter>)
+  const queryKey = queryKeys.runs.detail(props.runId, props.projectId)
   const refresh = (next: SupervisorCard, descriptor: CardUiDescriptor) => deliverQueries(() => {
     run.cards = [next]
     run.cardUis = { [next.id]: descriptor }
-    return client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
+    return client.invalidateQueries({ queryKey })
   })
-  return { ...props, onReview, writes, refresh, client, reads: () => reads }
+  const waitForCard = () => deliverQueries(() => waitFor(() => {
+    expect(client.getQueryData<ApiRun>(queryKey)?.cardUis?.[id]).toEqual(ui)
+  }))
+  return { ...props, onReview, writes, refresh, waitForCard }
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -90,12 +91,10 @@ it.each(['manual', 'merge_pr'])('submits a closed %s through its project card en
   expect(row.onStale).not.toHaveBeenCalled()
 })
 
-it('renders nothing instead of an Open button when a required field blocks quick submit', async () => {
+it('offers no quick action when a required field blocks quick submit', async () => {
   const row = mount({ ...manual }, { ...checklist, fields: [{ type: 'text', id: 'reason', label: 'Reason', required: true }] }, 'quick')
-  await waitFor(() => expect(row.reads()).toBeGreaterThanOrEqual(1))
-  await waitFor(() => expect(row.client.isFetching()).toBe(0))
-  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
-  expect(screen.queryByRole('button', { name: /Done/ })).toBeNull()
+  await row.waitForCard()
+  expect(screen.queryByRole('button')).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
 })
 
@@ -138,10 +137,8 @@ it('accepts a required merge target only when prefilled for this PR', async () =
 
 it('renders no quick action when a prefilled merge target points at another repository', async () => {
   const row = mount({ ...merge }, mergeUi('https://github.com/acme/other/pull/12'), 'quick')
-  await waitFor(() => expect(row.reads()).toBeGreaterThanOrEqual(1))
-  await waitFor(() => expect(row.client.isFetching()).toBe(0))
-  expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull()
-  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
+  await row.waitForCard()
+  expect(screen.queryByRole('button')).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
 })
 

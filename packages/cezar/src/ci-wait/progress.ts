@@ -4,6 +4,9 @@ import { clampText } from '../core/clamp-text.ts';
 import type { ForgeCheck } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
+type CheckRead = { at: number; headSha: string };
+type ReadListener = (read: CheckRead & { checks: 'passing' | 'pending' | 'failing' | null }) => void;
+
 const BUCKETS: readonly ActivityCheckBucket[] = ['pass', 'fail', 'pending', 'skipping', 'cancel'];
 const EMPTY_COUNTS: ActivityPrProgress['counts'] = { pass: 0, fail: 0, pending: 0, skipping: 0, cancel: 0 };
 const byName = (a: ForgeCheck, b: ForgeCheck) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -70,6 +73,7 @@ export function checkProgress(rows: readonly ForgeCheck[]): ActivityPrProgress {
  */
 export class CiProgressRegistry {
   private readonly entries = new Map<string, { progress: ActivityPrProgress }>();
+  private readonly reads = new Map<string, ReadListener>();
   private readonly listeners = new Set<() => void>();
 
   /** Call `listener` after a wait's progress changes or its entry is removed. The activity topics
@@ -87,8 +91,21 @@ export class CiProgressRegistry {
     this.changed();
   }
 
+  /** One active owner per wait. A standing watch can hand the same key to its successor. */
+  onRead(key: string, listener: ReadListener): () => void {
+    this.reads.set(key, listener);
+    return () => { if (this.reads.get(key) === listener) this.reads.delete(key); };
+  }
+
   /** A checks read of an open wait (keyed by `wait.id` for one-shot waits, `watchId` for standing watches). */
-  publish(key: string, rows: readonly ForgeCheck[]): void {
+  publish(key: string, rows: readonly ForgeCheck[], read?: CheckRead & { allRows?: readonly ForgeCheck[] }): void {
+    if (read) {
+      // A watch can wait on a subset. Its label stays scoped; the task stage never is.
+      const { at, headSha, allRows = rows } = read;
+      const failed = allRows.some(row => row.bucket === 'fail' || row.bucket === 'cancel');
+      const checks = !allRows.length ? null : failed ? 'failing' : allRows.some(row => row.bucket === 'pending') ? 'pending' : 'passing';
+      try { this.reads.get(key)?.({ at, headSha, checks }); } catch { /* Stage is best effort, never part of wait settlement. */ }
+    }
     const existing = this.entries.get(key)?.progress;
     this.setProgress(key, { ...preservedWatchFields(existing), ...checkProgress(rows) });
   }

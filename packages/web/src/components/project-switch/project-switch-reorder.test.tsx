@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
@@ -14,12 +14,6 @@ import { switchNav } from '@/test/project-switch.testkit'
  * The drag of the project switch: the drag code that loads late, the pointer, the finger and the
  * order after the drop. The keyboard moves and the panel around them: `project-switch-popover.test.tsx`.
  */
-const sortableChunk = vi.hoisted(() => ({ pending: Promise.resolve() }))
-vi.mock('./sortable-projects', async (importOriginal) => {
-  await sortableChunk.pending
-  return importOriginal()
-})
-
 const three = [makeProject('alpha'), makeProject('beta'), makeProject('gamma')]
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="switch-project"]')]
 const order = () => rows().map((row) => row.dataset.projectId)
@@ -34,11 +28,11 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-function show(onReorder: ((ids: readonly string[]) => void) | undefined, projects: ProjectListEntry[] = three) {
+function show(onReorder: ((ids: readonly string[]) => void) | undefined, projects: ProjectListEntry[] = three, Panel = ProjectSwitchPanel) {
   const client = createQueryClient()
   const panel = (write: typeof onReorder, list: ProjectListEntry[]) => (
     <QueryClientProvider client={client}><MemoryRouter>
-      <ProjectSwitchPanel
+      <Panel
         nav={switchNav({ projects: list })} currentProjectId={null} onReorder={write} onSwitchProject={() => {}} onClose={() => {}}
         projectTarget={(id) => ({ href: `/p/${id}/needs-you`, verify: false })}
       />
@@ -68,22 +62,6 @@ async function press(element: HTMLElement, code: string) {
   })
 }
 
-it('keeps the order, the links and the focus while the drag code loads, and after', async () => {
-  let loadChunk!: () => void
-  sortableChunk.pending = new Promise<void>((resolve) => { loadChunk = resolve })
-  const projects = [three[2]!, three[0]!, three[1]!]
-  const update = show(undefined, projects)
-  link('gamma').focus()
-  update(vi.fn())
-  // The code still loads: the plain rows that stand in for it already have the focus.
-  try {
-    expect([order(), grip('gamma'), document.activeElement === link('gamma')]).toEqual([['gamma', 'alpha', 'beta'], null, true])
-    expect(link('gamma').getAttribute('href')).toBe('/p/gamma/needs-you')
-  } finally { loadChunk() }
-  await waitFor(() => expect(grip('gamma')).not.toBeNull())
-  expect([order(), document.activeElement === link('gamma')]).toEqual([['gamma', 'alpha', 'beta'], true])
-})
-
 it('has no grip with one project', () => {
   show(vi.fn(), [three[0]!])
   expect(grip('alpha')).toBeNull()
@@ -92,7 +70,39 @@ it('has no grip with one project', () => {
 it('has the grip beside the link, not in it, with the keys that move the project', async () => {
   await showSortable(vi.fn())
   expect(link('alpha').contains(grip('alpha'))).toBe(false)
-  expect(document.getElementById(grip('alpha')!.getAttribute('aria-describedby')!)?.textContent).toContain('press Space to pick this project up')
+  await waitFor(() => {
+    expect(document.getElementById(grip('alpha')!.getAttribute('aria-describedby')!)?.textContent).toContain('press Space to pick this project up')
+  })
+})
+
+it('keeps the order, the links and the focus while the drag code loads, and after', async () => {
+  // React.lazy caches the resolved component on the module. Load a fresh panel even if a drag already ran.
+  vi.resetModules()
+  let loadChunk!: () => void
+  const pending = new Promise<void>((resolve) => { loadChunk = resolve })
+  const requested = vi.fn()
+  vi.doMock('./sortable-projects', async (importOriginal) => {
+    requested()
+    await pending
+    return importOriginal()
+  })
+  onTestFinished(() => {
+    loadChunk()
+    vi.doUnmock('./sortable-projects')
+    vi.resetModules()
+  })
+  const { ProjectSwitchPanel: FreshPanel } = await import('./project-switch-panel')
+  const projects = [three[2]!, three[0]!, three[1]!]
+  const update = show(undefined, projects, FreshPanel)
+  link('gamma').focus()
+  update(vi.fn())
+  await waitFor(() => expect(requested).toHaveBeenCalled())
+  expect([order(), grip('gamma'), document.activeElement === link('gamma')]).toEqual([['gamma', 'alpha', 'beta'], null, true])
+  expect(link('gamma').getAttribute('href')).toBe('/p/gamma/needs-you')
+  loadChunk()
+  await waitFor(() => expect(grip('gamma')).not.toBeNull())
+  expect([order(), document.activeElement === link('gamma')]).toEqual([['gamma', 'alpha', 'beta'], true])
+  expect(link('gamma').getAttribute('href')).toBe('/p/gamma/needs-you')
 })
 
 it('shows the dropped order at once, before the store answers, then follows the store', async () => {

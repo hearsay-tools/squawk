@@ -203,12 +203,17 @@ with gzip.open(sys.argv[1], 'wb') as file:
 }
 test('publisher supplies npm only a freshly repacked archive, never the untrusted original', () => archiveFixture(f => {
   const entries = validateArchives(f);
+  const published = [];
   publishArchives({ entries, plan: f.plan, dryRun: true, execute: (cmd, args) => {
+    assert.equal(cmd, 'npm');
+    assert.equal(args[0], 'publish');
     const file = args[1];
     assert.ok(!entries.some(e => e.file === file));
     const pkg = JSON.parse(execFileSync('tar', ['-xOzf', file, 'package/package.json'], { encoding: 'utf8' }));
     assert.equal(pkg.version, '1.2.3-pr7.15');
+    published.push(pkg.name);
   } });
+  assert.deepEqual(published.sort(), ['@scope/service', 'peer']);
 }));
 
 test('the preview comment runs the scoped package: npm has no `hsq` alias', () => {

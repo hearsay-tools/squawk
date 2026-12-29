@@ -68,12 +68,17 @@ it.each([
   mount({ active, registry: false })
   expect(screen.getByText(name)).toBeTruthy()
 })
-it('hides paths and host actions remotely', async () => {
+it('keeps Mark all read available remotely without local folder actions', async () => {
   mount({ local: false })
-  await menu()
-  expect(document.body.textContent).not.toContain(root)
+  const mark = await menu()
+  expect(screen.getAllByRole('menuitem')).toEqual([mark])
+  expect(mark.textContent).toContain('2 unread')
   expect(screen.queryByRole('menuitem', { name: 'Copy path' })).toBeNull()
   expect(screen.queryByRole('menuitem', { name: /Open in/ })).toBeNull()
+  fireEvent.click(mark)
+  await waitFor(() => expect(requests.filter((r) => r.method === 'POST').map((r) => r.url)).toEqual([
+    '/api/v1/p/other/runs/done/read', '/api/v1/p/other/runs/failed/read',
+  ]))
 })
 it('marks only unread completed tasks through scoped reads and invalidates the runs index', async () => {
   const client = mount()

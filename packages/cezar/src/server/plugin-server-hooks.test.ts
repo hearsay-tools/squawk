@@ -20,6 +20,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { bootServeHooks, collectUpgradeRoutes, notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { ProjectContexts } from './project-context.ts';
+import { fakeForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { createApp } from './server.ts';
 import { startServer } from './start-server.ts';
 import '../built-in-run-slots.testkit.ts';
@@ -102,6 +103,45 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     lifecycle!.onServerStop();
     lifecycle!.onServerStop();
     expect(events.slice(-3)).toEqual(['start:true', 'stop', `disposed:${boot.id}:built:${boot.id}`]);
+  });
+
+  it('serves the shared cached forge of the boot and added project, dating joined checks at flight start', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    const other = await registerProject(otherRoot, undefined, testHome());
+    contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome()) });
+    let now = 10;
+    const roots: string[] = [];
+    const checks = vi.fn(async () => ({ available: true as const, checks: { 12: 'passing' as const } }));
+    const refStatus = vi.fn(async () => ({ available: true as const, prs: { 12: 'open' as const }, issues: {}, recheckAfterMs: 60_000 }));
+    const projectForge = projectForgeOf(fakeForge({ client: { checks, refStatus } }));
+    const resolvers = new Map<string, () => ReturnType<import('../core/server-hook-registry.ts').ServerPluginContext['resolveCachedProjectForge']>>();
+    const app = createApp({
+      home: testHome(), repoRoot, bootProjectId: boot.id, store, manager: {} as RunManager, contexts, version: 'test',
+      forgeCacheNow: () => now,
+      projectForge: root => { roots.push(root); return projectForge(root); },
+      serverHooks: [{ id: 'check-reads', onProjectContextBuilt(project, context) {
+        resolvers.set(project.id, () => context.resolveCachedProjectForge(project.root));
+      } }],
+    });
+    await contexts.context(other.id);
+    for (const project of [boot, other]) {
+      const port = await resolvers.get(project.id)!();
+      expect(roots.at(-1)).toBe(project.root);
+      const read = () => port!.client.checks!([12], { refresh: true });
+      const status = () => port!.client.refStatus!({ prs: [12] }, { refresh: true });
+      const at = now;
+      const firstStatus = status();
+      const first = read();
+      now += 10;
+      const joined = read();
+      const answers = await Promise.all([first, joined, firstStatus, status()]);
+      for (const answer of answers) expect(answer).toMatchObject({ startedAt: at, sync: { status: 'fresh' } });
+      expect(await read()).toMatchObject({ startedAt: now });
+      expect(await status()).toMatchObject({ startedAt: now });
+    }
+    expect(checks).toHaveBeenCalledTimes(4);
+    expect(refStatus).toHaveBeenCalledTimes(4);
+    serverAppLifecycle(app)?.onServerStop();
   });
 
   it('isolates failing and thenable-returning host hooks without breaking startup or other hooks', async () => {

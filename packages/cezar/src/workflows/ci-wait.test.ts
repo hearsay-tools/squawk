@@ -5,6 +5,7 @@ import { observationClock } from '../core/observation-clock.testkit.ts';
 import { WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 // Register the external CI mock before loading RunManager.
 import { externalResource, pr, identity, success, ciWaitOf, lastCiWaitOf, parked, github, register, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
+import { taskStage } from '@open-mercato/cezar-contract/run-predicates';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,20 @@ sealTestRunners();
 describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
   useWorkerWaitFixture({ acquireCiResources: acquireExternalCiResources });
   afterEach(() => vi.restoreAllMocks());
+
+  it('uses live rows of an armed PR wait for the task stage before settlement', async () => {
+    github();
+    const { id } = await parent();
+    await until(() => store.getRun(id)?.status === 'waiting');
+    store.repoScope.setRepoHandle({ owner: 'acme', name: 'repo' });
+    store.updateRun(id, { pullRequests: [{ number: identity.prNumber, source: 'created' }] });
+    const receipt = await register(id);
+    expect(taskStage(store.getRun(id)!)).toBe('verify');
+    manager.ciProgress.publish(receipt.id, [{ name: 'ci', state: 'SUCCESS', bucket: 'pass', link: '' }],
+      { at: Date.now(), headSha: identity.headSha });
+    expect(taskStage(store.getRun(id)!)).toBe('deliver');
+    expect(parked(id)).toBe(true);
+  });
 
   it('rebuilds a parked wait after restart without launching a model before settlement', async () => {
     const external = github();

@@ -1,5 +1,5 @@
 import { hasCardArchiveBlocker, type CardPresenceInput } from './cards.ts';
-import type { RunRecord, StepState } from './runs.ts';
+import type { RunPullRequest, RunRecord, StepState, TaskStage } from './runs.ts';
 import type { ArchiveFinishedScope } from './run-requests.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 
@@ -241,3 +241,39 @@ export const REFERENCED_RUN_RULE = {
   sql: "json_extract(summary, '$.referencedPullRequestUrl') IS NOT NULL OR json_extract(summary, '$.referencedIssueUrl') IS NOT NULL",
   matches: hasReferencedRun,
 };
+
+/** A number alone names the project. A URL may name the same number in another repository. */
+export const stagePrKey = (pr: RunPullRequest): string => pr.url ?? String(pr.number);
+
+/** Shell §10, read from the bottom. No created PR left after filtering is not a pass. */
+export function derivedStage(run: RunRecord): TaskStage | undefined {
+  if (run.diffStat?.repointed) return undefined;
+  const steps = run.workflowDef?.steps;
+  if (steps && steps.length > 1) return steps.find(step => step.id === run.currentStepId)?.stage;
+  if (run.status === 'review') return 'verify';
+  const prStage = createdPrStage(run);
+  if (prStage) return prStage;
+  if (!run.worktreePath) return undefined;
+  return (run.diffStat?.files ?? 0) > 0 ? 'build' : 'plan';
+}
+
+function createdPrStage(run: RunRecord): TaskStage | undefined {
+  let passed = false;
+  for (const pr of run.pullRequests ?? []) {
+    if (pr.source !== 'created') continue;
+    const fact = run.stageHistory?.prs?.[stagePrKey(pr)];
+    if (fact?.state === 'closed') continue;
+    if (fact?.state !== 'merged' && fact?.checks !== 'passing' && !(fact?.checks === null && fact.state === 'open')) return 'verify';
+    passed = true;
+  }
+  return passed ? 'deliver' : undefined;
+}
+
+export function declarationWins(run: RunRecord): boolean {
+  const history = run.stageHistory;
+  return !!history?.declared && (!history.derived || history.declared.at > history.derived.at);
+}
+
+export function taskStage(run: RunRecord): TaskStage | undefined {
+  return declarationWins(run) ? run.stageHistory?.declared?.value : derivedStage(run);
+}

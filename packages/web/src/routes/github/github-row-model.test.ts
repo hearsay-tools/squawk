@@ -49,9 +49,9 @@ describe('rowReferenceStatus', () => {
 
 describe('referenceColumnWidth', () => {
   it('fits the longest number of the list', () => {
-    expect(referenceColumnWidth([item({ number: 7 }), item({ number: 989 })])).toBe(Math.ceil(28 + 4 * 7.2))
-    expect(referenceColumnWidth([item({ number: 12345 })])).toBe(Math.ceil(28 + 6 * 7.2))
-    expect(referenceColumnWidth([])).toBe(Math.ceil(28 + 2 * 7.2))
+    expect(referenceColumnWidth([item({ number: 7 }), item({ number: 989 })])).toBe(57)
+    expect(referenceColumnWidth([item({ number: 12345 })])).toBe(72)
+    expect(referenceColumnWidth([])).toBe(43)
   })
 })
 

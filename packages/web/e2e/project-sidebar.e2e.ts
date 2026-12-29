@@ -81,7 +81,9 @@ function assertProject(projectId: string, path: string): void {
   const sections = path === '/git' ? 1 : 0
   expect(browser.waitForValue(`document.querySelectorAll('[data-slot="section-page-list"] [data-slot="git-sidebar"]').length`, value => value === sections)).toBe(sections)
   expect(browser.count('[data-slot="git-sidebar"]')).toBe(sections)
-  expect(browser.count('[data-slot="project-groups"], [data-slot="repo-chip"]')).toBe(0)
+  const name = fixture!.projects.find(project => project.id === projectId)?.name ?? projectId
+  expect(browser.waitForValue(switchName, value => value === name)).toBe(name)
+  expect(browser.count(BAR_SWITCH)).toBe(1)
 
   openGroundMenu(browser)
   const rows = expectedGroundHrefs(projectId)
@@ -115,7 +117,6 @@ describe('the project bar', () => {
     assertProject(bootProject, '/git')
     switchTo(ALPHA.id)
     assertProject(ALPHA.id, '/needs-you')
-    expect(browser.waitForValue(switchName, value => value === ALPHA.name)).toBe(ALPHA.name)
     // The bare sibling repo has no GitHub station.
     openGroundMenu(browser)
     browser.click(`${GROUND_MENU} a[href="${scoped(ALPHA.id, '/git')}"]`)

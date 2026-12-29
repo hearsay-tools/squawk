@@ -101,6 +101,32 @@ export interface CachedForgeClientOptions {
   readonly onSync?: ((sync: ForgeSyncState) => void) | undefined;
 }
 
+/** Local to the server: a joined read must be dated when its shared read started, not
+ * when a second caller joined or its response arrived. */
+const flightStarts = new WeakMap<FlightRecord, number>();
+
+async function datedRead<T>(read: () => Promise<T>) {
+  let sync: ForgeSyncState | undefined;
+  let startedAt: number | undefined;
+  const value = await withForgeSyncObserver((state, start) => {
+    sync = state;
+    startedAt = start;
+  }, read);
+  return { ...value, ...(sync && { sync }), ...(startedAt !== undefined && { startedAt }) };
+}
+
+export function cachedCheckPort(client: ForgeProjectClient) {
+  const { checks, refStatus } = client;
+  return {
+    ...(client.cachedRefStatuses && { cachedRefStatuses: client.cachedRefStatuses.bind(client) }),
+    ...(client.cachedPullRequestReads && { cachedPullRequestReads: client.cachedPullRequestReads.bind(client) }),
+    ...(refStatus && { refStatus: (input: { prs: number[] }, options: { refresh: true }) =>
+      datedRead(() => refStatus.call(client, input, options)) }),
+    ...(checks && { checks: (numbers: number[], options: { refresh: true }) =>
+      datedRead(() => checks.call(client, numbers, options)) }),
+  };
+}
+
 /**
  * Forge-neutral cache decorator implementing `ForgeProjectClient`. Preserves exact optional method
  * presence from the wrapped client so routes degrade identically for forges lacking optional methods.
@@ -267,7 +293,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       swr: this.swr,
       now: this.now,
       pausedUntil: this.pausedUntil,
-      emitSync: (sync) => this.emitForegroundSync(sync),
+      emitSync: (sync, start) => this.emitForegroundSync(sync, start),
     };
   }
 
@@ -440,9 +466,9 @@ export class CachedForgeClient implements ForgeProjectClient {
     }
   }
 
-  private emitForegroundSync(sync: ForgeSyncState): void {
+  private emitForegroundSync(sync: ForgeSyncState, startedAt?: number): void {
     this.onSync?.(sync);
-    notifyActiveForgeSyncObserver(sync);
+    notifyActiveForgeSyncObserver(sync, startedAt);
   }
 
   private readStoredPayload<T>(
@@ -564,6 +590,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       }
     })();
     flight = this.coordinator.registerFlight(key, ctx.persistOnDisk, promise);
+    if (spec.method === 'checks') flightStarts.set(flight, this.now());
     return flight;
   }
 
@@ -654,7 +681,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
         if (!current()) return spec.unavailable('Read superseded. Refresh to try again.');
         spec.onLiveSuccess?.(ctx.key, value);
-        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
+        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) }, flightStarts.get(flight));
         return value;
       }
       return this.maybePreserveOnUnavailable(spec, value, current() ? storedFallback : undefined) ?? value;

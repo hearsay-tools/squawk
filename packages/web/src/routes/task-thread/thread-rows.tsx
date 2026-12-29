@@ -39,8 +39,8 @@ export interface ThreadScrollControls {
   attachContent: (el: HTMLElement | null) => void
   /** The shell scroller, for virtua's `scrollRef`. Filled by `attachContent`. */
   scrollElRef: RefObject<HTMLElement | null>
-  /** virtua's imperative handle while the thread is virtualized (VirtualRows fills it) —
-   *  programmatic scrolls must go through it, or they race virtua's own offset writes. */
+  /** virtua's imperative handle while the thread is virtualized (VirtualRows fills it). Read
+   *  geometry from it; scroll through virtual-scroll-target.ts. */
   virtualizerRef: RefObject<VirtualizerHandle | null>
   /** Consume the original arrival once, unless reader/history intent has cancelled it. */
   restoreMeasurements: (viewKey: string) => boolean

@@ -293,17 +293,19 @@ describe('AskCard', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
   })
 
-  it('shows one focus frame at a time for the list and marked row', () => {
+  it('keeps focus on the listbox while the active descendant moves between options', () => {
     renderAsk(singleAsk)
     const list = screen.getByRole('listbox', { name: /Which date library/ })
-    expect(list.className).toContain('focus-visible:rounded-md')
-    expect(list.className).toContain('focus-visible:outline-offset-2')
+    list.focus()
+    expect(document.activeElement).toBe(list)
+    expect(list.hasAttribute('aria-activedescendant')).toBe(false)
 
-    fireEvent.keyDown(list, { key: 'ArrowDown' })
-
-    expect(list.className).not.toContain('focus-visible:rounded-md')
-    expect(list.className).not.toContain('focus-visible:outline-offset-2')
-    expect(within(list).getByRole('option', { name: /date-fns/ }).className).toContain('ring-2')
+    for (const name of [/date-fns/, /Luxon/]) {
+      fireEvent.keyDown(list, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(list)
+      const activeId = list.getAttribute('aria-activedescendant')
+      expect(document.getElementById(activeId ?? '')).toBe(within(list).getByRole('option', { name }))
+    }
   })
 
   it.each([

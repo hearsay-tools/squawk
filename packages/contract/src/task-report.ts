@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { runStatusSchema } from './run-status.ts';
+import { runStatusSchema, taskStageSchema } from './run-status.ts';
 import { utf8Bytes } from './utf8.ts';
 
 /**
@@ -39,6 +39,7 @@ const evidence = <H extends z.ZodType<string>>(href: H) => z.array(z.object({ la
 
 const sections = {
   headline: singleLine(L.headline),
+  stage: taskStageSchema.describe('Optional: plan the work (plan), make changes (build), check them (verify) or ship them (deliver). Omit to keep the last declaration.').optional(),
   state: z.string().trim().max(L.state).optional(),
   done: z.array(line).max(L.done).optional(),
   next: z.array(line).max(L.next).optional(),

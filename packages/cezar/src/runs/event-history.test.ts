@@ -217,10 +217,11 @@ describe('readRunHistoryPage', () => {
     const newest = await readRunHistoryPage(dataDir, id);
     const older = await readRunHistoryPage(dataDir, id, newest.olderCursor);
     const projection = transcriptFor(() => dataDir);
-    const classify = vi.spyOn(projection, 'standalone');
+    using classify = vi.spyOn(projection, 'standalone');
     const newer = await readRunHistoryPage(dataDir, id, older.newerCursor, undefined, projection);
 
     // The opening turn should be classified once per pass, not once per snapshot.
+    expect(classify).toHaveBeenCalledWith('turn.started');
     expect(classify.mock.calls.length).toBeLessThanOrEqual(2);
     expect(newer.events).toEqual(newest.events);
     expect(newest.itemCount).toBe(100);

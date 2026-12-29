@@ -76,6 +76,17 @@
   flex-direction: column;
 }
 
+/* Tower shares one frame across the calm radar and the wider decision/flight pair. */
+[data-route='needs-you'] > [data-slot='page-shell-frame']:has(.tower-side) {
+  max-inline-size: 94rem;
+  margin-inline: auto;
+}
+
+[data-route='needs-you']:has(.tower-columns[data-calm='true']) [data-slot='page-shell-header'] {
+  text-align: center;
+  text-wrap: balance;
+}
+
 [data-slot='page-shell'][data-fill-height='true'] > [data-slot='page-shell-frame'] {
   min-height: 0;
 }

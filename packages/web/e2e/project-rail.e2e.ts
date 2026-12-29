@@ -122,6 +122,7 @@ describe('project switch', () => {
 
   it('switch activation replaces the current project and its page, including repeated activation', () => {
     const assertProject = () => {
+      browser.waitForFunction(`document.querySelector('${SWITCH_PANEL}') === null`)
       pathShown(browser, `/p/${OTHER.id}/needs-you`)
       expect(browser.waitForValue(`document.querySelector('${BAR_SWITCH} [data-slot="project-switch-name"]')?.textContent`, value => value === OTHER.name)).toBe(OTHER.name)
       expect(browser.waitForValue(`document.querySelector('[data-route="needs-you"]')?.textContent.includes('rail rail-review') === true`)).toBe(true)
@@ -132,7 +133,6 @@ describe('project switch', () => {
     openSwitchPanel(browser)
     browser.evaluate(`document.querySelector('${link(OTHER.id)}').focus()`)
     browser.press('Enter')
-    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL}') === null`)
     assertProject()
     switchTo(OTHER.id)
     assertProject()

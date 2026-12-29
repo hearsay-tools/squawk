@@ -193,7 +193,7 @@ function reportInputSchema() {
 export const reportToolDefinition = {
   name: 'squawk_report',
   description: `Record where this task stands, for a person who returns to it after hours. Each call replaces the whole report, so send every field that still holds. ` +
-    `headline: one line that says where the task stands. state: a short paragraph. done and next: one line per item, the most important first. decisions: what was decided and why. risks: what can still go wrong. evidence: a label and an href, which is an http(s) URL, a link that \`hsq artifact publish\` printed, or a path inside the project. ` +
+    `headline: one line that says where the task stands. state: a short paragraph. stage: optional, plan, build, verify or deliver. done and next: one line per item, the most important first. decisions: what was decided and why. risks: what can still go wrong. evidence: a label and an href, which is an http(s) URL, a link that \`hsq artifact publish\` printed, or a path inside the project. ` +
     `Every field except state is one line with no line break. Use inline Markdown only: no headings, lists, tables, images or HTML. The whole report is at most ${TASK_REPORT_LIMITS.bytes / 1024} KiB. ` +
     'Do not repeat what Squawk shows: checks, workers, cards and commits are added for you. The report does not end your turn and changes no wait, card or task state. A refused report names each field to fix and keeps the earlier report.',
   inputSchema: reportInputSchema(),

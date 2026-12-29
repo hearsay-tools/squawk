@@ -195,7 +195,12 @@ describe('the GitHub tab lists', () => {
         ],
       }),
     })
-    renderAt('/github/issues/142')
+    // Load the action on the list first, so detail reads a populated health cache.
+    renderAt('/github/prs')
+    await screen.findByRole('link', { name: 'Set up automations' })
+    fireEvent.click(document.querySelector('[data-slot="gh-tabs"] a[href="/github"]')!)
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    fireEvent.click(rowLink(142))
     await waitFor(() => expect(detail()).not.toBeNull())
     const backRow = document.querySelector('[data-slot="gh-back-row"]')!
     const refresh = backRow.querySelector<HTMLElement>('[data-slot="gh-refresh"]')!

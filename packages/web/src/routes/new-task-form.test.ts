@@ -96,9 +96,10 @@ describe('resolveRunner (legacy preselection order)', () => {
 })
 
 describe('model option resolution', () => {
-  it('every runner leads with auto (empty id — no model flag sent)', () => {
-    for (const { models } of RUNNERS_RESPONSE.runners) {
-      expect(models.suggested[0]).toMatchObject({ id: '', label: 'auto' })
+  it('every runner leads with Runner default (empty id — no model flag sent)', () => {
+    expect(RUNNERS_RESPONSE.runners.length).toBeGreaterThan(0)
+    for (const { id } of RUNNERS_RESPONSE.runners) {
+      expect(modelsForRunner(id, RUNNERS_RESPONSE)[0], id).toMatchObject({ id: '', label: 'Runner default' })
     }
   })
 

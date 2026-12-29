@@ -1,6 +1,7 @@
 import './tower-scope.css'
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
+import { ArrowRightIcon } from 'lucide-react'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
@@ -130,9 +131,10 @@ export interface TowerScopeProps {
   limit: number
   /** Where the +K link goes: the Working page, relative to the current route path. */
   workingTo: string
+  showLink?: boolean
 }
 
-export function TowerScope({ running, holding, limit, workingTo }: TowerScopeProps) {
+export function TowerScope({ running, holding, limit, workingTo, showLink }: TowerScopeProps) {
   const plottedRunning = selectRadarTasks(running, limit, RUNNING_SLOTS.length)
   const plottedHolding = selectRadarTasks(holding, HOLDING_SLOTS.length, HOLDING_SLOTS.length)
   const hiddenHolding = holding.length - plottedHolding.length
@@ -157,29 +159,34 @@ export function TowerScope({ running, holding, limit, workingTo }: TowerScopePro
           </ul>
         ) : null}
       </div>
-      <dl data-slot="tower-scope-legend" className="tower-scope-legend">
-        <div className="tower-scope-legend-entry" data-state="running">
-          <dt><span className="tower-scope-legend-point" aria-hidden="true" />Running</dt>
-          <dd>{running.length}</dd>
-        </div>
-        <div className="tower-scope-legend-entry" data-state="holding">
-          <dt><span className="tower-scope-legend-point" aria-hidden="true" />Holding</dt>
-          <dd>{holding.length}</dd>
-          {hiddenHolding > 0 ? (
-            <dd>
-              <Link
-                to={workingTo}
-                relative="path"
-                data-slot="tower-scope-more"
-                aria-label={`${hiddenHolding} more holding ${hiddenHolding === 1 ? 'task' : 'tasks'}`}
-                className="tower-scope-more"
-              >
-                +{hiddenHolding}
-              </Link>
-            </dd>
-          ) : null}
-        </div>
-      </dl>
+      <div className="flex flex-wrap items-center justify-center gap-x-4">
+        <dl data-slot="tower-scope-legend" className="tower-scope-legend">
+          <div className="tower-scope-legend-entry" data-state="running">
+            <dt><span className="tower-scope-legend-point" aria-hidden="true" />Running</dt>
+            <dd>{running.length}</dd>
+          </div>
+          <div className="tower-scope-legend-entry" data-state="holding">
+            <dt><span className="tower-scope-legend-point" aria-hidden="true" />Holding</dt>
+            <dd>{holding.length}</dd>
+            {hiddenHolding > 0 ? (
+              <dd>
+                <Link
+                  to={workingTo}
+                  relative="path"
+                  data-slot="tower-scope-more"
+                  aria-label={`${hiddenHolding} more holding ${hiddenHolding === 1 ? 'task' : 'tasks'}`}
+                  className="tower-scope-more"
+                >
+                  +{hiddenHolding}
+                </Link>
+              </dd>
+            ) : null}
+          </div>
+        </dl>
+        {showLink ? <Link to={workingTo} relative="path" className="flex min-h-tap items-center gap-1 text-[13px] font-medium text-accent-text pointer-hover:underline active:underline">
+          View In Flight <ArrowRightIcon aria-hidden className="size-4" />
+        </Link> : null}
+      </div>
     </div>
   )
 }

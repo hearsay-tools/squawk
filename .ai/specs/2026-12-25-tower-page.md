@@ -18,9 +18,9 @@ Visual target: `tower-alert`, `tower-calm` and `phone-tower` in [`docs/mockups/c
 
 ## Done when
 
-- **Outcome:** Tower shows one column with the first decision open and each other decision as one row, title first. An answer opens the next decision without a route change. With no decision left, the page says "Nothing needs you" and links to the task the user opened last. All four stations start with the same heading.
+- **Outcome:** Tower shows one column with the first decision open and each other decision as one row, title first. An answer opens the next decision without a route change. With no decision left, the page says "No action needed" and links to the task the user opened last. All four stations start with the same heading.
 - **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: three decisions of three kinds; two decisions of one task; calm with a return link; calm with one failed task. One E2E settles every decision with the keyboard only. One E2E proves that a second Enter after an answer sends nothing. Unit tests for the heading, the row model and the return link.
-- **Failure:** While a project could not be read, the page names it and never says "Nothing needs you". A decision that another window settled says "This no longer needs you" and sends nothing.
+- **Failure:** While a project could not be read, the page names it and never says "No action needed". A decision that another window settled says "This no longer needs you" and sends nothing.
 
 ## Evidence
 
@@ -46,7 +46,7 @@ Each station page starts with the station name as an eyebrow, a heading that sta
 
 | Station | Heading | At zero |
 | --- | --- | --- |
-| Tower | "3 decisions need you" | "Nothing needs you" |
+| Tower | "3 decisions need you" | "No action needed" |
 | In flight | "9 tasks in flight" | "Nothing in flight" |
 | Hangar | "1 failed result to read"; with none failed, "3 unread results" | "No unread results" |
 | Intake | "Issues and pull requests" | The same |
@@ -58,8 +58,8 @@ The sentence on Tower depends on what waits:
 | One decision waits, start known | "It waits 14m." |
 | Several wait, at least one start known | "The oldest waits 14m.", from the known starts, as in the bar |
 | Decisions wait, no start known | No sentence |
-| None waits, tasks in flight | "9 tasks are in flight. You get a notification when one needs you." |
-| None waits, none in flight | "You get a notification when a task needs you." |
+| None waits, tasks in flight | "We’ll notify you when a task needs your attention." |
+| None waits, none in flight | "We’ll notify you when a task needs your attention." |
 | A project could not be read | The warning takes the place of the sentence |
 
 - All projects has no Intake. The pages of one issue or one pull request do not change.
@@ -103,7 +103,7 @@ Show the position only for two or more decisions. The Needs you tab of a thread 
 
 ### 5. Beside the column
 
-From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits.
+From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits. On wide screens, balance the outer margins and limit the width of the scope so the decision column gets the extra space.
 
 - **The scope** is today's radar: running tasks inside, holding tasks on the outer ring, a dot is a link. It has no stage names before slice 4.
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
@@ -117,9 +117,9 @@ The browser sends local calendar midnight in UTC. The server accepts times up to
 
 When no decision waits and every project was read:
 
-- **The return link** comes first: "Back to Rate shopping: add zone tables", with the state of that task.
-- **Holding now** lists at most three tasks that wait for something outside, with what they wait for and, for a timer, the time left. Take timers in order of earliest end, then other holds oldest first.
-- The scope stays on the right, or under the list on a narrow page and on a phone.
+- Center the heading and scope in a single column at every width. Show the Running and Holding counts and a "View In Flight" link for the current project or All projects. Do not repeat holding tasks in a list.
+- Under the scope, show one **return link** labelled "Back to last task" with the task title, without its state.
+- Show compact **Next** and **Today** lines when available (§5).
 - A new decision replaces the calm state and opens. It takes no focus.
 
 **The record behind the return link.** The browser stores the last opened task for each project and each host. Opening a thread writes it; nothing else does. The link shows when that task exists, is not archived and is not the last decision the user just answered. The exclusion lasts for this visit to Tower; a reload ends it. Opening Session, Preview, Needs you, Activity or a report tab writes the task of the address, not a task shown inside it. A redirecting page does not write; its target writes when the task loads. A link preview, Peek at session, the standalone reader and a task that fails to load do not write. On All projects use the newest record on this host. All projects does not list workers, so when that record names a worker it shows no link, not an older one.
@@ -138,6 +138,9 @@ The filter row and its `?kind=` parameter, the task heading over a group, the wo
 
 | The drawing | This spec | Why |
 | --- | --- | --- |
+| "Nothing needs you" and a recap of answers and tasks | "No action needed" and a notification sentence | State what the user needs to do. The radar already shows task counts. |
+| Calm scope in a side column with "Open In flight ›" | Centered scope with "View In Flight" below the dial | With no decision column, the scope is the main content. |
+| Return card with state and last output above likely decisions | "Back to last task" and the title below the scope, then Next and Today when available | Keep one shortcut without a second list of tasks. |
 | "3 tasks need you" | "3 decisions need you" | The bar counts decisions. One task can have two. |
 | The first choice is marked on arrival | No choice is marked | An Enter meant for something else would send an answer. |
 | **Allow once** on a closed row | **Review** | The row can cut the command. The server needs the id of the exact request. |
@@ -178,12 +181,16 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 | Some | Any | No | The column |
 | None | None | No | Calm |
 | None | Some | No | Calm |
-| Any | Any | Yes | The warning with Retry, then what is known; never "Nothing needs you" |
+| Any | Any | Yes | The warning with Retry, then what is known; never "No action needed" |
 
 ## Removed rule text
 
 | Paragraph | Disposition |
 | --- | --- |
+| Tower §1: "Nothing needs you" and separate sentences for zero and nonzero flight counts | Replaced by one action heading and notification sentence. The radar shows the counts. |
+| Tower §6: the return link comes first and includes task state | Moved below the scope. The shortcut identifies the task by title only. |
+| Tower §6: "Holding now" lists up to three tasks, timers first, then oldest holds | Removed. The radar links to holding tasks and Next shows the earliest timer. |
+| Tower §6: scope on the right or below the list on narrow screens | Replaced by one centered column at every width when calm. |
 | [Needs you spec](2026-12-15-needs-you-page.md) §4 "Rows": one group for each task with a header | Dropped because of §2. The title leads each row. |
 | Needs you spec §4 "One open row": none is open on a phone | Dropped because of §2. |
 | Summary line “3 cards · 3 tasks” | Dropped because it repeats the heading (§8). |
@@ -193,7 +200,7 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 
 ## Decisions
 
-The owner approved these, and the table of differences from the drawing, on 2026-12-25.
+The owner approved the original decisions and drawing differences on 2026-12-25. The calm layout in §6 reflects the later approved mockup.
 
 | # | Decision | Choice |
 | --- | --- | --- |

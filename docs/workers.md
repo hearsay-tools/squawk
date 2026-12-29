@@ -213,7 +213,7 @@ messages per worker.
 ## Workflows, runners and accounts
 
 Use `--workflow <name>` to select a workflow by name. The default is `quick-task`.
-Put `.yaml` or `.yml` files in `.ai/squawk/workflows/`.
+Put `.yaml` or `.yml` files in `.ai/squawk/workflows/`. Each step can name a [task stage](workflows.md#task-stages).
 A worker runs the workflow’s agent and check steps, native `skill:` triggers and
 `onFail` loops. See [Skill lists and accounts](configuration.md#skill-lists-and-accounts).
 

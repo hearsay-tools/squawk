@@ -15,7 +15,6 @@ import {
   remainingTabsWithoutCard,
   resetCardDockMemoryForTests,
   standaloneAskTabId,
-  truncateDockLabel,
   useCardDockState,
 } from './card-dock-state'
 
@@ -107,7 +106,7 @@ describe('buildDockModel and label rules', () => {
     expect(model.tabs.map((t) => t.label)).toEqual([
       'Question',
       'Start task',
-      truncateDockLabel(other.title, 24),
+      'A very long custom card…',
       'To do',
     ])
     expect(model.tabs.map((t) => t.blocking)).toEqual([true, false, false, true])

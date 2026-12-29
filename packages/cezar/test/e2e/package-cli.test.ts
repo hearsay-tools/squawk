@@ -139,6 +139,7 @@ await probe({
     const workspace = JSON.parse(await readFile(Home.sandbox(hsqHome).workspaceConfig, 'utf8')) as {
       schemaVersion: number;
       disabledProviders?: string[];
+      resources?: Record<string, unknown>;
       projects: Array<{ name: string; root: string }>;
     };
     assert.ok(workspace.schemaVersion >= 1, 'boot runs the workspace migrations');
@@ -166,6 +167,8 @@ await probe({
     const runsAfterDisabledAttempt = readPersistedRuns(expectedDataDir);
     assert.equal(runsAfterDisabledAttempt.length, 1, 'a disabled provider must not create a run');
     workspace.disabledProviders = [];
+    // A rejected login holds the run for its automatic retry; without the retry the run ends.
+    workspace.resources = { ...workspace.resources, autoResumeOnUsageLimit: false };
     Home.seed(Home.sandbox(hsqHome), Home.sandbox(hsqHome).workspaceConfig, workspace);
 
     const claudeShim = join(root, 'claude-shim.mjs');
@@ -182,10 +185,8 @@ if (args.join(' ') === 'auth status --json') {
 `,
       { mode: 0o755 },
     );
-    await execFile(
-      process.execPath,
-      [cliPath, 'run', 'exercise runtime auth rejection', '--repo', fixtureRepo],
-      {
+    await assert.rejects(
+      execFile(process.execPath, [cliPath, 'run', 'exercise runtime auth rejection', '--repo', fixtureRepo], {
         cwd: consumerDir,
         env: {
           ...process.env,
@@ -194,8 +195,14 @@ if (args.join(' ') === 'auth status --json') {
         },
         timeout: 60_000,
         maxBuffer: 10 * 1024 * 1024,
+      }),
+      (error: unknown) => {
+        const result = error as { code?: unknown; stdout?: string };
+        assert.equal(result.code, 1, 'the rejected run ends by itself');
+        assert.match(result.stdout ?? '', /run failed/);
+        return true;
       },
-    ).catch(() => undefined);
+    );
     const runsAfterAuthFailure = readPersistedRuns(expectedDataDir);
     assert.equal(runsAfterAuthFailure.length, 2, 'the runtime-auth fixture creates exactly one run');
     const authFailureRun = runsAfterAuthFailure.at(0);

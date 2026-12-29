@@ -464,17 +464,8 @@ describe('lint fails closed', () => {
   });
 
   it('runs the configured vitest built-in rules', { timeout: OXLINT_TIMEOUT_MS }, async () => {
-    const vitestConfig = {
-      ...cezOnly,
-      plugins: ['vitest'],
-      rules: {
-        ...cezOnly.rules,
-        'vitest/no-disabled-tests': 'error',
-        'vitest/no-focused-tests': 'error',
-        'vitest/require-awaited-expect-poll': 'error',
-        'vitest/valid-expect': ['error', { maxArgs: 2 }],
-      },
-    };
+    // Only the JS plugin path needs rebasing for the temporary tree.
+    const vitestConfig = { ...config, jsPlugins: [plugin] };
     const root = seeded({
       'packages/cezar/src/core/bad.test.ts': [
         "import { expect, it } from 'vitest';",

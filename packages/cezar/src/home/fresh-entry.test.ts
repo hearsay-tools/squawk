@@ -179,27 +179,28 @@ it('invalid backup restore input prepares nothing', async () => {
   expect(f.operatorHomeEntry(['backup', 'restore', 'config.json', '--at', '2026-11-10T00:00:00Z'])).toBe('backup');
 });
 
+const snapshotTime = '2026-11-10T00:00:00.000Z';
+const snapshot = (content: string) => `${snapshotTime.replaceAll(':', '-')}-${createHash('sha256').update(content).digest('hex').slice(0, 8)}.json`;
+
 it('does not follow legacy backup links', async () => {
   const f = fixture();
   const outside = join(f.dir, 'outside');
   mkdirSync(outside); // Intentional escape target.
-  const snapshot = (content: string) => `2026-11-10T00-00-00.000Z-${createHash('sha256').update(content).digest('hex').slice(0, 8)}.json`;
   const inner = '{"projects":[],"inside":true}', outer = '{"projects":[],"outside":true}';
   writeFileSync(join(outside, 'config.json.bak'), outer);
   writeFileSync(join(outside, snapshot(outer)), outer);
   mkdirSync(join(f.legacy.backups, 'config.json'), { recursive: true }); // Intentional pre-migration fixture.
-  writeFileSync(join(f.legacy.backups, 'config.json', snapshot(inner)), inner);
+  const path = join(f.legacy.backups, 'config.json', snapshot(inner));
+  writeFileSync(path, inner);
   // Old-binary layouts can hold links; a list must never follow one out of the legacy home.
   symlinkSync(join(outside, 'config.json.bak'), `${f.legacy.workspaceConfig}.bak`);
   symlinkSync(outside, join(f.legacy.backups, 'ui-state.json'));
   mkdirSync(join(f.legacy.backups, 'agent-accounts.json'));
   symlinkSync(join(outside, snapshot(outer)), join(f.legacy.backups, 'agent-accounts.json', snapshot(outer)));
-  const output = vi.spyOn(console, 'log').mockImplementation(() => {});
-  const { loadSubcommand } = await import('../subcommands.ts');
-  const run = await loadSubcommand('backup', () => f.home);
-  expect(await run!(['list'], f.env)).toBe(0);
-  const listed: Array<{ file: string; path: string }> = JSON.parse(output.mock.calls[0]![0]);
-  expect(listed).toEqual([]);
+  const { listBackups } = await import('../workspace/backups.ts');
+  expect(listBackups(undefined, f.legacy, { contained: true })).toEqual([
+    { file: 'config.json', path, time: snapshotTime },
+  ]);
 });
 
 it('takes the fresh decision before seeding split files that have no marker', async () => {
@@ -224,12 +225,18 @@ it('lists the split home when its install marker is unreadable', async () => {
   writeFileSync(join(f.home.config, 'install.json'), '{corrupt'); // Intentional corrupt marker.
   mkdirSync(f.legacy.root, { recursive: true }); // Intentional pre-migration fixture.
   writeFileSync(`${f.legacy.workspaceConfig}.bak`, '{"projects":[]}'); // Intentional pre-migration fixture.
+  const split = '{"projects":[],"split":true}';
+  const dir = join(f.home.backups, 'config.json');
+  mkdirSync(dir, { recursive: true }); // Intentional split snapshot beside a corrupt marker.
+  const path = join(dir, snapshot(split));
+  writeFileSync(path, split);
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});
   const { loadSubcommand } = await import('../subcommands.ts');
   const run = await loadSubcommand('backup', () => f.home);
   expect(await run!(['list'], f.env)).toBe(0);
-  const listed: Array<{ path: string }> = JSON.parse(output.mock.calls[0]![0]);
-  expect(listed.every(entry => !entry.path.startsWith(f.legacy.root))).toBe(true);
+  expect(JSON.parse(output.mock.calls[0]![0])).toEqual([
+    { file: 'config.json', path, time: snapshotTime },
+  ]);
 });
 
 it('refuses the deferred split write when another process stages a server group first', async () => {

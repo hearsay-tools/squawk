@@ -717,13 +717,18 @@ describe('the Git view All branches section', () => {
     expect(row('origin/release')?.querySelector('[data-slot="branch-facts"]')).toBeNull()
   })
 
-  it('has no Open pull requests card and never fetches the GitHub list', async () => {
+  it('shows pull requests only on their own branch rows and never fetches the GitHub list', async () => {
     const sent = stubFetch()
     renderAt('/git/branches')
     await waitFor(() => expect(document.querySelector('[data-slot="branch-pr"]')).not.toBeNull())
-    expect(document.querySelector('[data-slot="repo-prs"]')).toBeNull()
-    expect(document.body.textContent).not.toContain('Open pull requests')
-    expect(document.querySelector('[data-slot="branch-create"]')).toBeNull()
+    const links = [...document.querySelectorAll('a[href*="/pull/"]')]
+    expect(links.map((link) => [link.closest('[data-slot="branch-row"]')?.getAttribute('data-branch'), link.getAttribute('href')]))
+      .toEqual(expect.arrayContaining([
+        ['feature', 'https://github.com/acme/demo/pull/7'],
+        ['cez/7c1e09aa', 'https://github.com/acme/demo/pull/705'],
+        ['cez/aaaaaaaa', 'https://github.com/acme/demo/pull/690'],
+      ]))
+    expect(links).toHaveLength(3)
     expect(sent.some((r) => r.path.startsWith('/api/v1/github'))).toBe(false)
   })
 

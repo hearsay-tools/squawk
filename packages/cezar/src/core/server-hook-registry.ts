@@ -13,7 +13,8 @@ import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { WorkspaceProject } from '../workspace/config.ts';
-import type { ProjectLogins } from './forge-registry.ts';
+import type { GithubChecksData, GithubRefStatusData } from '@open-mercato/cezar-contract/github';
+import type { ForgeProjectClient, ForgeRemote, ProjectLogins } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { RunnerModelCatalog } from './runner-model-catalog.ts';
 
@@ -158,7 +159,17 @@ export interface ServerPluginContext {
   };
   ensureProjectReady(root: string): Promise<void>;
   ensureProjectsReady<T extends ServerProjectEntry>(projects: readonly T[], options?: { stopped?: () => boolean }): Promise<T[]>;
+  /** The live forge. */
   resolveProjectForge(root: string): Promise<ServerForgePort | null>;
+  /** Reads through the shared cache. Unlike resolveProjectForge, a read may join a request
+   * already in flight; startedAt dates that request rather than the join. */
+  resolveCachedProjectForge(root: string): Promise<{
+    remote: ForgeRemote;
+    client: Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestReads'> & {
+      refStatus?(input: { prs: number[] }, options: { refresh: true }): Promise<GithubRefStatusData & { startedAt?: number }>;
+      checks?(numbers: number[], options: { refresh: true }): Promise<GithubChecksData & { startedAt?: number }>;
+    };
+  } | null>;
   /** The Cockpit logins of one project, for the `gh` calls of a feature. */
   projectLogins(root: string): ProjectLogins;
 }

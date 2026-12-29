@@ -431,10 +431,10 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
       'B to run two concurrently under the workspace cap',
     );
 
-    // A still runs only one; the workspace total (1 A + 2 B) never exceeds 4.
+    // The workspace counts one holder in A and both holders in B, not the queued run.
     expect(a.store.getRun(a1.id)?.status).toBe('running');
     expect(a.store.getRun(a2.id)?.status).toBe('queued');
-    expect(semaphore.busy()).toBeLessThanOrEqual(4);
+    expect(semaphore.busy()).toBe(3);
 
     // Once A's holder settles, A's second run starts — the cap gates, never strands.
     holder.release();

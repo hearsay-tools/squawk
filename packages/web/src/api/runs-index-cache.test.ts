@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RunIndexEntry, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
 import {
@@ -433,20 +433,35 @@ describe('applyIndexBatch', () => {
 
   it('copies the original array once for many updates and never for equal patches', () => {
     const before = projectA()
-    let copies = 0
     const patches: IndexBatchPatch[] = Array.from({ length: 50 }, (_, tokensUsed) => ({
       type: 'change', change: runChange('a', summary('a4', '2026-01-04', { tokensUsed })),
     }))
-    const iterator = Array.prototype[Symbol.iterator]
-    Array.prototype[Symbol.iterator] = function (this: unknown[]) {
-      if (this.length === 4 && (this[0] as RunIndexEntry)?.projectId) copies += 1
-      return iterator.call(this)
-    }
+    // Warm the lookup table first. Only a full pass over the input needs this unrelated row.
+    applyIndexBatch(before, [patches[0]!])
+    const untouched = before.runs[1]!
+    let reads = 0
+    Object.defineProperty(before.runs, 1, { get() { reads += 1; return untouched } })
+    expect(applyIndexBatch(before, [patches[0]!]).index).toBe(before)
+    expect(reads).toBe(0)
+    // A copy loses the getter. Count distinct arrays indexed for this row to catch
+    // repeated copies of the intermediate result as well as of the input.
+    const indexed = vi.spyOn(WeakMap.prototype, 'set')
     let result
-    try { result = applyIndexBatch(before, patches) } finally { Array.prototype[Symbol.iterator] = iterator }
-    expect(copies).toBe(1)
+    let keys
+    try {
+      result = applyIndexBatch(before, patches)
+      keys = indexed.mock.calls.map(([key]) => key)
+    } finally {
+      indexed.mockRestore()
+    }
+    const arrays = new Set(keys.filter(key => Array.isArray(key) && key !== before.runs && key.includes(untouched)))
+    expect(arrays.size).toBe(1)
+    expect(arrays.has(result.index.runs)).toBe(true)
+    expect(reads).toBe(1)
+    expect(result.index.runs).not.toBe(before.runs)
+    expect(before.runs[0]!.tokensUsed).toBe(0)
     expect(result.index.runs[0]!.tokensUsed).toBe(49)
-    expect(result.index.runs[1]).toBe(before.runs[1])
+    expect(result.index.runs[1]).toBe(untouched)
     expect(applyIndexBatch(result.index, [patches[49]!]).index).toBe(result.index)
   })
 })

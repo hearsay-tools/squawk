@@ -1,3 +1,4 @@
+import { signalOf, waits } from '@/test/project-switch.testkit'
 import { bundledNavigation } from '@/test/navigation.testkit'
 import { cleanup, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -89,9 +90,18 @@ describe('AppShell mobile tab bar (#621)', () => {
     },
   )
 
-  it('opens workspace Working from a global route even when the shown project is idle and only another project waits', () => {
-    renderShell('/tools', { workspaceCounts: { needsYou: 0 }, stationData: decisions(1) })
-    expect(tabBar()!.querySelector('[data-tab="/needs-you"] [data-slot="station-count"]')!.textContent).toBe('1· 5m')
+  it.each([
+    { count: 0, other: signalOf(), badge: null },
+    { count: 1, other: waits(5), badge: '1· 5m' },
+  ])('shows $count Tower decisions on Tools when the workspace navigation count is zero', ({ count, other, badge }) => {
+    renderShell('/tools', {
+      mobileProjects: { ...projects, signals: new Map([['cezarion', signalOf()], ['other', other]]) },
+      workspaceCounts: { needsYou: 0 },
+      stationData: decisions(count),
+    })
+    const tower = tabBar()!.querySelector('[data-tab="/needs-you"]')!
+    expect(tower.getAttribute('href')).toBe('/needs-you')
+    expect(tower.querySelector('[data-slot="station-count"]')?.textContent ?? null).toBe(badge)
     expect(tabBar()!.querySelector('[data-tab="/working"]')!.getAttribute('href')).toBe('/working')
   })
 
@@ -116,7 +126,7 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tabBar()!.querySelectorAll('[data-tab]')).toHaveLength(4)
   })
 
-  it.each(['/p/cezarion/tasks/abc', '/p/cezarion/tasks/abc/changes', '/p/cezarion/tasks/abc/files'])(
+  it.each(['/p/cezarion/tasks/abc', '/p/cezarion/tasks/abc/changes', '/p/cezarion/tasks/abc/files', '/p/cezarion/tasks/abc/commits/abc123'])(
     'hides the tab bar on pushed route %s',
     (entry) => {
       renderShell(entry)
@@ -132,10 +142,12 @@ describe('AppShell mobile tab bar (#621)', () => {
     },
   )
 
-  it('keeps the tab bar on the Git screen itself, which is a list', () => {
-    renderShell('/p/cezarion/git')
-    expect(tabBar()).not.toBeNull()
-  })
+  it.each(['/p/cezarion/git', '/p/cezarion/git/commits/abc123'])(
+    'keeps Ground active on the Git list and its commit detail at %s', (entry) => {
+      renderShell(entry)
+      expect(tabBar()?.querySelector('[data-tab="ground"]')?.getAttribute('aria-current')).toBe('page')
+    },
+  )
 
   it('keeps them on the tasks overview, which is a list', () => {
     renderShell('/p/cezarion/tasks')

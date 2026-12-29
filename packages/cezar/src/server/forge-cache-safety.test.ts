@@ -13,8 +13,9 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { makePrWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { ForgePrMergeState, ForgeProjectClient } from '../core/forge-registry.ts';
 import { CiProgressRegistry } from '../ci-wait/progress.ts';
-import { GithubPoller } from '../features/automations/github-poller.ts';
+import { GithubPoller, type GithubCandidate } from '../features/automations/github-poller.ts';
 import type { GithubAutomationDefinition } from '../features/automations/types.ts';
+import { prWaitPortOf } from '../features/pull-requests/pr-wait-port.ts';
 import { runStandingWatch } from '../features/pull-requests/standing-watcher.ts';
 import { Home } from '../home/home.ts';
 import { seedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
@@ -27,7 +28,7 @@ import { CompletionActionCoordinator } from './completion-actions.ts';
 import { CoreSessionController } from '../core/session-controller.ts';
 import { partialServe } from '../serve-stop.ts';
 import { createSessionRunsRouter } from './session-runs-mount.ts';
-import { ForgeCacheCoordinator, createWriteThroughLiveProjectForgeResolver, resolveForgeCacheContext } from './forge-cache-client.ts';
+import { ForgeCacheCoordinator, createWriteThroughLiveProjectForgeResolver, resolveForgeCacheContext, wrapCachedProjectForge } from './forge-cache-client.ts';
 import { ForgeCacheStore } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -259,56 +260,67 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
   });
 
   it('StandingPrWatcher evaluates live PrWaitPort state regardless of contradictory ForgeCacheStore entries', async () => {
-    const forgeDef = fakeForge();
-    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
-    const ctx = resolveForgeCacheContext(pf, repoRoot);
-    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
-
     const readLifecycle = vi.fn(async () => ({
       headSha: SHA_LIVE, state: 'MERGED' as const, baseRefName: 'main', isDraft: false, isCrossRepository: false,
       reviewDecision: 'APPROVED' as const, mergedAt: '2026-12-18T12:05:00.000Z', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
     }));
+    const prMergeState = vi.fn<NonNullable<ForgeProjectClient['prMergeState']>>();
+    const forge = { ...fakeForge({ client: { prMergeState } }), readLifecycle };
+    const project = openedForge(forge, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(project, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forge.id, 42, now);
+    const cached = wrapCachedProjectForge(project, repoRoot, new ForgeCacheCoordinator(cacheStore), { now: () => now });
+    const previous = await cached.client.prMergeState!(42);
+    if (!previous.available) throw new Error(previous.reason);
+    expect(previous.mergeState).toMatchObject({ state: 'open', headSha: SHA_STALE });
+    expect(prMergeState).not.toHaveBeenCalled();
+
+    // Resume with the old open observation. Only the live lifecycle can confirm the merge.
     const controller = new AbortController();
-    const watchNow = Date.parse('2026-12-18T12:00:00.000Z');
+    const watchNow = Date.parse('2026-12-18T12:06:00.000Z');
     const outcome = await runStandingWatch({
       wait: makePrWait({
-        prUrl: PR_URL(42), repository: 'o/r', prNumber: 42, headSha: SHA_STALE, until: 'merge', checks: 'required', wakeOnConflict: true,
+        prUrl: previous.mergeState.url, repository: 'o/r', prNumber: 42, headSha: previous.mergeState.headSha,
+        until: 'merge', checks: 'required', wakeOnConflict: true,
         timeoutSeconds: 600, registeredAt: '2026-12-18T12:00:00.000Z', deadline: '2026-12-18T12:10:00.000Z',
         watchId: randomUUID(), wakeOn: ['checks_settled'], watchExpiresAt: '2026-12-25T12:00:00.000Z',
+        lastObservationSummary: {
+          state: 'OPEN', headSha: previous.mergeState.headSha, baseRefName: 'main', isDraft: false,
+          reviewDecision: 'APPROVED', unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0,
+          isInMergeQueue: false, autoMergeEnabled: false, observedAt: '2026-12-18T12:01:00.000Z',
+        },
       }),
-      port: {
-        forge: 'fake', label: 'Fake', readLifecycle,
-        resolve: async () => ({ prUrl: PR_URL(42), repository: 'o/r', prNumber: 42, headSha: SHA_LIVE }),
-        readPullRequest: async () => ({ headSha: SHA_LIVE, state: 'MERGED', mergedAt: '2026-12-18T12:05:00.000Z' }),
-      },
+      port: prWaitPortOf(cached.forge, cached.login),
       callerSignal: controller.signal, lifetimeSignal: controller.signal, progress: new CiProgressRegistry(), now: () => watchNow,
     });
 
-    expect(outcome.result.outcome).toBe('merged');
+    expect(outcome.result).toMatchObject({ outcome: 'merged', mergedAt: '2026-12-18T12:05:00.000Z' });
+    expect(outcome.nextState).toMatchObject({ terminal: true, headSha: SHA_LIVE, lastObservationSummary: { state: 'MERGED' } });
     expect(readLifecycle).toHaveBeenCalledTimes(1);
   });
 
-  it('automation requireCurrentLabels (GithubPoller.matchesCurrentLabels) reads live GitHub and ignores stale cache', async () => {
-    const forgeDef = fakeForge();
-    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
-    const ctx = resolveForgeCacheContext(pf, repoRoot);
-    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
-
-    const run = vi.fn(async () => JSON.stringify({ state: 'closed', labels: [] }));
+  it('automation requireCurrentLabels checks the open issue and its current labels on each read', async () => {
+    const ready = [{ name: 'ready' }];
+    const run = vi.fn<() => Promise<string>>()
+      .mockResolvedValueOnce(JSON.stringify({ state: 'open', labels: [] }))
+      .mockResolvedValueOnce(JSON.stringify({ state: 'open', labels: ready }))
+      .mockResolvedValueOnce(JSON.stringify({ state: 'closed', labels: ready }));
     const poller = new GithubPoller({ login: undefined, run });
     const definition: GithubAutomationDefinition = {
       id: 'auto-1', revision: 1, name: 'Label rule', kind: 'github', enabled: true, events: ['issue.labeled'], intervalSeconds: 60,
       filters: { allLabels: ['ready'], anyLabels: [], excludeLabels: [], changedLabels: [], authors: [], assignees: [], includeExisting: false, lookbackDays: 7, maxRecords: 10, requireCurrentLabels: true },
       task: { prompt: 'do work' }, createdAt: '2026-12-18T00:00:00.000Z', updatedAt: '2026-12-18T00:00:00.000Z',
     };
-    const matches = await poller.matchesCurrentLabels({
+    const candidate: GithubCandidate = {
       eventId: 'ev-1', event: 'issue.labeled', timestamp: '2026-12-18T12:00:00.000Z', tieBreaker: 'I_1',
-      repo: 'o/r', nodeId: 'I_1', number: 42, title: 'Stale PR', url: PR_URL(42),
+      repo: 'o/r', nodeId: 'I_1', number: 42, title: 'Labelled issue', url: 'https://github.com/o/r/issues/42',
       author: 'alice', assignees: [], labels: ['ready'], changedLabel: 'ready',
-    }, definition);
+    };
 
-    expect(matches).toBe(false);
-    expect(run).toHaveBeenCalledWith(['api', 'repos/o/r/issues/42']);
+    expect(await poller.matchesCurrentLabels(candidate, definition)).toBe(false);
+    expect(await poller.matchesCurrentLabels(candidate, definition)).toBe(true);
+    expect(await poller.matchesCurrentLabels(candidate, definition)).toBe(false);
+    expect(run.mock.calls).toEqual(Array(3).fill([['api', 'repos/o/r/issues/42']]));
   });
 
   it('task-session card submission via createSessionRunsRouter invalidates shared cockpit ForgeCacheStore', async () => {

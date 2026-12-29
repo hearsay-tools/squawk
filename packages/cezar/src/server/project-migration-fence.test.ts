@@ -92,6 +92,7 @@ function contextsFor(ownership: CockpitOwnership | undefined, ...projects: Array
 const fenced = (promise: Promise<unknown>) => expect(promise).rejects.toBeInstanceOf(ProjectMigrationFencedError);
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const dispose of disposers.splice(0)) dispose();
   for (const created of owners.splice(0)) created.releaseAll();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -577,7 +578,6 @@ describe('the live-task check under the fence', () => {
       expect(launchSchedule).toHaveBeenCalledTimes(1);
     } finally {
       scheduler.stop();
-      vi.useRealTimers();
     }
   });
 
@@ -620,7 +620,6 @@ describe('the live-task check under the fence', () => {
       expect(launchSchedule).toHaveBeenCalledTimes(1);
     } finally {
       second.stop();
-      vi.useRealTimers();
     }
   });
 

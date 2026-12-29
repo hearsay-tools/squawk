@@ -110,7 +110,8 @@ const focusInFrame = () => browser.waitForFunction(`document.activeElement === d
 const runUrl = (id: string) => `${origin}/api/v1/p/${project}/runs/${id}`
 const seen = async (id: string) => (await getJson<RunRecord>(runUrl(id))).seenAt
 
-const heading = () => browser.text('[data-slot="page-shell-header-title"]')
+const headingSelector = '[data-slot="page-shell-header-title"]'
+const heading = () => browser.text(headingSelector)
 
 function undo() {
   const action = '[data-slot="toast"] [data-slot="toast-action"]'
@@ -215,7 +216,10 @@ it('puts the results of another host under their own heading, and turns their ac
   browser.waitForFunction(`document.querySelector('${frame} textarea') !== null`)
   writeFileSync(downFile, '')
   browser.waitForFunction(`document.querySelector('${frame}').innerText.includes('Build server is offline.')`)
-  expect(browser.evaluate(`[...document.querySelectorAll('${frame} [data-slot="result-actions"] button')].every(el => el.disabled)`)).toBe(true)
+  const actions = browser.evaluate(`Array.from(document.querySelectorAll('${frame}[data-run-id="${REMOTE}"] [data-slot="result-actions"] button'),
+    button => ({ label: button.textContent.trim(), disabled: button.disabled }))`) as { label: string; disabled: boolean }[]
+  expect(actions.map(action => action.label)).toEqual(expect.arrayContaining(['Open task', 'Mark read', 'Archive']))
+  expect(actions.every(action => action.disabled)).toBe(true)
   for (const theme of ['light', 'dark'] as const) {
     browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
     for (const [width, height] of [[1440, 900], [390, 844]] as const) {
@@ -247,9 +251,19 @@ it('says that nothing is unread after the last action', async () => {
   expect((await fetch(`${origin}/api/v1/p/${project}/runs/${VERIFY}/read`, { method: 'POST' })).ok).toBe(true)
   browser.setViewport(1440, 900)
   browser.goto(`${origin}/p/${project}/finished`)
+  // Every heading that a frame shows above the empty panel.
+  const empty = `${column} [role="region"][aria-label="No unread results"]`
+  browser.evaluate(`(() => {
+    const titles = window.emptyPanelTitles = new Set()
+    const sample = () => {
+      if (document.querySelector('${empty}')) titles.add(document.querySelector('${headingSelector}')?.textContent)
+      requestAnimationFrame(sample)
+    }
+    sample()
+  })()`)
   browser.click('[data-slot="mark-all-read"]')
-  browser.waitForFunction(`document.querySelector('${column} [role="region"][aria-label="No unread results"]') !== null`)
-  expect(heading()).toBe('No unread results')
+  browser.waitForFunction(`window.emptyPanelTitles.has('No unread results')`)
+  expect(browser.evaluate(`[...window.emptyPanelTitles]`)).toEqual(['No unread results'])
   expect(await seen(EXPORT)).toBeDefined()
   pictures('none-unread')
 }, 90_000)

@@ -172,6 +172,12 @@ describe('the level of a GitHub App', () => {
   it('is still shown while git fails, without what GitHub no longer gives', async () => {
     await add();
     await choose('review');
+    const { issues: _issues, ...left } = ALL_PERMISSIONS;
+    app.github.permissions = left;
+    rmSync(join(f.home.githubAppTokens, LOGIN_ID), { recursive: true });
+    await resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home);
+    expect((await send('GET', '')).body.cockpit).toMatchObject({ missing: { issues: 'write' } });
+
     f.git(['remote', 'set-url', 'origin', 'https://github.com/acme/second.git']);
     vi.stubEnv('PATH', '');
     const { status, body } = await send('GET', '');

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceConfigPath, workspaceUiStatePath } from '../paths.ts';
 import { defaultWorkspaceConfig, loadWorkspaceConfig } from './config.ts';
-import { runMigrations, type WorkspaceMigration } from './migrations.ts';
+import { runMigrations, WORKSPACE_MIGRATIONS, type WorkspaceMigration } from './migrations.ts';
 import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 
 /**
@@ -142,7 +142,18 @@ describe('workspace migrations', () => {
 
   it('out-of-range repo values are not imported (defaults kept)', async () => {
     writeRepoFile('config.json', { maxParallel: MAX_PARALLEL_MAX + 1, memoryLimitMb: 12.5 });
-    await runMigrations({ home: testHome(), bootRepoRoot: repoRoot });
+    // The version bump reloads config and could replace invalid imports with defaults.
+    const migration = WORKSPACE_MIGRATIONS.find(step => step.to === 1)!;
+    let imported: unknown;
+    await runMigrations({ home: testHome(), bootRepoRoot: repoRoot }, [{
+      ...migration,
+      async run(ctx, paths) {
+        await migration.run(ctx, paths);
+        imported = rawGlobalConfig().resources;
+      },
+    }]);
+    expect(imported).toMatchObject({ maxParallel: 2, memoryLimitMb: null });
+    expect(rawGlobalConfig().schemaVersion).toBe(1);
     const config = await loadWorkspaceConfig(testHome().workspaceConfig);
     expect(config.resources.maxParallel).toBe(2);
     expect(config.resources.memoryLimitMb).toBeNull();

@@ -37,33 +37,38 @@ describe('engineOwnsRun and isSessionOpen', () => {
 });
 
 describe('isSweepable', () => {
-  type Input = Parameters<typeof isSweepable>[0] & { automationId?: string };
-  /** Reference sweep check for every input, scope and optional predicate. */
-  const storeCopy = (run: Input, scope?: ArchiveFinishedScope, predicate?: (run: Input) => boolean): boolean => {
-    if (run.archived || !['done', 'failed', 'cancelled'].includes(run.status)) return false;
-    if (run.delegation?.role === 'worker') return false;
-    if (predicate !== undefined && !predicate(run)) return false;
-    if (scope === 'unpinned') return !run.pinned;
-    if (scope === 'pinned') return run.pinned === true;
-    return true;
-  };
-  const inputs: Input[] = records.flatMap((run) => [false, true].flatMap((archived) => [undefined, true, false].flatMap((pinned) =>
-    [undefined, { role: 'root' }, { role: 'worker' }].flatMap((delegation) => [undefined, 'automation-1'].map((automationId) => ({
+  type Input = Parameters<typeof isSweepable>[0] & { automationId?: string; autoResumeAt?: string };
+  const allPins = [undefined, true, false];
+  const allOrigins = [undefined, 'automation-1'];
+  const inputs: Input[] = records.flatMap((run) => [false, true].flatMap((archived) => allPins.flatMap((pinned) =>
+    [undefined, { role: 'root' }, { role: 'worker' }].flatMap((delegation) => allOrigins.map((automationId) => ({
       ...run, archived,
       ...(pinned === undefined ? {} : { pinned }),
       ...(delegation === undefined ? {} : { delegation }),
       ...(automationId === undefined ? {} : { automationId }),
     }))))));
-  const scopes = [undefined, 'unpinned', 'pinned'] as const;
-  const predicates: ReadonlyArray<readonly [string, ((run: Input) => boolean) | undefined]> = [
-    ['all', undefined],
-    ['matched', (run) => run.automationId !== undefined],
-    ['direct', (run) => run.automationId === undefined],
+  const scopes: [ArchiveFinishedScope | undefined, (boolean | undefined)[]][] = [
+    [undefined, allPins], ['unpinned', [undefined, false]], ['pinned', [true]],
+  ];
+  const predicates: [string, ((run: Input) => boolean) | undefined, (string | undefined)[]][] = [
+    ['all', undefined, allOrigins],
+    ['matched', (run) => run.automationId !== undefined, ['automation-1']],
+    ['direct', (run) => run.automationId === undefined, [undefined]],
   ];
 
-  it('agrees with the reference check for every input, scope and predicate', () => {
-    for (const run of inputs) for (const scope of scopes) for (const [label, predicate] of predicates) {
-      expect(isSweepable(run, scope, predicate), JSON.stringify({ run, scope, label })).toBe(storeCopy(run, scope, predicate));
+  it('selects only eligible finished runs for every input, scope and predicate', () => {
+    for (const [scope, pins] of scopes) for (const [label, predicate, origins] of predicates) {
+      // Enumerate the allowed combinations, independently of the sweep's exclusion rules.
+      const eligible = new Set<string>();
+      for (const status of ['done', 'failed', 'cancelled']) for (const resume of [undefined, AT]) {
+        for (const pin of pins) for (const role of [undefined, 'root']) for (const origin of origins) {
+          eligible.add(JSON.stringify([status, resume, false, pin, role, origin]));
+        }
+      }
+      for (const run of inputs) {
+        const key = JSON.stringify([run.status, run.autoResumeAt, run.archived, run.pinned, run.delegation?.role, run.automationId]);
+        expect(isSweepable(run, scope, predicate), JSON.stringify({ run, scope, label })).toBe(eligible.has(key));
+      }
     }
   });
 });

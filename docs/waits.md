@@ -436,6 +436,15 @@ last report with the task. The call ends no turn and changes no wait, card or ta
 root task that sent no report calls `squawk_done`, the answer is still an acceptance, and its
 `reminder` asks for the report before the turn ends.
 
+The optional `stage` says what the agent is doing: `plan` the work, `build` the change,
+`verify` it or `deliver` it. For example, an agent can report `stage: verify` before it opens a
+pull request. This stage stays until the next declaration or a change in the stage Squawk
+[derives from the task](workflows.md#task-stages). Omitting `stage` does not clear it.
+
+Squawk checks the worktree before it records a stage. It uses the last known pull request checks
+without asking GitHub. If git takes more than three seconds, Squawk accepts the report without
+the new file count. The end of the turn can then record that change after the report.
+
 Read the report in the task's [brief](workers.md#read-a-tasks-brief).
 
 An autonomous task does not wait for you until its automatic-wake budget is spent. When the

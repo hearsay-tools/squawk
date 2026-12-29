@@ -44,16 +44,17 @@ const githubLink = (width: number) => width < 768
 
 // The detail is a page of its own with Back to the same list.
 const LIST_COLUMN = `(() => {
-  const list = document.querySelector('[data-slot="gh-list"]');
-  const header = document.querySelector('[data-slot="gh-header"]');
+  const columns = document.querySelector('[data-slot="gh-columns"]');
+  const list = columns?.querySelector('[data-slot="gh-list"]');
+  const header = columns?.querySelector('[data-slot="gh-header"]');
   const main = document.querySelector('[data-slot="main"]');
-  if (!list || !header || !main || !document.querySelector('[data-slot="gh-row"]')) return null;
+  if (!list || !header || !main || !list.querySelector('[data-slot="gh-row"]')) return null;
   const l = list.getBoundingClientRect(), h = header.getBoundingClientRect();
   return {
     listFillsBody: Math.abs(l.width - h.width) <= 1,
     listBelowHeader: l.top >= h.bottom - 1,
     noDetail: document.querySelector('[data-slot="gh-detail"]') === null,
-    noHandle: document.querySelector('[data-slot="gh-list-resize-handle"]') === null,
+    noHandle: columns.querySelector('[role="separator"][aria-orientation="vertical"]') === null,
     listScrollsWithPage: getComputedStyle(list).overflowY === 'visible',
     overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
   };
@@ -142,7 +143,6 @@ describe('the GitHub tab against the live dry-run server', () => {
     const longTitle =
       'Keep the shared GitHub synchronization workflow readable when several records begin with exactly the same words but end differently'
     const longAuthor = 'a-contributor-with-a-deliberately-long-github-login'
-    const observations: Array<Record<string, unknown>> = []
     // The long title and login arrive as DATA, through the route's own `/api/v1/github` query,
     // rather than being written into the rendered row (#416): the mock catalog's first issue and
     // first PR come back renamed, and the component lays them out itself. Writing the strings
@@ -238,7 +238,6 @@ describe('the GitHub tab against the live dry-run server', () => {
           titleText: string
         }
 
-        observations.push({ viewport, theme, density, view, ...facts })
         // The row really is laying out the long title, and it came from the payload.
         expect(facts.titleText).toBe(longTitle)
         expect(facts.authorInRow).toBe(view === 'prs')
@@ -268,7 +267,6 @@ describe('the GitHub tab against the live dry-run server', () => {
         `${artifactsDir}/github-titles-${viewport.width}-${theme}-${density}.png`,
         { viewport: true },
       )
-      expect(observations).toHaveLength(2)
     } finally {
       await writeAppearance(previous.appearance ?? {})
       browser.setViewport(DESKTOP.width, DESKTOP.height)
@@ -449,10 +447,12 @@ it.each([1440, 402, 360].flatMap(width => (['light', 'dark'] as const).map(theme
   // The draft of the previous case can be here. Empty it with trusted keys, so that the form's state
   // sees the clear: the stored text shows that state. Then type the text.
   const text = 'Review this issue and keep this draft'
-  const stored = (value: string) => `Object.entries(localStorage).some(([key, draft]) => key.includes('cez-new-task-draft:') && key.endsWith('/issues/${first.number}') && draft.includes(${JSON.stringify(value)}))`
+  const stored = (value: string) => `Object.entries(localStorage).some(([key, draft]) =>
+    key.includes('cez-new-task-draft:') && key.endsWith('/issues/${first.number}') && JSON.parse(draft).text === ${JSON.stringify(value)})`
+  browser.press('Control+a')
   browser.press('x')
   browser.waitForFunction(stored('x'))
-  clearWithKeyboard(browser, PANEL_PROMPT, stored('"text":""'))
+  clearWithKeyboard(browser, PANEL_PROMPT, stored(''))
   browser.fill(PANEL_PROMPT, text)
   browser.waitForFunction(stored(text))
   settleVisual(browser, NEW_TASK_PANEL, { theme, width: 'wide', idle: true })

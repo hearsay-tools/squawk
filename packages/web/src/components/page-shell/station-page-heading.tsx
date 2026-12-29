@@ -54,7 +54,7 @@ function stationTitle(station: StationId, context: StationPageContextValue): Rea
 function needsYouTitle(count: number | undefined, context: StationPageContextValue): string {
   if (context.incomplete && (count === undefined || count === 0)) return 'Tower is not complete'
   if (count === undefined) return STATION_NAMES['needs-you'].plain
-  return count === 0 ? 'Nothing needs you' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
+  return count === 0 ? 'No action needed' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
 }
 
 function workingTitle(count: number): string {
@@ -97,10 +97,7 @@ function towerSubtitle(context: StationPageContextValue, now: number): ReactNode
     if (age) return count === 1 ? `It waits ${shortAge(age, now)}.` : `The oldest waits ${shortAge(age, now)}.`
     return undefined
   }
-  const inFlight = context.data?.counts.inMotion ?? 0
-  return inFlight > 0
-    ? `${inFlight} ${inFlight === 1 ? 'task is' : 'tasks are'} in flight. You get a notification when one needs you.`
-    : 'You get a notification when a task needs you.'
+  return 'We’ll notify you when a task needs your attention.'
 }
 
 function withOtherHostSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode): ReactNode {

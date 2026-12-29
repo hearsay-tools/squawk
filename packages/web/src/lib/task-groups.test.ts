@@ -7,6 +7,7 @@ import { timerWait, workerWait } from '@/test/wait-fixtures'
 import { describe, expect, it } from 'vitest'
 
 import type { RunRecord, RunSummary, RunStatus } from '@open-mercato/cezar-api-client'
+import { sidebarBuckets } from '@/lib/sidebar-origin'
 import {
   BUCKET_ORDER,
   bucketOf,
@@ -15,7 +16,6 @@ import {
   parseSectionParam,
   queuePositions,
   runTitle,
-  SIDEBAR_BUCKET_ORDER,
   sidebarActiveRunId,
   sortRuns,
   type QuickListBucket,
@@ -240,17 +240,15 @@ describe('groupRuns', () => {
   })
 
   it('orders the sidebar and page sections Needs you, Working, Finished (hearsay-tools/squawk#4883)', () => {
-    expect(SIDEBAR_BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
-    expect([...SIDEBAR_BUCKET_ORDER].sort()).toEqual([...BUCKET_ORDER].sort())
     const runs = [
       run({ id: 'done', status: RUN_STATUS.done }),
-      run({ id: 'waiting', status: RUN_STATUS.waiting }),
+      { ...run({ id: 'waiting', status: RUN_STATUS.waiting }), cockpitFilters: ['automations'] },
       run({ id: 'running', status: RUN_STATUS.running }),
+      { ...run({ id: 'queued', status: RUN_STATUS.queued }), cockpitFilters: ['automations'] },
     ]
-    const sidebar = groupRuns(runs, 'active', SIDEBAR_BUCKET_ORDER)
-    expect(shape(sidebar)).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
-    // Working and Finished pages keep unpinned tasks in groupRuns (hearsay-tools/squawk#5453, hearsay-tools/squawk#5454).
-    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
+    // The sidebar's Direct filter hides automated work, but never a task that needs you.
+    expect(shape(sidebarBuckets(runs, 'direct'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
+    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running, queued', 'Finished: done'])
   })
 
   it('puts every archived run under one Archived bucket regardless of status', () => {
@@ -452,8 +450,11 @@ describe('pinned tasks (#935)', () => {
       ])
     })
 
-    it('omits the bucket entirely when nothing is pinned', () => {
-      expect(shape(groupRuns([run({ id: 'done', status: RUN_STATUS.done })], 'active'))).toEqual(['Finished: done'])
+    it('restores recency within Finished when the last pin is removed', () => {
+      const older = run({ id: 'older', createdAt: new Date(1_700_000_000_000).toISOString() })
+      const newer = run({ id: 'newer', createdAt: new Date(1_700_000_060_000).toISOString() })
+      expect(shape(groupRuns([{ ...older, pinned: true }, newer], 'active'))).toEqual(['Finished: older, newer'])
+      expect(shape(groupRuns([older, newer], 'active'))).toEqual(['Finished: newer, older'])
     })
 
   })

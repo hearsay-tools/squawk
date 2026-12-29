@@ -67,11 +67,24 @@ describe('design guardian scanner', () => {
     expect(stripComments('/* #abc */\n// #abc', false)).toBe('          \n// #abc');
   });
 
-  it.each(DESIGN_RULES.filter((rule) => rule.allowed))('%s keeps allowed file predicates', (rule) => {
-    const files = ['src/styles/index.css', 'src/components/ui/button.tsx', 'src/routes/tasks-overview.tsx', 'src/routes/task-thread/thread-items.tsx', 'src/routes/task-git/commit-list.tsx', 'src/components/centered-state.tsx', 'src/components/ui/dialog.tsx', 'src/components/zoomable-image.tsx'];
-    for (const file of files.filter((file) => rule.allowed!(file))) {
-      expect(guardianFindings(`packages/web/${file}`, DESIGN_SAMPLES[rule.name]!).filter((finding) => finding.message.startsWith(rule.name))).toEqual([]);
-    }
+  it.each([
+    ['no-raw-hex-colors', 'src/styles/index.css'],
+    ['no-raw-hex-colors', 'src/lib/report-libraries.ts'],
+    ['no-amber-text', 'src/styles/index.css'],
+    ['no-color-named-or-ambiguous-brand-utilities', 'src/styles/index.css'],
+    ['no-action-color-as-chrome', 'src/styles/index.css'],
+    ['no-action-color-as-chrome', 'src/components/ui/button.tsx'],
+    ['no-action-color-as-chrome', 'src/routes/tasks-overview.tsx'],
+    ['no-action-color-as-chrome', 'src/routes/task-thread/thread-items.tsx'],
+    ['no-action-color-as-chrome', 'src/routes/task-git/commit-list.tsx'],
+    ['no-action-color-as-chrome', 'src/components/centered-state.tsx'],
+    ['no-raw-black-white', 'src/components/ui/button.tsx'],
+    ['no-raw-black-white', 'src/components/ui/dialog.tsx'],
+    ['no-raw-black-white', 'src/components/zoomable-image.tsx'],
+    ['no-raw-tailwind-palette-ink', 'src/styles/index.css'],
+    ['no-raw-tailwind-palette-ink', 'src/lib/report-libraries.ts'],
+  ] as const)('%s keeps allowed file predicates for %s', (name, file) => {
+    expect(guardianFindings(`packages/web/${file}`, DESIGN_SAMPLES[name]!)).toEqual([]);
   });
 
   it('keeps style, executable, e2e and SELF scope', () => {

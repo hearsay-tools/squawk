@@ -7,6 +7,9 @@ import { productEnv } from '../core/product-env.ts';
  * one path skips is visible in the list: four fixes found such a skip after the rules left the
  * store (hearsay-tools/cezarion#2377 to hearsay-tools/cezarion#2382).
  *
+ * RunPersistence calls stageChange after every rule because it needs both the final facts and
+ * the record from before the write (commitIndex and touch).
+ *
  * The paths:
  * - `commit`: every store commit (`commitIndex`), on the staged records before they persist;
  * - `durableUpdate`: an update that commits at once, on a staged copy; its commit then runs `commit`;

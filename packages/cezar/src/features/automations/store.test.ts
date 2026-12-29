@@ -401,20 +401,24 @@ describe('AutomationStore', () => {
 
   it('lets event-loop timers run while another process holds the log lock', async () => {
     const dir = await directory();
-    writeFileSync(join(dir, 'automation-log.lock'), JSON.stringify({ pid: process.pid }));
-    const releaser = spawn(process.execPath, ['-e', `
-      const fs = require('node:fs');
-      process.stdout.write('ready\\n');
-      setTimeout(() => fs.unlinkSync(${JSON.stringify(join(dir, 'automation-log.lock'))}), 600);
-    `], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const lock = join(dir, 'automation-log.lock');
+    writeFileSync(lock, JSON.stringify({ pid: 424242 }));
+    let timer: NodeJS.Timeout | undefined;
+    let released = false;
+    const store = AutomationStore.open(dir, { processAlive: () => {
+      // Only a writer that encounters the live lock and yields lets this timer free it.
+      timer ??= setTimeout(() => {
+        unlinkSync(lock);
+        released = true;
+      }, 0);
+      return true;
+    } });
     try {
-      await new Promise<void>((resolve) => releaser.stdout.once('data', () => resolve()));
-      const started = Date.now();
-      const timer = new Promise<number>((resolve) => setTimeout(() => resolve(Date.now() - started), 20));
-      await AutomationStore.open(dir).appendLog({ automationId: 'one', revision: 1, result: 'skipped' });
-      expect(await timer).toBeLessThan(300);
+      await store.appendLog({ automationId: 'one', revision: 1, result: 'skipped' });
+      expect(released).toBe(true);
+      expect(store.logs()).toMatchObject([{ result: 'skipped' }]);
     } finally {
-      releaser.kill();
+      clearTimeout(timer);
     }
   });
 

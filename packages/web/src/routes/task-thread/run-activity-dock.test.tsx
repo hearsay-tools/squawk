@@ -18,6 +18,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
 import { summaryOf } from '@/test/run-summary-fixture'
@@ -154,7 +155,7 @@ function renderDock(
     const card = screen.getByRole('button', { name: /^Session activity/ })
     if (card.getAttribute('aria-expanded') !== 'true') fireEvent.click(card)
   }
-  return { ...result, rerenderRun: (next: ApiRun) => result.rerender(tree(next)) }
+  return { ...result, client, rerenderRun: (next: ApiRun) => result.rerender(tree(next)) }
 }
 
 const section = (key: string) => document.querySelector<HTMLElement>(`[data-slot="run-activity-${key}"]`)
@@ -541,11 +542,16 @@ describe('RunActivityDock — workers and the All complete claim', () => {
     await waitFor(() => expect(statusText()).toContain('All complete'))
   })
 
-  // Unknown is not complete: saying so before the lookup lands makes the line flip under the
-  // reader, and a receipt whose inspection never arrives is a worker we cannot vouch for.
-  it('waits for the relationships lookup rather than guessing', () => {
-    renderDock(root(), [], allDone)
-    expect(statusText()).not.toContain('All complete')
+  it('replaces Workers unavailable with All complete when the relationships lookup recovers', async () => {
+    let offline = true
+    const { client } = renderDock(root(), [], allDone, 'ok', {
+      [`/api/v1/p/sample/runs/${parentId}/relationships`]: () => offline ? json({ error: 'offline' }, 503) : json({ workers: allDone }),
+    })
+    expect(statusText()).toBe('In progress')
+    await waitFor(() => expect(statusText()).toBe('Workers unavailable'))
+    offline = false
+    await client.invalidateQueries({ queryKey: queryKeys.runs.relationships(parentId, 'sample') })
+    await waitFor(() => expect(statusText()).toBe('All complete'))
   })
 
   it('never claims completion for a receipt with no inspection behind it', async () => {

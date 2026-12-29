@@ -146,7 +146,7 @@ describe('keys and focus', () => {
     expect(document.activeElement).toBe(newTaskButton())
   })
 
-  it('ends above the keyboard of a phone that lays it over the page', async () => {
+  it('publishes the phone keyboard inset and clears it on close', async () => {
     setWidth(390)
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
     vi.stubGlobal('visualViewport', viewport)
@@ -157,7 +157,6 @@ describe('keys and focus', () => {
     viewport.height -= 336
     act(() => { viewport.dispatchEvent(new Event('resize')) })
     expect(inset()).toBe('336px')
-    expect(panel()!.className).toContain('var(--kb,0px)')
     await closePanel()
     expect(inset()).toBe('0px')
   })

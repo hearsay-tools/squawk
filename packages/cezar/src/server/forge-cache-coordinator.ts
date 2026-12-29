@@ -75,10 +75,11 @@ const MAX_FAILED_TRACKED = 2_000;
 const MAX_VIEWER_LOGINS = 256;
 const MAX_REF_SEQ_TRACKED = 4_000;
 
-const syncObserverStorage = new AsyncLocalStorage<(sync: ForgeSyncState) => void>();
+type SyncObserver = (sync: ForgeSyncState, startedAt?: number) => void;
+const syncObserverStorage = new AsyncLocalStorage<SyncObserver>();
 
 /** Run `fn` with a request-scoped sync observer; foreground reads invoke `onSync` without cross-request races. */
-export function withForgeSyncObserver<T>(onSync: (sync: ForgeSyncState) => void, fn: () => Promise<T>): Promise<T> {
+export function withForgeSyncObserver<T>(onSync: SyncObserver, fn: () => Promise<T>): Promise<T> {
   return syncObserverStorage.run(onSync, fn);
 }
 
@@ -90,8 +91,8 @@ export async function observeForgeSync<T>(fn: () => Promise<T>): Promise<{ value
 }
 
 /** Emit sync metadata to the active request-scoped observer, if any. */
-export function notifyActiveForgeSyncObserver(sync: ForgeSyncState): void {
-  syncObserverStorage.getStore()?.(sync);
+export function notifyActiveForgeSyncObserver(sync: ForgeSyncState, startedAt?: number): void {
+  syncObserverStorage.getStore()?.(sync, startedAt);
 }
 
 /**

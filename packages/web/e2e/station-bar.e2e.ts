@@ -137,14 +137,27 @@ describe('the width of the bar', () => {
   it('gives up its parts in the order of the spec as the window narrows', () => {
     open('full', 1600)
     const seen: string[] = []
+    const fieldWidths: number[] = []
     for (let width = 1600; width >= 768; width -= 32) {
       browser.setViewport(width, 900)
-      const { drop, misplaced } = measure()
+      const { drop, misplaced, search, labels, stations } = measure()
       expect(misplaced).toEqual([])
+      const [project, host, newTask, ground] = labels
+      const hidden = [
+        search < 150 && 'search',
+        !project!.includes('elsewhere') && 'detail',
+        !ground && 'ground',
+        !newTask && 'new-task',
+        !host && 'host',
+      ].filter(Boolean).join(' ')
+      expect(hidden, `visible parts at ${width}px`).toBe(drop)
+      if (!drop) fieldWidths.push(search)
+      if (width === 768) expect(stations).toEqual(FULL_COUNTS)
       if (seen.at(-1) !== drop) seen.push(drop)
     }
-    const order = ['', 'search', 'search detail', 'search detail ground', 'search detail ground new-task', 'search detail ground new-task host']
-    expect(order.filter(drop => seen.includes(drop))).toEqual(seen)
+    expect(fieldWidths[0]).toBe(280)
+    expect(fieldWidths.at(-1)).toBeLessThan(280)
+    expect(seen).toEqual(['', 'search', 'search detail', 'search detail ground', 'search detail ground new-task', 'search detail ground new-task host'])
   })
 
   it('draws nothing below 768 px', () => {

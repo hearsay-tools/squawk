@@ -20,13 +20,27 @@
   gap: 12px;
 }
 
+.tower-columns[data-calm='true'] {
+  justify-content: center;
+}
+
 .tower-columns[data-calm='true'] .tower-side {
   display: flex;
 }
 
+.tower-columns[data-calm='true'] .tower-facts > div {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+  border: none;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
 @container tower (min-width: 1100px) {
-  .tower-columns:has(.tower-side) {
-    grid-template-columns: minmax(0, 3fr) minmax(304px, 2fr);
+  .tower-columns[data-calm='false']:has(.tower-side) {
+    grid-template-columns: minmax(0, 1fr) clamp(304px, 34cqi, 30rem);
   }
 
   .tower-side {

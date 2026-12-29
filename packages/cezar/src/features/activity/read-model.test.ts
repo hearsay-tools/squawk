@@ -504,3 +504,46 @@ describe('Standing PR Watch Activity projection (S4)', () => {
     expect(runningView.watchingPrNumber).toBe(99);
   });
 });
+
+describe('stage of a one-step task', () => {
+  const own = { worktreePath: '/work' };
+  const files = { diffStat: { files: 1, adds: 2, dels: 0 } };
+  const declared = { number: 7, source: 'declared' as const };
+  const pr = { number: 7, source: 'created' as const };
+  const held = { status: RUN_STATUS.waiting, pullRequests: [pr] };
+  const verify = { stageHistory: { declared: { value: 'verify' as const, at: NOW } } };
+  const cases: [string, Partial<RunRecord>, string | undefined][] = [
+    ['own tree, no stat yet', own, 'plan'],
+    ['first file', { ...own, ...files }, 'build'],
+    ['newer declaration', { ...own, ...files, ...verify }, 'verify'],
+    ['pending', { ...own, ...files, ...held, stageHistory: { prs: { 7: { checks: 'pending', checksAt: NOW } } } }, 'verify'],
+    ['unknown', { ...own, ...files, ...held }, 'verify'],
+    ['passing', { ...own, ...files, ...held, stageHistory: { prs: { 7: { checks: 'passing', checksAt: NOW } } } }, 'deliver'],
+    ['known PR, no checks', { ...own, ...files, ...held, stageHistory: { prs: { 7: { state: 'open', checks: null } } } }, 'deliver'],
+    ['unknown PR, empty answer', { ...held, stageHistory: { prs: { 7: { checks: null } } } }, 'verify'],
+    ['shared workspace', files, undefined],
+    ['shared with declaration', { stageHistory: { declared: { value: 'build', at: NOW } } }, 'build'],
+    ['shared with pending checks', { ...held, stageHistory: { prs: { 7: { checks: 'pending' } } } }, 'verify'],
+    ['queued before launch', { status: RUN_STATUS.queued }, undefined],
+    ['subject only', { ...own, pullRequests: [declared] }, 'plan'],
+    ['closed only', { ...own, ...files, ...held, stageHistory: { prs: { 7: { state: 'closed' } } } }, 'build'],
+    ['merged and passing', { pullRequests: [pr, { ...pr, number: 8 }], stageHistory: { prs: { 7: { state: 'merged' }, 8: { checks: 'passing' } } } }, 'deliver'],
+    ['one failing', { pullRequests: [pr, { ...pr, number: 8 }], stageHistory: { prs: { 7: { checks: 'passing' }, 8: { checks: 'failing' } } } }, 'verify'],
+    ['review despite passing', { status: RUN_STATUS.review, pullRequests: [pr], stageHistory: { prs: { 7: { checks: 'passing' } } } }, 'verify'],
+    ['repointed despite PR', { ...held, ...own, diffStat: { ...files.diffStat, repointed: true } }, undefined],
+  ];
+  it.each(cases)('%s', (_, facts, expected) => {
+    const root = makeRoot(facts);
+    expect(card([root], root.id).stage).toBe(expected);
+  });
+
+  it('projects the current workflow step and a worker independently, without a write', () => {
+    const root = makeRoot({ ...own, currentStepId: 'b', workflowDef: { name: 'two', source: 'file', steps: [
+      { id: 'a', prompt: 'Plan' }, { id: 'b', command: 'check', stage: 'verify' },
+    ] } });
+    const worker = makeWorker(root, { ...own, ...files });
+    const snapshot = buildActivitySnapshot([{ projectId: 'p', name: 'P', loaded: { store: fakeStore([root, worker]), isActive: () => true } }]);
+    expect(activitySnapshotSchema.parse(snapshot).projects[0]?.tasks).toMatchObject([{ stage: 'verify', workers: [{ stage: 'build' }] }]);
+    expect(root.stageHistory).toBeUndefined();
+  });
+});

@@ -119,7 +119,6 @@
     "packages/cezar/src/server-install/strategies.test.ts": 1,
     "packages/cezar/src/server-install/types.test.ts": 1,
     "packages/cezar/src/server/archive-on-merge-boot.test.ts": 2,
-    "packages/cezar/src/server/archive-on-merge.test.ts": 6,
     "packages/cezar/src/server/attachments-api.test.ts": 2,
     "packages/cezar/src/server/auto-resume-api.test.ts": 1,
     "packages/cezar/src/server/automations-api.test.ts": 18,

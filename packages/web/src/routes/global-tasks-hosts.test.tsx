@@ -228,7 +228,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
   it('filters extra /api/v1/hosts/runs-search hits by facets/view, keeps answer-time exclusions across host filter changes, drops newly indexed hits, and normalizes unknown ?host=', async () => {
     const p1 = makeProject('p1', 'App')
     const p2 = makeProject('p2', 'Other')
-    const selectSpy = vi.spyOn(hostSearchLib, 'selectExtraHostSearchHits')
+    using selectSpy = vi.spyOn(hostSearchLib, 'selectExtraHostSearchHits')
     const liveRun = makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Needle live row' })
     const extraRun = makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: false })
     const { client, requests } = mountAllTasks({
@@ -291,7 +291,6 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterEnter))
     await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).toBeNull())
     expect(document.querySelector('[data-slot="hangar-read-row"][data-run-id="old-hit"]')).not.toBeNull()
-    selectSpy.mockRestore()
   })
 
   it('unions live hosts cockpitTaskFilters sorted by (order, id) and scopes mixed-plugin bulk actions to matching hosts', async () => {

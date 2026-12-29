@@ -34,7 +34,7 @@ export function skillStack(steps: readonly WorkflowStepDef[]): string[] | null {
     if (s.kind === 'plugin' || s.command || !s.skill) return null
     if (s.prompt !== undefined && s.prompt !== '{{task}}') return null
     if (s.name !== undefined && s.name !== s.skill) return null
-    if (s.timeoutMs !== undefined || s.model || s.effort !== undefined || s.runner || s.agentProfile || s.allowedTools || s.bashAllowlist || s.onFail) return null
+    if (s.stage !== undefined || s.timeoutMs !== undefined || s.model || s.effort !== undefined || s.runner || s.agentProfile || s.allowedTools || s.bashAllowlist || s.onFail) return null
     skills.push(s.skill)
   }
   return skills.length ? skills : null
@@ -178,6 +178,7 @@ function yamlStepNameAndSkill(step: WorkflowStepDef): string[] {
 /** The per-step run-configuration scalars, in the order the legacy serializer wrote them. */
 function yamlStepRunFields(step: WorkflowStepDef): string[] {
   const lines: string[] = []
+  if (step.stage) lines.push(`    stage: ${yamlScalar(step.stage)}`)
   if (step.model) lines.push(`    model: ${yamlScalar(step.model)}`)
   if (step.timeoutMs !== undefined) lines.push(`    timeoutMs: ${step.timeoutMs}`)
   if (step.effort !== undefined) lines.push(`    effort: ${yamlScalar(step.effort)}`)

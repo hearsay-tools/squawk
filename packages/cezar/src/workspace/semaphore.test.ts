@@ -3,7 +3,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceSemaphore, type SemaphoreParticipant } from './semaphore.ts';
 
 /** Unit surface of the shared workspace semaphore (spec 2026-07-20, step 2.5).
@@ -373,13 +373,16 @@ describe('host admission', () => {
     expect(restarted.admission().mode).toBe('load-aware-normal');
   });
 
-  it('releases remaining managers once when a busy manager unregisters', () => {
+  it('releases remaining managers once when a busy manager unregisters', async () => {
     const sem = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
     const off = sem.register({ busySlots: () => 1, oldestQueuedAt: () => null, pump: () => {} });
     const counts: number[] = [];
     sem.register({ busySlots: () => 0, oldestQueuedAt: () => 0, pump: () => { counts.push(sem.busy()); } });
+    using release = vi.spyOn(sem, 'release');
     off();
     off();
+    // A second release during the first sweep would replay it after the first pump.
+    await release.mock.results[0]!.value;
     expect(counts).toEqual([0]);
   });
 

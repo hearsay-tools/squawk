@@ -100,8 +100,10 @@ test('the step summary carries the cap line when Actions provides one', async t 
   assert.match(readFileSync(summary, 'utf8'), /^### Vitest file duration cap failed\n\n- hooks\.test\.ts: 61000 ms .*hard limit 60000 ms/);
 });
 
-test('without a changed-file list the soft limit is off', async () => {
-  assert.deepEqual(finish(await completed(59_999)).exitCode, 0);
+test('without a changed-file list the soft limit is off', async t => {
+  const withList = finish(await completed(46_000, { changedFilesList: changedList(t, []) }));
+  assert.match(withList.warnings, /hooks\.test\.ts: 46000 ms .*soft limit 45000 ms/);
+  assert.deepEqual(finish(await completed(46_000)), { exitCode: 0, output: '', warnings: '', annotations: [] });
 });
 
 test('every shard warns at 80% of the hard cap without failing', async () => {
@@ -165,11 +167,19 @@ test('a slow shard passes a file under the cap after scaling, a normal shard sti
 });
 
 test('the manifest supplies the weights when none are given', async () => {
-  const { default: Reporter } = await import(reporterUrl);
-  const instance = new Reporter({ changedFilesList: undefined });
+  const { default: Reporter, SLOWDOWN_MIN_FILES } = await import(reporterUrl);
+  const { durationsMs } = JSON.parse(readFileSync(join(__dirname, '../test-durations.json'), 'utf8'));
+  const weights = Object.entries(durationsMs).filter(([, ms]) => ms > 0 && ms < 45_000).slice(0, SLOWDOWN_MIN_FILES);
+  assert.equal(weights.length, SLOWDOWN_MIN_FILES);
+  const shard = weights.map(([file, ms]) => moduleResult(2 * ms, 'passed', file));
+  const instance = new Reporter();
   instance.root = '/repo';
   await instance.onTestRunStart();
-  assert.equal(finish(end(instance, moduleResult(1))).exitCode, 0);
+  const scaled = finish(end(instance, ...shard, moduleResult(100_000)));
+  assert.equal(scaled.exitCode, 0, scaled.output);
+  assert.match(scaled.warnings, /hooks\.test\.ts: 100000 ms \(50000 ms at shard slowdown x2\.00\)/);
+  assertFailure(end(await reporter({ durations: {} }), ...shard, moduleResult(100_000)),
+    /hooks\.test\.ts: 100000 ms \(100000 ms at shard slowdown x1\.00\); hard limit/);
 });
 
 test('a collected module without completion fails instead of passing with zero duration', async () => {

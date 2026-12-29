@@ -71,9 +71,10 @@ describe('the notifications section', () => {
     renderSection()
 
     // Mounting alone must never prompt — that is the "on enable only" contract.
+    const loaded = await loadedToggle()
     expect(requestPermission).not.toHaveBeenCalled()
 
-    fireEvent.click(await loadedToggle())
+    fireEvent.click(loaded)
     expect(checked()).toBe('true')
     expect(requestPermission).toHaveBeenCalledOnce()
     await waitFor(() => expect(server.puts).toEqual([{ notifications: { enabled: true } }]))

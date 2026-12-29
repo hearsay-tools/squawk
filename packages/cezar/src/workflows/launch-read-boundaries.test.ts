@@ -541,35 +541,33 @@ it('P6-38 later step reads a replaced native skill list', async () => {
 });
 
 it.each(['skill', 'source'] as const)('P6-38 later step still selects a native copy after the team %s is disabled', async kind => {
-  offerNativeSkill('team-playbook');
+  const native = { id: 'team-playbook', path: join(root, '.claude/skills/team-playbook/SKILL.md') };
+  offerNativeSkill(native.id, native.path);
   const workflow: WorkflowDef = { name: 'skills', source: 'built-in', steps: [
     { id: 'first', prompt: '{{task}}', skill: 'team-playbook' }, { id: 'second', prompt: '{{task}}', skill: 'team-playbook' },
   ] };
   const target = manager.startRun(workflow, { task: 'target', worktree: false });
   const first = await waitForOpen(target.id, 1);
-  expect(first.skill?.id).toBe('team-playbook');
-  expect(first.systemPrompt).not.toContain('TEAM-LIVE-BODY');
+  expect(first.skill).toMatchObject(native);
   disableTeamSkill(kind);
   await completeStep(0);
   const second = await waitForOpen(target.id, 2);
-  expect(second.skill?.id).toBe('team-playbook');
-  expect(second.systemPrompt).not.toContain('TEAM-LIVE-BODY');
+  expect(second.skill).toMatchObject(native);
 });
 
 it.each(['skill', 'source'] as const)('P6-39 Continue retains the native fallback after the team %s is disabled', async kind => {
-  offerNativeSkill('team-playbook');
+  const native = { id: 'team-playbook', path: join(root, '.claude/skills/team-playbook/SKILL.md') };
+  offerNativeSkill(native.id, native.path);
   const workflow: WorkflowDef = { name: 'skill', source: 'built-in', steps: [{ id: 'work', prompt: '{{task}}', skill: 'team-playbook' }] };
   const target = manager.startRun(workflow, { task: 'target', worktree: false });
   const first = await waitForOpen(target.id, 1);
-  expect(first.skill?.id).toBe('team-playbook');
-  expect(first.systemPrompt).not.toContain('TEAM-LIVE-BODY');
+  expect(first.skill).toMatchObject(native);
   await finishInitial(target.id);
   disableTeamSkill(kind);
   expect(manager.continueRun(target.id, { text: 'Continue' })).toEqual({ ok: true });
   const continued = await waitForOpen(target.id, 2);
   expect(continued.skill).toBeUndefined();
-  expect(continued.resumeFallbackSkill?.id).toBe('team-playbook');
-  expect(continued.systemPrompt).not.toContain('TEAM-LIVE-BODY');
+  expect(continued.resumeFallbackSkill).toMatchObject(native);
 });
 
 it.each(['skill', 'source'] as const)('P6-40 live slash keeps the native session list after the team %s is disabled', async kind => {
