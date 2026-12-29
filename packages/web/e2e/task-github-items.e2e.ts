@@ -155,9 +155,11 @@ describe('task GitHub item tabs against the dry-run mock', () => {
         browser.waitForFunction(`document.querySelector('[data-route="github"]') !== null`)
         browser.evaluate('history.back()')
       }
-      for (const theme of ['light', 'dark']) {
-        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-        const edges = waitForSettledSample<{ card: number; lines: number[]; pane: boolean }>(browser, `(() => {
+      let previousInset = Infinity
+      for (const [theme, density] of [['light', 'comfortable'], ['dark', 'comfortable'], ['dark', 'compact'], ['dark', 'ultra']]) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'});
+          document.documentElement.dataset.density = ${JSON.stringify(density)}`)
+        const edges = waitForSettledSample<{ card: number; lines: number[]; pane: boolean; inset: number }>(browser, `(() => {
           const page = document.querySelector('[data-route="task-github-item"]')
           const card = page?.querySelector('[data-slot="gh-description-card"]')
           if (!card || !card.checkVisibility()) return null
@@ -165,10 +167,13 @@ describe('task GitHub item tabs against the dry-run mock', () => {
             el.checkVisibility() && /^(Synced |Checks)/.test(el.textContent))
           if (lines.length < 2) return null
           return { card: card.getBoundingClientRect().left, lines: lines.map(el => el.getBoundingClientRect().left),
+            inset: card.getBoundingClientRect().left - card.closest('[data-slot="gh-detail-inner"]').getBoundingClientRect().left,
             pane: !!card.closest('[data-slot="side-pane"]') }
         })()`)
         expect(edges.pane).toBe(view === 'pane')
         expect(edges.lines).toEqual([edges.card, edges.card])
+        if (density !== 'comfortable') expect(edges.inset).toBeLessThan(previousInset)
+        previousInset = edges.inset
       }
     } finally {
       browser.unroute(`*${itemPath}`)
