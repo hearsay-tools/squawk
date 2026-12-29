@@ -600,6 +600,15 @@ describe('In flight scope and group address', () => {
   }
   afterEach(() => vi.restoreAllMocks())
 
+  it.each(['/working', '/p/alpha/working'])('does not report an empty group while opening %s', async path => {
+    serve({ pending: true })
+    renderWorking(`${path}?flight=alpha/gone`)
+    await screen.findByText('Loading stages and last outputs…')
+    expect(screen.getByRole('button', { name: 'Show all tasks' }).textContent).not.toContain('0 tasks')
+    expect(screen.queryByText('No matching tasks')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
   it('plots only visible live rows from a page width of 1100 and keeps an empty group clearable', async () => {
     pageWidth(1100)
     serve()

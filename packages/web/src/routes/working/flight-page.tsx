@@ -146,11 +146,10 @@ export function FlightPage(props: FlightPageProps) {
   )
 }
 
-function GroupChip({ all, group }: FlightPageProps) {
-  const count = all.filter(row => !row.global?.hostId && group.members.has(row.key)).length
+function GroupChip({ group, count }: { group: FlightPageProps['group']; count: number | undefined }) {
   return <Button className="self-start rounded-full" size="sm" variant="outline" onClick={() => group.show([])}
-    aria-label={`Show all tasks, now ${count} of a group`}>
-    {count} {count === 1 ? 'task' : 'tasks'} of a group <XIcon className="size-3.5" aria-hidden="true" />
+    aria-label={count === undefined ? 'Show all tasks' : `Show all tasks, now ${count} of a group`}>
+    {count === undefined ? 'Task group' : `${count} ${count === 1 ? 'task' : 'tasks'} of a group`} <XIcon className="size-3.5" aria-hidden="true" />
   </Button>
 }
 
@@ -165,12 +164,16 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const ordered = flightRows(flights, now)
   const rows = ordered.filter(row => keys.has(row.key))
   const selection = useFlightSelection(ordered, rows, wide)
+  // Wait for both initial reads. An unrelated unread project must not block filtering known rows.
+  const groupReady = !props.pending && !data.loading && (!incomplete || all.length > 0)
+  const count = grouped && groupReady ? all.filter(row => !row.global?.hostId && group.members.has(row.key)).length : undefined
+  const showEmpty = grouped ? groupReady : !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
   return <>
-    {grouped && <GroupChip {...props} />}
+    {grouped && <GroupChip group={group} count={count} />}
     <div className="flex items-start gap-6">
       <div className="min-w-0 flex-1">
         {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
-        {!rows.length && (grouped || !props.otherResults) && (!incomplete || grouped || (props.filtered && all.length > 0)) &&
+        {!rows.length && showEmpty &&
           <Empty {...props} filtered={grouped || props.filtered} clear={() => { group.show([]); props.clear() }} />}
         {!grouped && props.extra}
       </div>

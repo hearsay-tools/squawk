@@ -79,12 +79,21 @@ export function captionBox(layout: ScopeLayout<unknown>, mark: ScopeMark<unknown
   return best.width > 0 && crossesMark(centre, layout.marks) ? best : centre
 }
 
+/** A worker point has a 2 px radius. It belongs visually to one mark, even on touch. */
+function besideOwner({ x, y }: Point, owner: ScopeMark<unknown>, marks: ScopeMark<unknown>[]) {
+  const gap = Math.hypot(owner.x - x, owner.y - y) - owner.radius
+  return marks.every(other => {
+    if (other === owner) return true
+    const distance = Math.hypot(other.x - x, other.y - y)
+    return distance - other.radius > gap && distance > Math.max(other.hit, other.coarseHit) + 2
+  })
+}
+
 function clear({ x, y }: Point, layout: ScopeLayout<unknown>, caption: Caption | undefined, placed: Point[]) {
   if (Math.abs(x) > layout.size / 2 - 3 || Math.abs(y) > layout.size / 2 - 18) return false
   if (caption?.line && distanceToLine({ x, y }, caption.line) < 3) return false
   if (caption && Math.abs(y - caption.y) < 14 && x > caption.x - 3 && x < caption.x + caption.width + 3) return false
   if (scale.some(label => Math.abs(x) < label.width / 2 + 3 && Math.abs(y - label.y * layout.size / DIAL.size) < 9)) return false
-  if (layout.marks.some(m => Math.hypot(m.x - x, m.y - y) < m.radius + 3)) return false
   return placed.every(p => Math.hypot(p.x - x, p.y - y) >= 5)
 }
 
@@ -100,7 +109,7 @@ export function workerPoints(layout: ScopeLayout<{ key: string; workers: number 
       const points = Array.from({ length: count }, (_, i) => ({
         x: mark.x + dx * (9 + 6 * i), y: mark.y + dy * (9 + 6 * i),
       }))
-      if (!points.every(point => clear(point, layout, caption, placed))) continue
+      if (!points.every(point => besideOwner(point, mark, layout.marks) && clear(point, layout, caption, placed))) continue
       result.set(task.key, points)
       placed.push(...points)
       break

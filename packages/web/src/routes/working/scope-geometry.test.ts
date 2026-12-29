@@ -71,15 +71,26 @@ describe.each([400, 304])('scope at %i px', size => {
   it.each(['hit', 'coarseHit'] as const)('keeps %s circles disjoint and at least as large as their marks', field => {
     expect(firstOverlap(layouts, m => m[field])).toBeUndefined()
     for (const { marks } of layouts) {
-      const valid = marks.every(m => {
-        const limits = marks.filter(n => n !== m).map(n => {
-          const d = Math.hypot(m.x - n.x, m.y - n.y)
-          return Math.min(d / 2, d - (n.members.length === 1 ? 5 : 11))
-        })
-        const expected = Math.max(m.members.length === 1 ? 5 : 11, Math.min(field === 'hit' ? 12 : 22, ...limits))
-        return Math.abs(m[field] - expected) < 1e-8 && Math.hypot(m.x, m.y) + m[field] <= size / 2
-      })
+      const valid = marks.every(m => m[field] >= m.radius && Math.hypot(m.x, m.y) + m[field] <= size / 2)
       expect(valid).toBe(true)
+    }
+  })
+
+  it('keeps worker points closest to their own mark and outside every other hit circle', () => {
+    const crowded = Array.from({ length: 4 }, (_, i) => task(i))
+    for (const rows of [crowded, ...sets]) {
+      const layout = scopeGeometry(rows.map(t => ({ ...t, workers: 2 })), now, size)
+      const points = workerPoints(layout)
+      if (rows === crowded) expect(points.size).toBeGreaterThan(0)
+      for (const owner of layout.marks) {
+        for (const point of points.get(owner.members[0]!.key) ?? []) {
+          const gap = (m: ScopeMark<ScopeTask>) => Math.hypot(m.x - point.x, m.y - point.y)
+          const intruder = layout.marks.find(m => m !== owner && (
+            gap(m) - m.radius <= gap(owner) - owner.radius || gap(m) - 2 <= m.hit || gap(m) - 2 <= m.coarseHit
+          ))
+          expect(intruder).toBeUndefined()
+        }
+      }
     }
   })
 

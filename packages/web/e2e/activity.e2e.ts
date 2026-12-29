@@ -126,7 +126,7 @@ beforeAll(async () => {
       },
     }),
     // Three holds with different deadlines (timer + two command waits).
-    record(timerId, 'Coordinate Spec 018 Fifth Slice (D35-D43)', {
+    record(timerId, 'Coordinate Spec 018', {
       report: { headline: 'The candidate waits for CI', ...reportFacts },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fiveMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
@@ -190,6 +190,23 @@ function checkLayout() {
     return { broken: broken.map(el => el.dataset.runId), overflow: document.documentElement.scrollWidth > innerWidth };
   })()`, undefined, list)
   expect(layout).toEqual({ broken: [], overflow: false })
+}
+
+function checkTimerRow() {
+  const result = waitForSettledSample(browser, `(() => {
+    const row = document.querySelector('${row(timerId)}');
+    const cells = ['flight-title', 'flight-stage', 'flight-last'].map(slot => row.querySelector('[data-slot="' + slot + '"]'));
+    return cells.map(cell => ({
+      text: cell.innerText.trim(),
+      fits: cell.clientWidth > 0 && cell.scrollWidth <= cell.clientWidth + 1 &&
+        cell.scrollHeight <= parseFloat(getComputedStyle(cell).lineHeight) + 1,
+    }));
+  })()`, undefined, list)
+  expect(result).toEqual([
+    { text: 'Coordinate Spec 018', fits: true },
+    { text: 'No stage', fits: true },
+    { text: expect.stringMatching(/^Timer · \d\d:\d\d$/), fits: true },
+  ])
 }
 
 describe('In flight', () => {
@@ -261,6 +278,11 @@ describe('In flight', () => {
         browser.click('[data-slot="flight-mark"][aria-label*="Coordinate Spec"]')
         browser.waitForFunction(`document.querySelector('${row(timerId)}[aria-current="true"]') !== null`)
         expect(browser.text('[data-slot="flight-lock"]')).toContain('Coordinate Spec')
+        checkTimerRow()
+        browser.setViewport(1100, 900)
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
+        checkLayout()
+        checkTimerRow()
         browser.click(`${parent} [data-slot="flight-title"]`)
       }
       browser.waitForFunction(`document.querySelector('[data-slot="run-header"]') && location.pathname === '/p/${project}/tasks/${parentId}'`)
