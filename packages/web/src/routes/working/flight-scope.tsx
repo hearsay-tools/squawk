@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { stageName } from './flight-model'
 import { DIAL, type ScopeLayout, type ScopeMark, type ScopeTask } from './scope-geometry'
 import { captionBox, scale, workerPoints } from './scope-decorations'
 import './flight-scope.css'
@@ -22,7 +23,6 @@ interface ScopeProps {
   onActivate: (keys: string[]) => void
 }
 
-export const stageName = (stage: DialTask['stage']) => stage ? stage.charAt(0).toUpperCase() + stage.slice(1) : 'No stage'
 const details = (task: DialTask) => [
   stageName(task.stage), task.holding ? 'Holding' : 'Running', task.wait, task.output,
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,

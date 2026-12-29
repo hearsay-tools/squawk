@@ -3,6 +3,7 @@ import type { ActivityProject, ActivityRun, ActivityWait } from '@open-mercato/c
 import { formatPrWatchSnapshotFacts } from '@open-mercato/cezar-api-client/contract/ci-wait'
 import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
+import { TASK_STAGES } from '@/lib/task-stages'
 import { compactDuration } from '@/lib/format'
 import { projectFilterValue, type GlobalTask } from '@/lib/global-tasks'
 import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
@@ -12,6 +13,10 @@ import { isWorkingRoot, workingRoots } from '@/lib/working-run'
 import { clockOf } from '@/routes/activity/activity-format'
 
 export const FLIGHT_GROUPS = ['Running', 'Holding', 'On other hosts'] as const
+
+export function stageName(stage: ActivityRun['stage']) {
+  return TASK_STAGES.find(item => item.stage === stage)?.label ?? 'No stage'
+}
 
 export interface Flight {
   key: string

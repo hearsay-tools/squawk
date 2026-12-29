@@ -1,28 +1,26 @@
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router'
 import { openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
-import { taskStageSchema, type TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
+import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
 import { StatusDot } from '@/components/status-dot'
 import { hostTaskHref } from '@/lib/host-context'
 import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
+import { TASK_STAGES } from '@/lib/task-stages'
 import { scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
-import { FLIGHT_GROUPS, waitLabel, type FlightRow } from './flight-model'
+import { FLIGHT_GROUPS, stageName, waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
 import './flight-list.css'
 
-const STAGES = taskStageSchema.options
-const LABEL: Record<TaskStage, string> = { plan: 'Plan', build: 'Build', verify: 'Verify', deliver: 'Deliver' }
-
 function Stage({ stage, holding }: { stage: TaskStage | undefined; holding: boolean }) {
   const marker = holding ? 'border border-status-running' : 'bg-status-running'
-  const current = stage ? STAGES.indexOf(stage) : -1
+  const current = TASK_STAGES.findIndex(item => item.stage === stage)
   return (
     <span data-slot="flight-stage" className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
       <span className="flight-bar" aria-hidden="true">
-        {STAGES.map((name, index) => <span key={name} className={index === current ? marker : index < current ? 'bg-soft-foreground' : 'bg-border'} />)}
+        {TASK_STAGES.map(({ stage: name }, index) => <span key={name} className={index === current ? marker : index < current ? 'bg-soft-foreground' : 'bg-border'} />)}
       </span>
-      {stage ? LABEL[stage] : 'No stage'}
+      {stageName(stage)}
     </span>
   )
 }
