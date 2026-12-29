@@ -1,3 +1,4 @@
+import { ThreadCardWrites } from '@/components/thread-card-writes'
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
 
@@ -138,7 +139,9 @@ export function TaskPreviewLayout() {
           <div ref={layout} data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
             <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, taskTabs.tabGroups)} tabGroups={taskTabs.tabGroups} preview={preview === true} items={items} onSwitch={workbench.setOn}>
               <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
-                <ThreadRightContext.Provider value={right}>{main}</ThreadRightContext.Provider>
+                <ThreadCardWrites runId={id} projectId={projectId}>
+                  <ThreadRightContext.Provider value={right}>{main}</ThreadRightContext.Provider>
+                </ThreadCardWrites>
               </PreviewSplit>
             </TaskHeaderFrame>
             {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
