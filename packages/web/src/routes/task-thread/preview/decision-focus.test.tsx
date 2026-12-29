@@ -8,13 +8,13 @@ import type { Evidence } from './decision-target'
 import { PreviewSplit } from './preview-split'
 import type { PaneTab } from './task-page'
 
-function Page({ task = 'one', loaded = false, answered = false, side = 'changes' }: {
-  task?: string; loaded?: boolean; answered?: boolean; side?: PaneTab
+function Page({ task = 'one', loaded = false, answered = false, side = 'changes', saved = false }: {
+  task?: string; loaded?: boolean; answered?: boolean; side?: PaneTab; saved?: boolean
 }) {
   const layout = useRef<HTMLDivElement>(null)
   const [target, set] = useState<Evidence>()
   const opened = target && !answered && task === 'one'
-  useDecisionFocus(layout, `/tasks/${task}`, { side: opened ? side : null, route: 'session' }, opened ? target : undefined)
+  useDecisionFocus(layout, `/tasks/${task}`, { side: opened ? side : null, route: 'session' }, !saved, opened ? target : undefined)
   const pane = loaded && <>
     {side === 'changes' && ['a', 'b'].map(path => <section key={path} data-slot="diff-file" data-path={path}>
       <button data-slot="diff-file-header">{path}</button>
@@ -24,7 +24,8 @@ function Page({ task = 'one', loaded = false, answered = false, side = 'changes'
     {side === 'report' && <header data-slot="report-bar"><h1>Review</h1></header>}
   </>
   return <div ref={layout}>
-    <button onClick={() => set(undefined)}>Close</button>
+    <input aria-label="Rename" defaultValue="Release" />
+    <button data-slot="side-pane-switch" onClick={() => set(undefined)}>Close</button>
     <PreviewSplit kind={opened ? side : null} pane={pane} percent={40} setPercent={vi.fn()}>
       {!answered && <div key={String(Boolean(opened))} data-tab-id="first">
         {['a', 'b'].map(path => <a key={path} href="/same" onClick={event => {
@@ -67,7 +68,7 @@ it('does not steal focus on a late arrival and returns to the message field when
   rerender(view({ loaded: true }))
   expect(document.activeElement).toBe(screen.getByText('Close'))
   rerender(view({ answered: true }))
-  expect(document.activeElement).toBe(screen.getByRole('textbox'))
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }))
 })
 
 it('does not move focus into another task', () => {
@@ -75,4 +76,32 @@ it('does not move focus into another task', () => {
   click('Open a')
   rerender(view({ task: 'two' }))
   expect(document.activeElement).toBe(document.body)
+})
+
+it('keeps focus and the selection in another field on an external answer', () => {
+  const { rerender } = render(view({}))
+  click('Open a')
+  const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename' })
+  field.focus()
+  field.setSelectionRange(2, 4)
+  rerender(view({ answered: true }))
+  expect(document.activeElement).toBe(field)
+  expect([field.selectionStart, field.selectionEnd]).toEqual([2, 4])
+})
+
+it('takes focus from the pane to the composer on an external answer', () => {
+  const { rerender } = render(view({ loaded: true }))
+  click('Open a')
+  expect(document.activeElement).toBe(screen.getByText('a'))
+  rerender(view({ answered: true }))
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }))
+})
+
+it('keeps focus on the switch after closing an already saved pane', () => {
+  render(view({ loaded: true, saved: true }))
+  click('Open a')
+  expect(document.activeElement).toBe(screen.getByText('a'))
+  screen.getByText('Close').focus()
+  click('Close')
+  expect(document.activeElement).toBe(screen.getByText('Close'))
 })

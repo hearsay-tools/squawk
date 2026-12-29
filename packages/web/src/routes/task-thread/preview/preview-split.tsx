@@ -78,7 +78,7 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
       {showPane ? (
         <>
           <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={dividerLabel(kind)} />
-          <aside tabIndex={-1} aria-label={`${PANE_NAMES[kind] ?? kind} side pane`} data-slot="preview-pane" data-kind={kind} className="preview-pane">
+          <aside tabIndex={-1} aria-label={`${PANE_NAMES[kind] ?? kind} side pane`} data-slot="preview-pane" data-kind={kind} className="preview-pane focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
             {pane}
           </aside>
         </>

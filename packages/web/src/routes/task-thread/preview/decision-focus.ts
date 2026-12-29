@@ -18,6 +18,10 @@ export function evidenceOrigin(link: HTMLAnchorElement) {
 type Origin = ReturnType<typeof evidenceOrigin>
 
 function returnFocus(layout: HTMLElement, { link, tab, index }: Origin) {
+  // Once React removed the pane or the settled form, their focus is on body. Never
+  // interrupt a separate edit when the last answer arrived in another window.
+  const active = document.activeElement
+  if (active && active !== document.body && !active.matches('[data-slot="side-pane-switch"]')) return
   const panel = [...layout.querySelectorAll<HTMLElement>('div[data-tab-id]')].find(node => node.dataset.tabId === tab)
   const replacement = matching(panel ?? null, link)[index] ?? panel?.querySelector<HTMLElement>('[data-slot="ask-show-context"]')
   const control = layout.contains(link) ? link : replacement
@@ -59,9 +63,9 @@ function focusPane(pane: HTMLElement, path: string | undefined) {
 
 /** The parent layout runs after the card slot's layout effect has moved and restored the form.
  * A new click replaces both the pending arrival and the return address. */
-export function useDecisionFocus(layout: RefObject<HTMLElement | null>, session: string, page: Pick<TaskPage, 'side' | 'route'>, target?: Evidence) {
+export function useDecisionFocus(layout: RefObject<HTMLElement | null>, session: string, page: Pick<TaskPage, 'side' | 'route'>, temporary: boolean, target?: Evidence) {
   const task = useHref(useProjectPath()(session))
-  const current = useRef<{ task: string; origin: Origin; stop: () => void } | null>(null)
+  const current = useRef<{ task: string; origin: Origin; temporary: boolean; stop: () => void } | null>(null)
   useLayoutEffect(() => {
     const root = layout.current
     const previous = current.current
@@ -69,13 +73,13 @@ export function useDecisionFocus(layout: RefObject<HTMLElement | null>, session:
     if (previous && (!page.side || previous.task !== task)) {
       previous.stop()
       current.current = null
-      if (previous.task === task && (page.route === 'session' || page.route === 'needs-you')) returnFocus(root, previous.origin)
+      if (previous.temporary && previous.task === task && (page.route === 'session' || page.route === 'needs-you')) returnFocus(root, previous.origin)
     }
     if (!page.side || !target?.origin || target.origin === previous?.origin) return
     const pane = root.querySelector<HTMLElement>('[data-slot="preview-pane"]')
     if (!pane) return
     previous?.stop()
-    current.current = { task, origin: target.origin, stop: focusPane(pane, target.path) }
+    current.current = { task, temporary, origin: target.origin, stop: focusPane(pane, target.path) }
   })
   useLayoutEffect(() => () => { current.current?.stop(); current.current = null }, [])
 }
