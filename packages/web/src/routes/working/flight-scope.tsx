@@ -151,6 +151,9 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
 
   return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial" style={{ width: layout.size }}>
     <DialFace wedges={layout.wedges} />
+    {caption?.line && <svg aria-hidden="true" className="flight-leader" width={layout.size} height={layout.size}>
+      <line {...caption.line} transform={`translate(${layout.size / 2} ${layout.size / 2})`} />
+    </svg>}
     {marks.map(mark => {
       const { members } = mark
       // Keep the focused DOM button with its member, even when it joins or leaves a group.

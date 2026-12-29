@@ -149,6 +149,14 @@
   mask-composite: intersect;
 }
 
+.flight-leader {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  stroke: var(--foreground);
+  stroke-width: 1px;
+}
+
 .flight-caption {
   position: absolute;
   translate: 0 -50%;

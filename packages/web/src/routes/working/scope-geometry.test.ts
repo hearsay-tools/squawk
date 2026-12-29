@@ -150,3 +150,42 @@ it('takes the first space that fits the caption, not the first 90 px, then the w
   mark.x = 0
   expect(captionBox(layout, mark, 220).width).toBe(184)
 })
+
+it.each([400, 304])('keeps captions and their lines clear of other marks for every selection in the measured 30 at %i px', size => {
+  const layout = scopeGeometry(measured, now, size)
+  for (const row of measured) {
+    const selected = layout.marks.find(m => m.members.includes(row))!
+    for (const width of [90, 170, 190]) {
+      const box = captionBox(layout, selected, width)
+      expect(Boolean(box.line)).toBe(Math.abs(box.y - selected.y) > selected.radius + 6 + 10.5)
+      for (const other of layout.marks) {
+        if (other === selected) continue
+        const context = `${row.key} near ${other.members[0]!.key} at width ${width}`
+        if (Math.abs(box.y - other.y) <= 10.5 + other.radius) {
+          const gap = Math.max(box.x - other.x, other.x - box.x - box.width) - other.radius
+          expect(gap, context).toBeGreaterThanOrEqual(14 - 1e-8)
+        }
+        if (!box.line) continue
+        // Rotate the line onto the x axis and measure the gap to the finite segment.
+        const { x1, y1, x2, y2 } = box.line
+        const angle = Math.atan2(y2 - y1, x2 - x1)
+        const along = (other.x - x1) * Math.cos(angle) + (other.y - y1) * Math.sin(angle)
+        const across = (other.y - y1) * Math.cos(angle) - (other.x - x1) * Math.sin(angle)
+        const past = Math.max(0, -along, along - Math.hypot(x2 - x1, y2 - y1))
+        expect(Math.hypot(past, across), context).toBeGreaterThan(other.radius + 0.5)
+      }
+    }
+  }
+})
+
+it('connects the full Build caption below the neighbouring dot instead of ending beside it', () => {
+  const layout = scopeGeometry(measured, now, 400)
+  const selected = layout.marks.find(m => m.members.includes(measured[13]!))!
+  const box = captionBox(layout, selected, 170)
+  expect(box.width).toBe(170)
+  expect(box.line).toBeDefined()
+  expect(box.line!.x1).toBeCloseTo(selected.x - 11)
+  expect(box.line!.y1).toBeCloseTo(selected.y + 11)
+  expect(box.line!.x2).toBeCloseTo(box.x + box.width - 2)
+  expect(box.line!.y2).toBeCloseTo(box.y - 8.5)
+})

@@ -9,16 +9,42 @@ export const scale = [
 ]
 
 interface Point { x: number; y: number }
+interface Line { x1: number; y1: number; x2: number; y2: number }
 /** x is the left edge, y is the vertical centre. */
-interface Caption extends Point { width: number }
+interface Caption extends Point { width: number; line?: Line }
 const captionLimit = 190
 
-function freeWidth({ marks, size }: ScopeLayout<unknown>, x: number, y: number, side: number) {
+// The frame extends 6 px beyond the mark. The caption is 21 px tall, with rounded corners.
+function connect(mark: ScopeMark<unknown>, box: Caption): Caption {
+  const frame = mark.radius + 6
+  if (Math.abs(box.y - mark.y) <= frame + 10.5) return box
+  // Aim 2 px inside the rounded corner so the stroke meets its visible edge.
+  const direction = Math.sign(box.y - mark.y)
+  const x1 = mark.x + (box.x + box.width / 2 < mark.x ? -frame : frame)
+  const x2 = Math.max(box.x + 2, Math.min(x1, box.x + box.width - 2))
+  return { ...box, line: { x1, y1: mark.y + direction * frame, x2, y2: box.y - direction * 8.5 } }
+}
+
+function distanceToLine({ x, y }: Point, { x1, y1, x2, y2 }: Line) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)
+  const nearest = Math.min(1, Math.max(0, t))
+  return Math.hypot(x - x1 - nearest * dx, y - y1 - nearest * dy)
+}
+
+function crossesMark({ line }: Caption, marks: ScopeMark<unknown>[]) {
+  return line && marks.some(m => distanceToLine(m, line) <= m.radius + 0.5)
+}
+
+function freeWidth({ marks, size }: ScopeLayout<unknown>, mark: ScopeMark<unknown>, x: number, y: number, side: number) {
   let width = size / 2 - side * x
   for (const other of marks) {
-    if (Math.abs(other.y - y) > 12 + other.radius) continue
+    if (other === mark || Math.abs(other.y - y) > 12 + other.radius) continue
     const distance = side * (other.x - x)
-    if (distance > -other.radius - 2) width = Math.min(width, distance - other.radius - 2)
+    // Neither end should look like a label for this neighbour.
+    const gap = other.radius + 14
+    if (distance > -gap) width = Math.min(width, distance - gap)
   }
   for (const label of scale) {
     if (Math.abs(label.y * size / DIAL.size - y) > 18 || side * x > label.width / 2) continue
@@ -37,18 +63,25 @@ export function captionBox(layout: ScopeLayout<unknown>, mark: ScopeMark<unknown
     if (Math.abs(y) > layout.size / 2 - 26) continue
     for (const side of [outside, -outside]) {
       const x = mark.x + side * (mark.radius + 11)
-      const width = Math.min(goal, freeWidth(layout, x, y, side))
-      if (width > best.width) best = { x: side === 1 ? x : x - width, y, width }
+      const width = Math.min(goal, freeWidth(layout, mark, x, y, side))
+      if (width <= best.width || width <= 12) continue
+      const candidate = connect(mark, { x: side === 1 ? x : x - width, y, width })
+      if (crossesMark(candidate, layout.marks)) continue
+      best = candidate
       if (width === goal) return best
     }
   }
   // The centre inside the first ring stays clear even on a crowded dial.
-  const width = Math.min(goal, 2 * DIAL.recent * layout.size / DIAL.size - 30)
-  return best.width >= width ? best : { x: -width / 2, y: -5, width }
+  const width = Math.min(goal, 2 * DIAL.recent * layout.size / DIAL.size - 30,
+    2 * freeWidth(layout, mark, 0, -5, -1), 2 * freeWidth(layout, mark, 0, -5, 1))
+  if (best.width >= width) return best
+  const centre = connect(mark, { x: -width / 2, y: -5, width })
+  return best.width > 0 && crossesMark(centre, layout.marks) ? best : centre
 }
 
 function clear({ x, y }: Point, layout: ScopeLayout<unknown>, caption: Caption | undefined, placed: Point[]) {
   if (Math.abs(x) > layout.size / 2 - 3 || Math.abs(y) > layout.size / 2 - 18) return false
+  if (caption?.line && distanceToLine({ x, y }, caption.line) < 3) return false
   if (caption && Math.abs(y - caption.y) < 14 && x > caption.x - 3 && x < caption.x + caption.width + 3) return false
   if (scale.some(label => Math.abs(x) < label.width / 2 + 3 && Math.abs(y - label.y * layout.size / DIAL.size) < 9)) return false
   if (layout.marks.some(m => Math.hypot(m.x - x, m.y - y) < m.radius + 3)) return false
