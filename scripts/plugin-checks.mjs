@@ -104,9 +104,9 @@ async function testPlugin(folder, plugin, squawk, { fetch, npm, log }) {
   // compat installs this package too. After this step it finds all in the cache, so a network failure ends here.
   await download('The install of this Squawk', 'squawk',
     timeout => npm(folder, ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', squawk], { timeout }));
-  // --with-deps installs system packages with sudo.
+  // Without --with-deps: it starts apt-get as root, which the time limit cannot stop.
   await download('The browser install', 'browser',
-    timeout => npm(folder, ['exec', '--', 'playwright', 'install', ...(process.env.CI ? ['--with-deps'] : []), 'chromium'], { timeout }));
+    timeout => npm(folder, ['exec', '--', 'playwright', 'install', 'chromium'], { timeout }));
   await verify('The build and test run', 'compat', ['exec', '--', 'hsq', 'plugins', 'compat', '--squawk', squawk]);
   // compat leaves this Squawk in node_modules. A type that is gone fails no test.
   await verify('The type check', 'typecheck', ['run', 'typecheck']);

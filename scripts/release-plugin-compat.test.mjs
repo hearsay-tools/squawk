@@ -95,7 +95,7 @@ const EVERY_TEST = [
   `root: npm view ${PLUGIN}@latest version engines --json --prefer-online`,
   'clone v1.0.0',
   'plugin: npm ci --no-audit --no-fund',
-  'plugin: npm exec -- playwright install --with-deps chromium',
+  'plugin: npm exec -- playwright install chromium',
   `plugin: npm run test:compat -- --squawk 0.20.0-rc.1 --plugin ${PLUGIN}@1.0.0`,
 ];
 const SHORT_WAY = EVERY_TEST.map(call => call.startsWith('plugin: npm exec') ? 'plugin: npm pkg set scripts.test:built=npm run test:modules' : call);

@@ -76,7 +76,8 @@ export function npmCli(execPath = process.execPath, platform = process.platform)
   return path.join(lib, 'node_modules', 'npm', 'bin', 'npm-cli.js');
 }
 
-// Ends npm and every process it started. On POSIX npm leads its own process group.
+// Ends npm and the processes it started. On POSIX npm leads its own process group: a process of
+// another user (sudo) or of another group survives.
 export function killProcessTree(child, platform = process.platform) {
   if (platform === 'win32') {
     const taskkill = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -92,7 +93,7 @@ export function killProcessTree(child, platform = process.platform) {
 // `--prefer-online` revalidates npm's local metadata cache, so a document cached before
 // the version appeared cannot keep answering "no such version". `timeout` stops one stalled
 // call; it is never 0, which would mean no limit. The call settles only after npm has
-// exited, so nothing it started still writes into the smoke's directory.
+// exited. A process that killProcessTree cannot end can still run.
 export function runNpm(args, { quiet = false, timeout } = {}, { start = spawn, killTree = killProcessTree } = {}) {
   const command = `npm ${args.join(' ')}`;
   return new Promise((resolve, reject) => {
