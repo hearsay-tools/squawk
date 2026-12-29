@@ -6,11 +6,13 @@ import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { Today } from './today'
 
 const read = vi.hoisted(() => vi.fn())
-vi.mock('@/api/client', () => ({ getFinishedSince: read }))
+const health = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ getFinishedSince: read, getHealth: health }))
 const midnight = new Date(2026, 11, 3)
 const active = makeHostRunSummary('one', { status: RUN_STATUS.running })
 const done = { ...active, status: RUN_STATUS.done, finishedAt: new Date(midnight.getTime() - 1500).toISOString() }
 beforeEach(() => {
+  health.mockReset().mockResolvedValue({ capabilities: { costMetrics: true, tokenMetrics: true } })
   vi.useFakeTimers()
   vi.setSystemTime(midnight.getTime() - 2000)
 })
@@ -36,6 +38,19 @@ function mount(workspace = false) {
     switchScope: () => view.rerender(page([active], 'two')),
   }
 }
+
+it.each([
+  ['cost is hidden', { tokenMetrics: false, tokenUsageMetrics: true, costMetrics: false }],
+  ['all metrics are hidden', { tokenMetrics: false, tokenUsageMetrics: false, costMetrics: false }],
+  ['health is pending', undefined],
+] as const)('shows only the finished count when %s', async (_, capabilities) => {
+  if (capabilities) health.mockResolvedValue({ capabilities })
+  else health.mockReturnValue(new Promise(() => {}))
+  read.mockResolvedValue({ count: 2, costUsd: 18.4 })
+  mount()
+  await tick(500)
+  expect(screen.getByText('2 tasks finished')).toBeTruthy()
+})
 
 it('coalesces completions, ignores progress and refreshes on continue and local midnight', async () => {
   read.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 2, costUsd: 18.4 }).mockResolvedValueOnce({ count: 1, costUsd: 0 }).mockResolvedValue({ count: 0 })
