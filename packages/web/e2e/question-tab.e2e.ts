@@ -469,23 +469,31 @@ describe('decisions beside Session', () => {
     const geometry = `
       const view = document.querySelector('${COLUMN} [data-slot="action-view"]');
       const footer = view.querySelector('[data-slot="ask-footer"]');
-      const marked = document.getElementById(view.querySelector('[data-slot="ask-options"]').getAttribute('aria-activedescendant'));
+      const list = view.querySelector('[data-slot="ask-options"]');
+      const marked = document.getElementById(list.getAttribute('aria-activedescendant'));
       const fade = getComputedStyle(footer, '::before');
       const gap = footer.getBoundingClientRect().top - parseFloat(fade.height) - marked.getBoundingClientRect().bottom;
     `
-    const clear = () => waitForSettledSample(browser, `(() => {
+    const sample = () => waitForSettledSample<{ id: string; height: number; clear: boolean; focused: boolean }>(browser, `(() => {
       ${geometry}
-      return fade.content !== 'none' && gap >= -1 && marked.getBoundingClientRect().top >= view.getBoundingClientRect().top;
+      const clear = fade.content !== 'none' && gap >= -1 && marked.getBoundingClientRect().top >= view.getBoundingClientRect().top;
+      return { id: marked.id, height: footer.offsetHeight, clear, focused: document.activeElement === list };
     })()`)
-    // Put the mark just above the fade, then grow the row before the browser delivers the scroll.
     browser.evaluate(`(() => { ${geometry} view.scrollTop += 8 - gap; })()`)
-    expect(clear()).toBe(true)
-    browser.evaluate(`(() => {
+    const before = sample()
+    expect(before).toMatchObject({ clear: true, focused: true })
+    // Activate Add comment without moving focus. The new Send button wraps to a second row.
+    const scrolled = browser.evaluate(`(() => {
       ${geometry}
+      const start = view.scrollTop;
       view.scrollTop += 1;
-      footer.style.minHeight = (footer.offsetHeight + 40) + 'px';
+      footer.querySelector('[data-slot="ask-add-comment"]').click();
+      return view.scrollTop > start;
     })()`)
-    expect(clear()).toBe(true)
+    expect(scrolled).toBe(true)
+    const after = sample()
+    expect(after.height).toBeGreaterThan(before.height)
+    expect(after).toMatchObject({ id: before.id, clear: true, focused: true })
     shootBothThemes('column-send-growth-1440')
   })
 
