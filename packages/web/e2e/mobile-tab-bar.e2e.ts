@@ -16,7 +16,7 @@ import { pathShown, urlShown } from './route-shown'
 
 /**
  * #621: the phone's tab bar, Ground sheet, New task button and pushed task screen, against its own
- * fixture server so the opt-in Automations view can be switched on without touching
+ * fixture server so the Automations view can be switched on without touching
  * the shared env. Asserts what only a browser can: that every view is still reachable from the tab
  * bar or the Ground sheet, real 44px geometry, the pushed
  * screen's chrome and its way back, and AA text contrast in both themes.
@@ -40,7 +40,6 @@ let project: string
 let server: ChildProcess
 let browser: AgentBrowser
 let forge = false
-let automations = false
 
 const scoped = (path: string) => `/p/${project}${path}`
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -69,13 +68,7 @@ beforeAll(async () => {
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
-  // Which views this server actually offers decides which rows the bar and the sheet must show:
-  // Automations needs its flag (a schedule needs no forge); GitHub needs the forge.
-  const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as {
-    capabilities: { automations: boolean }
-  }
   forge = (await bootProjectForge(base))?.kind === 'github'
-  automations = health.capabilities.automations
   browser = AgentBrowser.open(`mobile-tab-bar-${process.pid}`)
 }, 60_000)
 
@@ -161,7 +154,11 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     urlShown(browser, scoped('/github'))
   })
 
-  it('walks every view from the tab bar and the Ground sheet', () => {
+  it('walks every view from the tab bar and the Ground sheet', async () => {
+    // This fixture enables Automations. Health and Ground must both report it.
+    const health = await fetch(`${base}/api/v1/health`).then(response => response.json())
+    expect(health).toMatchObject({ capabilities: { automations: true } })
+
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
 
@@ -181,10 +178,10 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
       expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="${to}"]')?.getAttribute('aria-current')`)).toBe('page')
     }
 
-    // Ground: every other page once, in its two groups. Automations only with its flag.
+    // Ground: every other page once, in its two groups.
     const rows = [
       { to: scoped('/git'), route: 'repo-git' },
-      ...(automations ? [{ to: scoped('/automations'), route: 'automations' }] : []),
+      { to: scoped('/automations'), route: 'automations' },
       { to: scoped('/skills'), route: 'skills' },
       { to: scoped('/workflows'), route: 'workflows' },
       { to: scoped('/reports'), route: 'reports' },
