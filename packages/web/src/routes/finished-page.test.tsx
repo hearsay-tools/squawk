@@ -4,11 +4,12 @@ import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { ComponentProps, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import * as taskTable from '@/components/task-table'
 import { StationPageContext } from '@/components/shell-contexts'
 import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
@@ -27,18 +28,6 @@ import { ProjectFinishedRoute } from './tasks-overview'
  * project answers either page's own reads, so each test states a behavior once and proves it for
  * the project and for the workspace. What only one page has stays in that page's own tests.
  */
-
-const revisions = vi.hoisted(() => [] as unknown[])
-vi.mock('@/components/task-list-items', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/task-list-items')>()
-  return {
-    ...actual,
-    TaskListFocusBoundary(props: ComponentProps<typeof actual.TaskListFocusBoundary>) {
-      revisions.push(props.revision)
-      return <actual.TaskListFocusBoundary {...props} />
-    },
-  }
-})
 
 interface FinishedCase {
   name: string
@@ -157,7 +146,7 @@ afterEach(() => {
   act(() => resetToasts())
   api?.restore()
   api = undefined
-  revisions.length = 0
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -333,18 +322,22 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
   })
 
   it('keeps every row model and group over a clock tick', async () => {
-    const intervals = vi.spyOn(globalThis, 'setInterval')
-    startCockpit(RUNS)
+    const noon = new Date(2026, 11, 18, 12).getTime()
+    vi.useFakeTimers({ now: noon, toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const table = vi.spyOn(taskTable, 'TaskTable')
+    startCockpit(RUNS.map(run => ({ ...run, archived: run.archived || run.id === 'new' })))
     open(`${path}?archived=1`)
-    await waitFor(() => expect(rowIds()).toEqual(['arch']))
-    const before = revisions.at(-1)
-    revisions.length = 0
-    const ticks = intervals.mock.calls.filter(([, ms]) => ms === 30_000).map(([tick]) => tick as () => void)
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_000)
-    act(() => ticks.forEach((tick) => tick()))
-    // The page rendered with the new time, over the same groups.
-    expect(revisions.length).toBeGreaterThan(0)
-    expect(revisions.every((revision) => revision === before)).toBe(true)
+    await waitFor(() => expect(rowIds()).toEqual(['new', 'arch']))
+    // Each archive group supplies its rows directly to the table. Ages advance, not the local day.
+    const before = table.mock.lastCall![0]
+    expect(before.now).toBe(noon)
+    const models = [...before.items]
+    expect(models.map(row => row.runId)).toEqual(['new', 'arch'])
+    act(() => vi.advanceTimersByTime(30_000))
+    const after = table.mock.lastCall![0]
+    expect(after.now).toBe(noon + 30_000)
+    expect(after.items).toBe(before.items)
+    models.forEach((model, index) => expect(after.items[index]).toBe(model))
   })
 
   it.each([

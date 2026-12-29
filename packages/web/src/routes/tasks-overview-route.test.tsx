@@ -11,6 +11,8 @@ import { createQueryClient } from '@/api/query-client'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
+import { hostStorageKey } from '@/lib/host-storage'
+import { SIDEBAR_ORIGIN_STORAGE_KEY } from '@/lib/sidebar-origin'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { ProjectFinishedRoute } from '@/routes/tasks-overview'
@@ -234,7 +236,14 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     expect(pageRow('arc')).not.toBeNull()
   })
 
-  it('keeps the sidebar origin filter and the Archive link independent', async () => {
+  it('keeps the sidebar origin filter and the Archive link independent', async ({ onTestFinished }) => {
+    const key = hostStorageKey(SIDEBAR_ORIGIN_STORAGE_KEY)
+    const previous = localStorage.getItem(key)
+    onTestFinished(() => {
+      if (previous === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, previous)
+    })
+    localStorage.removeItem(key)
     renderApp([
       run({ id: 'act', status: RUN_STATUS.done, pinned: true }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
@@ -270,7 +279,6 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     expect(pageRow('arc')).not.toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('auto')).toBeNull()
-    localStorage.clear()
   })
 
   it('mounts the Archive link with the project name already before it (hearsay-tools/squawk#4433)', async () => {
