@@ -86,3 +86,16 @@ it('does not drop a thread opened during an index request or on an undated share
   pruneIndexThreads(index, ids, opened + 1)
   expect(lastThread([one.id])).toBeUndefined()
 })
+
+it('prunes stored tasks by project in a complete All projects index', () => {
+  rememberThread(one.id, run)
+  rememberThread(two.id, other)
+  const ids = new Set([one.id, two.id])
+  const index = {
+    runs: [{ ...run, projectId: one.id }, { ...other, projectId: two.id, archived: true }],
+    perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g', eventSeq: 1,
+  }
+  pruneIndexThreads(index, ids, Date.now())
+  expect(lastThread([one.id])?.runId).toBe(run.id)
+  expect(lastThread([two.id])).toBeUndefined()
+})
