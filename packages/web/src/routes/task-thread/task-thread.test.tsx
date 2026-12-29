@@ -31,6 +31,7 @@ import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { GlobalEventsProvider } from '@/api/global-events'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { ServerOfflineContext } from '@/api/server-connection'
+import { installApiRoutes } from '@/test/fetch-routes'
 import { createQueryClient } from '@/api/query-client'
 import type {
   ApiRun,
@@ -1380,12 +1381,12 @@ describe('TaskThreadRoute', () => {
     expect(hint?.textContent).toContain('Usage limit reached — this task resumes automatically at')
   })
 
-  it('keeps the cached thread after a detail refresh fails during server loss', async () => {
+  it('keeps the cached thread after a detail refresh fails during server loss', async ({ onTestFinished }) => {
     const client = createQueryClient()
     client.setDefaultOptions({ queries: { retry: false } })
     const key = queryKeys.runs.detail('r1')
     client.setQueryData(key, run('waiting'))
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('network'))))
+    onTestFinished(installApiRoutes([], { unmatched: () => Promise.reject(new TypeError('network')) }).restore)
     render(<QueryClientProvider client={client}>
       <ServerOfflineContext.Provider value={true}>{taskRoutes('r1')}</ServerOfflineContext.Provider>
     </QueryClientProvider>)
