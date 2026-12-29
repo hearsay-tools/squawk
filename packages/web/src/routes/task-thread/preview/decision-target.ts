@@ -1,9 +1,11 @@
+import type { evidenceOrigin } from './decision-focus'
 import { startTransition, useLayoutEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useProjectPath } from '@/lib/project-router'
 
 export interface Evidence {
   to: string
+  origin?: ReturnType<typeof evidenceOrigin>
   /** A request to reveal a file, not just to open Changes. */
   path?: string
   /** A review thread the reader can still open if the file read fails. */

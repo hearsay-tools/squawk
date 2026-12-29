@@ -1,0 +1,81 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useHref } from 'react-router'
+import { useProjectPath } from '@/lib/project-router'
+import { revealCardControl } from '@/components/card-panel-slot'
+import type { Evidence } from './decision-target'
+import type { TaskPage } from './task-page'
+
+function matching(panel: HTMLElement | null, link: HTMLAnchorElement) {
+  return [...panel?.querySelectorAll('a') ?? []].filter(node => node.href === link.href)
+}
+
+/** An intro link can remount. Remember its occurrence within this decision, never the URL alone. */
+export function evidenceOrigin(link: HTMLAnchorElement) {
+  const panel = link.closest<HTMLElement>('div[data-tab-id]')
+  return { link, tab: panel?.dataset.tabId, index: matching(panel, link).indexOf(link) }
+}
+
+type Origin = ReturnType<typeof evidenceOrigin>
+
+function returnFocus(layout: HTMLElement, { link, tab, index }: Origin) {
+  const panel = [...layout.querySelectorAll<HTMLElement>('div[data-tab-id]')].find(node => node.dataset.tabId === tab)
+  const replacement = matching(panel ?? null, link)[index] ?? panel?.querySelector<HTMLElement>('[data-slot="ask-show-context"]')
+  const control = layout.contains(link) ? link : replacement
+  if (control && panel) {
+    control.focus({ preventScroll: true })
+    revealCardControl(panel.querySelector<HTMLElement>('[data-slot="action-view"]') ?? panel, control)
+  } else layout.querySelector<HTMLElement>('[data-slot="thread-composer-slot"] textarea')?.focus({ preventScroll: true })
+}
+
+function destination(pane: HTMLElement, path: string | undefined) {
+  if (pane.dataset.kind === 'changes') {
+    const file = [...pane.querySelectorAll<HTMLElement>('[data-slot="diff-file"]')].find(node => node.dataset.path === path)
+    return file?.querySelector<HTMLElement>('[data-slot="diff-file-header"]')
+  }
+  return pane.querySelector<HTMLElement>('[data-slot="file-preview-head"] > span, [data-slot="file-preview"] h2, [data-slot="gh-description-card"] :is(h1,h2), [data-slot="report-bar"] h1')
+}
+
+/** The pane stays mounted while a lazy view, a virtual file or a publication redirect arrives.
+ * Once the user moves focus elsewhere, the result must not take it back. */
+function focusPane(pane: HTMLElement, path: string | undefined) {
+  const observer = new MutationObserver(arrive)
+  function stop() {
+    observer.disconnect()
+    pane.removeEventListener('blur', stop)
+  }
+  function arrive() {
+    const node = destination(pane, path)
+    if (!node) return
+    stop()
+    if (!node.hasAttribute('tabindex') && node.tabIndex < 0) node.tabIndex = -1
+    node.focus({ preventScroll: true })
+  }
+  pane.focus({ preventScroll: true })
+  pane.addEventListener('blur', stop)
+  observer.observe(pane, { childList: true, subtree: true })
+  arrive()
+  return stop
+}
+
+/** The parent layout runs after the card slot's layout effect has moved and restored the form.
+ * A new click replaces both the pending arrival and the return address. */
+export function useDecisionFocus(layout: RefObject<HTMLElement | null>, session: string, page: Pick<TaskPage, 'side' | 'route'>, target?: Evidence) {
+  const task = useHref(useProjectPath()(session))
+  const current = useRef<{ task: string; origin: Origin; stop: () => void } | null>(null)
+  useLayoutEffect(() => {
+    const root = layout.current
+    const previous = current.current
+    if (!root) return
+    if (previous && (!page.side || previous.task !== task)) {
+      previous.stop()
+      current.current = null
+      if (previous.task === task && (page.route === 'session' || page.route === 'needs-you')) returnFocus(root, previous.origin)
+    }
+    if (!page.side || !target?.origin || target.origin === previous?.origin) return
+    const pane = root.querySelector<HTMLElement>('[data-slot="preview-pane"]')
+    if (!pane) return
+    previous?.stop()
+    current.current = { task, origin: target.origin, stop: focusPane(pane, target.path) }
+  })
+  useLayoutEffect(() => () => { current.current?.stop(); current.current = null }, [])
+}

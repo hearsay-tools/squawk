@@ -1,10 +1,11 @@
-import { createContext, useContext, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useRef, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { isOwnRepoReference, taskItemTabs } from '@/lib/tasks-table'
 import { useProjectRepoBase } from '@/api/queries'
 import { useProjectPath } from '@/lib/project-router'
 import { worktreeRelative } from './file-links'
 import { DecisionPane } from './preview/decision-pane'
+import { evidenceOrigin } from './preview/decision-focus'
 import type { Evidence } from './preview/decision-target'
 import { SplitWorkbenchContext, useSplitWorkbench } from './preview/preview-state'
 import { TaskLink } from './task-link'
@@ -65,7 +66,8 @@ export function useEvidence(source: Source) {
     if (!plain(event)) return
     event.preventDefault()
     event.stopPropagation()
-    pane.open(target)
+    const link = (event.target as Element).closest('a')
+    if (link) pane.open({ ...target, origin: evidenceOrigin(link) })
   }
   return { target, click }
 }
@@ -78,6 +80,7 @@ export function DecisionPullRequest({ number, url, children }: { number: number;
 /** TaskLink itself decides whether this is an ordinary click. The workbench here can open
  * Changes before its view exists. The reader route (HTML or publication) has no workbench seam. */
 function InternalEvidence({ href, children }: { href: string; children: ReactNode }) {
+  const trigger = useRef<HTMLAnchorElement | null>(null)
   const workbench = useSplitWorkbench()
   const pane = useContext(DecisionPane)!
   const { target, click } = useEvidence({ type: 'internal', href })
@@ -85,10 +88,11 @@ function InternalEvidence({ href, children }: { href: string; children: ReactNod
     return <TaskLink internal href={href} onClickCapture={click}>{children}</TaskLink>
   }
   return <SplitWorkbenchContext.Provider value={{ ...workbench, showing: true, revealChange() {
-    pane.open(target)
+    if (!trigger.current) return false
+    pane.open({ ...target, origin: evidenceOrigin(trigger.current) })
     return true
   } }}>
-    <TaskLink internal href={href}>{children}</TaskLink>
+    <TaskLink internal href={href} onClickCapture={event => { trigger.current = event.currentTarget }}>{children}</TaskLink>
   </SplitWorkbenchContext.Provider>
 }
 

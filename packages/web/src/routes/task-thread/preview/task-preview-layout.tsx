@@ -1,3 +1,4 @@
+import { useDecisionFocus } from './decision-focus'
 import { DecisionPane, useDecisionPane } from './decision-pane'
 import { PaneNavigation, VisitContext } from './decision-history'
 import { ThreadCardWrites } from '@/components/thread-card-writes'
@@ -115,6 +116,7 @@ export function TaskPreviewLayout() {
   const route = routed === 'reader' && evidence.target ? 'report' : routed
   const page = deriveTaskPage({ visit: evidence.state, route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
   const { layout, right } = useThreadRight(page)
+  useDecisionFocus(layout, sessionPath, page, evidence.target)
   useRememberThread(run, page, projectId, id)
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
