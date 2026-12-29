@@ -98,4 +98,9 @@ it('prunes stored tasks by project in a complete All projects index', () => {
   pruneIndexThreads(index, ids, Date.now())
   expect(lastThread([one.id])?.runId).toBe(run.id)
   expect(lastThread([two.id])).toBeUndefined()
+
+  rememberThread(two.id, run)
+  pruneIndexThreads(index, ids, Date.now())
+  expect(lastThread([two.id])).toBeUndefined()
+  expect(lastThread([one.id])?.runId).toBe(run.id)
 })
