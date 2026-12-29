@@ -100,11 +100,27 @@ export function TaskQuickList({
 function useTaskKeys(buckets: readonly QuickListBucket[], currentRunId: string | null): void {
   const navigate = useNavigate()
   const ids = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
+  // Navigation starts before React commits the new active row. Keep the destination
+  // across intervening renders, and follow the active row again when it changes.
+  const cursor = React.useRef(currentRunId)
+  React.useLayoutEffect(() => {
+    cursor.current = currentRunId
+  }, [currentRunId])
+
   const move = (step: 1 | -1) => {
-    const id = ids[(currentRunId === null ? -1 : ids.indexOf(currentRunId)) + step]
-    return id === undefined ? undefined : () => void navigate(`/tasks/${id}`)
+    const from = cursor.current
+    const id = ids[(from === null ? -1 : ids.indexOf(from)) + step]
+    if (id === undefined) return undefined
+    return () => {
+      cursor.current = id
+      void navigate(`/tasks/${id}`)
+    }
   }
-  useBareKeys({ 'next-item': move(1), 'previous-item': move(-1) })
+  // Resolve on keydown so a key past either end still has no handler.
+  useBareKeys({
+    get 'next-item'() { return move(1) },
+    get 'previous-item'() { return move(-1) },
+  })
 }
 
 /** Which task row holds keyboard focus inside the element that takes `handlers`. */
