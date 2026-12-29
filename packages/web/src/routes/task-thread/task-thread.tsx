@@ -33,6 +33,7 @@ import { useBareKeys } from '@/lib/bare-keys'
 import { isUnread } from '@/lib/read-state'
 
 import { WorkingIndicator } from './thread-items'
+import { threadContinuation, threadProviderState } from './thread-composer'
 import { useContinueAction } from './follow-up-engine'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
@@ -347,30 +348,6 @@ function useQueuedMessageActions(
     }
     return actions
   }, [queued, run.queuedMessages, patchRunAsync, editQueuedAsync, removeQueuedAsync])
-}
-
-/** Compact current-state context is authoritative while history pages may contain old asks. */
-function threadContinuation(
-  sessionOpen: boolean,
-  queued: boolean,
-  continueAction: ReturnType<typeof useContinueAction>,
-) {
-  const hasContinuation = !sessionOpen && !queued && continueAction.available
-  const continuable = hasContinuation && continueAction.canContinue
-  return { hasContinuation, continuable }
-}
-
-function threadProviderState(
-  sessionOpen: boolean,
-  activeProvider: ReturnType<typeof useActiveProviderAvailability>,
-  hasContinuation: boolean,
-  continueAction: ReturnType<typeof useContinueAction>,
-) {
-  const activeProviderBlocked = sessionOpen && !activeProvider.usable
-  const continuationProviderBlocked = hasContinuation && !continueAction.canContinue
-  const providerBlocked = activeProviderBlocked || continuationProviderBlocked
-  const providerReason = activeProviderBlocked ? activeProvider.reason : continueAction.reason
-  return { providerBlocked, providerReason }
 }
 
 type ThreadTranscriptProps = {
