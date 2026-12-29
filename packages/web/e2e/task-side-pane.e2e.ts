@@ -1088,6 +1088,6 @@ describe('links in a decision', () => {
     browser.click(submit)
     closed()
     focused(COMPOSER)
-    expect(browser.count(item)).toBe(0)
+    expect(browser.waitForValue(`document.querySelectorAll('${item}').length`, count => count === 0)).toBe(0)
   })
 })
