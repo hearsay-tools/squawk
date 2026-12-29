@@ -218,6 +218,20 @@ function photograph(label: string, measure: () => void) {
   }
 }
 
+function checkComposerInView() {
+  const side = '[aria-label="Scope and lock"]'
+  settleVisual(browser, side)
+  browser.evaluate(`document.querySelector('${side}').scrollTop = document.querySelector('${side}').scrollHeight`)
+  expect(waitForSettledSample(browser, `(() => {
+    const panel = document.querySelector('${side}');
+    const input = panel.querySelector('textarea').getBoundingClientRect();
+    const send = panel.querySelector('[data-slot="composer-submit-row"]').getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    return { input: input.top >= bounds.top, send: send.bottom <= Math.min(innerHeight, bounds.bottom),
+      panel: bounds.bottom <= innerHeight + 1 };
+  })()`, undefined, side)).toEqual({ input: true, send: true, panel: true })
+}
+
 describe('In flight', () => {
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
@@ -307,6 +321,7 @@ describe('In flight', () => {
     const lock = '[data-slot="flight-lock"]'
     const field = `${lock} textarea`
     browser.waitForFunction(`document.querySelector('${field}')?.disabled === false`)
+    checkComposerInView()
     const message = 'Report the next checkpoint from In flight'
     browser.fill(field, message)
     browser.click(`${lock} [aria-label="Send"]`)
@@ -361,6 +376,24 @@ describe('In flight', () => {
           })
         }
       }
+      browser.setViewport(1440, 800)
+      browser.evaluate('window.draw(3)')
+      browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 3
+        && document.querySelector('[data-slot="flight-lock"] textarea')
+        && document.querySelector('[data-slot="flight-lock"]').textContent.includes('Prepare the weekly report')`)
+      photograph('flight-tall-lock', checkComposerInView)
+
+      browser.evaluate('window.draw(30)')
+      browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 30
+        && document.querySelector('[data-slot="flight-lock"] textarea')`)
+      settleVisual(browser, list)
+      expect(browser.evaluate(`(() => {
+        const side = document.querySelector('[aria-label="Scope and lock"]');
+        const top = side.getBoundingClientRect().top;
+        const last = [...document.querySelectorAll('[data-slot="flight-row"]')].at(-1);
+        last.scrollIntoView({ block: 'end' });
+        return last.getBoundingClientRect().bottom <= innerHeight + 1 && side.getBoundingClientRect().top === top;
+      })()`)).toBe(true)
     } finally {
       await stopViteFixture(fixture)
     }
