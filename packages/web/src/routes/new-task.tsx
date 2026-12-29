@@ -259,7 +259,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     accountPending: isAccountPending(draft, accounts),
     providersReady: engine.providersReady,
     unavailableReason: providerUnavailableReason(engine.providers),
-    shown: [source, engine.runner, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, repo.data?.baseBranch],
+    shown: [source, engine.runner, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, repo.data?.baseBranch, composer.switchedOn],
     submit: () => composerRef.current?.submit(),
   })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })

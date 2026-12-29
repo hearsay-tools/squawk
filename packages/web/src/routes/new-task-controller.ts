@@ -739,7 +739,8 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     }
     return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
   }
-  return { rows, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
+  const switchedOn = rows.filter(row => row.on && !row.disabled).map(row => row.id)
+  return { rows, switchedOn, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
     projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
 

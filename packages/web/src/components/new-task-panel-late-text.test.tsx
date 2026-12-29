@@ -416,6 +416,18 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(0)
   })
 
+  it('is cancelled when a plugin option that is on by default lands', async () => {
+    const workflows = heldJson(WORKFLOWS)
+    const options = heldJson([{ ...OPTION, defaultValue: true }])
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, options: options.fetch })
+    await press()
+    options.release()
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(workflows.release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it('is cancelled when a link turns out to name an unknown skill', async () => {
     const release = hold('workflows')
     await open(LINK)
