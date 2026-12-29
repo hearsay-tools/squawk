@@ -110,7 +110,7 @@ const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
   // Closure belongs to one immutable draft, not to future edits under the same key.
   const held = new Map<string, { holders: number; closed?: DecisionDraft }>()
-  const confirming = new Map<string, { draft: DecisionDraft; again: boolean }>()
+  const confirming = new Map<string, { draft: DecisionDraft; again: boolean; reopened: boolean }>()
   function cancelClosure(key: string) {
     confirming.delete(key)
     const inUse = held.get(key)
@@ -121,7 +121,7 @@ const useStore = pageDraftStore(client => {
     cancelClosure(key)
     store.drop('tower', key)
   }
-  async function confirmClosed(key: string, address: RunAddress, decision: string, version: string | null) {
+  async function confirmClosed(key: string, address: RunAddress, decision: string, version: string | null): Promise<void> {
     const draft = store.read('tower', key)
     if (held.get(key)?.closed === draft) return
     const pending = confirming.get(key)
@@ -130,7 +130,7 @@ const useStore = pageDraftStore(client => {
       pending.again = true
       return
     }
-    const check = { draft, again: false }
+    const check = { draft, again: false, reopened: false }
     confirming.set(key, check)
     const active = getActiveHostId()
     const task = await freshDecisionRun(address)
@@ -141,6 +141,7 @@ const useStore = pageDraftStore(client => {
       if (check.again) await confirmClosed(key, address, decision, version)
       return
     }
+    if (check.reopened) return confirmClosed(key, address, decision, version)
     const inUse = held.get(key)
     if (inUse) inUse.closed = draft
     else store.drop('tower', key)
@@ -155,9 +156,12 @@ const useStore = pageDraftStore(client => {
       if (manual && run?.archived) continue
       if (run === undefined) continue
       if (run && stillOpen(run, decision, version)) {
-        // A result can be unread again before a pending write releases its note.
-        cancelClosure(key)
-        continue
+        // Either snapshot could be stale. Settle the conflict with one later read.
+        const pending = confirming.get(key)
+        if (pending) pending.reopened = true
+        const inUse = held.get(key)
+        if (!inUse?.closed || inUse.closed !== store.read('tower', key)) continue
+        delete inUse.closed
       }
       void confirmClosed(key, { projectId: project, runId, hostId }, decision, version)
     }

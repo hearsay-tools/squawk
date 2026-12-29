@@ -733,3 +733,24 @@ it('keeps a note restored by Undo when an earlier archive check finishes late', 
   expect(result.current.draft.text).toBe('Restore this')
   act(result.current.clear)
 })
+
+it.each(['during', 'after'])('retires a closed draft despite a stale open read %s confirmation', async timing => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', card.id), { wrapper })
+  const release = result.current.hold()
+  act(() => result.current.update(prev => ({ ...prev, text: 'Until closed' })))
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  routes = installApiRoutes([{ path: /\/runs\/target$/, respond: async () => {
+    await pending
+    return jsonResponse(makeRunRecord({ id: 'target', status: RUN_STATUS.done }))
+  } }])
+  client.setQueryData(queryKeys.runs.list('project'), [])
+  if (timing === 'after') await act(async () => finish())
+  client.setQueryData(queryKeys.runs.detail('target', 'project'), pendingTarget('manual'))
+  expect(hasUnsentInput()).toBe(true)
+  await act(async () => { release(); finish() })
+  expect(result.current.draft.text).toBe('')
+  expect(hasUnsentInput()).toBe(false)
+})
