@@ -1,0 +1,11 @@
+/* Intake's detail padding stays loaded after navigation. Keep both task PR gutters
+   together so a visit to Intake cannot move the card away from its sync lines. */
+.task-pr :is(.task-item-sync, [data-slot='gh-detail-inner']) {
+  padding-inline: 1rem;
+}
+
+@media (width >= 48rem) {
+  .task-pr :is(.task-item-sync, [data-slot='gh-detail-inner']) {
+    padding-inline: 1.75rem;
+  }
+}

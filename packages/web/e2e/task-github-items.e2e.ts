@@ -11,7 +11,7 @@ import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
-import { NEW_TASK_PANEL } from './desktop-bar.testkit'
+import { NEW_TASK_PANEL, station } from './desktop-bar.testkit'
 import { openItemPanel, PANEL_PROMPT, waitForPanel } from './new-task-panel.testkit'
 // fixture-server starts: 1
 
@@ -135,6 +135,7 @@ describe('task GitHub item tabs against the dry-run mock', () => {
   it.each([
     { view: 'pane', width: 1440, height: 900 },
     { view: 'page', width: 1440, height: 900 },
+    { view: 'page after Intake', width: 1440, height: 900 },
     { view: 'phone', width: 360, height: 640 },
   ])('aligns both sync lines with the PR card in the $view', async ({ view, width, height }) => {
     const itemPath = `/github/items/pr/${PR}`
@@ -147,6 +148,13 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     try {
       if (view === 'pane') browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
       browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/pr/${PR}`)}`)
+      if (view === 'page after Intake') {
+        // Client navigation keeps Intake's detail stylesheet loaded on the task page.
+        browser.waitForFunction(`document.querySelector('[data-slot="gh-description-card"]') !== null`)
+        browser.click(station('github'))
+        browser.waitForFunction(`document.querySelector('[data-route="github"]') !== null`)
+        browser.evaluate('history.back()')
+      }
       for (const theme of ['light', 'dark']) {
         browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
         const edges = waitForSettledSample<{ card: number; lines: number[]; pane: boolean }>(browser, `(() => {
