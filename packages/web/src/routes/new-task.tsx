@@ -55,7 +55,8 @@ import {
   useNewTaskDeepLink,
   useNewTaskDraft,
   isAccountPending,
-  shownAccounts,
+  shownAccess,
+  shownAccount,
   shownRunFacts,
   useHeldStart,
   useNewTaskSubmit,
@@ -261,7 +262,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     providersReady: engine.providersReady,
     unavailableReason: providerUnavailableReason(engine.providers),
     repo: repo.data,
-    shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
+    shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, shownAccount(draft, engine, accounts), runMode, shownAccess(draft, taskAccess, inheritedWakeLimit), ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
     submit: () => composerRef.current?.submit(),
   })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })

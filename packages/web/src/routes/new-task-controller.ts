@@ -16,7 +16,7 @@ import {
   useWorkflows,
   useWorkspaceConfig,
 } from '@/api/queries'
-import type { AttachmentInput, RepoResponse, Runner, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { AttachmentInput, RepoResponse, Runner, WakeLimit, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
@@ -1080,9 +1080,13 @@ type AccountSelection = Pick<ReturnType<typeof useAccountSelection>, 'accountsSe
 export const isAccountPending = (draft: NewTaskDraft, { accountsSettled }: AccountSelection): boolean =>
   Boolean(draft.agentProfile) && !accountsSettled
 
-/** The account that the user chose, and the default account of the project. */
-export const shownAccounts = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) =>
-  [isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile, accounts.repoAccount?.[displayRunner]]
+/** The account that will run: the one that the user chose, or else the default account of the project. */
+export const shownAccount = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) =>
+  isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile ?? accounts.repoAccount?.[displayRunner]
+
+/** The access and the wake-up limit that the start gets. A default that the user's choice overrides is not in it. */
+export const shownAccess = (draft: NewTaskDraft, { allowWorkers, allowMessaging }: { allowWorkers: boolean; allowMessaging: boolean }, inheritedWakeLimit: WakeLimit) =>
+  [allowWorkers, allowMessaging, draft.wakeLimit ?? inheritedWakeLimit]
 
 /** The saved base branch, and the delegation that the workflow brings. */
 export const shownRunFacts = (repo: RepoResponse | undefined, workflow: Pick<WorkflowDef, 'spawnGrant'> | undefined) =>
@@ -1121,8 +1125,8 @@ export function useHeldStart(input: {
   const [notice, setNotice] = useState<string | null>(null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
-  // The default base. Its first answer changes nothing that the user chose; another checkout does.
-  const checkedOut = input.repo?.info?.branch
+  // The default base, when no base branch is saved. Its first answer changes nothing that the user chose; another checkout does.
+  const checkedOut = input.repo?.baseBranch ? undefined : input.repo?.info?.branch
   const cancel = (reason: string) => {
     setHeld(null)
     setNotice(reason)

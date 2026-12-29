@@ -507,6 +507,61 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(0)
   })
 
+  const DEFAULT_ACCOUNT = { ...ACCOUNTS, projectSelections: { acme: { claude: 'default' } } }
+  const STRICT = { ...CONFIG, effectiveAllowWorkers: false, effectiveAllowMessaging: false, wakeLimit: 5 }
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['account', { runner: 'claude', agentProfile: 'klaudiusz' }, { agentProfiles: DEFAULT_ACCOUNT }],
+    ['access', { allowWorkers: true, allowMessaging: true, wakeLimit: 10 }, { config: STRICT }],
+  ])('goes out when a default lands that the chosen %s overrides', async (_name, chosen, answers) => {
+    saveDraft(chosen)
+    const workflows = heldJson(WORKFLOWS)
+    const [[name, value]] = Object.entries(answers) as [[string, unknown]]
+    const answer = heldJson(value)
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, [name]: answer.fetch })
+    await press(null)
+    answer.release()
+    await waitFor(() => expect(client.getQueryCache().getAll().some(({ state }) => JSON.stringify(state.data) === JSON.stringify(value))).toBe(true))
+    await settle()
+    expect(isWaiting()).toBe(true)
+    workflows.release()
+    await startedAndClosed()
+    expect(starts().map(({ body }) => body)).toMatchObject([chosen])
+  })
+
+  it('goes out when another branch is checked out and a base branch is saved', async () => {
+    const release = hold('workflows')
+    const saved = { ...REPO, baseBranch: 'develop' }
+    await open()
+    await openPanel()
+    await waitFor(() => expect(client.getQueryData(['acme', 'repo'])).toBeDefined())
+    act(() => { client.setQueryData(['acme', 'repo'], saved) })
+    type('My own text')
+    start()
+    act(() => { client.setQueryData(['acme', 'repo'], { ...saved, info: { root: '/repo', branch: 'other' } }) })
+    await settle()
+    expect(isWaiting()).toBe(true)
+    release()
+    await startedAndClosed()
+    expect(starts()).toHaveLength(1)
+  })
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['the chosen account does not exist', { runner: 'claude', agentProfile: 'gone' }, DEFAULT_ACCOUNT],
+    ['no account is chosen and the default account lands', {}, DEFAULT_ACCOUNT],
+  ])('is cancelled when %s', async (_name, chosen, value) => {
+    saveDraft(chosen)
+    const workflows = heldJson(WORKFLOWS)
+    const accounts = heldJson(value)
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, agentProfiles: accounts.fetch })
+    await press(null)
+    accounts.release()
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(workflows.release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it('is cancelled when a link turns out to name an unknown skill', async () => {
     const release = hold('workflows')
     await open(LINK)
