@@ -47,7 +47,7 @@ export function useGithubPageTasks(currentRepo: string | undefined): { repo: Git
   }, [absent, base, currentRepo])
   const tasks = useGithubTasks(repo)
   if (base || absent) return { repo, tasks }
-  const loading = healthQuery.isLoading || registry.isLoading
+  const waitingForAddress = (healthQuery.isLoading || registry.isLoading) && !healthQuery.isError && !registry.isError
   const retry = () => {
     tasks.retry?.()
     void healthQuery.refetch()
@@ -56,7 +56,7 @@ export function useGithubPageTasks(currentRepo: string | undefined): { repo: Git
   return { repo, tasks: {
     ...tasks,
     addressUnknown: true,
-    retry: loading ? tasks.retry : retry,
+    retry: waitingForAddress ? tasks.retry : retry,
     retrying: tasks.retrying || healthQuery.fetchStatus !== 'idle' || registry.fetchStatus !== 'idle',
   } }
 }
