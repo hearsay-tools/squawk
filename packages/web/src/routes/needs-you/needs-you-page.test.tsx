@@ -1,19 +1,29 @@
 // real-clock: fixed card timestamps, no assertions about age.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render as renderPage, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
-import { ServerLostAtContext, ServerOfflineContext } from '@/api/server-connection'
+import { installApiRoutes, pendingResponse } from '@/test/fetch-routes'
+import { activityQueryKey, markActivityLost, type ActivityScope } from '@/api/activity-live'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, WorkspaceFlightCountContext, type StationPageContextValue } from '@/components/shell-contexts'
 import { project, run, snapshot, worker } from '../working/activity.testkit'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
-const activity = vi.hoisted(() => vi.fn((): { data?: ReturnType<typeof snapshot>; dataUpdatedAt: number } => ({ dataUpdatedAt: 0 })))
+function render(page: ReactElement, client = new QueryClient()) {
+  return renderPage(page, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+}
+
+const activity = vi.hoisted(() => vi.fn((_scope: ActivityScope, _enabled?: boolean): {
+  data?: ReturnType<typeof snapshot> | undefined; dataUpdatedAt: number
+} => ({ dataUpdatedAt: 0 })))
 vi.mock('@/api/activity-live', async importOriginal => ({
   ...await importOriginal<typeof import('@/api/activity-live')>(), useActivityLive: activity,
 }))
@@ -279,6 +289,8 @@ it('omits a redundant position in the frame for one decision', () => {
 })
 
 describe('Tower scope', () => {
+  const workspaceKey = activityQueryKey({ kind: 'workspace' })
+
   function live(...projects: ReturnType<typeof project>[]) {
     activity.mockReturnValue({ data: snapshot(...projects), dataUpdatedAt: 0 })
   }
@@ -343,11 +355,15 @@ describe('Tower scope', () => {
     const runs = [runningTask(1), waitingTask(12, { waitingOn: {
       kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:12:00Z',
     } })]
-    const draw = (offline: boolean) => <MemoryRouter><ServerLostAtContext.Provider value={1}><ServerOfflineContext.Provider value={offline}>
+    const draw = (offline: boolean) => <MemoryRouter><ServerOfflineContext.Provider value={offline}>
       <NeedsYouPage workspace projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />
-    </ServerOfflineContext.Provider></ServerLostAtContext.Provider></MemoryRouter>
-    live(match(runs))
-    const view = render(draw(true))
+    </ServerOfflineContext.Provider></MemoryRouter>
+    const client = new QueryClient()
+    const data = snapshot(match(runs))
+    activity.mockReturnValue({ data, dataUpdatedAt: 0 })
+    client.setQueryData(workspaceKey, data)
+    markActivityLost(client)
+    const view = render(draw(true), client)
     expect(screen.getByText('Last known')).toBeTruthy()
     expectInFlight(1, 1)
     expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 12, in 12m')
@@ -355,44 +371,67 @@ describe('Tower scope', () => {
     view.rerender(draw(false))
     expect(screen.queryByText('Last known')).toBeNull()
     expect(dotsOf('running')).toHaveLength(0)
-    activity.mockReturnValue({ data: snapshot(match(runs)), dataUpdatedAt: 2 })
+    client.setQueryData(workspaceKey, data)
     view.rerender(draw(false))
     expect(dotsOf('running')).toHaveLength(1)
   })
 
-  const ready = { id: 'one', offline: false, lostAt: 0, updatedAt: 10, marks: 1 }
-  const lost = { ...ready, offline: true, lostAt: 20, marks: 0 }
+  const ready = { id: 'one', offline: false, marks: 1 }
+  const lost = { ...ready, offline: true, marks: 0 }
   const waiting = { ...lost, offline: false }
-  const fresh = { ...waiting, updatedAt: 21, marks: 1 }
-  const lostAgain = { ...lost, lostAt: 30, updatedAt: 21 }
+  const answer = { ...ready, answer: true }
   it.each([
     { order: 'ordinary remount', steps: [ready, null, ready] },
-    { order: 'remount after loss', steps: [ready, lost, null, waiting, fresh] },
-    { order: 'loss on another page', steps: [waiting, fresh] },
-    { order: 'loss before first read', steps: [{ ...lost, updatedAt: 0 }, { ...waiting, updatedAt: 0 }, fresh] },
-    { order: 'answer during loss', steps: [ready, lost, { ...lost, updatedAt: 21 }, fresh] },
-    { order: 'second loss', steps: [lost, fresh, lostAgain, { ...lostAgain, offline: false }, { ...fresh, lostAt: 30, updatedAt: 31 }] },
+    { order: 'remount after loss', steps: [ready, lost, null, waiting, answer] },
+    { order: 'loss on another page', steps: [ready, null, 'loss', waiting, answer] },
+    { order: 'loss before first read', empty: true, steps: [lost, waiting, answer] },
+    { order: 'answer during loss', steps: [ready, lost, { ...lost, answer: true }, ready] },
+    { order: 'second loss', steps: [lost, answer, lost, waiting, answer] },
+    { order: 'query removed and recreated', steps: [ready, lost, null, 'remove', answer] },
     { order: 'project changes during and after loss', steps: [
-      lost, { ...lost, id: 'two', updatedAt: 21 }, { ...fresh, id: 'two' }, waiting, { ...fresh, updatedAt: 22 },
+      lost, { ...lost, id: 'two', answer: true }, { ...ready, id: 'two' }, waiting, answer,
     ] },
-  ])('draws the project scope only with a current answer: $order', ({ steps }) => {
+  ] as const)('draws the project scope only with a current answer: $order', async scenario => {
+    const { useActivityLive } = await vi.importActual<typeof import('@/api/activity-live')>('@/api/activity-live')
+    activity.mockImplementation(useActivityLive)
+    onTestFinished(installApiRoutes([{ path: /\/workspace\/activity/, respond: pendingResponse }]).restore)
+    const client = new QueryClient()
     const runs = [runningTask(1)]
-    const view = render(<></>)
-    for (const step of steps) {
-      if (!step) {
-        view.rerender(<></>)
-        continue
-      }
-      const { id, offline, lostAt, updatedAt, marks } = step
-      activity.mockReturnValue(updatedAt ? { data: snapshot(match(runs, id)), dataUpdatedAt: updatedAt } : { dataUpdatedAt: 0 })
-      view.rerender(<MemoryRouter><ServerLostAtContext.Provider value={lostAt}>
-        <ServerOfflineContext.Provider value={offline}>
-          <NeedsYouPage projects={[{ id, name: id, runs }]} refresh={vi.fn()} />
-        </ServerOfflineContext.Provider>
-      </ServerLostAtContext.Provider></MemoryRouter>)
+    const key = (projectId: string) => activityQueryKey({ kind: 'project', projectId })
+    const feed = (id: string) => client.setQueryData(key(id), snapshot(match(runs, id)))
+    if (!('empty' in scenario)) feed('one')
+    feed('two')
+    const view = render(<></>, client)
+    let offline = false
+    for (const step of scenario.steps) {
+      if (!step) { view.rerender(<></>); continue }
+      if (step === 'loss') { markActivityLost(client); continue }
+      if (step === 'remove') { client.removeQueries({ queryKey: key('one') }); continue }
+      if (step.offline && !offline) markActivityLost(client)
+      offline = step.offline
+      const { id, marks } = step
+      if ('answer' in step) feed(id)
+      view.rerender(<MemoryRouter><ServerOfflineContext.Provider value={offline}>
+        <NeedsYouPage projects={[{ id, name: id, runs }]} refresh={vi.fn()} />
+      </ServerOfflineContext.Provider></MemoryRouter>)
       expect(activity).toHaveBeenLastCalledWith({ kind: 'project', projectId: id }, true)
       expect(dotsOf('running')).toHaveLength(marks)
     }
+  })
+
+  it('restores the scope when the only change in the answer is the receipt time', async () => {
+    const { useActivityLive } = await vi.importActual<typeof import('@/api/activity-live')>('@/api/activity-live')
+    activity.mockImplementation(useActivityLive)
+    const client = new QueryClient()
+    const runs = [runningTask(1)]
+    const data = snapshot(match(runs))
+    const key = activityQueryKey({ kind: 'project', projectId: 'one' })
+    client.setQueryData(key, data, { updatedAt: 10 })
+    markActivityLost(client)
+    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>, client)
+    expect(dotsOf('running')).toHaveLength(0)
+    client.setQueryData(key, data, { updatedAt: 11 })
+    await waitFor(() => expect(dotsOf('running')).toHaveLength(1))
   })
 
   it('keeps the task code on Next for duplicate titles on All projects', () => {
@@ -482,17 +521,20 @@ describe('Tower scope', () => {
     const publish = vi.fn()
     const draw = (offline: boolean) => <MemoryRouter initialEntries={['/needs-you']}>
       <WorkspaceFlightCountContext.Provider value={publish}><ServerOfflineContext.Provider value={offline}>
-        <ServerLostAtContext.Provider value={1}><Location /><WorkspaceNeedsYouRoute /></ServerLostAtContext.Provider>
+        <Location /><WorkspaceNeedsYouRoute />
       </ServerOfflineContext.Provider></WorkspaceFlightCountContext.Provider>
     </MemoryRouter>
-    const view = render(draw(true))
+    const client = new QueryClient()
+    client.setQueryData(workspaceKey, data)
+    markActivityLost(client)
+    const view = render(draw(true), client)
     expect(activity).toHaveBeenCalledWith({ kind: 'workspace' }, true)
     expectInFlight(1, 1)
     expect(publish).toHaveBeenLastCalledWith(2)
     view.rerender(draw(false))
     expectInFlight(1, 1)
     expect(publish).toHaveBeenLastCalledWith(2)
-    activity.mockReturnValue({ data, dataUpdatedAt: 2 })
+    client.setQueryData(workspaceKey, data)
     view.rerender(draw(false))
     fireEvent.click(screen.getByRole('button', { name: /^Task 2 .*Holding/ }))
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()

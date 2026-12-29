@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect } from 'react'
-import { ServerLostAtContext, useServerOffline } from '@/api/server-connection'
-import { useActivityLive } from '@/api/activity-live'
+import { useQueryClient } from '@tanstack/react-query'
+import { useServerOffline } from '@/api/server-connection'
+import { activityAwaitingAnswer, useActivityLive } from '@/api/activity-live'
 import { useActivityAvailability } from '@/lib/capabilities'
 import { WorkspaceFlightCountContext } from '@/components/shell-contexts'
 import { workspaceFlights } from './flight-model'
@@ -10,10 +11,10 @@ export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
   const enabled = availability === 'available'
   const activity = useActivityLive(scope, enabled)
   const offline = useServerOffline()
-  // The stream can reopen before this query gets an answer. Compare client times,
-  // even when the loss happened on another page. Card writes also invalidate activity.
-  const lostAt = useContext(ServerLostAtContext)
-  const awaitingAnswer = !activity.isError && lostAt > 0 && activity.dataUpdatedAt <= lostAt
+  const client = useQueryClient()
+  // Both pages read activity.dataUpdatedAt for useServerNow, so even an answer
+  // with unchanged content renders the view again.
+  const awaitingAnswer = !activity.isError && activityAwaitingAnswer(client, scope)
   const loading = enabled && (activity.isPending || awaitingAnswer)
   // Only the workspace index needs cached membership: it omits workers. No view
   // receives the cached projects (including requests) as a live snapshot.

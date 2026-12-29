@@ -4,8 +4,8 @@ import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { workspaceQueryKeys } from '@/api/query-keys'
-import { activityQueryKey } from '@/api/activity-live'
-import { ServerLostAtContext, ServerOfflineContext } from '@/api/server-connection'
+import { activityQueryKey, markActivityLost } from '@/api/activity-live'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -148,7 +148,7 @@ function ScopedWorking() {
 
 function renderWorking(
   pathname = '/working',
-  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false, offline = false, lostAt = 0 } = {},
+  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false, offline = false } = {},
 ) {
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const routes = (
@@ -158,23 +158,21 @@ function renderWorking(
       <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
     </Routes>
   )
-  const tree = (lost: boolean, at: number) => <ServerOfflineContext.Provider value={lost}>
-    <ServerLostAtContext.Provider value={at}>
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[pathname]}>
-          {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
-        </MemoryRouter>
-      </QueryClientProvider>
-    </ServerLostAtContext.Provider>
+  const tree = (lost: boolean) => <ServerOfflineContext.Provider value={lost}>
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[pathname]}>
+        {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
+      </MemoryRouter>
+    </QueryClientProvider>
   </ServerOfflineContext.Provider>
-  const view = render(tree(offline, lostAt),
+  const view = render(tree(offline),
     zeroCount ? { wrapper: ({ children }) => (
       <StationPageContext.Provider value={{ data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }}>
         {children}
       </StationPageContext.Provider>
     ) } : {},
   )
-  return { ...view, client, setOffline: (lost: boolean, at: number) => view.rerender(tree(lost, at)) }
+  return { ...view, client, setOffline: (lost: boolean) => view.rerender(tree(lost)) }
 }
 
 const SCOPE = 'In flight scope'
@@ -582,11 +580,11 @@ describe('Workspace count lifecycle', () => {
     const { client, setOffline } = renderWorking('/working?project=alpha', { shell: true })
     await screen.findByText(parent.title)
     expectCounts(3)
-    const lostAt = client.getQueryState(activityQueryKey({ kind: 'workspace' }))!.dataUpdatedAt
-    setOffline(true, lostAt)
+    markActivityLost(client)
+    setOffline(true)
     expect(screen.getByText('Last known tasks in flight')).toBeTruthy()
     expectCounts(3)
-    setOffline(false, lostAt)
+    setOffline(false)
     expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
     expectCounts(3)
     fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'Porting' } })
@@ -642,8 +640,9 @@ describe('In flight scope and group address', () => {
     expect(within(lock).getByText('Open requests')).toBeTruthy()
     const key = activityQueryKey({ kind: 'workspace' })
     const updatedAt = client.getQueryState(key)!.dataUpdatedAt
+    markActivityLost(client)
     for (const lost of [true, false]) {
-      setOffline(lost, updatedAt)
+      setOffline(lost)
       expect(lock.textContent).toContain(lost ? 'Last known: Running' : 'Running')
       expect(screen.getByText('Task group')).toBeTruthy()
       expect(screen.getByText('State')).toBeTruthy()
@@ -660,24 +659,31 @@ describe('In flight scope and group address', () => {
     expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
   })
 
-  it.each([true, false])('withholds old detail on return whether the loss began here or elsewhere (here: %s)', async here => {
+  it.each([true, false])('shows the first answer after a remount even if the clock moved back an hour (loss here: %s)', async here => {
     pageWidth(1440)
     serve({ pending: true })
     const client = createQueryClient()
     const key = activityQueryKey({ kind: 'workspace' })
-    client.setQueryData(key, SNAPSHOT, { updatedAt: 10 })
+    client.setQueryData(key, SNAPSHOT)
     const first = renderWorking('/working', { client })
     const dial = () => document.querySelector('[data-slot="flight-dial"]')
     await screen.findByRole('button', { name: /Porting upstream SSE/ })
     expect(dial()).toBeTruthy()
-    if (here) first.setOffline(true, 20)
+    if (here) {
+      markActivityLost(client)
+      first.setOffline(true)
+    }
     first.unmount()
+    if (!here) markActivityLost(client)
     await client.invalidateQueries({ queryKey: key })
-    renderWorking('/working', { client, lostAt: 20 })
+    renderWorking('/working', { client })
     expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
     expect(dial()).toBeNull()
     expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
-    client.setQueryData(key, SNAPSHOT, { updatedAt: 21 })
+    const before = client.getQueryState(key)!.dataUpdatedAt
+    vi.spyOn(Date, 'now').mockReturnValue(before - 3_600_000)
+    client.setQueryData(key, SNAPSHOT)
+    expect(client.getQueryState(key)!.dataUpdatedAt).toBe(before - 3_600_000)
     await waitFor(() => expect(dial()).toBeTruthy())
     expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
   })
