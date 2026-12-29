@@ -1,8 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
-import { apiRunSchema } from '@open-mercato/cezar-api-client/contract/runs'
-import { ApiError, getRun } from '@/api/client'
+import { freshDecisionRun } from './fresh-decision-run'
 import { hostRunDetailKey, queryKeys } from '@/api/query-keys'
 import type { RunAddress } from '@/api/run-address'
 import { useQueryScope } from '@/api/project-scope-context'
@@ -32,17 +31,6 @@ function unsent(form: Form) {
     || Object.values(form.custom).some(choice => choice.dirty)
 }
 type Forms = Record<string, Form>
-
-/** Start after the edit, never join an older detail query. Only an explicit missing
- * task means gone. Unreadable records also return 404, and prove nothing. */
-export async function freshDecisionRun(address: RunAddress): Promise<ApiRun | null | undefined> {
-  try {
-    const parsed = apiRunSchema.safeParse(await getRun(address))
-    return parsed.success && parsed.data.id === address.runId ? parsed.data : undefined
-  } catch (error) {
-    return error instanceof ApiError && error.status === 404 && error.message === 'not found' ? null : undefined
-  }
-}
 
 /** All tabs of a stack need a consistent snapshot (even a closed tab's title can be edited).
  * One reload hold per task lasts until the last personal edit goes. */

@@ -4,6 +4,9 @@ import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } fr
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
+import type { RunAddress } from '@/api/run-address'
+import { freshDecisionRun } from './fresh-decision-run'
+import { getActiveHostId } from './host-context'
 import type { EnginePick } from '@/components/engine-pills'
 import { needsYouGroups, type NeedsYouRow } from './needs-you-model'
 import { ARCHIVED_WINDOW } from './task-groups'
@@ -105,9 +108,33 @@ export function observeDecisionRuns(client: QueryClient, listener: Prune) {
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
-  // The drafts that a frame shows or a write needs: how many hold each one, and whether the last
-  // read of its decision found it closed.
-  const held = new Map<string, { holders: number; closed: boolean }>()
+  // Closure belongs to one immutable draft, not to future edits under the same key.
+  const held = new Map<string, { holders: number; closed?: DecisionDraft }>()
+  const confirming = new Map<string, { draft: DecisionDraft; again: boolean }>()
+  async function confirmClosed(key: string, address: RunAddress, decision: string, version: string | null) {
+    const draft = store.read('tower', key)
+    if (held.get(key)?.closed === draft) return
+    const pending = confirming.get(key)
+    if (pending?.draft === draft) {
+      // A real closure can arrive while a stale absence is being checked.
+      pending.again = true
+      return
+    }
+    const check = { draft, again: false }
+    confirming.set(key, check)
+    const active = getActiveHostId()
+    const task = await freshDecisionRun(address)
+    if (confirming.get(key) !== check) return
+    confirming.delete(key)
+    if (active !== getActiveHostId() || store.read('tower', key) !== draft) return
+    if (task === undefined || (task && stillOpen(toRunSummary(task), decision, version))) {
+      if (check.again) await confirmClosed(key, address, decision, version)
+      return
+    }
+    const inUse = held.get(key)
+    if (inUse) inUse.closed = draft
+    else store.drop('tower', key)
+  }
   const prune = (lookup: Lookup, manual = false) => {
     for (const key of store.keys('tower')) {
       const [project, runId, decision, version, hostId] = JSON.parse(key) as [string, string, string, string | null, string | undefined]
@@ -117,23 +144,21 @@ const useStore = pageDraftStore(client => {
       const run = lookup(project, runId, hostId)
       if (manual && run?.archived) continue
       if (run === undefined) continue
-      const closed = run === null || !stillOpen(run, decision, version)
-      const inUse = held.get(key)
-      if (inUse) inUse.closed = closed
-      else if (closed) store.drop('tower', key)
+      if (run && stillOpen(run, decision, version)) continue
+      void confirmClosed(key, { projectId: project, runId, hostId }, decision, version)
     }
   }
   observeDecisionRuns(client, prune)
   /** Until the last release, a read that closes the decision does not take the text from the user. */
   const hold = (key: string) => {
-    const inUse = held.get(key) ?? { holders: 0, closed: false }
+    const inUse = held.get(key) ?? { holders: 0 }
     inUse.holders += 1
     held.set(key, inUse)
     return () => {
       inUse.holders -= 1
       if (inUse.holders > 0) return
       held.delete(key)
-      if (inUse.closed) store.drop('tower', key)
+      if (inUse.closed === store.read('tower', key)) store.drop('tower', key)
     }
   }
   return { ...store, hold }

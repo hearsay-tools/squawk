@@ -81,11 +81,12 @@ function mount(target: ApiRun) {
       <SupervisorCardStack run={target} projectId="project" />
     </QueryClientProvider></MemoryRouter>),
     back: () => view.rerender(page([target, other])),
-    settle: () => {
+    settle: () => act(async () => {
       const done = makeRunRecord({ id: 'target', status: RUN_STATUS.done })
+      target = done
       publish(done)
       if (hangar) runsIndexSync(client).merge({ runs: [], perProjectLimit: 2, referenceStatuses: {}, truncated: [], generation: 'g1', eventSeq: 1 })
-    },
+    }),
     replace: (next: ApiRun) => { target = next; act(() => {
       if (hangar) runsIndexSync(client).merge({ runs: [{ ...toRunSummary(next), projectId: 'project' }], perProjectLimit: 2, referenceStatuses: {}, truncated: [], generation: 'g1', eventSeq: 1 })
       publish(next); client.setQueryData(queryKeys.runs.detail(next.id, 'project'), next) }); view.rerender(page([target, other])) },
@@ -124,7 +125,7 @@ it('keeps compatible human fields and engine picks on card replacement, not reso
   expect(screen.getByDisplayValue('new')).toBeTruthy()
   expect(screen.getByRole('switch', { name: /Public/ }).getAttribute('aria-checked')).toBe('false')
   page.leave()
-  page.settle()
+  await page.settle()
   expect(hasUnsentInput()).toBe(false)
 })
 
@@ -147,7 +148,7 @@ it.each(['reply', 'failed'])('keeps the %s text only for this wait or failure', 
   expect(await screen.findByLabelText(label)).toHaveProperty('value', '')
   fireEvent.change(screen.getByLabelText(label), { target: { value: 'New' } })
   page.leave()
-  page.settle()
+  await page.settle()
   expect(hasUnsavedPageInput()).toBe(false)
   expect(hasUnsentInput()).toBe(false)
 })
@@ -188,7 +189,7 @@ it('keeps a refused Retry note on Tower across a row switch', async () => {
   page.open('failed')
   expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', 'Keep the customer ID')
   page.leave()
-  page.settle()
+  await page.settle()
 })
 
 it('clears the failed task note after Archive on Tower without sending it', async () => {
@@ -218,7 +219,7 @@ it('keeps a free-text answer and comment across rows and releases both when sett
   page.leave()
   expect(await screen.findByDisplayValue('North')).toBeTruthy()
   expect(screen.getByDisplayValue('Before noon')).toBeTruthy()
-  page.settle()
+  await page.settle()
   await waitFor(() => expect(hasUnsentInput()).toBe(false))
 })
 
@@ -261,7 +262,7 @@ it('moves from a typed reply with J, restores it with K and lets a station key l
   fireEvent.keyDown(document.body, { key: 'k' })
   expect(await screen.findByDisplayValue('Keep')).toBeTruthy()
   page.leave()
-  page.settle()
+  await page.settle()
 })
 
 it.each(['manual', 'reply'])('reports a late %s failure without losing text or moving the selection', async kind => {
@@ -286,7 +287,7 @@ it.each(['manual', 'reply'])('reports a late %s failure without losing text or m
   fireEvent.keyDown(document.body, { key: 'k' })
   expect(await screen.findByDisplayValue('Save me')).toBeTruthy()
   page.leave()
-  page.settle()
+  await page.settle()
 })
 
 it('shows a stale notice and sends nothing after another window settles the open reply', async () => {
@@ -323,7 +324,7 @@ it.each(['reply', 'failed'])('locks a pending %s across row switches and unlocks
   expect(text).toHaveProperty('value', 'Only once')
   expect(text.matches(':disabled')).toBe(false)
   page.leave()
-  page.settle()
+  await page.settle()
 })
 
 function pendingTarget(kind: string): ApiRun {
@@ -423,7 +424,7 @@ it.each([
   expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(1)
   expect(document.activeElement).toBe(focus)
   page.leave()
-  page.settle()
+  await page.settle()
 })
 
 it.each(['fetch', 'shared'])('retires the draft after a confirmed %s read of an archive from another window', async source => {
@@ -443,10 +444,11 @@ it.each(['fetch', 'shared'])('retires the draft after a confirmed %s read of an 
     sync.run('project', { type: 'run-summary', summary: { ...summary, archived: true }, seq: 11, relationships: 'd' })
     await waitFor(() => expect(page.client.getQueryData(key)).toMatchObject({ runs: [{ archived: true }] }))
     expect(hasUnsentInput()).toBe(true)
+    routes.prepend({ path: /\/runs\/target$/, respond: () => jsonResponse({ ...target, archived: true }) })
     if (source === 'shared') page.client.setQueryData(key, mergeRunsIndexRead(snapshot(11, true), page.client))
     else await page.client.fetchQuery({ queryKey: key, queryFn: () => sync.merge(snapshot(11, true)), staleTime: 0 })
-    expect(hasUnsentInput()).toBe(false)
-  } finally { sync.stop(); page.settle() }
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  } finally { sync.stop(); await page.settle() }
 })
 
 it('keeps a draft during an optimistic archive and rollback, then drops it on confirmation', async () => {
@@ -464,8 +466,9 @@ it('keeps a draft during an optimistic archive and rollback, then drops it on co
   page.back()
   expect(await screen.findByDisplayValue('Keep me')).toBeTruthy()
   page.leave()
+  routes.prepend({ path: /\/runs\/target$/, respond: () => jsonResponse({ ...target, archived: true }) })
   await page.client.fetchQuery({ queryKey: key, queryFn: () => index(true), staleTime: 0 })
-  expect(hasUnsentInput()).toBe(false)
+  await waitFor(() => expect(hasUnsentInput()).toBe(false))
 })
 
 it.each(['reply', 'next wait', 'manual', 'question', 'standalone', 'empty waits', 'permission', 'review', 'failed'])('stops J and K when detail expires before the %s summary', async kind => {
@@ -491,12 +494,13 @@ it.each(['unread', 'truncated', 'missing', 'present'])('checks the %s project be
   const page = mount(target)
   fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep me' } })
   page.leave()
+  routes.prepend({ path: /\/runs\/target$/, respond: () => jsonResponse({ error: 'not found' }, 404) })
   page.client.setQueryData(workspaceQueryKeys.runsIndex, {
     runs: state === 'present' ? [{ ...toRunSummary(target), projectId: 'project' }] : [],
     unread: state === 'unread' ? ['project'] : [], truncated: state === 'truncated' ? ['project'] : [],
   })
-  expect(hasUnsentInput()).toBe(state !== 'missing')
-  page.settle()
+  await waitFor(() => expect(hasUnsentInput()).toBe(state !== 'missing'))
+  await page.settle()
 })
 
 it.each(['ArrowDown', 'ArrowUp'])('enters the answer list from the frame with %s but never from an input', async key => {
@@ -602,6 +606,7 @@ it('prunes only the covered host and project after a complete read', async () =>
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   const { result } = renderHook(() => [useDecisionDraft("project", "target", "result", first, "one"), useDecisionDraft("project", "target", "result", first, "two")], { wrapper })
   act(() => result.current.forEach((value, i) => value.update(previous => ({ ...previous, text: String(i) }))))
+  routes = installApiRoutes([{ path: /\/runs\/target$/, respond: () => jsonResponse({ ...pendingTarget('failed'), finishedAt: later }) }])
   const text = () => result.current.map(value => value.draft.text)
   const read = async (queryKey: readonly string[], data: unknown) => {
     await act(async () => { await client.fetchQuery({ queryKey, queryFn: () => data, staleTime: 0 }) })
@@ -622,4 +627,81 @@ it('prunes only the covered host and project after a complete read', async () =>
   expect(text()).toEqual(['', '1'])
   await read(hostRunDetailKey('two', 'project', 'target'), { ...pendingTarget('failed'), finishedAt: later })
   expect(text()).toEqual(['', ''])
+})
+
+it.each(['list', 'detail'] as const)('keeps new drafts when an old %s read finishes, including after release', async source => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => ({
+    tower: useDecisionDraft('project', 'target', card.id),
+    hangar: useDecisionDraft('project', 'other', 'result', first),
+  }), { wrapper })
+  const old = (id: string) => makeRunRecord({ id, status: RUN_STATUS.running })
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const reads = source === 'list'
+    ? [client.fetchQuery({ queryKey: queryKeys.runs.list('project'), queryFn: async () => {
+      await pending
+      return [toRunSummary(old('target')), toRunSummary(old('other'))]
+    } })]
+    : ['target', 'other'].map(id => client.fetchQuery({ queryKey: queryKeys.runs.detail(id, 'project'), queryFn: async () => {
+      await pending
+      return old(id)
+    } }))
+  routes = installApiRoutes([
+    { path: /\/runs\/target$/, respond: () => jsonResponse(pendingTarget('manual')) },
+    { path: /\/runs\/other$/, respond: () => jsonResponse({ ...pendingTarget('failed'), id: 'other' }) },
+  ])
+  const release = result.current.tower.hold()
+  act(() => {
+    result.current.tower.update(prev => ({ ...prev, text: 'Ship' }))
+    result.current.hangar.update(prev => ({ ...prev, text: 'Retry' }))
+  })
+  await act(async () => { finish(); await Promise.all(reads) })
+  act(release)
+  expect([result.current.tower.draft.text, result.current.hangar.draft.text]).toEqual(['Ship', 'Retry'])
+  act(() => { result.current.tower.clear(); result.current.hangar.clear() })
+})
+
+it.each(['during', 'after'])('protects edits made %s a closure check until a new confirmation', async timing => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', card.id), { wrapper })
+  const edit = (text: string) => act(() => result.current.update(prev => ({ ...prev, text })))
+  const release = result.current.hold()
+  edit('First')
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  routes = installApiRoutes([{ path: /\/runs\/target$/, respond: async () => {
+    await pending
+    return jsonResponse(makeRunRecord({ id: 'target', status: RUN_STATUS.done }))
+  } }])
+  const publish = () => client.setQueryData(queryKeys.runs.list('project'), [])
+  publish()
+  if (timing === 'during') edit('Second')
+  await act(async () => finish())
+  if (timing === 'after') edit('Second')
+  act(release)
+  expect(result.current.draft.text).toBe('Second')
+  await act(async () => { publish() })
+  expect(result.current.draft.text).toBe('')
+})
+
+it('checks a real closure that arrives during confirmation of a stale read', async () => {
+  const client = createQueryClient()
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', card.id), { wrapper })
+  act(() => result.current.update(prev => ({ ...prev, text: 'Keep until closed' })))
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  routes = installApiRoutes([{ path: /\/runs\/target$/, respond: async () => {
+    await pending
+    return jsonResponse(pendingTarget('manual'))
+  } }])
+  client.setQueryData(queryKeys.runs.list('project'), [])
+  const closed = makeRunRecord({ id: 'target', status: RUN_STATUS.done })
+  routes.prepend({ path: /\/runs\/target$/, respond: () => jsonResponse(closed) })
+  client.setQueryData(queryKeys.runs.detail('target', 'project'), closed)
+  await act(async () => finish())
+  expect(result.current.draft.text).toBe('')
 })

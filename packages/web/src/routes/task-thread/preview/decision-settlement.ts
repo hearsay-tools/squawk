@@ -3,7 +3,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useQueryScope } from '@/api/project-scope-context'
 import { ThreadWrites } from '@/components/thread-card-writes'
 import { standaloneAskTabId } from '@/lib/card-dock-state'
-import { freshDecisionRun } from '@/lib/thread-card-drafts'
+import { freshDecisionRun } from '@/lib/fresh-decision-run'
 import type { ThreadAsk } from '../thread-state'
 import { DecisionPane, decisions } from './decision-pane'
 
