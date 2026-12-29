@@ -252,7 +252,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   })
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
-  const { hold, notice, release } = useHeldStart({
+  const { hold, notice, changed, release } = useHeldStart({
     form,
     surface,
     planFirst: draft.planFirst,
@@ -260,7 +260,8 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     accountPending: isAccountPending(draft, accounts),
     providersReady: engine.providersReady,
     unavailableReason: providerUnavailableReason(engine.providers),
-    shown: [source, engine.runner, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
+    repo: repo.data,
+    shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
     submit: () => composerRef.current?.submit(),
   })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
@@ -351,6 +352,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               inheritedWakeLimit={inheritedWakeLimit}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
+              onPickBase={changed}
             />
           }
           footerEnd={

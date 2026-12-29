@@ -169,6 +169,7 @@ export function ExecutionSettings({
   inheritedWakeLimit,
   selectedWorkflow,
   options,
+  onPickBase,
 }: {
   engine: Engine
   draft: NewTaskDraft
@@ -180,6 +181,7 @@ export function ExecutionSettings({
   inheritedWakeLimit: WakeLimit
   selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
+  onPickBase: () => void
 }) {
   const workflowSpawnGrant = selectedWorkflow?.spawnGrant
   const { displayRunner } = engine
@@ -214,7 +216,7 @@ export function ExecutionSettings({
               onChange={(on) => update({ worktree: on })}
             />
           ) : null}
-          <BaseBranchRow repo={repo} worktree={runMode.worktree || !hasGit} />
+          <BaseBranchRow repo={repo} worktree={runMode.worktree || !hasGit} onPick={onPickBase} />
           <AutonomousToggle
             on={runMode.autonomous}
             disabled={draft.planFirst}
@@ -341,7 +343,7 @@ function optionRows(options: OptionRow[], group: OptionRow['group']) {
 /** The Base branch row of the run settings. It stays while `/repo` loads and after it fails:
  *  it sits above Autonomous, so inserting or removing it moved that toggle under a pointer
  *  mid-click (hearsay-tools/cezarion#1605). Only the picker waits for the repo. */
-function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; worktree: boolean }) {
+function BaseBranchRow({ repo, worktree, onPick }: { repo: RepoResponse | undefined; worktree: boolean; onPick: () => void }) {
   return (
     <div
       data-slot="base-branch-row"
@@ -352,7 +354,7 @@ function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; wor
         Base branch
         {worktree ? null : <span data-slot="base-branch-hint" className="block text-[12px]">Not used while Worktree is off.</span>}
       </span>
-      {repo ? <BaseBranchPill repo={repo} disabled={!worktree} /> : null}
+      {repo ? <BaseBranchPill repo={repo} disabled={!worktree} onPick={onPick} /> : null}
     </div>
   )
 }
@@ -360,7 +362,7 @@ function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; wor
 /** Base-branch picker: worktrees fork from it and PRs target it. It is repo-level CONFIG
  *  (`PUT /api/config`, exactly the legacy Repo tab's picker), not a per-run flag — so it
  *  mutates the server and refetches, rather than living in the draft. Hidden without git. */
-function BaseBranchPill({ repo, disabled }: { repo: RepoResponse; disabled: boolean }) {
+function BaseBranchPill({ repo, disabled, onPick }: { repo: RepoResponse; disabled: boolean; onPick: () => void }) {
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
   const mutation = useMutation({
@@ -385,7 +387,10 @@ function BaseBranchPill({ repo, disabled }: { repo: RepoResponse; disabled: bool
       disabled={disabled}
       label={<span className="text-xs">{current}</span>}
       value={repo.baseBranch ?? ''}
-      onPick={(value) => mutation.mutate(value === '' ? null : value)}
+      onPick={(value) => {
+        onPick()
+        mutation.mutate(value === '' ? null : value)
+      }}
       options={[
         { value: '', label: `follow checked-out branch (${repo.info.branch})`, desc: 'New task worktrees fork from whatever branch is checked out' },
         ...repo.branches.map((branch) => ({ value: branch, label: branch })),

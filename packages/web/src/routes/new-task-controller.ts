@@ -16,7 +16,7 @@ import {
   useWorkflows,
   useWorkspaceConfig,
 } from '@/api/queries'
-import type { AttachmentInput, Runner, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { AttachmentInput, RepoResponse, Runner, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
@@ -739,7 +739,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     }
     return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
   }
-  const switchedOn = rows.filter(row => row.on && !row.disabled).map(row => row.id)
+  const switchedOn = rows.filter(row => row.on && !row.disabled)
   return { rows, switchedOn, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
     projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
@@ -1084,9 +1084,11 @@ export const isAccountPending = (draft: NewTaskDraft, { accountsSettled }: Accou
 export const shownAccounts = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) =>
   [isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile, accounts.repoAccount?.[displayRunner]]
 
-/** The base branch, and the delegation that the workflow brings. */
-export const shownRunFacts = (repo: { baseBranch: string | null } | undefined, workflow: Pick<WorkflowDef, 'spawnGrant'> | undefined) =>
+/** The saved base branch, and the delegation that the workflow brings. */
+export const shownRunFacts = (repo: RepoResponse | undefined, workflow: Pick<WorkflowDef, 'spawnGrant'> | undefined) =>
   [repo?.baseBranch, workflow?.spawnGrant]
+
+const FORM_CHANGED = 'Not started, because the form changed. Check it and start again.'
 
 /**
  * A press of Start before the workflows, the saved settings or the chosen account have loaded
@@ -1108,16 +1110,19 @@ export function useHeldStart(input: {
   unavailableReason: string
   /** What the form shows beside the draft: the choices that loaded settings can change. */
   shown: readonly unknown[]
+  repo: RepoResponse | undefined
   submit: () => void
 }) {
   const { form, sources: { workflows, sourcesReady } } = input
   const { contentKey } = form
   const panel = useNewTaskPanelNavigation()
-  const [held, setHeld] = useState<{ sent: SentTask; shown: string } | null>(null)
+  const [held, setHeld] = useState<{ sent: SentTask; shown: string; checkedOut: string | undefined } | null>(null)
   /** Why the last held start did not go out. It stays while the user types on, until the next press. */
   const [notice, setNotice] = useState<string | null>(null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
+  // The default base. Its first answer changes nothing that the user chose; another checkout does.
+  const checkedOut = input.repo?.info?.branch
   const cancel = (reason: string) => {
     setHeld(null)
     setNotice(reason)
@@ -1126,7 +1131,8 @@ export function useHeldStart(input: {
     if (held === null) return
     if (panel?.shows(input.surface, form.projectId, form.item) === false) return setHeld(null)
     if (!input.providersReady) return cancel(input.unavailableReason)
-    if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel('Not started, because the form changed. Check it and start again.')
+    if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel(FORM_CHANGED)
+    if (held.checkedOut !== undefined && checkedOut !== held.checkedOut) return cancel(FORM_CHANGED)
     if (workflows.isError && workflows.data === undefined) {
       return cancel(`The workflows did not load, so nothing started. ${workflows.error.message}`)
     }
@@ -1140,12 +1146,14 @@ export function useHeldStart(input: {
     if (workflows.isError) void workflows.refetch()
     // Dictation can edit and submit in one event: the stored draft has the edit, this render does not.
     const text = taskText(form.item, readDraft(form.id).text)
-    setHeld({ sent: sentTask(form, { text, images: [], plan: null }), shown })
+    setHeld({ sent: sentTask(form, { text, images: [], plan: null }), shown, checkedOut })
   }
   const waiting = `${input.planFirst ? 'Planning' : 'Your task'} starts when the form has loaded. Change or close the form to cancel.`
   return {
     hold: ready ? undefined : { waiting: held === null ? null : waiting, onSubmit },
     notice,
+    /** The user changed a setting that is saved outside the draft. */
+    changed: () => { if (held !== null) cancel(FORM_CHANGED) },
     release: () => {
       setHeld(null)
       setNotice(null)

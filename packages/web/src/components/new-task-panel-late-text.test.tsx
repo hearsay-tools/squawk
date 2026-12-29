@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
+import type { RepoResponse } from '@open-mercato/cezar-api-client'
 import { githubTaskRef } from '@/lib/github-task'
 import type { NewTaskItem } from '@/lib/new-task-item'
-import { ACCOUNTS, CONFIG, heldJson, PROVIDERS_CONNECTED, PROVIDERS_MULTI, serve, sourcePill, textarea, WORKFLOWS } from '@/routes/new-task.testkit'
-import { attached, closed, go, newTaskButton, open, openItem, openPanel, paste, PROJECTS, ready, setUpPanel, start, started, starts, type } from './new-task-panel.testkit'
+import { ACCOUNTS, CONFIG, heldJson, pickFrom, PROVIDERS_CONNECTED, PROVIDERS_MULTI, REPO, serve, sourcePill, textarea, WORKFLOWS } from '@/routes/new-task.testkit'
+import { attached, client, closed, go, newTaskButton, open, openItem, openPanel, paste, PROJECTS, ready, setUpPanel, start, started, starts, type } from './new-task-panel.testkit'
 
 /** Each answer here lands only after the user changed the form. It must not undo the change. */
 
@@ -423,6 +424,68 @@ describe('a start before the answer', () => {
     serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, options: options.fetch })
     await press()
     options.release()
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(workflows.release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
+  it('is cancelled by another base branch before its save is answered', async () => {
+    const release = hold('workflows')
+    await press()
+    const base = await waitFor(() => screen.getByRole('button', { name: /^Base branch/ }))
+    // The save is answered later, and every read still names the old branch.
+    await pickFrom(base, 'develop')
+    expect(status()).toBe(CHANGED)
+    await land(release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
+  it.each<[string, boolean, RepoResponse]>([
+    ['a saved base branch', true, { ...REPO, baseBranch: 'develop' }],
+    ['only the checked-out branch', false, REPO],
+  ])('with %s landing after the press, cancelled is %s', async (_name, cancelled, repo) => {
+    const workflows = heldJson(WORKFLOWS)
+    const answer = heldJson(repo)
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, repo: answer.fetch })
+    await press()
+    answer.release()
+    await waitFor(() => expect(document.querySelector('[data-slot="base-pill"]')).not.toBeNull())
+    expect(status() === CHANGED).toBe(cancelled)
+    workflows.release()
+    if (!cancelled) return startedAndClosed()
+    await pickerReady()
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
+  it.each([
+    ['the checked-out branch', ['acme', 'repo'], { ...REPO, info: { root: '/repo', branch: 'develop' } }],
+    ['the text of an option that is on', ['acme', 'new-task-options', null], [{ ...OPTION, defaultValue: true, hint: 'Ask two reviewers' }]],
+  ])('is cancelled when a later read changes %s', async (_name, key, next) => {
+    const release = heldJson(WORKFLOWS)
+    serve({ scoped: true, projects: PROJECTS, workflows: release.fetch, options: [{ ...OPTION, defaultValue: true }] })
+    await open()
+    await openPanel()
+    await waitFor(() => expect([toggle(), document.querySelector('[data-slot="base-pill"]')]).not.toContain(null))
+    type('My own text')
+    start()
+    expect(isWaiting()).toBe(true)
+    expect(client.getQueryData(key)).toBeDefined()
+    act(() => { client.setQueryData(key, next) })
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(release.release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
+  it('is cancelled when a saved setting locks the model', async () => {
+    const workflows = heldJson(WORKFLOWS)
+    const config = heldJson({ ...CONFIG, modelsLocked: true })
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, config: config.fetch })
+    await press()
+    config.release()
     await waitFor(() => expect(status()).toBe(CHANGED))
     await land(workflows.release)
     await settle()
