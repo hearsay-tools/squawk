@@ -872,6 +872,7 @@ function AskOptionRow({
       tabIndex={-1}
       disabled={disabled}
       role="option"
+      data-action={isOtherRow ? 'ask-write-answer' : undefined}
       aria-selected={selectedState}
       aria-expanded={isOtherRow ? isOther : undefined}
       aria-controls={isOtherRow && isOther ? answerId : undefined}
@@ -1068,6 +1069,7 @@ function AskQuestionBlock({
               </label>
               <Textarea
                 ref={otherTextareaRef}
+                data-action="ask-written-answer"
                 id={answerId}
                 rows={2}
                 value={otherAnswer}

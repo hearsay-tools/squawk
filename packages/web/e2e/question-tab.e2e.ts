@@ -460,6 +460,35 @@ describe('decisions beside Session', () => {
     }
   })
 
+  it('keeps the marked answer above the fade when the Send row grows during a scroll', () => {
+    open(SHORT, 1440, 640)
+    expectOneQuestion('column')
+    browser.evaluate(`document.querySelector('${COLUMN} [data-slot="ask-options"]').focus({ preventScroll: true })`)
+    browser.press('ArrowDown')
+    browser.press('ArrowDown')
+    const geometry = `
+      const view = document.querySelector('${COLUMN} [data-slot="action-view"]');
+      const footer = view.querySelector('[data-slot="ask-footer"]');
+      const marked = document.getElementById(view.querySelector('[data-slot="ask-options"]').getAttribute('aria-activedescendant'));
+      const fade = getComputedStyle(footer, '::before');
+      const gap = footer.getBoundingClientRect().top - parseFloat(fade.height) - marked.getBoundingClientRect().bottom;
+    `
+    const clear = () => waitForSettledSample(browser, `(() => {
+      ${geometry}
+      return fade.content !== 'none' && gap >= -1 && marked.getBoundingClientRect().top >= view.getBoundingClientRect().top;
+    })()`)
+    // Put the mark just above the fade, then grow the row before the browser delivers the scroll.
+    browser.evaluate(`(() => { ${geometry} view.scrollTop += 8 - gap; })()`)
+    expect(clear()).toBe(true)
+    browser.evaluate(`(() => {
+      ${geometry}
+      view.scrollTop += 1;
+      footer.style.minHeight = (footer.offsetHeight + 40) + 'px';
+    })()`)
+    expect(clear()).toBe(true)
+    shootBothThemes('column-send-growth-1440')
+  })
+
   it('leaves a marked answer that was scrolled away when the card gets less height', () => {
     open(SHORT, 1440, 640)
     expectOneQuestion('column')
@@ -483,12 +512,12 @@ describe('decisions beside Session', () => {
     open(SHORT, 1404, 900)
     expectOneQuestion('dock')
     const card = '[data-slot="ask-card"][data-resolved="false"]'
-    const answer = '[data-slot="ask-options"] ~ * textarea'
+    const answer = '[data-action="ask-written-answer"]'
     // The open comment keeps content below the answer, so the fade stays on.
     await pollFor(() => {
       if (!browser.evaluate(`!!document.querySelector('${card} [data-slot="ask-additional-comment"]')`)) browser.click(`${card} [data-slot="ask-add-comment"]`)
       if (browser.evaluate(`document.activeElement === document.querySelector('${card} ${answer}')`)) return true
-      browser.click(`${card} ${browser.count(`${card} ${answer}`) ? answer : '[role="option"]:last-of-type'}`)
+      browser.click(`${card} ${browser.count(`${card} ${answer}`) ? answer : '[data-action="ask-write-answer"]'}`)
       return undefined
     }, () => 'the field of the written answer never took the focus')
     browser.evaluate(`document.querySelector('[data-slot="ask-body"]').scrollTop = 0`)
