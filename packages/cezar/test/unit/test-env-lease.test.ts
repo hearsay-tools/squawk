@@ -149,6 +149,7 @@ for (const begin of ['BEGIN IMMEDIATE', 'BEGIN EXCLUSIVE']) {
       try {
         const waiting = acquireTestEnvLease(root);
         other.exec('COMMIT');
+        await assert.doesNotReject(waiting);
         const lease = await waiting;
         await assert.rejects(acquireTestEnvLease(root, { timeoutMs: 20 }), /timed out waiting for test environment held by/);
         lease.release();
@@ -175,7 +176,7 @@ test('a release blocked by a locked database completes while its process lives o
     const other = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
     try {
       other.exec('BEGIN IMMEDIATE');
-      lease.release();
+      assert.doesNotThrow(() => lease.release());
       assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 1);
       other.exec('COMMIT');
       const next = await acquireTestEnvLease(root);
