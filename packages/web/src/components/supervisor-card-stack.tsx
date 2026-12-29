@@ -250,7 +250,9 @@ export function useCardControls({
   const noteChanged = useCallback((cardId: string) => setChanged((prev) => ({ ...prev, [cardId]: true })), [])
   const clearChanged = useCallback((cardId: string) => setChanged((prev) => withoutKey(prev, cardId)), [])
 
-  const { engineDraftStore, getValues, setFieldValue } = useCardForm(run.id, clearChanged, tower)
+  const { engineDraftStore, getValues, setFieldValue, clearDraft } = useCardForm({
+    run, projectId, hostId, clearChanged, tower, thread: !host?.inlineDecision,
+  })
 
   const clearInFlight = (cardId: string) => setInFlight((prev) => withoutKey(prev, cardId))
   const clearError = (cardId: string) => setErrors((prev) => withoutKey(prev, cardId))
@@ -280,7 +282,7 @@ export function useCardControls({
     const originRunId = run.id
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, updatedAt: readUpdatedAt, ...(values !== undefined ? { values } : {}) })
-      tower?.clear()
+      clearDraft(card.id)
       if (activeRunIdRef.current !== originRunId) return undefined
       settleCard(card.id)
       toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
@@ -314,7 +316,7 @@ export function useCardControls({
     const originRunId = run.id
     try {
       await dismissMutation.mutateAsync(card.id)
-      tower?.clear()
+      clearDraft(card.id)
       if (activeRunIdRef.current !== originRunId) return
       settleCard(card.id)
     } catch (error) {
@@ -562,6 +564,7 @@ function CardLinkPill({ link }: { link: { href: string; label: string } | undefi
 function cardArticleAttrs(card: SupervisorCard, viewId: string, busy: boolean) {
   return {
     'data-slot': 'supervisor-card',
+    'data-persisted-draft': '',
     'data-card-id': card.id,
     'data-card-kind': card.kind,
     'data-card-view': viewId,

@@ -164,8 +164,8 @@ function TaskLaunchOpen({
       compactFeedback
       allowAttachments={false}
       showSend={false}
-      // The agent's prefilled text is the card's own; only an edit of it is input a reload would lose.
-      draftPersisted={textValue(values, TASK_FIELD) === (task.defaultValue ?? '')}
+      // The card's page store reports edits to the reload guard, even after this editor unmounts.
+      draftPersisted
       externalError={error}
       autocompleteSkills={false}
       value={textValue(values, TASK_FIELD)}

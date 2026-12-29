@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
@@ -76,6 +77,31 @@ function queryRead(key: readonly unknown[], data: unknown): Lookup | undefined {
   return undefined
 }
 
+type Prune = (lookup: Lookup, manual?: boolean) => void
+const observers = new WeakMap<QueryClient, Set<Prune>>()
+
+/** Only successful reads can retire a draft. Undefined means the read cannot speak for this run. */
+export function observeDecisionRuns(client: QueryClient, listener: Prune) {
+  // Each index sync has one snapshot callback. Register it once for both stores.
+  const existing = observers.get(client)
+  if (existing) {
+    existing.add(listener)
+    return
+  }
+  const listeners = new Set([listener])
+  observers.set(client, listeners)
+  const prune: Prune = (lookup, manual) => listeners.forEach(fn => fn(lookup, manual))
+  runsIndexSync(client).onSnapshot(index => prune(workspaceRead(index)))
+  hostsRunsIndexSync(client).onSnapshot(index => prune(hostsRead(index)))
+  client.getQueryCache().subscribe(event => {
+    if (event.type !== 'updated' || event.action.type !== 'success') return
+    const { queryKey, state: { data } } = event.query
+    if (!data) return
+    const lookup = queryRead(queryKey, data)
+    if (lookup) prune(lookup, event.action.manual)
+  })
+}
+
 /** Follow successful project and workspace reads even when Tower is no longer mounted. */
 const useStore = pageDraftStore(client => {
   const store = createRunDraftStore(empty, draft => draft.edited || draft.text.trim() !== '')
@@ -97,15 +123,7 @@ const useStore = pageDraftStore(client => {
       else if (closed) store.drop('tower', key)
     }
   }
-  runsIndexSync(client).onSnapshot(index => prune(workspaceRead(index)))
-  hostsRunsIndexSync(client).onSnapshot(index => prune(hostsRead(index)))
-  client.getQueryCache().subscribe(event => {
-    if (event.type !== 'updated' || event.action.type !== 'success') return
-    const { queryKey, state: { data } } = event.query
-    if (!data) return
-    const lookup = queryRead(queryKey, data)
-    if (lookup) prune(lookup, event.action.manual)
-  })
+  observeDecisionRuns(client, prune)
   /** Until the last release, a read that closes the decision does not take the text from the user. */
   const hold = (key: string) => {
     const inUse = held.get(key) ?? { holders: 0, closed: false }
