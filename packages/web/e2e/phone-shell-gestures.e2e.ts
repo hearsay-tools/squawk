@@ -99,6 +99,29 @@ const edgeSwipeDid = `({ dialogs: document.querySelectorAll('[role="dialog"]').l
 const hint = `document.querySelector('[data-slot="station-swipe"]')`
 const station = (name: string) => `/p/${project}/${name}`
 
+async function expectIgnoredEdgeDrag(dx: number, dy: number, steps?: number, timing?: { stepMs: number; inputGapMs: number }) {
+  await openList('dark')
+  let held: unknown
+  await browser.touchDrag(path({ x: 3, y: inMain(320).y }, dx, dy, steps), {
+    ...timing,
+    // Let the last move render before sampling. Release resets the hint, and a fling
+    // can show the bubble without ever crossing the distance threshold.
+    whileHeld: () => {
+      held = waitForSettledSample(browser, `(() => {
+        const edge = document.querySelector('[data-slot="edge-swipe"]')
+        const bubble = edge?.firstElementChild
+        return {
+          opacity: bubble ? getComputedStyle(bubble).opacity : null,
+          past: edge?.hasAttribute('data-past'),
+          station: ${hint} !== null,
+        }
+      })()`)
+    },
+  })
+  expect(held).toEqual({ opacity: '0', past: false, station: false })
+  expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: station('finished') })
+}
+
 describe('phone shell gestures', () => {
   it('crosses In flight both ways and swipes over a decision without opening its task', async () => {
     await openList('dark')
@@ -159,19 +182,15 @@ describe('phone shell gestures', () => {
   })
 
   it.each([
-    { how: 'a long swipe', run: () => browser.touchDrag(path({ x: 3, y: inMain(320).y }, 140, 6)) },
+    { how: 'a long swipe', run: () => expectIgnoredEdgeDrag(140, 6) },
     // 60px in four moves 16ms apart by their input stamps: a fling.
-    { how: 'a short fast fling', run: () => browser.touchDrag(path({ x: 3, y: inMain(320).y }, 60, 2, 4), { stepMs: 120, inputGapMs: 16 }) },
+    { how: 'a short fast fling', run: () => expectIgnoredEdgeDrag(60, 2, 4, { stepMs: 120, inputGapMs: 16 }) },
   ])('does nothing on $how from the left edge of a list screen', async ({ run }) => {
-    await openList('dark')
     await run()
-    expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: `/p/${project}/finished` })
   })
 
   it('leaves a vertical scroll that starts at the edge alone', async () => {
-    await openList('dark')
-    await browser.touchDrag(path({ x: 3, y: inMain(320).y }, 4, -120))
-    expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: `/p/${project}/finished` })
+    await expectIgnoredEdgeDrag(4, -120)
   })
 
   it('goes back with a left-edge swipe on a pushed task screen, only in standalone mode', async () => {
