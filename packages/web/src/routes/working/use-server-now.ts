@@ -17,7 +17,8 @@ function nextTick(flights: readonly Flight[], now: number): number {
 }
 
 /** A client-built unavailable snapshot can reuse the last server time. Do not reset its offset. */
-export function useServerNow(generatedAt: string | undefined, receivedAt: number, flights: readonly Flight[] = []): number {
+export function useServerNow(generatedAt: string | undefined, receivedAt: number, flights: readonly Flight[] = [],
+  countdownTick?: (flights: readonly Flight[], now: number) => number): number {
   const [sample, setSample] = React.useState(() => Date.now())
   const [clock, setClock] = React.useState<{ generatedAt?: string; offset: number }>({ offset: 0 })
   if (isServerTime(generatedAt) && generatedAt !== clock.generatedAt && receivedAt !== 0) {
@@ -29,7 +30,8 @@ export function useServerNow(generatedAt: string | undefined, receivedAt: number
     if (isCockpitE2e()) return
     let timer: ReturnType<typeof setTimeout>
     const schedule = (time: number) => {
-      const due = time + nextTick(flights, time + clock.offset)
+      const serverTime = time + clock.offset
+      const due = time + Math.min(nextTick(flights, serverTime), countdownTick?.(flights, serverTime) ?? Infinity)
       timer = setTimeout(() => {
         const tick = Date.now()
         setSample(tick)
@@ -38,6 +40,6 @@ export function useServerNow(generatedAt: string | undefined, receivedAt: number
     }
     schedule(sample)
     return () => clearTimeout(timer)
-  }, [sample, clock.offset, flights])
+  }, [sample, clock.offset, flights, countdownTick])
   return now
 }
