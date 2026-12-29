@@ -12,6 +12,7 @@ import {
   WorkspaceConflicts, WorkspaceDetails, WorkspaceSection, showsWorkspace, useSectionDisclosure, useSessionActivity,
   type RunReferenceFacts, type SectionKey, type SessionActivity,
 } from './run-activity-dock'
+import { runActionFlags } from './run-actions'
 import { ActivityFactContext } from './run-activity-row'
 import { useAgentIdentity } from './run-agent-identity'
 import { CapacityNote, hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
@@ -151,7 +152,8 @@ function Rows({ run, thread, currentThread, currentComplete, ...scope }: ColumnP
   const resume = useResumeInTerminal(run)
   const onResume = () => resume.mutate()
   const conflicts = activity.conflicts.length ? <WorkspaceConflicts conflicts={activity.conflicts} /> : null
-  const workspace = showsWorkspace(run, scope.hasReferences) ? <>{conflicts}<WorkspaceDetails run={run} onResume={onResume} column /></> : null
+  const workspace = showsWorkspace(run, scope.hasReferences) || runActionFlags(run).terminal
+    ? <>{conflicts}<WorkspaceDetails run={run} onResume={onResume} column /></> : null
   const sections: Record<SectionKey, ReactNode> = {
     status: <StatusSection run={run} activity={activity} {...disclosure('status')} />,
     workflow: <WorkflowSection run={run} desktop={false} {...disclosure('workflow')} />,

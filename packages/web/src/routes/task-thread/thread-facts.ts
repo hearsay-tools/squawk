@@ -2,6 +2,7 @@ import type { ApiRun, ReferenceStatus } from '@open-mercato/cezar-api-client'
 import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
+import { worktreeRemoved } from './preview/preview-state'
 import { span } from '../activity/activity-format'
 import { shortAge, withAgo } from '@/lib/format'
 import { prNumber, taskReferences, type TaskReference } from '@/lib/tasks-table'
@@ -22,14 +23,16 @@ export function stageFor(run: ApiRun, tasks: readonly ActivityRun[]): TaskStage 
   return root?.workers.find(worker => worker.runId === run.id)?.stage
 }
 
-/** An owned workspace descriptor alone can be an intent, before git created the directory. */
-export function hadWorktree(run: ApiRun): boolean {
+/** The launch writes both the descriptor and run.startedAt before git creates the directory. */
+export function worktreeState(run: ApiRun): 'none' | 'present' | 'removed' {
   const worker = run.delegation?.role === 'worker' ? run.delegation : undefined
-  const removed = run.worktreeReclaimedAt || worker?.destroy
-  if (!run.worktreePath && !removed && !run.startedAt) return false
-  if (worker) return ownsDirectory(worker.workspace)
-  if (run.workspace) return run.workspace.kind === 'owned'
-  return run.worktree !== false && Boolean(run.worktreePath || removed || run.branch)
+  const owned = worker ? ownsDirectory(worker.workspace) : run.workspace ? run.workspace.kind === 'owned' : run.worktree !== false
+  if (!owned || run.delegation?.role === 'invalid') return 'none'
+  if (run.worktreePath) return worktreeRemoved(run) ? 'removed' : 'present'
+  if (run.worktreeReclaimedAt || worker?.destroy?.phase === 'complete') return 'removed'
+  // Legacy removal cleared both path and branch. Match taskWorkspaceOf for plain tasks.
+  if (!worker && !run.workspace) return run.status === 'queued' ? 'none' : 'removed'
+  return run.worktreeSetup || run.diffStat || run.steps.some(step => step.startedAt) ? 'removed' : 'none'
 }
 
 type Pr = { number: number; status?: ReferenceStatus | undefined }
@@ -47,7 +50,7 @@ function branchFact(run: ApiRun, repoBase: string | undefined): FactRow | undefi
   const url = run.pullRequestUrl
   if (url) pullRequests.push({ number: Number(prNumber(url)), source: 'created', url })
   const prs = taskReferences({ pullRequests }, repoBase)
-  if (!hadWorktree(run) && !prs.length) return undefined
+  if (worktreeState(run) === 'none' && !prs.length) return undefined
   const stat = run.diffStat
   const changes = stat && `${stat.files} ${stat.files === 1 ? 'file' : 'files'} changed${stat.repointed ? ' on another branch' : ''}`
   return { key: 'workspace', prs, changes }

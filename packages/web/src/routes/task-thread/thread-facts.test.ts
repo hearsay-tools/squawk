@@ -69,7 +69,8 @@ describe('The facts', () => {
       workspace: { kind: 'owned-isolated', branch: 'child', ownerRunId: 'child', resourceId: 'child', path: '/child', baselineSha: 'a'.repeat(40) },
     } })
     expect(rows(task).map(item => item.key)).toEqual(['stage', 'usage'])
-    expect(rows({ ...task, startedAt }).map(item => item.key)).toEqual(['stage', 'workspace', 'usage'])
+    expect(rows({ ...task, startedAt }).map(item => item.key)).toEqual(['stage', 'usage'])
+    expect(rows({ ...task, startedAt, worktreePath: '/child' }).map(item => item.key)).toEqual(['stage', 'workspace', 'usage'])
   })
 
   it.each([[68, '1h 8m'], [420, '7h'], [7200, '5d']] as const)('uses compact words for %i minutes left', (minutes, text) => {

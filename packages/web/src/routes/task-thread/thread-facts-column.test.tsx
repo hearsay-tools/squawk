@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeRunEvent, makeRunRecord, makeStepState, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { makeRunEvent, makeRunRecord, makeStepState, RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makePrWait, makeWorkerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -27,6 +27,14 @@ vi.mock('@/lib/capabilities', async importOriginal => ({ ...await importOriginal
 vi.mock('@/api/live-resources', async importOriginal => ({ ...await importOriginal<typeof import('@/api/live-resources')>(), useQueueReason: live.reason }))
 
 const active = makeRunRecord({ status: RUN_STATUS.running, startedAt: iso(-60_000), steps: [makeStepState({ name: 'Write notes' })], branch: 'notes', baseBranch: 'main', worktreePath: '/work', costUsd: 1.24 })
+const owned = { kind: 'owned', resourceId: active.id, path: '/work', branch: 'notes' } as const
+const worker = {
+  role: 'worker', permissions: [], parentRunId: 'parent',
+  workspace: { ...owned, kind: 'owned-isolated', ownerRunId: active.id, baselineSha: 'a'.repeat(40) },
+} satisfies ApiRun['delegation']
+const shared = { ...worker, workspace: { kind: 'shared', hostRunId: 'parent', ownerRunId: 'parent', resourceId: 'parent', path: '/work', baselineSha: worker.workspace.baselineSha } } satisfies ApiRun['delegation']
+const startedStep = makeStepState({ startedAt: iso(-30_000), sessionId: 'notes' })
+const resumable = { status: RUN_STATUS.done, steps: [startedStep], cliResumeCommand: 'claude --resume notes' }
 const other = { ...active, id: 'another-task' }
 const data = snapshot(project({ tasks: [run({ runId: active.id, stage: taskStageSchema.enum.build }), run({ runId: other.id, stage: taskStageSchema.enum.verify })] }))
 const commits: string[] = []
@@ -199,10 +207,7 @@ describe('Task facts beside the conversation', () => {
 
   it('opens Waits for both a wait action and the worker update still owed', async () => {
     const pr = makePrWait()
-    show({ ...active, delegation: {
-      role: 'worker', permissions: [], parentRunId: 'parent',
-      workspace: { kind: 'owned-isolated', ownerRunId: active.id, resourceId: active.id, path: '/work', branch: 'notes', baselineSha: 'a'.repeat(40) },
-    }, waits: [makeWorkerWait({ phase: WAIT_PHASE.resolved }), pr], waitDisplay: {
+    show({ ...active, delegation: worker, waits: [makeWorkerWait({ phase: WAIT_PHASE.resolved }), pr], waitDisplay: {
       open: [{ id: pr.id, waitId: pr.id, kind: WAIT_KIND.pr, icon: WAIT_KIND.pr, slot: 'ci-wait-status', label: 'PR checks',
         actions: [{ id: 'stop-watching', label: 'Stop watching PR' }] }], settled: [],
     } })
@@ -212,8 +217,52 @@ describe('Task facts beside the conversation', () => {
     expect(await screen.findByRole('menuitem', { name: 'Stop watching PR' })).toBeTruthy()
   })
 
+  const cases: [string, Partial<ApiRun>, 'none' | 'present' | 'removed'][] = [
+    ['queued legacy task', { status: RUN_STATUS.queued, startedAt: undefined }, 'none'],
+    ['requeued legacy task', { status: RUN_STATUS.queued }, 'none'],
+    ['started legacy task', {}, 'removed'],
+    ['finished legacy task', { status: RUN_STATUS.done, startedAt: undefined, finishedAt: iso(0) }, 'removed'],
+    ['owned launch before creation', { workspace: owned }, 'none'],
+    ['worker launch before creation', { delegation: worker }, 'none'],
+    ['creation failed before a step began', { workspace: owned, status: RUN_STATUS.failed,
+      steps: [makeStepState({ status: STEP_STATUS.failed, iterations: 0, finishedAt: iso(0), error: 'worktree creation failed' })] }, 'none'],
+    // oxlint-disable-next-line cez/test-enum-literal -- Worktree setup has its own lifecycle, independent of run and step status.
+    ['owned after setup', { workspace: owned, worktreeSetup: { status: 'done', startedAt: iso(-30_000) } }, 'removed'],
+    ['owned after a step', { workspace: owned, steps: [startedStep] }, 'removed'],
+    ['owned with recorded changes', { workspace: owned, diffStat: { adds: 3, dels: 0, files: 1 } }, 'removed'],
+    ['worker cleanup in progress', { delegation: { ...worker, destroy: { requestedAt: iso(0), phase: 'cleaning', remaining: ['worktree'] } }, worktreePath: '/work' }, 'present'],
+    ['worker cleanup complete', { delegation: { ...worker, destroy: { requestedAt: iso(0), phase: 'complete', remaining: [] } }, worktreePath: '/work' }, 'removed'],
+    ['worker cleanup without a path', { delegation: { ...worker, destroy: { requestedAt: iso(0), phase: 'complete', remaining: [] } } }, 'removed'],
+    ['reclaimed', { workspace: owned, worktreePath: '/work', worktreeReclaimedAt: iso(0) }, 'removed'],
+    ['restored', { workspace: owned, worktreePath: '/work' }, 'present'],
+    ['unknown delegation', { delegation: { role: 'invalid' } }, 'none'],
+    ['legacy project task', { worktree: false }, 'none'],
+    ['resumable project task', { ...resumable, workspace: { kind: 'project' } }, 'none'],
+    ['project session without a copyable command', { ...resumable, cliResumeCommand: undefined, worktree: false }, 'none'],
+    ['resumable shared worker', { ...resumable, delegation: shared, worktreePath: '/work' }, 'none'],
+  ]
+  it.each(cases)('uses the same worktree state for Branch and its details: %s', async (_label, fields, state) => {
+    const task = { ...active, worktreePath: undefined, branch: undefined, steps: [], ...fields }
+    const update = show(task)
+    expect(Boolean(row('workspace'))).toBe(state !== 'none')
+    if (state === 'none' && task.steps[0]?.sessionId) {
+      fireEvent.click(row('usage')!)
+      expect(screen.queryByText('Worktree removed')).toBeNull()
+      expect(screen.queryByText('Copy worktree path')).toBeNull()
+      expect(Boolean(screen.queryByText('Copy resume command'))).toBe(Boolean(task.cliResumeCommand))
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Open in…' }), { key: 'Enter' })
+      expect(await screen.findByRole('menuitem', { name: 'Terminal (resume session)' })).toBeTruthy()
+      return
+    }
+    // A created PR makes the same details reachable even when the folder was never created.
+    if (state === 'none') update({ ...task, pullRequestUrl: 'https://github.com/acme/app/pull/42' })
+    fireEvent.click(row('workspace')!)
+    expect(Boolean(screen.queryByText('Worktree removed'))).toBe(state === 'removed')
+    expect(Boolean(screen.queryByText('Copy worktree path'))).toBe(state === 'present')
+  })
+
   it('keeps the path and tools until removal of an owned worktree completes', () => {
-    const owner: ApiRun = { ...active, status: RUN_STATUS.done, workspace: { kind: 'owned', resourceId: active.id, path: '/work', branch: 'notes' } }
+    const owner: ApiRun = { ...active, status: RUN_STATUS.done, workspace: owned, steps: [startedStep] }
     const update = show({ ...owner, workspaceRemoval: { mode: 'remove', requestedAt: iso(0) } })
     fireEvent.click(row('workspace')!)
     expect(screen.getByText('/work')).toBeTruthy()

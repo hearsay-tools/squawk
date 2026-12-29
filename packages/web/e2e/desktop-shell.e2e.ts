@@ -304,6 +304,22 @@ describe('task facts beside Session', () => {
     waitForFacts(false)
   })
 
+  it('keeps keyboard focus on Activity across both width changes', () => {
+    openThread('closed', 1155)
+    waitForFacts(false)
+    browser.evaluate(`document.querySelector('${ACTIVITY}').focus()`)
+    const focused = `document.activeElement === document.querySelector('${ACTIVITY}')`
+    browser.waitForFunction(focused)
+    browser.setViewport(1156, 900)
+    waitForFacts(true)
+    expect(browser.evaluate(focused)).toBe(true)
+    browser.setViewport(1155, 900)
+    waitForFacts(false)
+    expect(browser.evaluate(focused)).toBe(true)
+    browser.press('Enter')
+    dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: ACTIVITY })
+  })
+
   it('measures the thread without the task list or New task panel', () => {
     openThread('closed', 1280)
     waitForFacts(true)
@@ -322,7 +338,8 @@ describe('task facts beside Session', () => {
     openThread('open', 1440)
     waitForFacts(true)
     expect(browser.evaluate(`document.querySelector('${ACTIVITY}').getAttribute('aria-controls') === document.querySelector('${FACTS}').id`)).toBe(true)
-    browser.waitForFunction(`(() => { const button = document.querySelector('${FACTS} button'); button.focus(); return document.activeElement === button })()`)
+    browser.evaluate(`document.querySelector('${FACTS} button').focus()`)
+    browser.waitForFunction(`document.activeElement === document.querySelector('${FACTS} button')`)
     browser.press(']')
     waitForFacts(false)
     expect(browser.waitForValue(`document.activeElement === document.querySelector('${ACTIVITY}')`)).toBe(true)

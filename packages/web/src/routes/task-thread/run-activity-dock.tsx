@@ -29,8 +29,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 import { activityAgentPath } from './activity-route'
 import { AgentList } from './agents-dock'
-import { hadWorktree } from './thread-facts'
-import { worktreeRemoved } from './preview/preview-state'
+import { worktreeState } from './thread-facts'
 import { PlanList, planCounts } from './plan-dock'
 import { collectSubagents, subagentCounts } from './subagent-dock'
 import { PAUSED_INK, StepRail, activeStepIndex, railSteps, stepGlyph, stepGlyphWord } from './step-rail'
@@ -654,17 +653,19 @@ export function WorkspaceConflicts({ conflicts }: { conflicts: number[] }) {
 /** The Workspace section's body: cleanup state, linked references, branch, worktree and tools. */
 export function WorkspaceDetails({ run, onResume, column }: { run: ApiRun; onResume: () => void; column?: boolean | undefined }) {
   const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
-  const removed = column && hadWorktree(run) && worktreeRemoved(run)
+  const state = column ? worktreeState(run) : undefined
+  // A shared path is not this task's folder. Keep the session actions and references.
+  const toolsRun = state === 'none' && run.worktreePath ? { ...run, worktreePath: undefined } : run
   return (
     <div className="flex min-w-0 flex-col gap-3 text-[13px] text-muted-foreground">
       {cleanup ? <Cleanup state={cleanup} /> : null}
       <LinkedReferences run={run} />
       {run.branch ? <DetailLine label="Branch"><BranchCopy branch={run.branch} /></DetailLine> : null}
       {column && run.baseBranch ? <DetailLine label="Base"><span className="break-all font-mono text-[12px]">{run.baseBranch}</span></DetailLine> : null}
-      {removed ? <span>Worktree removed</span> : run.worktreePath ? (
-        <DetailLine label="Worktree"><span className="min-w-0 break-all font-mono text-[12px] text-foreground">{run.worktreePath}</span></DetailLine>
+      {state === 'removed' ? <span>Worktree removed</span> : toolsRun.worktreePath ? (
+        <DetailLine label="Worktree"><span className="min-w-0 break-all font-mono text-[12px] text-foreground">{toolsRun.worktreePath}</span></DetailLine>
       ) : null}
-      {!removed ? <WorkspaceTools run={run} canResume={runActionFlags(run).terminal} onResume={onResume} /> : null}
+      {state !== 'removed' ? <WorkspaceTools run={toolsRun} canResume={runActionFlags(run).terminal} onResume={onResume} /> : null}
     </div>
   )
 }

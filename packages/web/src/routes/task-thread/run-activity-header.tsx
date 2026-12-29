@@ -173,6 +173,17 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, status: 
  */
 export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, open, interactive = true } = props
+  // The popover wraps the button; the column does not. Remember focus before React
+  // detaches the old trigger and restore it only to its interactive replacement.
+  const triggerRef = useMemo(() => {
+    if (!interactive) return undefined
+    let focused = false
+    return (button: HTMLButtonElement | null) => {
+      if (!button) return
+      if (focused && document.activeElement === document.body) button.focus({ preventScroll: true })
+      return () => { focused = document.activeElement === button }
+    }
+  }, [interactive])
   const right = useContext(ThreadRightContext)
   const full = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
   const facts = right.facts ? { ...full, activeStepName: undefined, shownStepName: undefined, workerCount: 0, cost: undefined } : full
@@ -212,6 +223,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
 
   const button = (
     <button
+      ref={triggerRef}
       type="button"
       data-slot="run-activity-trigger"
       aria-label={label}

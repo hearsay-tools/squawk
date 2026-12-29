@@ -179,6 +179,28 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     localStorage.removeItem(THREAD_FACTS_KEY)
   })
 
+  it('keeps focus on Activity through both mode changes, but never takes it from another control', () => {
+    const run = makeRun()
+    const thread = reduceThread([])
+    const view = (control: 'toggle' | 'popover') => wrap(
+      <ThreadRightContext.Provider value={{ facts: false, control }}>
+        <input aria-label="Reply" />
+        <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={vi.fn()} />
+      </ThreadRightContext.Provider>,
+    )
+    const { rerender } = render(view('popover'))
+    const trigger = () => screen.getByRole('button', { name: /Session activity/ })
+    trigger().focus()
+    rerender(view('toggle'))
+    expect(document.activeElement).toBe(trigger())
+    rerender(view('popover'))
+    expect(document.activeElement).toBe(trigger())
+    const reply = screen.getByRole('textbox')
+    reply.focus()
+    rerender(view('toggle'))
+    expect(document.activeElement).toBe(reply)
+  })
+
   it('reports Incomplete on a done run with a failed step', () => {
     const thread = reduceThread([])
     render(wrap(
