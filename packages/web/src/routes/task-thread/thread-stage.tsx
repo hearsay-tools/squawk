@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { onlineManager } from '@tanstack/react-query'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -20,7 +21,8 @@ export function ThreadStageScope({ run, children }: { run: ApiRun | undefined; c
   const online = useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline())
   const watching = useRef<string | null>(null)
   const eligible = run ? canShowStage(run) : watching.current === projectId
-  const enabled = facts && online && Boolean(projectId) && available === 'available' && eligible
+  const serverOffline = useServerOffline()
+  const enabled = facts && !serverOffline && online && Boolean(projectId) && available === 'available' && eligible
   const feed = useActivityLive({ kind: 'project', projectId: projectId ?? '' }, enabled)
   // The infinite-lived query may have a snapshot from before a disconnect or a closed column. Wait for this
   // subscription's first answer, not for a re-render of a cached answer from the last one.
