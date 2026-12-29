@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { compileScreen, compileScreenStyle } from '../../cezar/scripts/build-plugin-screens.mjs'
 import { AgentBrowser } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
+import { clickStartTask } from './control-ready'
 import { pollFor } from './poll'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 import { waitForSettledSample } from './visual-ready'
@@ -221,7 +222,7 @@ it.each([{ width: 360, theme: 'dark' }, { width: 360, theme: 'light' }, { width:
   browser.waitForFunction(`document.querySelectorAll('${switches}').length === 2`)
   expect(checked()).toEqual(['true', 'true'])
   browser.fill('textarea[aria-label="Describe a task for the agent"]', 'Ship it')
-  browser.click('button[aria-label="Start task"]')
+  clickStartTask(browser)
   const body = browser.waitForValue(`window.requests.find(request => request.method === 'POST' && request.path.endsWith('/runs'))?.body`) as Record<string, unknown>
   expect(body).toMatchObject({ archiveWhenDone: true, autoMergePr: true })
 }, 120_000)
@@ -288,7 +289,7 @@ it.each(['light', 'dark'])('creates a task with workers off, then turns workers 
   assertLayout()
   browser.screenshotElement('[data-slot="task-access-controls"]', resolve(artifacts, `task-access-new-${theme}-360.png`))
   browser.fill('textarea[aria-label="Describe a task for the agent"]', 'Ship it')
-  browser.click('button[aria-label="Start task"]')
+  clickStartTask(browser)
   const body = browser.waitForValue(`window.requests.find(request => request.method === 'POST' && request.path.endsWith('/runs'))?.body`) as Record<string, unknown>
   expect(body).toMatchObject({ allowWorkers: false })
   expect(body).not.toHaveProperty('allowMessaging')
