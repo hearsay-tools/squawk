@@ -883,6 +883,23 @@ describe('TaskQuickList', () => {
       expect(location()).toBe(`/tasks/${to}`)
     })
 
+    it.each([
+      { from: 'work', keys: 'jk', to: 'work' },
+      { from: 'ask', keys: 'jk', to: 'ask' },
+      { from: 'ask', keys: 'jj', to: 'done' },
+      { from: 'done', keys: 'kk', to: 'ask' },
+      { from: 'work', keys: 'jj', to: 'done', atEnd: true },
+      { from: 'work', keys: 'kk', to: 'ask', atEnd: true },
+    ])('$keys from $from opens $to before the list redraws', ({ from, keys, to, atEnd }) => {
+      renderList({ runs: runs(), currentRunId: from }, `/tasks/${from}`)
+      // Hold the router render until both keydowns have reached the same list.
+      act(() => {
+        expect(press(keys.charAt(0))).toBe(false)
+        expect(press(keys.charAt(1))).toBe(Boolean(atEnd))
+      })
+      expect(location()).toBe(`/tasks/${to}`)
+    })
+
     it.each([{ key: 'j', from: 'done' }, { key: 'k', from: 'ask' }])('$key does nothing past the end of the list, at $from', ({ key, from }) => {
       renderList({ runs: runs(), currentRunId: from })
       press(key)
