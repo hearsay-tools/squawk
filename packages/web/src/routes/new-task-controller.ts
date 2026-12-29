@@ -523,10 +523,12 @@ export function usePromptTemplates(input: {
   draftText: string
   item: NewTaskItem | null
   submissionPending: RefObject<boolean>
+  /** A pressed start waits (`useHeldStart`). */
+  holding: RefObject<boolean>
   edits: RefObject<UserEdits>
   update: DraftUpdate
 }) {
-  const { uiState, source, sourcesReady, draftText, item, submissionPending, edits, update } = input
+  const { uiState, source, sourcesReady, draftText, item, submissionPending, holding, edits, update } = input
   const promptTemplates = uiState.data?.promptTemplates
   const templates = useMemo(
     () => normalizePromptTemplates(promptTemplates),
@@ -540,7 +542,7 @@ export function usePromptTemplates(input: {
     // Wait for the pickers' data: before it lands `source` is still a provisional guess, and
     // auto-applying against it would flash text in for a skill the user may not end up on.
     // An answer that lands late changes no text of the user. The next choice of a skill can.
-    if (!sourcesReady || submissionPending.current || edits.current.textAfterSource) return
+    if (!sourcesReady || submissionPending.current || holding.current || edits.current.textAfterSource) return
     const resolved = resolveAutoApply(draftTextRef.current, autoAppliedRef.current, autoText, item ? githubTaskRef(item) : '')
     autoAppliedRef.current = resolved.applied
     if (resolved.text !== draftTextRef.current) update({ text: resolved.text }, false)
@@ -1123,19 +1125,25 @@ export function useHeldStart(input: {
   const { contentKey } = form
   const panel = useNewTaskPanelNavigation()
   const [held, setHeld] = useState<{ sent: SentTask; shown: string; checkedOut: string | undefined } | null>(null)
+  /** The same fact for the effects that run after the one below in the same commit. */
+  const holding = useRef(false)
   /** Why the last held start did not go out. It stays while the user types on, until the next press. */
   const [notice, setNotice] = useState<string | null>(null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
   // The default base, when no base branch is saved. Its first answer changes nothing that the user chose; another checkout does.
   const checkedOut = input.repo?.baseBranch ? undefined : input.repo?.info?.branch
-  const cancel = (reason: string) => {
+  const drop = () => {
+    holding.current = false
     setHeld(null)
+  }
+  const cancel = (reason: string) => {
+    drop()
     setNotice(reason)
   }
   useEffect(() => {
     if (held === null) return
-    if (panel?.shows(input.surface, form.projectId, form.item) === false) return setHeld(null)
+    if (panel?.shows(input.surface, form.projectId, form.item) === false) return drop()
     if (!input.providersReady) return cancel(input.unavailableReason)
     if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel(FORM_CHANGED)
     if (checkedOut !== held.checkedOut) {
@@ -1146,7 +1154,7 @@ export function useHeldStart(input: {
       return cancel(`The workflows did not load, so nothing started. ${workflows.error.message}`)
     }
     if (!ready) return
-    setHeld(null)
+    drop()
     input.submit()
   })
   const onSubmit = () => {
@@ -1155,16 +1163,18 @@ export function useHeldStart(input: {
     if (workflows.isError) void workflows.refetch()
     // Dictation can edit and submit in one event: the stored draft has the edit, this render does not.
     const text = taskText(form.item, readDraft(form.id).text)
+    holding.current = true
     setHeld({ sent: sentTask(form, { text, images: [], plan: null }), shown, checkedOut })
   }
   const waiting = `${input.planFirst ? 'Planning' : 'Your task'} starts when the form has loaded. Change or close the form to cancel.`
   return {
     hold: ready ? undefined : { waiting: held === null ? null : waiting, onSubmit },
+    holding,
     notice,
     /** The user changed a setting that is saved outside the draft. */
     changed: () => { if (held !== null) cancel(FORM_CHANGED) },
     release: () => {
-      setHeld(null)
+      drop()
       setNotice(null)
     },
   }

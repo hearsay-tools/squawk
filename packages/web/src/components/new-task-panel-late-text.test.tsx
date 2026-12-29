@@ -379,6 +379,42 @@ describe('a start before the answer', () => {
     expect(starts().map(({ body }) => body)).toMatchObject([{ task: REFERENCE, steps: [{ skill: 'om-fix' }] }])
   })
 
+  it.each([['uiState', 'agentProfiles'], ['agentProfiles', 'uiState']] as const)('takes no template while it waits, when %s lands before %s', async (first, second) => {
+    const answers = { uiState: heldJson(ASSIGNED), agentProfiles: heldJson(ACCOUNTS) }
+    serve({ scoped: true, projects: PROJECTS, uiState: answers.uiState.fetch, agentProfiles: answers.agentProfiles.fetch })
+    localStorage.setItem('cez-new-task-draft:acme:items', JSON.stringify({ text: '', source: OM_FIX, runner: 'claude', agentProfile: 'klaudiusz', draftVersion: 2 }))
+    await open()
+    openItem('acme', ITEM)
+    await ready()
+    start()
+    const value = { uiState: ASSIGNED, agentProfiles: ACCOUNTS }[first]
+    answers[first].release()
+    await waitFor(() => expect(client.getQueryCache().getAll().some(({ state }) => JSON.stringify(state.data) === JSON.stringify(value))).toBe(true))
+    await settle()
+    expect([isWaiting(), textarea().value]).toEqual([true, REFERENCE])
+    answers[second].release()
+    await startedAndClosed()
+    expect(starts().map(({ body }) => body)).toMatchObject([{ task: REFERENCE, agentProfile: 'klaudiusz' }])
+  })
+
+  it('is cancelled by another skill while it waits for the account, and the skill brings its template', async () => {
+    const accounts = heldJson(ACCOUNTS)
+    serve({ scoped: true, projects: PROJECTS, uiState: ASSIGNED, agentProfiles: accounts.fetch })
+    localStorage.setItem('cez-new-task-draft:acme:items', JSON.stringify({ text: '', runner: 'claude', agentProfile: 'klaudiusz', draftVersion: 2 }))
+    await open()
+    openItem('acme', ITEM)
+    await ready()
+    await pickerReady()
+    start()
+    expect(isWaiting()).toBe(true)
+    await pick('om-fix')
+    await waitFor(() => expect(textarea().value).toContain(TEMPLATE))
+    expect(status()).toBe(CHANGED)
+    accounts.release()
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it('shows and starts the saved workflow', async () => {
     saveDraft({ source: { source: 'workflow', ref: 'fix-and-verify' } })
     const release = hold('workflows')
