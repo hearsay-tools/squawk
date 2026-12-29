@@ -254,18 +254,19 @@ describe('selection and control states (#171)', () => {
       browser.goto(`${baseUrl}/p/${project}/tasks/one`)
       browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="false"]') !== null`)
       applyContrastQaVariant(browser, variant)
-      const ink = (state: string) => waitForSettledSample<string>(browser, `(() => {
-        const icon = document.querySelector('${toggle}${state} svg')
-        return icon && getComputedStyle(icon).color
-      })()`)
+      const iconInk = (hovered: boolean) => {
+        const color = waitForSettledSample<string>(browser, `getComputedStyle(document.querySelector('${toggle} svg')).color`)
+        expect(colorSample(`document.querySelector('${toggle}').matches(':hover')`)).toBe(hovered)
+        return color
+      }
       hoverVisiblePoint(browser, toggle)
-      const off = ink(':hover')
+      const off = iconInk(true)
       browser.click(toggle)
       browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="true"]') !== null`)
       hoverVisiblePoint(browser, toggle)
-      const on = ink(':hover')
+      const on = iconInk(true)
       browser.moveTo(0, 0)
-      const pressed = ink(':not(:hover)')
+      const pressed = iconInk(false)
       browser.click(toggle)
       browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="false"]') !== null`)
       expect(on).toBe(pressed)
