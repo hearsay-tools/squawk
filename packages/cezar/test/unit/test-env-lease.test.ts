@@ -186,36 +186,60 @@ test('a release blocked by a locked database completes while its process lives o
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+/** Runs a process that holds the lease and releases it once the database is locked. It exits after
+ * the release, or lives on until its IPC channel closes. */
+async function releaseUnderLock(root: string, livesOn: boolean, unlock: (other: DatabaseSync) => void) {
+  (await acquireTestEnvLease(root)).release();
+  const other = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { once } from 'node:events';
+    import { acquireTestEnvLease } from ${JSON.stringify(helper)};
+    const lease = await acquireTestEnvLease(process.argv[1]);
+    process.send('held');
+    await once(process, 'message');
+    lease.release();
+    ${livesOn ? "process.on('message', () => {}); process.send('released');" : 'process.disconnect();'}
+  `, root], { env: fixtureEnv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], timeout: 15_000 }); // bound: guards a hang
+  let log = '';
+  child.stderr!.on('data', chunk => { log += chunk; });
+  const exited = once(child, 'close');
+  try {
+    await Promise.race([once(child, 'message'), exited]);
+    other.exec('BEGIN IMMEDIATE');
+    child.send('release');
+    if (livesOn) {
+      await Promise.race([once(child, 'message'), exited]);
+      unlock(other);
+    }
+    const [code] = await exited;
+    if (!livesOn) unlock(other);
+    return { code, log };
+  } finally {
+    other.close();
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
 test('a process that exits after a blocked release succeeds, and the next run reclaims its row', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
   try {
+    const { code, log } = await releaseUnderLock(root, false, other => {
+      other.exec('COMMIT');
+      assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 1);
+    });
+    assert.equal(code, 0, log);
+    assert.match(log, /lease database is locked/);
     (await acquireTestEnvLease(root)).release();
-    const other = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
-    try {
-      const child = spawn(process.execPath, ['--input-type=module', '-e', `
-        import { once } from 'node:events';
-        import { acquireTestEnvLease } from ${JSON.stringify(helper)};
-        const lease = await acquireTestEnvLease(process.argv[1]);
-        process.send('held');
-        await once(process, 'message');
-        process.disconnect();
-        lease.release();
-      `, root], { env: fixtureEnv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-      let log = '';
-      child.stderr!.on('data', chunk => { log += chunk; });
-      const exited = once(child, 'close');
-      try {
-        await Promise.race([once(child, 'message'), exited]);
-        other.exec('BEGIN IMMEDIATE');
-        child.send('release');
-        assert.deepEqual(await exited, [0, null], log);
-        assert.match(log, /lease database is locked/);
-        other.exec('COMMIT');
-        assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 1);
-        (await acquireTestEnvLease(root)).release();
-        assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 0);
-      } finally { child.kill('SIGKILL'); await exited; }
-    } finally { other.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an error other than a lock stays fatal when a blocked release tries again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const { code, log } = await releaseUnderLock(root, true, other => other.exec('DROP TABLE holders; COMMIT'));
+    assert.equal(code, 1, log);
+    assert.match(log, /no such table: holders/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

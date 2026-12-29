@@ -279,23 +279,18 @@ function deleteHolder(db, id) {
 }
 
 /** Delete our row and close. A locked database is tried again until this process exits; after
- * that the next run reclaims the row. The timer never keeps the process alive. */
-function releaseHolder(db, id) {
+ * that the next run reclaims the row. The timer never keeps the process alive.
+ */
+function releaseHolder(db, id, retrying = false) {
   try { deleteHolder(db, id); }
   catch (error) {
     if (!isBusy(error)) { db.close(); throw error; }
-    console.error('[test-env] the lease database is locked; releasing the environment in the background');
-    // A retry must not block the event loop of a long-lived host.
-    db.exec('PRAGMA busy_timeout=0');
-    const retry = () => setTimeout(() => {
-      try { deleteHolder(db, id); }
-      catch (cause) {
-        if (isBusy(cause)) { retry(); return; }
-        console.error(`[test-env] cannot release the environment: ${cause.message}`);
-      }
-      db.close();
-    }, 100).unref();
-    retry();
+    if (!retrying) {
+      console.error('[test-env] the lease database is locked; releasing the environment in the background');
+      // A retry must not block the event loop of a long-lived host.
+      db.exec('PRAGMA busy_timeout=0');
+    }
+    setTimeout(() => releaseHolder(db, id, true), 100).unref();
     return;
   }
   db.close();
