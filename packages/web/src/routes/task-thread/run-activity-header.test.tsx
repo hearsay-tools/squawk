@@ -182,22 +182,22 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
   it('keeps focus on Activity through both mode changes, but never takes it from another control', () => {
     const run = makeRun()
     const thread = reduceThread([])
-    const view = (control: 'toggle' | 'popover') => wrap(
-      <ThreadRightContext.Provider value={{ facts: false, control }}>
+    const view = (width: number) => wrap(
+      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width, choice: 'closed' })}>
         <input aria-label="Reply" />
         <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={vi.fn()} />
       </ThreadRightContext.Provider>,
     )
-    const { rerender } = render(view('popover'))
+    const { rerender } = render(view(1155))
     const trigger = () => screen.getByRole('button', { name: /Session activity/ })
     trigger().focus()
-    rerender(view('toggle'))
+    rerender(view(1156))
     expect(document.activeElement).toBe(trigger())
-    rerender(view('popover'))
+    rerender(view(1155))
     expect(document.activeElement).toBe(trigger())
     const reply = screen.getByRole('textbox')
     reply.focus()
-    rerender(view('toggle'))
+    rerender(view(1156))
     expect(document.activeElement).toBe(reply)
   })
 
