@@ -2,6 +2,7 @@ import { createContext } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
+import { useDecisionTarget, type Evidence } from './decision-target'
 import { useDecisionHistory } from './decision-history'
 
 /** Keep the identities, not a count. A stale page may omit one open card while another settles. */
@@ -29,8 +30,10 @@ export const DecisionPane = createContext<ReturnType<typeof useDecisionPane> | n
 
 export function useDecisionPane(session: string, wide: boolean, saved: boolean, run: ApiRun | undefined, revision: number) {
   const history = useDecisionHistory(session, wide, saved)
-  function open(to: string) {
-    if (wide && run) history.open(to, decisions(run, new Set()).pending)
+  const { target, go, revealed } = useDecisionTarget()
+  function open(next: Evidence) {
+    if (wide && run) go(next, () => history.open(next.to, decisions(run, new Set()).pending))
   }
-  return { ...history, open, wide, revision, session }
+  const state = history.expired ? 'expired' as const : history.visit ? 'live' as const : undefined
+  return { ...history, state, open, wide, revision, session, target, go, revealed }
 }

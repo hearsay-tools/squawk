@@ -1,3 +1,4 @@
+import { DecisionLinks } from '@/routes/task-thread/decision-links'
 import { useStartDecisionWrite } from '@/lib/decision-write'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
@@ -161,14 +162,14 @@ export function useSupervisorCardStack({ run, projectId, hostId, host: source }:
   const target = useCardPanelSlot(key)
   const { fold, select } = useColumnActions(column ? tab : undefined, dock.clickTab)
   const panel = tab ? (
-    <CardDockPanel
+    <DecisionLinks run={run}><CardDockPanel
       panelDomId={sel.panelDomId!} activeTabDomId={sel.activeTabDomId} tab={tab}
       run={run} host={host} tabs={tabs} fold={fold}
-    >{target.slot}</CardDockPanel>
+    >{target.slot}</CardDockPanel></DecisionLinks>
   ) : null
   const form = tab ? target.portal(
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <CardBody key={key} {...{ tab, run, projectId, compact, host, totalItemCount, renderCard }} />
+      <DecisionLinks run={run}><CardBody key={key} {...{ tab, run, projectId, compact, host, totalItemCount, renderCard }} /></DecisionLinks>
     </CardEngineDraftContext.Provider>,
   ) : null
   const messages = notices.length ? <CardResumeNotices

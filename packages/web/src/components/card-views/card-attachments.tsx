@@ -10,7 +10,7 @@ import { ZoomableImage } from '@/components/zoomable-image'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
-import { TaskLink } from '@/routes/task-thread/task-link'
+import { DecisionTaskLink } from '@/routes/task-thread/decision-links'
 import { CardViewErrorBoundary } from './error-boundary'
 
 /**
@@ -117,7 +117,7 @@ function ImageAttachment({ artifact, alt, projectId }: { artifact: CardArtifactR
           className="max-h-80 max-w-full rounded-lg border border-border object-contain"
         />
       )}
-      <figcaption className="text-xs wrap-anywhere"><TaskLink internal href={file.href}>{alt}</TaskLink></figcaption>
+      <figcaption className="text-xs wrap-anywhere"><DecisionTaskLink internal href={file.href}>{alt}</DecisionTaskLink></figcaption>
     </figure>
   )
 }
@@ -126,7 +126,7 @@ function ArtifactAttachment({ artifact, label, projectId }: { artifact: CardArti
   const file = useAttachedArtifact(artifact, projectId)
   if (file.state === 'gone') return <Gone label={label} />
   if (file.state === 'unread') return <Unread label={label} retry={file.retry} />
-  return <p className="text-[13px] wrap-anywhere"><TaskLink internal href={file.href}>{label}</TaskLink></p>
+  return <p className="text-[13px] wrap-anywhere"><DecisionTaskLink internal href={file.href}>{label}</DecisionTaskLink></p>
 }
 
 function TableAttachment({ columns, rows }: { columns: readonly string[]; rows: readonly (readonly string[])[] }) {

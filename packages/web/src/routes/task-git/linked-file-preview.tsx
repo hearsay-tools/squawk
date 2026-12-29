@@ -1,3 +1,4 @@
+import { DecisionPane } from '../task-thread/preview/decision-pane'
 import { useContext, useMemo } from 'react'
 import { useLocation } from 'react-router'
 import { useArtifact, useFileLink } from '@/api/queries'
@@ -8,6 +9,11 @@ import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { TaskFileContext } from '../task-thread/file-links'
 import { ArtifactVersionControls, useArtifactVersions } from './artifact-version-controls'
 import { FileEntryView, FilePreview, formatDisplayFilePath } from './file-preview'
+
+function ThreadFallback() {
+  const thread = useContext(DecisionPane)?.target?.thread
+  return thread ? <a href={thread} rel="noopener noreferrer" target="_blank" className="block py-2 text-sm text-link-foreground underline">Open thread on GitHub</a> : null
+}
 
 export function LinkedFilePreview({
   runId,
@@ -39,10 +45,10 @@ export function LinkedFilePreview({
     ? { runId, ...parentContext, basePath: data.path } : null, [data, parentContext, runId])
   if (!path && !artifactId) return <FilePreview runId={runId} path={null} className="min-w-0 flex-1" />
   if (query.isPending) return <p role="status" className="p-4">Loading file…</p>
-  if (query.isError) return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>Could not load this file</h2><p className="wrap-anywhere text-sm">{query.error.message}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></section>
-  if (!data) return <p role="alert" className="p-4">No file data was returned.</p>
+  if (query.isError) return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>Could not load this file</h2><p className="wrap-anywhere text-sm">{query.error.message}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button><ThreadFallback /></section>
+  if (!data) return <p role="alert" className="p-4">No file data was returned.<ThreadFallback /></p>
   const displayPath = formatDisplayFilePath(data.path, worktreePath, path)
-  if (data.type !== 'file') return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>{data.type === 'unpublished' ? 'File not published' : 'Cannot preview this file'}</h2><p className="wrap-anywhere py-2 font-mono text-xs">{displayPath}</p><p className="text-sm">{data.reason}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></section>
+  if (data.type !== 'file') return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>{data.type === 'unpublished' ? 'File not published' : 'Cannot preview this file'}</h2><p className="wrap-anywhere py-2 font-mono text-xs">{displayPath}</p><p className="text-sm">{data.reason}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button><ThreadFallback /></section>
   const selectVersion = (nextId: string) => {
     if (onSelectArtifact) { onSelectArtifact(nextId); return }
     writeQuery(current => {

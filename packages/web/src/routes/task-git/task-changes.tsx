@@ -1,26 +1,27 @@
-import { useActiveProjectId } from '@/lib/project-router'
+import { DecisionPane } from '../task-thread/preview/decision-pane'
+import { filesPath } from '../task-thread/decision-links'
+import { useTaskDiff, type StoredDiffState } from './task-diff'
+import { useNavigate, useActiveProjectId } from '@/lib/project-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, runResultVersion, useHealth, useProjectForge, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
-import type { ApiRun, ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
+import { queryKeys, useHealth, useProjectForge, useRepo, useRun, type useRunChanges } from '@/api/queries'
+import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode, type DiffProps } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
-import { isWorktreeRemovedResult, StoredDiffBanner } from '@/components/stored-diff-banner'
+import { StoredDiffBanner } from '@/components/stored-diff-banner'
 import { toast } from '@/components/ui/toaster'
 import { gitActionPolicy, type GitActionId } from '@/lib/git-actions'
-import { diffStatFromChanges, splitUnifiedDiff } from '@/lib/unified-diff'
 import { useIsDesktop } from '@/lib/use-desktop'
 
-import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { addLineNote } from '../task-thread/line-notes'
 import { lastSessionId } from '../task-thread/run-actions'
 import { showsReviewGate } from '../task-thread/review-gate'
@@ -65,7 +66,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
   // Draft PR reads the task's own project forge, not health's boot-project one (hearsay-tools/squawk#4684).
   const projectForge = useProjectForge()
   // Poll while the run is active so writes appear as the agent makes them.
-  const changes = useRunChanges(run.id, engineOwnsRun(run))
+  const { changes, changesRefused, stored, files: loadedFiles } = useTaskDiff(run)
   const desktop = useIsDesktop()
 
   const [mode, setMode] = useState<DiffMode>('unified')
@@ -110,8 +111,6 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
       onError(error)
     },
   })
-  const changesRefused = isChangesRefused(changes)
-  const stored = useStoredDiffFallback(run, changesRefused)
 
   const bar = gitActionPolicy({
     run,
@@ -148,7 +147,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
     }
   }
 
-  const files = stored.available ? stored.files : (changes.data?.files ?? [])
+  const files = loadedFiles ?? []
   const stat = stored.available ? stored.stat : changes.data?.stat
   const hasMarkdown = useMemo(() => files.some(canPreviewMarkdown), [files])
 
@@ -198,17 +197,14 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
 }) {
   const health = useHealth()
   const projectId = useActiveProjectId()
-  const changes = useRunChanges(run.id, engineOwnsRun(run))
+  const { changes, changesRefused, stored, files: loadedFiles } = useTaskDiff(run)
   // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
   // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
   const openImage = useMutation({
     mutationFn: (path: string) => openRunFileInApp(run.id, path),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
-  const changesRefused = isChangesRefused(changes)
-  const stored = useStoredDiffFallback(run, changesRefused)
-  const files = stored.available ? stored.files : (changes.data?.files ?? [])
-  const loadedFiles = stored.available ? stored.files : changes.data?.files
+  const files = loadedFiles ?? []
   const tree = useMemo(() => buildFileTree(files), [files])
   const selected = useSelectedFile(run.id)
   const diffRef = useRevealSelectedFile(run.id, 'changes', loadedFiles)
@@ -231,6 +227,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
       revealRef.current = null
     }
   }, [revealRef, files, run.id, diffRef])
+  useRevealEvidence(revealRef, changes.isPending || changes.isFetching || stored.pending, changes.isError && !stored.available)
 
   return (
     <>
@@ -273,42 +270,18 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
   )
 }
 
-interface StoredDiffState {
-  pending: boolean
-  available: boolean
-  observedAt: string | undefined
-  headSha: string | undefined
-  truncated: boolean
-  worktreeRemoved: boolean
-  workspaceDeleted: boolean
-  files: ChangedFile[]
-  stat: DiffStat | undefined
-}
-
-function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
-  const version = runResultVersion(run)
-  const result = useRunResult(run.id, { includeDiff: true, enabled, version })
-  const data = enabled ? result.data : undefined
-  const patch = data?.diff.state === 'available' ? data.diff.patch : undefined
-  const available = patch !== undefined
-  const files = useMemo(() => (patch ? splitUnifiedDiff(patch) : []), [patch])
-  const stat = useMemo(() => (available && files.length > 0 ? diffStatFromChanges(files) : undefined), [available, files])
-  return {
-    pending: enabled && result.isPending,
-    available,
-    observedAt: data?.observedAt,
-    headSha: data?.head.sha,
-    truncated: data?.diff.state === 'available' ? data.diff.truncated || Boolean(data.diff.patchTruncated) : false,
-    worktreeRemoved: data ? isWorktreeRemovedResult(data) : false,
-    workspaceDeleted: data?.workspace.state === 'deleted',
-    files,
-    stat,
-  }
-}
-
-/** A 409 from /changes is an answer, not an outage: "no worktree — …" (or a git failure). */
-function isChangesRefused(changes: ReturnType<typeof useRunChanges>): boolean {
-  return changes.isError && changes.error instanceof ApiError && changes.error.status === 409
+/** The first click often precedes the pane, the live read and the stored patch. Wait for
+ * those, then let the same lazy diff handle as the conversation reveal the selection. */
+function useRevealEvidence(ref: { current: ((path: string) => boolean) | null } | undefined, waiting: boolean, failed: boolean) {
+  const pane = useContext(DecisionPane)
+  const navigate = useNavigate()
+  useEffect(() => {
+    const target = pane?.target
+    if (!pane || !target?.path || !ref?.current || waiting) return
+    if (!failed && ref.current(target.path)) return pane.revealed()
+    const to = filesPath(pane.session, target.path)
+    pane.go({ ...target, to }, () => void navigate(to, { replace: true }))
+  }, [pane, ref, waiting, failed, navigate])
 }
 
 function ChangesState({ changes, changesRefused, stored, fileCount, children }: {

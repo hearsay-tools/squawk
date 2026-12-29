@@ -1,7 +1,7 @@
 // @vitest-environment jsdom -- browser navigation with one live task layout
 import { useContext, useEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -14,6 +14,8 @@ import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { freshDecisionRun } from '@/lib/thread-card-drafts'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import type { ThreadAsk } from '../thread-state'
+import { stripProjectPrefix } from '@/lib/project-router'
+import { PreviewSplit } from './preview-split'
 import { PaneNavigation, VisitContext } from './decision-history'
 import { DecisionPane, useDecisionPane } from './decision-pane'
 import { useDecisionSettlement } from './decision-settlement'
@@ -30,11 +32,12 @@ const card: SupervisorCard = {
 }
 const run: ApiRun = { ...record, cards: [card] }
 const empty: ApiRun = { ...record, cards: [] }
-const ask: ThreadAsk = { kind: 'ask', id: 'pick', askSeq: 2, resolved: false,
+const ask: ThreadAsk = { kind: 'ask', id: 'pick', context: 'See [proof](proof.ts)', askSeq: 2, resolved: false,
   questions: [{ header: 'Scope', question: 'Where?', options: [{ label: 'Here' }, { label: 'There' }] }],
 }
 const session = '/tasks/one'
 const changes = `${session}/changes`
+const origin = vi.fn()
 const send = vi.fn<() => Promise<string | undefined>>()
 interface Props { detail?: ApiRun; wide?: boolean; saved?: boolean; question?: boolean; loading?: boolean; revision?: number }
 
@@ -44,24 +47,25 @@ function Content({ detail = run, question, loading }: Props) {
   const { pathname, state } = useLocation()
   useDecisionSettlement(detail, question ? ask : undefined, Boolean(loading))
   const page = pathname.endsWith('/needs-you')
+  const side = pane.visit ? page ? 'needs-you' : 'changes' : null
   return <>
-    <output>{pathname}{pane.visit ? ' beside' : ''}</output>
+    <output>{stripProjectPrefix(pathname)}{pane.visit ? ' beside' : ''}</output>
     <code>{JSON.stringify(state)}</code>
-    <button onClick={() => pane.open(changes)}>Evidence</button>
+    <button onClick={() => pane.open({ to: changes })}>Evidence</button>
     <button onClick={pane.close}>Close</button>
     <button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button>
     <Link to="/tasks/two">Next task</Link><Link to={`${session}/files`}>Conversation</Link>
     <PaneNavigation><Link to={`${session}/overview`}>Overview</Link></PaneNavigation>
-    {question && <SupervisorCardStack key={String(page)} run={detail} host={{
-      ask, replyDelivery: { mode: 'live', isPending: false, send },
+    {question && <PreviewSplit kind={side} percent={40} setPercent={vi.fn()}><SupervisorCardStack key={String(page)} run={detail} projectId="demo" host={{
+      ask, onShowOrigin: origin, replyDelivery: { mode: 'live', isPending: false, send },
       needsYou: page ? { key: 'page', cardId: null, clear: vi.fn() } : undefined,
-    }} />}
+    }} /></PreviewSplit>}
   </>
 }
 
 function Layout(props: Props) {
   const { pathname } = useLocation()
-  const root = pathname.split('/').slice(0, 3).join('/')
+  const root = stripProjectPrefix(pathname).split('/').slice(0, 3).join('/')
   const pane = useDecisionPane(root, props.wide ?? true, props.saved ?? false, props.detail ?? run, props.revision ?? 0)
   useEffect(() => { if (pane.expired) pane.close() }, [pane.expired, pane.close])
   return <DecisionPane.Provider value={pane}>
@@ -72,7 +76,10 @@ function Layout(props: Props) {
 function show(props: Props = {}, path = session, state: unknown = null) {
   const client = createQueryClient()
   const view = (input: Props) => <MemoryRouter basename="/h/remote" initialEntries={[{ pathname: `/h/remote${path}`, state }]}>
-    <QueryClientProvider client={client}><Layout {...input} /></QueryClientProvider>
+    <QueryClientProvider client={client}><Routes>
+      <Route path="/p/:projectId/tasks/:id/*" element={<Layout {...input} />} />
+      <Route path="*" element={<Layout {...input} />} />
+    </Routes></QueryClientProvider>
   </MemoryRouter>
   const { rerender } = render(view(props))
   return (input: Props) => rerender(view(input))
@@ -84,6 +91,7 @@ const marker = () => JSON.parse(document.querySelector('code')!.textContent!) as
 afterEach(() => {
   cleanup()
   resetCardDockMemoryForTests()
+  origin.mockReset()
   send.mockReset()
   read.mockReset()
 })
@@ -181,10 +189,10 @@ it('holds a transcript-only question with the pane open, even without a wait', (
 it('sends a standalone answer on whole Needs you, keeps a refusal beside evidence, then closes on acceptance', async () => {
   let finish!: (message: string) => void
   send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValueOnce(undefined)
-  show({ detail: { ...empty, waits: [openQuestionWait()] }, question: true }, `${session}/needs-you`)
+  show({ detail: { ...empty, waits: [openQuestionWait()] }, question: true }, `/p/demo${session}/needs-you`)
   const choose = () => fireEvent.click(screen.getByRole('option', { name: /Here/ }))
   choose()
-  click('Evidence')
+  fireEvent.click(screen.getByRole('link', { name: 'proof' }))
   expect(here()).toBe(`${changes} beside`)
   choose()
   expect(send).toHaveBeenCalledTimes(1)
@@ -195,4 +203,19 @@ it('sends a standalone answer on whole Needs you, keeps a refusal beside evidenc
   await waitFor(() => expect(here()).toBe(session))
   expect(send).toHaveBeenCalledTimes(2)
   expect(read).not.toHaveBeenCalled()
+})
+
+it('Where asked scrolls without navigation and Show context stays in the visit through the next tab', () => {
+  show({ detail: { ...empty, waits: [openQuestionWait()] }, question: true })
+  expect(screen.queryByRole('button', { name: 'Show where it was asked' })).toBeNull()
+  click('Evidence')
+  const visit = marker()
+  fireEvent.click(screen.getByRole('button', { name: 'Show where it was asked' }))
+  expect(origin).toHaveBeenCalledOnce()
+  expect(here()).toBe(`${changes} beside`)
+  click('Show context')
+  expect(here()).toBe(`${session}/needs-you beside`)
+  click('Overview')
+  expect(marker()).toEqual(visit)
+  expect(here()).toBe(`${session}/overview beside`)
 })

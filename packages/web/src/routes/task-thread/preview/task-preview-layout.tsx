@@ -108,12 +108,12 @@ export function TaskPreviewLayout() {
   const taskTabs = useCockpitTaskTabs(id ?? '', artifactId)
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const { items, available: needsYou } = needsYouState(run.data, run.isError)
-  const route = taskRouteTab(location.pathname)
+  const routed = taskRouteTab(location.pathname)
   const report = taskTabs.hasArtifact
   const sessionPath = `/tasks/${id ?? ''}`
   const evidence = useDecisionPane(sessionPath, wide, prefs.sidePane, run.data, run.dataUpdatedAt)
-  const visit = evidence.expired ? 'expired' : evidence.visit ? 'live' : undefined
-  const page = deriveTaskPage({ visit, route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
+  const route = routed === 'reader' && evidence.target ? 'report' : routed
+  const page = deriveTaskPage({ visit: evidence.state, route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
   const { layout, right } = useThreadRight(page)
   useRememberThread(run, page, projectId, id)
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).

@@ -1,3 +1,4 @@
+import { useSplitPaneKind } from './preview/preview-split'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -652,6 +653,7 @@ function OpenPendingAsk({
   hasOptionsDelivery: boolean
   sendLabel: string | undefined
 }) {
+  const beside = useSplitPaneKind() !== null
   const hasComment = state.additionalComment.trim() !== ''
   return (
     <>
@@ -663,7 +665,7 @@ function OpenPendingAsk({
         stepLabel={stepLabel}
         contextHref={contextHref}
         attachmentCount={attachmentCount}
-        onShowOrigin={contextHref === undefined ? onShowOrigin : undefined}
+        onShowOrigin={beside || contextHref === undefined ? onShowOrigin : undefined}
         compact={compact}
         supervisorNotified={supervisorNotified}
       />

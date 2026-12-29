@@ -1,3 +1,4 @@
+import { DecisionTaskLink } from './decision-links'
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { memo, useContext, useMemo } from 'react'
 import {
@@ -329,7 +330,7 @@ export const Markdown = memo(function Markdown({
           if (sentAt && mention) return <TaskMention code={mention.code} sentAt={sentAt} inlineCode={mention.inlineCode} />
           // A snapshot has no live directory. Relative links cannot silently target the host.
           if (document && !fileContext && !/^(?:https?:|mailto:|#)/i.test(href ?? '')) return <span>{children}</span>
-          return <TaskLink href={href} internal={node !== undefined && rewrittenLinks.has(node)}>{children}</TaskLink>
+          return <DecisionTaskLink href={href} internal={node !== undefined && rewrittenLinks.has(node)}>{children}</DecisionTaskLink>
         } } : {}),
         ...(document ? { img: ({ src, alt }: { src?: unknown; alt?: string | undefined }) => {
           if (typeof src === 'string' && resolvedImages.has(src)) return <img src={src} alt={alt ?? ''} loading="lazy" />
