@@ -11,8 +11,9 @@ import {
 import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { HostState } from '@open-mercato/cezar-contract/hosts';
+import { projectsResponseSchema } from '@open-mercato/cezar-contract/projects';
 import { acquireCiResources } from '../../ci-wait/resources.ts';
 import { createRunner } from '../../core/runner-registry.ts';
 import { Home } from '../../home/home.ts';
@@ -27,6 +28,7 @@ import type { HostGatewaySupervisor } from './gateway.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost, getHostById } from './registry.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
+import { openTestWorkspaceSse } from './runs-index.testkit.ts';
 import { hostEntryFingerprint, type HostRuntimeSnapshot, type HostSupervisorManager } from './supervisor.ts';
 
 /** 1x1 transparent PNG bytes for testing inline raw image serving headers. */
@@ -146,6 +148,24 @@ async function waitListening(server: ReturnType<typeof startServer>): Promise<nu
     await new Promise<void>((resolve) => server.once('listening', resolve));
   }
   return (server.address() as AddressInfo).port;
+}
+
+/** Resolves when the server knows the `git` details of all its projects: a late `git` announces them. */
+export async function waitForProjectDetails(origin: string): Promise<void> {
+  const feed = await openTestWorkspaceSse(origin, false);
+  const pendingIds = async () => {
+    const response = await fetch(`${origin}/api/v1/projects`);
+    const { projects } = projectsResponseSchema.parse(await response.json());
+    return projects.filter((project) => project.detailsPending).map((project) => project.id);
+  };
+  try {
+    for (const id of await pendingIds()) {
+      await feed.waitFor((frame) => frame.event === 'project-updated' && JSON.parse(frame.data).id === id);
+    }
+    expect(await pendingIds(), 'projects without details after their project-updated event').toEqual([]);
+  } finally {
+    feed.close();
+  }
 }
 
 /** Shared resource manager for gateway unit and integration tests. */
@@ -365,6 +385,7 @@ export class GatewayTestRig {
 
     return {
       mainOrigin,
+      remoteOrigin: `http://127.0.0.1:${remotePort}`,
       gwBase: `${mainOrigin}/api/v1/hosts/remote-b/api/v1`,
       localProject,
       remoteProject,

@@ -19,7 +19,7 @@ import { registerBuiltInCardKinds } from '../../core/manual-card.ts';
 import { registerQuestionCardKind } from '../../core/question-card.ts';
 import { waitForRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
 import { isTerminalStatus } from '../../workflows/run/task-execution-ended.ts';
-import { GatewayTestRig, TINY_PNG, type RunView } from './gateway.testkit.ts';
+import { GatewayTestRig, TINY_PNG, waitForProjectDetails, type RunView } from './gateway.testkit.ts';
 
 const EXPECTED_GATEWAY_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
@@ -105,6 +105,7 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
 
       const {
         mainOrigin,
+        remoteOrigin,
         gwBase,
         localProject,
         remoteProject,
@@ -128,6 +129,8 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       expect(health.capabilities.settingsAdmin).toBe(false);
 
       // 2. GET /api/v1/hosts/projects returns local + remote projects with S1 field limits.
+      await waitForProjectDetails(mainOrigin);
+      await waitForProjectDetails(remoteOrigin);
       const hostsProjectsRes = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
       expect(hostsProjectsRes.status).toBe(200);
       const rawHostsProjects = await hostsProjectsRes.json() as { hosts: Array<Record<string, unknown>> };
