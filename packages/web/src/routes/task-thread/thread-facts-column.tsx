@@ -13,7 +13,7 @@ import {
   type RunReferenceFacts, type SectionKey, type SessionActivity,
 } from './run-activity-dock'
 import { runActionFlags } from './run-actions'
-import { ActivityFactContext } from './run-activity-row'
+import { ActivityFactContext, meterText } from './run-activity-row'
 import { useAgentIdentity } from './run-agent-identity'
 import { CapacityNote, hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
 import { statusLineText } from './run-status'
@@ -75,7 +75,7 @@ function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
     now: useNow(30_000), stage: stage === 'pending' ? undefined : stage, stagePending: stage === 'pending', repoBase,
     status: statusLineText(activity.line), waitDetails: hasWorkerWaitDetails(run),
     workers: workers.text, subagents: agentCounts(activity),
-    plan: complete && planCounts.total ? `${planCounts.done} of ${planCounts.total} complete` : undefined,
+    plan: complete && activity.planEntries.length ? meterText(planCounts.done, planCounts.total, true) : undefined,
     workflow: workflowText(run, data?.lines.length ?? 0),
   })
   return { rows, capacity: workers.capacity }

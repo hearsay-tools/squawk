@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRunEvent, makeRunRecord, makeStepState, RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makePrWait, makeWorkerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
-import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { PLAN_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
+import type { ApiRun, PlanEntry } from '@open-mercato/cezar-api-client'
 import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
@@ -38,13 +39,13 @@ const resumable = { status: RUN_STATUS.done, steps: [startedStep], cliResumeComm
 const other = { ...active, id: 'another-task' }
 const data = snapshot(project({ tasks: [run({ runId: active.id, stage: taskStageSchema.enum.build }), run({ runId: other.id, stage: taskStageSchema.enum.verify })] }))
 const commits: string[] = []
-const thread = reduceThread([
+const defaultThread = reduceThread([
   makeRunEvent({ type: 'turn.started', turnId: 'turn' }),
   makeRunEvent({ type: 'item.completed', item: { id: 'notes', kind: 'tool', name: 'Task', toolKind: 'task', title: 'Review notes', status: 'completed' } }),
   makeRunEvent({ type: 'plan.updated', entries: [{ content: 'Draft notes', status: 'completed' }] }),
 ])
 
-function show(task: ApiRun = active, complete = true, costs = true) {
+function show(task: ApiRun = active, complete = true, costs = true, thread = defaultThread) {
   const client = createQueryClient()
   client.setDefaultOptions({ queries: { retry: false, enabled: false } })
   seedRunners(client)
@@ -203,6 +204,20 @@ describe('Task facts beside the conversation', () => {
     fireEvent.click(row('usage')!)
     update()
     expect(row('usage')?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('keeps an entirely cancelled plan reachable with the desktop dock count but hides an empty plan', () => {
+    const plan = (entries: PlanEntry[]) => reduceThread([makeRunEvent({ type: 'plan.updated', entries })])
+    const status = PLAN_STATUSES.find(value => value === 'cancelled')!
+    const update = show(active, false, true, plan([{ content: 'Send notes', status }]))
+    expect(row('plan')).toBeNull()
+    update()
+    const button = screen.getByRole('button', { name: /Plan.*0 of 0 complete/ })
+    fireEvent.click(button)
+    expect(screen.getByText('Send notes').closest('li')?.dataset.status).toBe('cancelled')
+    update(null)
+    show(active, true, true, plan([]))
+    expect(row('plan')).toBeNull()
   })
 
   it('opens Waits for both a wait action and the worker update still owed', async () => {
