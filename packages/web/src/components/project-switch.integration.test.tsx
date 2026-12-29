@@ -14,6 +14,7 @@ import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { LastLocationController } from '@/components/last-location-controller'
 import { ProjectSwitchPanel } from '@/components/project-switch/project-switch-panel'
 import { useProjectSwitch } from '@/components/use-project-switch'
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { PROJECT_LOCATIONS_STORAGE_KEY } from '@/lib/last-location'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { automationsScreen, bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
@@ -106,9 +107,13 @@ function mount(path: string, { activity }: { activity?: boolean } = {}) {
 const link = (id: string) => document.querySelector<HTMLElement>(`[data-slot="switch-project"][data-project-id="${id}"] a`)!
 const href = (id: string) => link(id).getAttribute('href')
 
+function viewport(desktop: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: desktop && query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+}
+
 beforeEach(() => {
   localStorage.clear()
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  viewport(true)
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
 })
 afterEach(() => {
@@ -184,6 +189,28 @@ describe('switch intent', () => {
         third: remember('third', '/p/third/tasks/c'),
       }),
     )
+  })
+
+  it.each(['switch', 'palette'])('opens the project list from All projects on a phone via the %s', async (control) => {
+    viewport(false)
+    mount('/working')
+    expect(href('other')).toBe('/p/other/needs-you')
+    fireEvent.click(control === 'switch' ? link('other') : screen.getByRole('button', { name: 'palette other' }))
+    await waitFor(() => expect(at()).toBe('/p/other/needs-you'))
+    expect(pending.has('b')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    expect(at()).toBe('/working')
+  })
+
+  it('keeps the filtered GitHub list and ordinary pages on a phone', () => {
+    viewport(false)
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({
+      other: { ...remember('other', '/p/other/github/prs/9/changes'), search: '?filter=open', hash: '#diff' },
+      third: remember('third', '/p/third/working'),
+    }))
+    mount('/working')
+    expect(href('other')).toBe('/p/other/github/prs?filter=open')
+    expect(href('third')).toBe('/p/third/working')
   })
 
   const settle = (id: string) => act(async () => void pending.get(id)?.resolve())

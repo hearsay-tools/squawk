@@ -2,6 +2,8 @@ import * as React from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useHealth, useProjects } from '@/api/queries'
+import { pushedRouteList } from '@/components/nav-items'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { githubRepoBase } from '@/lib/tasks-table'
 import { useCockpitScreens, useSettingsSections, useNavigationItems } from '@/lib/capabilities'
 import { readStoredProjectLocation } from '@/lib/last-location'
@@ -39,6 +41,7 @@ export function useProjectSwitch(): {
 } {
   const matchRoute = React.useContext(ProjectRouteMatcherContext)
   if (matchRoute === null) throw new Error('useProjectSwitch needs a ProjectRouteMatcherContext provider (App provides matchProjectRoute)')
+  const listForDetail = useIsDesktop() ? undefined : pushedRouteList
   const registry = useProjects().data
   const health = useHealth().data
   const navigation = useNavigationItems()
@@ -63,15 +66,15 @@ export function useProjectSwitch(): {
     (projectId: string): ProjectSwitchTarget =>
       projectId === currentProjectId
         ? { href: currentHref, verify: false }
-        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, screens, settings, navigation }),
-    [registry, matchRoute, screens, settings, navigation, currentProjectId, currentHref],
+        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, screens, settings, navigation, listForDetail }),
+    [registry, matchRoute, screens, settings, navigation, listForDetail, currentProjectId, currentHref],
   )
   const go = React.useCallback(
     async (projectId: string) => {
       if (projectId === currentProjectId) return supersedeProjectSwitch()
-      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, screens, settings, navigation })
+      await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, screens, settings, navigation, listForDetail })
     },
-    [registry, repoBaseOf, matchRoute, screens, settings, navigation, currentProjectId],
+    [registry, repoBaseOf, matchRoute, screens, settings, navigation, listForDetail, currentProjectId],
   )
   return { target, go }
 }

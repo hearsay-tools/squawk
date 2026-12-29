@@ -1,3 +1,4 @@
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { bundledNavigation } from '@/test/navigation.testkit'
 import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import {
@@ -57,10 +58,10 @@ beforeEach(() => {
   localStorage.clear()
   document.documentElement.className = ''
   vi.stubGlobal('fetch', fetchMock)
-  // jsdom ships no matchMedia; the ThemeProvider needs one to resolve `system`.
+  // Desktop restores remembered task pages. Keep the system theme light.
   vi.stubGlobal(
     'matchMedia',
-    () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+    (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }),
   )
   // cmdk sizes its list with a ResizeObserver; jsdom has none and never resizes anything.
   vi.stubGlobal(
