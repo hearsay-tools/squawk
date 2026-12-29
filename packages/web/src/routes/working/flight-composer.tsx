@@ -40,7 +40,7 @@ function MessageField(props: {
   </>
 }
 
-/** Only a transport failure can extend a confirmed read. A cache entry from before
+/** Only a transport failure or a gateway outage can extend a confirmed read. A cache entry from before
  * this lock opened, a different id or a server refusal never authorizes the field. */
 function useConfirmedRun(detail: ReturnType<typeof useProjectRun>, id: string) {
   const offline = useServerOffline()
@@ -48,7 +48,8 @@ function useConfirmedRun(detail: ReturnType<typeof useProjectRun>, id: string) {
   const confirmed = useRef<ApiRun | undefined>(undefined)
   const lostRead = useRef<Error | null>(null)
   const matched = isFetchedAfterMount && data?.id === id
-  const unreachable = error instanceof ApiError && error.status === 0
+  // A proxy can answer for the lost server. A project refusal (including 503) still wins.
+  const unreachable = error instanceof ApiError && [0, 502, 504].includes(error.status)
   useLayoutEffect(() => {
     if (!matched || (error && !unreachable)) confirmed.current = undefined
     else if (isSuccess) confirmed.current = data

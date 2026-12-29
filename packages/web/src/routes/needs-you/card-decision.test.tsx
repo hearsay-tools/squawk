@@ -6,10 +6,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { activityQueryKey } from '@/api/activity-live'
+import { seedHealthCapabilities } from '@/test/capabilities.testkit'
+import { project, run, snapshot } from '../working/activity.testkit'
+import { NeedsYouPage } from './page'
 import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { deliverQueries } from '@/test/deliver-queries'
-import { jsonResponse } from '@/test/fetch-routes'
+import { installApiRoutes, jsonResponse, pendingResponse } from '@/test/fetch-routes'
 import { CardDecision, CardQuickAction } from './card-decision'
 
 const phase = cardPhaseSchema.enum
@@ -69,6 +74,32 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+it('shows the scope immediately after answering the last card on a narrow Tower, even during invalidation', async ({ onTestFinished }) => {
+  const task = { ...makeRunRecord({ id: 'r', status: RUN_STATUS.waiting, cards: [manual] }), cardUis: { [id]: checklist } }
+  const active = makeRunRecord({ id: 'active', status: RUN_STATUS.running })
+  const client = seedHealthCapabilities(createQueryClient())
+  const key = activityQueryKey({ kind: 'project', projectId: 'acme' })
+  client.setQueryData(key, snapshot(project({ projectId: 'acme', tasks: [run({ runId: active.id })] })))
+  const routes = installApiRoutes([
+    { path: base, respond: () => jsonResponse(task) },
+    { path: `${base}/cards/${id}/submit`, method: 'POST', respond: () => jsonResponse({
+      submitted: true, card: { ...manual, phase: phase.submitted }, resumed: true, delivered: true,
+    }) },
+    { path: /\/workspace\/activity/, respond: pendingResponse },
+  ])
+  onTestFinished(routes.restore)
+  const runs = [toRunSummary(task), toRunSummary(active)]
+  render(<MemoryRouter><QueryClientProvider client={client}>
+    <NeedsYouPage projects={[{ id: 'acme', name: 'Acme', runs }]} refresh={vi.fn()} />
+  </QueryClientProvider></MemoryRouter>)
+  const answer = await screen.findByRole('button', { name: /Done: Verify rollout/ })
+  expect(document.querySelector('[data-slot="tower-side"]')).toBeNull()
+  fireEvent.click(answer)
+  await screen.findByRole('heading', { name: 'Tasks in flight' })
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+  expect(document.querySelector('[data-slot="flight-mark"]')).toBeTruthy()
+})
 
 it('opens one checklist item without a strip, sibling or blocking dismissal', async () => {
   const row = mount({ ...manual }, checklist, 'open')

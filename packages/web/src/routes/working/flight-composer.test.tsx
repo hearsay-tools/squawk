@@ -176,17 +176,37 @@ it('retains the editor through failed reads, a failed send and recovery', async 
   check()
 })
 
-it('never enables a failed first read or a missing task from cache while offline', async () => {
+it.each([404, 503])('never trusts a failed first read or a refused task (%i) from cache while offline', async status => {
   const { client, draw, detail } = mount()
   client.setQueryData(detailKey, first)
   detail.mockRejectedValueOnce(new Error('offline'))
   render(draw([a], [a], true, true))
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   await field()
-  detail.mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  detail.mockResolvedValueOnce(Response.json({}, { status }))
   await act(async () => { await client.invalidateQueries({ queryKey: detailKey }) })
   await screen.findByRole('button', { name: 'Retry' })
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it.each([502, 504])('keeps the confirmed field and Stop on a gateway error (%i) only while lost', async status => {
+  const { client, draw, detail } = mount()
+  const view = render(draw())
+  const input = await field()
+  view.rerender(draw([a], [a], true, true))
+  detail.mockResolvedValueOnce(new Response('Gateway error', { status }))
+  await act(async () => { await client.invalidateQueries({ queryKey: detailKey }) })
+  expect(client.getQueryState(detailKey)?.status).toBe('error')
+  expect(await field()).toBe(input)
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+  view.rerender(draw())
+  await waitFor(() => expect(client.getQueryState(detailKey)?.status).toBe('success'))
+  expect(await field()).toBe(input)
+  detail.mockResolvedValueOnce(new Response('Gateway error', { status }))
+  await act(async () => { await client.invalidateQueries({ queryKey: detailKey }) })
+  await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
 })
 
 it('keeps the editor but does not stop a task it cannot read while offline', async () => {

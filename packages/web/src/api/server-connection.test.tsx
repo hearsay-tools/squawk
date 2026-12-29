@@ -1,8 +1,10 @@
+import { useContext } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { HostIndexStatusStrip } from '@/routes/global-tasks-states'
+import { ServerLostAtContext } from './server-connection'
 import { GlobalEventsProvider } from './global-events'
 
 const wire = vi.hoisted(() => ({ source: new EventTarget(), health: vi.fn(), remote: false }))
@@ -21,6 +23,10 @@ function delayedHealth() {
   return { promise, resolve }
 }
 
+function LastLoss() {
+  return <output>{useContext(ServerLostAtContext)}</output>
+}
+
 function mount(indexError?: string) {
   vi.useFakeTimers()
   wire.source = new EventTarget()
@@ -28,6 +34,7 @@ function mount(indexError?: string) {
   render(
     <QueryClientProvider client={client}>
       <GlobalEventsProvider>
+        <LastLoss />
         <HostOfflineBanner />
         <HostIndexStatusStrip entries={[]} error={indexError} />
       </GlobalEventsProvider>
@@ -68,6 +75,27 @@ it('gives server loss priority over remote host loss and restores the host warni
   await advance(3_000)
   expect(warning()).toBeNull()
   expect(screen.getByText('Retry')).toBeTruthy()
+})
+
+it('retains the first failed probe time until the next distinct outage', async () => {
+  wire.health.mockRejectedValueOnce(new TypeError('network')).mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce({ version: '1' }).mockRejectedValueOnce(new TypeError('network'))
+  mount()
+  const lostAt = () => Number(document.querySelector('output')!.textContent)
+  expect(lostAt()).toBe(0)
+  const start = Date.now()
+  wire.source.dispatchEvent(new Event('error'))
+  await advance(0)
+  expect(lostAt()).toBe(start)
+  await advance(3_000)
+  expect(warning()).toBeTruthy()
+  expect(lostAt()).toBe(start)
+  await advance(3_000)
+  expect(warning()).toBeNull()
+  expect(lostAt()).toBe(start)
+  wire.source.dispatchEvent(new Event('error'))
+  await advance(0)
+  expect(lostAt()).toBe(start + 6_000)
 })
 
 it('detects an outage without any workspace events and ignores late replies after pagehide', async () => {

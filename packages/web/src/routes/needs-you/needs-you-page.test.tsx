@@ -6,7 +6,7 @@ import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/car
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
-import { ServerOfflineContext } from '@/api/server-connection'
+import { ServerLostAtContext, ServerOfflineContext } from '@/api/server-connection'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, WorkspaceFlightCountContext, type StationPageContextValue } from '@/components/shell-contexts'
@@ -343,9 +343,9 @@ describe('Tower scope', () => {
     const runs = [runningTask(1), waitingTask(12, { waitingOn: {
       kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:12:00Z',
     } })]
-    const draw = (offline: boolean) => <MemoryRouter><ServerOfflineContext.Provider value={offline}>
+    const draw = (offline: boolean) => <MemoryRouter><ServerLostAtContext.Provider value={1}><ServerOfflineContext.Provider value={offline}>
       <NeedsYouPage workspace projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />
-    </ServerOfflineContext.Provider></MemoryRouter>
+    </ServerOfflineContext.Provider></ServerLostAtContext.Provider></MemoryRouter>
     live(match(runs))
     const view = render(draw(true))
     expect(screen.getByText('Last known')).toBeTruthy()
@@ -355,9 +355,44 @@ describe('Tower scope', () => {
     view.rerender(draw(false))
     expect(screen.queryByText('Last known')).toBeNull()
     expect(dotsOf('running')).toHaveLength(0)
-    activity.mockReturnValue({ data: snapshot(match(runs)), dataUpdatedAt: 1 })
+    activity.mockReturnValue({ data: snapshot(match(runs)), dataUpdatedAt: 2 })
     view.rerender(draw(false))
     expect(dotsOf('running')).toHaveLength(1)
+  })
+
+  const ready = { id: 'one', offline: false, lostAt: 0, updatedAt: 10, marks: 1 }
+  const lost = { ...ready, offline: true, lostAt: 20, marks: 0 }
+  const waiting = { ...lost, offline: false }
+  const fresh = { ...waiting, updatedAt: 21, marks: 1 }
+  const lostAgain = { ...lost, lostAt: 30, updatedAt: 21 }
+  it.each([
+    { order: 'ordinary remount', steps: [ready, null, ready] },
+    { order: 'remount after loss', steps: [ready, lost, null, waiting, fresh] },
+    { order: 'loss on another page', steps: [waiting, fresh] },
+    { order: 'loss before first read', steps: [{ ...lost, updatedAt: 0 }, { ...waiting, updatedAt: 0 }, fresh] },
+    { order: 'answer during loss', steps: [ready, lost, { ...lost, updatedAt: 21 }, fresh] },
+    { order: 'second loss', steps: [lost, fresh, lostAgain, { ...lostAgain, offline: false }, { ...fresh, lostAt: 30, updatedAt: 31 }] },
+    { order: 'project changes during and after loss', steps: [
+      lost, { ...lost, id: 'two', updatedAt: 21 }, { ...fresh, id: 'two' }, waiting, { ...fresh, updatedAt: 22 },
+    ] },
+  ])('draws the project scope only with a current answer: $order', ({ steps }) => {
+    const runs = [runningTask(1)]
+    const view = render(<></>)
+    for (const step of steps) {
+      if (!step) {
+        view.rerender(<></>)
+        continue
+      }
+      const { id, offline, lostAt, updatedAt, marks } = step
+      activity.mockReturnValue(updatedAt ? { data: snapshot(match(runs, id)), dataUpdatedAt: updatedAt } : { dataUpdatedAt: 0 })
+      view.rerender(<MemoryRouter><ServerLostAtContext.Provider value={lostAt}>
+        <ServerOfflineContext.Provider value={offline}>
+          <NeedsYouPage projects={[{ id, name: id, runs }]} refresh={vi.fn()} />
+        </ServerOfflineContext.Provider>
+      </ServerLostAtContext.Provider></MemoryRouter>)
+      expect(activity).toHaveBeenLastCalledWith({ kind: 'project', projectId: id }, true)
+      expect(dotsOf('running')).toHaveLength(marks)
+    }
   })
 
   it('keeps the task code on Next for duplicate titles on All projects', () => {
@@ -447,7 +482,7 @@ describe('Tower scope', () => {
     const publish = vi.fn()
     const draw = (offline: boolean) => <MemoryRouter initialEntries={['/needs-you']}>
       <WorkspaceFlightCountContext.Provider value={publish}><ServerOfflineContext.Provider value={offline}>
-        <Location /><WorkspaceNeedsYouRoute />
+        <ServerLostAtContext.Provider value={1}><Location /><WorkspaceNeedsYouRoute /></ServerLostAtContext.Provider>
       </ServerOfflineContext.Provider></WorkspaceFlightCountContext.Provider>
     </MemoryRouter>
     const view = render(draw(true))
@@ -457,7 +492,7 @@ describe('Tower scope', () => {
     view.rerender(draw(false))
     expectInFlight(1, 1)
     expect(publish).toHaveBeenLastCalledWith(2)
-    activity.mockReturnValue({ data, dataUpdatedAt: 1 })
+    activity.mockReturnValue({ data, dataUpdatedAt: 2 })
     view.rerender(draw(false))
     fireEvent.click(screen.getByRole('button', { name: /^Task 2 .*Holding/ }))
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()

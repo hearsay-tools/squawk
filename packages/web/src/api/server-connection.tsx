@@ -10,6 +10,8 @@ const SILENCE_MS = 20_000
 const RETRY_MS = 3_000
 const DEADLINE_MS = 5_000
 
+/** Client time of the last confirmed loss, retained after recovery across page changes. */
+export const ServerLostAtContext = createContext(0)
 export const ServerOfflineContext = createContext(false)
 export const useServerOffline = () => useContext(ServerOfflineContext)
 
@@ -19,6 +21,7 @@ type Signal = 'alive' | 'check'
  * open can mean HTTP fallback, and a remote gateway failure isn't a local outage. */
 export function useServerConnection() {
   const [offline, setOffline] = useState(false)
+  const [lostAt, setLostAt] = useState(0)
   const report = useRef<(signal: Signal) => void>(() => {})
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -36,6 +39,7 @@ export function useServerConnection() {
     }
     const finish = (failed: boolean) => {
       pending = undefined
+      if (failed && !lost) setLostAt(Date.now())
       lost = failed
       setOffline(lost)
       schedule()
@@ -80,5 +84,5 @@ export function useServerConnection() {
       window.removeEventListener('offline', stop)
     }
   }, [])
-  return { offline, report }
+  return { offline, lostAt, report }
 }

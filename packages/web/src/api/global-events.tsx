@@ -1,4 +1,4 @@
-import { ServerOfflineContext, useServerConnection } from './server-connection'
+import { ServerLostAtContext, ServerOfflineContext, useServerConnection } from './server-connection'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
@@ -944,7 +944,7 @@ export function GlobalEventsProvider({ children }: { children: ReactNode }) {
   // One store per provider instance, created lazily: a module-level singleton would let one test's
   // ticks bleed into the next, and StrictMode's double-invoked render still yields exactly one.
   const [usage] = useState(createUsageStore)
-  const { offline, report } = useServerConnection()
+  const { offline, lostAt, report } = useServerConnection()
   useGlobalEvents(usage, undefined, report)
   // The ONE session-long `health` topic subscription (queries.ts): here, at the root that is
   // mounted for the app's whole life, so health stays live continuously instead of flapping with
@@ -952,7 +952,9 @@ export function GlobalEventsProvider({ children }: { children: ReactNode }) {
   useHealthSubscription()
   return (
     <ServerOfflineContext.Provider value={offline}>
-      <UsageContext.Provider value={usage}>{children}</UsageContext.Provider>
+      <ServerLostAtContext.Provider value={lostAt}>
+        <UsageContext.Provider value={usage}>{children}</UsageContext.Provider>
+      </ServerLostAtContext.Provider>
     </ServerOfflineContext.Provider>
   )
 }
