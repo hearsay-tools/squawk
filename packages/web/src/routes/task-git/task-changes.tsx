@@ -2,12 +2,13 @@ import { DecisionPane } from '../task-thread/preview/decision-pane'
 import { filesPath } from '../task-thread/decision-links'
 import { useStoredDiffFallback } from './task-diff'
 import { useNavigate, useActiveProjectId } from '@/lib/project-router'
-import { useMutation, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 
+import { useChangesReadError } from '@/api/changes-read-error'
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
 import { queryKeys, useHealth, useProjectForge, useRepo, useRun, useRunChanges } from '@/api/queries'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -33,44 +34,14 @@ import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { GitToolbar } from './git-toolbar'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
-// A failed refresh leaves the previous payload in Query, even after a 404 or 409.
-// Remember a definitive answer for that query only, until its next successful read.
-const refusals = new WeakMap<Query, { revision: number; error: ApiError }>()
-
-function isOutage(error: Error): boolean {
-  return error instanceof ApiError && (error.status === 0 || error.status >= 500)
-}
-
-function useReadError(key: QueryKey, error: Error | null, hasData: boolean) {
-  const cache = useQueryClient().getQueryCache()
-  const query = cache.find({ queryKey: key, exact: true })
-  useLayoutEffect(() => {
-    if (!query) return
-    // Observe settlements, not just renders: React can batch consecutive replies.
-    const remember = () => {
-      const { error, dataUpdateCount } = query.state
-      if (!error) refusals.delete(query)
-      else if (error instanceof ApiError && !isOutage(error)) refusals.set(query, { revision: dataUpdateCount, error })
-    }
-    remember()
-    return cache.subscribe(event => {
-      if (event.type === 'updated' && event.query === query) remember()
-    })
-  }, [cache, query])
-  if (!error || !isOutage(error) || !query) return error
-  const refused = refusals.get(query)
-  if (refused?.revision === query.state.dataUpdateCount) return refused.error
-  return hasData ? null : error
-}
-
 function useChangesDiff(run: ApiRun) {
   const changes = useRunChanges(run.id, engineOwnsRun(run))
-  const error = useReadError(queryKeys.runs.changes(run.id), changes.error, changes.data !== undefined)
+  const error = useChangesReadError(queryKeys.runs.changes(run.id), changes.error, changes.data !== undefined)
   const changesRefused = error instanceof ApiError && error.status === 409
   const stored = useStoredDiffFallback(run, changesRefused)
   const data = error ? undefined : changes.data
   const files = stored.available ? stored.files : data?.files
-  return { data, error, changesRefused, stored, files, pending: changes.isPending, fetching: changes.isFetching }
+  return { data, error, changesRefused, stored, files, pending: changes.isPending && !error, fetching: changes.isFetching }
 }
 
 /**
@@ -87,9 +58,9 @@ export function TaskChangesRoute() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
 
-  const error = useReadError(queryKeys.runs.detail(id ?? ''), run.error, run.data !== undefined)
-  if (run.isPending) return <GitTabLoading tab="changes" />
-  if (run.isError && (!run.data || error)) return <GitTabLoadError tab="changes" error={error ?? run.error} />
+  const error = useChangesReadError(queryKeys.runs.detail(id ?? ''), run.error, run.data !== undefined)
+  if (error) return <GitTabLoadError tab="changes" error={error} />
+  if (!run.data) return <GitTabLoading tab="changes" />
   // One view per task: its line-note drafts and view toggles never carry over to another task.
   return <ChangesView key={run.data.id} run={run.data} />
 }

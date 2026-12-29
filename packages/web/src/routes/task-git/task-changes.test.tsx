@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { getRunChanges } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import type { ApiRun, ChangesPayload, HealthResponse, ProjectsResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
@@ -1072,6 +1073,38 @@ describe('ChangesPane', () => {
     view.unmount()
     expect(revealRef.current).toBeNull()
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  it('honors a refusal read while closed through a later outage and an offline reset until a fresh read', async () => {
+    const client = createQueryClient()
+    const queryKey = queryKeys.runs.changes('r1')
+    const read = () => client.fetchQuery({ queryKey, queryFn: () => getRunChanges('r1'), staleTime: 0, retry: false })
+    stubFetch()
+    await read()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'reclaimed' }, 409) })
+    await expect(read()).rejects.toMatchObject({ status: 409 })
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Offline' }, 503),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+    })
+    await expect(read()).rejects.toMatchObject({ status: 503 })
+    const pane = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ChangesView run={RUN} /></MemoryRouter>
+      </QueryClientProvider>
+    )
+    const view = render(pane())
+    await screen.findByRole('heading', { name: 'No changes to show' })
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    // Host disconnection clears the error without a successful response.
+    client.getQueryCache().find({ queryKey })?.setState({ status: 'success', error: null, fetchStatus: 'idle' })
+    view.rerender(pane())
+    expect(screen.getByText('reclaimed')).toBeTruthy()
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    stubFetch()
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    await notesFile()
+    expect(toolbarAction('push')?.disabled).toBe(false)
   })
 
   it('does not carry a refusal to another task or revive the refused diff on remount', async () => {
