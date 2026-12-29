@@ -132,9 +132,10 @@ export function waitLabel({ run, live, state }: FlightRow) {
     if (count) return `${count} ${count === 1 ? 'worker' : 'workers'}`
   }
   const wait = run.waitingOn
-  if (state === 'Waiting for reply') return wait?.kind === 'workers' && wait.peers ? 'Task reply' : 'Reply'
+  if (state === 'Waiting for reply') return wait?.kind === 'workers' && wait.peers ? 'task reply' : 'reply'
   if (wait?.kind === 'pr') return `PR #${wait.prNumber}`
-  return state.replace(/^Waiting for /, '')
+  if (state.startsWith('Timer · ')) return state
+  return state.replace(/^Waiting for /, '').replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
 }
 
 /** Infinite order ties fall through to start time, also when the whole snapshot is missing. */

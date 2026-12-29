@@ -78,10 +78,12 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 ### 4. The list
 
 - Two groups: **Running** and **Holding**. A queued task, and a finished parent with a live worker, are in Holding.
-- A row has the state glyph and the title; a second line with the last output, or for a holding task what it waits for; the stage bar with its name; and the time since the last output. On All projects the second line starts with the project. The code is in the lock panel.
+- A row has the state glyph, title and stage bar with its name. The bar is the same width for “No stage”. The code is in the lock panel.
+- The final column stays in the same place in both densities. **Last output** gives the time since a running task's last output. **Waits for** gives a holding task's wait, including a queued task’s place or the number of open workers of a finished parent. Use a short label for a long wait and the full text in the title attribute. Without live data and on other hosts, show **State** with the full words instead.
+- Up to 12 tasks, a second line shows the last output. For a holding task, show its time beside that output. Without a known output, omit both for a holding task. On All projects the project comes first on this line and stays even without an output.
 - **Order:** running tasks with no output for a minute or more are first, the quietest on top. The others follow in the order they started, and their time is "now". So rows do not jump with each output. Holding tasks: the one that waits longest first. When the start of the wait is not known, the finish time counts for a finished parent, the creation time for a queued task, and else the time of the last output.
 - Above 12 tasks a row is one line.
-- From ten minutes without output the time is bold.
+- From ten minutes without output the time is bold for a running task only. The time of a holding task is never bold.
 - Search and the filters of today stay over the list, as chips. They narrow the scope too. They never change the heading or the count.
 - Tasks of other hosts come last under "On other hosts", with their state and no stage. They are not on the scope and cannot be selected. A click on such a row opens the task on its host, as today. `Tab` reaches it, and `Enter` then opens the task on its host.
 
@@ -158,7 +160,7 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Running | 2 h ago | "2h", bold | The 15 minute ring |
 | Running, not started its first output | None | "now"; "Starting" as the line | The first ring |
 | Holding | Not known, for example a task from before the upgrade | What it waits for, with no time | The outer ring |
-| Queued | None | Holding, "Queued" and its place in the queue, with no time | The outer ring |
+| Queued | None | Holding, "queued" and its place in the queue, with no time | The outer ring |
 | Finished parent with a live worker | Any | Holding, waits for workers | The outer ring |
 | Any, live data not available | Not known | Title and state only, in the order the tasks started | Not drawn; In flight says why, Tower keeps its counts |
 

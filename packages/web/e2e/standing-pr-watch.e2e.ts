@@ -237,14 +237,14 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/working`)
     const list = '[data-slot="flight-list"]'
-    const detail = `[data-slot="flight-row"][data-run-id="${ids.feedbackRun}"] [data-slot="flight-detail"]`
-    const pending = `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"] [data-slot="flight-detail"]`
+    const detail = `[data-slot="flight-row"][data-run-id="${ids.feedbackRun}"] [data-slot="flight-last"]`
+    const pending = `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"] [data-slot="flight-last"]`
     const watched = `[data-slot="flight-row"][data-run-id="${ids.runningWatchRun}"] [data-slot="watching-pr-pill"]`
     const summary = waitForSettledSample(browser, `(() => {
       const fb = document.querySelector('${detail}'), pf = document.querySelector('${pending}'), rt = document.querySelector('${watched}');
-      if (!fb || !pf || !rt || !fb.textContent.includes('unresolved') || !pf.textContent.includes('Approved')) return null;
+      if (!fb || !pf || !rt || !fb.title.includes('unresolved') || !pf.title.includes('Approved')) return null;
       const group = el => el.closest('section').querySelector('h2').textContent;
-      return { feedback: fb.textContent, pending: pf.textContent, watching: rt.textContent, groups: [fb, pf, rt].map(group) };
+      return { feedback: fb.title, pending: pf.title, watching: rt.textContent, groups: [fb, pf, rt].map(group) };
     })()`) as { feedback: string; pending: string; watching: string; groups: string[] }
     expect(summary.groups).toEqual([expect.stringContaining('Holding'), expect.stringContaining('Holding'), expect.stringContaining('Running')])
     for (const text of ['Waiting for feedback', 'PR #5191', 'Changes requested', '2 unresolved']) expect(summary.feedback).toContain(text)
@@ -285,13 +285,13 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
       return {
         fbText: fb.textContent, fbTone: fb.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
         fbState: fb.querySelector('[role="img"]')?.getAttribute('aria-label'),
-        pfText: pf.querySelector('[data-slot="flight-detail"]')?.textContent,
+        pfText: pf.querySelector('[data-slot="flight-last"]')?.title,
         rwPill: rw.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
       };
     })()`) as Record<string, string | boolean>
 
     expect(rows).toMatchObject({ fbTone: 'running', fbState: expect.stringContaining('Waiting for feedback'), pfText: expect.stringContaining('Will finish on merge'), rwPill: 'Watching PR #5194' })
-    expect(String(rows.fbText)).toContain('Waiting for feedback')
+    expect(String(rows.fbText)).toContain('PR #5191')
 
     for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)

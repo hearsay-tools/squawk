@@ -170,7 +170,7 @@ afterAll(async () => {
 const list = '[data-slot="flight-list"]'
 const row = (id: string) => `[data-slot="flight-row"][data-run-id="${id}"]`
 const parent = row(parentId)
-const readyParent = `document.querySelector('${parent} [data-slot="flight-detail"]')?.textContent.includes('Waiting for 1 worker')`
+const readyParent = `document.querySelector('${parent} [data-slot="flight-last"]')?.textContent === '1 worker'`
 const scope = '[data-slot="flight-scope"]'
 const count = `[data-station="working"] [data-slot="station-count"]`
 
@@ -196,11 +196,11 @@ describe('In flight', () => {
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/working`)
-    browser.waitForFunction(`${readyParent} && document.querySelector('${row(senderId)} [data-slot="flight-detail"]') !== null`)
-    expect(browser.text(row(senderId))).toContain('Waiting for reply')
-    expect(browser.text(row(waiterId))).toContain('Waiting for 1 task')
+    browser.waitForFunction(`${readyParent} && document.querySelector('${row(senderId)} [data-slot="flight-stage"]') !== null`)
+    expect(browser.count(`${row(senderId)} [data-slot=flight-last][title="Waiting for reply"]`)).toBe(1)
+    expect(browser.text(row(waiterId))).toContain('1 task')
     expect(browser.text(row(timerId))).toContain('Timer ·')
-    for (const id of [cmdShortId, cmdLongId]) expect(browser.text(row(id))).toContain('Waiting for command')
+    for (const id of [cmdShortId, cmdLongId]) expect(browser.text(row(id))).toContain('command')
     expect(browser.count(`${row(runningId)} [role="img"][aria-label="Running"]`)).toBe(1)
     expect(browser.count(`${row(workerId)}, ${row(recipientId)}`)).toBe(0)
     expect(browser.count('[data-route="working"] table')).toBe(0)
@@ -223,7 +223,8 @@ describe('In flight', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/working?group=status`)
     browser.waitForFunction(readyParent)
-    expect(browser.text(`${parent} [data-slot="flight-detail"]`)).toMatch(/.+ · Waiting for 1 worker/)
+    expect(browser.text(`${parent} [data-slot="flight-detail"]`)).toBeTruthy()
+    expect(browser.text(`${parent} [data-slot="flight-last"]`)).toBe('1 worker')
     chooseSelectOption(browser, scope, project)
     browser.waitForFunction(`document.querySelector('[data-route="working"]') && ${readyParent} && location.pathname === '/p/${project}/working'`)
     chooseSelectOption(browser, scope, '')
