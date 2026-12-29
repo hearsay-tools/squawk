@@ -1132,7 +1132,10 @@ export function useHeldStart(input: {
     if (panel?.shows(input.surface, form.projectId, form.item) === false) return setHeld(null)
     if (!input.providersReady) return cancel(input.unavailableReason)
     if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel(FORM_CHANGED)
-    if (held.checkedOut !== undefined && checkedOut !== held.checkedOut) return cancel(FORM_CHANGED)
+    if (checkedOut !== held.checkedOut) {
+      if (held.checkedOut !== undefined) return cancel(FORM_CHANGED)
+      setHeld({ ...held, checkedOut })
+    }
     if (workflows.isError && workflows.data === undefined) {
       return cancel(`The workflows did not load, so nothing started. ${workflows.error.message}`)
     }

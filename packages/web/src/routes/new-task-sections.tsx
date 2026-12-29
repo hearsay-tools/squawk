@@ -388,6 +388,7 @@ function BaseBranchPill({ repo, disabled, onPick }: { repo: RepoResponse; disabl
       label={<span className="text-xs">{current}</span>}
       value={repo.baseBranch ?? ''}
       onPick={(value) => {
+        if (value === (repo.baseBranch ?? '')) return
         onPick()
         mutation.mutate(value === '' ? null : value)
       }}

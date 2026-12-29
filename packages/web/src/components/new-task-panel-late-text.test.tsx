@@ -460,6 +460,21 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(0)
   })
 
+  it('is cancelled by a second checked-out branch when both land after the press, not by a pick of the same base', async () => {
+    const workflows = heldJson(WORKFLOWS)
+    const repo = heldJson(REPO)
+    serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, repo: repo.fetch })
+    await press()
+    repo.release()
+    await pickFrom(await waitFor(() => screen.getByRole('button', { name: /^Base branch/ })), 'follow checked-out branch (main)')
+    expect(isWaiting()).toBe(true)
+    act(() => { client.setQueryData(['acme', 'repo'], { ...REPO, info: { root: '/repo', branch: 'develop' } }) })
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(workflows.release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it.each([
     ['the checked-out branch', ['acme', 'repo'], { ...REPO, info: { root: '/repo', branch: 'develop' } }],
     ['the text of an option that is on', ['acme', 'new-task-options', null], [{ ...OPTION, defaultValue: true, hint: 'Ask two reviewers' }]],
