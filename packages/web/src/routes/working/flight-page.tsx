@@ -114,6 +114,7 @@ function projectKnown(props: FlightPageProps, id: string) {
 export function FlightPage(props: FlightPageProps) {
   const { projectId, name, newTaskProject, data, all, group, unread } = props
   const page = usePageWidth()
+  const wide = page.width >= 1100
   const grouped = group.members.size > 0
   const visible = props.visible.filter(row => !grouped || (!row.global?.hostId && group.members.has(row.key)))
   const local = all.filter(row => !row.global?.hostId)
@@ -133,13 +134,13 @@ export function FlightPage(props: FlightPageProps) {
     fullWidthActionsOnMobile: true,
   })
   return (
-    <BoardPage rootRef={page.ref} route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
+    <BoardPage fillHeight={wide} rootRef={page.ref} route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
       density={pageShellDensity(visible.length)} bodyClassName="gap-2 md:gap-3.5" rootProps={{ 'data-filter-details': props.details }}>
       {props.children}
       {data.offline
         ? <p data-slot="last-known" className="text-sm font-medium text-muted-foreground">Last known tasks in flight</p>
         : <Notices props={props} notice={notice} />}
-      <FlightBoard key={projectId ?? ''} props={props} visible={visible} wide={page.width >= 1100} />
+      <FlightBoard key={projectId ?? ''} props={props} visible={visible} wide={wide} />
     </BoardPage>
   )
 }
@@ -166,8 +167,8 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const showEmpty = grouped ? groupReady : !data.offline && !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
   return <>
     {grouped && <GroupChip group={group} count={count} />}
-    <div className="flex items-start gap-6">
-      <div className="min-w-0 flex-1">
+    <div className={wide ? 'flex min-h-0 flex-1 gap-6' : 'flex items-start gap-6'}>
+      <div className={wide ? 'min-w-0 flex-1 overflow-y-auto' : 'min-w-0 flex-1'}>
         {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
         {!rows.length && showEmpty &&
           <Empty {...props} filtered={grouped || props.filtered} />}

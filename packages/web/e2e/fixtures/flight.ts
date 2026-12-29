@@ -58,7 +58,12 @@ export const flightBoard = `
   const noop = () => {}
   const data = { dial: true, availability: 'available', activity: { dataUpdatedAt: now }, snapshot: { generatedAt: ago(0), projects: [] } }
   window.draw = count => {
-    const rows = flights.slice(0, count)
+    const rows = flights.slice(0, count).map(row => ({ ...row, live: { ...row.live } }))
+    if (count === 3) {
+      const live = rows.find(row => row.run.status === 'running').live
+      live.outputs = titles.slice(0, 3).map(title => (title + ' for the next delivery. ').repeat(3))
+      live.workers = titles.slice(3).map((title, i) => ({ runId: 'worker-' + i, title, status: 'running' }))
+    }
     const source = { data: { counts: { inMotion: count }, decisions: [] }, unread: false, incomplete: false, otherHosts: null }
     root.render(<MemoryRouter><QueryClientProvider client={client}><StationPageContext.Provider value={source}>
       <FlightPage group={{ members: new Set(), show: noop }} projectId={null} name="All projects" data={data} newTaskProject="parcel"
