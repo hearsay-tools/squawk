@@ -1,6 +1,6 @@
-/* Task thread viewport-locked two-region layout (hearsay-tools/squawk#4374):
- * Region 1 ([data-slot='thread-transcript']) owns scrolling above Region 2 ([data-slot='thread-dock']),
- * which pins the single active human decision surface at the bottom across desktop and mobile.
+/* Session locks the viewport. The transcript scrolls above the dock (hearsay-tools/squawk#4374).
+ * A decision beside Session scrolls separately. Otherwise the dock holds the decision, or just
+ * its strip beside Needs you (.ai/specs/2026-12-28-thread-page.md §3).
  * `AppShell` locks `[data-slot='main']` directly on Session routes (`routeOwnsArrival`), avoiding
  * `:has([data-route='task-thread'])` invalidation bugs in WebKit across `display: contents` wrappers.
  * The shared --measure preference remains independent of density and theme. */

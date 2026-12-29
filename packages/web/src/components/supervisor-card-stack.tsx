@@ -55,12 +55,10 @@ import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
 /**
- * Supervisor Card dock rendered above the task-thread composer and in the task's Needs you tab
- * (`.ai/specs/2026-12-09-supervisor-card-views.md` §2–§3, Recorded Decisions D1–D5).
- *
- * Shows one compact strip (**Needs you · N**, one `PillTab` per card with a form, one **To do**
- * tab for `group: 'todo'` cards, and desktop barrier copy for 2+ blocking items) and at most one
- * open card panel at a time. Form drafts stay keyed by card id in the dock across tab switches.
+ * Session keeps one stack. Its form moves between the dock, the decision column and the
+ * Needs you pane. The dock uses a strip and the column uses waiting rows for the same selection.
+ * The whole Needs you page mounts its own stack. Both read drafts keyed by task and card id
+ * for the life of the page (`.ai/specs/2026-12-28-thread-page.md` §3).
  */
 export interface SupervisorCardStackProps {
   run: ApiRun

@@ -8,7 +8,7 @@ export const PENDING_ASK_SECTION_ID = 'pending-ask'
 
 /**
  * Navigation between the pending question's two places (hearsay-tools/cezarion#1495): the
- * answerable card pinned after the newest entry, and the marker where the agent asked it.
+ * answerable card in the column or dock, and the marker where the agent asked it.
  */
 
 function isUsableControl(element: HTMLElement): boolean {

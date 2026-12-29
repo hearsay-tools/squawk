@@ -108,10 +108,9 @@ export function useSessionCards(run: ApiRun, pinnedAsk: ThreadAsk | undefined, o
 
 /**
  * Region 2 of the task thread (hearsay-tools/squawk#4374, unified with Supervisor Cards in
- * hearsay-tools/squawk#5232): fixed bottom decision zone rendering the card dock and the
- * persistent plain `ThreadComposer` below it. Every card kind (including `question`) owns its
- * own form and drafts inside the dock; the composer below is hidden only at the review gate
- * and sends plain messages with no `askSeq` (spec R4).
+ * hearsay-tools/squawk#5232): the dock holds the decision only where the
+ * column does not, and just its strip beside Needs you. The plain `ThreadComposer` below is
+ * hidden only at the review gate and sends messages with no `askSeq` (spec R4).
  */
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
