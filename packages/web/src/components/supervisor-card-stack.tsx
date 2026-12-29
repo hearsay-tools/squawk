@@ -17,6 +17,8 @@ import {
   type CardViewProps,
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
+import { useCardPanelSlot } from './card-panel-slot'
+import type { ThreadRight } from '@/routes/task-thread/preview/thread-right'
 import { useCardForm } from './use-card-form'
 import { defaultTabTitle, tabCreatedAt, tabKindText, StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
@@ -130,53 +132,62 @@ function resolveStackSelection(
   }
 }
 
-export function SupervisorCardStack({
-  run,
-  projectId,
-  hostId,
-  host,
-}: SupervisorCardStackProps) {
+export function SupervisorCardStack(props: SupervisorCardStackProps) {
+  const cards = useSupervisorCardStack(props)
+  return <>{cards.dock}{cards.form}</>
+}
+
+function stackPlace(right: ThreadRight | undefined, host: CardViewHost | undefined, open: boolean) {
+  const destination = open ? right?.decision?.open : right?.decision?.folded
+  const column = destination === 'column' || destination === 'rows'
+  const notice = right?.notice ?? (inActionView(host) ? 'toast' : 'dock')
+  return { column, notice }
+}
+
+/** One selection and one live form. The dock, the facts and the wider column read the same
+ * render, including while a second card arrives or a reply removes the selected card. */
+export function useSupervisorCardStack({ run, projectId, hostId, host }: SupervisorCardStackProps, right?: ThreadRight) {
   const dockId = useId()
   const compact = !useIsDesktop()
   const dock = useCardDockState(run, compact, host)
   const { totalItemCount, blockingCount } = dock.model
+  const { column, notice } = stackPlace(right, host, Boolean(dock.panelTab))
   const { engineDraftStore, notices, setNotices, getValues, renderCard } = useCardControls({
-    run, projectId, hostId, compact, host, settleCard: dock.settleCard,
+    run, projectId, hostId, compact, host, settleCard: dock.settleCard, notice, thread: true,
   })
-  if (totalItemCount === 0 && notices.length === 0) return null
-
+  const target = useCardPanelSlot()
   const tabs = namedDockTabs(dock.model.tabs, getValues)
   const sel = resolveStackSelection(dockId, tabs, dock, host)
   const barrierText = barrierCounterLabel(blockingCount)
   const resolveTitle = (tab: DockTab) => editedCardName(tab, getValues)
 
-  const panel = sel.panelTab !== undefined ? (
+  const tab = sel.panelTab
+  const fold = column && tab ? () => dock.clickTab(tab) : undefined
+  const panel = tab ? (
     <CardDockPanel
-      panelDomId={sel.panelDomId!}
-      activeTabDomId={sel.activeTabDomId}
-      tab={sel.panelTab}
-      run={run}
-      projectId={projectId}
-      compact={compact}
-      host={host}
-      tabs={tabs}
-      totalItemCount={totalItemCount}
-      renderCard={renderCard}
-    />
+      panelDomId={sel.panelDomId!} activeTabDomId={sel.activeTabDomId} tab={tab}
+      run={run} host={host} tabs={tabs} fold={fold}
+    >{target.slot}</CardDockPanel>
   ) : null
-
-  return (
+  const form = tab ? target.portal(
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <section
-        data-slot="supervisor-card-stack"
-        data-open-tab={sel.panelTab?.id}
-        aria-label="Action items"
-        className={stackClass(host)}
-      >
-        <CardResumeNotices
-          notices={notices}
-          onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
-        />
+      <CardBody key={`${run.id}:${tab.id}`} {...{ tab, run, projectId, compact, host, totalItemCount, renderCard }} />
+    </CardEngineDraftContext.Provider>,
+  ) : null
+  const messages = notices.length ? <CardResumeNotices
+    notices={notices} onDismiss={(id) => setNotices((prev) => prev.filter((item) => item.id !== id))}
+  /> : null
+  const strip = !column && totalItemCount > 0
+  const dockNotice = notice === 'dock' ? messages : null
+  const stack = strip || dockNotice ? (
+    <section
+      data-slot="supervisor-card-stack"
+      data-open-tab={sel.panelTab?.id}
+      aria-label="Action items"
+      className={stackClass(host)}
+    >
+      {dockNotice}
+      {strip ? <>
         <StackStrip
           dockId={dockId}
           panelDomId={sel.panelDomId}
@@ -201,9 +212,17 @@ export function SupervisorCardStack({
           onSelectNeedsYouTab={sel.selectNeedsYouTab}
           panel={panel}
         />
-      </section>
-    </CardEngineDraftContext.Provider>
-  )
+      </> : null}
+    </section>
+  ) : null
+  return {
+    dock: stack, form, tabs,
+    column: {
+      panel: column ? panel : null, fold, notice: notice === 'column' ? messages : null,
+      rows: column ? tabs.filter(item => item.id !== tab?.id) : [],
+      select: dock.clickTab, resolveTitle,
+    },
+  }
 }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -223,9 +242,11 @@ function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard
 
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
-  run, projectId, hostId, compact, host, settleCard, onActionError, tower,
+  run, projectId, hostId, compact, host, settleCard, onActionError, tower, notice = 'toast', thread = false,
 }: SupervisorCardStackProps & {
   compact: boolean
+  notice?: ThreadRight['notice']
+  thread?: boolean
   settleCard: (cardId: string) => void
   tower?: ReturnType<typeof useDecisionDraft> | undefined
   onActionError?: (error: unknown, message: string) => void
@@ -237,6 +258,8 @@ export function useCardControls({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [changed, setChanged] = useState<Record<string, true>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
+  const noticePlace = useRef(notice)
+  noticePlace.current = notice
   const activeRunIdRef = useRef(run.id)
   activeRunIdRef.current = run.id
 
@@ -251,7 +274,7 @@ export function useCardControls({
   const clearChanged = useCallback((cardId: string) => setChanged((prev) => withoutKey(prev, cardId)), [])
 
   const { engineDraftStore, getValues, setFieldValue, clearDraft } = useCardForm({
-    run, projectId, hostId, clearChanged, tower, thread: !host?.inlineDecision,
+    run, projectId, hostId, clearChanged, tower, thread,
   })
 
   const clearInFlight = (cardId: string) => setInFlight((prev) => withoutKey(prev, cardId))
@@ -288,7 +311,7 @@ export function useCardControls({
       toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
-        if (inActionView(host)) toast(message)
+        if (noticePlace.current === 'toast') toast(message)
         else setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
       }
       return undefined
@@ -378,30 +401,16 @@ function cardVariantOf(card: SupervisorCard): CardShellVariant {
   return 'default'
 }
 
-function CardDockPanel({
-  panelDomId,
-  activeTabDomId,
-  tab,
-  run,
-  projectId,
-  compact,
-  host,
-  tabs,
-  totalItemCount,
-  renderCard,
-}: {
-  panelDomId: string
-  activeTabDomId: string | undefined
+function CardBody({ tab, run, projectId, compact, host, totalItemCount, renderCard }: {
   tab: DockTab
   run: ApiRun
   projectId: string | undefined
   compact: boolean
   host: CardViewHost | undefined
-  tabs: readonly DockTab[]
   totalItemCount: number
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
-  const body = tab.kind === 'standalone-ask' && host !== undefined ? (
+  return tab.kind === 'standalone-ask' && host !== undefined ? (
     <StandaloneAskView
       run={run}
       projectId={projectId}
@@ -418,33 +427,46 @@ function CardDockPanel({
       {tab.cards.map((entry) => renderCard(entry.card, 'checklist'))}
     </div>
   ) : tab.kind === 'card' ? (
-    <SingleCardPanel tab={tab} renderCard={renderCard} framed={!!host?.needsYou} />
+    <SingleCardPanel tab={tab} renderCard={renderCard} framed={inActionView(host)} />
   ) : null
+}
+
+function CardDockPanel({ panelDomId, activeTabDomId, tab, run, host, tabs, fold, children }: {
+  panelDomId: string
+  activeTabDomId: string | undefined
+  tab: DockTab
+  run: ApiRun
+  host: CardViewHost | undefined
+  tabs: readonly DockTab[]
+  fold: (() => void) | undefined
+  children: ReactNode
+}) {
+  const framed = fold || host?.needsYou
   const panelClass = cn(
     'flex min-w-0 flex-col',
-    host?.needsYou && 'min-h-0 flex-1',
-    !host?.needsYou && !panelScrollsItself(tab) && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
+    framed && 'min-h-0 flex-1',
+    !framed && !panelScrollsItself(tab) && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
   )
-
   return (
     <div
       id={panelDomId}
-      role="tabpanel"
-      tabIndex={host?.needsYou ? -1 : undefined}
-      aria-labelledby={activeTabDomId}
-      data-slot="card-dock-panel"
+      role={fold ? undefined : 'tabpanel'}
+      tabIndex={-1}
+      aria-labelledby={fold ? undefined : activeTabDomId}
+      data-slot={fold ? 'column-panel' : 'card-dock-panel'}
       data-tab-id={tab.id}
       className={panelClass}
     >
-      {host?.needsYou ? (
-        <ActionView tab={tab} runId={run.id} linkedCardId={host.needsYou.cardId} ask={host.ask} frame={{
+      {framed ? (
+        <ActionView tab={tab} runId={run.id} linkedCardId={host?.needsYou?.cardId ?? null} ask={host?.ask} frame={{
+          fold,
           runId: run.id, task: runTitle(run), title: tab.kind === 'todo' ? tab.label : defaultTabTitle(tab),
-          kind: tabKindText(tab), since: tabCreatedAt(tab, host.ask), blocking: tab.blocking,
+          kind: tabKindText(tab), since: tabCreatedAt(tab, host?.ask), blocking: tab.blocking,
           position: tabs.findIndex(item => item.id === tab.id) + 1, count: tabs.length,
         }}>
-          {body}
+          {children}
         </ActionView>
-      ) : body}
+      ) : children}
     </div>
   )
 }
@@ -464,11 +486,11 @@ export function SingleCardPanel({
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
   const variant = cardVariantOf(tab.card)
-  if (framed || tab.view.frame === 'own') {
+  if (tab.view.frame === 'own') {
     return <>{renderCard(tab.card, variant)}</>
   }
   return (
-    <div className={cn('shrink-0 overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
+    <div className={framed ? 'contents' : cn('shrink-0 overflow-clip rounded-xl border bg-card', cardBorderClass(tab.card))}>
       {renderCard(tab.card, variant)}
     </div>
   )
@@ -486,7 +508,7 @@ function CardResumeNotices({
       key={notice.id}
       data-slot="card-resume-notice"
       role="status"
-      className="flex items-start gap-2 rounded-lg border border-pending/40 bg-card px-3 py-2 text-xs text-semantic-amber"
+      className="flex shrink-0 items-start gap-2 rounded-lg border border-pending/40 bg-card px-3 py-2 text-xs text-semantic-amber"
     >
       <p className="min-w-0 flex-1 leading-relaxed break-words">{notice.message}</p>
       <Button

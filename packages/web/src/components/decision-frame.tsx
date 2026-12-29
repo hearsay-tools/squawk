@@ -18,7 +18,8 @@ export interface DecisionFrameProps {
   blocking: boolean
   position: number
   count: number
-  tower?: { projectId: string; focus: boolean | undefined; failed: boolean; project?: string | undefined }
+  fold?: (() => void) | undefined
+  tower?: { projectId: string; focus: boolean | undefined; failed: boolean; project?: string | undefined } | undefined
 }
 
 export function DecisionTime({ since, failed, compactRow }: { since: string | undefined; failed: boolean; compactRow?: boolean }) {
@@ -40,7 +41,7 @@ function enterQuestion(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
-export function DecisionFrame({ task, title, kind, since, blocking, position, count, runId, tower, children }: DecisionFrameProps & { children: ReactNode }) {
+export function DecisionFrame({ task, title, kind, since, blocking, position, count, runId, tower, fold, children }: DecisionFrameProps & { children: ReactNode }) {
   const scope = useProjectScope()
   const failed = tower?.failed ?? false
   const projectId = tower?.projectId ?? scope.projectId
@@ -50,29 +51,39 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
   }, [tower?.focus])
   return (
     <section ref={frame} data-slot="decision-frame" aria-label={title ? `${task}: ${title}` : task} tabIndex={-1} onKeyDown={enterQuestion}
-      className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:p-5',
+      className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        fold ? 'min-h-0 pt-3' : 'p-4 md:p-5',
         blocking ? 'border-pending' : 'border-border')}>
-      <header data-slot="action-header" className="flex min-w-0 flex-col gap-2 wrap-anywhere">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <DecisionDiamond failed={failed} />
-            {tower?.project ? <span>{tower.project}</span> : null}
-          </span>
-          <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
-          <DecisionTime since={since} failed={failed} />
-          {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
-          {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
-        </div>
-        <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>
-        {title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}
-      </header>
+      <FrameHeader {...{ failed, fold, tower, kind, since, blocking, position, count, task, title }} />
       {children}
-      <footer className="flex flex-wrap items-center justify-between gap-2">
+      {fold ? null : <footer className="flex flex-wrap items-center justify-between gap-2">
         {projectId ? <PeekSession projectId={projectId} runId={runId} /> : null}
         {tower ? <Button asChild size="sm" variant="ghost"><Link to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
           Open task <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
         </Link></Button> : null}
-      </footer>
+      </footer>}
     </section>
+  )
+}
+
+function FrameHeader({ failed, fold, tower, kind, since, blocking, position, count, task, title }: Omit<DecisionFrameProps, 'runId'> & { failed: boolean }) {
+  return (
+    <header data-slot="action-header" className={cn('flex min-w-0 flex-col gap-2 wrap-anywhere', fold && 'px-4')}>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <DecisionDiamond failed={failed} />
+          {tower?.project ? <span>{tower.project}</span> : null}
+        </span>
+        <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
+        <DecisionTime since={since} failed={failed} />
+        {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
+        {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
+        {fold ? <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={fold}>Fold</Button> : null}
+      </div>
+      {fold ? null : <>
+        <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>
+        {title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}
+      </>}
+    </header>
   )
 }

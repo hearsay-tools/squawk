@@ -11,7 +11,7 @@ import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import * as reload from '@/lib/version-reload'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
-import { ThreadDecisionZone } from '@/routes/task-thread/decision-zone'
+import { ThreadDecisionZone, useSessionCards } from '@/routes/task-thread/decision-zone'
 import type { ThreadAsk, ThreadState } from '@/routes/task-thread/thread-state'
 import { jsonResponse } from '@/test/fetch-routes'
 import { openQuestionWait } from '@/test/run-summary-fixture'
@@ -549,7 +549,7 @@ describe('SupervisorCardStack card views and question view', () => {
     fetchMock.mockImplementation(async () => jsonResponse({ delivered: true }))
 
     const zoneProps = {
-      thread: emptyThread, pinnedAsk: undefined, besideNeedsYou: false, pendingQuestions: 3,
+      thread: emptyThread, pendingQuestions: 3,
       scroll: { pillVisible: false } as never, onJump: vi.fn(), onShowOrigin: vi.fn(), sessionOpen: true,
       attention: { bucket: 'waiting', tone: 'pending', shape: 'solid', pulse: false } as never, queued: false,
       continuable: false, continueAction: { startsNewConversation: false, providerPending: false, continueWith: vi.fn(), pills: null } as never,
@@ -557,7 +557,11 @@ describe('SupervisorCardStack card views and question view', () => {
       needsAnswer: true, sendMessage: { mutateAsync: vi.fn() } as never, reply, providerBlocked: false,
       providerReason: undefined, removedRunnerNotice: undefined,
     }
-    const { container } = renderWithApp(<ThreadDecisionZone {...zoneProps} run={run} />)
+    function Session() {
+      const cards = useSessionCards(run, undefined, zoneProps.onShowOrigin)
+      return <><ThreadDecisionZone {...zoneProps} run={run} cards={cards} />{cards.form}</>
+    }
+    const { container } = renderWithApp(<Session />)
 
     // Two distinct dock tabs appear for the two open question cards.
     const tabs = screen.getAllByRole('tab')

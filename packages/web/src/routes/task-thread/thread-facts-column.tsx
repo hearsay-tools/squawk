@@ -20,12 +20,14 @@ import { statusLineText } from './run-status'
 import { useResumeInTerminal } from './run-workspace'
 import { StepRail, railSteps } from './step-rail'
 import { THREAD_FACTS_ID } from './preview/thread-right'
+import { WaitingRows, ShortFacts, type ColumnDecision } from './thread-decision'
 import { ThreadStageContext } from './thread-stage'
 import { factRows, preferredPullRequest, workerCounts, type FactRow } from './thread-facts'
 import type { ThreadState } from './thread-state'
 import { useWorkerTally } from './worker-roster'
 
 interface ColumnProps {
+  decision?: ColumnDecision
   run: ApiRun
   thread: ThreadState
   currentThread: ThreadState
@@ -126,10 +128,18 @@ export function ThreadFactsColumn(props: ColumnProps) {
       })
     }
   }, [])
+  const { decision } = props
+  const open = Boolean(decision?.panel)
   return (
-    <section ref={column} id={THREAD_FACTS_ID} aria-label="Task facts" data-slot="run-activity-dock" data-presentation="column" data-state="open" className="flex w-[288px] shrink-0 flex-col overflow-y-auto overscroll-contain px-[18px] pt-6 pb-4">
-      <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
-      <p className="mt-auto pt-4 text-xs text-soft-foreground">
+    <section ref={column} id={THREAD_FACTS_ID} aria-label={open ? 'Decision' : 'Task facts'} data-slot="run-activity-dock" data-presentation="column" data-state="open"
+      className={cn('flex shrink-0 flex-col overscroll-contain px-[18px] pb-4', open ? 'w-[452px] gap-3 pt-4' : 'w-[288px] overflow-y-auto pt-6')}>
+      {decision?.notice ? <div className="flex max-h-[25%] shrink-0 flex-col gap-1.5 overflow-y-auto overscroll-contain">{decision.notice}</div> : null}
+      {decision?.panel}
+      <div data-slot="column-rows" className={open ? 'min-h-0 max-h-[32%] shrink-0 overflow-y-auto overscroll-contain' : 'contents'}>
+        {decision && <WaitingRows decision={decision} />}
+        <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
+      </div>
+      <p className={cn('mt-auto text-xs text-soft-foreground', !open && 'pt-4')}>
         <kbd className="rounded-xs border border-border bg-background px-1 font-mono">]</kbd> hide
       </p>
     </section>
@@ -144,12 +154,21 @@ function AgentExtras({ run, rows, workspace }: { run: ApiRun; rows: FactRow[]; w
   </div>
 }
 
-function Rows({ run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
+function Rows({ decision, run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
   const activity = useSessionActivity(run, thread, currentThread, currentComplete, scope.prNumbers)
   const { rows, capacity } = useRows(run, activity, currentComplete)
   const disclosure = useSectionDisclosure(run.id, () => false)
   const identity = useAgentIdentity(run)
   const resume = useResumeInTerminal(run)
+  if (decision?.fold) {
+    const branch = rows.find(row => row.key === 'workspace')
+    const open = (key: 'workers' | 'workspace') => {
+      const section = disclosure(key)
+      if (rows.some(row => row.key === key) && !section.open) section.onToggle()
+      decision.fold?.()
+    }
+    return <ShortFacts rows={rows} branch={branch && <Branch {...branch} />} onOpen={open} />
+  }
   const onResume = () => resume.mutate()
   const conflicts = activity.conflicts.length ? <WorkspaceConflicts conflicts={activity.conflicts} /> : null
   const workspace = showsWorkspace(run, scope.hasReferences) || runActionFlags(run).terminal

@@ -1,0 +1,158 @@
+// @vitest-environment jsdom -- one live form moves between three Session slots
+import { useContext } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { createQueryClient } from '@/api/query-client'
+import { SupervisorCardStack } from '@/components/supervisor-card-stack'
+import { resetToasts, Toaster } from '@/components/ui/toaster'
+import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
+import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
+import { seedRunners } from '@/test/runners.testkit'
+import { useSessionCards } from './decision-zone'
+import { NeedsYouPaneContext } from './needs-you-pane'
+import { ThreadRightContext, threadRight } from './preview/thread-right'
+import { ThreadFactsColumn } from './thread-facts-column'
+import { reduceThread } from './thread-state'
+
+const record = makeRunRecord({ id: 'release-plan', status: RUN_STATUS.done, branch: 'release', worktreePath: '/release' })
+const card: SupervisorCard = {
+  id: '00000000-0000-4000-8000-000000000033', title: 'Release notes', kind: 'release-notes', payload: {},
+  context: 'Read [the plan](https://example.org) and run `make`.', createdAt: record.createdAt,
+  updatedAt: record.createdAt, createdByRunId: record.id, authority: 'operator', blocking: false,
+  phase: cardPhaseSchema.enum.open, notify: 'while-open',
+}
+const run: ApiRun = { ...record, cards: [card], cardUis: { [card.id]: { fields: [
+  { id: 'text', label: 'Note', type: 'text' },
+  { id: 'labels', label: 'Labels', type: 'multi_select', options: [{ value: 'ready', label: 'Ready' }], allowFreeText: true },
+] } } }
+const thread = reduceThread([])
+const pane = document.createElement('div')
+const column = { route: 'session', side: null, choice: null, width: 1188 } as const
+const dock = { ...column, width: 1187 }
+const hidden = { ...column, choice: 'closed' } as const
+const beside = { ...column, side: 'needs-you', route: 'needs-you' } as const
+const whole = { ...column, route: 'needs-you' } as const
+
+function Session({ run }: { run: ApiRun }) {
+  const right = useContext(ThreadRightContext)
+  const cards = useSessionCards(run, undefined, vi.fn())
+  return <>
+    {cards.dock}
+    {right.facts && <ThreadFactsColumn run={run} decision={cards.column} thread={thread} currentThread={thread} currentComplete />}
+    {cards.form}
+  </>
+}
+
+function show(where: Parameters<typeof threadRight>[0], initial = run) {
+  const client = createQueryClient()
+  client.setDefaultOptions({ queries: { retry: false, enabled: false } })
+  seedRunners(client)
+  document.body.append(pane)
+  const view = (at: typeof where, task: ApiRun) => <MemoryRouter>
+    <QueryClientProvider client={client}>
+      <ProjectScopeProvider projectId="cezarion">
+        <ThreadRightContext.Provider value={threadRight(at)}>
+          <NeedsYouPaneContext.Provider value={pane}>
+            {at === whole ? <SupervisorCardStack run={task} host={{ needsYou: { key: 'page', cardId: null, clear: vi.fn() } }} /> : <Session run={task} />}
+          </NeedsYouPaneContext.Provider>
+        </ThreadRightContext.Provider>
+        <Toaster />
+      </ProjectScopeProvider>
+    </QueryClientProvider>
+  </MemoryRouter>
+  const page = render(view(where, initial))
+  return (at: typeof where, task = initial) => page.rerender(view(at, task))
+}
+
+let routes: ReturnType<typeof installApiRoutes> | undefined
+const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`)
+const click = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+afterEach(() => {
+  cleanup()
+  pane.remove()
+  resetCardDockMemoryForTests()
+  resetToasts()
+  routes?.restore()
+})
+
+it('draws one form and no strip in Decision, with the full context but no duplicate agent bar', () => {
+  const move = show(column)
+  const note = screen.getByLabelText('Note')
+  expect(screen.getByRole('region', { name: 'Decision' }).contains(note)).toBe(true)
+  expect(slot('supervisor-card-stack')).toBeNull()
+  expect(slot('column-panel')?.hasAttribute('aria-labelledby')).toBe(false)
+  expect(screen.getByRole('link', { name: 'the plan' })).toBeTruthy()
+  expect(slot('ask-context')?.querySelector('code')?.textContent).toBe('make')
+  expect(screen.queryByText(/Agent response/i)).toBeNull()
+  for (const at of [dock, hidden, beside, column]) {
+    move(at)
+    expect(screen.getByLabelText('Note')).toBe(note)
+    const parent = at === beside ? pane : at === column ? slot('column-panel') : slot('card-dock-panel')
+    expect(parent?.contains(note)).toBe(true)
+    expect(Boolean(slot('run-activity-usage'))).toBe(at === dock)
+  }
+})
+
+it('uses one selection for After this, To do, fold, hide and a new blocking arrival', () => {
+  const todo = { ...card, id: 'todo-1', title: 'Read this', kind: 'manual' }
+  const checklist = { view: { id: 'checklist' }, fields: [] }
+  const task = { ...run, cardUis: { ...run.cardUis, 'todo-1': checklist, 'todo-2': checklist }, cards: [card, todo, { ...todo, id: 'todo-2' }] }
+  const move = show(column, task)
+  expect(screen.getByText('After this')).toBeTruthy()
+  expect(slot('waiting-rows')?.querySelectorAll('button')).toHaveLength(1)
+  click(/To do.*Waiting/)
+  expect(slot('card-dock-todo')).toBeTruthy()
+  click(/Release notes.*Waiting/)
+  click(/^Branch/)
+  expect(slot('run-activity-workspace')?.querySelector('button')?.getAttribute('aria-expanded')).toBe('true')
+  expect(slot('waiting-rows')?.querySelectorAll('[data-slot="disclosure-chevron"]')).toHaveLength(2)
+  move(hidden)
+  expect(slot('card-dock-panel')).toBeNull()
+  expect(slot('supervisor-card-stack')).toBeTruthy()
+  move(column)
+  expect(slot('column-panel')).toBeNull()
+  click(/Release notes.*Waiting/)
+  click(/^Fold$/)
+  move(column, { ...task, cards: [...task.cards, { ...card, id: 'next', blocking: true, title: 'Sign off' }] })
+  expect(slot('column-panel')?.getAttribute('data-tab-id')).toBe('next')
+})
+
+async function submit() {
+  let finish!: (response: Response) => void
+  const send = vi.fn(() => new Promise<Response>(resolve => { finish = resolve }))
+  routes = installApiRoutes([{ method: 'POST', path: /\/cards\//, respond: send }])
+  fireEvent.click(document.querySelector('[data-action="card-submit"]')!)
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  return () => act(async () => finish(jsonResponse({
+    submitted: true, resumed: false, resumeRefusal: 'no_session', card: { ...card, phase: cardPhaseSchema.enum.submitted },
+  })))
+}
+
+it('places one resume notice where the reply arrives and keeps it over facts after the last card', async () => {
+  const move = show(beside)
+  const finish = await submit()
+  move(column)
+  await finish()
+  const done = { ...run, cards: [] }
+  for (const at of [column, hidden, dock, column]) {
+    move(at, done)
+    const notice = screen.getByText(/could not resume/)
+    expect(slot(at === hidden ? 'supervisor-card-stack' : 'run-activity-dock')?.contains(notice)).toBe(true)
+  }
+  click(/^Dismiss notice$/)
+  expect(screen.queryByText(/could not resume/)).toBeNull()
+})
+
+it('keeps the toast on the whole Needs you page', async () => {
+  show(whole)
+  const finish = await submit()
+  await finish()
+  expect(await screen.findByText(/could not resume/)).toBeTruthy()
+  expect(slot('card-resume-notice')).toBeNull()
+})

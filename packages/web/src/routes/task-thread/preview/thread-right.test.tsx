@@ -48,6 +48,7 @@ describe('What stands beside the conversation', () => {
   it('keeps the notice over the facts after the last answer, otherwise in the dock', () => {
     const wide = { ...session, width: 1192 }
     expect(threadRight(wide).notice).toBe('column')
+    for (const route of ['needs-you', 'files', 'overview'] as const) expect(threadRight({ ...wide, route }).notice).toBe('toast')
     expect(threadRight({ ...wide, width: 1156 }).notice).toBe('column')
     expect(threadRight({ ...wide, choice: 'closed' }).notice).toBe('dock')
     expect(threadRight({ ...wide, side: 'files' }).notice).toBe('dock')

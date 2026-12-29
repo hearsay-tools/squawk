@@ -18,7 +18,7 @@ export type ThreadRight = {
   control: 'toggle' | 'popover' | 'inert'
   /** The stack owns selection. It and the column read the same destination for that selection. */
   decision: typeof dock | typeof column | typeof pane | typeof page | null
-  notice: 'column' | 'dock'
+  notice: 'column' | 'dock' | 'toast'
 }
 
 /** Only a toggle control also handles `]`. Neither the column nor the side pane changes `width`. */
@@ -27,8 +27,8 @@ export function threadRight({ width, route, side, choice }: Location & { width: 
   const fits = !side && route === 'session' && width >= 1156
   const facts = fits && choice !== 'closed'
   const control = fits ? 'toggle' : (side ?? route) === 'overview' ? 'inert' : 'popover'
+  if (!side && route !== 'session') return { facts, control, notice: 'toast', decision: route === 'needs-you' ? page : null }
   const notice = facts ? 'column' : 'dock'
-  if (!side && route !== 'session') return { facts, control, notice, decision: route === 'needs-you' ? page : null }
   // 692px of text, 18px on each side, an 8px scrollbar and the 452px decision.
   const decision = side === 'needs-you' ? pane : facts && width >= 1188 ? column : dock
   return { facts, control, notice, decision }

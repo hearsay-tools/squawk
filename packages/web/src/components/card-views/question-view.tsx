@@ -246,15 +246,13 @@ function renderAskSurface({
     />
   )
 
-  if (actionView) return <>{attachments ? <div className="mb-4">{attachments}</div> : null}{askCard}{dismissRow}</>
-
-  // Session's dock is short, so its card names the attachments in the `Show context` link.
-
+  // Keep the answer controls mounted on a move. Only the short dock uses Show context.
   return (
     <div
-      data-slot="question-card-detached"
-      className="min-w-0 [&>[data-slot=ask-card]]:rounded-b-xl [&>[data-slot=ask-card]]:border-b"
+      data-slot={actionView ? undefined : 'question-card-detached'}
+      className={actionView ? 'contents' : 'min-w-0 [&>[data-slot=ask-card]]:rounded-b-xl [&>[data-slot=ask-card]]:border-b'}
     >
+      {actionView && attachments ? <div className="mb-4">{attachments}</div> : null}
       {askCard}
       {dismissRow}
     </div>

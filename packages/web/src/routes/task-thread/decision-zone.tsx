@@ -1,17 +1,17 @@
-import { useMemo, useRef } from 'react'
+import { useContext, useMemo, useRef } from 'react'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { ThreadRightContext } from './preview/thread-right'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import type { CardViewHost } from '@/components/card-views'
 import { Composer } from '@/components/composer/composer'
-import { SupervisorCardStack } from '@/components/supervisor-card-stack'
+import { useSupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
-import { openDockQuestion, buildDockModel, type DockTab } from '@/lib/card-dock-state'
+import { openDockQuestion, type DockTab } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
@@ -41,13 +41,10 @@ import type { useSendMessage } from '@/api/queries'
 export interface ThreadDecisionZoneProps {
   run: ApiRun
   thread: ThreadState
-  pinnedAsk: ThreadAsk | undefined
-  /** The side pane shows Needs you beside Session (hearsay-tools/squawk#4711). */
-  besideNeedsYou: boolean
+  cards: ReturnType<typeof useSessionCards>
   pendingQuestions: number
   scroll: ThreadScrollControls
   onJump: () => void
-  onShowOrigin: (ask?: ThreadAsk) => void
   sessionOpen: boolean
   attention: ReturnType<typeof deriveAttention>
   queued: boolean
@@ -88,6 +85,27 @@ export function openQuestionDraftKeys(
   return waiting
 }
 
+export function useSessionCards(run: ApiRun, pinnedAsk: ThreadAsk | undefined, onShowOrigin: (ask?: ThreadAsk) => void) {
+  const right = useContext(ThreadRightContext)
+  const besideNeedsYou = right.decision?.open === 'pane'
+  // Card replies (`Write a reply` on a question card) own their own delivery state so errors and
+  // in-flight locks never cross-talk with plain messages sent from the thread composer below.
+  const cardReply = useAskAnswer(run)
+  const leave = useLeaveNeedsYouTab(run.id)
+  const cardHost: CardViewHost = {
+    inlineDecision: right.decision?.open === 'column',
+    ask: pinnedAsk,
+    replyDelivery: cardReply,
+    onShowOrigin,
+    needsYou: useNeedsYouLink(besideNeedsYou),
+    besideNeedsYou,
+    onFocusNeedsYou: () => actionViewControl()?.focus({ preventScroll: true }),
+    onAnswered: besideNeedsYou ? leave : undefined,
+  }
+  const cards = useSupervisorCardStack({ run, host: cardHost }, right)
+  return { ...cards, cardHost, pinnedAsk }
+}
+
 /**
  * Region 2 of the task thread (hearsay-tools/squawk#4374, unified with Supervisor Cards in
  * hearsay-tools/squawk#5232): fixed bottom decision zone rendering the card dock and the
@@ -97,7 +115,7 @@ export function openQuestionDraftKeys(
  */
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
-    run, thread, pinnedAsk, besideNeedsYou, pendingQuestions, scroll, onJump, onShowOrigin,
+    run, thread, cards, pendingQuestions, scroll, onJump,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
     providerBlocked, providerReason, removedRunnerNotice,
@@ -106,20 +124,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
-  // Card replies (`Write a reply` on a question card) own their own delivery state so errors and
-  // in-flight locks never cross-talk with plain messages sent from the thread composer below.
-  const cardReply = useAskAnswer(run)
-  const leave = useLeaveNeedsYouTab(run.id)
-  const cardHost: CardViewHost = {
-    ask: pinnedAsk,
-    replyDelivery: cardReply,
-    onShowOrigin,
-    needsYou: useNeedsYouLink(besideNeedsYou),
-    besideNeedsYou,
-    onFocusNeedsYou: () => actionViewControl()?.focus({ preventScroll: true }),
-    onAnswered: besideNeedsYou ? leave : undefined,
-  }
-  const questionTabs = buildDockModel(run, cardHost).tabs.filter((tab) => tab.isQuestion)
+  const { cardHost, pinnedAsk } = cards
+  const questionTabs = cards.tabs.filter((tab) => tab.isQuestion)
   const hasOpenQuestion = questionTabs.length > 0 || pinnedAsk !== undefined
   const isReviewGate = showsReviewGate(run, hasOpenQuestion)
   const composerHidden = isReviewGate
@@ -133,8 +139,6 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   )
   useDropAnsweredDraft(run.id, openDraftKeys)
 
-  const hasOpenCards = hasOpenCard(run)
-
   return (
     <div
       ref={dockRef}
@@ -145,7 +149,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       className={cn(
         'relative z-10 shrink-0 bg-background py-1.5 md:pt-2.5 md:pb-4',
         // The review strip below the tab holds the gate: the empty zone takes no room unless cards show.
-        isReviewGate && !hasOpenCards && 'py-0 md:pt-0 md:pb-0',
+        isReviewGate && !cards.dock && 'py-0 md:pt-0 md:pb-0',
       )}
     >
       {scroll.pillVisible ? (
@@ -182,7 +186,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           </>
         ) : null}
 
-        <SupervisorCardStack run={run} host={cardHost} />
+        {cards.dock}
 
         <div
           data-slot="thread-composer-slot"

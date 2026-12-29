@@ -139,7 +139,7 @@
   overflow: hidden;
 }
 [data-route='task-thread'] [data-slot='card-dock-panel']:has([data-slot='ask-card']),
-[data-route='task-thread'] [data-slot='card-dock-panel'] > [data-slot='supervisor-card']:has([data-slot='ask-card']),
+[data-route='task-thread'] [data-slot='card-dock-panel'] [data-slot='supervisor-card']:has([data-slot='ask-card']),
 [data-route='task-thread'] [data-slot='card-dock-panel'] [data-slot='question-card-detached'] {
   display: flex;
   flex-direction: column;
@@ -193,7 +193,7 @@
   max-block-size: calc(var(--thread-footer-limit) - 44px);
   overflow: clip;
 }
-[data-route='task-thread'] [data-slot='ask-body'] {
+[data-route='task-thread'] [data-slot='thread-main'] [data-slot='ask-body'] {
   flex: 1 1 auto;
   min-block-size: 0;
   overflow-y: auto;
@@ -351,3 +351,43 @@
 [data-route='task-thread'] [data-slot='ask-card'] { scroll-margin-block: 24px; }
 /* The composer's Continue/Send label matches the 13px primary call to action. */
 [data-route='task-thread'] [data-slot='composer-submit-row'] > button { font-size: 13px; }
+
+/* Preserve the reading measure beside a decision. Reduce both gutters together before
+ * narrowing the text. Wide reading keeps its own maximum. */
+[data-slot='thread-workspace'][data-decision] :is([data-slot='session-conversation'], [data-slot='thread-footer-content']) {
+  padding-inline: clamp(18px, calc((100% - var(--measure)) / 2 + 64px), 64px);
+}
+
+[data-slot='column-panel'] {
+  container: decision / inline-size;
+  flex: 0 1 auto;
+  margin-inline: -4px;
+  padding: 4px;
+}
+
+/* The frame, not the context or form, bounds the sticky buttons. */
+@container decision (width < 452px) {
+  [data-slot='action-view-card'],
+  [data-slot='supervisor-card']:not([data-slot='card-dock-todo'] > *),
+  [data-slot='ask-card'] { display: contents; }
+  [data-slot='card-actions'], [data-slot='ask-footer'] {
+    position: sticky;
+    inset-block-end: -12px;
+    z-index: 1;
+    background: var(--card);
+    padding-block: 8px;
+  }
+  [data-slot='decision-frame'] { overflow-wrap: anywhere; }
+  [data-slot='ask-context'] { font-size: 14px; line-height: 1.6; }
+  [data-slot='action-view'] { scroll-padding-block-end: 4rem; }
+  [data-slot='action-view'] > * { flex-shrink: 0; }
+  [data-slot='ask-header'] > div:first-child:has(> span:only-child) { position: absolute; clip-path: inset(50%); }
+  [data-slot='ask-header'] > div:last-child { flex: 1; justify-content: space-between; }
+  [data-slot='card-fields'], [data-slot='card-toggles'] { grid-template-columns: minmax(0, 1fr); }
+  [data-slot='card-fields'] > * { grid-column: auto; }
+}
+
+[data-slot='waiting-rows'] + [data-slot='task-stage'] {
+  border-block-start: 1px solid var(--border);
+  padding-block: 10px;
+}

@@ -211,20 +211,19 @@ export function AskCard({
  * kind. The thread owns scrolling, even for long context. It takes the agent response body size
  * (hearsay-tools/squawk#5142).
  */
-export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
+export function AskContext({ text, ts, plain }: { text: string; ts?: string | undefined; plain?: boolean }) {
   const { markdownRef, actions, error } = useReplyCopy(text)
+  const body = (
+    <div ref={markdownRef} data-slot="ask-context" role="region" aria-label="Context" className="break-words text-foreground">
+      <Markdown breaks sentAt={ts}>{text}</Markdown>
+    </div>
+  )
+  // Beside the original message the column needs its words, not another message toolbar.
+  if (plain) return body
   return (
     <ConversationMessage role="agent" ts={ts} headerActions={actions}>
       {error}
-      <div
-        ref={markdownRef}
-        data-slot="ask-context"
-        role="region"
-        aria-label="Context"
-        className="break-words text-foreground"
-      >
-        <Markdown breaks sentAt={ts}>{text}</Markdown>
-      </div>
+      {body}
     </ConversationMessage>
   )
 }

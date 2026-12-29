@@ -1,3 +1,4 @@
+import { threadRight, ThreadRightContext } from './preview/thread-right'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { ApiRun, RunEvent, SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -110,7 +111,9 @@ function SidePane({ run, events }: { run: ApiRun; events: RunEvent[] }) {
     <NeedsYouPaneContext.Provider value={slot}>
       <PreviewSplit kind="needs-you" pane={<NeedsYouPaneSlot register={setSlot} />} percent={40} setPercent={() => {}} sessionLayout>
         <SessionHeaderHarness run={run} pinned>
-          <ThreadView run={run} thread={reduceThread(events)} />
+          <ThreadRightContext.Provider value={threadRight({ route: 'needs-you', side: 'needs-you', width: 1280, choice: null })}>
+            <ThreadView run={run} thread={reduceThread(events)} />
+          </ThreadRightContext.Provider>
         </SessionHeaderHarness>
       </PreviewSplit>
     </NeedsYouPaneContext.Provider>
