@@ -1,5 +1,5 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryKey } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -138,17 +138,31 @@ function stubFetch(overrides: Record<string, () => Response> = {}): SentRequest[
 }
 
 function renderChangesRoute(prefix = '') {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
+  const client = createQueryClient()
+  client.setQueryDefaults(queryKeys.runs.detail('r1'), { retry: false })
+  const route = () => (
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`${prefix}/tasks/r1/changes`]}>
         <Routes>
           <Route path={`${prefix}/tasks/:id/changes`} element={<TaskChangesRoute />} />
         </Routes>
         <Toaster />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+  const view = render(route())
+  return async (queryKey: QueryKey = queryKeys.runs.changes('r1')) => {
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    // Observe the settled read even before Query's batched notification reaches React.
+    view.rerender(route())
+  }
 }
+
+const notesFile = () => waitFor(() => {
+  const file = document.querySelector<HTMLButtonElement>('[data-slot="tree-file"][data-path="notes.md"]')
+  if (!file) throw new Error('notes.md is missing from the changes tree')
+  return file
+})
 
 const toolbarAction = (id: string) =>
   document.querySelector(`[data-slot="git-toolbar"] [data-action="${id}"]`) as HTMLButtonElement | null
@@ -747,6 +761,77 @@ describe('Changes tab action and file outcomes', () => {
     } else expect(screen.queryByRole('button', { name: 'Open in default app' })).toBeNull()
   })
 
+  it('keeps the open diff, scroll and keyboard focus through a failed refresh, then shows fresh changes', async () => {
+    let offline = false
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => {
+        if (offline) throw new TypeError('Failed to fetch')
+        return jsonResponse(CHANGES)
+      },
+    })
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    const tree = document.querySelector<HTMLElement>('[data-slot="changes-tree-pane"]')!
+    tree.scrollTop = 42
+    file.focus()
+    offline = true
+    await refresh()
+    expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2)
+    expect(document.activeElement).toBe(file)
+    expect(document.querySelector('[data-slot="changes-tree-pane"]')?.scrollTop).toBe(42)
+
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
+    await refresh(queryKeys.runs.all)
+    await screen.findByRole('heading', { name: 'No changes yet' })
+  })
+
+  it('keeps the diff through a run outage but respects a deleted task until a successful read', async () => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    const key = queryKeys.runs.detail('r1')
+    const down = { 'GET /api/v1/runs/r1': () => jsonResponse({ error: 'Unavailable' }, 503) }
+    stubFetch(down)
+    await refresh(key)
+    expect(file.isConnected).toBe(true)
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse({ error: 'deleted' }, 404) })
+    await refresh(key)
+    await screen.findByText('Task not found')
+    stubFetch(down)
+    await refresh(key)
+    expect(screen.getByText('Task not found')).toBeTruthy()
+    stubFetch()
+    await refresh(key)
+    await notesFile()
+  })
+
+  it('keeps a refusal through an outage and permits a fresh diff on recovery', async () => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    await notesFile()
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+    })
+    await refresh()
+    await screen.findByRole('heading', { name: 'No changes to show' })
+    expect(document.querySelector('[data-slot="diff-file"]')).toBeNull()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => { throw new TypeError('Failed to fetch') } })
+    await refresh()
+    expect(screen.getByRole('heading', { name: 'No changes to show' })).toBeTruthy()
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    stubFetch()
+    await refresh()
+    await notesFile()
+    expect(toolbarAction('push')?.disabled).toBe(false)
+  })
+
+  it('reports an outage on the first changes read', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => { throw new TypeError('Failed to fetch') } })
+    renderChangesRoute()
+    await screen.findByRole('heading', { name: 'Could not load the changes' })
+  })
+
   it('distinguishes an unavailable changes service from a worktree refusal', async () => {
     stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Cannot read changes' }, 403) })
     renderChangesRoute()
@@ -987,6 +1072,31 @@ describe('ChangesPane', () => {
     view.unmount()
     expect(revealRef.current).toBeNull()
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  it('does not carry a refusal to another task or revive the refused diff on remount', async () => {
+    const client = createQueryClient()
+    client.setQueryData(queryKeys.runs.changes('r1'), CHANGES)
+    client.setQueryData(queryKeys.runs.changes('r2'), CHANGES)
+    const pane = (id: string) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ChangesPane key={id} run={{ ...RUN, id }} /></MemoryRouter>
+      </QueryClientProvider>
+    )
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Access denied' }, 403) })
+    const view = render(pane('r1'))
+    await screen.findByText('Access denied')
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Offline' }, 503),
+      'GET /api/v1/runs/r2/changes': () => jsonResponse({ error: 'Offline' }, 503),
+    })
+    view.rerender(pane('r2'))
+    await waitFor(() => expect(client.getQueryState(queryKeys.runs.changes('r2'))?.status).toBe('error'))
+    await notesFile()
+    view.rerender(pane('r1'))
+    await waitFor(() => expect(client.getQueryState(queryKeys.runs.changes('r1'))?.error?.message).toContain('Offline'))
+    view.rerender(pane('r1'))
+    expect(screen.getByText('Access denied')).toBeTruthy()
   })
 
   it('shows the 409 and empty states in the pane too', async () => {

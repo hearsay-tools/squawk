@@ -1,15 +1,16 @@
 import { DecisionPane } from '../task-thread/preview/decision-pane'
 import { filesPath } from '../task-thread/decision-links'
-import { useTaskDiff, type StoredDiffState } from './task-diff'
+import { useStoredDiffFallback } from './task-diff'
 import { useNavigate, useActiveProjectId } from '@/lib/project-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, useHealth, useProjectForge, useRepo, useRun, type useRunChanges } from '@/api/queries'
+import { queryKeys, useHealth, useProjectForge, useRepo, useRun, useRunChanges } from '@/api/queries'
+import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
@@ -32,6 +33,46 @@ import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { GitToolbar } from './git-toolbar'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
+// A failed refresh leaves the previous payload in Query, even after a 404 or 409.
+// Remember a definitive answer for that query only, until its next successful read.
+const refusals = new WeakMap<Query, { revision: number; error: ApiError }>()
+
+function isOutage(error: Error): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500)
+}
+
+function useReadError(key: QueryKey, error: Error | null, hasData: boolean) {
+  const cache = useQueryClient().getQueryCache()
+  const query = cache.find({ queryKey: key, exact: true })
+  useLayoutEffect(() => {
+    if (!query) return
+    // Observe settlements, not just renders: React can batch consecutive replies.
+    const remember = () => {
+      const { error, dataUpdateCount } = query.state
+      if (!error) refusals.delete(query)
+      else if (error instanceof ApiError && !isOutage(error)) refusals.set(query, { revision: dataUpdateCount, error })
+    }
+    remember()
+    return cache.subscribe(event => {
+      if (event.type === 'updated' && event.query === query) remember()
+    })
+  }, [cache, query])
+  if (!error || !isOutage(error) || !query) return error
+  const refused = refusals.get(query)
+  if (refused?.revision === query.state.dataUpdateCount) return refused.error
+  return hasData ? null : error
+}
+
+function useChangesDiff(run: ApiRun) {
+  const changes = useRunChanges(run.id, engineOwnsRun(run))
+  const error = useReadError(queryKeys.runs.changes(run.id), changes.error, changes.data !== undefined)
+  const changesRefused = error instanceof ApiError && error.status === 409
+  const stored = useStoredDiffFallback(run, changesRefused)
+  const data = error ? undefined : changes.data
+  const files = stored.available ? stored.files : data?.files
+  return { data, error, changesRefused, stored, files, pending: changes.isPending, fetching: changes.isFetching }
+}
+
 /**
  * `/tasks/:id/changes` — the session git view's Changes tab (spec §"Session git view —
  * Changes & Files tabs (#390)", R5 Step 1.5), under the task layout's run header:
@@ -46,8 +87,9 @@ export function TaskChangesRoute() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
 
+  const error = useReadError(queryKeys.runs.detail(id ?? ''), run.error, run.data !== undefined)
   if (run.isPending) return <GitTabLoading tab="changes" />
-  if (run.isError) return <GitTabLoadError tab="changes" error={run.error} />
+  if (run.isError && (!run.data || error)) return <GitTabLoadError tab="changes" error={error ?? run.error} />
   // One view per task: its line-note drafts and view toggles never carry over to another task.
   return <ChangesView key={run.data.id} run={run.data} />
 }
@@ -66,7 +108,8 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
   // Draft PR reads the task's own project forge, not health's boot-project one (hearsay-tools/squawk#4684).
   const projectForge = useProjectForge()
   // Poll while the run is active so writes appear as the agent makes them.
-  const { changes, changesRefused, stored, files: loadedFiles } = useTaskDiff(run)
+  const diff = useChangesDiff(run)
+  const { data, changesRefused, stored, files: loadedFiles } = diff
   const desktop = useIsDesktop()
 
   const [mode, setMode] = useState<DiffMode>('unified')
@@ -118,7 +161,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
     hasWorktree: Boolean(run.worktreePath) && !changesRefused,
     worktreeUnavailable: Boolean(run.worktreeReclaimedAt) || stored.workspaceDeleted,
     branch: run.branch,
-    changedFiles: changes.data?.stat.files,
+    changedFiles: data?.stat.files,
     remote: repo.data?.info?.remote,
     forge: projectForge.forge,
     localHandoff: health.data?.capabilities.localHandoff ?? false,
@@ -148,7 +191,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
   }
 
   const files = loadedFiles ?? []
-  const stat = stored.available ? stored.stat : changes.data?.stat
+  const stat = stored.available ? stored.stat : data?.stat
   const hasMarkdown = useMemo(() => files.some(canPreviewMarkdown), [files])
 
   // Phones force unified (the split toggle only exists ≥md); wrap is theirs to switch.
@@ -171,7 +214,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
         onAction={onAction}
       />
 
-      <ChangesPane run={run} mode={effectiveMode} wrap={wrap} preview={preview} revealRef={revealRef} />
+      <ChangesBody diff={diff} run={run} mode={effectiveMode} wrap={wrap} preview={preview} revealRef={revealRef} />
 
       <CommitDialog run={run} open={commitOpen} onOpenChange={setCommitOpen} />
     </ReadingPage>
@@ -188,16 +231,24 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
  * The side pane passes `revealRef` through `ChangesView`: while the pane is mounted it holds a function that
  * selects and reveals a changed file and answers false for any other path.
  */
-export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false, revealRef }: {
+interface ChangesPaneProps {
   run: ApiRun
   mode?: DiffMode
   wrap?: boolean
   preview?: boolean
   revealRef?: { current: ((path: string) => boolean) | null } | undefined
-}) {
+}
+
+export function ChangesPane(props: ChangesPaneProps) {
+  const diff = useChangesDiff(props.run)
+  return <ChangesBody {...props} diff={diff} />
+}
+
+function ChangesBody({ run, mode = 'unified', wrap = true, preview = false, revealRef, diff }:
+  ChangesPaneProps & { diff: ReturnType<typeof useChangesDiff> }) {
   const health = useHealth()
   const projectId = useActiveProjectId()
-  const { changes, changesRefused, stored, files: loadedFiles } = useTaskDiff(run)
+  const { data, error, stored, files: loadedFiles } = diff
   // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
   // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
   const openImage = useMutation({
@@ -227,14 +278,14 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
       revealRef.current = null
     }
   }, [revealRef, files, run.id, diffRef])
-  useRevealEvidence(revealRef, changes.isPending || changes.isFetching || stored.pending, changes.isError && !stored.available)
+  useRevealEvidence(revealRef, diff.pending || diff.fetching || stored.pending, Boolean(error) && !stored.available)
 
   return (
     <>
-      {changes.data?.repointedHead ? (
+      {data?.repointedHead ? (
         <p data-slot="repointed-head-note" className="border-b px-4 py-2 text-xs text-soft-foreground md:px-9">
-          HEAD is on <code>{changes.data.repointedHead.headBranch}</code>, not this task&apos;s branch{' '}
-          <code>{changes.data.repointedHead.taskBranch}</code> — showing only what this task changed there.
+          HEAD is on <code>{data.repointedHead.headBranch}</code>, not this task&apos;s branch{' '}
+          <code>{data.repointedHead.taskBranch}</code> — showing only what this task changed there.
         </p>
       ) : null}
 
@@ -248,7 +299,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
         />
       ) : null}
 
-      <ChangesState changes={changes} changesRefused={changesRefused} stored={stored} fileCount={files.length}>
+      <ChangesState diff={diff} fileCount={files.length}>
         <ChangesLayout
           runId={run.id}
           files={files}
@@ -284,14 +335,13 @@ function useRevealEvidence(ref: { current: ((path: string) => boolean) | null } 
   }, [pane, ref, waiting, failed, navigate])
 }
 
-function ChangesState({ changes, changesRefused, stored, fileCount, children }: {
-  changes: ReturnType<typeof useRunChanges>
-  changesRefused: boolean
-  stored: StoredDiffState
+function ChangesState({ diff, fileCount, children }: {
+  diff: ReturnType<typeof useChangesDiff>
   fileCount: number
   children: ReactNode
 }) {
-  if (changes.isPending || stored.pending) {
+  const { error, changesRefused, stored } = diff
+  if (diff.pending || stored.pending) {
     return (
       <p data-slot="changes-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
         Loading changes…
@@ -311,14 +361,14 @@ function ChangesState({ changes, changesRefused, stored, fileCount, children }: 
       children
     )
   }
-  if (changes.isError) {
+  if (error) {
     return (
       <CenteredState
         icon={changesRefused ? <FileDiffIcon size={16} /> : <GitCommitHorizontalIcon size={16} />}
         tone={changesRefused ? 'neutral' : 'danger'}
         heading="h2"
         title={changesRefused ? 'No changes to show' : 'Could not load the changes'}
-        subtitle={changes.error.message}
+        subtitle={error.message}
       />
     )
   }
