@@ -174,6 +174,18 @@ function openThread(query = '', runId = RUN_ID) {
   })`)
 }
 
+function readerPosition() {
+  return waitForSettledSample<{ top: number; height: number; viewport: number; width: number; key: string; offset: number }>(browser, `(() => {
+    const main = ${MAIN}, viewport = main.getBoundingClientRect();
+    const row = [...document.querySelectorAll('[data-slot="thread-row"]')].find(el => {
+      if (!el.checkVisibility({ contentVisibilityAuto: true })) return false;
+      const box = el.getBoundingClientRect(); return box.bottom > viewport.top && box.top < viewport.bottom;
+    });
+    if (!row) return null;
+    return { width: main.clientWidth, top: main.scrollTop, height: main.scrollHeight, viewport: main.clientHeight, key: row.dataset.rowKey, offset: row.getBoundingClientRect().top - viewport.top };
+  })()`)
+}
+
 function captureScrollState(name: string) {
   const state = browser.evaluate(`(() => {
     const main = ${MAIN}; return { url: location.href, top: main.scrollTop, height: main.scrollHeight, viewport: main.clientHeight,
@@ -197,7 +209,10 @@ beforeAll(async () => {
       .join('\n') + '\n',
   )
 
-  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${REVIEW_ID}.ndjson`), largeThreadEvents(TURNS).map(line => JSON.stringify(line)).join('\n') + '\n')
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${REVIEW_ID}.ndjson`), largeThreadEvents(TURNS).map(line =>
+    // Long messages wrap again as the wide measure gives way to a decision.
+    JSON.stringify(line.type === 'user-message' ? { ...line, text: `${line.text} `.repeat(40) } : line),
+  ).join('\n') + '\n')
 
   seedTranscript(join(dataRoot, '.ai/squawk/runs', `${REPLAY_ID}.ndjson`), replayEvents.map(line => JSON.stringify(line)).join('\n') + '\n')
 
@@ -255,6 +270,44 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     expect(browser.evaluate(nearBottom)).toBe(true)
     expect(browser.count('[data-slot="jump-to-latest"]')).toBe(0)
     browser.screenshot(`${artifactsDir}/thread-long-desktop.png`)
+  })
+
+  it.each(['normal', 'wide'])('keeps a reader in place at the review gate when a question arrives beside the %s virtual transcript', width => {
+    browser.setViewport(1440, 900)
+    openThread('', REVIEW_ID)
+    browser.evaluate(`document.documentElement.dataset.width = '${width}'`)
+    const activity = '[data-slot="run-activity-trigger"]'
+    browser.waitForFunction(`document.querySelector('#thread-facts') && document.querySelector('[data-slot="review-strip"]') !== null`)
+    parkAt('(m.scrollHeight - m.clientHeight) / 2')
+    browser.evaluate(`document.querySelector('${activity}').focus()`)
+    const bubbleHeight = () => Number(browser.evaluate(`document.querySelector('[data-slot="user-bubble"]').getBoundingClientRect().height`))
+    const before = readerPosition()
+    const message = bubbleHeight()
+    expect(before.top).toBeGreaterThan(100)
+    if (width === 'wide') expect(browser.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--measure').trim()`)).toBe('1180px')
+    browser.evaluate(`window.__emitThreadEvent({
+      type: 'ask.requested', seq: 100000, ts: new Date().toISOString(), stepId: 'task', requestId: 'review-plan',
+      questions: [{ header: 'Plan', question: 'Should I update the plan?' }],
+    })`)
+    browser.waitForFunction(`document.querySelector('[data-slot="column-panel"] [data-slot="ask-card"]') !== null`)
+    expect(waitForSettledSample(browser, `({
+      focused: document.activeElement === document.querySelector('${activity}'),
+      strip: !!document.querySelector('[data-slot="review-strip"]'), dock: !!document.querySelector('[data-slot="card-dock-strip"]'),
+    })`)).toEqual({ focused: true, strip: true, dock: false })
+    const arrived = readerPosition()
+    if (width === 'wide') expect(bubbleHeight()).toBeGreaterThan(message)
+    browser.evaluate(`window.__emitThreadEvent({
+      type: 'user-message', seq: 100001, ts: new Date().toISOString(), stepId: 'task', text: 'Yes', askSeq: 100000, imageCount: 0,
+    })`)
+    browser.waitForFunction(`document.querySelector('[data-slot="column-panel"]') === null`)
+    const answered = readerPosition()
+    writeFileSync(join(artifactsDir, `reader-${width}.json`), JSON.stringify({ before, arrived, answered }))
+    expect(arrived.width).toBeLessThan(before.width)
+    for (const sample of [arrived, answered]) {
+      if (width === 'normal') expect(sample.top).toBe(before.top)
+      expect(sample.key).toBe(before.key)
+      expect(Math.abs(sample.offset - before.offset)).toBeLessThan(2)
+    }
   })
 
   it.each([[1440, 900], [390, 844]])('keeps the review jump button clear of transcript and strip at %s×%s', (width, height) => {
@@ -344,15 +397,7 @@ describe('thread virtualization on a 1,000-row transcript', () => {
   it('restores the same reader row after a measured virtual prefix grows to the cached full replay (#795)', () => {
     openThread('', REPLAY_ID)
     parkAt(`Math.round((m.scrollHeight - m.clientHeight) * .75)`)
-    const reader = waitForSettledSample<{ top: number; height: number; viewport: number; key: string; offset: number }>(browser, `(() => {
-      const main = ${MAIN}, viewport = main.getBoundingClientRect();
-      const row = [...document.querySelectorAll('[data-slot="thread-row"]')].find(el => {
-        if (!el.checkVisibility({ contentVisibilityAuto: true })) return false;
-        const box = el.getBoundingClientRect(); return box.bottom > viewport.top && box.top < viewport.bottom;
-      });
-      if (!row) return null;
-      return { top: main.scrollTop, height: main.scrollHeight, viewport: main.clientHeight, key: row.dataset.rowKey, offset: row.getBoundingClientRect().top - viewport.top };
-    })()`)
+    const reader = readerPosition()
     expect(reader.top).toBeGreaterThan(1000)
     expect(reader.height - reader.viewport - reader.top).toBeGreaterThan(1000)
     // Hold actual ordered worker-delivered frames after a real prefix. No DOM rewrite.

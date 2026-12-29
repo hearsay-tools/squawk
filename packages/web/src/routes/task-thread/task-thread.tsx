@@ -37,7 +37,7 @@ import { useContinueAction } from './follow-up-engine'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread, useRequestSessionReveal, useSessionRevealRequests } from './session-header'
 import { DesktopActivityHeaderControl, MobileActivityHeaderControl, useActivityPopoverState } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
@@ -55,7 +55,7 @@ import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { openDockQuestion } from '@/lib/card-dock-state'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { ThreadDecisionZone, actionViewControl } from './decision-zone'
+import { ThreadDecisionZone, actionViewControl, useSessionCards } from './decision-zone'
 import { useSplitPaneKind } from './preview/preview-split'
 import { useTaskThreads } from './activity-tab'
 import {
@@ -151,6 +151,10 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
   const pending = history?.isPending ?? false
   const viewportRef = useSessionViewport(pending)
   const { facts, control: mode } = useContext(ThreadRightContext)
+  const asks = pendingThreadAsk(history, currentThread, run)
+  const sectionsAskId = asks.historyLoading ? undefined : (asks.pendingAskId ?? null)
+  const pinnedAsk = useMemo(() => findPendingThreadAsk(currentThread, sectionsAskId), [currentThread, sectionsAskId])
+  const cards = useSessionCards(run, pinnedAsk, useRequestSessionReveal(run.id))
   const interactive = mode !== 'inert'
   const { open, setOpen } = useActivityPopoverState(run.id, mode === 'popover')
   useBareKeys({ 'toggle-task-facts': mode === 'toggle' ? () => toggleFacts(facts) : undefined })
@@ -171,18 +175,28 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
         desktop={<DesktopActivityHeaderControl {...control} />}
         mobile={<MobileActivityHeaderControl {...control} />}
       />
-      <div data-slot="thread-workspace">
+      <div data-slot="thread-workspace" data-decision={cards.column.panel ? 'open' : undefined}>
         <div data-slot="thread-main">
-          {pending ? <ThreadLoadingState /> : <Conversation {...content} history={history} viewportRef={viewportRef} />}
+          {pending ? <ThreadLoadingState /> : (
+            <Conversation {...content} {...{ asks, sectionsAskId, history, viewportRef, cards }} />
+          )}
         </div>
-        {facts ? <ThreadFactsColumn key={run.id} {...activity} /> : null}
+        {facts ? <ThreadFactsColumn key={run.id} {...activity} decision={cards.column} /> : null}
+        {cards.form}
       </div>
     </ReadingPage>
   )
 }
 
-function Conversation({ run, thread, currentThread, history, viewportRef }: ThreadViewProps & { currentThread: ThreadState; viewportRef: ReturnType<typeof useSessionViewport> }) {
-  const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread, run)
+function Conversation({ run, thread, currentThread, history, viewportRef, asks, sectionsAskId, cards }: ThreadViewProps & {
+  currentThread: ThreadState
+  viewportRef: ReturnType<typeof useSessionViewport>
+  asks: ReturnType<typeof pendingThreadAsk>
+  sectionsAskId: string | null | undefined
+  cards: ReturnType<typeof useSessionCards>
+}) {
+  const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = asks
+  const { pinnedAsk } = cards
   const attention = deriveAttention(run)
   const footer = threadFooter(run.status, run.error, thread)
   const sessionOpen = hasLiveSession(run)
@@ -200,11 +214,6 @@ function Conversation({ run, thread, currentThread, history, viewportRef }: Thre
   const { providerBlocked, providerReason } = threadProviderState(sessionOpen, activeProvider, hasContinuation, continueAction)
   const messageActions = useQueuedMessageActions(run, queued)
 
-  const sectionsAskId = historyLoading ? undefined : (pendingAskId ?? null)
-  const pinnedAsk = useMemo(
-    () => findPendingThreadAsk(currentThread, sectionsAskId),
-    [currentThread, sectionsAskId],
-  )
   const pendingQuestions = openQuestionCountOf(run, pinnedAsk, currentThread)
   const phone = !useIsDesktop()
   const includeTask = !history?.hasOlder
@@ -236,10 +245,8 @@ function Conversation({ run, thread, currentThread, history, viewportRef }: Thre
   })
   const settledAskIdRef = useRef(pendingAskId)
   if (!historyLoading) settledAskIdRef.current = pendingAskId
-  const navigationRef = useRef({ reveal: revealOrigin.reveal })
-  navigationRef.current = { reveal: revealOrigin.reveal }
-  // Needs you on the whole page asked for the question's place before Session mounted.
-  useSessionRevealRequests(run.id, (target) => navigationRef.current.reveal(target))
+  // The column and the whole Needs you page can ask before history is ready.
+  useSessionRevealRequests(run.id, revealOrigin.reveal)
 
   const focusPinnedQuestion = useCallback((targetAsk?: ThreadAsk) => {
     openDockQuestion(run.id, run, pinnedAsk ? { ask: pinnedAsk } : undefined, targetAsk)
@@ -261,8 +268,8 @@ function Conversation({ run, thread, currentThread, history, viewportRef }: Thre
         </div>
       )
     }
-    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => navigationRef.current.reveal({ id: ask.id, askSeq: ask.askSeq })} />
-  }, [run, focusPinnedQuestion, phone])
+    return <AskCard ask={ask} run={run} compact={phone} onShowOrigin={() => revealOrigin.reveal({ id: ask.id, askSeq: ask.askSeq })} />
+  }, [run, focusPinnedQuestion, phone, revealOrigin.reveal])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
   return (
@@ -292,17 +299,13 @@ function Conversation({ run, thread, currentThread, history, viewportRef }: Thre
       <ThreadDecisionZone
         run={run}
         thread={thread}
-        pinnedAsk={pinnedAsk}
-        besideNeedsYou={paneKind === 'needs-you'}
+        cards={cards}
         pendingQuestions={pendingQuestions}
         scroll={scroll}
         onJump={() => {
           const askId = pendingQuestions > 0 ? pinnedAsk?.id : undefined
           scroll.jumpToLatest(askId === undefined ? undefined : pinnedAskFocus(askId, () => settledAskIdRef.current === askId))
         }}
-        onShowOrigin={(targetAsk) =>
-          navigationRef.current.reveal(targetAsk ? { id: targetAsk.id, askSeq: targetAsk.askSeq } : undefined)
-        }
         sessionOpen={sessionOpen}
         attention={attention}
         queued={queued}

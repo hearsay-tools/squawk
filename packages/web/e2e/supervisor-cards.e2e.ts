@@ -12,6 +12,8 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { withFiniteLive } from './finite-live'
+import { ids, needsYouApi } from './fixtures/needs-you'
 import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
@@ -375,6 +377,9 @@ beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   browser = AgentBrowser.open(`e2e-cards-${process.pid}`)
   browser.setViewport(1280, 800)
+  // The wide desktop cases below exercise the dock with the column hidden.
+  browser.goto(`${base}/p/${encodeURIComponent(project)}/finished`)
+  browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
 }, 180_000)
 
 afterAll(async () => {
@@ -512,6 +517,108 @@ describe('Supervisor Cards S1b', () => {
     const view = '[data-route="task-needs-you"] [data-slot="action-view"]'
     settleVisual(browser, `${view} [data-slot="action-view-card"] [data-slot="execution-options"]`, { idle: true })
     expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('Optional')
+  })
+
+  it('fits each card in the 452 px column with its buttons in view and no horizontal scroll', async () => {
+    browser.setViewport(1440, 900)
+    browser.evaluate(`localStorage.removeItem('cez-thread-facts')`)
+    const task = (id: string) => `${base}/p/${encodeURIComponent(project)}/tasks/${id}`
+    const check = (kind: string, ready: string) => {
+      const panel = '[data-slot="column-panel"]'
+      settleVisual(browser, `${panel} ${ready}`, { idle: true })
+      const geometry = waitForSettledSample(browser, `(() => {
+        const root = document.documentElement;
+        const view = document.querySelector('${panel} [data-slot="action-view"]');
+        const bounds = view.getBoundingClientRect();
+        const actions = [...view.querySelectorAll('[data-slot="card-actions"] button, [data-slot="ask-footer"] button')];
+        return {
+          width: document.querySelector('#thread-facts').getBoundingClientRect().width,
+          pageOverflow: root.scrollWidth - root.clientWidth, cardOverflow: view.scrollWidth - view.clientWidth,
+          visible: actions.length > 0 && actions.every(button => {
+            const box = button.getBoundingClientRect();
+            return box.height > 0 && box.top >= bounds.top && box.bottom <= Math.min(innerHeight, bounds.bottom) + 1;
+          }),
+        };
+      })()`)
+      expect(geometry, kind).toEqual({ width: 452, pageOverflow: 0, cardOverflow: 0, visible: true })
+      browser.screenshot(join(artifacts, `column-${kind}.png`), { viewport: true })
+    }
+    try {
+      browser.goto(task(attached.run))
+      check('question', '[data-slot="card-attachments"] img')
+      browser.goto(task(shown.run.activityCard))
+      check('todo', '[data-slot="card-dock-todo"]')
+      browser.goto(task(shown.run.opOnly))
+      browser.click('[data-slot="column-panel"] [data-slot="execution-options"] > summary')
+      check('launch', '[data-field-id="title"] input')
+      for (const [mode, ready] of [['capture', 'pr-facts'], ['threads', 'review-thread-comment'], ['fields', 'card-fields']] as const) {
+        await withFiniteLive(browser, () => browser.goto(task(ids.release)), needsYouApi(project, mode))
+        check(mode === 'capture' ? 'merge' : mode, `[data-slot="${ready}"]`)
+      }
+    } finally {
+      browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
+    }
+  })
+
+  it('moves a focused title from the column into the newly registered Needs you pane', () => {
+    const path = `/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`
+    const field = '[data-field-id="title"] input'
+    browser.setViewport(1440, 900)
+    browser.evaluate(`localStorage.removeItem('cez-thread-facts')`)
+    try {
+      browser.goto(`${base}${path}`)
+      browser.click('[data-slot="column-panel"] [data-slot="execution-options"] > summary')
+      browser.fill(field, 'Verify staging')
+      // Activate both controls without moving focus to either of them first.
+      browser.evaluate(`(() => {
+        const input = document.querySelector('[data-slot="column-panel"] ${field}');
+        input.focus(); input.setSelectionRange(2, 8, 'backward');
+        document.querySelector('[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]').click();
+        document.querySelector('[data-slot="run-tabs"] a[href="${path}/needs-you"]').click();
+      })()`)
+      expect(waitForSettledSample(browser, `(() => {
+        const input = document.querySelector('[data-slot="needs-you-pane"] ${field}');
+        return input && [input.value, document.activeElement === input, input.selectionStart, input.selectionEnd, input.selectionDirection];
+      })()`)).toEqual(['Verify staging', true, 2, 8, 'backward'])
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-side-pane'); localStorage.setItem('cez-thread-facts', 'closed')`)
+    }
+  })
+
+  it('keeps the edit of a finished task’s optional card across the 1188 px boundary and the whole Needs you page', () => {
+    const path = `/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`
+    const title = `[data-card-id="${shown.card.opOnly}"] [data-field-id="title"] input`
+    const edit = 'Run the staging worker'
+    const settings = `[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"]`
+    const position = (width: number) => {
+      browser.setViewport(width + 248, 900)
+      const slot = width === 1187 ? 'card-dock-panel' : 'column-panel'
+      expect(waitForSettledSample(browser, `(() => {
+        const field = document.querySelector('[data-slot="${slot}"] ${title}');
+        if (!field) return null;
+        return {
+          value: field.value, focus: document.activeElement === field, copies: document.querySelectorAll('${title}').length,
+          thread: document.querySelector('[data-slot="task-layout"]').clientWidth,
+          column: document.querySelector('#thread-facts').getBoundingClientRect().width,
+          strip: !!document.querySelector('[data-slot="card-dock-strip"]'),
+        };
+      })()`)).toEqual({ value: edit, focus: true, copies: 1, thread: width, column: width === 1187 ? 288 : 452, strip: width === 1187 })
+    }
+    browser.evaluate(`localStorage.removeItem('cez-thread-facts')`)
+    try {
+      browser.setViewport(1440, 900)
+      browser.goto(`${base}${path}`)
+      browser.click(`[data-slot="column-panel"] ${settings} > summary`)
+      browser.fill(title, edit)
+      position(1187)
+      position(1188)
+      browser.click(`[data-slot="run-tabs"] a[href="${path}/needs-you"]`)
+      browser.click(`[data-route="task-needs-you"] ${settings} > summary`)
+      expect(waitForSettledSample(browser, `document.querySelector('${title}')?.value`)).toBe(edit)
+      expect(browser.count('[data-slot="thread-dock"]')).toBe(0)
+    } finally {
+      browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
+    }
   })
 
   it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {

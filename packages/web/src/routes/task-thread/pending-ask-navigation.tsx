@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react'
 
+import { revealCardControl } from '@/components/card-panel-slot'
 import { Button } from '@/components/ui/button'
 
 /** The section holding the pending ask's answerable copy; its row key is `pending-ask:<askId>`. */
@@ -7,7 +8,7 @@ export const PENDING_ASK_SECTION_ID = 'pending-ask'
 
 /**
  * Navigation between the pending question's two places (hearsay-tools/cezarion#1495): the
- * answerable card pinned after the newest entry, and the marker where the agent asked it.
+ * answerable card in the column or dock, and the marker where the agent asked it.
  */
 
 function isUsableControl(element: HTMLElement): boolean {
@@ -39,10 +40,20 @@ function activeAskControl(card: HTMLElement): HTMLElement {
   return firstAnswerControl(card)
 }
 
+const PINNED_ASK_SELECTOR = '[data-slot="ask-card"][data-pinned="true"], [data-slot="column-panel"] [data-slot="ask-card"]'
+
+function revealAnswer(card: HTMLElement) {
+  const control = activeAskControl(card)
+  const column = card.closest('[data-slot="column-panel"]')
+  const view = column?.querySelector<HTMLElement>('[data-slot="action-view"]')
+  if (view) revealCardControl(view, control)
+  return control === card && column ? column.querySelector<HTMLElement>('[data-slot="decision-frame"]') : control
+}
+
 /** The pinned card's first answer control under `root`, or null while it is not mounted. */
 export function pinnedAnswerControl(root: HTMLElement): HTMLElement | null {
-  const card = root.querySelector<HTMLElement>('[data-slot="ask-card"][data-pinned="true"]')
-  if (card) return activeAskControl(card)
+  const card = root.querySelector<HTMLElement>(PINNED_ASK_SELECTOR)
+  if (card) return revealAnswer(card)
   const questionCard = root.querySelector<HTMLElement>('[data-slot="supervisor-card"][data-card-kind="question"]')
   if (!questionCard) return null
   return questionCard.querySelector<HTMLElement>(':is(button, input, textarea):not(:disabled)') ?? questionCard
@@ -59,13 +70,11 @@ export function pinnedAskFocus(askId: string, stillPending: () => boolean) {
     if (!stillPending()) return false
     const row = [...root.querySelectorAll<HTMLElement>('[data-row-key]')].find((el) => el.dataset.rowKey === key)
     if (row) return pinnedAnswerControl(row)
-    const card = [...root.querySelectorAll<HTMLElement>('[data-slot="ask-card"][data-pinned="true"]')]
+    const card = [...root.querySelectorAll<HTMLElement>(PINNED_ASK_SELECTOR)]
       .find((el) => el.dataset.askId === askId)
-    return card ? activeAskControl(card) : null
+    return card ? revealAnswer(card) : null
   }
 }
-
-const PINNED_ASK_SELECTOR = '[data-slot="ask-card"][data-pinned="true"]'
 
 /**
  * Whether the pinned ask card shows in the transcript's visible part, above the thread dock.

@@ -56,27 +56,29 @@ function ActionLinksOnly({ card }: { card: SupervisorCard }) {
   )
 }
 
-function StandaloneIntro({ tab, ask }: {
+function StandaloneIntro({ tab, ask, column }: {
+  column: boolean
   tab: DockStandaloneAskTab
   ask: ThreadAsk | undefined
 }) {
   const live = ask?.id === tab.ask.id ? ask : undefined
   const context = live?.context ?? tab.ask.context
-  return context ? <AskContext text={context} ts={live?.ts ?? tab.ask.ts} /> : null
+  return context ? <AskContext plain={column} text={context} ts={live?.ts ?? tab.ask.ts} /> : null
 }
 
-function ActionIntro({ tab, ask }: {
+function ActionIntro({ tab, ask, column }: {
+  column: boolean
   tab: DockTab
   ask: ThreadAsk | undefined
 }) {
   if (tab.kind === 'todo') return null
-  if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} />
+  if (tab.kind === 'standalone-ask') return <StandaloneIntro column={column} tab={tab} ask={ask} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
   const context = tab.view.drawsContent ? undefined : tab.card.context
   return (
     <>
       <ActionLinksOnly card={tab.card} />
-      {context ? <AskContext text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
+      {context ? <AskContext plain={column} text={context} ts={live?.ts ?? tab.card.createdAt} /> : null}
     </>
   )
 }
@@ -123,6 +125,7 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
   const viewRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const [showJump, setShowJump] = useState(false)
+  const column = Boolean(frame?.fold)
   const targetId = tab.kind === 'todo' ? linkedCardId : null
 
   useLayoutEffect(() => {
@@ -132,7 +135,7 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
     view.scrollTop = 0
     const linked = linkedItem(panel)
     if (linked) scrollToItem(view, linked)
-    if (typeof IntersectionObserver === 'undefined') return
+    if (column || typeof IntersectionObserver === 'undefined') return
 
     // Switching answer mode or settling a checklist item can replace the control in place.
     let control: HTMLElement | null | undefined
@@ -161,7 +164,7 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
       changes.disconnect()
       visibility.disconnect()
     }
-  }, [runId, tab.id, targetId])
+  }, [runId, tab.id, targetId, column])
 
   function jump() {
     const control = firstActionControl(panelRef.current!)
@@ -172,7 +175,7 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
 
   const content = (
     <TaskFileScope runId={runId} projectId={projectId}>
-      <ActionIntro tab={tab} ask={ask} />
+      <ActionIntro column={column} tab={tab} ask={ask} />
       <div
         ref={panelRef}
         data-slot="action-view-card"
@@ -182,6 +185,14 @@ export function ActionView({ tab, runId, projectId, linkedCardId, ask, frame, ch
         {children}
       </div>
     </TaskFileScope>
+  )
+  if (frame?.fold) return (
+    <DecisionFrame {...frame}>
+      <div ref={viewRef} data-slot="action-view" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-3">
+        <h2 className="text-lg leading-tight font-semibold">{frame.title || frame.task}</h2>
+        {content}
+      </div>
+    </DecisionFrame>
   )
   if (!frame) return <div data-slot="action-view" className="flex min-w-0 flex-col gap-3">{content}</div>
   return (

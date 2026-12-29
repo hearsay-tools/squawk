@@ -6,6 +6,7 @@ import { OptionSelect } from '@/components/option-select'
 import { SwitchRow } from '@/components/switch-row'
 import { Textarea } from '@/components/ui/textarea'
 import { drawsAsSelect, engineValueOf, sameEngineValue } from '@/lib/supervisor-cards'
+import type { CustomChoice } from '@/lib/thread-card-drafts'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
@@ -13,12 +14,12 @@ import { cn, isHttpUrl } from '@/lib/utils'
  * `engine`, `single_select`, `multi_select`), extracted to keep both components concise and maintainable.
  */
 
-/**
- * Keeps operator-edited engine picks alive across dock tab switches and fold/reopen while the
- * enclosing `SupervisorCardStack` stays mounted, so unmounting `CardEngineField` does not reset
- * an edited runner/model/effort back to the descriptor defaults.
- */
+/** Engine picks and typed choices that cannot be reconstructed from the submission alone. */
 export interface CardEngineDraftStore {
+  custom: {
+    read: (key: string) => CustomChoice | undefined
+    write: (key: string, choice: CustomChoice) => void
+  } | undefined
   picks: Readonly<Record<string, EnginePick>>
   setPick: (key: string, next: EnginePick) => void
 }
@@ -145,6 +146,7 @@ export function CardFieldControl({
   if (field.type === 'single_select' || field.type === 'multi_select') {
     return (
       <CardSelectField
+        draftKey={engineDraftKey}
         field={field}
         value={value}
         disabled={disabled}
@@ -217,15 +219,15 @@ function updateMultiSelectCustom(
   prevApplied: string,
   prevAdded: boolean,
   raw: string,
-): { next: string[]; applied: string; added: boolean } {
+): { next: string[]; added: boolean } {
   let base = selected
   if (prevAdded && prevApplied.length > 0) {
     const idx = selected.indexOf(prevApplied)
     if (idx >= 0) base = [...selected.slice(0, idx), ...selected.slice(idx + 1)]
   }
-  if (raw.length === 0) return { next: [...base], applied: '', added: false }
-  if (base.includes(raw)) return { next: [...base], applied: raw, added: false }
-  return { next: [...base, raw], applied: raw, added: true }
+  if (raw.length === 0) return { next: [...base], added: false }
+  if (base.includes(raw)) return { next: [...base], added: false }
+  return { next: [...base, raw], added: true }
 }
 
 function sameSelectValue(a: unknown, b: unknown): boolean {
@@ -257,12 +259,14 @@ type SelectCardField = Extract<CardField, { type: 'single_select' | 'multi_selec
  * shared `SegmentedControl`.
  */
 function CardSelectField({
+  draftKey,
   field,
   value,
   disabled,
   inputId,
   onChange,
 }: {
+  draftKey: string | undefined
   field: SelectCardField
   value: unknown
   disabled: boolean
@@ -272,7 +276,7 @@ function CardSelectField({
   if (drawsAsSelect(field)) {
     return <CardSingleSelect field={field} value={value} disabled={disabled} inputId={inputId} onChange={onChange} />
   }
-  return <CardOptionButtons field={field} value={value} disabled={disabled} inputId={inputId} onChange={onChange} />
+  return <CardOptionButtons draftKey={draftKey} field={field} value={value} disabled={disabled} inputId={inputId} onChange={onChange} />
 }
 
 function CardSingleSelect({
@@ -309,12 +313,14 @@ function CardSingleSelect({
 }
 
 function CardOptionButtons({
+  draftKey,
   field,
   value,
   disabled,
   inputId,
   onChange,
 }: {
+  draftKey: string | undefined
   field: SelectCardField
   value: unknown
   disabled: boolean
@@ -326,18 +332,19 @@ function CardOptionButtons({
     : (typeof value === 'string' ? [value] : [])
   const optionValues = new Set(field.options.map((option) => option.value))
   const initialCustom = initialCustomSelection(field.type, value, selected, optionValues)
-  const [lastSynced, setLastSynced] = useState<unknown>(value)
-  const [customDraft, setCustomDraft] = useState(initialCustom)
-  const [customApplied, setCustomApplied] = useState(initialCustom)
-  const [customAdded, setCustomAdded] = useState(initialCustom.length > 0)
-  if (!sameSelectValue(value, lastSynced)) {
-    setLastSynced(value)
-    setCustomDraft(initialCustom)
-    setCustomApplied(initialCustom)
-    setCustomAdded(initialCustom.length > 0)
-  }
-  const emit = (next: unknown) => {
-    setLastSynced(next)
+  const store = useContext(CardEngineDraftContext)?.custom
+  const [local, setLocal] = useState<CustomChoice>()
+  const saved = store && draftKey ? store.read(draftKey) : local
+  const { text: customApplied, added: customAdded } = saved && sameSelectValue(value, saved.value)
+    ? saved : { text: initialCustom, added: initialCustom.length > 0 }
+  const emit = (next: unknown, text = customApplied, added = customAdded) => {
+    if (field.allowFreeText) {
+      const initial = field.type === 'single_select' ? field.defaultValue : field.defaultValues
+      const proposed = initialCustomSelection(field.type, initial, Array.isArray(initial) ? initial : [], optionValues)
+      const choice = { value: next, text, added, dirty: text !== proposed }
+      if (store && draftKey) store.write(draftKey, choice)
+      else setLocal(choice)
+    }
     onChange(next)
   }
   const extraCustoms = field.type === 'multi_select'
@@ -345,20 +352,11 @@ function CardOptionButtons({
     : []
 
   const toggleOption = (optionValue: string) => {
-    if (field.type === 'single_select') {
-      setCustomDraft('')
-      setCustomApplied('')
-      setCustomAdded(false)
-      emit(optionValue)
-      return
-    }
-    const removing = selected.includes(optionValue)
-    if (removing && optionValue === customApplied) {
-      setCustomDraft('')
-      setCustomApplied('')
-      setCustomAdded(false)
-    }
-    emit(removing ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
+    if (field.type === 'single_select') return emit(optionValue, '', false)
+    if (!selected.includes(optionValue)) return emit([...selected, optionValue])
+    const next = selected.filter(item => item !== optionValue)
+    if (optionValue === customApplied) emit(next, '', false)
+    else emit(next)
   }
 
   return (
@@ -413,22 +411,14 @@ function CardOptionButtons({
           id={inputId}
           type="text"
           aria-label={`Custom value for ${field.header ?? field.label}`}
-          value={customDraft}
+          value={customApplied}
           placeholder="Custom value…"
           disabled={disabled}
           onChange={(event) => {
             const raw = event.target.value
-            setCustomDraft(raw)
-            if (field.type === 'single_select') {
-              setCustomApplied(raw)
-              setCustomAdded(raw.length > 0)
-              emit(raw)
-            } else {
-              const updated = updateMultiSelectCustom(selected, customApplied, customAdded, raw)
-              setCustomApplied(updated.applied)
-              setCustomAdded(updated.added)
-              emit(updated.next)
-            }
+            if (field.type === 'single_select') return emit(raw, raw, raw.length > 0)
+            const updated = updateMultiSelectCustom(selected, customApplied, customAdded, raw)
+            emit(updated.next, raw, updated.added)
           }}
           className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap md:text-[13px] touch:min-h-tap"
         />

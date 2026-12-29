@@ -142,6 +142,8 @@ function openTask(id: string, width: number, height: number, theme: 'light' | 'd
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
   browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+  // The desktop control case measures the dock, not the decision beside Session.
+  if (width === 1280) browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(STRIP)}) !== null && window.__cezIdle === true`)
 }

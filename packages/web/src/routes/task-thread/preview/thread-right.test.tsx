@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { useLayoutEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { THREAD_FACTS_KEY, threadRight, toggleFacts, useThreadRight } from './thread-right'
-import type { PaneTab } from './task-page'
+import { deriveTaskPage, type PaneTab } from './task-page'
 
 const session = { route: 'session', side: null, choice: null } as const
 const storageEvent = (key: string | null) => act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
@@ -28,18 +28,55 @@ function measure(width: number) {
 }
 
 describe('What stands beside the conversation', () => {
+  it.each([
+    // Real width, side pane, hidden, column visible, open decision, folded decision.
+    [1192, null, false, true, 'column', 'rows'],
+    [1192, null, true, false, 'dock', 'strip'],
+    [1160, null, false, true, 'dock', 'strip'],
+    [1100, null, false, false, 'dock', 'strip'],
+    [1192, 'changes', false, false, 'dock', 'strip'],
+    [1192, 'needs-you', false, false, 'pane', 'pane'],
+    [390, null, false, false, 'dock', 'strip'],
+    [1187, null, false, true, 'dock', 'strip'],
+    [1188, null, false, true, 'column', 'rows'],
+  ] as const)('at %i px, side %s, hidden %s: column %s, open in %s, folded in %s', (width, side, hidden, facts, open, folded) => {
+    const right = threadRight({ ...session, width, side, choice: hidden ? 'closed' : null })
+    expect(right.facts).toBe(facts)
+    expect(right.decision).toEqual({ open, folded })
+  })
+
+  it('keeps the notice over the facts after the last answer, otherwise in the dock', () => {
+    const wide = { ...session, width: 1192 }
+    expect(threadRight(wide).notice).toBe('column')
+    for (const route of ['needs-you', 'files', 'overview'] as const) expect(threadRight({ ...wide, route }).notice).toBe('toast')
+    expect(threadRight({ ...wide, width: 1156 }).notice).toBe('column')
+    expect(threadRight({ ...wide, choice: 'closed' }).notice).toBe('dock')
+    expect(threadRight({ ...wide, side: 'files' }).notice).toBe('dock')
+    expect(threadRight({ ...wide, width: 390 }).notice).toBe('dock')
+  })
+
+  it('uses the real pane, not a stored preference below 1280px, and keeps a fold across ]', () => {
+    const page = deriveTaskPage({ route: 'session', sidePane: true, savedSideTab: 'changes', wide: false, needsYou: true, preview: false, report: false })
+    const folded = (choice: 'open' | 'closed' | null) => threadRight({ ...page, width: 1192, choice }).decision?.folded
+    expect([folded(null), folded('closed'), folded('open')]).toEqual(['rows', 'strip', 'rows'])
+  })
+
+  it('uses the whole Needs you page without Session, even on a wide screen', () => {
+    expect(threadRight({ ...session, width: 1440, route: 'needs-you' }).decision).toEqual({ open: 'page', folded: 'page' })
+  })
+
   it('uses the popover below 1,156px, even after a choice to show facts', () => {
-    expect(threadRight({ ...session, width: 1155, choice: 'open' })).toEqual({ facts: false, control: 'popover' })
-    expect(threadRight({ ...session, width: 1156 })).toEqual({ facts: true, control: 'toggle' })
-    expect(threadRight({ ...session, width: 1156, choice: 'closed' })).toEqual({ facts: false, control: 'toggle' })
+    expect(threadRight({ ...session, width: 1155, choice: 'open' })).toMatchObject({ facts: false, control: 'popover' })
+    expect(threadRight({ ...session, width: 1156 })).toMatchObject({ facts: true, control: 'toggle' })
+    expect(threadRight({ ...session, width: 1156, choice: 'closed' })).toMatchObject({ facts: false, control: 'toggle' })
   })
 
   it('keeps the popover on other tabs and an inert chip with Overview in either place', () => {
     const wide = { ...session, width: 1192 }
-    expect(threadRight({ ...wide, route: 'files' })).toEqual({ facts: false, control: 'popover' })
-    expect(threadRight({ ...wide, side: 'changes' })).toEqual({ facts: false, control: 'popover' })
-    expect(threadRight({ ...wide, route: 'overview' })).toEqual({ facts: false, control: 'inert' })
-    expect(threadRight({ ...wide, side: 'overview' })).toEqual({ facts: false, control: 'inert' })
+    expect(threadRight({ ...wide, route: 'files' })).toMatchObject({ facts: false, control: 'popover' })
+    expect(threadRight({ ...wide, side: 'changes' })).toMatchObject({ facts: false, control: 'popover' })
+    expect(threadRight({ ...wide, route: 'overview' })).toMatchObject({ facts: false, control: 'inert' })
+    expect(threadRight({ ...wide, side: 'overview' })).toMatchObject({ facts: false, control: 'inert' })
   })
 
   it('reads before the first resize and swaps the pane and facts without a gap at 1,192px', () => {

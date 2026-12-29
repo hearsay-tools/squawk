@@ -14,19 +14,21 @@ import {
   type RunReferenceFacts, type SectionKey, type SessionActivity,
 } from './run-activity-dock'
 import { runActionFlags } from './run-actions'
-import { ActivityFactContext } from './run-activity-row'
+import { ActivityFactContext, meterText } from './run-activity-row'
 import { useAgentIdentity } from './run-agent-identity'
 import { CapacityNote, hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
 import { statusLineText } from './run-status'
 import { useResumeInTerminal } from './run-workspace'
 import { StepRail, railSteps } from './step-rail'
 import { THREAD_FACTS_ID } from './preview/thread-right'
+import { WaitingRows, ShortFacts, type ColumnDecision } from './thread-decision'
 import { ThreadStageContext } from './thread-stage'
 import { factRows, preferredPullRequest, workerCounts, type FactRow } from './thread-facts'
 import type { ThreadState } from './thread-state'
 import { useWorkerTally } from './worker-roster'
 
 interface ColumnProps {
+  decision?: ColumnDecision
   run: ApiRun
   thread: ThreadState
   currentThread: ThreadState
@@ -74,7 +76,7 @@ function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
     now: useNow(30_000), stage: stage === 'pending' ? undefined : stage, stagePending: stage === 'pending', repoBase,
     status: statusLineText(activity.line), waitDetails: hasWorkerWaitDetails(run),
     workers: workers.text, subagents: agentCounts(activity),
-    plan: complete && planCounts.total ? `${planCounts.done} of ${planCounts.total} complete` : undefined,
+    plan: complete && activity.planEntries.length ? meterText(planCounts.done, planCounts.total, true) : undefined,
     workflow: workflowText(run, data?.lines.length ?? 0),
   })
   return { rows, capacity: workers.capacity }
@@ -84,7 +86,7 @@ function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage'
   const pending = useContext(ThreadStageContext) === 'pending'
   const current = TASK_STAGES.findIndex(item => item.stage === stage)
   return (
-    <div data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
+    <div tabIndex={-1} data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
       <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
         {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
         <span className="text-end text-balance">{time}</span>
@@ -128,11 +130,19 @@ export function ThreadFactsColumn(props: ColumnProps) {
       })
     }
   }, [])
+  const { decision } = props
+  const open = Boolean(decision?.panel)
   return (
-    <section ref={column} id={THREAD_FACTS_ID} aria-label="Task facts" data-slot="run-activity-dock" data-presentation="column" data-state="open" className="flex w-[288px] shrink-0 flex-col overflow-y-auto overscroll-contain px-[18px] pt-6 pb-4">
-      {offline && <p className="pb-2 text-xs font-medium text-muted-foreground">Last known facts</p>}
-      <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
-      <p className="mt-auto pt-4 text-xs text-soft-foreground">
+    <section ref={column} id={THREAD_FACTS_ID} aria-label={open ? 'Decision' : 'Task facts'} data-slot="run-activity-dock" data-presentation="column" data-state="open"
+      className={cn('flex shrink-0 flex-col overscroll-contain px-[18px] pb-4', open ? 'w-[452px] gap-3 pt-4' : 'w-[288px] overflow-y-auto pt-6')}>
+      {decision?.notice ? <div className="flex max-h-[25%] shrink-0 flex-col gap-1.5 overflow-y-auto overscroll-contain">{decision.notice}</div> : null}
+      {decision?.panel}
+      <div data-slot="column-rows" className={open ? 'min-h-0 max-h-[32%] shrink-0 overflow-y-auto overscroll-contain' : 'contents'}>
+        {decision && <WaitingRows decision={decision} />}
+        {offline && <p className="pb-2 text-xs font-medium text-muted-foreground">Last known facts</p>}
+        <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} />}</RunReferenceScope>
+      </div>
+      <p className={cn('mt-auto text-xs text-soft-foreground', !open && 'pt-4')}>
         <kbd className="rounded-xs border border-border bg-background px-1 font-mono">]</kbd> hide
       </p>
     </section>
@@ -147,12 +157,21 @@ function AgentExtras({ run, rows, workspace }: { run: ApiRun; rows: FactRow[]; w
   </div>
 }
 
-function Rows({ run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
+function Rows({ decision, run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
   const activity = useSessionActivity(run, thread, currentThread, currentComplete, scope.prNumbers)
   const { rows, capacity } = useRows(run, activity, currentComplete)
   const disclosure = useSectionDisclosure(run.id, () => false)
   const identity = useAgentIdentity(run)
   const resume = useResumeInTerminal(run)
+  if (decision?.fold) {
+    const branch = rows.find(row => row.key === 'workspace')
+    const open = (key: 'workers' | 'workspace') => {
+      const section = disclosure(key)
+      if (rows.some(row => row.key === key) && !section.open) section.onToggle()
+      decision.fold?.(key)
+    }
+    return <ShortFacts rows={rows} branch={branch && <Branch {...branch} />} onOpen={open} />
+  }
   const onResume = () => resume.mutate()
   const conflicts = activity.conflicts.length ? <WorkspaceConflicts conflicts={activity.conflicts} /> : null
   const workspace = showsWorkspace(run, scope.hasReferences) || runActionFlags(run).terminal

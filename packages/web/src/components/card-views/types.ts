@@ -5,7 +5,7 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 /** Surface-owned data passed through the dock to views that need context beyond the card record. */
 export interface CardViewHost {
-  /** An individual decision on the project or workspace page, without dock selection. */
+  /** The decision frame on Tower or beside Session, without the dock strip. */
   inlineDecision?: boolean
   /** Legacy standalone pending ask with no card, or transcript-enriched ask matching a card. */
   ask?: ThreadAsk | undefined

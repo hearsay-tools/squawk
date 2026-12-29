@@ -21,7 +21,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * - Two open question cards show two distinct dock links and keep independent drafts.
  * - `Write a reply` on a card submits only that card.
  * - With several open, a plain composer message closes no card (spec R4).
- * - Desktop (1280×800) and mobile (360×640) screenshots in light and dark themes.
+ * - Desktop (1100×800) and mobile (360×640) screenshots in light and dark themes.
  */
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/multi-question-cards')
@@ -62,6 +62,7 @@ type Fixture = ReturnType<typeof fixture>
 
 const shown = fixture()
 const live = fixture()
+const column = fixture()
 
 function seedTwoQuestionsTranscript(dataRoot: string, runId: string, req1: string, req2: string): [number, number] {
   const baseMs = Date.now() - 120_000
@@ -175,7 +176,9 @@ beforeAll(async () => {
 
   const shownSeqs = seedTwoQuestionsTranscript(root, shown.runId, `ask-q1-${shown.runId}`, `ask-q2-${shown.runId}`)
   const liveSeqs = seedTwoQuestionsTranscript(root, live.runId, `ask-q1-${live.runId}`, `ask-q2-${live.runId}`)
+  const columnSeqs = seedTwoQuestionsTranscript(root, column.runId, `ask-q1-${column.runId}`, `ask-q2-${column.runId}`)
   seedRuns(root, [
+    makeTwoQuestionRun(column, 'Decide beside Session', 300, columnSeqs),
     makeTwoQuestionRun(shown, 'Release rollout questions', 0, shownSeqs),
     makeTwoQuestionRun(live, 'Interactive release questions', 600, liveSeqs),
   ])
@@ -186,7 +189,7 @@ beforeAll(async () => {
   project = await bootProjectId(base)
   mkdirSync(artifacts, { recursive: true })
   browser = AgentBrowser.open(`e2e-multi-q-${process.pid}`)
-  browser.setViewport(1280, 800)
+  browser.setViewport(1100, 800)
 }, 180_000)
 
 afterAll(async () => {
@@ -197,7 +200,7 @@ afterAll(async () => {
 
 describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
   it('shows two open question cards in thread dock across desktop and 360×640 light/dark', () => {
-    browser.setViewport(1280, 800)
+    browser.setViewport(1100, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.runId}`)
     const desktop = waitForSettledSample(browser, `(() => {
       const strip = document.querySelector('[data-slot="card-dock-strip"]');
@@ -281,8 +284,27 @@ describe('Multi-question cards (hearsay-tools/squawk#5232)', () => {
     snap('two-questions-mobile-open-light', '[data-slot="thread-dock"]', 'light')
   })
 
+  it('answers in the column, shows the next question without taking focus, then returns to the facts', () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${column.runId}`)
+    const panel = '[data-slot="column-panel"]'
+    for (const [id, reply] of [[column.q1Id, 'Staging'], [column.q2Id, 'Unit']] as const) {
+      const card = `${panel} [data-card-id="${id}"]`
+      settleVisual(browser, `${card} [data-slot="ask-mode-reply"]`, { idle: true })
+      expect(browser.count('[data-slot="decision-frame"]')).toBe(1)
+      expect(browser.count('[data-slot="card-dock-strip"]')).toBe(0)
+      expect(browser.evaluate(`document.activeElement.closest('${panel}') === null`)).toBe(true)
+      browser.click(`${card} [data-slot="ask-mode-reply"]`)
+      browser.fill(`${card} [data-slot="ask-free-text"] textarea`, reply)
+      browser.click(`${card} [data-slot="ask-footer"] button:last-of-type`)
+      browser.waitForFunction(`document.querySelector('${card}') === null`)
+    }
+    expect(waitForSettledSample(browser, `document.querySelector('#thread-facts[aria-label="Task facts"]:has([data-slot="run-activity-usage"])')?.getBoundingClientRect().width`)).toBe(288)
+    expect(browser.count(`${panel}, [data-card-row], [data-slot="card-dock-strip"]`)).toBe(0)
+  })
+
   it('keeps per-card drafts, sends plain composer messages with no askSeq (R4), and submits Write a reply for only that card', () => {
-    browser.setViewport(1280, 800)
+    browser.setViewport(1100, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.runId}`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.q1Id}"][data-card-view="question"]') !== null`)
 

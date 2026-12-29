@@ -1,3 +1,4 @@
+import { threadRight, ThreadRightContext } from './preview/thread-right'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { ApiRun, RunEvent, SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -110,7 +111,9 @@ function SidePane({ run, events }: { run: ApiRun; events: RunEvent[] }) {
     <NeedsYouPaneContext.Provider value={slot}>
       <PreviewSplit kind="needs-you" pane={<NeedsYouPaneSlot register={setSlot} />} percent={40} setPercent={() => {}} sessionLayout>
         <SessionHeaderHarness run={run} pinned>
-          <ThreadView run={run} thread={reduceThread(events)} />
+          <ThreadRightContext.Provider value={threadRight({ route: 'needs-you', side: 'needs-you', width: 1280, choice: null })}>
+            <ThreadView run={run} thread={reduceThread(events)} />
+          </ThreadRightContext.Provider>
         </SessionHeaderHarness>
       </PreviewSplit>
     </NeedsYouPaneContext.Provider>
@@ -432,4 +435,57 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
       expect(screen.getByText(/Duplicate rows.*Cancelled tasks are not resumed automatically/i)).toBeTruthy(),
     )
   })
+})
+
+it('waits for history before showing a dock but can show a known card in the column', () => {
+  const task = taskRun()
+  const run = taskRun({ cards: [{
+    id: 'todo', kind: 'manual', authority: 'supervisor', title: 'Review import',
+    payload: {}, blocking: true, notify: 'while-open', phase: WAIT_PHASE.open,
+    createdAt: task.createdAt, updatedAt: task.createdAt, createdByRunId: task.id,
+  }] })
+  const pending = history([], { isPending: true, currentComplete: false })
+  const loading = (width: number) => page(
+    <SessionHeaderHarness run={run}>
+      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width, choice: null })}>
+        <ThreadView run={run} thread={reduceThread([])} history={pending} />
+      </ThreadRightContext.Provider>
+    </SessionHeaderHarness>, '/tasks/r1')
+  const frame = render(loading(390))
+  expect(document.querySelector('[data-slot="supervisor-card-stack"]')).toBeNull()
+  frame.rerender(loading(1187))
+  expect(document.querySelector('[data-slot="supervisor-card-stack"]')).toBeNull()
+  frame.rerender(loading(1188))
+  expect(view()?.textContent).toContain('Review import')
+})
+
+it('opens a folded standalone question at its marker and focuses the options in the column', async () => {
+  const run = taskRun()
+  render(page(<SessionHeaderHarness run={run}>
+    <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1188, choice: null })}>
+      <ThreadView run={run} thread={reduceThread(oneQuestion)} />
+    </ThreadRightContext.Provider>
+  </SessionHeaderHarness>, '/tasks/r1'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Fold' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Go to the question' }))
+  expect(document.activeElement).toBe(screen.getByRole('listbox', { name: /Which/ }))
+})
+
+it('takes a Where asked request from the column while Session is waiting for history', async () => {
+  const task = taskRun()
+  const id = '00000000-0000-4000-8000-000000000033'
+  const run = taskRun({ cards: [{
+    id, kind: 'question', authority: 'supervisor', title: 'Duplicate rows', context: CONTEXT,
+    payload: { questions: [rows], askRequestId: 'ask_rows', askSeq: 2 }, blocking: true, notify: 'while-open', phase: WAIT_PHASE.open,
+    createdAt: task.createdAt, updatedAt: task.createdAt, createdByRunId: task.id,
+  }], cardUis: { [id]: { view: { id: 'question' }, fields: [] } } })
+  const session = (state: RunHistoryState) => page(<SessionHeaderHarness run={run}>
+    <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1188, choice: null })}>
+      <ThreadView run={run} thread={reduceThread(state.visibleEvents)} history={state} />
+    </ThreadRightContext.Provider>
+  </SessionHeaderHarness>, '/tasks/r1')
+  const frame = render(session(history([], { isPending: true, currentComplete: false })))
+  fireEvent.click(screen.getByRole('button', { name: /where it was asked/i }))
+  frame.rerender(session(history(oneQuestion)))
+  await waitFor(() => expect(document.activeElement?.getAttribute('data-slot')).toBe('ask-origin'))
 })
