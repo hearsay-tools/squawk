@@ -8,6 +8,7 @@ import { Link } from '@/lib/project-router'
 
 import { useQueueReason } from '@/api/live-resources'
 import { QUEUE_REASON_LABELS } from './run-status'
+import { useServerOffline } from '@/api/server-connection'
 import { ApiError } from '@/api/client'
 import {
   runResultVersion,
@@ -106,8 +107,9 @@ export function TaskThreadRoute() {
   ])
   useRunRecordReconcile(run.data, history.visibleEvents)
 
-  if (run.isError) {
-    const notFound = run.error instanceof ApiError && run.error.status === 404
+  const offline = useServerOffline()
+  const notFound = run.error instanceof ApiError && run.error.status === 404
+  if (run.isError && (!offline || !run.data || notFound)) {
     return (
       <ReadingPage route="task-thread" density="empty" flushPadding>
         <CenteredState
@@ -131,7 +133,7 @@ export function TaskThreadRoute() {
 
   return (
     <ThreadStageScope run={run.data}>
-      {run.isPending ? <ThreadLoading /> : <ThreadView run={run.data} thread={thread} currentThread={currentThread} history={history} />}
+      {!run.data ? <ThreadLoading /> : <ThreadView run={run.data} thread={thread} currentThread={currentThread} history={history} />}
     </ThreadStageScope>
   )
 }

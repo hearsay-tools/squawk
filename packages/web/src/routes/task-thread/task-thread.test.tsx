@@ -30,6 +30,7 @@ vi.mock('@/api/live-workspace-source', () => ({ LiveWorkspaceSource: class {
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { GlobalEventsProvider } from '@/api/global-events'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { createQueryClient } from '@/api/query-client'
 import type {
   ApiRun,
@@ -1377,6 +1378,22 @@ describe('TaskThreadRoute', () => {
       return found
     })
     expect(hint?.textContent).toContain('Usage limit reached — this task resumes automatically at')
+  })
+
+  it('keeps the cached thread after a detail refresh fails during server loss', async () => {
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { retry: false } })
+    const key = queryKeys.runs.detail('r1')
+    client.setQueryData(key, run('waiting'))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('network'))))
+    render(<QueryClientProvider client={client}>
+      <ServerOfflineContext.Provider value={true}>{taskRoutes('r1')}</ServerOfflineContext.Provider>
+    </QueryClientProvider>)
+    await waitFor(() => expect(document.querySelector('[data-slot="thread-main"]')).not.toBeNull())
+    await act(async () => { await client.invalidateQueries({ queryKey: key }) })
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe('error'))
+    expect(screen.queryByText('Could not load this task')).toBeNull()
+    expect(document.querySelector('[data-slot="run-activity-status-label"] [data-slot="last-known"]')).not.toBeNull()
   })
 
   it('a genuine non-404 GET failure shows the load error, not a missing task', async () => {
