@@ -1,3 +1,4 @@
+import { useDecisionSettlement } from './preview/decision-settlement'
 import { useContext, useMemo, useRef } from 'react'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -85,7 +86,8 @@ export function openQuestionDraftKeys(
   return waiting
 }
 
-export function useSessionCards(run: ApiRun, pinnedAsk: ThreadAsk | undefined, onShowOrigin: (ask?: ThreadAsk) => void) {
+export function useSessionCards(run: ApiRun, pinnedAsk: ThreadAsk | undefined, onShowOrigin: (ask?: ThreadAsk) => void, loading = false) {
+  useDecisionSettlement(run, pinnedAsk, loading)
   const right = useContext(ThreadRightContext)
   const besideNeedsYou = right.decision?.open === 'pane'
   // Card replies (`Write a reply` on a question card) own their own delivery state so errors and
