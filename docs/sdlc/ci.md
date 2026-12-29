@@ -1307,7 +1307,7 @@ unchanged command and exit code, the action's pin and its place after Node in ea
 export job's permissions and token handling, and its absence from `verify.needs` and the
 required checks.
 `.github/scripts/main-ci-escalation.test.cjs` pins the ref check.
-The pin is `v0.2.0-beta.249` (tag `squeal--v0.2.0-beta.249`). Local Squeal versions with
+The pin is `v0.2.0-beta.250` (tag `squeal--v0.2.0-beta.250`). Local Squeal versions with
 different adapter versions cannot reuse those results. To move the pin, update the commit and
 `# v<version>` comment on every `Set up Squeal` step in `ci.yml` and in the workflow test together.
 
