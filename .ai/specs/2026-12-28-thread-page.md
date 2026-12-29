@@ -103,7 +103,7 @@ This is the exception to the focus rule of §3: the focus goes to the side pane,
 
 **Back** follows the tabs visited in the pane and then returns to the page that opened it. Reloading a temporary entry or returning to it after the pane closed shows Session instead. A copied address still opens the usual page.
 
-When the side pane is already on, it stays on, and a link works as a tab does today: Changes and Files are stored as the tab, the page of a pull request and a report are not.
+When the side pane is already on, it stays on, and a link works as a tab does today: Changes and Files are stored as the tab, the page of a pull request and a report are not. With the side pane already on, a link to a worktree HTML report shows it in the pane without saving a tab; returning to that address with **Back** or reloading it shows the full-screen reader.
 
 ### 5. Keys
 
