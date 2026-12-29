@@ -1080,9 +1080,11 @@ type AccountSelection = Pick<ReturnType<typeof useAccountSelection>, 'accountsSe
 export const isAccountPending = (draft: NewTaskDraft, { accountsSettled }: AccountSelection): boolean =>
   Boolean(draft.agentProfile) && !accountsSettled
 
-/** The account that will run: the one that the user chose, or else the default account of the project. */
-export const shownAccount = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) =>
-  isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile ?? accounts.repoAccount?.[displayRunner]
+/** The account that will run: the one that the user chose, or else the default account of the project. A chosen account that is gone is not the default account, even when both have the same name. */
+export const shownAccount = (draft: NewTaskDraft, { displayRunner }: Pick<ReturnType<typeof useEngineSelection>, 'displayRunner'>, accounts: AccountSelection) => {
+  const chosen = isAccountPending(draft, accounts) ? draft.agentProfile : accounts.agentProfile
+  return chosen === null ? { projectDefault: accounts.repoAccount?.[displayRunner] } : { chosen }
+}
 
 /** The access and the wake-up limit that the start gets. A default that the user's choice overrides is not in it. */
 export const shownAccess = (draft: NewTaskDraft, { allowWorkers, allowMessaging }: { allowWorkers: boolean; allowMessaging: boolean }, inheritedWakeLimit: WakeLimit) =>

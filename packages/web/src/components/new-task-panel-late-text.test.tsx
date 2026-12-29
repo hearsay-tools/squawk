@@ -495,9 +495,14 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(0)
   })
 
-  it('is cancelled when a saved setting locks the model', async () => {
+  it.each<[string, Partial<typeof CONFIG>]>([
+    ['locks the model', { modelsLocked: true }],
+    ['turns workers off', { effectiveAllowWorkers: false }],
+    ['turns messages off', { effectiveAllowMessaging: false }],
+    ['has another wake-up limit', { wakeLimit: 5 }],
+  ])('is cancelled when a saved setting %s', async (_name, setting) => {
     const workflows = heldJson(WORKFLOWS)
-    const config = heldJson({ ...CONFIG, modelsLocked: true })
+    const config = heldJson({ ...CONFIG, ...setting })
     serve({ scoped: true, projects: PROJECTS, workflows: workflows.fetch, config: config.fetch })
     await press()
     config.release()
@@ -546,9 +551,26 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(1)
   })
 
+  it('is cancelled when the saved base branch is cleared', async () => {
+    const release = hold('workflows')
+    await open()
+    await openPanel()
+    await waitFor(() => expect(client.getQueryData(['acme', 'repo'])).toBeDefined())
+    act(() => { client.setQueryData(['acme', 'repo'], { ...REPO, baseBranch: 'develop' }) })
+    type('My own text')
+    start()
+    expect(isWaiting()).toBe(true)
+    act(() => { client.setQueryData(['acme', 'repo'], REPO) })
+    await waitFor(() => expect(status()).toBe(CHANGED))
+    await land(release)
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it.each<[string, Record<string, unknown>, unknown]>([
     ['the chosen account does not exist', { runner: 'claude', agentProfile: 'gone' }, DEFAULT_ACCOUNT],
     ['no account is chosen and the default account lands', {}, DEFAULT_ACCOUNT],
+    ['the chosen account and the default account are the same one, which does not exist', { runner: 'claude', agentProfile: 'gone' }, { ...ACCOUNTS, projectSelections: { acme: { claude: 'gone' } } }],
   ])('is cancelled when %s', async (_name, chosen, value) => {
     saveDraft(chosen)
     const workflows = heldJson(WORKFLOWS)
