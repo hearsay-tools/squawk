@@ -22,6 +22,7 @@ import { GitTabLoadError } from '../task-git/git-tab-loading'
 import { ItemStartAction, TaskReadNotice } from '../github/item-start-action'
 import { useGithubTasks, useItemTask } from '../github/use-github-row-tasks'
 import { TaskGithubItemLoading } from './task-github-loading'
+import './task-github-item.css'
 
 const KIND_LABEL = { issue: 'Issue', pr: 'Pull request' } as const
 
@@ -207,8 +208,7 @@ function ItemLoaded({
   const tasks = useGithubTasks(repo, run.id)
   const task = useItemTask(item, tasks)
   return (
-    // The detail's own padding is the GitHub pane's; nudged so its edge lines up with the header's.
-    <div className="min-w-0 px-0.5 md:px-2">
+    <div className={item.kind === 'pr' ? 'contents' : 'min-w-0 px-0.5 md:px-2'}>
       <TaskReadNotice tasks={tasks} />
       <GithubItemDetail
         item={item}
@@ -278,18 +278,26 @@ function ItemBody({
     return <ItemNotFound label={label} repoBase={repoBase} />
   }
   return (
-    <>
-    <GithubSync sync={data.sync} retry={() => retry.mutate(queryKeys.githubItem(kind, number))} pending={retry.isPending} />
-    {hasPr && checksQuery.data?.sync?.status !== 'fresh' && <GithubSync label="Checks" sync={checksQuery.data?.sync} pending={checksQuery.isFetching}
-      retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })} />}
-    <ItemLoaded
-      run={run}
-      repo={repoBase}
-      item={data.item}
-      labelColors={data.labelColors}
-      checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
-    />
-    </>
+    <div className={hasPr ? 'task-pr min-w-0 px-0.5 md:px-2' : 'contents'}>
+      <div className="task-item-sync">
+        <GithubSync sync={data.sync} retry={() => retry.mutate(queryKeys.githubItem(kind, number))} pending={retry.isPending} />
+        {hasPr && checksQuery.data?.sync?.status !== 'fresh' && (
+          <GithubSync
+            label="Checks"
+            sync={checksQuery.data?.sync}
+            pending={checksQuery.isFetching}
+            retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })}
+          />
+        )}
+      </div>
+      <ItemLoaded
+        run={run}
+        repo={repoBase}
+        item={data.item}
+        labelColors={data.labelColors}
+        checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
+      />
+    </div>
   )
 }
 

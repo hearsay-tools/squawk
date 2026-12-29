@@ -11,7 +11,7 @@ import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
-import { NEW_TASK_PANEL } from './desktop-bar.testkit'
+import { NEW_TASK_PANEL, station } from './desktop-bar.testkit'
 import { openItemPanel, PANEL_PROMPT, waitForPanel } from './new-task-panel.testkit'
 // fixture-server starts: 1
 
@@ -129,6 +129,56 @@ describe('task GitHub item tabs against the dry-run mock', () => {
       mkdirSync(evidence, { recursive: true })
       writeFileSync(join(evidence, `${kind}-${width}-${theme}.json`), JSON.stringify(facts, null, 2))
       browser.screenshot(join(evidence, `${kind}-${width}-${theme}.png`), { viewport: true })
+    }
+  })
+
+  it.each([
+    { view: 'pane', width: 1440, height: 900 },
+    { view: 'page', width: 1440, height: 900 },
+    { view: 'page after Intake', width: 1440, height: 900 },
+    { view: 'phone', width: 360, height: 640 },
+  ])('aligns both sync lines with the PR card in the $view', async ({ view, width, height }) => {
+    const itemPath = `/github/items/pr/${PR}`
+    const item = await (await fetch(`${baseUrl}/api/v1${scoped(itemPath)}`)).json() as Record<string, unknown>
+    browser.setViewport(width, height)
+    browser.goto(`${baseUrl}${scoped(`/tasks/${runId}`)}`)
+    // Hold both lines on screen: fresh checks normally hide their own sync line.
+    browser.routeJson(`*${itemPath}`, { ...item, sync: { status: 'fresh', syncedAt: new Date().toISOString() } })
+    browser.routeJson('*/github/checks?*', { available: true, checks: {}, sync: { status: 'refreshing' } })
+    try {
+      if (view === 'pane') browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
+      browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/pr/${PR}`)}`)
+      if (view === 'page after Intake') {
+        // Client navigation keeps Intake's detail stylesheet loaded on the task page.
+        browser.waitForFunction(`document.querySelector('[data-slot="gh-description-card"]') !== null`)
+        browser.click(station('github'))
+        browser.waitForFunction(`document.querySelector('[data-route="github"]') !== null`)
+        browser.evaluate('history.back()')
+      }
+      let previousInset = Infinity
+      for (const [theme, density] of [['light', 'comfortable'], ['dark', 'comfortable'], ['dark', 'compact'], ['dark', 'ultra']]) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'});
+          document.documentElement.dataset.density = ${JSON.stringify(density)}`)
+        const edges = waitForSettledSample<{ card: number; lines: number[]; pane: boolean; inset: number }>(browser, `(() => {
+          const page = document.querySelector('[data-route="task-github-item"]')
+          const card = page?.querySelector('[data-slot="gh-description-card"]')
+          if (!card || !card.checkVisibility()) return null
+          const lines = [...page.querySelectorAll('[role="status"]')].filter(el =>
+            el.checkVisibility() && /^(Synced |Checks)/.test(el.textContent))
+          if (lines.length < 2) return null
+          return { card: card.getBoundingClientRect().left, lines: lines.map(el => el.getBoundingClientRect().left),
+            inset: card.getBoundingClientRect().left - card.closest('[data-slot="gh-detail-inner"]').getBoundingClientRect().left,
+            pane: !!card.closest('[data-slot="side-pane"]') }
+        })()`)
+        expect(edges.pane).toBe(view === 'pane')
+        expect(edges.lines).toEqual([edges.card, edges.card])
+        if (density !== 'comfortable') expect(edges.inset).toBeLessThan(previousInset)
+        previousInset = edges.inset
+      }
+    } finally {
+      browser.unroute(`*${itemPath}`)
+      browser.unroute('*/github/checks?*')
+      browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
     }
   })
 
