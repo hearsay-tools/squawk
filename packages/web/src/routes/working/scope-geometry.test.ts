@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
+import { captionBox, workerPoints } from './scope-decorations'
 import { scopeGeometry, type ScopeLayout, type ScopeMark, type ScopeTask } from './scope-geometry'
 
 const now = 10_000_000
@@ -115,4 +116,37 @@ it('opens a 40 degree No stage wedge at the top only when needed', () => {
   expect(wedges.map(w => w.start)).toEqual([20, 100, 180, 260, -20])
   expect(marks.map(m => Math.round(Math.atan2(m.x, -m.y) * 180 / Math.PI)).sort((a, b) => a - b)).toEqual([-10, 10, 60])
   expect(scopeGeometry([], now, 400).wedges).toHaveLength(4)
+})
+
+it.each([400, 304])('puts worker points beside dots, clear of every mark and caption in the measured 30 at %i px', size => {
+  const layout = scopeGeometry(measured.map(t => ({ ...t, workers: 4 })), now, size)
+  for (const selected of layout.marks) {
+    const caption = captionBox(layout, selected, 190)
+    const points = workerPoints(layout, caption)
+    expect(points.size).toBeGreaterThan(0)
+    for (const mark of layout.marks) {
+      const dots = points.get(mark.members[0]!.key)
+      if (mark.members.length > 1) expect(dots).toBeUndefined()
+      if (!dots) continue
+      expect(dots).toHaveLength(3)
+      for (const dot of dots) {
+        expect(Math.hypot(mark.x - dot.x, mark.y - dot.y)).toBeLessThanOrEqual(22)
+        const gaps = layout.marks.map(m => Math.hypot(m.x - dot.x, m.y - dot.y) - m.radius)
+        expect(Math.min(...gaps)).toBeGreaterThan(2)
+        expect(Math.abs(dot.y - caption.y) > 13 || dot.x < caption.x - 2 || dot.x > caption.x + caption.width + 2).toBe(true)
+      }
+    }
+  }
+})
+
+it('takes the first space that fits the caption, not the first 90 px, then the widest space', () => {
+  const layout = scopeGeometry([task(0)], now, 400)
+  const mark = layout.marks[0]!
+  // The right side has 94 px. The left has more than 190 px on the same line.
+  Object.assign(mark, { x: 90, y: -55 })
+  expect(captionBox(layout, mark, 80)).toEqual({ x: 106, y: -55, width: 80 })
+  expect(captionBox(layout, mark, 160)).toEqual({ x: -86, y: -55, width: 160 })
+  expect(captionBox(layout, mark, 220).width).toBe(190)
+  mark.x = 0
+  expect(captionBox(layout, mark, 220).width).toBe(184)
 })

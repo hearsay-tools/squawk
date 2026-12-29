@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { DIAL, type ScopeLayout, type ScopeMark, type ScopeTask } from './scope-geometry'
+import { captionBox, scale, workerPoints } from './scope-decorations'
 import './flight-scope.css'
 
 export interface DialTask extends ScopeTask {
@@ -28,19 +29,20 @@ const details = (task: DialTask) => [
 ].filter(Boolean).join(' · ')
 
 const face = 186
-// Clear the scale when placing the selected task's title. Coordinates use the
-// reference face, but text and dots stay the same size on both dials.
-const scale = [
-  { text: 'under 1m', y: 20, width: 60 },
-  { text: '5m', y: DIAL.five + 10, width: 16 },
-  { text: '15m', y: DIAL.fifteen + 10, width: 24 },
-  { text: 'Holding', y: DIAL.holding + 15, width: 54 },
-]
+
+function unstagedSector(arc: number) {
+  const angle = arc * Math.PI / 360
+  const x = face * Math.sin(angle)
+  const y = -face * Math.cos(angle)
+  return `M0 0 L${-x} ${y} A${face} ${face} 0 0 1 ${x} ${y} Z`
+}
 
 function DialFace({ wedges }: Pick<ScopeProps['layout'], 'wedges'>) {
+  const unstaged = wedges.find(w => !w.stage)
   return <div className="flight-face" aria-hidden="true">
     <svg viewBox="-200 -200 400 400" fill="none">
-      <circle r={face} fill="color-mix(in oklch, var(--border) 30%, var(--background))" />
+      <circle r={face} fill="var(--dial-surface)" />
+      {unstaged && <path className="flight-unstaged" d={unstagedSector(unstaged.arc)} />}
       {wedges.map(({ stage, start }) => (
         <line key={stage ?? 'none'} y2={-face} transform={`rotate(${start})`} />
       ))}
@@ -70,13 +72,6 @@ function markState([first, ...others]: DialTask[]) {
   return first!.holding ? 'holding' : 'running'
 }
 
-function Point({ members }: Pick<Mark, 'members'>) {
-  if (members.length > 1) return members.length
-  // Keep the worker dots within the parent's footprint, even on a crowded ring.
-  const count = Math.min(3, members[0]!.workers)
-  return Array.from({ length: count }, (_, i) => <span data-slot="worker-point" key={i} />)
-}
-
 function position(mark: Mark): CSSProperties {
   return {
     '--x': `${mark.x}px`, '--y': `${mark.y}px`, '--point': `${mark.radius * 2}px`,
@@ -86,41 +81,43 @@ function position(mark: Mark): CSSProperties {
 
 const contains = (mark: Mark, key: string | null | undefined) => mark.members.some(task => task.key === key)
 
-// Prefer the outside of the selected dot. If the row is crowded, try the other
-// side and neighbouring lines before using the clear centre of the first ring.
-function captionPosition(mark: Mark, { marks, size }: ScopeProps['layout']): CSSProperties {
-  const outside = mark.x < 0 ? -1 : 1
-  for (const shift of [0, 7, -7, 16, -16, 32, -32]) {
-    const y = mark.y + shift
-    if (Math.abs(y) > size / 2 - 22) continue
-    for (const side of [outside, -outside]) {
-      const x = mark.x + side * (mark.radius + 11)
-      let width = Math.min(190, size / 2 - side * x)
-      for (const other of marks) {
-        if (Math.abs(other.y - y) > 13 + other.radius) continue
-        const distance = side * (other.x - x)
-        if (distance > -other.radius - 2) width = Math.min(width, distance - other.radius - 2)
-      }
-      for (const label of scale) {
-        if (Math.abs(label.y * size / DIAL.size - y) > 18 || side * x > label.width / 2) continue
-        width = Math.min(width, -side * x - label.width / 2)
-      }
-      if (width >= 90) return {
-        maxWidth: width, top: `calc(50% + ${shift}px)`,
-        [side === 1 ? 'left' : 'right']: `calc(50% + ${mark.radius + 11}px)`,
-      }
+function useDecorations(layout: ScopeProps['layout'], selectedKey: ScopeProps['selectedKey']) {
+  const mark = layout.marks.find(m => contains(m, selectedKey))
+  const task = mark?.members.find(t => t.key === selectedKey)
+  const titleRef = useRef<HTMLSpanElement>(null)
+  const [width, setWidth] = useState(Infinity)
+  useLayoutEffect(() => {
+    const title = titleRef.current
+    if (!title) return
+    // The inline text keeps its natural width even if the outer span clips it.
+    const measure = () => {
+      if (titleRef.current === title) setWidth(Math.ceil(title.getBoundingClientRect().width) + 12)
     }
-  }
-  return {
-    top: `calc(50% - ${mark.y + 5}px)`, left: `calc(50% - ${mark.x}px)`,
-    translate: '-50% -50%', maxWidth: 2 * DIAL.recent * size / DIAL.size - 30,
-  }
+    measure()
+    void document.fonts?.ready.then(measure)
+  }, [task?.title])
+  const caption = mark && captionBox(layout, mark, width)
+  return { caption, titleRef, workers: workerPoints(layout, caption) }
+}
+
+function offset(x: number, y: number): CSSProperties {
+  return { insetInlineStart: `calc(50% + ${x}px)`, insetBlockStart: `calc(50% + ${y}px)` }
+}
+
+function GroupHint({ members }: Pick<Mark, 'members'>) {
+  return <>
+    <strong>{members.length} tasks</strong>
+    <ol>{members.slice(0, 5).map(task => <li key={task.key}>{task.title}</li>)}</ol>
+    {members.length > 5 && <div>and {members.length - 5} more</div>}
+  </>
 }
 
 function Hint({ mark, member }: { mark: Mark; member: DialTask }) {
   return <div role="tooltip" className="flight-hint" style={position(mark)} data-above={mark.y > 0}>
-    <strong>{mark.members.length > 1 && `${mark.members.length} tasks · `}{member.title}</strong>
-    <div>{details(member)}</div>
+    {mark.members.length > 1 ? <GroupHint members={mark.members} /> : <>
+      <strong>{member.title}</strong>
+      <div>{details(member)}</div>
+    </>}
   </div>
 }
 
@@ -129,6 +126,7 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
   const [pointer, setPointer] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const marks = readingOrder(layout.marks)
+  const { caption, titleRef, workers } = useDecorations(layout, selectedKey)
   const hover = marks.some(mark => contains(mark, pointer)) ? pointer : null
   const active = hover ?? focus
   const hint = marks.find(mark => contains(mark, active))
@@ -173,9 +171,14 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
         onClick={() => { setDismissed(true); onActivate(members.map(task => task.key)) }}
       >
         <span aria-hidden="true" className="flight-point" data-unstaged={!members[0]!.stage && members.length === 1}>
-          <Point members={members} />
+          {members.length > 1 && members.length}
         </span>
-        {selected && <span className="flight-caption" style={captionPosition(mark, layout)}>{selected.title}</span>}
+        {workers.get(key)?.map(({ x, y }, i) => (
+          <span key={i} data-slot="worker-point" aria-hidden="true" style={offset(x - mark.x, y - mark.y)} />
+        ))}
+        {selected && caption && <span className="flight-caption" style={{
+          ...offset(caption.x - mark.x, caption.y - mark.y), maxInlineSize: caption.width,
+        }}><span ref={titleRef}>{selected.title}</span></span>}
       </button>
     })}
     {!dismissed && hint && member && <Hint mark={hint} member={member} />}

@@ -16,8 +16,13 @@
 }
 
 .flight-face svg {
+  --dial-surface: color-mix(in oklch, var(--border) 30%, var(--background));
   inline-size: 100%;
   stroke: var(--border);
+}
+
+.flight-unstaged {
+  fill: oklch(from var(--dial-surface) calc(l - 0.035) c h);
 }
 
 .flight-face span {
@@ -86,7 +91,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1px;
   inline-size: var(--point);
   block-size: var(--point);
   border-radius: 50%;
@@ -102,11 +106,13 @@
   border-radius: 2px;
 }
 
-.flight-point > span {
-  inline-size: 2px;
-  block-size: 2px;
+.flight-target [data-slot='worker-point'] {
+  position: absolute;
+  translate: -50% -50%;
+  inline-size: 4px;
+  block-size: 4px;
   border-radius: 50%;
-  background: currentColor;
+  background: color-mix(in oklch, var(--status-running) 72%, transparent);
 }
 
 .flight-target[data-state='holding'] .flight-point {
@@ -153,7 +159,7 @@
   background: var(--contrast);
   font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip;
   text-overflow: ellipsis;
 }
 
@@ -163,7 +169,7 @@
   pointer-events: none;
   inset-inline-start: clamp(0px, calc(50% + var(--x) - 7.5rem), 100% - 15rem);
   inline-size: min(100%, 15rem);
-  inset-block-start: calc(50% + var(--y) + 20px);
+  inset-block-start: calc(50% + var(--y) + var(--point) / 2 + 15px);
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--control-border);
@@ -174,10 +180,16 @@
 
 .flight-hint[data-above='true'] {
   inset-block-start: auto;
-  inset-block-end: calc(50% - var(--y) + 20px);
+  inset-block-end: calc(50% - var(--y) + var(--point) / 2 + 15px);
 }
 
 .flight-hint div {
   color: var(--muted-foreground);
   font-family: var(--mono);
+}
+
+.flight-hint li {
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
 }

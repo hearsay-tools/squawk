@@ -23,16 +23,20 @@ it('draws the four quarters with no controls when empty', () => {
   render(<FlightScope layout={layout([])} onActivate={vi.fn()} />)
   for (const stage of ['Plan', 'Build', 'Verify', 'Deliver']) expect(screen.getByText(stage)).toBeTruthy()
   expect(screen.queryByText('No stage')).toBeNull()
+  expect(document.querySelector('.flight-unstaged')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
 })
 
 it('names state, wait, output and age and puts buttons in row order, not wedge order', () => {
   render(<FlightScope layout={layout([run, wait])} onActivate={vi.fn()} />)
   expect(screen.getByText('No stage')).toBeTruthy()
+  expect(document.querySelector('.flight-unstaged')).not.toBeNull()
   const holding = screen.getByRole('button', { name: /Print labels.*No stage.*Holding.*Waiting for 3 workers.*Sent labels · 12m/ })
   const running = screen.getByRole('button', { name: /Update map.*Plan.*Running.*Read routes · now.*2 workers/ })
   expect(screen.getAllByRole('button')).toEqual([holding, running])
-  expect(running.querySelectorAll('[data-slot="worker-point"]')).toHaveLength(2)
+  const workers = running.querySelectorAll('[data-slot="worker-point"]')
+  expect(workers).toHaveLength(2)
+  for (const point of workers) expect(point.closest('.flight-point')).toBeNull()
   expect(holding.getAttribute('data-state')).toBe('holding')
 })
 
@@ -121,4 +125,29 @@ it('keeps the selected title with its key when a stage and the Tab order change'
   expect(selected.textContent).toBe('Update map')
   view.rerender(draw([wait]))
   expect(screen.queryByRole('button', { current: true })).toBeNull()
+})
+
+it('lists the first five group members in row order and counts the rest without worker decorations', () => {
+  const more = [0, 1].map(i => ({ ...group[0]!, key: `extra${i}`, order: i + 5, title: `Extra ${i}` }))
+  render(<FlightScope layout={layout([...more, ...group])} onActivate={vi.fn()} />)
+  const badge = screen.getByRole('button', { name: /7 tasks:.*Extra 1/ })
+  expect(badge.querySelector('[data-slot="worker-point"]')).toBeNull()
+  fireEvent.mouseEnter(badge)
+  const hint = screen.getByRole('tooltip')
+  expect(hint.textContent).toMatch(/7 tasks.*Route 4.*Route 3.*Route 2.*Route 1.*Route 0.*and 2 more/)
+  expect(hint.textContent).not.toContain('Extra')
+})
+
+it('omits worker points when all sides are occupied but keeps the count in the hint', () => {
+  const crowded = layout([run])
+  const dot = crowded.marks[0]!
+  for (const [dx, dy] of [[10, 0], [-10, 0], [0, 10], [0, -10]] as const) {
+    const other = { ...wait, key: `${dx}/${dy}`, workers: 0 }
+    crowded.marks.push({ ...dot, x: dot.x + dx, y: dot.y + dy, members: [other] })
+  }
+  render(<FlightScope layout={crowded} onActivate={vi.fn()} />)
+  const parent = screen.getByRole('button', { name: /Update map.*2 workers/ })
+  expect(parent.querySelector('[data-slot="worker-point"]')).toBeNull()
+  fireEvent.mouseEnter(parent)
+  expect(screen.getByRole('tooltip').textContent).toContain('2 workers')
 })
