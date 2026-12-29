@@ -1,6 +1,6 @@
 import { latestSessionStep, sessionRunner, workerContinuationStep } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
-import { runAddress } from '@/api/run-address'
+import type { RunAddress } from '@/api/run-address'
 import { ChevronDownIcon, CpuIcon, GaugeIcon, TerminalIcon } from '@/components/design-icons'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -156,10 +156,10 @@ function continueLabels({ models, model, effortOptions, effort }: ContinueModel)
  * the user typed and the engine they picked have to reach `POST /continue` in ONE request, and
  * the pills' state lives here.
  */
-export function useContinueAction(run: ApiRun): ContinueAction {
+export function useContinueAction(run: ApiRun, address: RunAddress): ContinueAction {
   const writer = useRunCacheWriter()
   const available = runActionFlags(run).continueRun
-  const config = useConfig()
+  const config = useConfig(address.projectId)
   // null = "not touched": the pills fall back to the run's current backend/model, so an
   // untouched Continue behaves exactly as before this feature existed.
   const [pickedRunner, setPickedRunner] = useState<Runner | null>(null)
@@ -167,7 +167,7 @@ export function useContinueAction(run: ApiRun): ContinueAction {
   const [pickedEffort, setPickedEffort] = useState<string | null>(null)
   // The task route reuses this view across parameter changes, and an owned worker can advance to
   // another workflow step under the same run id, so reset every pill when either changes.
-  const pickScope = `${run.id}:${workerContinuationStep(run, isStoppedBeforeStarting(run))?.id ?? ''}`
+  const pickScope = `${address.projectId}:${run.id}:${workerContinuationStep(run, isStoppedBeforeStarting(run))?.id ?? ''}`
   const [pickedScope, setPickedScope] = useState(pickScope)
   if (pickedScope !== pickScope) {
     setPickedScope(pickScope)
@@ -176,13 +176,13 @@ export function useContinueAction(run: ApiRun): ContinueAction {
     setPickedEffort(null)
   }
 
-  const continuation = useContinuationProvider(run, pickedRunner)
+  const continuation = useContinuationProvider(run, pickedRunner, address.projectId)
   const { runners, canContinue, currentRunner, runner } = continuation
   // The catalog belongs to the runner this continuation would use (#794), so switching the
   // runner pill re-reads that backend's own models. Only a run that can actually be continued
   // fetches at all — every other thread (running, queued, closed with no session) would be
   // fetching it to render nothing.
-  const { sessionStep, workerStep, account } = resolveContinueAccount(run, runner, runner !== currentRunner, useAgentAccounts().repoAccount)
+  const { sessionStep, workerStep, account } = resolveContinueAccount(run, runner, runner !== currentRunner, useAgentAccounts(address.projectId).repoAccount)
   const health = useHealth()
   const localHandoff = health.data?.capabilities?.localHandoff !== false
   // The runner can come from a stored default that resolves only once the runners list answers,
@@ -202,13 +202,13 @@ export function useContinueAction(run: ApiRun): ContinueAction {
       if (!canContinue) {
         return Promise.reject(new Error(continuation.reason ?? 'Connect an agent provider to continue.'))
       }
-      return continueRun(runAddress(run.id), continueRequestBody(
+      return continueRun(address, continueRequestBody(
         text, images, continuation.runnerOverride, modelsLocked, runnerChanged,
         pickedModel, pickedEffort, modelSelection,
       ))
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
-    onMutate: () => runAddress(run.id),
+    onMutate: () => address,
     onSuccess: (_result, _input, address) => writer.invalidateAfter('continue', address),
     onError: (error, _input, address) => {
       if (error instanceof ApiError && error.status === 409 && address) {

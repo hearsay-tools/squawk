@@ -1,3 +1,4 @@
+import { runAddress } from '@/api/run-address'
 import './session-layout.css'
 import { deriveAttention } from '@/lib/attention'
 import { MessageSquareTextIcon, SearchXIcon } from 'lucide-react'
@@ -17,7 +18,6 @@ import {
   usePatchRun,
   useRemoveQueuedMessage,
   useRuns,
-  useSendMessage,
 } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
 import { removedRunnerMessage } from '@open-mercato/cezar-api-client/contract/runner'
@@ -33,18 +33,13 @@ import { useBareKeys } from '@/lib/bare-keys'
 import { isUnread } from '@/lib/read-state'
 
 import { WorkingIndicator } from './thread-items'
-import { threadContinuation, threadProviderState } from './thread-composer'
-import { useContinueAction } from './follow-up-engine'
-import { hasLiveSession, queuePosition } from './run-actions'
-import { useFinishRun } from './use-finish-run'
-import { useStopAction } from './stop-action'
+import { useThreadComposerActions } from './thread-composer'
+import { queuePosition } from './run-actions'
 import { SessionHeaderPortal, useSessionMarkedUnread, useRequestSessionReveal, useSessionRevealRequests } from './session-header'
 import { DesktopActivityHeaderControl, MobileActivityHeaderControl, useActivityPopoverState } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
-import { useAskAnswer } from './ask-answer'
 import { useRunRecordReconcile } from './run-reconcile'
-import { useActiveProviderAvailability } from './active-provider'
 import { ThreadLoading, ThreadLoadingState } from './thread-loading'
 import { ThreadStageScope } from './thread-stage'
 import { ThreadFactsColumn } from './thread-facts-column'
@@ -200,19 +195,10 @@ function Conversation({ run, thread, currentThread, history, viewportRef, asks, 
   const { pinnedAsk } = cards
   const attention = deriveAttention(run)
   const footer = threadFooter(run.status, run.error, thread)
-  const sessionOpen = hasLiveSession(run)
-  const queued = run.status === 'queued'
-  const continueAction = useContinueAction(run)
-  const stopAction = useStopAction(run)
-  const finishAction = useFinishRun(run.id)
+  const actions = useThreadComposerActions(run, runAddress(run.id))
+  const { sessionOpen, queued, continuable } = actions
   const needsAnswer = transcriptAsk || asksQuestion(run)
-  const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
-
   const paneKind = useSplitPaneKind()
-  const sendMessage = useSendMessage(run.id)
-  const reply = useAskAnswer(run)
-  const activeProvider = useActiveProviderAvailability(run)
-  const { providerBlocked, providerReason } = threadProviderState(sessionOpen, activeProvider, hasContinuation, continueAction)
   const messageActions = useQueuedMessageActions(run, queued)
 
   const pendingQuestions = openQuestionCountOf(run, pinnedAsk, currentThread)
@@ -307,18 +293,9 @@ function Conversation({ run, thread, currentThread, history, viewportRef, asks, 
           const askId = pendingQuestions > 0 ? pinnedAsk?.id : undefined
           scroll.jumpToLatest(askId === undefined ? undefined : pinnedAskFocus(askId, () => settledAskIdRef.current === askId))
         }}
-        sessionOpen={sessionOpen}
+        {...actions}
         attention={attention}
-        queued={queued}
-        continuable={continuable}
-        continueAction={continueAction}
-        stopAction={stopAction}
-        finishAction={finishAction}
         needsAnswer={needsAnswer}
-        sendMessage={sendMessage}
-        reply={reply}
-        providerBlocked={providerBlocked}
-        providerReason={providerReason}
         removedRunnerNotice={removedRunnerNotice}
       />
     </>

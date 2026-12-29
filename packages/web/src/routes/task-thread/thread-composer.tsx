@@ -3,11 +3,16 @@ import { Composer } from '@/components/composer/composer'
 import type { deriveAttention } from '@/lib/attention'
 import { Link } from '@/lib/project-router'
 import { useIsDesktop } from '@/lib/use-desktop'
-import type { useActiveProviderAvailability } from './active-provider'
+import type { RunAddress } from '@/api/run-address'
+import { useSendMessage } from '@/api/queries'
+import { useFinishRun } from './use-finish-run'
+import { useStopAction } from './stop-action'
+import { useAskAnswer } from './ask-answer'
+import { useActiveProviderAvailability } from './active-provider'
 import { useComposerDraft } from './composer-draft'
 import type { ThreadDecisionZoneProps } from './decision-zone'
-import type { useContinueAction } from './follow-up-engine'
-import { offersComposerFinish } from './run-actions'
+import { useContinueAction } from './follow-up-engine'
+import { hasLiveSession, offersComposerFinish } from './run-actions'
 import { threadFilePaths } from './thread-state'
 
 /** Compact current-state context is authoritative while history pages may contain old asks. */
@@ -32,6 +37,25 @@ export function threadProviderState(
   const providerBlocked = activeProviderBlocked || continuationProviderBlocked
   const providerReason = activeProviderBlocked ? activeProvider.reason : continueAction.reason
   return { providerBlocked, providerReason }
+}
+
+/** Both the thread and the lock bind every write and provider decision to the displayed task. */
+export function useThreadComposerActions(run: ApiRun, address: RunAddress) {
+  const sessionOpen = hasLiveSession(run)
+  const queued = run.status === 'queued'
+  const continueAction = useContinueAction(run, address)
+  const stopAction = useStopAction(run, address)
+  const finishAction = useFinishRun(address.runId, address)
+  const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
+
+  const sendMessage = useSendMessage(address.runId, address.projectId)
+  const reply = useAskAnswer(run, address.projectId)
+  const activeProvider = useActiveProviderAvailability(run, address.projectId)
+  const { providerBlocked, providerReason } = threadProviderState(sessionOpen, activeProvider, hasContinuation, continueAction)
+  return {
+    sessionOpen, queued, continuable, continueAction, stopAction, finishAction,
+    sendMessage, reply, providerBlocked, providerReason,
+  }
 }
 
 /** The list follows the live step, or the effective continuation identity. */

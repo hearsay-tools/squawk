@@ -252,7 +252,7 @@ describe('request shapes', () => {
       method: 'POST',
       body: { task: 'do it', workflow: 'quick-task' },
     },
-    { name: 'cancelRun', call: () => cancelRun('run-1'), path: '/api/v1/runs/run-1/cancel', method: 'POST' },
+    { name: 'cancelRun', call: () => cancelRun(runAddress('run-1')), path: '/api/v1/runs/run-1/cancel', method: 'POST' },
     {
       name: 'archiveRun (default)',
       call: () => archiveRun(runAddress('run-1')),
@@ -374,7 +374,7 @@ describe('request shapes', () => {
 
   it('escapes run ids into the path', async () => {
     reply({ cancelled: true })
-    await cancelRun('a b/../c')
+    await cancelRun(runAddress('a b/../c'))
     expect(lastCall().path).toBe('/api/v1/runs/a%20b%2F..%2Fc/cancel')
   })
 
@@ -408,7 +408,7 @@ describe('project scope (multi-project spec, step 3.1)', () => {
     expect(lastCall().path).toBe('/api/v1/p/proj-a/run-summaries?archived=recent')
 
     reply({ ok: true })
-    await cancelRun('run-1')
+    await cancelRun(runAddress('run-1'))
     expect(lastCall().path).toBe('/api/v1/p/proj-a/runs/run-1/cancel')
 
     reply({ ok: true })
@@ -599,7 +599,7 @@ describe('errors', () => {
     { name: 'exists (save workflow)', body: { error: 'workflow file already exists: /r/x.yaml', exists: true } },
   ])('carries $name', async ({ body }) => {
     fail(409, JSON.stringify(body))
-    const error = (await cancelRun('run-1').catch((e: unknown) => e)) as ApiError
+    const error = (await cancelRun(runAddress('run-1')).catch((e: unknown) => e)) as ApiError
     expect(error.message).toBe(body.error)
     if ('command' in body) expect(error.command).toBe(body.command)
     if ('exists' in body) expect(error.exists).toBe(true)
