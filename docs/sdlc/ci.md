@@ -949,8 +949,8 @@ checks. See [release App setup](../publishing.md#release-app-setup).
 Workflows pin each action to a full commit SHA, most with the release tag in a comment
 (`uses: owner/action@<commit> # v<version>`). Dependabot (`.github/dependabot.yml`) checks
 these actions weekly and opens one pull request that moves every outdated pin, and its
-version comment, to a newer release. That includes Squeal's action, which it follows through
-Squeal's `v<version>` tags (§ Squeal shared results).
+version comment, to a newer release. Squeal's beta pin uses a `squeal--v<version>` tag,
+not a plain `v<version>` tag. Check it by hand (§ Squeal shared results).
 
 ### Node setup without GitHub API calls
 
@@ -1209,7 +1209,7 @@ D29).
 
 - Every job that runs Squeal sets it up with Squeal's GitHub Action after its Node setup:
   `uses: hearsay-tools/squeal/ci@<commit> # v<version>`, pinned to a full commit SHA like
-  every other action, with the release tag in the comment. The action puts `squeal` on the
+  every other action, with the release version in the comment. The action puts `squeal` on the
   `PATH` and runs it with that Node. It never fails the job: when Squeal cannot run, it
   warns, `squeal ci record` runs the command alone with its exit code, and `squeal ci export`
   and `squeal ci publish` warn and exit 0. Only a usage error fails the step
@@ -1307,9 +1307,9 @@ unchanged command and exit code, the action's pin and its place after Node in ea
 export job's permissions and token handling, and its absence from `verify.needs` and the
 required checks.
 `.github/scripts/main-ci-escalation.test.cjs` pins the ref check.
-Dependabot's weekly actions pull request moves the Squeal pin to a newer `v<version>` tag
-(§ Pinned actions). To move it by hand, change the commit and the `# v<version>` comment on
-every `Set up Squeal` step in `ci.yml` together; the workflow test requires one pin.
+The pin is `v0.2.0-beta.249` (tag `squeal--v0.2.0-beta.249`). Local Squeal versions with
+different adapter versions cannot reuse those results. To move the pin, update the commit and
+`# v<version>` comment on every `Set up Squeal` step in `ci.yml` and in the workflow test together.
 
 ### Squeal selection in shadow
 
@@ -1344,8 +1344,7 @@ continues on error.
   examine each.
 - An export recorded by Squeal before 0.1.786 carries no test-file patterns, and its file list
   leaves out files that failed. From Squeal 0.1.792 a plan over such exports runs that project in
-  full (`missing-test-patterns`) instead of narrowing from that list. Merge groups record patterns
-  from the first one after the pin moved to v0.1.793; until then the shadow's plans are full.
+  full (`missing-test-patterns`) instead of narrowing from that list. Merge groups now record patterns.
 
 `.github/scripts/ci-squeal-results.workflow.test.cjs` pins the event, the checkout, the planning
 flags and which steps continue on error; `.github/scripts/squeal-select-shadow.test.cjs`

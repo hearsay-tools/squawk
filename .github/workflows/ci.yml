@@ -1385,7 +1385,7 @@ jobs:
       # with its exit code (hearsay-tools/squeal spec 018 D20).
       - name: Set up Squeal
         if: github.event_name == 'merge_group'
-        uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
+        uses: hearsay-tools/squeal/ci@7d905cfe298deee942edbaad7e9ffe1c092964e2 # v0.2.0-beta.249
 
       - name: Run server and cockpit unit suites with Squeal recording
         id: record
@@ -1539,7 +1539,7 @@ jobs:
       # Squeal's action also sets SQUEAL_NODE_TEST_REPORTER for the steps below, also when
       # Squeal cannot run; the reporter then writes nothing (hearsay-tools/squeal spec 018 D23).
       - name: Set up Squeal
-        uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
+        uses: hearsay-tools/squeal/ci@7d905cfe298deee942edbaad7e9ffe1c092964e2 # v0.2.0-beta.249
 
       - name: Check out pinned SDLC evaluator
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1664,7 +1664,7 @@ jobs:
       # Squeal's action, as in the shards; a refusal or crash of the Squeal command is a
       # warning (hearsay-tools/squeal spec 018 D20).
       - name: Set up Squeal
-        uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
+        uses: hearsay-tools/squeal/ci@7d905cfe298deee942edbaad7e9ffe1c092964e2 # v0.2.0-beta.249
 
       - name: Download Squeal parts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -1877,7 +1877,7 @@ jobs:
 
       - name: Set up Squeal
         continue-on-error: true
-        uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
+        uses: hearsay-tools/squeal/ci@7d905cfe298deee942edbaad7e9ffe1c092964e2 # v0.2.0-beta.249
 
       # One plan for every runner and project, with the shards' Node, system and architecture, so
       # an export recorded elsewhere keeps nothing. When Squeal cannot run, the plan is full.
@@ -2258,7 +2258,7 @@ jobs:
 
       - name: Set up Squeal
         if: github.event_name == 'merge_group'
-        uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
+        uses: hearsay-tools/squeal/ci@7d905cfe298deee942edbaad7e9ffe1c092964e2 # v0.2.0-beta.249
 
       - name: Run cockpit browser E2E
         id: e2e
