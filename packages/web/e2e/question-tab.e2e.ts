@@ -499,9 +499,10 @@ describe('decisions beside Session', () => {
       browser.setViewport(1440, height)
       expect(waitForSettledSample(browser, `(() => {
         const field = document.querySelector('${COLUMN} ${answer}'), footer = document.querySelector('${COLUMN} [data-slot="ask-footer"]');
+        const box = field.getBoundingClientRect(), view = field.closest('[data-slot="action-view"]').getBoundingClientRect();
         const fade = getComputedStyle(footer, '::before');
         const top = footer.getBoundingClientRect().top - (fade.content === 'none' ? 0 : parseFloat(fade.height));
-        return { focus: document.activeElement === field, fade: fade.content !== 'none', clear: field.getBoundingClientRect().bottom <= top + 1 };
+        return { focus: document.activeElement === field, fade: fade.content !== 'none', clear: box.bottom <= top + 1 && box.top >= view.top };
       })()`)).toEqual({ focus: true, fade: true, clear: true })
     }
   })
