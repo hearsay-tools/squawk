@@ -151,3 +151,20 @@ it('omits worker points when all sides are occupied but keeps the count in the h
   fireEvent.mouseEnter(parent)
   expect(screen.getByRole('tooltip').textContent).toContain('2 workers')
 })
+
+it('keeps the selection frame but drops the caption below 60 px, then restores it when space returns', () => {
+  const crowded = layout([run])
+  const mark = crowded.marks[0]!
+  for (const x of [-35, 35]) {
+    for (const y of [-35, -5, 25, 55, 85]) {
+      const neighbour = { ...wait, key: `${x}/${y}` }
+      crowded.marks.push({ ...mark, x, y, members: [neighbour] })
+    }
+  }
+  Object.assign(mark, { x: 0, y: 50 })
+  const view = render(<FlightScope layout={crowded} selectedKey="a" onActivate={vi.fn()} />)
+  const selected = screen.getByRole('button', { current: true, name: /Update map/ })
+  expect(selected.querySelector('.flight-caption')).toBeNull()
+  view.rerender(<FlightScope layout={layout([run])} selectedKey="a" onActivate={vi.fn()} />)
+  expect(selected.textContent).toBe('Update map')
+})

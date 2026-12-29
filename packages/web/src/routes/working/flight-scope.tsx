@@ -86,6 +86,8 @@ function useDecorations(layout: ScopeProps['layout'], selectedKey: ScopeProps['s
   const task = mark?.members.find(t => t.key === selectedKey)
   const titleRef = useRef<HTMLSpanElement>(null)
   const [width, setWidth] = useState(Infinity)
+  const box = mark && captionBox(layout, mark, Math.max(60, width))
+  const caption = box && box.width >= 60 ? box : undefined
   useLayoutEffect(() => {
     const title = titleRef.current
     if (!title) return
@@ -95,8 +97,7 @@ function useDecorations(layout: ScopeProps['layout'], selectedKey: ScopeProps['s
     }
     measure()
     void document.fonts?.ready.then(measure)
-  }, [task?.title])
-  const caption = mark && captionBox(layout, mark, width)
+  }, [task?.title, Boolean(caption)])
   return { caption, titleRef, workers: workerPoints(layout, caption) }
 }
 
@@ -180,7 +181,7 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
           <span key={i} data-slot="worker-point" aria-hidden="true" style={offset(x - mark.x, y - mark.y)} />
         ))}
         {selected && caption && <span className="flight-caption" style={{
-          ...offset(caption.x - mark.x, caption.y - mark.y), maxInlineSize: caption.width,
+          ...offset(caption.x - mark.x, caption.y - mark.y), inlineSize: caption.width,
         }}><span ref={titleRef}>{selected.title}</span></span>}
       </button>
     })}
