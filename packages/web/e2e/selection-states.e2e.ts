@@ -248,6 +248,31 @@ describe('selection and control states (#171)', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="skill-row"][data-skill="ship"] [data-slot="skill-detail"]')?.textContent.includes('ship')`)
     })
 
+    if (variant.viewport.width === 1440) it(`${variant.id}: hover keeps the pressed side pane icon distinct`, () => {
+      const toggle = '[data-slot="side-pane-switch"]'
+      browser.setViewport(variant.viewport.width, variant.viewport.height)
+      browser.goto(`${baseUrl}/p/${project}/tasks/one`)
+      browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="false"]') !== null`)
+      applyContrastQaVariant(browser, variant)
+      const iconInk = (hovered: boolean) => {
+        const color = waitForSettledSample<string>(browser, `getComputedStyle(document.querySelector('${toggle} svg')).color`)
+        expect(colorSample(`document.querySelector('${toggle}').matches(':hover')`)).toBe(hovered)
+        return color
+      }
+      hoverVisiblePoint(browser, toggle)
+      const off = iconInk(true)
+      browser.click(toggle)
+      browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="true"]') !== null`)
+      hoverVisiblePoint(browser, toggle)
+      const on = iconInk(true)
+      browser.moveTo(0, 0)
+      const pressed = iconInk(false)
+      browser.click(toggle)
+      browser.waitForFunction(`document.querySelector('${toggle}[aria-pressed="false"]') !== null`)
+      expect(on).toBe(pressed)
+      expect(on).not.toBe(off)
+    })
+
     // The calmer task row (#617). Desktop only: the phone has no task list,
     // and this spec's primaryHoverType=2 flag is what makes `hover:` CSS resolve at all.
     if (variant.viewport.width === 1440) it(`${variant.id}: the task row keeps its geometry under the pointer and its ink readable (#617)`, () => {
