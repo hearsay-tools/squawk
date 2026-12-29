@@ -377,8 +377,8 @@ it.each([
 ] as const)('folds a saved merge for PR 12 once on first write: $source PR $number', ({ source, number, stage }) => {
   const { root, run } = boundaryOrderFixture();
   const wait = makePrWait({
-    until: 'merge', phase: WAIT_PHASE.delivered,
-    result: { outcome: 'merged', observedAt: '2026-10-26T00:01:00.000Z', headSha: a, checks: [], totalChecks: 0, truncated: false },
+    until: 'merge', phase: WAIT_PHASE.delivered, registeredAt: new Date(10).toISOString(),
+    result: { outcome: 'merged', observedAt: new Date(20).toISOString(), headSha: a, checks: [], totalChecks: 0, truncated: false },
   });
   seedRuns(root, [{ ...run, stageHistory: undefined, pullRequests: [{ number, source }], lastWaits: [wait] }]);
   const store = RunStore.open(root);
