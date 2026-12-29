@@ -11,7 +11,8 @@ import { TaskControlStrip, answeredOnce, tasksSearchPlaceholder, useOriginOrOwn 
 import { useTasksQuery, useUrlQuery } from '@/routes/tasks-overview-url-state'
 import { projectFlights } from './flight-model'
 import { flightGroup } from './flight-group'
-import { FlightPage, useFlightData } from './flight-page'
+import { FlightPage } from './flight-page'
+import { useFlightData } from './use-flight-data'
 
 export function ProjectWorkingRoute() {
   const scopeId = queryScope()

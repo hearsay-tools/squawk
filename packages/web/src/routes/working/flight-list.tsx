@@ -127,7 +127,7 @@ function Group({ rows, group, dense, selection }: Interactive & { rows: FlightRo
   const hasLive = rows.some(row => row.live)
   const waits = hasLive && group === 'Holding'
   return (
-    <section data-slot="flight-group" data-waits={waits}>
+    <section data-slot="flight-group">
       <div className="flight-grid border-b border-border font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         <h2 className="col-span-2 flex min-w-0 items-center gap-2 text-foreground">
           {group !== 'On other hosts' && <StatusDot aria-hidden="true" tone="running" shape={group === 'Running' ? 'filled' : 'ring'} />}

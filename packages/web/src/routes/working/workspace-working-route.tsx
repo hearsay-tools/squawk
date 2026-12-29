@@ -9,7 +9,8 @@ import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import { workspaceFlights } from './flight-model'
 import { flightGroup } from './flight-group'
-import { FlightPage, useFlightData } from './flight-page'
+import { FlightPage } from './flight-page'
+import { useFlightData } from './use-flight-data'
 
 type Workspace = ReturnType<typeof useWorkspaceTasksBootstrap>
 type Data = ReturnType<typeof useFlightData>

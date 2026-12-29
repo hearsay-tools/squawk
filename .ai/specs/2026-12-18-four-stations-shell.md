@@ -145,7 +145,7 @@ Rules:
 5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. In Tower only, when non-archived root tasks in the same project have matching display titles, put the code before the title instead so it remains visible when the title clips. Issue and pull request numbers stay in front of their titles.
 6. **A new word needs a row** in the table below, added by the spec that introduces it, and a reason why the plain word does not serve.
 
-Words in use after slice 1:
+Words in use:
 
 | Word | Plain meaning | Product concept |
 | --- | --- | --- |
@@ -155,8 +155,10 @@ Words in use after slice 1:
 | Intake | Where tasks come from | The GitHub page: issues and pull requests |
 | Ground | Everything that is not a task | Git, Skills, Workflows, Tools, Settings, plugin pages |
 | Squawk code | The short id of a task | The existing code, such as `@7616` |
+| Scope | The picture of tasks in flight | The dial on In flight and Tower |
+| Lock | The selected task | The panel under the scope on In flight |
 
-Words for later slices: **Scope** (the radar) and **Lock** (the task selected on In flight, slice 4). No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
+No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
 
 ### 4. The project switch
 

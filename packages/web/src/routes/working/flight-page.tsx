@@ -1,15 +1,13 @@
-import { useServerOffline } from '@/api/server-connection'
 import { useContext, useLayoutEffect, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { Link, useNavigate } from 'react-router'
-import { useActivityLive } from '@/api/activity-live'
+import type { useFlightData } from './use-flight-data'
 import { useProjects } from '@/api/queries'
 import { PlusIcon } from '@/components/design-icons'
 import { OptionSelect } from '@/components/option-select'
 import { BoardPage, PageShellActionButton, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { WorkspaceFlightCountContext } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
-import { useActivityAvailability } from '@/lib/capabilities'
 import { scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
 import { FlightLock } from './flight-lock'
@@ -49,16 +47,6 @@ function ScopeSwitch({ projectId, projectName }: { projectId: string | null; pro
       contentClassName="max-h-[min(24rem,var(--radix-select-content-available-height))]"
     />
   )
-}
-
-export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
-  const availability = useActivityAvailability()
-  const enabled = availability === 'available'
-  const activity = useActivityLive(scope, enabled)
-  const offline = useServerOffline()
-  // The workspace index omits workers. Keep cached membership, not live details, during loss.
-  const snapshot = enabled && (offline || !activity.isError) ? activity.data : undefined
-  return { availability, activity, snapshot, offline, loading: enabled && activity.isPending }
 }
 
 interface FlightPageProps {
@@ -194,8 +182,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
 function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
-  const { group, data: { snapshot } } = props
-  const dial = snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable))
+  const { group, data: { snapshot, dial } } = props
   if (!dial && !selection.pin && !selection.current) return null
   const uncertain = incompleteRead(props) || Boolean(selection.pin && props.truncated?.includes(selection.pin.projectId))
   return <aside className="flight-side" aria-label="Scope and lock">

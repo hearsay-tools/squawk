@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import type { Project } from './calm'
-import { radarTaskLabel } from './tower-scope'
 
 export const TowerDuplicates = createContext<ReadonlySet<RunSummary>>(new Set())
 
@@ -27,5 +26,5 @@ export function duplicateTitles(projects: readonly Project[]): Set<RunSummary> {
 /** The code is a display qualifier, never part of a saved or editable name. */
 export function useTowerTitle() {
   const duplicates = useContext(TowerDuplicates)
-  return (run: RunSummary) => duplicates.has(run) ? `@${radarTaskLabel(run)} · ${runTitle(run)}` : runTitle(run)
+  return (run: RunSummary) => duplicates.has(run) ? `@${run.squawkCode ?? run.id.slice(0, 6)} · ${runTitle(run)}` : runTitle(run)
 }

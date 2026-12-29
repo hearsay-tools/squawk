@@ -1,6 +1,4 @@
 // real-clock: fixed card timestamps, no assertions about age.
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,9 +9,13 @@ import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
-import { HOLDING_SLOTS, RUNNING_SLOTS } from './tower-scope'
+import { project, run, snapshot, worker } from '../working/activity.testkit'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
+const activity = vi.hoisted(() => vi.fn((): { data?: ReturnType<typeof snapshot>; dataUpdatedAt: number } => ({ dataUpdatedAt: 0 })))
+vi.mock('@/api/activity-live', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/activity-live')>(), useActivityLive: activity,
+}))
 vi.mock('./today', () => ({ Today: () => null }))
 const quickActionCalls = vi.hoisted(() => vi.fn())
 vi.mock('@/components/peek-session', () => ({ PeekSession: () => null }))
@@ -34,6 +36,7 @@ afterEach(() => {
   vi.useRealTimers()
   quickActionCalls.mockReset()
   queries.useProjects.mockReset()
+  activity.mockReset()
   queries.useRuns.mockReset()
   queries.useRunsIndex.mockReset()
   queries.useWorkspaceConfig.mockReset()
@@ -131,6 +134,7 @@ it('links the complete empty workspace and project Needs you pages to Working in
 })
 
 const queries = vi.hoisted(() => ({
+  useHealth: () => ({ data: { capabilities: { activity: true } } }),
   useProjects: vi.fn(),
   useRuns: vi.fn(),
   useRunsIndex: vi.fn(),
@@ -164,13 +168,13 @@ it('moves from a failed workspace read to partial decisions and retries all sour
   const route = () => <MemoryRouter><WorkspaceNeedsYouRoute /></MemoryRouter>
   const view = render(route())
   expect(screen.getByText('Loading decisions…')).toBeTruthy()
-  expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+  expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
   view.rerender(route())
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(registry).toHaveBeenCalledOnce()
   expect(index).toHaveBeenCalledOnce()
   expect(config).toHaveBeenCalledOnce()
-  expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+  expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
   view.rerender(route())
   expect(screen.getByRole('alert').textContent).toContain('Second')
   expect(screen.getByText('Resolve one')).toBeTruthy()
@@ -269,10 +273,22 @@ it('omits a redundant position in the frame for one decision', () => {
   )
   expect(document.querySelector('[data-slot="decision-frame"]')).not.toBeNull()
   expect(screen.queryByText('1 of 1')).toBeNull()
-  expect(document.querySelector('[data-slot="tower-scope"]')?.closest('[data-calm="false"]')).toBeTruthy()
+  expect(document.querySelector('[data-slot="tower-side"]')).toBeNull()
+  expect(activity).not.toHaveBeenCalled()
 })
 
 describe('Tower scope', () => {
+  function live(...projects: ReturnType<typeof project>[]) {
+    activity.mockReturnValue({ data: snapshot(...projects), dataUpdatedAt: 0 })
+  }
+  function match(runs: ReturnType<typeof makeHostRunSummary>[], projectId = 'one') {
+    return project({ projectId, tasks: runs.map(item => run({ runId: item.id, status: item.status, stage: 'build', outputs: ['Checked totals'] })) })
+  }
+  function Location() {
+    const location = useLocation()
+    return <output>{location.pathname}{location.search}</output>
+  }
+
   function runningTask(index: number, overrides: Partial<ReturnType<typeof makeHostRunSummary>> = {}) {
     const code = String(1000 + index).padStart(4, '0')
     const minute = String(index).padStart(2, '0')
@@ -302,12 +318,13 @@ describe('Tower scope', () => {
       kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: `2026-12-17T10:${minute}:00Z`,
     } })
     const runs = [failure, waitingTask(2), timer('15'), waitingTask(1), timer('12')]
+    live(match(runs))
     rememberThread('one', failure)
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
     const back = screen.getByRole('link', { name: /Back to last task broken/ })
     expect(back.getAttribute('href')).toBe('/p/one/tasks/broken')
     for (const index of [1, 2, 12, 15]) {
-      expect(document.querySelectorAll(`a[href="/p/one/tasks/run-${index}"]`)).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: new RegExp(`^Task ${index} · `) })).toHaveLength(1)
     }
     expectInFlight(0, 4)
     const next = () => screen.queryByText('Next')?.nextElementSibling?.textContent
@@ -326,13 +343,14 @@ describe('Tower scope', () => {
       runningTask(1, { status: RUN_STATUS.waiting, autoResumeAt: '2026-12-17T10:12:00Z' }),
       waitingTask(2, { waitingOn: { kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:00:03Z' } }),
     ]
+    live(match(runs))
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
-    expect(screen.getByTitle(/Usage limit, resumes in 12m/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Usage limit, resumes in 12m/ })).toBeTruthy()
     expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 2, in 3s')
     act(() => vi.advanceTimersByTime(3000))
     expect(screen.queryByText('Next')).toBeNull()
     act(() => vi.advanceTimersByTime(57_000))
-    expect(screen.getByTitle(/Usage limit, resumes in 11m/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Usage limit, resumes in 11m/ })).toBeTruthy()
   })
 
   function expectInFlight(running: number, holding: number) {
@@ -340,7 +358,7 @@ describe('Tower scope', () => {
     expect([...legend.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
       .toEqual([['Running', String(running)], ['Holding', String(holding)]])
   }
-  const dotsOf = (state: 'running' | 'holding') => document.querySelectorAll(`[data-slot="tower-scope-dot"][data-state="${state}"]`)
+  const dotsOf = (state: 'running' | 'holding') => document.querySelectorAll(`[data-slot="flight-mark"][data-state="${state}"]`)
 
   function renderProjectRoute(projectId = 'one') {
     return render(
@@ -352,7 +370,7 @@ describe('Tower scope', () => {
     )
   }
 
-  it('plots running tasks inside the dial and every other working root task on the orbit, names each link by code and title, and leaves out the rest', () => {
+  it('plots only working roots and names the task, stage, state and output without a code', () => {
     const runs = [
       runningTask(1, { squawkCode: '0814', title: 'Fix auth timeout' }),
       runningTask(2, { id: 'abcdef123456', squawkCode: undefined, title: 'Legacy run without code' }),
@@ -363,111 +381,59 @@ describe('Tower scope', () => {
       makeHostRunSummary('done-1', { squawkCode: '0818', status: RUN_STATUS.done, title: 'Done task' }),
       makeHostRunSummary('cancelled-1', { squawkCode: '0819', status: RUN_STATUS.cancelled, title: 'Cancelled task' }),
     ]
-    render(
-      <MemoryRouter initialEntries={['/p/one/needs-you']}>
-        <Routes>
-          <Route path="/p/:projectId/needs-you" element={
-            <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={6} refresh={() => undefined} />
-          } />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(screen.getByRole('heading', { name: 'Tasks in flight' })).toBeTruthy()
+    live(match(runs))
+    render(<MemoryRouter initialEntries={['/p/one/needs-you']}>
+      <Location />
+      <Routes>
+        <Route path="/p/:projectId/needs-you" element={<NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />} />
+        <Route path="/p/:projectId/tasks/:id" element={<p>Thread</p>} />
+      </Routes>
+    </MemoryRouter>)
+    expect(activity).toHaveBeenCalledWith({ kind: 'project', projectId: 'one' }, true)
     expectInFlight(2, 2)
-    expect(screen.getByRole('link', { name: 'View In Flight' }).getAttribute('href')).toBe('/p/one/working')
-
-    const dial = document.querySelector('[data-slot="tower-scope-dial"]')
-    expect(dial?.getAttribute('aria-hidden')).toBe('true')
-    expect(dial?.querySelector('[data-slot="tower-scope-ring-holding"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="tower-scope-ring-outer"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="tower-scope-ring-inner"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="tower-scope-sweep"]')).toBeTruthy()
-    expect(dial?.querySelector('[data-slot="tower-scope-center"]')).toBeTruthy()
-
-    expect(screen.getByRole('list', { name: 'Tasks in flight' })).toBeTruthy()
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(4)
     expect(dotsOf('running')).toHaveLength(2)
     expect(dotsOf('holding')).toHaveLength(2)
-
-    const codedLink = screen.getByRole('link', { name: '0814 Fix auth timeout' })
-    expect(codedLink.getAttribute('href')).toBe('/p/one/tasks/run-1')
-    expect(within(codedLink).getByText('0814')).toBeTruthy()
-
-    const legacyLink = screen.getByRole('link', { name: 'abcdef Legacy run without code' })
-    expect(legacyLink.getAttribute('href')).toBe('/p/one/tasks/abcdef123456')
-    expect(within(legacyLink).getByText('abcdef')).toBeTruthy()
-
-    const queuedLink = screen.getByRole('link', { name: '0817 Queued #1 Queued task' })
-    expect(queuedLink.getAttribute('data-state')).toBe('holding')
-    expect(queuedLink.getAttribute('title')).toBe('0817 · Queued #1 · Queued task')
-    expect(queuedLink.getAttribute('href')).toBe('/p/one/tasks/queued-1')
-    expect(within(queuedLink).getByText('0817')).toBeTruthy()
-    expect(codedLink.getAttribute('data-state')).toBe('running')
-    expect(codedLink.getAttribute('title')).toBe('0814 · Fix auth timeout')
-
-    expect(screen.getByRole('link', { name: '0820 Waiting for 1 worker Waiting task' }).getAttribute('data-state')).toBe('holding')
-
-    expect(screen.queryByText('0815')).toBeNull()
-    expect(screen.queryByText('0816')).toBeNull()
-    expect(screen.queryByText('0818')).toBeNull()
-    expect(screen.queryByText('0819')).toBeNull()
+    const dial = screen.getByRole('group', { name: 'Tasks in flight' })
+    expect(dial.style.width).toBe('304px')
+    expect(dial.textContent).not.toContain('0814')
+    expect(screen.getByRole('button', { name: /^Queued task · Build · Holding · Queued · #1/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Waiting task .*Waiting for 1 worker/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Fix auth timeout · Build · Running · Checked totals/ }))
+    expect(screen.getByText('/p/one/tasks/run-1')).toBeTruthy()
   })
 
-  it('enforces the workspace ceiling on project pages and keeps counting overflow tasks in the description', () => {
-    const runs = Array.from({ length: 6 }, (_, i) => runningTask(i + 1))
-    queries.useRuns.mockReturnValue({ data: runs, isError: false, refetch: vi.fn() })
-    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First', maxParallel: 8 }] }, isError: false, refetch: vi.fn() })
-    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, isError: false, refetch: vi.fn() })
-
-    renderProjectRoute('one')
-
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(4)
-    expectInFlight(6, 0)
-    expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running6')
+  it('uses the workspace snapshot for finished parents and opens the actual project, regardless of parallel limits', () => {
+    const runs = [{ ...runningTask(1), projectId: 'alpha' }, { ...runningTask(2), projectId: 'beta', status: RUN_STATUS.done }]
+    queries.useProjects.mockReturnValue({ data: { projects: [] } })
+    queries.useRunsIndex.mockReturnValue({ data: { runs } })
+    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 1 } } })
+    live(match([runs[0]!], 'alpha'), project({ projectId: 'beta', tasks: [run({ runId: 'run-2', workers: [worker()] })] }))
+    render(<MemoryRouter initialEntries={['/needs-you']}><Location /><WorkspaceNeedsYouRoute /></MemoryRouter>)
+    expect(activity).toHaveBeenCalledWith({ kind: 'workspace' }, true)
+    expectInFlight(1, 1)
+    fireEvent.click(screen.getByRole('button', { name: /^Task 2 .*Holding/ }))
+    expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })
 
-  it('uses project maxParallel when lower than workspace max and inherits workspace max when unset', () => {
-    const runs = Array.from({ length: 7 }, (_, i) => runningTask(i + 1))
-    queries.useRuns.mockReturnValue({ data: runs, isError: false, refetch: vi.fn() })
-    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 5 } }, isError: false, refetch: vi.fn() })
-    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First', maxParallel: 2 }] }, isError: false, refetch: vi.fn() })
-
-    const view = renderProjectRoute('one')
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
-
-    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] }, isError: false, refetch: vi.fn() })
-    view.rerender(
-      <MemoryRouter initialEntries={['/p/one/needs-you']}>
-        <Routes>
-          <Route path="/p/:projectId/needs-you" element={<ProjectNeedsYouRoute />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(5)
-  })
-
-  it('caps workspace dots at workspace maxParallel and scopes each dot link to its own project', () => {
-    const runs = [
-      { ...runningTask(1, { squawkCode: '2001', title: 'Alpha job' }), projectId: 'alpha' },
-      { ...runningTask(2, { squawkCode: '2002', title: 'Beta job' }), projectId: 'beta' },
-      { ...runningTask(3, { squawkCode: '2003', title: 'Overflow job' }), projectId: 'beta' },
-    ]
-    queries.useProjects.mockReturnValue({
-      data: { projects: [{ id: 'alpha', name: 'Alpha', maxParallel: 1 }, { id: 'beta', name: 'Beta', maxParallel: 1 }] },
-      isError: false,
-      refetch: vi.fn(),
-    })
-    queries.useRunsIndex.mockReturnValue({ data: { runs, unread: [] }, isError: false, refetch: vi.fn() })
-    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 2 } }, isError: false, refetch: vi.fn() })
-
-    render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
-
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
-    expect(screen.getByRole('link', { name: '2001 Alpha job' }).getAttribute('href')).toBe('/p/alpha/tasks/run-1')
-    expect(screen.getByRole('link', { name: '2002 Beta job' }).getAttribute('href')).toBe('/p/beta/tasks/run-2')
-    expect(screen.queryByRole('link', { name: '2003 Overflow job' })).toBeNull()
-    expectInFlight(3, 0)
+  it.each(['/p/one', ''])('opens all and only the members of a group under %s/working', prefix => {
+    const runs = Array.from({ length: 20 }, (_, i) => runningTask(i))
+    live(match(runs))
+    render(<MemoryRouter initialEntries={[`${prefix}/needs-you`]}>
+      <Location />
+      <Routes>
+        <Route path={`${prefix}/needs-you`} element={<NeedsYouPage workspace={!prefix} projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />} />
+        <Route path={`${prefix}/working`} element={<p>List</p>} />
+      </Routes>
+    </MemoryRouter>)
+    expectInFlight(20, 0)
+    const buttons = screen.getAllByRole('button', { name: /tasks: Task/ })
+    const members = (button: HTMLElement) => Array.from(button.getAttribute('aria-label')!.matchAll(/Task (\d+) ·/g), m => `one/run-${m[1]}`)
+    expect(buttons.flatMap(members).sort()).toEqual(runs.map(r => `one/${r.id}`).sort())
+    const keys = members(buttons[0]!)
+    fireEvent.click(buttons[0]!)
+    const [path, search] = screen.getByRole('status').textContent!.split('?')
+    expect(path).toBe(`${prefix}/working`)
+    expect(new URLSearchParams(search).getAll('flight')).toEqual(keys)
   })
 
   it('never renders the radar while loading or when runs, projects, or workspace config fails', () => {
@@ -481,7 +447,7 @@ describe('Tower scope', () => {
     queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: false, refetch: refetchConfig })
     const view = renderProjectRoute('one')
     expect(screen.getByText('Loading decisions…')).toBeTruthy()
-    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
 
     // Workspace config errored on project page
@@ -494,7 +460,7 @@ describe('Tower scope', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(refetchRuns).toHaveBeenCalledOnce()
     expect(refetchProjects).toHaveBeenCalledOnce()
@@ -511,7 +477,7 @@ describe('Tower scope', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
 
     // Workspace config errored on workspace page
     cleanup()
@@ -520,115 +486,35 @@ describe('Tower scope', () => {
     queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: true, refetch: vi.fn() })
     render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
     expect(screen.getByRole('alert')).toBeTruthy()
-    expect(document.querySelector('[data-slot="tower-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Tasks in flight' })).toBeNull()
   })
 
-  it('adds and removes dots live as tasks start and finish while keeping existing dot slots stable', () => {
-    const first = runningTask(1, { squawkCode: '3001', title: 'First running' })
-    const second = runningTask(2, { squawkCode: '3002', title: 'Second running' })
-    const renderWith = (runs: ReturnType<typeof makeHostRunSummary>[]) => (
-      <MemoryRouter initialEntries={['/p/one/needs-you']}>
-        <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={4} refresh={() => undefined} />
-      </MemoryRouter>
-    )
-
-    const view = render(renderWith([first]))
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(1)
-    const firstBefore = screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')
-
-    view.rerender(renderWith([first, second]))
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(2)
-    expect(screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')).toBe(firstBefore)
-    expect(screen.getByRole('link', { name: '3002 Second running' })).toBeTruthy()
-    expectInFlight(2, 0)
-
-    view.rerender(renderWith([first, { ...second, status: RUN_STATUS.waiting, waitingOn: { kind: 'workers', count: 1 } }]))
-    expect(dotsOf('running')).toHaveLength(1)
-    expect(screen.getByRole('link', { name: '3002 Waiting for 1 worker Second running' }).getAttribute('data-state')).toBe('holding')
+  it('keeps both counts without live data and only draws matching rows as either feed changes', () => {
+    const first = runningTask(1)
+    const second = waitingTask(2)
+    const page = (runs: typeof first[]) => <MemoryRouter>
+      <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />
+    </MemoryRouter>
+    const view = render(page([first, second]))
     expectInFlight(1, 1)
-
-    view.rerender(renderWith([first, { ...second, status: RUN_STATUS.done }]))
-    expect(document.querySelectorAll('[data-slot="tower-scope-dot"]')).toHaveLength(1)
-    expect(screen.queryByRole('link', { name: /3002/ })).toBeNull()
-    expectInFlight(1, 0)
-  })
-
-  it('says so when nothing is in flight', () => {
-    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [] }]} refresh={() => undefined} /></MemoryRouter>)
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
+    live(project({ projectId: 'one', loaded: false }))
+    view.rerender(page([first, second]))
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
+    live(match([first]))
+    view.rerender(page([first, second]))
+    expect(dotsOf('running')).toHaveLength(1)
+    expect(dotsOf('holding')).toHaveLength(0)
+    live(match([first, second]))
+    view.rerender(page([second]))
+    expectInFlight(0, 1)
+    expect(dotsOf('running')).toHaveLength(0)
+    expect(dotsOf('holding')).toHaveLength(1)
+    view.rerender(page([]))
     expectInFlight(0, 0)
-    expect(document.querySelector('[data-slot="tower-scope-dots"]')).toBeNull()
-    expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running0')
-    expect(screen.getByText('Holding').closest('div')?.textContent).toBe('Holding0')
-  })
-
-  it('plots holding tasks oldest first up to twelve, ignores the dot limit for them, and links the rest to Working', () => {
-    const runs = [
-      ...Array.from({ length: 3 }, (_, i) => runningTask(i + 1)),
-      ...Array.from({ length: 14 }, (_, i) => waitingTask(i + 10, { title: `Holder ${i + 10}`, startedAt: `2026-12-16T10:${String(59 - i).padStart(2, '0')}:00.000Z` })),
-    ]
-    render(
-      <MemoryRouter initialEntries={['/p/one/needs-you']}>
-        <Routes>
-          <Route path="/p/:projectId/needs-you" element={
-            <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={2} refresh={() => undefined} />
-          } />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(dotsOf('running')).toHaveLength(2)
-    expect(dotsOf('holding')).toHaveLength(12)
-    expectInFlight(3, 14)
-    expect(screen.getByText('Running').closest('div')?.textContent).toBe('Running3')
-    const holdingEntry = screen.getByText('Holding').closest('div')!
-    expect(holdingEntry.textContent).toBe('Holding14+2')
-    const more = within(holdingEntry).getByRole('link', { name: '2 more holding tasks' })
-    expect(more.getAttribute('href')).toBe('/p/one/working')
-    // The two newest holders (started last) are the ones left off the orbit.
-    expect(screen.queryByRole('link', { name: /Holder 10$/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: /Holder 11$/ })).toBeNull()
-    expect(screen.getByRole('link', { name: /Holder 12$/ })).toBeTruthy()
-  })
-
-  it('shows no +K link while every holding task is plotted', () => {
-    const runs = Array.from({ length: 12 }, (_, i) => waitingTask(i + 1))
-    render(
-      <MemoryRouter initialEntries={['/p/one/needs-you']}>
-        <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={2} refresh={() => undefined} />
-      </MemoryRouter>,
-    )
-    expect(dotsOf('holding')).toHaveLength(12)
-    expect(document.querySelector('[data-slot="tower-scope-more"]')).toBeNull()
-  })
-
-  it('keeps sweep rotation gated on prefers-reduced-motion: no-preference and stopped on reduce', () => {
-    const css = readFileSync(resolve(import.meta.dirname, './tower-scope.css'), 'utf8')
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[^}]*\.tower-scope-sweep\s*\{[^}]*animation:/s)
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.tower-scope-sweep\s*\{[^}]*animation:\s*none/s)
-  })
-
-  it('places 16 running and 12 holding label boxes without overlap, inside the dial', () => {
-    expect(RUNNING_SLOTS).toHaveLength(16)
-    expect(HOLDING_SLOTS).toHaveLength(12)
-    const dialRadius = 152
-    // A four-digit code label measures about 40x19.
-    for (const [width, height] of [[40, 19]] as const) {
-      const boxes = [...RUNNING_SLOTS, ...HOLDING_SLOTS].map(slot => ({
-        x1: slot.lx - width / 2, x2: slot.lx + width / 2, y1: slot.ly - height / 2, y2: slot.ly + height / 2,
-      }))
-      for (let i = 0; i < boxes.length; i += 1) {
-        const a = boxes[i]!
-        for (const x of [a.x1, a.x2]) for (const y of [a.y1, a.y2]) {
-          expect(Math.hypot(x, y), `label ${i} leaves the dial for ${width}x${height}`).toBeLessThanOrEqual(dialRadius)
-        }
-        for (let j = i + 1; j < boxes.length; j += 1) {
-          const b = boxes[j]!
-          const gap = Math.max(a.x1 - b.x2, b.x1 - a.x2, a.y1 - b.y2, b.y1 - a.y2)
-          expect(gap, `labels ${i} and ${j} overlap for ${width}x${height}`).toBeGreaterThan(0)
-        }
-      }
-    }
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
+    expect(dotsOf('holding')).toHaveLength(0)
   })
 })
 
