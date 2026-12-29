@@ -29,6 +29,8 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 import { activityAgentPath } from './activity-route'
 import { AgentList } from './agents-dock'
+import { hadWorktree } from './thread-facts'
+import { worktreeRemoved } from './preview/preview-state'
 import { PlanList, planCounts } from './plan-dock'
 import { collectSubagents, subagentCounts } from './subagent-dock'
 import { PAUSED_INK, StepRail, activeStepIndex, railSteps, stepGlyph, stepGlyphWord } from './step-rail'
@@ -652,7 +654,7 @@ export function WorkspaceConflicts({ conflicts }: { conflicts: number[] }) {
 /** The Workspace section's body: cleanup state, linked references, branch, worktree and tools. */
 export function WorkspaceDetails({ run, onResume, column }: { run: ApiRun; onResume: () => void; column?: boolean | undefined }) {
   const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
-  const removed = column && (run.worktreeReclaimedAt || run.workspaceRemoval || (cleanup && !cleanup.remaining.includes('worktree')))
+  const removed = column && hadWorktree(run) && worktreeRemoved(run)
   return (
     <div className="flex min-w-0 flex-col gap-3 text-[13px] text-muted-foreground">
       {cleanup ? <Cleanup state={cleanup} /> : null}

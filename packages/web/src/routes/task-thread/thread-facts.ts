@@ -4,7 +4,7 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
 import { span } from '../activity/activity-format'
 import { shortAge, withAgo } from '@/lib/format'
-import { taskReferences, type TaskReference } from '@/lib/tasks-table'
+import { prNumber, taskReferences, type TaskReference } from '@/lib/tasks-table'
 
 /** A failed task can still have a stage. The topic only includes direct workers. */
 export function canShowStage(run: ApiRun): boolean {
@@ -23,9 +23,9 @@ export function stageFor(run: ApiRun, tasks: readonly ActivityRun[]): TaskStage 
 }
 
 /** An owned workspace descriptor alone can be an intent, before git created the directory. */
-function hadWorktree(run: ApiRun): boolean {
+export function hadWorktree(run: ApiRun): boolean {
   const worker = run.delegation?.role === 'worker' ? run.delegation : undefined
-  const removed = run.worktreeReclaimedAt || run.workspaceRemoval || worker?.destroy
+  const removed = run.worktreeReclaimedAt || worker?.destroy
   if (!run.worktreePath && !removed && !run.startedAt) return false
   if (worker) return ownsDirectory(worker.workspace)
   if (run.workspace) return run.workspace.kind === 'owned'
@@ -41,10 +41,12 @@ export function preferredPullRequest<T extends Pr>(prs: readonly T[]): T | undef
 }
 
 function branchFact(run: ApiRun, repoBase: string | undefined): FactRow | undefined {
-  const prs = taskReferences({
-    pullRequestUrl: run.pullRequestUrl,
-    pullRequests: run.pullRequests?.filter(pr => pr.source === 'created'),
-  }, repoBase)
+  // taskReferences keeps the first copy. Preserve creation order even if the scalar names
+  // the latest creation rather than the first one, and keep scalar-only records readable.
+  const pullRequests = run.pullRequests?.filter(pr => pr.source === 'created') ?? []
+  const url = run.pullRequestUrl
+  if (url) pullRequests.push({ number: Number(prNumber(url)), source: 'created', url })
+  const prs = taskReferences({ pullRequests }, repoBase)
   if (!hadWorktree(run) && !prs.length) return undefined
   const stat = run.diffStat
   const changes = stat && `${stat.files} ${stat.files === 1 ? 'file' : 'files'} changed${stat.repointed ? ' on another branch' : ''}`

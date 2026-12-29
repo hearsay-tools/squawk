@@ -288,8 +288,12 @@ describe('task thread', () => {
   })
 
   // Opening the Activity sections never reshapes the composer or transcript.
-  it.each([[320, 640], [360, 640], [390, 844], [1280, 900]] as const)('Session activity fits %ipx closed and open without shifting composer or transcript', (width, height) => {
+  it.each([
+    [320, 'popover', 640], [360, 'popover', 640], [390, 'popover', 844],
+    [1280, 'popover', 900], [1280, 'column', 900],
+  ] as const)('Session activity at %ipx: opening rows in the %s does not shift composer or transcript', (width, mode, height) => {
     browser.setViewport(width, height)
+    storeTaskList(browser, mode === 'column' ? 'closed' : 'open')
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
     const threadComposer = '[data-route="task-thread"] [data-slot="composer"]'
     browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null && document.querySelector('${threadComposer}') !== null && document.querySelector('[data-slot="thread-rows"]') !== null`)
@@ -304,6 +308,7 @@ describe('task thread', () => {
       }
     })()`)
     expect(closed.overflow).toBeLessThanOrEqual(0)
+    expect(browser.count('[data-slot="run-activity-dock"]')).toBe(mode === 'column' ? 1 : 0)
     if (width < 768) expect(closed.triggerHeight).toBeGreaterThanOrEqual(44)
     openSessionActivityRow(browser, 'workspace')
     openSessionActivityRow(browser, 'usage')
@@ -320,10 +325,11 @@ describe('task thread', () => {
       }
     })()`)
     expect(opened.overflow).toBeLessThanOrEqual(0)
+    expect(browser.count(mode === 'column' ? '[data-presentation="column"]' : '[data-slot="run-activity-popover"]')).toBe(1)
     if (width < 768) expect(opened.small).toEqual([])
     expect(opened.composer).toEqual(closed.composer)
     expect(opened.transcript).toEqual(closed.transcript)
-    browser.screenshot(`${artifactsDir}/session-activity-${width}.png`, { viewport: true })
+    browser.screenshot(`${artifactsDir}/session-activity-${width}-${mode}.png`, { viewport: true })
     browser.setViewport(1440, 900)
   })
 

@@ -118,6 +118,15 @@ describe('The facts', () => {
     expect(rows({ ...task, pullRequests: [{ number: 6, source: 'created' }] })[1]).toMatchObject({ prs: [{ number: 6 }] })
   })
 
+  it.each([1, 3])('keeps creation order when the scalar names PR %i', scalar => {
+    const url = (number: number) => `https://github.com/acme/app/pull/${number}`
+    const pullRequests = [1, 3].map(number => ({ number, source: 'created' as const, url: url(number) }))
+    const branch = rows({ ...shared, pullRequests, pullRequestUrl: url(scalar) })[1]
+    if (branch?.key !== 'workspace') throw new Error('expected Branch')
+    expect(branch.prs.map(pr => pr.number)).toEqual([1, 3])
+    expect(preferredPullRequest(branch.prs)?.number).toBe(3)
+  })
+
   it('prefers open, then merged, then closed, newest first', () => {
     const prs = [{ number: 6, status: 'ready' }, { number: 7, status: 'draft' }, { number: 9, status: 'merged' }, { number: 10, status: 'closed' }] as const
     expect(preferredPullRequest(prs)?.number).toBe(7)

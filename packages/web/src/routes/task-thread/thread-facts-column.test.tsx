@@ -1,12 +1,15 @@
 // @vitest-environment jsdom -- Session activity disclosures and project subscriptions
 import { Profiler, useEffect } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRunEvent, makeRunRecord, makeStepState, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { makePrWait, makeWorkerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
@@ -68,6 +71,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  resetHostContextForTests()
+  resetHostConnectionForTests()
   vi.resetAllMocks()
   resetActivityDisclosureForTests()
 })
@@ -98,6 +103,35 @@ describe('Task facts beside the conversation', () => {
     expect(row('usage')?.textContent).toContain('$1.24')
     update({ ...active, status: RUN_STATUS.done })
     expect(live.read).toHaveBeenLastCalledWith(scope, false)
+  })
+
+  it.each(['browser', 'host'])('releases the stage while the %s is offline and waits for another answer', source => {
+    if (source === 'host') initHostContext({ pathname: '/h/remote/p/cezarion/' })
+    const connect = (online: boolean) => act(() => {
+      if (source === 'browser') window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+      else if (online) reportHostConnected('remote')
+      else reportHostGatewayError('remote', 'host-paused')
+    })
+    live.available.mockReturnValue('available')
+    const answer = { data, isFetchedAfterMount: true, dataUpdatedAt: 1 }
+    live.read.mockReturnValue(answer)
+    const update = show()
+    expect(currentStage()).not.toBeNull()
+    connect(false)
+    expect(live.read).toHaveBeenLastCalledWith({ kind: 'project', projectId: 'cezarion' }, false)
+    expect(currentStage()).toBeNull()
+    expect(row('usage')).not.toBeNull()
+    connect(true)
+    expect(currentStage()).toBeNull()
+    expect(document.querySelector('[aria-label="Task stages"]')?.getAttribute('aria-hidden')).toBe('true')
+    live.read.mockReturnValue({ ...answer, dataUpdatedAt: 2 })
+    update()
+    expect(currentStage()?.textContent).toContain('Build')
+    connect(false)
+    connect(true)
+    live.read.mockReturnValue({ ...answer, dataUpdatedAt: 2, isError: true })
+    update()
+    expect(document.querySelector('[aria-label="Task stages"]')).toBeNull()
   })
 
   it('reserves the stage bar only while the first answer is pending', () => {
@@ -161,6 +195,39 @@ describe('Task facts beside the conversation', () => {
     fireEvent.click(row('usage')!)
     update()
     expect(row('usage')?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('opens Waits for both a wait action and the worker update still owed', async () => {
+    const pr = makePrWait()
+    show({ ...active, delegation: {
+      role: 'worker', permissions: [], parentRunId: 'parent',
+      workspace: { kind: 'owned-isolated', ownerRunId: active.id, resourceId: active.id, path: '/work', branch: 'notes', baselineSha: 'a'.repeat(40) },
+    }, waits: [makeWorkerWait({ phase: WAIT_PHASE.resolved }), pr], waitDisplay: {
+      open: [{ id: pr.id, waitId: pr.id, kind: WAIT_KIND.pr, icon: WAIT_KIND.pr, slot: 'ci-wait-status', label: 'PR checks',
+        actions: [{ id: 'stop-watching', label: 'Stop watching PR' }] }], settled: [],
+    } })
+    fireEvent.click(screen.getByRole('button', { name: /Waits/ }))
+    expect(screen.getByText(/Worker update queued for the parent/)).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for PR checks' }), { key: 'Enter' })
+    expect(await screen.findByRole('menuitem', { name: 'Stop watching PR' })).toBeTruthy()
+  })
+
+  it('keeps the path and tools until removal of an owned worktree completes', () => {
+    const owner: ApiRun = { ...active, status: RUN_STATUS.done, workspace: { kind: 'owned', resourceId: active.id, path: '/work', branch: 'notes' } }
+    const update = show({ ...owner, workspaceRemoval: { mode: 'remove', requestedAt: iso(0) } })
+    fireEvent.click(row('workspace')!)
+    expect(screen.getByText('/work')).toBeTruthy()
+    expect(document.querySelector('[data-slot="workspace-tools"]')).not.toBeNull()
+    update({ ...owner, branch: undefined, worktreePath: undefined })
+    expect(screen.getByText('Worktree removed')).toBeTruthy()
+    expect(document.querySelector('[data-slot="workspace-tools"]')).toBeNull()
+  })
+
+  it('never reports a removed worktree for a project task with a created pull request', () => {
+    show({ ...active, worktree: false, branch: undefined, worktreePath: undefined, pullRequestUrl: 'https://github.com/acme/app/pull/42' })
+    fireEvent.click(row('workspace')!)
+    expect(screen.getByText('main')).toBeTruthy()
+    expect(screen.queryByText('Worktree removed')).toBeNull()
   })
 
   it('shows workflow details for several steps and keeps the base but no folder tools after removal', () => {

@@ -21,7 +21,7 @@ Visual target: `thread` in [`fable-easy/`](../../docs/mockups/cockpit-concepts/f
 
 - **Outcome:** On a desktop a thread shows its stage, waits, workers, branch and agent beside the conversation. An open question or card stands beside the conversation too, and its links open the evidence on the same screen. At 1,440 px the text of the conversation is 692 px wide with the facts and with the decision beside it.
 - **Proof:** Browser E2E with screenshots at 1440 × 900, light and dark: a running task; a task with one question; a task with a question and a merge card. One E2E measures an 820 px reading column with the task list and the facts open at 1,404 px. One E2E answers a question in the column and sees the facts return. One E2E opens a file from a card and sees card and file together. One E2E changes a field of a card, moves the card to the dock and back, and finds the edit. The phone pictures at 390 × 844 do not change.
-- **Failure:** With no live data the column shows the facts it has and leaves the stage out. A decision is never hidden: where the column does not fit, it is in the dock, as today.
+- **Failure:** With no live data the column shows the facts it has and leaves the stage out. While the local server is stopped and the browser is online, the last values stay (hearsay-tools/squawk#6188). A decision is never hidden: where the column does not fit, it is in the dock, as today.
 
 ## Evidence
 
