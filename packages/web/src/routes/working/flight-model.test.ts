@@ -37,7 +37,7 @@ describe('In flight order', () => {
   it('distinguishes starting, reasoning alone and a missing live read; ties use stable keys', () => {
     const tied = [summary('b', -1), summary('a', -1)]
     const first = projectFlights('p', tied, project({ tasks: [run({ runId: 'b' }), run({ runId: 'a', lastOutputAt: iso(-90_000) })] }))
-    expect(flightRows(first, NOW)).toMatchObject([{ age: '1m', line: 'Starting' }, { age: 'now', line: 'Starting' }])
+    expect(flightRows(first, NOW)).toMatchObject([{ age: '1m', line: '' }, { age: 'now', line: 'Starting' }])
     const offline = flightRows(projectFlights('p', [...tied, summary('c', -3)], undefined), NOW)
     expect(ids(offline)).toEqual(['c', 'a', 'b'])
     expect(offline.every(row => !row.age && !row.line && !row.live)).toBe(true)
@@ -92,6 +92,9 @@ describe('In flight order', () => {
     })] })
     expect(ids(flightRows(workspaceFlights(index, [live(false)]), NOW))).toEqual(['live'])
     expect(ids(flightRows(workspaceFlights(index, [live(true)]), NOW))).toEqual(['live', 'root'])
+    const cached = workspaceFlights(index, [live(true)], { membershipOnly: true })
+    expect(ids(flightRows(cached, NOW))).toEqual(['live', 'root'])
+    expect(cached.every(row => !row.live)).toBe(true)
     expect(projectFlights('p', [completed], live(true))).toEqual([])
   })
 })

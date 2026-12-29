@@ -8,9 +8,10 @@ import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-sta
 import { toGlobalTasks } from '@/lib/global-tasks'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
-import { iso, NOW, project, run, RUN_STATUS } from './activity.testkit'
+import { ACTIVITY_WAIT_KIND, iso, NOW, project, run, RUN_STATUS, worker } from './activity.testkit'
 import { FlightList } from './flight-list'
-import { projectFlights, workspaceFlights, type Flight } from './flight-model'
+import { useServerNow } from './use-server-now'
+import { flightRows, projectFlights, workspaceFlights, type Flight } from './flight-model'
 
 const a = toRunSummary(makeRunRecord({ id: 'a', title: 'Port the client', startedAt: iso(-500_000), status: RUN_STATUS.running }))
 const b = { ...a, id: 'b', title: 'Add a route', startedAt: iso(-400_000) }
@@ -22,9 +23,14 @@ const flights = projectFlights('p', [a, b], data)
 const CLIENT = NOW + 900_000
 
 const onRender = vi.fn()
+function TimedList({ rows, total }: { rows: Flight[]; total: number }) {
+  const now = useServerNow(iso(0), CLIENT, rows)
+  return <FlightList rows={flightRows(rows, now)} total={total} />
+}
+
 function show(rows: Flight[], total = rows.length) {
   return render(<MemoryRouter><Routes>
-    <Route path="/" element={<Profiler id="list" onRender={onRender}><FlightList flights={rows} total={total} generatedAt={iso(0)} receivedAt={CLIENT} /></Profiler>} />
+    <Route path="/" element={<Profiler id="list" onRender={onRender}><TimedList rows={rows} total={total} /></Profiler>} />
     <Route path="/p/p/tasks/a" element={<div>Thread</div>} />
     <Route path="/p/p/needs-you" element={<div>Actions</div>} />
   </Routes></MemoryRouter>)
@@ -43,6 +49,7 @@ describe('In flight rows', () => {
     expect(screen.getByText('No stage')).toBeTruthy()
     expect(screen.getByText('Verify')).toBeTruthy()
     expect(screen.getByText('Checking types')).toBeTruthy()
+    expect(screen.queryByText('Starting')).toBeNull()
     onRender.mockClear()
     act(() => vi.advanceTimersByTime(9999))
     expect(onRender).not.toHaveBeenCalled()
@@ -68,10 +75,36 @@ describe('In flight rows', () => {
     const queue = { ...a, status: RUN_STATUS.queued }
     const rows = projectFlights('p', [queue], project({ tasks: [run({ runId: 'a', status: queue.status })] }))
     const expanded = show(rows, 12)
-    expect(screen.getByText('Queued · #1').getAttribute('data-slot')).toBe('flight-detail')
+    expect(screen.getByText('queued · #1').getAttribute('data-slot')).toBe('flight-last')
     expanded.unmount()
     show(rows, 13)
-    expect(screen.getByText('Queued · #1').getAttribute('data-slot')).toBe('flight-last')
+    expect(screen.getByText('queued · #1').getAttribute('data-slot')).toBe('flight-last')
+  })
+
+  it('puts a short wait in both densities and never emphasizes the time of a hold', () => {
+    const waitingOn = { kind: ACTIVITY_WAIT_KIND.workers, count: 3 }
+    const item = { ...a, projectId: 'p', status: RUN_STATUS.waiting, waitingOn }
+    const tasks = toGlobalTasks([item], [])
+    const live = project({ projectId: 'p', tasks: [run({ runId: 'a', outputs: ['Sent labels'], lastOutputAt: iso(-720_000) })] })
+    for (const total of [9, 30]) {
+      const view = show(workspaceFlights(tasks, [live]), total)
+      expect(screen.getByText('Waits for')).toBeTruthy()
+      expect(screen.getByTitle('Waiting for 3 workers').textContent).toBe('3 workers')
+      expect(view.container.querySelector('[data-slot="flight-detail"]')?.textContent).toBe(total > 12 ? undefined : 'p · Sent labels · 12m')
+      expect(view.container.querySelector('strong')).toBeNull()
+      view.unmount()
+    }
+    show(workspaceFlights(tasks))
+    expect(screen.getByText('State')).toBeTruthy()
+    expect(screen.getByText('Waiting for 3 workers')).toBeTruthy()
+  })
+
+  it('counts only the open workers of a finished parent', () => {
+    const parent = { ...a, projectId: 'p', status: RUN_STATUS.done }
+    const workers = [worker(), worker({ status: RUN_STATUS.done })]
+    const tasks = [run({ runId: 'a', workers })]
+    show(workspaceFlights(toGlobalTasks([parent], []), [project({ projectId: 'p', tasks })]))
+    expect(screen.getByTitle('Waiting for workers').textContent).toBe('1 worker')
   })
 
   it('opens the thread from the row but leaves the real title link and selected text alone', () => {

@@ -1,0 +1,210 @@
+.flight-dial {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1;
+  flex: none;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.flight-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+  font: 600 12px/1 var(--mono);
+}
+
+.flight-face svg {
+  --dial-surface: color-mix(in oklch, var(--border) 30%, var(--background));
+  inline-size: 100%;
+  stroke: var(--border);
+}
+
+.flight-unstaged {
+  fill: oklch(from var(--dial-surface) calc(l - 0.035) c h);
+}
+
+.flight-face span {
+  position: absolute;
+  translate: 0 -50%;
+}
+
+.flight-face [data-stage] {
+  inset-block-start: 2%;
+  inset-inline-start: 0;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.flight-face [data-stage='plan'], .flight-face [data-stage='build'] {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+.flight-face [data-stage='build'], .flight-face [data-stage='verify'] {
+  inset-block-start: 98%;
+}
+
+.flight-face [data-stage='none'], .flight-face .flight-scale {
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Only the rotating square's transparent corners can leave the dial. */
+  .flight-sweep-track {
+    position: absolute;
+    inset: 7%;
+    overflow: clip;
+  }
+
+  .flight-face .flight-sweep {
+    inset: 0;
+    translate: none;
+    border-radius: 50%;
+    background: conic-gradient(transparent 334deg, color-mix(in oklch, var(--accent-strong) 28%, transparent));
+    animation: flight-scan 12s linear infinite;
+  }
+}
+
+@keyframes flight-scan {
+  to { rotate: 1turn; }
+}
+
+.flight-target {
+  --target: var(--fine);
+  position: absolute;
+  inset-inline-start: calc(50% + var(--x));
+  inset-block-start: calc(50% + var(--y));
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  inline-size: var(--target);
+  block-size: var(--target);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+  .flight-target { --target: var(--coarse); }
+}
+
+/* Nearby dots remain above the corners of a selection frame. */
+.flight-target:not([aria-current]) { z-index: 1; }
+.flight-target > * { pointer-events: none; }
+
+.flight-point {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--point);
+  block-size: var(--point);
+  border-radius: 50%;
+  color: var(--signal-ink);
+  background: var(--status-running);
+  font: 600 12px/1 var(--mono);
+  overflow: clip;
+}
+
+.flight-point[data-unstaged='true'] {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 2px;
+}
+
+.flight-target [data-slot='worker-point'] {
+  position: absolute;
+  translate: -50% -50%;
+  inline-size: 4px;
+  block-size: 4px;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--status-running) 72%, transparent);
+}
+
+.flight-target[data-state='holding'] .flight-point {
+  color: var(--color-semantic-violet);
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px var(--status-running);
+}
+
+.flight-target[data-state='mixed'] .flight-point {
+  color: var(--contrast-foreground);
+  background: var(--contrast);
+}
+
+.flight-target[data-highlighted='true'] {
+  outline: 1px solid var(--foreground);
+}
+
+.flight-target:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.flight-target:active .flight-point { scale: 0.9; }
+
+.flight-target[aria-current]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inline-size: calc(var(--point) + 12px);
+  aspect-ratio: 1;
+  border: 2px solid var(--foreground);
+  mask: linear-gradient(to right, currentColor 5px, transparent 5px calc(100% - 5px), currentColor 0),
+        linear-gradient(to bottom, currentColor 5px, transparent 5px calc(100% - 5px), currentColor 0);
+  mask-composite: intersect;
+}
+
+.flight-leader {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  stroke: var(--foreground);
+  stroke-width: 1px;
+}
+
+.flight-caption {
+  position: absolute;
+  translate: 0 -50%;
+  inline-size: max-content;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--contrast-foreground);
+  background: var(--contrast);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+.flight-hint {
+  z-index: 2;
+  position: absolute;
+  pointer-events: none;
+  inset-inline-start: clamp(0px, calc(50% + var(--x) - 7.5rem), 100% - 15rem);
+  inline-size: min(100%, 15rem);
+  inset-block-start: calc(50% + var(--y) + var(--point) / 2 + 15px);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  overflow-wrap: anywhere;
+}
+
+.flight-hint[data-above='true'] {
+  inset-block-start: auto;
+  inset-block-end: calc(50% - var(--y) + var(--point) / 2 + 15px);
+}
+
+.flight-hint div {
+  color: var(--muted-foreground);
+  font-family: var(--mono);
+}
+
+.flight-hint li {
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}

@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 
+import { runAddress } from '@/api/run-address'
 import { finishRun } from '@/api/client'
-import { queryKeys } from '@/api/queries'
+import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { useMutationErrorToast } from '@/lib/decision-write'
 
 /**
@@ -11,12 +12,14 @@ import { useMutationErrorToast } from '@/lib/decision-write'
  * hook so the review-gate semantics can never fork between the two surfaces.
  */
 export function useFinishRun(runId: string, options?: { projectId?: string | undefined; onSuccess?: (() => void) | undefined }) {
-  const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
+  const address = runAddress(runId, options)
   return useMutation({
-    mutationFn: () => finishRun(runId, options?.projectId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-      options?.onSuccess?.()
+    onMutate: () => ({ address, onSuccess: options?.onSuccess }),
+    mutationFn: () => finishRun(address.runId, address.projectId),
+    onSuccess: (_data, _variables, target) => {
+      void writer.invalidateAfter('runs', target.address)
+      target.onSuccess?.()
     },
     onError: useMutationErrorToast(),
   })

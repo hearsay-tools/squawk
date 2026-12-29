@@ -168,6 +168,17 @@ function bootProjectPath(bootProject: string) {
   })`
 }
 
+/** Serve Activity alongside the summary stream. Either can see a new run first. */
+function activityRead(projectId: string, records: ApiRun[]) {
+  const tasks = records.filter(run => run.delegation?.role !== 'worker').map((run, i) => ({
+    runId: run.id, title: run.title, status: run.status, rung: 'running', workers: [], rate: Array(30).fill(0),
+    stage: run.status === RUN_STATUS.queued ? undefined : ['plan', 'build', 'verify', 'deliver'][i % 4],
+    lastOutputAt: run.status === RUN_STATUS.queued ? undefined : ago(i % 5),
+  }))
+  const project = { projectId, name: 'Test', loaded: true, inReview: 0, tasks, requests: [], closed: [] }
+  return `if (path === '/api/v1/workspace/activity') return Response.json({ generatedAt: new Date().toISOString(), projects: [${JSON.stringify(project)}] });`
+}
+
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
 export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide' | 'fields') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
@@ -192,6 +203,7 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
     window.writes = [];
     window.fetch = async (input, init = {}) => {
       const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      ${activityRead(bootProject, records)}
       if (${mode === 'wide'} && path === '/api/v1/projects') {
         const body = await (await nativeFetch(input, init)).json();
         const project = body.projects.find(p => p.id === ${JSON.stringify(bootProject)});
@@ -373,6 +385,7 @@ export function radarApi(bootProject: string, options: RadarFixtureOptions) {
     }
     window.fetch = async (input, init = {}) => {
       const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      ${activityRead(bootProject, options.live ? [...records, radarTaskRecord(99)] : records)}
       if (path === '/api/v1/workspace/config') {
         if (configError) return new Response(JSON.stringify({ error: 'fixture config error' }), { status: 500, headers: { 'content-type': 'application/json' } });
         const res = await nativeFetch(input, init);

@@ -5,6 +5,7 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
+import { freezeSweepAt45 } from './fixtures/flight'
 import { withFiniteLive } from './finite-live'
 import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -130,7 +131,7 @@ it.each(['keyboard', 'pointer'])('settles every decision in order by %s without 
   settle('merge_pr', 'Merge', `${ids.release}/cards/${ids.merge}/submit`, expect.any(Object))
   expectOpen('manual')
   settle('manual', 'Done', `${ids.release}/cards/${ids.manual}/submit`, expect.any(Object))
-  browser.waitForFunction(`document.querySelector('${page} [data-slot="tower-scope"]')?.checkVisibility() && document.querySelector('${page} [data-calm="true"]') !== null`)
+  browser.waitForFunction(`document.querySelector('${page} [data-slot="flight-dial"]')?.checkVisibility() && document.querySelector('${page} [data-calm="true"]') !== null`)
   expect(browser.count(row)).toBe(0)
 }, 90_000)
 
@@ -308,7 +309,7 @@ it('does not claim the workspace is clear when a project could not be read', asy
   browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Could not read 1 project')`)
   expect(browser.text('h1')).toBe('Tower is not complete')
   expect(browser.count('[role="region"][aria-label="No remaining decisions"]')).toBe(0)
-  expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
+  expect(browser.count('[data-slot="flight-dial"]')).toBe(0)
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('No action needed')
   expect(browser.url()).toBe(url)
 })
@@ -316,15 +317,11 @@ it('does not claim the workspace is clear when a project could not be read', asy
 it('hides the side column and its focus targets below 1100px of page width', async () => {
   await open('capture', 1100, 900)
   const side = '[data-slot="tower-side"]'
-  browser.waitForFunction(`document.querySelector('${side}')?.checkVisibility()`)
+  browser.waitForFunction(`document.querySelector('${side} [data-slot=flight-mark]')?.checkVisibility()`)
   expect(browser.evaluate(`document.querySelector('.tower-page').clientWidth`)).toBe(1100)
   browser.setViewport(1099, 900)
-  browser.waitForFunction(`getComputedStyle(document.querySelector('${side}')).display === 'none'`)
-  expect(browser.evaluate(`(() => {
-    const links = [...document.querySelectorAll('${side} a')];
-    links.forEach(link => link.focus());
-    return links.length > 0 && !document.querySelector('${side}').contains(document.activeElement);
-  })()`)).toBe(true)
+  browser.waitForFunction(`document.querySelector('${side}') === null`)
+  expect(browser.count('[data-slot="flight-mark"]')).toBe(0)
 })
 
 it('balances wide Tower gutters and gives the decision more room than the radar', async () => {
@@ -378,7 +375,7 @@ it.each([[1440, 900], [390, 844]] as const)('returns to the last opened thread o
   }
 }, 90_000)
 
-it('shows the centered 304px radar, enforces caps, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
+it('shows the centered 304px radar, ignores parallel limits, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
   const url = await openRadar('project', {
     runningCount: 6,
     workspaceMax: 4,
@@ -387,24 +384,24 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     queuedCount: 1,
     live: true,
   })
-  browser.waitForFunction(`document.querySelector('[data-slot="tower-scope"]') !== null`)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"]').length === 7`)
   browser.evaluate(`window.__noReloadToken = 'alive'`)
 
   const metrics = browser.evaluate(`(() => {
-    const dial = document.querySelector('[data-slot="tower-scope-dial"]');
+    const dial = document.querySelector('[data-slot="flight-dial"]');
     const dialRect = dial.getBoundingClientRect();
     const pageRect = document.querySelector('.tower-page').getBoundingClientRect();
     const range = document.createRange();
     range.selectNodeContents(document.querySelector('h1'));
     const headingRect = range.getBoundingClientRect();
-    const sweep = document.querySelector('[data-slot="tower-scope-sweep"]');
-    const dots = document.querySelectorAll('[data-slot="tower-scope-dot"]');
+    const sweep = document.querySelector('.flight-sweep');
+    const dots = document.querySelectorAll('[data-slot="flight-mark"]');
     const pageCenter = pageRect.left + pageRect.width / 2;
     const headingCenter = headingRect.left + headingRect.width / 2;
     return {
       dialW: Math.round(dialRect.width),
       dialH: Math.round(dialRect.height),
-      ariaHidden: dial.getAttribute('aria-hidden'),
+      ariaHidden: dial.querySelector('.flight-face').getAttribute('aria-hidden'),
       dotCount: dots.length,
       headingCentered: Math.abs(pageCenter - headingCenter) <= 2 && Math.abs(pageCenter - dialRect.left - dialRect.width / 2) <= 2,
       sweepAnimation: getComputedStyle(sweep).animationName,
@@ -416,16 +413,16 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
   }
 
-  browser.recordLayout('calm-tower', { page: '.tower-page', heading: 'h1', dial: '[data-slot="tower-scope-dial"]' })
+  browser.recordLayout('calm-tower', { page: '.tower-page', heading: 'h1', dial: '[data-slot="flight-dial"]' })
   expect(Math.abs(metrics.dialW - 304)).toBeLessThanOrEqual(1)
   expect(Math.abs(metrics.dialH - 304)).toBeLessThanOrEqual(1)
   expect(metrics.ariaHidden).toBe('true')
   expect(metrics.headingCentered).toBe(true)
-  expect(metrics.dotCount).toBe(5)
+  expect(metrics.dotCount).toBe(7)
   expect(metrics.text).toContain('View In Flight')
   expect(metrics.text).toContain('We’ll notify you when a task needs your attention.')
   expectLegend(6, 1)
-  expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
+  expect(metrics.firstAriaLabel).toMatch(/^Radar task 08\d\d · \w+ · Running/)
   expect(metrics.sweepAnimation).not.toBe('none')
 
   // Verify reduced motion stops the sweep animation
@@ -435,7 +432,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
     try {
       await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId)
-      const reducedAnim = browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="tower-scope-sweep"]')).animationName`) as string
+      const reducedAnim = browser.evaluate(`getComputedStyle(document.querySelector('.flight-sweep')).animationName`) as string
       expect(reducedAnim).toBe('none')
     } finally {
       await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
@@ -448,22 +445,21 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     const doneSummary = toRunSummary(radarTaskRecord(idx, { status: RUN_STATUS.done }))
     browser.evaluate(`window.__pushRunSummary(${JSON.stringify(doneSummary)})`)
   }
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"]').length === 4`)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"]').length === 4`)
   expectLegend(3, 1)
 
   // Live SSE start: add a new running task -> a fifth dot appears without reload
   const liveAdded = toRunSummary(radarTaskRecord(99, { squawkCode: '0899', title: 'Live started task', titleSummary: 'Live started task' }))
   browser.evaluate(`window.__pushRunSummary(${JSON.stringify(liveAdded)})`)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"]').length === 5`)
-  expect(browser.evaluate(`document.querySelector('${page}').innerText`)).toContain('0899')
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"]').length === 5`)
+  expect(browser.count('[data-slot=flight-mark][aria-label^="Live started task"]')).toBe(1)
   expect(browser.evaluate(`window.__noReloadToken`)).toBe('alive')
 
   // Click the 0801 dot link to open its task
   const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
-    const link = document.querySelector('[data-slot="tower-scope-dot"][aria-label="0801 Radar task 0801"]');
+    const link = document.querySelector('[data-slot="flight-mark"][aria-label^="Radar task 0801"]');
     if (!link) return null;
-    const label = link.querySelector('[data-slot="tower-dot-label"]');
-    const box = (label || link).getBoundingClientRect();
+    const box = link.getBoundingClientRect();
     const x = box.left + box.width / 2, y = box.top + box.height / 2;
     return link.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
   })()`, { holdMs: 120, failure: 'Radar dot 0801 not clickable' })
@@ -474,42 +470,40 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
 it('shows an incomplete Tower instead of the radar when workspace config fails to load', async () => {
   await openRadar('project', { runningCount: 2, workspaceMax: 4, configError: true })
   browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
-  expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
+  expect(browser.count('[data-slot="flight-dial"]')).toBe(0)
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('No action needed')
   expect(browser.text('h1')).toBe('Tower is not complete')
 })
 
-it.each([[1440, 1000], [360, 640]] as const)('plots 16 running and 12 holding radar dots without overlap or clipping at %i × %i in both themes', async (width, height) => {
-  await openRadar('workspace', { runningCount: 16, waitingCount: 6, queuedCount: 8, workspaceMax: 16 }, width, height)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="tower-scope-dot"][data-state="running"]').length === 16
-    && document.querySelectorAll('[data-slot="tower-scope-dot"][data-state="holding"]').length === 12`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="tower-scope-more"]').getAttribute('aria-label')`)).toBe('2 more holding tasks')
+it.each([[1440, 1000], [360, 640]] as const)('plots all 30 tasks without overlap or clipping at %i × %i in both themes', async (width, height) => {
+  await openRadar('workspace', { runningCount: 16, waitingCount: 6, queuedCount: 8, workspaceMax: 4 }, width, height)
+  browser.waitForFunction(`document.querySelector('[data-slot="flight-mark"]') !== null`)
+  expectLegend(16, 14)
+  browser.evaluate(freezeSweepAt45)
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })
     const layout = browser.evaluate(`(() => {
-      const box = el => el.getBoundingClientRect();
-      const labels = Array.from(document.querySelectorAll('[data-slot="tower-dot-label"]')).map(box);
-      const points = Array.from(document.querySelectorAll('.tower-scope-point')).map(box);
-      const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
-      const overlaps = [];
-      for (let i = 0; i < labels.length; i += 1) {
-        for (let j = 0; j < labels.length; j += 1) {
-          if (i < j && gap(labels[i], labels[j]) <= 0) overlaps.push(['label', i, j]);
-          if (i !== j && gap(labels[i], points[j]) <= 0) overlaps.push(['point', i, j]);
-        }
-      }
-      const dial = box(document.querySelector('[data-slot="tower-scope-dial"]'));
-      const cx = dial.left + dial.width / 2, cy = dial.top + dial.height / 2, radius = dial.width / 2 + 0.5;
-      const outside = [...labels, ...points].filter(r => [r.left, r.right].some(x => [r.top, r.bottom].some(y => Math.hypot(x - cx, y - cy) > radius)));
-      const empty = document.querySelector('[data-slot="tower-side"]');
-      const clipped = labels.some(r => r.left < 0 || r.right > window.innerWidth)
-        || (empty ? empty.scrollWidth > empty.clientWidth + 1 : true);
-      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
-      return { count: labels.length, dial: Math.round(dial.width), overlaps, outside: outside.length, clipped, overflow };
-    })()`) as { count: number; dial: number; overlaps: unknown[]; outside: number; clipped: boolean; overflow: boolean }
-    expect(layout).toEqual({ count: 28, dial: 304, overlaps: [], outside: 0, clipped: false, overflow: false })
-    browser.screenshot(resolve(artifacts, `radar-28-${width}x${height}-${theme}.png`))
+      const dial = document.querySelector('[data-slot="flight-dial"]').getBoundingClientRect();
+      const points = Array.from(document.querySelectorAll('.flight-point'), el => {
+        const box = el.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2, r: box.width / 2, count: Number(el.textContent) || 1 };
+      });
+      const overlaps = points.some((a, i) => points.slice(i + 1).some(b => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 0.05));
+      const outside = points.some(p => Math.hypot(p.x - dial.left - dial.width / 2, p.y - dial.top - dial.height / 2) + p.r > dial.width / 2);
+      const side = document.querySelector('[data-slot="tower-side"]');
+      return { tasks: points.reduce((n, p) => n + p.count, 0), dial: Math.round(dial.width), overlaps, outside,
+        clipped: side.scrollWidth > side.clientWidth + 1, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+    })()`)
+    expect(layout).toEqual({ tasks: 30, dial: 304, overlaps: false, outside: false, clipped: false, overflow: false })
+    browser.screenshot(resolve(artifacts, `tower-30-${width}x${height}-${theme}.png`))
+  }
+  const [w, h] = width === 360 ? [390, 844] as const : [1440, 900] as const
+  browser.setViewport(w, h)
+  for (const theme of ['dark', 'light'] as const) {
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    settleVisual(browser, page, { theme, idle: true })
+    browser.screenshot(resolve(artifacts, `tower-30-${w}x${h}-${theme}.png`))
   }
 }, 60_000)
 

@@ -362,10 +362,10 @@ export async function createRun(input: CreateRunInput, projectId: string): Promi
   )
 }
 
-export async function cancelRun(id: string): Promise<CancelResponse> {
+export async function cancelRun({ projectId, runId: id, hostId }: RunAddress): Promise<CancelResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].cancel.$post({
-      param: { projectId: queryScope(), id: encodeURIComponent(id) },
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].cancel.$post({
+      param: { projectId, id: encodeURIComponent(id) },
     }),
     runPath(id, '/cancel'),
   )

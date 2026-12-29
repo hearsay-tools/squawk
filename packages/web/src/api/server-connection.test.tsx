@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { HostIndexStatusStrip } from '@/routes/global-tasks-states'
+import { activityAwaitingAnswer, activityQueryKey } from './activity-live'
 import { GlobalEventsProvider } from './global-events'
 
 const wire = vi.hoisted(() => ({ source: new EventTarget(), health: vi.fn(), remote: false }))
@@ -33,6 +34,7 @@ function mount(indexError?: string) {
       </GlobalEventsProvider>
     </QueryClientProvider>,
   )
+  return client
 }
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const warning = () => screen.queryByText(/Connection to Squawk lost/)
@@ -68,6 +70,29 @@ it('gives server loss priority over remote host loss and restores the host warni
   await advance(3_000)
   expect(warning()).toBeNull()
   expect(screen.getByText('Retry')).toBeTruthy()
+})
+
+it('marks cached activity once per outage, even with repeated failed probes', async () => {
+  wire.health.mockRejectedValueOnce(new TypeError('network')).mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce({ version: '1' }).mockRejectedValueOnce(new TypeError('network'))
+  const client = mount()
+  const scope = { kind: 'workspace' } as const
+  const answer = () => client.setQueryData(activityQueryKey(scope), { projects: [] })
+  answer()
+  expect(activityAwaitingAnswer(client, scope)).toBe(false)
+  wire.source.dispatchEvent(new Event('error'))
+  await advance(0)
+  expect(activityAwaitingAnswer(client, scope)).toBe(true)
+  answer()
+  await advance(3_000)
+  expect(warning()).toBeTruthy()
+  expect(activityAwaitingAnswer(client, scope)).toBe(false)
+  await advance(3_000)
+  expect(warning()).toBeNull()
+  expect(activityAwaitingAnswer(client, scope)).toBe(false)
+  wire.source.dispatchEvent(new Event('error'))
+  await advance(0)
+  expect(activityAwaitingAnswer(client, scope)).toBe(true)
 })
 
 it('detects an outage without any workspace events and ignores late replies after pagehide', async () => {

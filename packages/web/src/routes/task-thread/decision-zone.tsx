@@ -5,7 +5,6 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { ThreadRightContext } from './preview/thread-right'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import type { CardViewHost } from '@/components/card-views'
-import { Composer } from '@/components/composer/composer'
 import { useSupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceList } from '@/components/reference-overflow'
@@ -13,17 +12,14 @@ import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
 import { openDockQuestion, type DockTab } from '@/lib/card-dock-state'
-import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
 import { taskPrUrl } from '@/lib/tasks-table'
-import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 import { useAskAnswer } from './ask-answer'
 import { useDropAnsweredDraft } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
-import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
 import { showsReviewGate } from './review-gate'
 import { offersComposerFinish, runActionFlags } from './run-actions'
@@ -33,7 +29,8 @@ import { useRunReferenceRequests } from './run-workspace'
 import { activeStepIndex, railSteps } from './step-rail'
 import type { useStopAction } from './stop-action'
 import { JumpToLatestPill, type ThreadScrollControls } from './thread-scroller'
-import { threadFilePaths, type ThreadAsk, type ThreadState } from './thread-state'
+import { ThreadComposer } from './thread-composer'
+import type { ThreadAsk, ThreadState } from './thread-state'
 import type { useFinishRun } from './use-finish-run'
 import { firstActionControl } from './action-view'
 import { useLeaveNeedsYouTab, useNeedsYouLink } from './needs-you-pane'
@@ -343,141 +340,4 @@ function DecisionStatusLine({
   }
 
   return null
-}
-
-/** The list follows the live step, or the effective continuation identity. */
-function threadSkillContext(run: ApiRun, continuable: boolean, action: ReturnType<typeof useContinueAction>) {
-  if (continuable) return { skillRunner: action.skillRunner, skillAccount: action.skillAccount }
-  const step = run.steps.find((entry) => entry.id === run.currentStepId)
-  const definition = run.workflowDef?.steps.find((entry) => entry.id === run.currentStepId)
-  return {
-    skillRunner: step?.backend ?? definition?.runner ?? run.runner,
-    skillAccount: step?.profileId ?? definition?.agentProfile ?? run.agentProfile,
-  }
-}
-
-type ThreadComposerProps = Pick<
-  ThreadDecisionZoneProps,
-  | 'run'
-  | 'thread'
-  | 'stopAction'
-  | 'finishAction'
-  | 'attention'
-  | 'needsAnswer'
-  | 'continuable'
-  | 'continueAction'
-  | 'queued'
-  | 'sendMessage'
-  | 'reply'
-  | 'providerBlocked'
-  | 'providerReason'
-  | 'sessionOpen'
-> & {
-  canStop: boolean
-  hasOpenQuestion: boolean
-  composerHidden: boolean
-}
-
-function resolveComposerDelivery(props: ThreadComposerProps, phone: boolean) {
-  const { run, continuable, continueAction, queued, sendMessage, reply, providerBlocked, providerReason, sessionOpen } = props
-  const sendPlainMessage = async (text: string, images: Parameters<typeof reply.send>[1]) => {
-    // Plain composer message (spec R4): never carries an `askSeq`. The server submits a sole open
-    // blocking question card or delivers it as a plain message without closing any card when
-    // several cards are open.
-    const error = await reply.send(text, images)
-    if (error !== undefined) throw new Error(error)
-  }
-  return {
-    onSubmit: continuable
-      ? (text: string, images: Parameters<typeof reply.send>[1]) => continueAction.continueWith(text, images ?? [])
-      : queued
-        ? (text: string, images: Parameters<typeof reply.send>[1]) => sendMessage.mutateAsync({ text, images })
-        : sendPlainMessage,
-    pendingLabel: continuable ? 'Continuing…' : 'Sending…',
-    disabled: providerBlocked || (!sessionOpen && !queued && !continuable),
-    disabledReason: providerBlocked ? providerReason : 'Session closed — no session to resume.',
-    placeholder: (phone ? phoneComposerPlaceholder : threadComposerPlaceholder)(run, queued, continuable),
-  }
-}
-
-function ThreadComposer(props: ThreadComposerProps) {
-  const {
-    run, thread, canStop, hasOpenQuestion, composerHidden, stopAction, finishAction, attention,
-    needsAnswer, continuable, continueAction, providerBlocked,
-  } = props
-  const phone = !useIsDesktop()
-  const delivery = resolveComposerDelivery(props, phone)
-  const allowEmpty = !hasOpenQuestion && continuable && !needsAnswer
-  const draft = useComposerDraft(run.id)
-
-  return (
-    <Composer
-      {...threadSkillContext(run, continuable, continueAction)}
-      value={draft.text}
-      onValueChange={draft.setText}
-      attachments={draft.attachments}
-      onAttachmentsValueChange={draft.setAttachments}
-      draftPersisted
-      onStop={canStop ? stopAction.stop : undefined}
-      onFinish={
-        offersComposerFinish(run)
-          ? () => finishAction.mutateAsync().catch(() => undefined)
-          : undefined
-      }
-      finishing={finishAction.isPending}
-      stopOnEmpty={!hasOpenQuestion && composerStopsOnEmpty(run, attention, needsAnswer)}
-      stopping={stopAction.stopping}
-      retainDraftUntilSuccess
-      compactFeedback
-      pendingLabel={delivery.pendingLabel}
-      failureHint="Your draft is kept. Check the task status and connection, then retry."
-      sessionControls={!hasOpenQuestion && continuable ? continueAction.pills : undefined}
-      onSubmit={async (text, images) => {
-        await delivery.onSubmit(text, images)
-        draft.clearSent(text)
-        draft.clearSentAttachments(images)
-      }}
-      disabled={delivery.disabled}
-      disabledReason={delivery.disabledReason}
-      footerEnd={
-        providerBlocked && !continueAction.providerPending ? (
-          <Link
-            to="/settings/agent-defaults#providers"
-            className="text-xs font-medium text-foreground underline underline-offset-4"
-          >
-            Configure providers
-          </Link>
-        ) : undefined
-      }
-      allowEmptySubmit={allowEmpty}
-      emptySubmitVariant={run.status === 'review' ? 'outline' : 'primary'}
-      emptySubmitLabel={allowEmpty ? 'Continue' : undefined}
-      placeholder={delivery.placeholder}
-      autocompleteSkills
-      phoneRest={phone}
-      quickReplies={!composerHidden}
-      taskMentions
-      getMentionCandidates={() => threadFilePaths(thread)}
-    />
-  )
-}
-
-function composerStopsOnEmpty(run: ApiRun, attention: ReturnType<typeof deriveAttention>, needsAnswer: boolean) {
-  // oxlint-disable-next-line cez/attention-bucket-compare-outside-owner -- empty submit stops a wait that asks no person
-  return run.status === 'queued' || run.status === 'running' || (run.status === 'waiting' && attention.bucket === 'none' && !needsAnswer)
-}
-
-/** Phone placeholders fit one line at 320 px (hearsay-tools/squawk#4583); `/` and `@` still work. */
-function phoneComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boolean) {
-  return queued ? 'Add to the prompt'
-    : continuable ? 'Add a prompt…'
-    : run.status === 'waiting' ? 'Reply'
-    : 'Message the agent'
-}
-
-function threadComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boolean) {
-  return queued ? 'Add to the prompt — sent when the run starts…'
-    : continuable ? 'Continue — add a prompt, or send to just reopen the session…'
-    : run.status === 'waiting' ? 'Reply — / for skills, @ for tasks and files…'
-    : 'Message the agent — / for skills, @ for tasks and files…'
 }

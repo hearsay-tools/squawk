@@ -145,7 +145,7 @@ Rules:
 5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. In Tower only, when non-archived root tasks in the same project have matching display titles, put the code before the title instead so it remains visible when the title clips. Issue and pull request numbers stay in front of their titles.
 6. **A new word needs a row** in the table below, added by the spec that introduces it, and a reason why the plain word does not serve.
 
-Words in use after slice 1:
+Words in use:
 
 | Word | Plain meaning | Product concept |
 | --- | --- | --- |
@@ -155,8 +155,10 @@ Words in use after slice 1:
 | Intake | Where tasks come from | The GitHub page: issues and pull requests |
 | Ground | Everything that is not a task | Git, Skills, Workflows, Tools, Settings, plugin pages |
 | Squawk code | The short id of a task | The existing code, such as `@7616` |
+| Scope | The picture of tasks in flight | The dial on In flight and Tower |
+| Lock | The selected task | The panel under the scope on In flight |
 
-Words for later slices: **Scope** (the radar) and **Lock** (the task selected on In flight, slice 4). No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
+No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
 
 ### 4. The project switch
 
@@ -235,9 +237,9 @@ One key has one meaning on every page.
 | Key | Does |
 | --- | --- |
 | `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
-| `J`, `K` | Open the next and the previous task in a thread, decision on Tower or result on Hangar. On Intake, move focus to the next and the previous row. |
+| `J`, `K` | Open the next and the previous task in a thread, decision on Tower or result on Hangar. On Intake, move focus to the next and the previous row. On In flight, select the next or previous local task, or move focus on a narrow page. With no selection or focused row, either key starts at the first visible local task ([In flight §6](2026-12-28-in-flight-page.md)). |
 | `E` | Archive the open result on Hangar. |
-| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. On Intake, `Enter` opens the focused link or presses the focused button. |
+| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. In the In flight list, arrows move as `K` and `J`, and `Enter` opens the focused task. On Intake and In flight, `Enter` on a link or button activates that control. |
 | `[` | Open or close the task list in a thread. |
 | `]` | Show or hide task facts on Session when the column fits and the side pane is closed. |
 | `P` | Open the project switch. |
@@ -245,7 +247,7 @@ One key has one meaning on every page.
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `]`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `]`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread and the In flight lock keep for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
@@ -449,7 +451,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | A digit, or `J` or `K` in a thread, while the page has unsaved input | The page and the unsaved values stay; one notice says why |
 | `c` or ⌘N while the page has unsaved input | The panel opens and the unsaved values stay. Where New task opens its full page instead, the page stays and one notice says why |
 | A digit in a thread with an attached image, no field in focus | The station opens; the image is there when the user comes back |
-| `J` or `K` on a station page | Open a decision on Tower or a result on Hangar. Move focus on Intake. No action on In flight. |
+| `J` or `K` on a station page | Open a decision on Tower or a result on Hangar. Move focus on Intake. Select a task on In flight (move focus below 1,100 px). |
 | A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |
 | A Ground page with sections, the page narrower | The section picker; no first column |
 | A thread at 1440 px, the task list open, the side pane closed | With facts, the reading column is 820 px. With facts or an open decision, the text is 692 px wide. |

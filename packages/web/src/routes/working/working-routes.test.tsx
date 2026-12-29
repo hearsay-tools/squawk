@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { activityQueryKey } from '@/api/activity-live'
+import { workspaceQueryKeys } from '@/api/query-keys'
+import { activityQueryKey, markActivityLost } from '@/api/activity-live'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
@@ -102,6 +103,7 @@ function serve({
   projectRuns = INDEX_RUNS.slice(0, 1) as unknown[],
   indexRuns = INDEX_RUNS as unknown[],
   unread = [] as string[],
+  truncated = [] as string[],
 }: {
   body?: unknown
   status?: number
@@ -111,6 +113,7 @@ function serve({
   projectRuns?: unknown[]
   indexRuns?: unknown[]
   unread?: string[]
+  truncated?: string[]
 } = {}) {
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://cockpit.test')
@@ -126,7 +129,7 @@ function serve({
     }
     if (path === '/api/v1/workspace/ui-state') return jsonResponse({ sidebar: { projectOrder: order } })
     if (path === '/api/v1/workspace/runs-index') {
-      return jsonResponse({ runs: indexRuns, referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread, generation: 'g1', eventSeq: 1 })
+      return jsonResponse({ runs: indexRuns, referenceStatuses: {}, perProjectLimit: 200, truncated, unread, generation: 'g1', eventSeq: 1 })
     }
     if (path === '/api/v1/runners') return jsonResponse({ runners: [] })
     if (path.endsWith('/run-summaries')) return jsonResponse(projectRuns)
@@ -150,24 +153,26 @@ function renderWorking(
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const routes = (
     <Routes>
-      <Route path="/working" element={<ServerOfflineContext.Provider value={offline}><WorkspaceWorkingRoute /></ServerOfflineContext.Provider>} />
+      <Route path="/working" element={<WorkspaceWorkingRoute />} />
       <Route path="/p/:projectId/working" element={<ScopedWorking />} />
       <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
     </Routes>
   )
-  const view = render(
+  const tree = (lost: boolean) => <ServerOfflineContext.Provider value={lost}>
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[pathname]}>
         {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  </ServerOfflineContext.Provider>
+  const view = render(tree(offline),
     zeroCount ? { wrapper: ({ children }) => (
       <StationPageContext.Provider value={{ data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }}>
         {children}
       </StationPageContext.Provider>
     ) } : {},
   )
-  return { ...view, client }
+  return { ...view, client, setOffline: (lost: boolean) => view.rerender(tree(lost)) }
 }
 
 const SCOPE = 'In flight scope'
@@ -572,8 +577,15 @@ describe('Workspace count lifecycle', () => {
     const parent = { ...A1, runId: 'parent', title: 'Finished root', status: RUN_STATUS.done, workers: [worker()] }
     const body = snapshot(project({ projectId: 'alpha', tasks: [A1, parent] }), project({ projectId: 'gamma', tasks: [G1] }))
     serve({ body, indexRuns: [...INDEX_RUNS, { ...INDEX_RUNS[0], id: parent.runId, title: parent.title, status: parent.status }] })
-    const { client } = renderWorking('/working?project=alpha', { shell: true })
+    const { client, setOffline } = renderWorking('/working?project=alpha', { shell: true })
     await screen.findByText(parent.title)
+    expectCounts(3)
+    markActivityLost(client)
+    setOffline(true)
+    expect(screen.getByText('Last known tasks in flight')).toBeTruthy()
+    expectCounts(3)
+    setOffline(false)
+    expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
     expectCounts(3)
     fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'Porting' } })
     await waitFor(() => expect(screen.queryByText(parent.title)).toBeNull())
@@ -591,5 +603,199 @@ describe('Workspace count lifecycle', () => {
     fireEvent.click(screen.getByText(A1.title))
     await screen.findByText('Task thread')
     expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('2')
+  })
+})
+
+describe('In flight scope and group address', () => {
+  function pageWidth(width: number) {
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 900))
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['/working', '/p/alpha/working'])('does not report an empty group while opening %s', async path => {
+    serve({ pending: true })
+    renderWorking(`${path}?flight=alpha/gone`)
+    await screen.findByText('Loading stages and last outputs…')
+    expect(screen.getByRole('button', { name: 'Show all tasks' }).textContent).not.toContain('0 tasks')
+    expect(screen.queryByText('No matching tasks')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each(['/working?flight=removed/gone', '/p/alpha/working?flight=gamma/g1'])(
+    'counts an absent or out-of-scope project as empty: %s', async entry => {
+      serve()
+      renderWorking(entry)
+      await screen.findByText('No matching tasks')
+      expect(screen.getByText('0 tasks of a group')).toBeTruthy()
+    },
+  )
+
+  it('keeps selection and the group but withholds all live facts until a new snapshot arrives', async () => {
+    pageWidth(1440)
+    serve()
+    const { client, setOffline } = renderWorking('/working?flight=alpha/a1')
+    const mark = await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    fireEvent.click(mark)
+    const lock = screen.getByRole('region', { name: 'Lock' })
+    expect(within(lock).getByText('Open requests')).toBeTruthy()
+    const key = activityQueryKey({ kind: 'workspace' })
+    const updatedAt = client.getQueryState(key)!.dataUpdatedAt
+    markActivityLost(client)
+    for (const lost of [true, false]) {
+      setOffline(lost)
+      expect(lock.textContent).toContain(lost ? 'Last known: Running' : 'Running')
+      expect(screen.getByText('Task group')).toBeTruthy()
+      expect(screen.getByText('State')).toBeTruthy()
+      expect(screen.queryByText('No matching tasks')).toBeNull()
+      expect(lock.textContent).not.toMatch(/Open requests|Last output|Workers|No stage/)
+      expect(document.querySelector('[data-slot="flight-stage"], [data-slot="flight-dial"]')).toBeNull()
+      expect(document.querySelector('[data-flight-key="alpha/a1"][aria-current="true"]')).toBeTruthy()
+    }
+    expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
+    client.setQueryData(key, SNAPSHOT, { updatedAt: updatedAt + 1 })
+    await screen.findByText('1 task of a group')
+    expect(within(lock).getByText('Open requests')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
+  })
+
+  it.each([true, false])('shows the first answer after a remount even if the clock moved back an hour (loss here: %s)', async here => {
+    pageWidth(1440)
+    serve({ pending: true })
+    const client = createQueryClient()
+    const key = activityQueryKey({ kind: 'workspace' })
+    client.setQueryData(key, SNAPSHOT)
+    const first = renderWorking('/working', { client })
+    const dial = () => document.querySelector('[data-slot="flight-dial"]')
+    await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    expect(dial()).toBeTruthy()
+    if (here) {
+      markActivityLost(client)
+      first.setOffline(true)
+    }
+    first.unmount()
+    if (!here) markActivityLost(client)
+    await client.invalidateQueries({ queryKey: key })
+    renderWorking('/working', { client })
+    expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
+    expect(dial()).toBeNull()
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
+    const before = client.getQueryState(key)!.dataUpdatedAt
+    vi.spyOn(Date, 'now').mockReturnValue(before - 3_600_000)
+    client.setQueryData(key, SNAPSHOT)
+    expect(client.getQueryState(key)!.dataUpdatedAt).toBe(before - 3_600_000)
+    await waitFor(() => expect(dial()).toBeTruthy())
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
+  })
+
+  it('shows the cached scope immediately on an ordinary remount', async () => {
+    pageWidth(1440)
+    serve()
+    const first = renderWorking()
+    await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    first.unmount()
+    renderWorking('/working', { client: first.client })
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
+    expect(activityRequests()).toHaveLength(1)
+  })
+
+  it.each(['alpha', 'beta', 'eps', 'delta'])('keeps an unknown group uncounted even with readable rows (%s)', async id => {
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: ['alpha'], truncated: ['delta'] })
+    renderWorking(`/working?flight=${id}/gone&flight=gamma/gone`)
+    await screen.findByText('Some stages and last outputs are missing.')
+    await waitFor(() => expect(screen.queryByText('Loading working tasks…')).toBeNull())
+    expect(screen.getByText('Task group')).toBeTruthy()
+    expect(screen.queryByText('No matching tasks')).toBeNull()
+  })
+
+  it('counts an empty group when only other projects are unread', async () => {
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: ['alpha'] })
+    renderWorking('/working?flight=gamma/gone')
+    await screen.findByText('No matching tasks')
+    expect(screen.getByText('0 tasks of a group')).toBeTruthy()
+  })
+
+  it.each(['alpha', 'gamma'])('checks the pinned project alone after losing a row with %s unread', async id => {
+    pageWidth(1100)
+    serve()
+    const { client } = renderWorking()
+    const mark = await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    fireEvent.click(mark)
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: [id] })
+    await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.runsIndex }))
+    await screen.findByText(id === 'alpha' ? 'Could not confirm whether this task is still in flight.' : 'This task has left In flight.')
+  })
+
+  it('clears the group, facets and search from the filter bar with matching rows', async () => {
+    serve()
+    renderWorking('/working?project=alpha&q=Porting&flight=alpha/a1')
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('link', { name: G1.title })).toBeNull()
+    fireEvent.click(document.querySelector('[data-action="clear-filters"]')!)
+    await screen.findByRole('link', { name: G1.title })
+    expect(screen.queryByRole('button', { name: /Show all tasks/ })).toBeNull()
+    expect((screen.getByLabelText(/Search working tasks/) as HTMLInputElement).value).toBe('')
+  })
+
+  it('plots only visible live rows from a page width of 1100 and keeps an empty group clearable', async () => {
+    pageWidth(1100)
+    serve()
+    renderWorking('/working?flight=alpha/a1&flight=gamma/gone')
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    await within(dial).findByRole('button', { name: /Porting upstream SSE/ })
+    expect(within(dial).getAllByRole('button')).toHaveLength(1)
+    const input = screen.getByLabelText('Search working tasks across projects')
+    fireEvent.change(input, { target: { value: 'verdict' } })
+    await screen.findByText('No matching tasks')
+    expect(within(dial).queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Show all tasks, now 1 of a group' }).textContent).toBe('1 task of a group ')
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
+    await within(dial).findByRole('button', { name: /Adding verdict schema/ })
+    expect(within(dial).getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('narrows the list to a group of live tasks and restores the other rows', async () => {
+    pageWidth(1400)
+    const tasks = Array.from({ length: 6 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}` }))
+    const indexRuns = tasks.map(t => ({ ...INDEX_RUNS[0]!, id: t.runId, title: t.title, titleSummary: t.title }))
+    serve({ indexRuns: [...indexRuns, INDEX_RUNS[1]], body: snapshot(project({ projectId: 'alpha', tasks })) })
+    renderWorking()
+    const [group] = await screen.findAllByRole('button', { name: /tasks: Title/ })
+    const members = group!.getAttribute('aria-label')!.match(/Title \d/g)!
+    expect(screen.getByRole('link', { name: G1.title })).toBeTruthy()
+    fireEvent.click(group!)
+    await screen.findByRole('button', { name: /Show all tasks/ })
+    expect(screen.queryByRole('link', { name: G1.title })).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="flight-title"]')].map(link => link.textContent)).toEqual(members)
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
+    await screen.findByRole('link', { name: G1.title })
+  })
+
+  it('keeps the project group on a narrow page and omits the dial', async () => {
+    pageWidth(1099)
+    serve()
+    renderWorking('/p/alpha/working?flight=alpha/gone')
+    await screen.findByText('No matching tasks')
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
+  })
+
+  it.each(['/working', '/p/alpha/working'])('clears both group and search on %s with one click', async path => {
+    serve()
+    renderWorking(`${path}?q=missing&flight=alpha/gone`)
+    await screen.findByText('No matching tasks')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('button', { name: /Show all tasks/ })).toBeNull()
+    expect((screen.getByLabelText(/Search working tasks/) as HTMLInputElement).value).toBe('')
+  })
+
+  it('does not draw a scope without live data even when there is room', async () => {
+    pageWidth(1440)
+    serve({ capabilities: WITHOUT_ACTIVITY })
+    renderWorking('/working', { health: WITHOUT_ACTIVITY })
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
   })
 })

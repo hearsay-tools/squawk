@@ -424,8 +424,9 @@ it('retains known IDs during loading, request error and offline pause, then retr
 it('global Working and cross-project palette keep parked-root status without listing workers as top-level rows', () => {
   browser.goto(`${base}/working`)
   const waitingRow = `[data-slot="flight-row"][data-run-id="${waitingId}"]`
-  browser.waitForFunction(`document.querySelector('${waitingRow}')?.textContent.includes('Waiting for 1 worker')`)
-  expect(browser.text(waitingRow)).toContain('Waiting for 1 worker')
+  const last = `${waitingRow} [data-slot="flight-last"]`
+  browser.waitForFunction(`document.querySelector('${last}')?.textContent === '1 worker'`)
+  expect(browser.evaluate(`document.querySelector('${last}').title`)).toBe('Waiting for 1 worker')
   expect(browser.evaluate(`document.querySelector('[data-slot="flight-row"][data-run-id="${ids[0]}"]')`)).toBeNull()
   browser.press('Control+k')
   browser.fill('[cmdk-input]', 'Waiting root fixture')
@@ -470,8 +471,9 @@ it('keeps request waits consistent in threads, global tasks and the palette at p
   browser.goto(`${base}/working`)
   const parentRow = `[data-slot="flight-row"][data-run-id="${requestParentId}"]`
   const workerRow = `[data-slot="flight-row"][data-run-id="${requestWorkerId}"]`
-  browser.waitForFunction(`document.querySelector('${parentRow}')?.textContent.includes('Waiting for reply')`)
-  expect(browser.text(parentRow)).toContain('Waiting for reply')
+  const last = `${parentRow} [data-slot="flight-last"]`
+  browser.waitForFunction(`document.querySelector('${last}')?.textContent === 'reply'`)
+  expect(browser.evaluate(`document.querySelector('${last}').title`)).toBe('Waiting for reply')
   expect(browser.text(parentRow)).not.toContain('Needs you')
   expect(browser.evaluate(`document.querySelector('${workerRow}')`)).toBeNull()
   browser.press('Control+k')

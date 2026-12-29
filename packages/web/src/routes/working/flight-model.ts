@@ -3,6 +3,7 @@ import type { ActivityProject, ActivityRun, ActivityWait } from '@open-mercato/c
 import { formatPrWatchSnapshotFacts } from '@open-mercato/cezar-api-client/contract/ci-wait'
 import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
+import { TASK_STAGES } from '@/lib/task-stages'
 import { compactDuration } from '@/lib/format'
 import { projectFilterValue, type GlobalTask } from '@/lib/global-tasks'
 import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
@@ -12,6 +13,10 @@ import { isWorkingRoot, workingRoots } from '@/lib/working-run'
 import { clockOf } from '@/routes/activity/activity-format'
 
 export const FLIGHT_GROUPS = ['Running', 'Holding', 'On other hosts'] as const
+
+export function stageName(stage: ActivityRun['stage']) {
+  return TASK_STAGES.find(item => item.stage === stage)?.label ?? 'No stage'
+}
 
 export interface Flight {
   key: string
@@ -56,15 +61,16 @@ function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<str
 }
 
 /** Host indexes omit workers. Only an actual open child can add its parent to the index count. */
-export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = []): (Flight & { global: GlobalTask })[] {
+export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = [],
+  { membershipOnly = false } = {}): (Flight & { global: GlobalTask })[] {
   const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
-  const positions = workspaceQueues(tasks, live)
+  const positions = membershipOnly ? undefined : workspaceQueues(tasks, live)
   return tasks.flatMap(global => {
     const { run } = global
     const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
     if (!isWorkingRoot(run, task?.workers.some(worker => isOpenWorkerStatus(worker.status)))) return []
     const id = scope(global)
-    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: task, position: positions.get(id)?.get(run.id) }]
+    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: membershipOnly ? undefined : task, position: positions?.get(id)?.get(run.id) }]
   })
 }
 
@@ -119,11 +125,24 @@ function flightRow(flight: Flight, now: number) {
   const wait = matchingWait(flight)
   const order = running ? quietSince : holdStart(flight, wait)
   const state = stateLabel(flight, wait)
-  const line = running ? live?.outputs?.[0] ?? 'Starting' : state
+  const line = running ? live?.outputs?.[0] ?? (live?.lastOutputAt ? '' : 'Starting') : state
   return { ...flight, group, start, order, age, bold, state, line: live ? line : '' } as const
 }
 
 export type FlightRow = ReturnType<typeof flightRow>
+
+/** Short enough for the final column and the lock. Keep state for the full hint. */
+export function waitLabel({ run, live, state }: FlightRow) {
+  if (state === 'Waiting for workers' && run.status !== 'waiting') {
+    const count = live?.workers.filter(worker => isOpenWorkerStatus(worker.status)).length
+    if (count) return `${count} ${count === 1 ? 'worker' : 'workers'}`
+  }
+  const wait = run.waitingOn
+  if (state === 'Waiting for reply') return wait?.kind === 'workers' && wait.peers ? 'task reply' : 'reply'
+  if (wait?.kind === 'pr') return `PR #${wait.prNumber}`
+  if (state.startsWith('Timer · ')) return state
+  return state.replace(/^Waiting for /, '').replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
+}
 
 /** Infinite order ties fall through to start time, also when the whole snapshot is missing. */
 export function flightRows(flights: readonly Flight[], now: number): FlightRow[] {

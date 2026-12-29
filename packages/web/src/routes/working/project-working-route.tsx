@@ -4,12 +4,21 @@ import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useActiveProjectId } from '@/lib/project-router'
 import { matchesOrigin, originCounts } from '@/lib/task-origin'
 import { filterRuns } from '@/lib/tasks-table'
+import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ActivityLoading } from '@/routes/activity/activity-loading'
 import { TaskControlStrip, answeredOnce, tasksSearchPlaceholder, useOriginOrOwn } from '@/routes/task-list-parts'
-import { useTasksUrlState, useUrlQuery } from '@/routes/tasks-overview-url-state'
+import { useTasksQuery, useUrlQuery } from '@/routes/tasks-overview-url-state'
 import { projectFlights } from './flight-model'
-import { FlightPage, useFlightData } from './flight-page'
+import { flightGroup } from './flight-group'
+import { FlightPage } from './flight-page'
+import { useFlightData } from './use-flight-data'
+
+function projectRead(data: ReturnType<typeof useFlightData>, projectId: string, name: string) {
+  const project = data.snapshot?.projects[0]
+  if (data.snapshot && (!project?.loaded || project.unavailable)) return { unread: [name], unreadIds: [projectId] }
+  return { unread: [], unreadIds: [] }
+}
 
 export function ProjectWorkingRoute() {
   const scopeId = queryScope()
@@ -21,7 +30,8 @@ export function ProjectWorkingRoute() {
   const rawFilters = useCockpitTaskFilters()
   const taskFilters = rawFilters ?? []
   const originsKnown = rawFilters !== undefined || answeredOnce(health)
-  const { origin: urlOrigin, setOrigin: writeOrigin, urlQuery, writeQuery } = useTasksUrlState()
+  const url = useSearchParamsWriter()
+  const { origin: urlOrigin, setOrigin: writeOrigin, urlQuery, writeQuery } = useTasksQuery(url)
   const [origin, setOrigin] = useOriginOrOwn(urlOrigin, writeOrigin, taskFilters, originsKnown)
   const [query, setQuery] = useUrlQuery(urlQuery, writeQuery)
   const desktop = useIsDesktop()
@@ -34,14 +44,14 @@ export function ProjectWorkingRoute() {
   const roots = all.map(row => row.run)
   const matches = new Set(filterRuns(roots, query))
   const visible = all.filter(row => matches.has(row.run) && matchesOrigin(row.run, origin))
-  const unread = data.snapshot && (!project?.loaded || project.unavailable) ? [name] : []
+  const group = flightGroup(...url)
   const retry = () => {
     void runs.refetch()
     if (data.availability === 'available') void data.activity.refetch()
   }
   return (
-    <FlightPage projectId={projectId} name={name} newTaskProject={projectId} data={data} all={all} visible={visible} unread={unread}
-      pending={runs.isPending} failed={runs.isError} retry={retry} filtered={query.trim() !== '' || origin !== 'all'} clear={() => { setQuery(''); setOrigin('all') }}>
+    <FlightPage group={group} projectId={projectId} name={name} newTaskProject={projectId} data={data} all={all} visible={visible} {...projectRead(data, projectId, name)}
+      pending={runs.isPending} failed={runs.isError} retry={retry} filtered={query.trim() !== '' || origin !== 'all'} clear={() => { group.show([]); setQuery(''); setOrigin('all') }}>
       <TaskControlStrip query={query} onQueryChange={setQuery} searchPlaceholder={tasksSearchPlaceholder(desktop)} searchLabel="Search working tasks"
         origin={origin} originCounts={originCounts(roots, 'active', taskFilters)} taskFilters={taskFilters} originsKnown={originsKnown} onOriginChange={setOrigin} />
     </FlightPage>

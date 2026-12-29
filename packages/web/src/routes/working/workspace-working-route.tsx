@@ -7,8 +7,9 @@ import { FilterBar, FiltersToggleButton } from '@/routes/global-tasks-filter-bar
 import { HostIndexStatusStrip, HostSearchMoreMatches, defaultNewTaskProject } from '@/routes/global-tasks-states'
 import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
-import { workspaceFlights } from './flight-model'
-import { FlightPage, useFlightData } from './flight-page'
+import { flightGroup } from './flight-group'
+import { FlightPage } from './flight-page'
+import { useFlightData } from './use-flight-data'
 
 type Workspace = ReturnType<typeof useWorkspaceTasksBootstrap>
 type Data = ReturnType<typeof useFlightData>
@@ -25,7 +26,7 @@ function unreadNames({ registry, index }: Workspace, { snapshot }: Data) {
 
 function workspaceRows({ filters, indexRuns, registry, remote, taskFilters }: Workspace, data: Data) {
   const tasks = toGlobalTasks(indexRuns, registry, remote.remoteInput)
-  const all = workspaceFlights(tasks, data.snapshot?.projects)
+  const all = data.workspace(tasks)
   const roots = all.map(row => row.global)
   const filtered = filterGlobalTasks(roots, filters, 'active')
   const matches = new Set(filtered)
@@ -44,7 +45,9 @@ export function WorkspaceWorkingRoute() {
   if (data.availability === 'unknown' && !health.isError) return <ActivityLoading route="global-working" />
 
   const rows = workspaceRows(workspace, data)
+  const group = flightGroup(workspace.searchParams, workspace.writeSearchParams)
   const clear = () => {
+    group.show([])
     setQueryDraft('')
     commit(state => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
   }
@@ -56,8 +59,8 @@ export function WorkspaceWorkingRoute() {
   const extra = remote.extraSearchHits.filter(hit => isWorkingRoot(hit.run))
   const origin = filters.origin ?? 'all'
   return (
-    <FlightPage projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
-      all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
+    <FlightPage group={group} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
+      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>

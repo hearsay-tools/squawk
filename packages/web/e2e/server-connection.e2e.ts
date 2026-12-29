@@ -95,7 +95,7 @@ function openView(browser: AgentBrowser, path: string, titleSelector: string, ma
 it('keeps the column draft through a failed send and marks Session and In flight until both reconnect without reloading', async () => {
   const views = [
     openView(thread, `tasks/${threadId}`, '[data-slot="run-title-row"] h1', '[data-slot="run-activity-status-label"]'),
-    openView(flight, 'working', `[data-slot="flight-row"][data-run-id="${flightId}"] [data-slot="flight-title"]`, '[data-route="working"]'),
+    openView(flight, `working?flight=${project}/${flightId}`, `[data-slot="flight-row"][data-run-id="${flightId}"] [data-slot="flight-title"]`, '[data-route="working"]'),
   ]
   const panel = '[data-slot="column-panel"]'
   const reply = `${panel} textarea`
@@ -103,6 +103,21 @@ it('keeps the column draft through a failed send and marks Session and In flight
   const readDraft = () => thread.waitForValue(`document.querySelector('${reply}')?.value`, value => value === draft)
   thread.fill(reply, draft)
   expect(readDraft()).toBe(draft)
+  const row = `[data-slot="flight-row"][data-run-id="${flightId}"]`
+  const field = '[data-slot="flight-lock"] textarea'
+  const flightDraft = 'Keep this draft through the restart'
+  flight.click(`${row} [data-slot="flight-stage"]`)
+  flight.fill(field, flightDraft)
+  const board = `(() => ({
+    selected: document.querySelector('${row}')?.getAttribute('aria-current'),
+    text: document.querySelector('${field}')?.value,
+    dial: !!document.querySelector('[data-slot="flight-dial"]'),
+    stage: !!document.querySelector('${row} [data-slot="flight-stage"]'),
+    stale: document.querySelector('[data-slot="flight-lock"] [data-slot="last-known"]')?.innerText.trim() ?? null,
+    group: document.querySelector('button[aria-label^="Show all tasks"]')?.innerText.trim(),
+  }))()`
+  const ready = { selected: 'true', text: flightDraft, dial: true, stage: true, stale: null, group: '1 task of a group' }
+  expect(flight.waitForValue<typeof ready>(board, state => state.text === flightDraft)).toEqual(ready)
   await stopFixtureServer(server)
   server = undefined
   for (const { browser, sample, documentStart } of views) {
@@ -119,6 +134,7 @@ it('keeps the column draft through a failed send and marks Session and In flight
   thread.click(`${panel} [data-action="card-submit"]`)
   thread.waitForFunction(`document.querySelector('${panel} [data-slot="card-error"]')?.textContent.includes('Your input is kept')`)
   expect(readDraft()).toBe(draft)
+  expect(flight.evaluate(board)).toEqual({ ...ready, dial: false, stage: false, stale: 'Last known:', group: 'Task group' })
 
   // No live event can deliver this edit. Both pages must reconcile on reconnect.
   const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true })
@@ -136,4 +152,5 @@ it('keeps the column draft through a failed send and marks Session and In flight
     expect(recovered).toMatchObject({ documentStart, online: true })
   }
   expect(readDraft()).toBe(draft)
+  expect(flight.waitForValue<typeof ready>(board, state => state.dial && state.stage)).toEqual(ready)
 }, 180_000)

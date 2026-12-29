@@ -13,9 +13,9 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { pollFor, waitForStatus } from './poll'
 import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
-import { flightMix } from './fixtures/flight'
+import { flightBoard, freezeSweepAt45 } from './fixtures/flight'
 // fixture-server starts: 1
 
 const HOLD = 'activity-e2e-hold'
@@ -126,7 +126,7 @@ beforeAll(async () => {
       },
     }),
     // Three holds with different deadlines (timer + two command waits).
-    record(timerId, 'Coordinate Spec 018 Fifth Slice (D35-D43)', {
+    record(timerId, 'Coordinate Spec 018', {
       report: { headline: 'The candidate waits for CI', ...reportFacts },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fiveMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
@@ -170,7 +170,7 @@ afterAll(async () => {
 const list = '[data-slot="flight-list"]'
 const row = (id: string) => `[data-slot="flight-row"][data-run-id="${id}"]`
 const parent = row(parentId)
-const readyParent = `document.querySelector('${parent} [data-slot="flight-detail"]')?.textContent.includes('Waiting for 1 worker')`
+const readyParent = `document.querySelector('${parent} [data-slot="flight-last"]')?.textContent === '1 worker'`
 const scope = '[data-slot="flight-scope"]'
 const count = `[data-station="working"] [data-slot="station-count"]`
 
@@ -192,18 +192,52 @@ function checkLayout() {
   expect(layout).toEqual({ broken: [], overflow: false })
 }
 
+function checkTimerRow() {
+  const result = waitForSettledSample(browser, `(() => {
+    const row = document.querySelector('${row(timerId)}');
+    const cells = ['flight-title', 'flight-stage', 'flight-last'].map(slot => row.querySelector('[data-slot="' + slot + '"]'));
+    return cells.map(cell => ({
+      text: cell.innerText.trim(),
+      fits: cell.clientWidth > 0 && cell.scrollWidth <= cell.clientWidth + 1 &&
+        cell.scrollHeight <= parseFloat(getComputedStyle(cell).lineHeight) + 1,
+    }));
+  })()`, undefined, list)
+  expect(result).toEqual([
+    { text: 'Coordinate Spec 018', fits: true },
+    { text: 'No stage', fits: true },
+    { text: expect.stringMatching(/^Timer · \d\d:\d\d$/), fits: true },
+  ])
+}
+
+function photograph(label: string, measure: () => void) {
+  for (const theme of ['dark', 'light']) {
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    measure()
+    waitForVisibleTransitions(browser)
+    browser.screenshot(join(artifacts, `${label}-${theme}.png`))
+  }
+}
+
 describe('In flight', () => {
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/working`)
-    browser.waitForFunction(`${readyParent} && document.querySelector('${row(senderId)} [data-slot="flight-detail"]') !== null`)
-    expect(browser.text(row(senderId))).toContain('Waiting for reply')
-    expect(browser.text(row(waiterId))).toContain('Waiting for 1 task')
-    expect(browser.text(row(timerId))).toContain('Timer ·')
-    for (const id of [cmdShortId, cmdLongId]) expect(browser.text(row(id))).toContain('Waiting for command')
+    browser.waitForFunction(`${readyParent} && document.querySelector('${row(senderId)} [data-slot="flight-stage"]') !== null`)
+    expect(browser.count(`${row(senderId)} [data-slot=flight-last][title="Waiting for reply"]`)).toBe(1)
+    const last = (id: string) => browser.text(`${row(id)} [data-slot=flight-last]`)
+    expect(last(waiterId)).toBe('1 task')
+    expect(last(timerId)).toContain('Timer ·')
+    for (const id of [cmdShortId, cmdLongId]) expect(last(id)).toBe('command')
     expect(browser.count(`${row(runningId)} [role="img"][aria-label="Running"]`)).toBe(1)
     expect(browser.count(`${row(workerId)}, ${row(recipientId)}`)).toBe(0)
     expect(browser.count('[data-route="working"] table')).toBe(0)
+    browser.setViewport(1100, 900)
+    browser.waitForFunction(`document.querySelector('.flight-side .flight-sweep')?.getAnimations().length > 0`)
+    browser.evaluate(freezeSweepAt45)
+    expect(waitForSettledSample(browser, `(() => {
+      const side = document.querySelector('.flight-side');
+      return side.scrollWidth > side.clientWidth + 1;
+    })()`, undefined, '.flight-side')).toBe(false)
     const cancel = async (id: string) => {
       const response = await fetch(`${base}/api/v1/runs/${id}/cancel`, { method: 'POST' })
       expect(response.ok).toBe(true)
@@ -223,7 +257,8 @@ describe('In flight', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/working?group=status`)
     browser.waitForFunction(readyParent)
-    expect(browser.text(`${parent} [data-slot="flight-detail"]`)).toMatch(/.+ · Waiting for 1 worker/)
+    expect(browser.text(`${parent} [data-slot="flight-detail"]`)).toBeTruthy()
+    expect(browser.text(`${parent} [data-slot="flight-last"]`)).toBe('1 worker')
     chooseSelectOption(browser, scope, project)
     browser.waitForFunction(`document.querySelector('[data-route="working"]') && ${readyParent} && location.pathname === '/p/${project}/working'`)
     chooseSelectOption(browser, scope, '')
@@ -240,14 +275,64 @@ describe('In flight', () => {
     browser.fill(input, '')
     browser.waitForFunction(`document.querySelector('${row(runningId)}') !== null`)
     for (const width of [1440, 768, 390, 360]) {
-      browser.setViewport(width, width === 360 ? 640 : 844)
+      browser.setViewport(width, width === 1440 ? 900 : width === 360 ? 640 : 844)
       browser.goto(`${base}/p/${project}/working`)
       browser.waitForFunction(readyParent)
       checkLayout()
       expect(browser.evaluate(`document.querySelector('${parent} a').getAttribute('href')`)).toBe(`/p/${project}/tasks/${parentId}`)
       browser.click(`${parent} [data-slot="flight-stage"]`)
+      if (width >= 1100) {
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-mark"][aria-current="true"]')?.getAttribute('aria-label').includes('Parser coordinator')`)
+        expect(browser.text('[data-slot="flight-lock"]')).toContain('Parser coordinator')
+        browser.click('[data-slot="flight-mark"][aria-label*="Coordinate Spec"]')
+        browser.waitForFunction(`document.querySelector('${row(timerId)}[aria-current="true"]') !== null`)
+        expect(browser.text('[data-slot="flight-lock"]')).toContain('Coordinate Spec')
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
+        photograph('timer-1440', checkTimerRow)
+        browser.setViewport(1100, 900)
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
+        checkLayout()
+        photograph('timer-1100', checkTimerRow)
+        browser.click(`${parent} [data-slot="flight-title"]`)
+      }
       browser.waitForFunction(`document.querySelector('[data-slot="run-header"]') && location.pathname === '/p/${project}/tasks/${parentId}'`)
     }
+  })
+
+  it('delivers the lock message to the selected task from All projects', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(runningId)} [data-slot="flight-stage"]`)
+    const lock = '[data-slot="flight-lock"]'
+    const field = `${lock} textarea`
+    browser.waitForFunction(`document.querySelector('${field}')?.disabled === false`)
+    const message = 'Report the next checkpoint from In flight'
+    browser.fill(field, message)
+    browser.click(`${lock} [aria-label="Send"]`)
+    browser.waitForFunction(`document.querySelector('${field}')?.value === ''`)
+    const history = await fetch(`${base}/api/v1/p/${project}/runs/${runningId}/history`)
+    expect(history.ok).toBe(true)
+    expect(await history.json()).toMatchObject({
+      events: expect.arrayContaining([expect.objectContaining({ type: 'user-message', text: message })]),
+    })
+  })
+
+  it('stops only the task named in the lock question', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(cmdLongId)} [data-slot="flight-stage"]`)
+    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
+    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
+    browser.click(stop)
+    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
+    expect(browser.text('[role="alertdialog"]')).toContain('375: coordinating TS fix for remote batch sizing')
+    await waitForStatus(base, cmdLongId, ['waiting'])
+    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
+    await waitForStatus(base, cmdLongId, ['cancelled'])
+    browser.waitForFunction(`!document.querySelector('${row(cmdLongId)}') && ${readyParent}`)
+    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
   })
 
   it('fits the measured 30-task mix with long project names in one line in both themes', async () => {
@@ -255,36 +340,25 @@ describe('In flight', () => {
     const name = 'flight-mix'
     const fixture = spawnViteFixture({ name,
       html: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="root"></main><script type="module" src="./fixture.tsx"></script></body></html>',
-      tsx: `
-        import React from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { MemoryRouter } from 'react-router';
-        import { FlightList } from '../../src/routes/working/flight-list';
-        import '../../src/styles/index.css';
-        const now = Date.now();
-        const ago = seconds => new Date(now - seconds * 1000).toISOString();
-        const flights = ${JSON.stringify(flightMix)}.map(([state, age, step], i) => {
-          const status = state === 'run' ? 'running' : 'waiting';
-          const run = { id: String(i), title: 'Validate warehouse manifests and shipment tracking numbers ' + i,
-            status, createdAt: ago(50000 - i), waitingOn: state === 'run' ? undefined : { kind: 'workers', count: 2 } };
-          return { key: run.id, projectId: 'p', run, global: { run, projectName: i % 2 ? 'Parcel' : 'An exceptionally long name for a project' },
-            live: { lastOutputAt: ago(age), stage: ['plan', 'build', 'verify', 'deliver'][step] } };
-        });
-        createRoot(document.getElementById('root')).render(<MemoryRouter><div className="p-4 bg-background text-foreground">
-          <FlightList flights={flights} total={flights.length} generatedAt={ago(0)} receivedAt={now}/>
-        </div></MemoryRouter>);`,
+      tsx: flightBoard,
     })
     try {
+      browser.setViewport(1440, 900)
       browser.goto(`${await waitForViteFixture(fixture)}${viteFixturePath({ name })}`)
       browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 30`)
       expect(browser.count('[data-slot="flight-detail"]')).toBe(0)
       for (const [width, height] of [[1440, 900], [768, 900], [390, 844]] as const) {
         browser.setViewport(width, height)
-        for (const theme of ['dark', 'light']) {
-          browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-          checkLayout()
-          expect(browser.evaluate(`new Set([...document.querySelectorAll('[data-slot="flight-title"]')].map(el => el.getBoundingClientRect().left)).size`)).toBe(1)
-          browser.screenshot(join(artifacts, `flight-30-${width}-${theme}.png`), { viewport: true })
+        for (const size of width === 768 ? [30] : [30, 9, 0]) {
+          browser.evaluate(`window.draw(${size})`)
+          browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === ${size}
+            && Boolean(document.querySelector('[data-slot="flight-dial"]')) === ${width === 1440}
+            && Boolean(document.querySelector('[data-slot="flight-lock"] textarea')) === ${width === 1440 && size > 0}`)
+          if (size === 0) settleVisual(browser, '[data-slot="flight-empty"]')
+          photograph(`flight-${size}-${width}`, () => {
+            if (size > 0) checkLayout()
+            if (size === 30) expect(browser.evaluate(`new Set([...document.querySelectorAll('[data-slot="flight-title"]')].map(el => el.getBoundingClientRect().left)).size`)).toBe(1)
+          })
         }
       }
     } finally {

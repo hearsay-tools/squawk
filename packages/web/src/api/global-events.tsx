@@ -1,3 +1,4 @@
+import { activityRoot } from './activity-live'
 import { ServerOfflineContext, useServerConnection } from './server-connection'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { bootProjectOf, projectCacheScopes } from './project-cache'
@@ -145,8 +146,6 @@ function invalidateRepoBranchesSoon(queryClient: QueryClient): void {
     for (const queryKey of keys?.values() ?? []) void queryClient.invalidateQueries({ queryKey })
   }, REPO_BRANCHES_COALESCE_MS)
 }
-
-const activityRoot = ['workspace', 'activity'] as const
 
 function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = false): Promise<void> {
   if (signal?.aborted) return Promise.resolve()

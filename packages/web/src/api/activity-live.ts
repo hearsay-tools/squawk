@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type Query, type QueryClient } from '@tanstack/react-query'
 import { activitySnapshotSchema, type ActivitySnapshot } from '@open-mercato/cezar-api-client/contract/activity'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { ApiError, cez, init, unwrap, type ReadOptions } from './client'
@@ -13,8 +13,25 @@ export type ActivityScope = { kind: 'project'; projectId: string } | { kind: 'wo
 /** The no-topic re-read cadence while the view is visible. */
 export const ACTIVITY_READ_MS = 5_000
 
+export const activityRoot = ['workspace', 'activity'] as const
 export const activityQueryKey = (scope: ActivityScope) =>
-  ['workspace', 'activity', scope.kind === 'project' ? scope.projectId : null] as const
+  [...activityRoot, scope.kind === 'project' ? scope.projectId : null] as const
+
+// A reconnect may reopen the stream before its first answer. A card write also
+// invalidates activity, and wall time can go backwards. Only count answers on
+// the same cache entry: removing and recreating a query starts with no mark.
+const updatesAtLoss = new WeakMap<Query, number>()
+
+export function markActivityLost(client: QueryClient) {
+  for (const query of client.getQueryCache().findAll({ queryKey: activityRoot })) {
+    updatesAtLoss.set(query, query.state.dataUpdateCount)
+  }
+}
+
+export function activityAwaitingAnswer(client: QueryClient, scope: ActivityScope): boolean {
+  const query = client.getQueryCache().find({ queryKey: activityQueryKey(scope), exact: true })
+  return query !== undefined && updatesAtLoss.get(query) === query.state.dataUpdateCount
+}
 
 /** The topic of a scope: a project id is a slug and never holds a colon. */
 export const activityTopic = (scope: ActivityScope): string =>

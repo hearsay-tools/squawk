@@ -7,7 +7,10 @@ import { setParam } from './task-list-parts'
 export type TasksQueryWriter = (query: string, written: (query: string) => void) => void
 
 export function useTasksUrlState() {
-  const [searchParams, write] = useSearchParamsWriter()
+  return useTasksQuery(useSearchParamsWriter())
+}
+
+export function useTasksQuery([searchParams, write]: ReturnType<typeof useSearchParamsWriter>) {
   const urlView: ListView = searchParams.get('archived') === '1' ? 'archived' : 'active'
   const urlOrigin = parseOrigin(searchParams.get('origin'))
   const [view, setViewState] = React.useState(urlView)

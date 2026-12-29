@@ -1,5 +1,5 @@
 # In flight: the list, the scope and the lock
-Status: active
+Status: done
 
 ## Goal
 
@@ -19,7 +19,7 @@ Visual target: `flight` and `flight-30` in [`docs/mockups/cockpit-concepts/fable
 ## Done when
 
 - **Outcome:** In flight shows each running and holding task as one row with title, stage, last output and the time since it. From a page width of 1,100 px the scope and the lock panel stand beside the list. A task that changes its first file moves from Plan to Build during its turn, not at its end.
-- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and finds the same task marked on the scope and shown in the lock panel, and the reverse. One E2E sends a message from the lock panel. One test drives a task through Plan, Build, Verify and Deliver. One test places 30 tasks of the measured mix and finds no overlap.
+- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and finds the same task marked on the scope and shown in the lock panel, and the reverse. One E2E sends a message from the lock panel and checks which task received it. Another confirms Stop and checks which task stopped. One test drives a task through Plan, Build, Verify and Deliver. One test places 30 tasks of the measured mix and finds no overlap.
 - **Failure:** A project that could not be read is named, and the page never says that nothing works. With no live data the list stays, and says that stages and last outputs are missing.
 
 ## Evidence
@@ -35,7 +35,7 @@ Measured on one project's store, 2026-12-14 to 2026-12-28, 1,748 tasks; code rea
 - **Reports:** 51% of tasks without a parent that last ten minutes or more send a `squawk_report` in the first ten minutes.
 - **Workflows:** the only bundled one has one step. Every task of the period had one step.
 - **Live data:** `GET /workspace/activity` and its topics already carry each working task with its latest tool title, its wait and its workers (`packages/contract/src/activity.ts`). `ToolActivityTracker` keeps the tool in memory only and drops it after a minute without events, unless a tool still runs. It ignores messages. A topic sends at most one frame in 500 ms (`ACTIVITY_COALESCE_MS`).
-- **Stop:** the thread stops a task at the first click, with no question (`onStop`, `packages/web/src/routes/task-thread/decision-zone.tsx`).
+- **Stop:** the thread stops a task at the first click, with no question (`onStop`, now in `packages/web/src/routes/task-thread/thread-composer.tsx`).
 - **Drafts:** the text and attachments of the thread's message field are kept for each task until the page reloads (`useComposerDraft`, `packages/web/src/routes/task-thread/composer-draft.ts`).
 
 ## Design
@@ -68,41 +68,48 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 
 - **The angle is the stage.** Plan, Build, Verify and Deliver have a quarter each. When a task has no stage, a "No stage" wedge appears at the top and the quarters become 80 degrees.
 - **The distance is the time since the last output.** All running tasks with output in the last minute share one ring at a third of the radius. From one minute on, a task moves outward: 5 minutes and 15 minutes have a ring. After 15 minutes it stays on that ring. Holding tasks are on the dashed outer ring.
-- **Inside its stage, tasks stand with equal space between them,** in the order in which they started.
-- **Dots that still overlap join in a group with a number.** A click on a group shows only its tasks in the list, with a chip that ends this.
-- A dot shows the title and the last output on hover and focus. The selected task has a frame and its title. Workers are small points beside their task.
-- Tower uses the same scope, smaller, with the same rules. A dot there opens the thread, as today. A click on a group there opens In flight with only the tasks of that group. The +K link and the 28 fixed places go.
+- Use the server clock and the local rows that have live data after search and filters. Within a stage, space running tasks and holding tasks separately, in start order. Break ties by task address.
+- **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, or 44 px on a coarse pointer.
+- A dot names the task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Frame the selected dot or its group and show the selected task's title. Omit the title if less than 60 px fits. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
+- A group filters the list to its members. Keep one `flight=project/run` parameter per member through reload and filter changes. The chip counts members still in flight, not search matches. Wait for the list and live data before giving a number or reporting no matches. The chip clears the group even if no member remains. **Clear filters** clears the group and search together.
+- Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
 - With no live data the scope is not drawn. Tower keeps its two counts, Running and Holding.
 - With reduced motion nothing sweeps or slides.
 
 ### 4. The list
 
 - Two groups: **Running** and **Holding**. A queued task, and a finished parent with a live worker, are in Holding.
-- A row has the state glyph and the title; a second line with the last output, or for a holding task what it waits for; the stage bar with its name; and the time since the last output. On All projects the second line starts with the project. The code is in the lock panel.
+- A row has the state glyph, title and stage bar with its name. The bar is the same width for “No stage”. The code is in the lock panel.
+- The final column stays in the same place in both densities. **Last output** gives the time since a running task's last output. **Waits for** gives a holding task's wait, including a queued task’s place or the number of open workers of a finished parent. Use a short label for a long wait and the full text in the title attribute. Without live data and on other hosts, show **State** with the full words instead.
+- Up to 12 tasks, a second line shows the last output. For a holding task, show its time beside that output. Without a known output, omit both for a holding task. On All projects the project comes first on this line and stays even without an output.
 - **Order:** running tasks with no output for a minute or more are first, the quietest on top. The others follow in the order they started, and their time is "now". So rows do not jump with each output. Holding tasks: the one that waits longest first. When the start of the wait is not known, the finish time counts for a finished parent, the creation time for a queued task, and else the time of the last output.
 - Above 12 tasks a row is one line.
-- From ten minutes without output the time is bold.
+- From ten minutes without output the time is bold for a running task only. The time of a holding task is never bold.
 - Search and the filters of today stay over the list, as chips. They narrow the scope too. They never change the heading or the count.
 - Tasks of other hosts come last under "On other hosts", with their state and no stage. They are not on the scope and cannot be selected. A click on such a row opens the task on its host, as today. `Tab` reaches it, and `Enter` then opens the task on its host.
 
 ### 5. The lock
 
 - The panel under the scope shows the selected task: title, state, stage, start time and code; its last three outputs; what it waits for; its workers with their state; open requests to and from it; its branch and pull request; a message field; **Open thread** and **Stop**.
-- The message field does what the field in the thread does, with the same rules for a task that runs or holds. **Stop** shows when the thread shows it. It asks first, because the panel can show a task that the user did not select. The question names the title of the task it stops, and a new order never changes that task. The thread's **Stop** does not change in this slice.
+- Keep the scope and panel in view as the list scrolls. Scroll inside the column when it is taller than the available space. Showing a task here does not mark it read.
+- Read the task after the selection rests. Until a matching record arrives, show the facts and **Open thread** without the field or **Stop**. If the read fails or returns another task, offer **Retry**. A change of state can reach the list and the record in either order. Keep the field and focus, use the last confirmed record as the thread does, and read again if the two still differ after a second.
+- Use the thread's rules to send, answer, finish or continue, including for a queued task. Each action uses the project and run of the displayed task, even on **All projects**.
+- Show **Stop** when the thread shows it. Ask first and keep the title and task address from when the question opened. A change of order, title or group never changes the target. Close the question if the selection changes, the task ends or the record cannot be read. Before writing, read the same task again and check that it can still stop. **Stop** in the thread remains immediate.
 - With no selection the first row of this host is shown. The first use of the panel, such as a click in the message field, selects that task. So a new order never changes the task under the user's hands. A selection stays when the order changes. When its task leaves the page, the panel says so and offers **Open thread**, until the user selects another row. A search or a filter that hides the selected row does not end the selection: the panel keeps the task.
 - With no task of this host on the page and no selection there is no panel. When the last task of the page was selected, the panel stays and says that the task left, as above.
-- Text in the message field belongs to its task. It is not lost when another row is selected, and it is the same draft as in the thread, attachments included.
+- The panel and thread share one draft per run ID, attachments included. Keep it when selection changes, the page narrows or the task leaves. Capture the address, text and attachments before sending. On success clear only the draft sent, never a later edit or another task's draft. On failure keep it.
 
 ### 6. Selection and keys
 
-- A click on a row selects it. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
+- A click on a row or its dot selects it and reveals the row. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
 - `↑` `↓` and `J` `K` select the next and the previous row; `Enter` opens the thread. They stop at either end and skip the tasks of other hosts, which `Tab` reaches (§4).
+- With no selection, or when the selected task has left, any move key starts at the first visible local row. If filters hide a selection, move from its place in the full order to the next or previous visible local row.
 - The arrow keys and `Enter` work while the focus is in the list. On a button or a link, `Enter` does what that control does.
 - Bare keys follow shell spec §9. Text in the message field is kept, so it does not stop `J` and `K`.
 
 ### 7. Below 1,100 px and on a phone
 
-The width of the page decides, not that of the window. The list stands alone, with no scope and no lock. A click anywhere on a row opens its thread. Nothing is selected: the keys of §6 move the focus between the rows, and `Enter` opens the thread.
+The width of the page decides, not that of the window. The list stands alone, with no scope and no lock. A click anywhere on a row opens its thread. Narrowing the page clears selection. Widening it again shows the first local task without selecting it. On a narrow page the keys of §6 move the focus between the rows, and `Enter` opens the thread.
 
 ### 8. What leaves the page
 
@@ -158,9 +165,10 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Running | 2 h ago | "2h", bold | The 15 minute ring |
 | Running, not started its first output | None | "now"; "Starting" as the line | The first ring |
 | Holding | Not known, for example a task from before the upgrade | What it waits for, with no time | The outer ring |
-| Queued | None | Holding, "Queued" and its place in the queue, with no time | The outer ring |
+| Queued | None | Holding, "queued" and its place in the queue, with no time | The outer ring |
 | Finished parent with a live worker | Any | Holding, waits for workers | The outer ring |
 | Any, live data not available | Not known | Title and state only, in the order the tasks started | Not drawn; In flight says why, Tower keeps its counts |
+| Server connection lost | Not known | “Last known tasks in flight”. Keep the selection, group and draft with attachments. Show stored facts only and mark the lock “Last known”. A failed send keeps the draft. Stop still needs a fresh read. | Hide the scope, live details and group count until activity answers again. |
 
 ## Removed rule text
 

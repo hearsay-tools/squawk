@@ -7,9 +7,8 @@ import { TablePage, pageShellDensity, useStationPageHeading } from '@/components
 import { Button } from '@/components/ui/button'
 import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
-import { effectiveDotLimit, RUNNING_SLOTS } from './tower-scope'
+import { usePageWidth } from '@/lib/use-page-width'
 import { duplicateTitles, TowerDuplicates } from './tower-titles'
-import { useFlight } from './flight'
 import { TowerSide } from './tower-side'
 import { BackToTask, type Project } from './calm'
 import { DecisionList, type Decision } from './decision-list'
@@ -19,7 +18,6 @@ interface PageProps {
   projects: Project[]
   workspace?: boolean
   unread?: string[]
-  dotLimit?: number
   refresh: () => void
 }
 
@@ -32,8 +30,7 @@ export function ProjectNeedsYouRoute() {
   if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
   if (!projectId || !runs.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const project = registry.data.projects.find(item => item.id === projectId)
-  const dotLimit = effectiveDotLimit(config.data.resources.maxParallel, project?.maxParallel)
-  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} dotLimit={dotLimit} refresh={refresh} />
+  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} refresh={refresh} />
 }
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
@@ -59,7 +56,8 @@ function decisions({ id, name, runs }: Project): Decision[] {
   }))
 }
 
-export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {
+export function NeedsYouPage({ projects, workspace = false, unread = [], refresh }: PageProps) {
+  const page = usePageWidth()
   const items = projects.flatMap(decisions)
   const complete = unread.length === 0
   const header = useStationPageHeading({
@@ -68,7 +66,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
     scope: workspace ? 'All projects' : undefined,
   })
   return (
-    <div className="tower-page"><TablePage
+    <div ref={page.ref} className="tower-page"><TablePage
       route="needs-you"
       density={pageShellDensity(items.length)}
       header={header}
@@ -77,18 +75,17 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <TowerDuplicates.Provider value={duplicateTitles(projects)}>
           <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-            projects={projects} dotLimit={dotLimit} complete={complete} />
+            projects={projects} wide={page.width >= 1100} complete={complete} />
         </TowerDuplicates.Provider>
       </div>
     </TablePage></div>
   )
 }
 
-function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete }: {
-  items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; dotLimit: number; complete: boolean
+function DecisionQueue({ items, workspace, refresh, projects, wide, complete }: {
+  items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; wide: boolean; complete: boolean
 }) {
   const selection = useSelection(items, 'tower')
-  const flight = useFlight(projects)
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
@@ -105,7 +102,7 @@ function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete
     {!calm ? <div className="flex min-w-0 flex-col gap-3">
       <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
     </div> : null}
-    {complete ? <TowerSide projects={projects} workspace={workspace} flight={flight} dotLimit={dotLimit}
+    {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace}
       calm={calm ? <BackToTask projects={projects} answered={answered} /> : null} /> : null}
   </div>
 }
@@ -127,6 +124,5 @@ export function WorkspaceNeedsYouRoute() {
   }
   const projects = Array.from(names, ([id, name]) => ({ id, name, runs: byProject.get(id) ?? [] }))
   const unread = (index.data.unread ?? []).map(id => names.get(id) ?? id)
-  const dotLimit = effectiveDotLimit(config.data.resources.maxParallel)
-  return <NeedsYouPage workspace projects={projects} unread={unread} dotLimit={dotLimit} refresh={refresh} />
+  return <NeedsYouPage workspace projects={projects} unread={unread} refresh={refresh} />
 }

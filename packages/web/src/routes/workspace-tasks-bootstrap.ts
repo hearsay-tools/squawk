@@ -84,6 +84,7 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
     writeSearchParams((current) => {
       const params = urlStateToSearchParams(next(urlStateFromSearchParams(current)))
+      if (!preserveRenderer) for (const key of current.getAll('flight')) params.append('flight', key)
       if (preserveRenderer) {
         const renderer = current.get('tasks')
         if (renderer === 'flat' || renderer === 'virtual') params.set('tasks', renderer)
@@ -108,6 +109,7 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
   const indexRuns = React.useMemo(() => index.data?.runs ?? [], [index.data])
 
   return {
+    searchParams, writeSearchParams,
     desktop,
     projects,
     runners,

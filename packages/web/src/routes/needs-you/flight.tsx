@@ -1,31 +1,12 @@
 import { compactDuration } from '@/lib/format'
 import { useNow } from '@/lib/use-now'
-import { deriveAttention } from '@/lib/attention'
-import { metaStateWord } from '@/lib/run-row-meta'
-import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
-import type { RadarTask } from './tower-scope'
+import { toGlobalTasks } from '@/lib/global-tasks'
+import { flightRows, projectFlights, type Flight } from '../working/flight-model'
+import { useFlightData, useWorkspaceCount } from '../working/use-flight-data'
+import { useServerNow } from '../working/use-server-now'
 import type { Project } from './calm'
 
-/** Root tasks the Working group holds, split into those running now and the rest, which hold for something. */
-function radarTasks(projects: readonly Project[], now: number): { running: RadarTask[]; holding: RadarTask[] } {
-  const running: RadarTask[] = []
-  const holding: RadarTask[] = []
-  for (const project of projects) {
-    const positions = queuePositions(project.runs)
-    for (const run of project.runs) {
-      if (isOwnedWorker(run) || run.archived || bucketOf(run, 'active') !== 'Working') continue
-      if (run.status === 'running') {
-        running.push({ projectId: project.id, run })
-        continue
-      }
-      const stateWord = metaStateWord(deriveAttention(run), positions.get(run.id) ?? null, run, now)
-      holding.push({ projectId: project.id, run, stateWord })
-    }
-  }
-  return { running, holding }
-}
-
-function deadline({ run }: RadarTask, now: number) {
+function deadline({ run }: Flight, now: number) {
   const at = run.waitingOn?.kind === 'timer' ? Date.parse(run.waitingOn.at) : NaN
   return at > now ? at : Infinity
 }
@@ -52,12 +33,24 @@ function Seconds(props: Countdown) {
   return countdown(props, useNow(1000))
 }
 
-/** Keep relative wait words current. Only the last minute of a countdown ticks each second. */
-export function useFlight(projects: Project[]) {
-  const now = useNow(30_000)
-  const { running, holding } = radarTasks(projects, now)
-  const [next] = [...holding].sort((a, b) => deadline(a, now) - deadline(b, now)
+/** Mount only when the side column is visible. The same joins drive Tower and In flight. */
+export function useFlight(projects: Project[], workspace: boolean) {
+  const project = projects[0]
+  const data = useFlightData(workspace ? { kind: 'workspace' } : { kind: 'project', projectId: project?.id ?? 'default' })
+  const live = data.snapshot?.projects
+  const all = workspace
+    ? data.workspace(toGlobalTasks(projects.flatMap(p => p.runs.map(run => ({ ...run, projectId: p.id }))), []))
+    : project ? projectFlights(project.id, project.runs, live?.find(item => item.projectId === project.id)) : []
+  // TowerSide mounts only after the workspace list was read.
+  useWorkspaceCount(workspace && data.hasMembership ? all.length : undefined)
+  const now = useServerNow(data.snapshot?.generatedAt, data.activity.dataUpdatedAt, all)
+  const rows = flightRows(all, now)
+  const holding = rows.filter(row => row.group === 'Holding')
+  const clock = useNow(30_000)
+  const [first] = holding.sort((a, b) => deadline(a, clock) - deadline(b, clock)
     || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt))
-  const at = next ? deadline(next, now) : Infinity
-  return { running, holding, next, at }
+  const at = first ? deadline(first, clock) : Infinity
+  // Tower qualifies duplicate titles by identity. The workspace join copied the summaries.
+  const next = first && projects.find(p => p.id === first.projectId)?.runs.find(run => run.id === first.run.id)
+  return { rows, now, dial: data.dial, offline: data.offline, running: rows.length - holding.length, holding: holding.length, next, at }
 }

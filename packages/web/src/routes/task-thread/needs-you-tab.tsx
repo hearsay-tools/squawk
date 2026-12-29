@@ -1,3 +1,4 @@
+import { runAddress } from '@/api/run-address'
 import { useParams } from 'react-router'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -40,7 +41,7 @@ export function TaskNeedsYouRoute() {
 
 function NeedsYouPage({ run, ask }: { run: ApiRun; ask: ThreadAsk | undefined }) {
   const canStop = runActionFlags(run, useWorkersLive(run)).cancel
-  const actions = askCardActions(run, canStop, useStopAction(run), useFinishRun(run.id))
+  const actions = askCardActions(run, canStop, useStopAction(run, runAddress(run.id)), useFinishRun(run.id))
   const requestReveal = useRequestSessionReveal(run.id)
   const navigate = useNavigate()
   const host = {
