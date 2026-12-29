@@ -246,6 +246,9 @@ function openLeaseDb(root, { create = true } = {}) {
   } catch (error) { db.close(); throw error; }
 }
 
+/** SQLITE_BUSY, extended codes included: another connection holds the database lock. */
+const isBusy = error => (error.errcode & 0xff) === 5;
+
 /** The holders.pgid value for this lease: the Windows job name, the lease pid on POSIX, or null when ungrouped. */
 function leaseGroupColumn(group, pid) {
   if (!group) return null;
@@ -264,6 +267,40 @@ function leaseIsFree(holders, token) {
   return holders.length === 0 || (token && holders.every(holder => holder.token === token));
 }
 
+function deleteHolder(db, id) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('DELETE FROM holders WHERE id = ?').run(id);
+    // Joined shells have their own rows. Reclaim them only after their
+    // incarnation and whole group have exited; live descendants stay protected.
+    try { liveHolders(db); } catch { /* Reclamation is best effort; always release our own row. */ }
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+/** Delete our row and close. A locked database is tried again until this process exits; after
+ * that the next run reclaims the row. The timer never keeps the process alive. */
+function releaseHolder(db, id) {
+  try { deleteHolder(db, id); }
+  catch (error) {
+    if (!isBusy(error)) { db.close(); throw error; }
+    console.error('[test-env] the lease database is locked; releasing the environment in the background');
+    // A retry must not block the event loop of a long-lived host.
+    db.exec('PRAGMA busy_timeout=0');
+    const retry = () => setTimeout(() => {
+      try { deleteHolder(db, id); }
+      catch (cause) {
+        if (isBusy(cause)) { retry(); return; }
+        console.error(`[test-env] cannot release the environment: ${cause.message}`);
+      }
+      db.close();
+    }, 100).unref();
+    retry();
+    return;
+  }
+  db.close();
+}
+
 /** Claim a free environment: resolve the token, insert our holder row, commit, and return the
  * lease. Ownership publishes only after the holder row is durable.
  */
@@ -276,21 +313,29 @@ function claimLease(db, { id, token, pid, start, group }) {
     token,
     release() {
       if (released) return;
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.prepare('DELETE FROM holders WHERE id = ?').run(id);
-        // Joined shells have their own rows. Reclaim them only after their
-        // incarnation and whole group have exited; live descendants stay protected.
-        try { liveHolders(db); } catch { /* Reclamation is best effort; always release our own row. */ }
-        db.exec('COMMIT');
-      } catch (error) { db.exec('ROLLBACK'); throw error; }
-      finally { db.close(); }
       released = true;
+      releaseHolder(db, id);
     },
   };
 }
 
+/** One transaction: the lease when the environment is free, else its live holders. */
+function claimOrHolders(db, { token, ...claim }) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const holders = liveHolders(db);
+    verifyInheritedToken(holders, token);
+    if (leaseIsFree(holders, token)) return { lease: claimLease(db, { token, ...claim }) };
+    db.exec('COMMIT');
+    return { holders };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 function leaseTimeoutError(holders, snapshots) {
+  if (!holders) return new Error('timed out waiting for test environment: its lease database stayed locked; the active environment was left unchanged');
   const { owners, guidance } = holderDescription(holders, snapshots);
   return new Error(`timed out waiting for test environment held by ${owners}; the active environment was left unchanged${guidance}`);
 }
@@ -308,32 +353,28 @@ export async function acquireTestEnvLease(root, { token, pid = process.pid, grou
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('invalid test environment lease pid');
   const own = identity(pid);
   if (!own.start) throw new Error(`cannot verify test environment lease identity for pid ${pid}`);
-  const db = openLeaseDb(root);
-  const id = randomUUID();
+  const claim = { id: randomUUID(), token, pid, start: own.start, group };
   const deadline = performance.now() + timeoutMs;
   let logged = false;
   const snapshots = new Map();
+  let db;
   try {
     while (true) {
-      db.exec('BEGIN IMMEDIATE');
       let holders;
       try {
-        holders = liveHolders(db);
-        verifyInheritedToken(holders, token);
-        if (leaseIsFree(holders, token)) return claimLease(db, { id, token, pid, start: own.start, group });
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+        db ??= openLeaseDb(root);
+        const result = claimOrHolders(db, claim);
+        if (result.lease) return result.lease;
+        holders = result.holders;
+      } catch (error) { if (!isBusy(error)) throw error; }
       if (performance.now() >= deadline) throw leaseTimeoutError(holders, snapshots);
-      if (!logged) {
+      if (holders && !logged) {
         reportWait(holders, { deadline, onWait, snapshots });
         logged = true;
       }
       await delay(Math.min(100, Math.max(1, deadline - performance.now())));
     }
-  } catch (error) { db.close(); throw error; }
+  } catch (error) { db?.close(); throw error; }
 }
 
 // Only the supervisor outside the mutation job can start the cached app.
