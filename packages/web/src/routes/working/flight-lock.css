@@ -1,13 +1,11 @@
 .flight-side {
-  position: sticky;
-  inset-block-start: 12px;
   flex: none;
   display: grid;
   gap: 12px;
   grid-template-columns: 400px;
   justify-content: center;
   inline-size: 416px;
-  max-block-size: calc(100dvh - 6rem);
+  align-content: start;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
