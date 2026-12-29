@@ -786,6 +786,37 @@ describe('Changes tab action and file outcomes', () => {
     await screen.findByRole('heading', { name: 'No changes yet' })
   })
 
+  it.each([
+    ['interrupted 200', () => {
+      const response = jsonResponse(CHANGES)
+      vi.spyOn(response, 'text').mockRejectedValue(new TypeError('connection closed'))
+      return response
+    }],
+    ['paused gateway', () => jsonResponse({ code: 'host-paused', error: 'paused' }, 409)],
+    ['host identity change', () => jsonResponse({ code: 'host-identity-changed', error: 'changed' }, 409)],
+  ] as const)('keeps the focused file during a refresh with %s', async (_, response) => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    file.focus()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': response })
+    await refresh()
+    expect(file.isConnected).toBe(true)
+    expect(document.activeElement).toBe(file)
+  })
+
+  it.each([
+    ['malformed 200', () => new Response('not JSON')],
+    ['forbidden', () => jsonResponse({ code: 'host-paused', error: 'forbidden' }, 403)],
+  ] as const)('does not mask a completed %s response with cached changes', async (_, response) => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    await notesFile()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': response })
+    await refresh()
+    await screen.findByRole('heading', { name: 'Could not load the changes' })
+  })
+
   it('keeps the diff through a run outage but respects a deleted task until a successful read', async () => {
     stubFetch()
     const refresh = renderChangesRoute()
