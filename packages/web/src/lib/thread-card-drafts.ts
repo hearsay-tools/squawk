@@ -18,13 +18,14 @@ interface Form {
 export interface CustomChoice {
   text: string
   added: boolean
+  dirty: boolean
   value: unknown
 }
 
 const empty: Form = { edits: {}, picks: {}, custom: {} }
 function unsent(form: Form) {
   return Object.keys(form.picks).length > 0 || Object.values(form.edits).some(edit => edit.dirty)
-    || Object.values(form.custom).some(choice => choice.text !== '')
+    || Object.values(form.custom).some(choice => choice.dirty)
 }
 type Forms = Record<string, Form>
 
@@ -42,10 +43,11 @@ const useStore = pageDraftStore(client => {
   }
   observeDecisionRuns(client, (lookup, manual) => {
     for (const key of store.keys('thread')) {
-      const [active, project, id, host] = JSON.parse(key) as [string | null, string, string, string | null]
+      const [active, project, id, host, worker] = JSON.parse(key) as [string | null, string, string, string | null, boolean]
       if (active !== getActiveHostId()) continue
       const run = lookup(project, id, host ?? undefined)
-      if (run === undefined || (manual && run?.archived)) continue
+      // Workspace indexes list roots only. Project lists can also omit archived workers.
+      if (run === undefined || (run === null && worker) || (manual && run?.archived)) continue
       dropExcept(key, new Set(run?.openCards?.map(card => card.id)))
     }
   })
@@ -55,7 +57,7 @@ const useStore = pageDraftStore(client => {
 export function useThreadCardDrafts(run: ApiRun, enabled: boolean, projectId?: string, hostId?: string) {
   const store = useStore()
   const scope = useQueryScope()
-  const key = JSON.stringify([getActiveHostId(), projectId ?? scope, run.id, hostId])
+  const key = JSON.stringify([getActiveHostId(), projectId ?? scope, run.id, hostId, run.delegation?.role === 'worker'])
   const read = () => enabled ? store.read('thread', key) : undefined
   const forms = useSyncExternalStore(store.subscribe, read, read)
   useEffect(() => {

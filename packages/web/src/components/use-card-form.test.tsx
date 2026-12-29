@@ -8,6 +8,7 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contra
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from '@/api/query-client'
+import { HOSTS_RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
 import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { hasUnsentInput } from '@/lib/version-reload'
@@ -165,5 +166,40 @@ it('drops one closed card and retains the other when the project list refreshes'
   expect(note()).toHaveProperty('value', 'first')
   reopened.unmount()
   client.setQueryData(queryKeys.runs.list('project'), [])
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it.each(['workspace', 'hosts', 'project'])('keeps workers missing from the %s list until a detail read confirms closure', source => {
+  const { open, client } = page()
+  const hostId = source === 'hosts' ? 'remote' : undefined
+  const worker: ApiRun = { ...run, delegation: {
+    role: 'worker', permissions: [], parentRunId: 'parent',
+    workspace: { kind: 'shared', hostRunId: 'parent', ownerRunId: 'parent', resourceId: 'parent', path: '/work', baselineSha: 'a'.repeat(40) },
+  } }
+  const view = open(worker, false, hostId)
+  edit('child')
+  view.unmount()
+  if (source === 'workspace') client.setQueryData(workspaceQueryKeys.runsIndex, { runs: [], truncated: [] })
+  if (source === 'project') client.setQueryData(queryKeys.runs.list('project'), [])
+  if (hostId) client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, {
+    runs: [{ ...toRunSummary(makeRunRecord({ id: 'parent' })), projectId: 'project', hostId }],
+    hosts: [{ id: hostId, loaded: true, state: 'connected', truncated: [] }],
+  })
+  const back = open(worker, false, hostId)
+  expect(note()).toHaveProperty('value', 'child')
+  back.unmount()
+  const key = hostId ? hostRunDetailKey(hostId, 'project', run.id) : queryKeys.runs.detail(run.id, 'project')
+  client.setQueryData(key, { ...worker, cards: [] })
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it('releases the reload hold after a choice returns to the custom default', () => {
+  const { open } = page()
+  open({ ...run, cardUis: { [card.id]: { fields: [
+    { id: 'labels', label: 'Labels', type: 'multi_select', options: [{ value: 'ready', label: 'Ready' }], allowFreeText: true, defaultValues: ['qa'] },
+  ] } } })
+  fireEvent.click(screen.getByText('Ready'))
+  expect(hasUnsentInput()).toBe(true)
+  fireEvent.click(screen.getByText('Ready'))
   expect(hasUnsentInput()).toBe(false)
 })

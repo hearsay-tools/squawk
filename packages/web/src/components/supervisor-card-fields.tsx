@@ -339,7 +339,9 @@ function CardOptionButtons({
     ? saved : { text: initialCustom, added: initialCustom.length > 0 }
   const emit = (next: unknown, text = customApplied, added = customAdded) => {
     if (field.allowFreeText) {
-      const choice = { value: next, text, added }
+      const initial = field.type === 'single_select' ? field.defaultValue : field.defaultValues
+      const proposed = initialCustomSelection(field.type, initial, Array.isArray(initial) ? initial : [], optionValues)
+      const choice = { value: next, text, added, dirty: text !== proposed }
       if (store && draftKey) store.write(draftKey, choice)
       else setLocal(choice)
     }
