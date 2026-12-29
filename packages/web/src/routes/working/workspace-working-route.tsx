@@ -7,7 +7,6 @@ import { FilterBar, FiltersToggleButton } from '@/routes/global-tasks-filter-bar
 import { HostIndexStatusStrip, HostSearchMoreMatches, defaultNewTaskProject } from '@/routes/global-tasks-states'
 import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
-import { workspaceFlights } from './flight-model'
 import { flightGroup } from './flight-group'
 import { FlightPage } from './flight-page'
 import { useFlightData } from './use-flight-data'
@@ -27,7 +26,7 @@ function unreadNames({ registry, index }: Workspace, { snapshot }: Data) {
 
 function workspaceRows({ filters, indexRuns, registry, remote, taskFilters }: Workspace, data: Data) {
   const tasks = toGlobalTasks(indexRuns, registry, remote.remoteInput)
-  const all = workspaceFlights(tasks, data.snapshot?.projects)
+  const all = data.workspace(tasks)
   const roots = all.map(row => row.global)
   const filtered = filterGlobalTasks(roots, filters, 'active')
   const matches = new Set(filtered)

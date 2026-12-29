@@ -1,3 +1,4 @@
+import { useServerOffline } from '@/api/server-connection'
 import { Link } from 'react-router'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 import { formatFullTime } from '@/components/data-primitives'
@@ -70,6 +71,7 @@ interface LockProps {
 }
 
 export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
+  const offline = useServerOffline()
   const { pin, current, select } = selection
   const row = current ?? pin
   if (!row) return null
@@ -81,7 +83,7 @@ export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
     <div className="flex items-center gap-2">
       <h2 className="font-semibold">Lock</h2>
       <span className="text-muted-foreground">{row.global?.projectName}</span>
-      {current && <strong className={`ms-auto ${SEMANTIC_TEXT_CLASS.running}`}>{current.group}</strong>}
+      {current && <strong className={`ms-auto ${SEMANTIC_TEXT_CLASS.running}`}>{offline && <span data-slot="last-known">Last known: </span>}{current.group}</strong>}
     </div>
     <h3 aria-live="polite" className="text-base font-semibold">{runTitle(run)}</h3>
     {current ? <Facts now={now} row={current} project={project} /> : <p role="status">

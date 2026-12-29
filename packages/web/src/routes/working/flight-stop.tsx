@@ -57,7 +57,10 @@ export function useFlightStop({ run, address, title, action, read, updating }: S
       if (allowed) await action.stop()
       else if (fresh) toast('This task can no longer be stopped.', { tone: 'danger' })
     } catch (error) {
-      if (!controller.signal.aborted) toast(formatApiError(error), { tone: 'danger' })
+      if (!controller.signal.aborted) {
+        setQuestion(undefined)
+        toast(formatApiError(error), { tone: 'danger' })
+      }
     } finally {
       check.current = null
       setChecking(false)

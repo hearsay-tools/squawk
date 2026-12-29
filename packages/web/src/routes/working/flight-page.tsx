@@ -109,17 +109,16 @@ function Notices({ props, notice }: { props: FlightPageProps; notice: string | u
   )
 }
 
-function incompleteRead({ pending, failed, unread, data }: FlightPageProps) {
-  return data.offline || pending || failed || unread.length > 0 || data.loading || (data.availability === 'available' && data.activity.isError)
+function waitingForPage({ pending, failed, data }: FlightPageProps) {
+  return data.offline || pending || failed || data.loading || (data.availability === 'available' && data.activity.isError)
 }
 
 /** An absent task is conclusive only for a project we could read in full. */
-function projectKnown({ pending, failed, data, unreadIds, truncated, projectId }: FlightPageProps, id: string) {
-  if (pending || failed || data.loading || (data.availability === 'available' && data.activity.isError)) return false
-  if ((projectId !== null && projectId !== id) || unreadIds?.includes(id) || truncated?.includes(id)) return false
-  if (!data.snapshot) return true
-  const project = data.snapshot.projects.find(item => item.projectId === id)
-  return Boolean(project?.loaded && !project.unavailable)
+function projectKnown(props: FlightPageProps, id: string) {
+  if (waitingForPage(props) || props.unreadIds?.includes(id) || props.truncated?.includes(id)) return false
+  const project = props.data.snapshot?.projects.find(item => item.projectId === id)
+  // A complete workspace snapshot includes even unloaded projects. A missing one has left.
+  return !project || (project.loaded && !project.unavailable)
 }
 
 export function FlightPage(props: FlightPageProps) {
@@ -129,7 +128,7 @@ export function FlightPage(props: FlightPageProps) {
   const visible = props.visible.filter(row => !grouped || (!row.global?.hostId && group.members.has(row.key)))
   const { snapshot } = data
   const local = all.filter(row => !row.global?.hostId)
-  const incomplete = incompleteRead(props)
+  const incomplete = waitingForPage(props) || props.unread.length > 0
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
   const notice = flightNotice(data, unread.length > 0)
   // An unread project does not remove known workers from the other projects.
@@ -166,17 +165,16 @@ function GroupChip({ group, count }: { group: FlightPageProps['group']; count: n
 function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible: Flight[]; wide: boolean }) {
   const { all, group, data } = props
   const grouped = group.members.size > 0
-  const incomplete = incompleteRead(props)
+  const incomplete = waitingForPage(props) || props.unread.length > 0
   const { activity, snapshot } = data
   const now = useServerNow(snapshot?.generatedAt, activity.dataUpdatedAt, all)
   const keys = new Set(visible.map(row => row.key))
-  const flights = data.offline ? all.map(row => ({ ...row, live: undefined })) : all
-  const ordered = flightRows(flights, now)
+  const ordered = flightRows(all, now)
   const rows = ordered.filter(row => keys.has(row.key))
   const selection = useFlightSelection(ordered, rows, wide)
   const groupReady = [...group.members].every(key => projectKnown(props, key.slice(0, key.lastIndexOf('/'))))
   const count = grouped && groupReady ? all.filter(row => !row.global?.hostId && group.members.has(row.key)).length : undefined
-  const showEmpty = grouped ? groupReady : !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
+  const showEmpty = grouped ? groupReady : !data.offline && !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
   return <>
     {grouped && <GroupChip group={group} count={count} />}
     <div className="flex items-start gap-6">

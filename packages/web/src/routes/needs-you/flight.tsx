@@ -1,7 +1,7 @@
 import { compactDuration } from '@/lib/format'
 import { useNow } from '@/lib/use-now'
 import { toGlobalTasks } from '@/lib/global-tasks'
-import { flightRows, projectFlights, workspaceFlights, type Flight } from '../working/flight-model'
+import { flightRows, projectFlights, type Flight } from '../working/flight-model'
 import { useFlightData } from '../working/use-flight-data'
 import { useServerNow } from '../working/use-server-now'
 import type { Project } from './calm'
@@ -39,7 +39,7 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const data = useFlightData(workspace ? { kind: 'workspace' } : { kind: 'project', projectId: project?.id ?? 'default' })
   const live = data.snapshot?.projects
   const all = workspace
-    ? workspaceFlights(toGlobalTasks(projects.flatMap(p => p.runs.map(run => ({ ...run, projectId: p.id }))), []), live)
+    ? data.workspace(toGlobalTasks(projects.flatMap(p => p.runs.map(run => ({ ...run, projectId: p.id }))), []))
     : project ? projectFlights(project.id, project.runs, live?.find(item => item.projectId === project.id)) : []
   const now = useServerNow(data.snapshot?.generatedAt, data.activity.dataUpdatedAt, all)
   const rows = flightRows(all, now)
@@ -50,5 +50,5 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const at = first ? deadline(first, clock) : Infinity
   // Tower qualifies duplicate titles by identity. The workspace join copied the summaries.
   const next = first && projects.find(p => p.id === first.projectId)?.runs.find(run => run.id === first.run.id)
-  return { rows, now, dial: data.dial, running: rows.length - holding.length, holding: holding.length, next, at }
+  return { rows, now, dial: data.dial, offline: data.offline, running: rows.length - holding.length, holding: holding.length, next, at }
 }

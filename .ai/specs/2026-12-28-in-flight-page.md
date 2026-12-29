@@ -168,6 +168,7 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Queued | None | Holding, "queued" and its place in the queue, with no time | The outer ring |
 | Finished parent with a live worker | Any | Holding, waits for workers | The outer ring |
 | Any, live data not available | Not known | Title and state only, in the order the tasks started | Not drawn; In flight says why, Tower keeps its counts |
+| Server connection lost | Not known | “Last known tasks in flight”. Keep the selection, group and draft with attachments. Show stored facts only and mark the lock “Last known”. A failed send keeps the draft. Stop still needs a fresh read. | Hide the scope, live details and group count until activity answers again. |
 
 ## Removed rule text
 

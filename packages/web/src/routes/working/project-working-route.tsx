@@ -14,6 +14,12 @@ import { flightGroup } from './flight-group'
 import { FlightPage } from './flight-page'
 import { useFlightData } from './use-flight-data'
 
+function projectRead(data: ReturnType<typeof useFlightData>, projectId: string, name: string) {
+  const project = data.snapshot?.projects[0]
+  if (data.snapshot && (!project?.loaded || project.unavailable)) return { unread: [name], unreadIds: [projectId] }
+  return { unread: [], unreadIds: [] }
+}
+
 export function ProjectWorkingRoute() {
   const scopeId = queryScope()
   const activeId = useActiveProjectId()
@@ -38,14 +44,13 @@ export function ProjectWorkingRoute() {
   const roots = all.map(row => row.run)
   const matches = new Set(filterRuns(roots, query))
   const visible = all.filter(row => matches.has(row.run) && matchesOrigin(row.run, origin))
-  const unread = data.snapshot && (!project?.loaded || project.unavailable) ? [name] : []
   const group = flightGroup(...url)
   const retry = () => {
     void runs.refetch()
     if (data.availability === 'available') void data.activity.refetch()
   }
   return (
-    <FlightPage group={group} projectId={projectId} name={name} newTaskProject={projectId} data={data} all={all} visible={visible} unread={unread}
+    <FlightPage group={group} projectId={projectId} name={name} newTaskProject={projectId} data={data} all={all} visible={visible} {...projectRead(data, projectId, name)}
       pending={runs.isPending} failed={runs.isError} retry={retry} filtered={query.trim() !== '' || origin !== 'all'} clear={() => { group.show([]); setQuery(''); setOrigin('all') }}>
       <TaskControlStrip query={query} onQueryChange={setQuery} searchPlaceholder={tasksSearchPlaceholder(desktop)} searchLabel="Search working tasks"
         origin={origin} originCounts={originCounts(roots, 'active', taskFilters)} taskFilters={taskFilters} originsKnown={originsKnown} onOriginChange={setOrigin} />

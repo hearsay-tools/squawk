@@ -61,15 +61,16 @@ function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<str
 }
 
 /** Host indexes omit workers. Only an actual open child can add its parent to the index count. */
-export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = []): (Flight & { global: GlobalTask })[] {
+export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = [],
+  { membershipOnly = false } = {}): (Flight & { global: GlobalTask })[] {
   const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
-  const positions = workspaceQueues(tasks, live)
+  const positions = membershipOnly ? undefined : workspaceQueues(tasks, live)
   return tasks.flatMap(global => {
     const { run } = global
     const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
     if (!isWorkingRoot(run, task?.workers.some(worker => isOpenWorkerStatus(worker.status)))) return []
     const id = scope(global)
-    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: task, position: positions.get(id)?.get(run.id) }]
+    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: membershipOnly ? undefined : task, position: positions?.get(id)?.get(run.id) }]
   })
 }
 

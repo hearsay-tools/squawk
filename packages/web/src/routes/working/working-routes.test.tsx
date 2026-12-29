@@ -153,24 +153,26 @@ function renderWorking(
   if (health !== 'pending') seedHealthCapabilities(client, health)
   const routes = (
     <Routes>
-      <Route path="/working" element={<ServerOfflineContext.Provider value={offline}><WorkspaceWorkingRoute /></ServerOfflineContext.Provider>} />
+      <Route path="/working" element={<WorkspaceWorkingRoute />} />
       <Route path="/p/:projectId/working" element={<ScopedWorking />} />
       <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
     </Routes>
   )
-  const view = render(
+  const tree = (lost: boolean) => <ServerOfflineContext.Provider value={lost}>
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[pathname]}>
         {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  </ServerOfflineContext.Provider>
+  const view = render(tree(offline),
     zeroCount ? { wrapper: ({ children }) => (
       <StationPageContext.Provider value={{ data: stationData([]), unread: false, incomplete: false, scopeName: null, otherHosts: null }}>
         {children}
       </StationPageContext.Provider>
     ) } : {},
   )
-  return { ...view, client }
+  return { ...view, client, setOffline: (lost: boolean) => view.rerender(tree(lost)) }
 }
 
 const SCOPE = 'In flight scope'
@@ -610,6 +612,43 @@ describe('In flight scope and group address', () => {
     expect(screen.getByRole('button', { name: 'Show all tasks' }).textContent).not.toContain('0 tasks')
     expect(screen.queryByText('No matching tasks')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each(['/working?flight=removed/gone', '/p/alpha/working?flight=gamma/g1'])(
+    'counts an absent or out-of-scope project as empty: %s', async entry => {
+      serve()
+      renderWorking(entry)
+      await screen.findByText('No matching tasks')
+      expect(screen.getByText('0 tasks of a group')).toBeTruthy()
+    },
+  )
+
+  it('keeps selection and the group but withholds all live facts until a new snapshot arrives', async () => {
+    pageWidth(1440)
+    serve()
+    const { client, setOffline } = renderWorking('/working?flight=alpha/a1')
+    const mark = await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    fireEvent.click(mark)
+    const lock = screen.getByRole('region', { name: 'Lock' })
+    expect(within(lock).getByText('Open requests')).toBeTruthy()
+    const key = activityQueryKey({ kind: 'workspace' })
+    const updatedAt = client.getQueryState(key)!.dataUpdatedAt
+    for (const lost of [true, false]) {
+      setOffline(lost)
+      expect(lock.textContent).toContain(lost ? 'Last known: Running' : 'Running')
+      expect(screen.getByText('Task group')).toBeTruthy()
+      expect(screen.getByText('State')).toBeTruthy()
+      expect(screen.queryByText('No matching tasks')).toBeNull()
+      expect(lock.textContent).not.toMatch(/Open requests|Last output|Workers|No stage/)
+      expect(document.querySelector('[data-slot="flight-stage"], [data-slot="flight-dial"]')).toBeNull()
+      expect(document.querySelector('[data-flight-key="alpha/a1"][aria-current="true"]')).toBeTruthy()
+    }
+    expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
+    client.setQueryData(key, SNAPSHOT, { updatedAt: updatedAt + 1 })
+    await screen.findByText('1 task of a group')
+    expect(within(lock).getByText('Open requests')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
   })
 
   it.each(['alpha', 'beta', 'eps', 'delta'])('keeps an unknown group uncounted even with readable rows (%s)', async id => {

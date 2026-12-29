@@ -6,6 +6,7 @@ import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/car
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { ServerOfflineContext } from '@/api/server-connection'
 import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
@@ -334,6 +335,29 @@ describe('Tower scope', () => {
     act(() => vi.advanceTimersByTime(3 * 60_000))
     expect(next()).toBeUndefined()
     expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
+  })
+
+  it('keeps last known counts and Next without a scope until activity catches up', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
+    const runs = [runningTask(1), waitingTask(12, { waitingOn: {
+      kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:12:00Z',
+    } })]
+    const draw = (offline: boolean) => <MemoryRouter><ServerOfflineContext.Provider value={offline}>
+      <NeedsYouPage workspace projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />
+    </ServerOfflineContext.Provider></MemoryRouter>
+    live(match(runs))
+    const view = render(draw(true))
+    expect(screen.getByText('Last known')).toBeTruthy()
+    expectInFlight(1, 1)
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 12, in 12m')
+    expect(dotsOf('running')).toHaveLength(0)
+    view.rerender(draw(false))
+    expect(screen.queryByText('Last known')).toBeNull()
+    expect(dotsOf('running')).toHaveLength(0)
+    activity.mockReturnValue({ data: snapshot(match(runs)), dataUpdatedAt: 1 })
+    view.rerender(draw(false))
+    expect(dotsOf('running')).toHaveLength(1)
   })
 
   it('keeps the task code on Next for duplicate titles on All projects', () => {

@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { ApiError } from '@/api/client'
+import { useServerOffline } from '@/api/server-connection'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { asksQuestion } from '@open-mercato/cezar-api-client/contract/waits'
 import { BesideProjectScope } from '@/api/project-scope-context'
@@ -38,11 +40,32 @@ function MessageField(props: {
   </>
 }
 
+/** Only a transport failure can extend a confirmed read. A cache entry from before
+ * this lock opened, a different id or a server refusal never authorizes the field. */
+function useConfirmedRun(detail: ReturnType<typeof useProjectRun>, id: string) {
+  const offline = useServerOffline()
+  const { data, isFetchedAfterMount, isSuccess, error, refetch } = detail
+  const confirmed = useRef<ApiRun | undefined>(undefined)
+  const lostRead = useRef<Error | null>(null)
+  const matched = isFetchedAfterMount && data?.id === id
+  const unreachable = error instanceof ApiError && error.status === 0
+  useLayoutEffect(() => {
+    if (!matched || (error && !unreachable)) confirmed.current = undefined
+    else if (isSuccess) confirmed.current = data
+    if (offline && unreachable) lostRead.current = error
+    else if (error !== lostRead.current) lostRead.current = null
+    else if (!offline && error) void refetch({ cancelRefetch: false })
+  }, [data, error, isSuccess, matched, offline, refetch, unreachable])
+  if (!matched) return undefined
+  if (isSuccess) return data
+  return unreachable && (offline || lostRead.current === error) ? confirmed.current : undefined
+}
+
 /** A cached detail is not permission to write. Each new lock needs its own successful read. */
 function TaskDetail({ row }: { row: FlightRow }) {
   const address = { projectId: row.projectId, runId: row.run.id }
   const detail = useProjectRun(address.projectId, address.runId, true, { staleTime: 0, refetchOnMount: 'always' })
-  const run = detail.data
+  const run = useConfirmedRun(detail, address.runId)
   // The summary and the detail can arrive in either order. Like Session, send with the last
   // confirmed record. Keep the editor mounted. One trailing read covers a lost detail event.
   const updating = detail.isSuccess && run?.id === address.runId &&
@@ -54,13 +77,14 @@ function TaskDetail({ row }: { row: FlightRow }) {
     return () => clearTimeout(timer)
   }, [updating, refetch, row.run.status, row.run.archived])
   if (detail.isPending || !detail.isFetchedAfterMount) return <p role="status">Loading task details…</p>
-  if (detail.isError || !run || run.id !== address.runId) {
+  if (!run) {
     return <p role="alert">Could not confirm task details. <Button variant="outline" size="sm" onClick={() => void detail.refetch()}>Retry</Button></p>
   }
   return <BesideProjectScope projectId={address.projectId}>
     <MessageField run={run} address={address} title={runTitle(row.run)} updating={updating} read={async () => {
       const result = await refetch()
-      return result.isSuccess ? result.data : undefined
+      if (result.isError) throw result.error
+      return result.data
     }} />
   </BesideProjectScope>
 }
