@@ -349,6 +349,32 @@ describe('Tower scope', () => {
     expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
   })
 
+  it.each([-5, 5])('counts Next to the server wake with a browser offset of %i minutes', offset => {
+    vi.useFakeTimers()
+    const generatedAt = '2026-12-17T10:30:00.000Z'
+    vi.setSystemTime(Date.parse(generatedAt) + offset * 60_000)
+    const runs = [
+      waitingTask(2, { waitingOn: { kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:40:00Z' } }),
+      waitingTask(3, { waitingOn: { kind: WAIT_KIND.timer, waitId: '833ab160-c878-410c-949a-0175fcfb1625', at: '2026-12-17T10:40:01.500Z' } }),
+    ]
+    activity.mockReturnValue({ data: { ...snapshot(match(runs)), generatedAt }, dataUpdatedAt: Date.now() })
+    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
+    const next = () => screen.getByText('Next').nextElementSibling?.textContent
+    expect(next()).toBe('Task 2, in 10m')
+    act(() => vi.advanceTimersByTime(9 * 60_000 + 1000))
+    expect(next()).toBe('Task 2, in 59s')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(next()).toBe('Task 2, in 58s')
+    act(() => vi.advanceTimersByTime(57_000))
+    expect(next()).toBe('Task 2, in 1s')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(next()).toBe('Task 3, in 2s')
+    act(() => vi.advanceTimersByTime(500))
+    expect(next()).toBe('Task 3, in 1s')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(screen.queryByText('Next')).toBeNull()
+  })
+
   it('keeps last known counts and Next without a scope until activity catches up', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
