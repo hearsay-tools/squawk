@@ -368,7 +368,7 @@ beforeEach(() => {
   openSessionActivity(browser)
   // The recovered run asks Next step. At 1,440 px only Task and Branch sit under the
   // question. Fold it to restore the full facts before measuring the history anchor.
-  browser.click('[data-slot="column-panel"] [data-slot="action-header"] button')
+  browser.click('[data-slot="column-panel"] [data-action="decision-fold"]')
   browser.waitForFunction(`document.querySelector('[data-slot="run-activity-workspace"]') !== null &&
     !/^(Running|Queued)/.test(document.querySelector('[data-slot="run-header"] [data-slot="pill"]')?.textContent ?? 'Running')`)
   waitUntilCockpitIdle()

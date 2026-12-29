@@ -182,7 +182,7 @@ describe('the pending question in the column', () => {
   it('opens the folded decision from the jump pill and focuses the options beyond a long context', () => {
     openTask(1440, 900)
     showColumn()
-    browser.click(`${COLUMN} [data-slot="action-header"] button`)
+    browser.click(`${COLUMN} [data-action="decision-fold"]`)
     browser.waitForFunction(`document.querySelector('[data-card-row]') !== null`)
     scrollAwayFromTail()
     browser.click(PILL)
