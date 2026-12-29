@@ -14,6 +14,12 @@ vi.mock('./hosts', async importOriginal => ({ ...await importOriginal<typeof imp
   useActiveHostStatus: () => wire.remote ? { hostId: 'desk', hostLabel: 'Desk', offline: true, state: 'unreachable' } : null,
 }))
 
+function delayedHealth() {
+  let resolve!: (health: { version: string }) => void
+  const promise = new Promise<{ version: string }>(done => { resolve = done })
+  return { promise, resolve }
+}
+
 function mount() {
   vi.useFakeTimers()
   wire.source = new EventTarget()
@@ -57,7 +63,7 @@ it('gives server loss priority over remote host loss and restores the host warni
 })
 
 it('detects an outage without any workspace events and ignores late replies after pagehide', async () => {
-  const pending = Promise.withResolvers<unknown>()
+  const pending = delayedHealth()
   wire.health.mockRejectedValueOnce(new TypeError('network')).mockReturnValueOnce(pending.promise)
   mount()
   await advance(24_000)
@@ -69,7 +75,7 @@ it('detects an outage without any workspace events and ignores late replies afte
 })
 
 it('bounds a stalled probe and detects another outage after recovery', async () => {
-  const stalled = Promise.withResolvers<unknown>()
+  const stalled = delayedHealth()
   wire.health.mockReturnValueOnce(stalled.promise).mockResolvedValue({ version: '1' })
   mount()
   wire.source.dispatchEvent(new Event('error'))

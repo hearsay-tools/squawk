@@ -722,6 +722,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         everOpened = true
       })
 
+      source.addEventListener('ping', () => report?.current('alive'))
       for (const name of EVENT_NAMES) {
         source.addEventListener(name, (event) => {
           const parsed = parseWorkspaceEvent(name, (event as MessageEvent<string>).data)
@@ -742,7 +743,6 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           // after a reconnect (hearsay-tools/cezarion#2730).
           const lostFrames = (parsed.event.type === 'run-summary' || parsed.event.type === 'run-deleted')
             && seqFence.frame(parsed.event.seq)
-          if (parsed.event.type === 'ping') report?.current('alive')
           if (parsed.event.type === 'ping' && attachmentNeedsReconcile) {
             // #795: the server writes its first ping only AFTER store listeners attach.
             // Open alone may expose headers earlier. This once-per-attachment barrier catches
