@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('yaml');
+const { runInNewContext } = require('node:vm');
 const { readinessState, readinessData } = require('./pr-readiness.testkit.cjs');
 const read = name => yaml.parse(fs.readFileSync(path.join(__dirname, '../workflows', name), 'utf8'));
 
@@ -26,11 +27,26 @@ test('PR Readiness has only trusted default-branch triggers and no repository wr
   assert.deepEqual(job.strategy, { 'fail-fast': false, 'max-parallel': 4,
     matrix: { pr: '${{ fromJSON(needs.discover.outputs.numbers) }}' } });
   assert.equal(discovery.concurrency, undefined, 'each event discovers independently');
-  assert.equal(discovery.if,
-    "(github.event_name != 'pull_request_target' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'pre-pr-review') && " +
-    "(github.event_name != 'workflow_run' || github.event.workflow_run.name == 'Review signal' || " +
-    "github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target')",
-    'skip unrelated labels and non-PR CI without dropping review signals');
+  const guard = discovery.if.replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+  // Missing event objects have empty fields in Actions, even when a guard reads them first.
+  const discovers = (eventName, event) => runInNewContext(guard, {
+    github: { event_name: eventName, event: { label: { name: '' }, workflow_run: { name: '', event: '' }, ...event } },
+  });
+  assert.equal(discovers('workflow_dispatch', { inputs: { pr_number: '7' } }), true);
+  for (const action of w.on.pull_request_target.types) {
+    if (['labeled', 'unlabeled'].includes(action)) {
+      for (const name of ['pre-pr-review', 'unrelated']) {
+        assert.equal(discovers('pull_request_target', { action, label: { name } }), name === 'pre-pr-review', `${action} ${name}`);
+      }
+    } else assert.equal(discovers('pull_request_target', { action }), true, action);
+  }
+  for (const [name, event, expected] of [
+    ['CI', 'pull_request', true], ['CI', 'pull_request_target', true], ['CI', 'push', false],
+    ['CI', 'merge_group', false], ['CI', 'workflow_dispatch', false],
+    ['Review signal', 'pull_request_review', true], ['Review signal', 'pull_request_review_comment', true],
+  ]) {
+    assert.equal(discovers('workflow_run', { action: 'completed', workflow_run: { name, event } }), expected, `${name} ${event}`);
+  }
   assert.deepEqual(discovery.permissions, { contents: 'read', 'pull-requests': 'read', actions: 'read' });
   assert.deepEqual(discovery.outputs, { numbers: '${{ steps.discover.outputs.numbers }}' });
   assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'read', checks: 'read', statuses: 'read' });

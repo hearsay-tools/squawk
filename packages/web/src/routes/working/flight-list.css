@@ -1,0 +1,72 @@
+[data-slot="flight-list"] {
+  container: flight / inline-size;
+}
+
+.flight-grid {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) 9rem 8rem;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 8px;
+  min-block-size: 32px;
+}
+
+[data-slot="flight-list"][data-dense="false"] li.flight-grid {
+  min-block-size: 56px;
+}
+
+.flight-grid > [data-slot="flight-last"] {
+  grid-column: 4;
+}
+
+.flight-grid > :nth-child(3):last-child:is([data-slot="flight-last"]) {
+  grid-column: 3 / -1;
+}
+
+[data-slot="flight-project"] { inline-size: 9rem; }
+
+.flight-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  inline-size: 4rem;
+  block-size: 5px;
+}
+
+.flight-bar > span {
+  border-radius: 2px;
+}
+
+@media (pointer: coarse) {
+  li.flight-grid { min-block-size: 44px; }
+}
+
+@container flight (width < 620px) {
+  .flight-grid {
+    gap: 6px;
+    grid-template-columns: 7px minmax(0, 1fr) 5.5rem 3.25rem;
+    padding-inline: 2px;
+  }
+
+  li.flight-grid:not(:has([data-slot="flight-stage"])) {
+    grid-template-columns: 7px minmax(0, 1fr) 6.5rem 3.25rem;
+  }
+
+  [data-waits="true"] .flight-grid {
+    grid-template-columns: 7px minmax(0, 1fr) 5.5rem max(27%, 4.5rem);
+  }
+
+  li.flight-grid { min-block-size: 44px; }
+  [data-slot="flight-project"] { inline-size: 4.5rem; }
+  .flight-bar { inline-size: 1.75rem; }
+  [data-slot="flight-stage"] { gap: 4px; }
+  .flight-last-prefix { display: none; }
+  .flight-grid > [aria-hidden="true"] { letter-spacing: 0; }
+}
+
+@media (width < 48rem) {
+  :is([data-route="working"], [data-route="global-working"]) [data-slot="page-shell-header-actions"] > [data-slot="page-header-secondary"] {
+    min-inline-size: 0;
+    flex: 1 1 8rem;
+  }
+}

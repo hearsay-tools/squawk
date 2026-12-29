@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AgentBrowser,
@@ -433,25 +433,30 @@ describe('AgentBrowser failure bundles (#408)', () => {
     expect(lastAttachedBrowser()).toBeNull()
   })
 
-  it('the bundle root falls back to .ai/qa/failures under the repo root', () => {
-    configureFailureCapture({ root: undefined })
+  it('the bundle root falls back to .ai/qa/failures under the repo root', ({ onTestFinished }) => {
     const { browser } = open()
+    const root = join(import.meta.dirname, '../../../../.ai/qa/failures')
+    if (mkdirSync(root, { recursive: true })) {
+      onTestFinished(() => {
+        // The disposable spec is gone. Another capture may have claimed or removed the root.
+        try {
+          rmdirSync(root)
+        } catch (error) {
+          const { code } = error as NodeJS.ErrnoException
+          if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') throw error
+        }
+      })
+    }
+    // Reserve a spec of our own: quick-list may hold evidence from a real browser run.
+    using specDir = mkdtempDisposableSync(join(root, 'fallback-'))
     configureFailureCapture({ root: undefined })
+    beginFailureTest({ spec: basename(specDir.path), test: 'pencil shows on hover' })
     let error: unknown
     try {
       browser.waitForFunction('false')
     } catch (caught) {
       error = caught
     }
-    const bundle = bundleFrom(error)
-    expect(bundle).toMatch(/\.ai\/qa\/failures\/quick-list\/pencil-shows-on-hover-\d+$/)
-    // Leave the repo as found: drop this test's spec directory, and the root only when this
-    // test created it (`rmdirSync` refuses a root holding a developer's real bundles).
-    rmSync(join(bundle, '..'), { recursive: true, force: true })
-    try {
-      rmdirSync(join(bundle, '..', '..'))
-    } catch {
-      /* not empty: real bundles live here */
-    }
+    expect(bundleFrom(error)).toBe(join(specDir.path, 'pencil-shows-on-hover-1'))
   })
 })

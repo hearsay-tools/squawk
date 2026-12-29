@@ -30,13 +30,12 @@ function deadline({ run }: RadarTask, now: number) {
   return at > now ? at : Infinity
 }
 
-type Countdown = { at: number; title?: string }
+type Countdown = { at: number; title: string }
 
 function countdown({ at, title }: Countdown, now: number) {
   const seconds = Math.ceil((at - now) / 1000)
   if (!(seconds > 0)) return null
   const left = `in ${seconds < 60 ? `${seconds}s` : compactDuration(seconds)}`
-  if (title === undefined) return left
   return <div>
     <dt>Next</dt>
     <dd className="flex min-w-0"><span className="truncate">{title}</span><span className="shrink-0">, {left}</span></dd>
@@ -57,8 +56,8 @@ function Seconds(props: Countdown) {
 export function useFlight(projects: Project[]) {
   const now = useNow(30_000)
   const { running, holding } = radarTasks(projects, now)
-  const first = [...holding].sort((a, b) => deadline(a, now) - deadline(b, now)
-    || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt)).slice(0, 3)
-  const at = first[0] ? deadline(first[0], now) : Infinity
-  return { running, holding, first, at }
+  const [next] = [...holding].sort((a, b) => deadline(a, now) - deadline(b, now)
+    || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt))
+  const at = next ? deadline(next, now) : Infinity
+  return { running, holding, next, at }
 }

@@ -4,10 +4,10 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIVITY_READ_MS, UNEXPECTED_ACTIVITY, activityQueryKey, useActivityLive, type ActivityScope } from './activity-live'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
-import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
+import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL, RENEW_MS } from './live-protocol'
 import { createQueryClient } from './query-client'
 import { setApiTransport, type ApiTransport } from './transport'
-import { run } from '@/routes/activity/activity.testkit'
+import { run } from '@/routes/working/activity.testkit'
 
 class Worker {
   static all: Worker[] = []
@@ -76,8 +76,16 @@ describe('useActivityLive', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(title()).toBe('pushed')
-    // No recurring HTTP read rides along with a working topic.
-    await act(async () => { await vi.advanceTimersByTimeAsync(3 * ACTIVITY_READ_MS) })
+    // A failed HTTP backstop cannot blank a good frame: there is no poll while the topic works.
+    refusal = { status: 500, error: 'unavailable' }
+    await act(async () => {
+      for (let elapsed = 0; elapsed < 60_000; elapsed += RENEW_MS) {
+        await vi.advanceTimersByTimeAsync(RENEW_MS)
+        worker.port.onmessage?.({ data: { type: 'alive', version: LIVE_PROTOCOL, epoch: synced(worker).epoch } })
+      }
+    })
+    expect(hook.result.current.isError).toBe(false)
+    expect(title()).toBe('pushed')
     expect(reads()).toHaveLength(1)
 
     hook.unmount()

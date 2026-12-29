@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { dismissWithEscape } from './contrast'
+import { createDeliveryControl } from '../../cezar/scripts/mock-delivery-control.mjs'
+import { dismissWithEscape, focusWithKeyboard } from './contrast'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
@@ -19,6 +20,8 @@ let remoteOrigin: string
 let sharedProjectId: string
 let downFile: string
 let browser: AgentBrowser
+const held = 'In flight remote fixture'
+let control: ReturnType<typeof createDeliveryControl>
 
 /** A finished task that the user has read, so its row is in the table. */
 async function createReadRun(origin: string, projectId: string, task: string): Promise<string> {
@@ -50,7 +53,8 @@ beforeAll(async () => {
   mkdirSync(remoteData, { recursive: true })
   initFixtureGitRepo(mainRepo, 'Local Shared App')
 
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
+  control = createDeliveryControl(root, { kind: 'hold-response', match: held })
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_MOCK_DELIVERY_CONTROL: control.path, HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-application-with-long-project-name')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Remote Shared App')
@@ -93,6 +97,32 @@ afterAll(async () => {
 })
 
 describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
+  it('opens a remote In flight row on its own host with the mouse or Tab and Enter', async () => {
+    const created = await fetch(`${remoteOrigin}/api/v1/p/${sharedProjectId}/runs`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: held, workflow: 'quick-task' }),
+    })
+    expect(created.status).toBe(201)
+    const { id } = await created.json() as { id: string }
+    const row = `[data-slot="flight-row"][data-run-id="${id}"]`
+    const path = `/h/remote-b/p/${sharedProjectId}/tasks/${id}`
+    try {
+      await pollFor(() => control.held() || undefined, () => 'remote task did not reach its held turn')
+      for (const keyboard of [false, true]) {
+        browser.goto(`${mainOrigin}/working?host=remote-b`)
+        browser.waitForFunction(`document.querySelector('${row} [data-slot="flight-last"]')?.textContent === 'Running'`)
+        expect(browser.text('[data-slot="flight-list"] h2')).toMatch(/^On other hosts · 1$/i)
+        expect(browser.count(`${row} [data-slot="flight-stage"]`)).toBe(0)
+        if (keyboard) {
+          focusWithKeyboard(browser, `${row} a`)
+          browser.press('Enter')
+        } else browser.click(`${row} [data-slot="flight-last"]`)
+        browser.waitForFunction(`location.pathname === '${path}' && document.querySelector('[data-slot="run-header"]') !== null`)
+      }
+    } finally {
+      control.release()
+    }
+  })
+
   it('merges local and remote tasks sharing projectId, isolates bulk actions by host, and reflects stale/live transitions', async () => {
     const localRunId = await createReadRun(mainOrigin, sharedProjectId, 'mock:cezar-done Local shared task')
     const remoteRunId = await createReadRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')

@@ -11,12 +11,12 @@ import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeE
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { closeSheet, GROUND_SHEET, GROUND_TAB, groundRow, openGroundSheet, openSwitchSheet, SWITCH_SHEET, waitForSheetGone } from './phone-sheets.testkit'
-import { pathShown } from './route-shown'
+import { pathShown, urlShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
  * #621: the phone's tab bar, Ground sheet, New task button and pushed task screen, against its own
- * fixture server so the opt-in Automations view can be switched on without touching
+ * fixture server so the Automations view can be switched on without touching
  * the shared env. Asserts what only a browser can: that every view is still reachable from the tab
  * bar or the Ground sheet, real 44px geometry, the pushed
  * screen's chrome and its way back, and AA text contrast in both themes.
@@ -40,7 +40,6 @@ let project: string
 let server: ChildProcess
 let browser: AgentBrowser
 let forge = false
-let automations = false
 
 const scoped = (path: string) => `/p/${project}${path}`
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -69,13 +68,7 @@ beforeAll(async () => {
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
-  // Which views this server actually offers decides which rows the bar and the sheet must show:
-  // Automations needs its flag (a schedule needs no forge); GitHub needs the forge.
-  const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as {
-    capabilities: { automations: boolean }
-  }
   forge = (await bootProjectForge(base))?.kind === 'github'
-  automations = health.capabilities.automations
   browser = AgentBrowser.open(`mobile-tab-bar-${process.pid}`)
 }, 60_000)
 
@@ -109,7 +102,63 @@ function undersized(selector: string): unknown {
 const mobileVariants = contrastQaVariants.filter((variant) => variant.viewport.width === 360 && variant.density === 'comfortable')
 
 describe('mobile tab bar, Ground sheet and pushed task screen', () => {
-  it('walks every view from the tab bar and the Ground sheet', () => {
+  it('opens Intake over a read result and returns to Hangar by history and by swipe', async () => {
+    expect(forge).toBe(true)
+    browser.setViewport(390, 844)
+    await browser.enableTouch()
+    openList()
+    const intake = scoped('/github')
+    const hangar = scoped('/finished')
+    const row = `[data-slot="hangar-read-row"][data-run-id="${RUN_ID}"]`
+    const hint = `document.querySelector('[data-slot="station-swipe"]')`
+    for (const control of ['title', 'menu']) {
+      const selector = `${row} [data-task-control="${control}"]`
+      browser.waitForFunction(`document.querySelector('${selector}') !== null`)
+      browser.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'center' })`)
+      const { x, y } = waitForSettledSample<{ x: number; y: number }>(browser, `(() => {
+        const el = document.querySelector('${selector}')
+        if (!el) return null
+        const r = el.getBoundingClientRect(), x = Math.min(355, r.left + r.width / 2), y = r.top + r.height / 2
+        return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+      })()`, value => value !== null, selector)
+      const held = await browser.touchDrag([{ x, y }, { x: x - 45, y }, { x: x - 110, y }], {
+        whileDown: `${hint}?.hasAttribute('data-past') && { name: ${hint}.textContent, path: location.pathname }`,
+      })
+      expect(held).toEqual({ name: 'Intake', path: hangar })
+      pathShown(browser, intake)
+      expect(browser.count('[role="menu"]')).toBe(0)
+      if (control === 'title') browser.evaluate('history.back()')
+      else await browser.touchDrag([{ x: 180, y: 460 }, { x: 220, y: 460 }, { x: 320, y: 460 }])
+      pathShown(browser, hangar)
+      browser.waitForFunction(`document.querySelector('${row}') !== null`)
+    }
+  })
+
+  it('scrolls the Intake filters both ways without swiping back to Hangar', async () => {
+    browser.setViewport(390, 844)
+    await browser.enableTouch()
+    browser.goto(`${base}${scoped('/github')}`)
+    const strip = `document.querySelector('[data-slot="gh-filter-pills"]')`
+    const y = browser.waitForStable<number>(`(() => {
+      const filters = ${strip}
+      if (!filters || filters.scrollWidth <= filters.clientWidth) return null
+      const r = filters.getBoundingClientRect(), y = r.top + r.height / 2
+      return filters.contains(document.elementFromPoint(195, y)) ? y : null
+    })()`, { holdMs: 150, failure: 'No visible scrolling strip of issue filters' })
+    const points = [280, 220, 160, 100].map(x => ({ x, y }))
+    await browser.touchDrag(points)
+    const offset = waitForSettledSample<number>(browser, `${strip}.scrollLeft`)
+    expect(offset).toBeGreaterThan(0)
+    await browser.touchDrag(points.reverse())
+    expect(waitForSettledSample<number>(browser, `${strip}.scrollLeft`)).toBeLessThan(offset)
+    urlShown(browser, scoped('/github'))
+  })
+
+  it('walks every view from the tab bar and the Ground sheet', async () => {
+    // This fixture enables Automations. Health and Ground must both report it.
+    const health = await fetch(`${base}/api/v1/health`).then(response => response.json())
+    expect(health).toMatchObject({ capabilities: { automations: true } })
+
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
 
@@ -129,10 +178,10 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
       expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="${to}"]')?.getAttribute('aria-current')`)).toBe('page')
     }
 
-    // Ground: every other page once, in its two groups. Automations only with its flag.
+    // Ground: every other page once, in its two groups.
     const rows = [
       { to: scoped('/git'), route: 'repo-git' },
-      ...(automations ? [{ to: scoped('/automations'), route: 'automations' }] : []),
+      { to: scoped('/automations'), route: 'automations' },
       { to: scoped('/skills'), route: 'skills' },
       { to: scoped('/workflows'), route: 'workflows' },
       { to: scoped('/reports'), route: 'reports' },

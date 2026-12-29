@@ -11,7 +11,7 @@ import { effectiveDotLimit, RUNNING_SLOTS } from './tower-scope'
 import { duplicateTitles, TowerDuplicates } from './tower-titles'
 import { useFlight } from './flight'
 import { TowerSide } from './tower-side'
-import { Calm, type Project } from './calm'
+import { BackToTask, type Project } from './calm'
 import { DecisionList, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
 
@@ -95,19 +95,18 @@ function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete
     if (item) setAnswered({ projectId: item.projectId, runId: item.group.run.id })
     selection.resolve(key, recurring)
   }
-  const calm = !selection.visible.length && !selection.stale
+  const calm = complete && !selection.visible.length && !selection.stale
   const end = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
   }, [calm, selection.focus, selection.open])
-  return <div className="tower-columns" data-calm={calm}>
-    <div className="flex min-w-0 flex-col gap-3">
-      {calm && complete ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">
-        <Calm projects={projects} flight={flight} answered={answered} />
-      </div> : null}
+  return <div className="tower-columns" data-calm={calm}
+    {...(calm ? { ref: end, tabIndex: -1, role: 'region', 'aria-label': 'No remaining decisions' } : {})}>
+    {!calm ? <div className="flex min-w-0 flex-col gap-3">
       <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
-    </div>
-    {complete ? <TowerSide calm={calm} projects={projects} workspace={workspace} flight={flight} dotLimit={dotLimit} /> : null}
+    </div> : null}
+    {complete ? <TowerSide projects={projects} workspace={workspace} flight={flight} dotLimit={dotLimit}
+      calm={calm ? <BackToTask projects={projects} answered={answered} /> : null} /> : null}
   </div>
 }
 

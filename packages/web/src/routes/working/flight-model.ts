@@ -1,0 +1,133 @@
+import type { RunSummary } from '@open-mercato/cezar-api-client'
+import type { ActivityProject, ActivityRun, ActivityWait } from '@open-mercato/cezar-api-client/contract/activity'
+import { formatPrWatchSnapshotFacts } from '@open-mercato/cezar-api-client/contract/ci-wait'
+import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
+
+import { compactDuration } from '@/lib/format'
+import { projectFilterValue, type GlobalTask } from '@/lib/global-tasks'
+import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
+import { runStatusPresentation } from '@/lib/status-semantics'
+import { queuePositions } from '@/lib/task-groups'
+import { isWorkingRoot, workingRoots } from '@/lib/working-run'
+import { clockOf } from '@/routes/activity/activity-format'
+
+export const FLIGHT_GROUPS = ['Running', 'Holding', 'On other hosts'] as const
+
+export interface Flight {
+  key: string
+  projectId: string
+  run: RunSummary
+  global?: GlobalTask
+  live: ActivityRun | undefined
+  position: number | undefined
+}
+
+function liveTasks(project: ActivityProject | undefined) {
+  return new Map(project?.loaded && !project.unavailable ? project.tasks.map(task => [task.runId, task]) : [])
+}
+
+/** A project list already includes workers. An older Activity frame must not resurrect one. */
+export function projectFlights(projectId: string, runs: readonly RunSummary[], project: ActivityProject | undefined): Flight[] {
+  const live = liveTasks(project)
+  const positions = queuePositions(runs)
+  return workingRoots(runs).map(run => ({
+    key: `${projectId}/${run.id}`, projectId, run, live: live.get(run.id), position: positions.get(run.id),
+  }))
+}
+
+const scope = (task: GlobalTask) => projectFilterValue(task.run.projectId, task.hostId)
+
+function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<string, ActivityRun>>) {
+  const queues = new Map<string, Pick<RunSummary, 'id' | 'archived' | 'status' | 'createdAt'>[]>()
+  for (const { run, hostId } of tasks) {
+    if (hostId || run.status !== 'queued') continue
+    const queue = queues.get(run.projectId) ?? []
+    queue.push(run)
+    queues.set(run.projectId, queue)
+  }
+  for (const [id, queue] of queues) {
+    for (const root of live.get(id)?.values() ?? []) {
+      for (const { runId, status, createdAt } of root.workers) {
+        if (status === 'queued' && createdAt) queue.push({ id: runId, status, createdAt, archived: false })
+      }
+    }
+  }
+  return new Map(Array.from(queues, ([id, group]) => [id, queuePositions(group)]))
+}
+
+/** Host indexes omit workers. Only an actual open child can add its parent to the index count. */
+export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = []): (Flight & { global: GlobalTask })[] {
+  const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
+  const positions = workspaceQueues(tasks, live)
+  return tasks.flatMap(global => {
+    const { run } = global
+    const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
+    if (!isWorkingRoot(run, task?.workers.some(worker => isOpenWorkerStatus(worker.status)))) return []
+    const id = scope(global)
+    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: task, position: positions.get(id)?.get(run.id) }]
+  })
+}
+
+function matchingWait({ run, live }: Flight): ActivityWait | undefined {
+  const wait = live?.wait
+  const summary = run.waitingOn
+  if (!wait || !summary || wait.kind !== summary.kind) return undefined
+  if (summary.kind === 'pr' && wait.kind === 'pr' && summary.prNumber !== wait.detail.number) return undefined
+  if (summary.kind === 'timer' && wait.kind === 'timer' && summary.at !== wait.detail.wakeAt) return undefined
+  return wait
+}
+
+function stateLabel({ run, position, live }: Flight, wait: ActivityWait | undefined): string {
+  if (run.status === 'running') return runStatusPresentation(run).label
+  if (run.status === 'queued') return live && position !== undefined ? `Queued · #${position}` : 'Queued'
+  if (run.status !== 'waiting') return 'Waiting for workers'
+  const summary = run.waitingOn
+  if (summary?.kind === 'workers' && summary.replies) return 'Waiting for reply'
+  if (summary?.kind === 'timer') return `Timer · ${clockOf(summary.at)}`
+  const { label } = runStatusPresentation(run)
+  if (summary?.kind !== 'pr') return label
+  const facts = wait?.kind === 'pr' ? formatPrWatchSnapshotFacts(wait.detail, { includeChecks: true }) : []
+  const pr = label.includes('PR #') ? label : `${label} · PR #${summary.prNumber}`
+  return [pr, run.pendingFinish && PENDING_FINISH_LABEL, ...facts].filter(Boolean).join(' · ')
+}
+
+function holdStart({ run, live }: Flight, wait: ActivityWait | undefined) {
+  if (!live) return Infinity
+  if (wait && 'since' in wait) return Date.parse(wait.since)
+  if (run.status === 'queued') return Date.parse(run.createdAt)
+  if (run.status !== 'waiting' && run.finishedAt) return Date.parse(run.finishedAt)
+  return live.lastOutputAt ? Date.parse(live.lastOutputAt) : Infinity
+}
+
+function outputAge({ live, run }: Flight, now: number) {
+  const elapsed = live?.lastOutputAt ? now - Date.parse(live.lastOutputAt) : 0
+  const quiet = elapsed >= 60_000
+  const recent = live && (live.lastOutputAt || run.status === 'running') ? 'now' : ''
+  return {
+    age: quiet ? compactDuration(elapsed / 1000) : recent,
+    bold: elapsed >= 600_000,
+    quietSince: quiet ? now - elapsed : Infinity,
+  }
+}
+
+function flightRow(flight: Flight, now: number) {
+  const { run, live, global } = flight
+  const start = Date.parse(run.startedAt ?? run.createdAt)
+  const running = run.status === 'running'
+  const group = global?.hostId ? 'On other hosts' : running ? 'Running' : 'Holding'
+  const { age, bold, quietSince } = outputAge(flight, now)
+  const wait = matchingWait(flight)
+  const order = running ? quietSince : holdStart(flight, wait)
+  const state = stateLabel(flight, wait)
+  const line = running ? live?.outputs?.[0] ?? 'Starting' : state
+  return { ...flight, group, start, order, age, bold, state, line: live ? line : '' } as const
+}
+
+export type FlightRow = ReturnType<typeof flightRow>
+
+/** Infinite order ties fall through to start time, also when the whole snapshot is missing. */
+export function flightRows(flights: readonly Flight[], now: number): FlightRow[] {
+  return flights.map(flight => flightRow(flight, now)).sort((a, b) =>
+    FLIGHT_GROUPS.indexOf(a.group) - FLIGHT_GROUPS.indexOf(b.group)
+    || a.order - b.order || a.start - b.start || a.key.localeCompare(b.key))
+}

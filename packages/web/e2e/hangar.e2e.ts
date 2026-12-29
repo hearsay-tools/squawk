@@ -251,12 +251,19 @@ it('says that nothing is unread after the last action', async () => {
   expect((await fetch(`${origin}/api/v1/p/${project}/runs/${VERIFY}/read`, { method: 'POST' })).ok).toBe(true)
   browser.setViewport(1440, 900)
   browser.goto(`${origin}/p/${project}/finished`)
-  browser.click('[data-slot="mark-all-read"]')
-  // The project list can clear before the workspace index updates the heading.
+  // Every heading that a frame shows above the empty panel.
   const empty = `${column} [role="region"][aria-label="No unread results"]`
-  const title = browser.waitForValue(`document.querySelector('${empty}') ? document.querySelector('${headingSelector}')?.textContent : null`,
-    value => value === 'No unread results')
-  expect(title).toBe('No unread results')
+  browser.evaluate(`(() => {
+    const titles = window.emptyPanelTitles = new Set()
+    const sample = () => {
+      if (document.querySelector('${empty}')) titles.add(document.querySelector('${headingSelector}')?.textContent)
+      requestAnimationFrame(sample)
+    }
+    sample()
+  })()`)
+  browser.click('[data-slot="mark-all-read"]')
+  browser.waitForFunction(`window.emptyPanelTitles.has('No unread results')`)
+  expect(browser.evaluate(`[...window.emptyPanelTitles]`)).toEqual(['No unread results'])
   expect(await seen(EXPORT)).toBeDefined()
   pictures('none-unread')
 }, 90_000)

@@ -2,7 +2,7 @@ import { BoardPage, useStationPageHeading } from '@/components/page-shell'
 
 /** Lightweight route skeleton for both Working routes; independent of the feature chunk. */
 export function ActivityLoading({ route = 'working' }: { route?: 'working' | 'global-working' } = {}) {
-  const header = useStationPageHeading({ station: 'working' })
+  const header = useStationPageHeading({ station: 'working', loadFailed: true })
   return (
     <BoardPage
       route={route}

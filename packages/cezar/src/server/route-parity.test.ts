@@ -165,7 +165,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
 
   /** Assert the three spellings of `path` answer byte-identically. Requests
    *  run sequentially so per-route caches can never race the comparison. */
-  const expectParity = async (path: string, init?: () => RequestInit | undefined): Promise<void> => {
+  const expectParity = async (path: string, expectedStatus?: number, init?: () => RequestInit): Promise<void> => {
     const normalize = path.startsWith('/github')
       ? stripTimestamps
       : path.endsWith('/result')
@@ -173,6 +173,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
         : (body: string): string => body;
     const [a, b, c] = spellings(bootId, path);
     const unprefixed = await answer(a, init?.());
+    if (expectedStatus !== undefined) expect(unprefixed.status, unprefixed.url).toBe(expectedStatus);
     const scoped = await answer(b, init?.());
     const aliased = await answer(c, init?.());
     // Compare against the legacy spelling.
@@ -252,25 +253,25 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
         body: JSON.stringify(body),
         headers: { 'content-type': 'application/json' },
       });
-    // 400: invalid bodies never mutate, so parity can hit them repeatedly.
-    await expectParity('/runs', json('POST', {}));
-    await expectParity('/ui-state', json('PUT', 'nonsense'));
-    await expectParity('/config', json('PUT', { maxParallel: MAX_PARALLEL_MAX + 1 }));
-    await expectParity('/agent-config/no-such-file', json('PUT', { content: '{}', version: null }));
-    await expectParity('/session-context', json('PUT', { content: 7, version: null }));
-    await expectParity('/session-context/preview', json('POST', { content: '', role: 'nobody' }));
-    await expectParity('/workflows/parse', json('POST', { yaml: '' }));
-    // 404: unknown ids.
-    await expectParity('/runs/no-such-run/archive', json('POST', {}));
-    await expectParity('/runs/no-such-run/pin', json('POST', {}));
-    await expectParity('/runs/no-such-run', json('PATCH', { title: 't' }));
-    await expectParity('/workflows/no-such-workflow', () => ({
+    // Invalid bodies and an unknown config file can be retried without mutating state.
+    await expectParity('/runs', 400, json('POST', {}));
+    await expectParity('/ui-state', 400, json('PUT', 'nonsense'));
+    await expectParity('/config', 400, json('PUT', { maxParallel: MAX_PARALLEL_MAX + 1 }));
+    await expectParity('/agent-config/no-such-file', 404, json('PUT', { content: '{}', version: null }));
+    await expectParity('/session-context', 400, json('PUT', { content: 7, version: null }));
+    await expectParity('/session-context/preview', 400, json('POST', { content: '', role: 'nobody' }));
+    await expectParity('/workflows/parse', 400, json('POST', { yaml: '' }));
+    // Unknown ids.
+    await expectParity('/runs/no-such-run/archive', 404, json('POST', {}));
+    await expectParity('/runs/no-such-run/pin', 404, json('POST', {}));
+    await expectParity('/runs/no-such-run', 404, json('PATCH', { title: 't' }));
+    await expectParity('/workflows/no-such-workflow', 404, () => ({
       method: 'DELETE',
     }));
     // Unknown routes return the same response under every project alias.
-    await expectParity('/todos/t1/start', json('POST', {}));
+    await expectParity('/todos/t1/start', 404, json('POST', {}));
     // 200 non-GET without observable side effects (no worktrees exist).
-    await expectParity('/worktrees/reclaim', json('POST', {}));
+    await expectParity('/worktrees/reclaim', 200, json('POST', {}));
   });
 
   it('pins through every boot alias and isolates colliding IDs in another project', async () => {

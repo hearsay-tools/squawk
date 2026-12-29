@@ -219,18 +219,16 @@ it('boots, answers health and tools, completes a task and gates every Activity a
       expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/activity"]'), `${scenario.name}: no Activity tab`).toBe(0)
       browser.setViewport(1440, 900)
 
-      // 4. Working routes: live Activity view when present, or table fallback with zero Activity traffic when absent.
+      // 4. The list survives feature removal, with an explicit notice and zero Activity traffic.
       for (const path of ['/working', `/p/${project}/working`]) {
-        const here = `location.pathname === ${JSON.stringify(path)}`
-        const ready = activity
-          ? `${here} && document.querySelector('[data-route$="working"] h1') !== null && document.querySelector('[data-slot="activity-loading"]') === null`
-          : `${here} && document.querySelector('[data-route$="working"] h1') !== null && document.querySelector('[data-slot="activity-loading"]') === null`
+        const ready = `location.pathname === ${JSON.stringify(path)} && document.querySelector('[data-slot="flight-scope"]') !== null`
         const traffic = await observeActivityTraffic(`${base}${path}`, ready)
         if (activity) {
           // Positive controls: the same probes see the view's HTTP read and its topic subscription.
           expect(traffic.requests.length, `${scenario.name} ${path}: Activity request seen`).toBeGreaterThan(0)
           expect(traffic.topics.length, `${scenario.name} ${path}: Activity subscription seen`).toBeGreaterThan(0)
         } else {
+          expect(browser.text('main')).toContain('Stages and last outputs are missing')
           expect(traffic, `${scenario.name} ${path}: no Activity traffic`).toEqual({ requests: [], topics: [] })
           expect(String(browser.evaluate('document.title')), `${scenario.name} ${path}: title`).toContain('Working')
         }

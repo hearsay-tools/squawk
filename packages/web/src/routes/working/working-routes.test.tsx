@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { activityQueryKey, useActivityLive } from '@/api/activity-live'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { AppShell } from '@/components/app-shell'
+import { ThemeProvider } from '@/components/theme-provider'
+import { bundledNavigation } from '@/test/navigation.testkit'
 import { StationPageContext } from '@/components/shell-contexts'
 import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
@@ -16,7 +19,6 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import {
   ACTIVITY_WAIT_KIND,
-  NOW,
   RUN_STATUS,
   iso,
   project,
@@ -24,7 +26,7 @@ import {
   run,
   snapshot,
   worker,
-} from '@/routes/activity/activity.testkit'
+} from './activity.testkit'
 import { ProjectWorkingRoute } from './project-working-route'
 import { WorkspaceWorkingRoute } from './workspace-working-route'
 
@@ -81,7 +83,8 @@ const SNAPSHOT = snapshot(
 const registryEntry = (id: string) => ({
   id,
   name: id,
-  root: `/home/me/${id}`,
+  root: `/work/${id}`,
+  tags: [`${id}-tag`],
   addedAt: iso(-86_400_000),
   lastOpenedAt: iso(-60_000),
   source: 'local',
@@ -96,14 +99,16 @@ const INDEX_RUNS = [
 function serve({
   body = SNAPSHOT,
   status = 200,
+  pending = false,
   order = ['gamma', 'alpha'],
   capabilities = BUNDLED_FEATURE_CAPABILITIES as object,
-  projectRuns = [] as unknown[],
+  projectRuns = INDEX_RUNS.slice(0, 1) as unknown[],
   indexRuns = INDEX_RUNS as unknown[],
   unread = [] as string[],
 }: {
   body?: unknown
   status?: number
+  pending?: boolean
   order?: string[]
   capabilities?: object
   projectRuns?: unknown[]
@@ -115,6 +120,7 @@ function serve({
     const path = url.pathname
     if (path === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('alpha'), capabilities })
     if (path === '/api/v1/workspace/activity') {
+      if (pending) return new Promise<Response>(() => undefined)
       const id = url.searchParams.get('project')
       return jsonResponse(id ? snapshot(...SNAPSHOT.projects.filter((p) => p.projectId === id)) : body, status)
     }
@@ -142,16 +148,20 @@ function ScopedWorking() {
 
 function renderWorking(
   pathname = '/working',
-  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false } = {},
+  { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false } = {},
 ) {
   if (health !== 'pending') seedHealthCapabilities(client, health)
+  const routes = (
+    <Routes>
+      <Route path="/working" element={<WorkspaceWorkingRoute />} />
+      <Route path="/p/:projectId/working" element={<ScopedWorking />} />
+      <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
+    </Routes>
+  )
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[pathname]}>
-        <Routes>
-          <Route path="/working" element={<WorkspaceWorkingRoute />} />
-          <Route path="/p/:projectId/working" element={<ScopedWorking />} />
-        </Routes>
+        {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
       </MemoryRouter>
     </QueryClientProvider>,
     zeroCount ? { wrapper: ({ children }) => (
@@ -163,12 +173,9 @@ function renderWorking(
   return { ...view, client }
 }
 
-const SCOPE = 'Activity scope'
+const SCOPE = 'In flight scope'
 const header = () => document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')!
 const scopeTrigger = () => within(header()).getByRole('combobox', { name: SCOPE })
-const panelIds = () => Array.from(document.querySelectorAll('[data-slot="activity-panel"]')).map((panel) => panel.getAttribute('data-project'))
-const chip = (label: string) => document.querySelector(`[data-chip="${label}"]`)?.textContent
-
 beforeEach(() => {
   live.topics.length = 0
   live.reads.length = 0
@@ -193,7 +200,7 @@ describe('Working routes — Activity capability gate & graceful degradation (he
   it.each(VIEWS)('$name: does not give an all-clear when the working list fails', async ({ entry }) => {
     serve({ status: 500 })
     renderWorking(entry, { zeroCount: true })
-    expect(await screen.findByText(/Could not load activity:/)).toBeTruthy()
+    expect(await screen.findByText(/Could not load live data/)).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
   })
 
@@ -205,7 +212,7 @@ describe('Working routes — Activity capability gate & graceful degradation (he
     expect(live).toEqual({ topics: [], reads: [] })
   })
 
-  it.each(VIEWS)('$name: renders Working table fallback with ZERO Activity HTTP/WS traffic when capabilities.activity is absent', async ({ name, entry }) => {
+  it.each(VIEWS)('$name: keeps list rows and names missing details with ZERO Activity HTTP/WS traffic when capabilities.activity is absent', async ({ name, entry }) => {
     serve({
       capabilities: WITHOUT_ACTIVITY,
       projectRuns: [summaryOf({ id: 'a1', title: 'Porting upstream SSE', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a1', createdAt: iso(-10_000), tokensUsed: 0, archived: false, steps: [] } as never)],
@@ -213,7 +220,9 @@ describe('Working routes — Activity capability gate & graceful degradation (he
     renderWorking(entry, { health: WITHOUT_ACTIVITY })
     expect(await screen.findByRole('heading', { level: 1, name: /^Working/ })).toBeTruthy()
     expect(await screen.findByText('Porting upstream SSE')).toBeTruthy()
-    expect(document.querySelector('[data-slot="working-table-fallback"]')).not.toBeNull()
+    expect(screen.getByText(/Stages and last outputs are missing/)).toBeTruthy()
+    expect(screen.queryByText('No stage')).toBeNull()
+    expect(document.querySelector('[data-slot="flight-row"]')).not.toBeNull()
     expect(activityRequests()).toEqual([])
     expect(live.topics.filter((t) => t.startsWith('activity:'))).toEqual([])
     expect(live.reads.filter((p) => p.includes('/workspace/activity'))).toEqual([])
@@ -226,132 +235,106 @@ describe('Working routes — Activity capability gate & graceful degradation (he
   it('reads project Working through useActivityLive with project scope and workspace Working with workspace scope', async () => {
     serve()
     renderWorking('/p/alpha/working')
-    expect(await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Porting upstream SSE' })).toBeTruthy()
     expect(vi.mocked(useActivityLive).mock.calls.some(([scope, enabled]) => scope.kind === 'project' && scope.projectId === 'alpha' && enabled === true)).toBe(true)
 
     cleanup()
     vi.mocked(useActivityLive).mockClear()
     renderWorking('/working')
-    expect(await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Adding verdict schema' })).toBeTruthy()
     expect(vi.mocked(useActivityLive).mock.calls.some(([scope, enabled]) => scope.kind === 'workspace' && enabled === true)).toBe(true)
   })
 })
 
-describe('ProjectWorkingRoute', () => {
-  it('renders live Activity rows, pulse, wait flow, and narrows live rows via search', async () => {
-    const tasks = [
-      run({
-        runId: 'a',
-        title: 'Porting upstream SSE',
-        status: RUN_STATUS.waiting,
-        rung: 'waiting-on-workers',
-        wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-1_000), detail: { owed: 1, total: 1, settled: 0, replies: true, recipientRunIds: ['b'] } },
-      }),
-      run({ runId: 'b', title: 'Implementing worker spawn', workers: [worker({ runId: 'w' })] }),
-      run({ runId: 'd', title: 'Update waits docs', status: RUN_STATUS.queued, rung: 'queued' }),
-    ]
-    const projSnap = snapshot(project({ projectId: 'cezarion', name: 'cezarion', inReview: 3, tasks, requests: [request({ senderRunId: 'a', recipientRunId: 'b' })] }))
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(projSnap)
-      if (url.pathname.endsWith('/run-summaries')) {
-        return jsonResponse([
-          summaryOf({ id: 'a', title: 'Porting upstream SSE', status: RUN_STATUS.waiting, createdAt: iso(-5_000), workflow: 'quick-task', task: 'a', tokensUsed: 0, archived: false, steps: [] } as never),
-          summaryOf({ id: 'b', title: 'Implementing worker spawn', status: RUN_STATUS.running, createdAt: iso(-4_000), workflow: 'quick-task', task: 'b', tokensUsed: 0, archived: false, steps: [] } as never),
-          summaryOf({ id: 'd', title: 'Update waits docs', status: RUN_STATUS.queued, createdAt: iso(-3_000), workflow: 'quick-task', task: 'd', tokensUsed: 0, archived: false, steps: [] } as never),
-        ])
-      }
-      if (url.pathname === '/api/v1/projects') return jsonResponse({ projects: [registryEntry('cezarion')], bootProject: 'cezarion', projectsDir: '~/projects' })
-      return jsonResponse({ ...makeHealthResponse('cezarion'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
-    })
-
-    renderWorking('/p/cezarion/working')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
-    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('In flight · cezarion')
-    expect(await screen.findByRole('heading', { level: 3, name: 'Implementing worker spawn' })).toBeTruthy()
-    expect(chip('Waiting outside')).toBe('1Waiting outside')
-    expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
-    expect(chip('Needs review')).toBe('3 need review')
-    expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/p/cezarion/needs-you')
-    expect(document.querySelector('[data-activity-card="d"]')).not.toBeNull()
-
-    // Searching narrows the live Working rows and Waiting outside section.
-    fireEvent.change(screen.getByLabelText('Search working tasks'), { target: { value: 'waits docs' } })
-    await waitFor(() => expect(document.querySelector('[data-activity-card="b"]')).toBeNull())
-    expect(document.querySelector('[data-activity-card="d"]')).not.toBeNull()
+describe('In flight reads', () => {
+  it('names an unread project even with no working rows and never announces an empty page', async () => {
+    serve({ body: snapshot(), indexRuns: [], unread: ['alpha'] })
+    renderWorking('/working', { zeroCount: true })
+    await screen.findByText('Could not read 1 project: alpha')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Working')
+    expect(screen.queryByText('No tasks running or holding')).toBeNull()
+    expect(await screen.findByText(/Some stages and last outputs are missing/)).toBeTruthy()
   })
 
-  it('shows the headline of a new report on its live row without a reload or a request per row', async () => {
-    const at = (offset: number, reportHeadline?: string) => ({
-      ...snapshot(project({ projectId: 'alpha', tasks: [run({ runId: 'a', title: 'Porting upstream SSE', ...(reportHeadline ? { reportHeadline } : {}) }), run({ runId: 'b', title: 'Silent task' })] })),
-      generatedAt: iso(offset),
-    })
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(at(0))
-      if (url.pathname.endsWith('/run-summaries')) return jsonResponse([])
-      return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
-    })
-    const { client } = renderWorking('/p/alpha/working')
-    expect(await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeTruthy()
-    const headlines = () => Array.from(document.querySelectorAll('[data-slot="task-report-headline"]')).map((line) => [line.closest('[data-activity-card]')?.getAttribute('data-activity-card'), line.textContent])
-    expect(headlines()).toEqual([])
-
-    for (const [index, headline] of ['Half done', 'All done'].entries()) {
-      act(() => { client.setQueryData(activityQueryKey({ kind: 'project', projectId: 'alpha' }), at(1_000 * (index + 1), headline)) })
-      await waitFor(() => expect(headlines()).toEqual([['a', headline]]))
-    }
-    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs/'))).toEqual([])
+  it('keeps new summaries in place while their first topic entries are in transit', async () => {
+    serve({ body: snapshot(project({ projectId: 'gamma', tasks: [G1] }), project({ projectId: 'alpha' })) })
+    const { client } = renderWorking('/working')
+    await screen.findByText('gamma · Starting')
+    const title = screen.getByText(A1.title)
+    expect(screen.queryByText(/are missing/)).toBeNull()
+    act(() => { client.setQueryData(activityQueryKey({ kind: 'workspace' }), snapshot(project({ projectId: 'alpha', tasks: [A1] }), project({ projectId: 'gamma', tasks: [G1] }))) })
+    await screen.findByText('alpha · Starting')
+    expect(screen.getByText(A1.title)).toBe(title)
+    expect(screen.queryByText(/are missing/)).toBeNull()
   })
 
-  it('recovers when a removed project snapshot is later replaced', async () => {
-    const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-    const clockText = () => /\d{2}:\d{2}:\d{2}/.exec(document.querySelector('[data-slot="activity-clock"]')?.getAttribute('title') ?? '')?.[0]
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse({ error: 'unknown project: alpha' }, 404)
-      if (url.pathname.endsWith('/run-summaries')) return jsonResponse([])
-      return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
-    })
-    const { client } = renderWorking('/p/alpha/working')
-    expect(await screen.findByText('unknown project: alpha')).toBeTruthy()
+  it('distinguishes loading from missing data and keeps the summaries visible', async () => {
+    serve({ pending: true })
+    renderWorking('/working', { zeroCount: true })
+    expect(await screen.findByText('Adding verdict schema')).toBeTruthy()
+    expect(screen.getByText(/Loading stages/)).toBeTruthy()
+    expect(screen.queryByText(/are missing/)).toBeNull()
+    expect(screen.queryByText('Nothing in flight')).toBeNull()
+  })
 
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/workspace/activity') {
-        return jsonResponse(snapshot(project({ projectId: 'alpha', tasks: [run({ runId: 'a', title: 'Porting upstream SSE' })] })))
-      }
-      return jsonResponse([])
-    })
-    await act(async () => {
-      await client.refetchQueries({ queryKey: activityQueryKey({ kind: 'project', projectId: 'alpha' }) })
-    })
-    expect(await screen.findByText('Porting upstream SSE')).toBeTruthy()
-    const clockNear = (at: number) => [-1_000, 0, 1_000].map((d) => CLOCK.format(at + d))
-    expect(clockNear(NOW)).toContain(clockText())
+  it('applies new output without a reload or one request per row, then removes stale details on a failed read', async () => {
+    serve()
+    const { client } = renderWorking('/p/alpha/working')
+    await screen.findByText('Starting')
+    const key = activityQueryKey({ kind: 'project', projectId: 'alpha' })
+    act(() => { client.setQueryData(key, snapshot(project({ projectId: 'alpha', tasks: [{ ...A1, outputs: ['Checking types'] }] }))) })
+    expect(await screen.findByText('Checking types')).toBeTruthy()
+    expect(activityRequests()).toHaveLength(1)
+    serve({ status: 500 })
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    expect(await screen.findByText(/Live updates stopped/)).toBeTruthy()
+    expect(screen.queryByText('Checking types')).toBeNull()
+    expect(screen.getByText(A1.title)).toBeTruthy()
+  })
+
+  it('names a removed project and recovers when its next read succeeds', async () => {
+    serve({ status: 404 })
+    const { client } = renderWorking('/p/alpha/working', { zeroCount: true })
+    expect(await screen.findByText('Could not read 1 project: alpha')).toBeTruthy()
+    expect(screen.queryByText('Nothing in flight')).toBeNull()
+    serve()
+    await act(async () => { await client.refetchQueries({ queryKey: activityQueryKey({ kind: 'project', projectId: 'alpha' }) }) })
+    expect(await screen.findByText('Starting')).toBeTruthy()
+    expect(screen.queryByText(/Could not read/)).toBeNull()
+  })
+
+  it('searches project branches from the list rather than the live snapshot', async () => {
+    serve({ projectRuns: [{ ...INDEX_RUNS[0], branch: 'feat/sse' }, INDEX_RUNS[1]] })
+    renderWorking('/p/alpha/working?q=feat%2Fsse')
+    await screen.findByText(A1.title)
+    expect(screen.queryByText(G1.title)).toBeNull()
+  })
+
+  it('filters a project by URL, ignores retired columns, and clears the empty search', async () => {
+    serve()
+    renderWorking('/p/alpha/working?q=missing&columns=tokens')
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByText(A1.title)).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
   })
 })
 
 describe('WorkspaceWorkingRoute', () => {
-  it('navigates between All projects (/working) and a project (/p/:id/working) via ScopeSwitch, groups by project, and shows notice panels + idle line', async () => {
+  it('filters by tag and project without hiding project read failures', async () => {
     serve()
-    renderWorking('/working')
-    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
+    renderWorking('/working?tag=alpha-tag&project=alpha')
+    await screen.findByText(A1.title)
+    expect(screen.queryByText(G1.title)).toBeNull()
+    expect(await screen.findByText('Could not read 2 projects: beta, eps')).toBeTruthy()
+  })
+
+  it('switches projects, names every unread project and ignores a retired grouping', async () => {
+    serve()
+    renderWorking('/working?group=project')
+    await screen.findByText('Adding verdict schema')
+    expect(await screen.findByText('Could not read 2 projects: beta, eps')).toBeTruthy()
     expect(within(header()).getByText('In flight · All projects')).toBeTruthy()
-    await waitFor(() => expect(panelIds()).toEqual(['beta', 'eps']))
-
-    const idle = await screen.findByText(/more projects have no active work/)
-    expect(idle.textContent).toBe('2 more projects have no active work: delta, zeta')
-    expect(within(idle).getByRole('link', { name: 'delta' }).getAttribute('href')).toBe('/p/delta/working')
-    expect(within(document.querySelector('[data-slot="activity-panel"][data-project="beta"]') as HTMLElement).getByRole('link', { name: 'Open project →' }).getAttribute('href')).toBe('/p/beta/needs-you')
-
-    const toggle = screen.getByRole('button', { name: 'Group by project' })
-    fireEvent.click(toggle)
-    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'))
-    const workingGroups = Array.from(document.querySelectorAll('[data-slot="activity-working"] [data-slot="activity-project-group"]')).map((el) => el.getAttribute('data-project'))
-    expect(workingGroups).toEqual(['gamma', 'alpha'])
-
+    expect(screen.queryByRole('button', { name: 'Group by project' })).toBeNull()
     // ScopeSwitch navigates to /p/alpha/working and back to /working
     expect(selectedValue(scopeTrigger())).toBe('')
     await waitFor(async () => expect(await optionValues(SCOPE)).toContain('alpha'))
@@ -365,13 +348,13 @@ describe('WorkspaceWorkingRoute', () => {
   it('narrows workspace live Working rows via search and keeps unread project notices visible', async () => {
     serve({ unread: ['beta', 'unlisted-proj'] })
     renderWorking('/working')
-    await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
-    expect(screen.getByRole('heading', { level: 3, name: 'Adding verdict schema' })).toBeTruthy()
+    await screen.findByRole('link', { name: 'Porting upstream SSE' })
+    expect(screen.getByRole('link', { name: 'Adding verdict schema' })).toBeTruthy()
     expect(document.querySelector('[data-slot="workspace-unread-notice"]')?.textContent).toContain('unlisted-proj')
 
     fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'verdict' } })
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeNull())
-    expect(screen.getByRole('heading', { level: 3, name: 'Adding verdict schema' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Porting upstream SSE' })).toBeNull())
+    expect(screen.getByRole('link', { name: 'Adding verdict schema' })).toBeTruthy()
   })
 
   it('excludes review, failed, and human-waiting Activity roots from /working?group=status and origin counts while keeping completed parents with live workers (B4)', async () => {
@@ -495,8 +478,9 @@ describe('WorkspaceWorkingRoute', () => {
     })
 
     renderWorking('/p/alpha/working', { health: 'pending' })
-    expect(await screen.findByRole('heading', { level: 3, name: 'Active worker run' })).toBeTruthy()
-    expect(document.querySelector('[data-slot="origin-filter"] [data-origin="all"]')?.textContent).toContain('2')
+    expect(await screen.findByRole('link', { name: 'Active worker run' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="origin-filter"] [data-origin="all"]')?.textContent).toContain('1')
+    expect(screen.queryByText('Done parent with live child')).toBeNull()
   })
 
   it('ignores an unregistered URL origin filter on project Working once health answers', async () => {
@@ -507,15 +491,15 @@ describe('WorkspaceWorkingRoute', () => {
     })
     // Health has no registered plugin taskFilters (automations removed): ?origin=automations falls back to 'all'.
     renderWorking('/p/alpha/working?origin=automations', { health: 'pending' })
-    expect(await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Porting upstream SSE' })).toBeTruthy()
   })
 
-  it('groups remote host working rows by project when /working?group=project is active', async () => {
+  it('keeps host links and their projects without grouping or counting other hosts', async () => {
     const remoteAlpha = { ...registryEntry('r-alpha'), name: 'Remote Alpha' }
     const remoteBeta = { ...registryEntry('r-beta'), name: 'Remote Beta' }
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(SNAPSHOT)
+      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(snapshot(...SNAPSHOT.projects.filter(item => item.loaded && !item.unavailable)))
       if (url.pathname === '/api/v1/projects') {
         return jsonResponse({ projects: [registryEntry('alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
       }
@@ -541,7 +525,7 @@ describe('WorkspaceWorkingRoute', () => {
           hosts: [{ id: 'h1', label: 'Build Box', state: 'connected', loaded: true, stale: false, truncated: [], referenceStatuses: {} }],
           runs: [
             { ...summaryOf({ id: 'ra-1', title: 'Remote alpha job', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a', createdAt: iso(-5_000), tokensUsed: 0, archived: false, steps: [] } as never), hostId: 'h1', projectId: 'r-alpha' },
-            { ...summaryOf({ id: 'rb-1', title: 'Remote beta job', status: RUN_STATUS.running, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never), hostId: 'h1', projectId: 'r-beta' },
+            { ...summaryOf({ id: 'rb-1', title: 'Remote beta job', status: RUN_STATUS.done, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never), hostId: 'h1', projectId: 'r-beta' },
           ],
           generation: 'g1',
           eventSeq: 1,
@@ -552,16 +536,54 @@ describe('WorkspaceWorkingRoute', () => {
       return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES, cockpitTaskFilters: [] })
     })
 
-    renderWorking('/working?group=project')
+    renderWorking('/working?group=project', { shell: true })
     expect(await screen.findByText('Remote alpha job')).toBeTruthy()
-    expect(await screen.findByText('Remote beta job')).toBeTruthy()
-    const remoteLinks = Array.from(
-      document.querySelectorAll('[data-slot="working-table-fallback"] [data-slot="task-group"] [data-slot="group-project-link"]'),
-    )
-    expect(remoteLinks.map((el) => el.textContent)).toEqual(['Remote Alpha', 'Remote Beta'])
-    expect(remoteLinks.map((el) => el.getAttribute('href'))).toEqual([
-      '/h/h1/p/r-alpha/working',
-      '/h/h1/p/r-beta/working',
-    ])
+    expect(screen.queryByText('Remote beta job')).toBeNull()
+    expect(screen.getByText('Build Box · Remote Alpha')).toBeTruthy()
+    expect(screen.getByText('On other hosts · 1')).toBeTruthy()
+    expect(screen.getByText('Remote alpha job').getAttribute('href')).toBe('/h/h1/p/r-alpha/tasks/ra-1')
+    expectCounts(2)
+  })
+})
+
+function expectCounts(count: number) {
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(`${count} tasks in flight`)
+  expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe(String(count))
+}
+
+describe('Workspace count lifecycle', () => {
+  it('clears the workspace count on switching to a project', async () => {
+    serve({ body: snapshot(project({ projectId: 'alpha', tasks: [A1] })), indexRuns: INDEX_RUNS.slice(0, 1) })
+    renderWorking('/working', { shell: true })
+    await screen.findByText('1 task in flight')
+    await openOptions(scopeTrigger())
+    fireEvent.keyDown(screen.getByRole('option', { name: 'alpha' }), { key: 'Enter' })
+    await screen.findByText('In flight · alpha')
+    expectCounts(2)
+  })
+
+  it('counts live parents through filters and partial reads; restores the index on a failed read and on exit', async () => {
+    const parent = { ...A1, runId: 'parent', title: 'Finished root', status: RUN_STATUS.done, workers: [worker()] }
+    const body = snapshot(project({ projectId: 'alpha', tasks: [A1, parent] }), project({ projectId: 'gamma', tasks: [G1] }))
+    serve({ body, indexRuns: [...INDEX_RUNS, { ...INDEX_RUNS[0], id: parent.runId, title: parent.title, status: parent.status }] })
+    const { client } = renderWorking('/working?project=alpha', { shell: true })
+    await screen.findByText(parent.title)
+    expectCounts(3)
+    fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'Porting' } })
+    await waitFor(() => expect(screen.queryByText(parent.title)).toBeNull())
+    expectCounts(3)
+    const key = activityQueryKey({ kind: 'workspace' })
+    act(() => { client.setQueryData(key, snapshot(...body.projects, project({ name: 'Unread', loaded: false }))) })
+    await screen.findByText(/Could not read 1 project: Unread/)
+    expectCounts(3)
+    serve({ status: 500 })
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    await screen.findByText(/Live updates stopped/)
+    expectCounts(2)
+    act(() => { client.setQueryData(key, body) })
+    await waitFor(() => expectCounts(3))
+    fireEvent.click(screen.getByText(A1.title))
+    await screen.findByText('Task thread')
+    expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('2')
   })
 })

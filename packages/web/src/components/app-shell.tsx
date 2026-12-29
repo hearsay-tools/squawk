@@ -2,7 +2,7 @@ import * as React from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { SessionLayoutOwnerContext, StationPageContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, StationPageContext, WorkspaceFlightCountContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { DesktopBar } from '@/components/desktop-bar'
@@ -179,7 +179,7 @@ function useScrollArrival(mainRef: React.RefObject<HTMLElement | null>, pathname
 export function AppShell(props: AppShellProps) {
   const {
     children, taskList, taskStation = null, navPending, banner, hasProjects = true,
-    hostLive, stationData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH, newTaskForm,
+    hostLive, stationData: baseData, countsUnread = false, projectSwitch = NO_PROJECT_SWITCH, newTaskForm,
   } = props
   const covered = useNewTaskPanelCovers()
   const { pathname, search } = useLocation()
@@ -202,6 +202,11 @@ export function AppShell(props: AppShellProps) {
   useScrollArrival(mainRef, pathname, desktop, gitRepositoryView)
 
   const switchPanel = { nav: nav.projects, currentProjectId: nav.currentProjectId, ...projectSwitch }
+  const [workspaceFlightCount, publishFlightCount] = React.useState<number>()
+  const stationData = React.useMemo(() => {
+    if (!nav.workspace || !baseData || workspaceFlightCount === undefined) return baseData
+    return { ...baseData, counts: { ...baseData.counts, inMotion: workspaceFlightCount } }
+  }, [nav.workspace, baseData, workspaceFlightCount])
   const stationContext = React.useMemo(() => ({
     data: stationData,
     unread: countsUnread,
@@ -253,9 +258,12 @@ export function AppShell(props: AppShellProps) {
               </div>
             ) : null}
 
-            {/* Phone only: pull to refresh, and the left-edge swipe back. Before
+            {/* Phone only: pull to refresh, station swipe and edge back. Before
                 `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
-            <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack} />
+            <ShellGestures
+              mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack}
+              tabs={nav.tabs} activeTo={tabBar ? activeTo : null}
+            />
             <main
               ref={mainRef}
               data-slot="main"
@@ -266,7 +274,9 @@ export function AppShell(props: AppShellProps) {
                   {/* Global settings lists the workspace pages with their counts. */}
                   <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
                     <StationPageContext.Provider value={stationContext}>
-                      {children}
+                      <WorkspaceFlightCountContext.Provider value={publishFlightCount}>
+                        {children}
+                      </WorkspaceFlightCountContext.Provider>
                     </StationPageContext.Provider>
                   </WorkspaceNavCountsContext.Provider>
                 </MobileRunBarSlotContext.Provider>

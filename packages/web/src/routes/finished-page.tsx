@@ -120,7 +120,7 @@ function Hangar({ source, heading, markAll, setSettled }: ViewProps & { setSettl
               {scopeReady ? <HangarViewLink source={source} /> : <span data-slot="archive-link-placeholder" aria-busy="true" className="w-24" />}
             </div>
             <ReadControls source={source} />
-            {ready && (rows.length ? <ReadResults source={source} desktop={desktop} /> : <EmptyResults source={source} />)}
+            {ready && (rows.length ? <ReadResults source={source} /> : <EmptyResults source={source} />)}
             <ResultCount source={source} />
             {source.afterList}
           </section>
@@ -387,7 +387,6 @@ function FinishedRows({
       showCost={metrics.cost}
       allowRename={list.desktop && source.rename !== undefined}
       onQuickArchive={actions.archive}
-      onSwipeArchive={actions.archive}
       onArchive={actions.setArchived}
       onSetRead={actions.setRead}
       busy={actions.busy}

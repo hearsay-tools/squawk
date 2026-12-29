@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { dismissWithEscape } from './contrast'
+import { clickStartTask } from './control-ready'
 import { BAR_NEW_TASK, NEW_TASK_PANEL as panel, waitForBar } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { openItemPanel, openSourceMenu, PANEL_PROMPT as prompt, waitForPanel as waitForPanelOf, waitForPanelPrompt } from './new-task-panel.testkit'
@@ -231,10 +232,8 @@ it('Start closes the panel, the page stays, and the notice opens the task', asyn
 }, 90_000)
 
 const openTask = (place: 'header' | 'row') => `[data-action="gh-${place}-view-task"]`
-/** Start refuses while the skills and workflows load. */
 const start = () => {
-  browser.waitForFunction(`document.querySelector('${panel} [data-slot="source-pill"]')?.disabled === false`)
-  browser.click(`${panel} [aria-label="Start task"]`)
+  clickStartTask(browser, panel)
   waitForPanel(false)
 }
 /** The task that the shown item links to. It is running, or it is already over. */

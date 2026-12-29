@@ -39,7 +39,7 @@ async function check({ plugins = [template], fail = {}, error = { status: 1 } } 
   const outcome = await run(plugins, '/squawk.tgz', {
     log: () => {},
     fetch: (folder, { commit }, timeout) => act(folder, `fetch ${commit}`, timeout),
-    npm: async (folder, args, { timeout }) => act(folder, args.join(' ').replace(' --with-deps', ''), timeout),
+    npm: async (folder, args, { timeout }) => act(folder, args.join(' '), timeout),
   }).then(passed => ({ passed }), failure => ({ failure: failure.message }));
   assert.equal(existsSync(root), false, 'the work folder is gone');
   return { calls, ...outcome };

@@ -67,6 +67,12 @@ const pages = [
   { name: 'global', path: () => '/finished', row: () => '[data-slot="global-task-row"]' },
 ]
 
+/** The text of the one row the Automations filter keeps. A row that is not rendered has no text. */
+const automationRowText = (row: string) => browser.waitForValue(
+  `[...document.querySelectorAll('${row}')].map(el => el.innerText)`,
+  (texts: string[]) => texts.length === 1 && texts[0]!.includes('Groups nightly'),
+)[0]
+
 describe('task status groups and origin filter', () => {
   for (const page of pages) for (const width of [360, 1440]) for (const theme of ['light', 'dark']) {
     it(`groups ${page.name} tasks by status and filters by origin at ${width} ${theme}`, () => {
@@ -81,9 +87,9 @@ describe('task status groups and origin filter', () => {
       browser.waitForFunction(`document.querySelector('${chip('automations')}')?.checkVisibility() === true`)
       browser.click(chip('automations'))
       searchShown(browser, search => search.includes('origin=automations'))
-      browser.waitForFunction(`document.querySelectorAll('${results}').length === 1`)
-      expect(browser.text(results)).toContain('Groups nightly')
-      expect(browser.text(results)).not.toContain('Groups done')
+      const result = automationRowText(results)
+      expect(result).toContain('Groups nightly')
+      expect(result).not.toContain('Groups done')
       browser.click(chip('all'))
       searchShown(browser, search => !search.includes('origin='))
       browser.goto(`${baseUrl}${page.path()}?archived=1`)
@@ -114,9 +120,9 @@ describe('task status groups and origin filter', () => {
       searchShown(browser, search => search.includes('origin=automations'))
       // On a phone the list starts under the fold. A row there is in the page, but it has no text until it is in view.
       browser.evaluate(`document.querySelector('${group('Archived')}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-      browser.waitForFunction(`document.querySelector('${group('Archived')}').innerText.includes('Groups nightly')`)
-      expect(browser.text(group('Archived'))).toContain('Groups nightly')
-      expect(browser.text(group('Archived'))).not.toContain('Groups done')
+      const archived = automationRowText(`${group('Archived')} ${page.row(width)}`)
+      expect(archived).toContain('Groups nightly')
+      expect(archived).not.toContain('Groups done')
 
       // Nothing overflows, and the origin chips and group headings are 44px targets on a phone.
       const bounds = waitForSettledSample(browser, `(() => {

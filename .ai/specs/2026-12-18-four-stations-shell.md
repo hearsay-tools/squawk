@@ -26,7 +26,7 @@ The spec fixes the shell, the names and the order of work. It specifies slice 1 
 - **Machine names and routes.** `/needs-you`, `/working`, `/finished` and `/github` keep their paths. The `needs-you` webhook state, `hsq task wait --for attention`, the attention rungs, `ProjectSignal` field names and CLI words do not change. Only labels in the cockpit change.
 - **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout, with two exceptions: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5), and the thread header shows the branch (§6). The page changes of the second mockup set (the Tower focus column, the In flight list beside the scope, the title-first rows on station pages) belong to slices 2 to 4.
 - **The radar with stages (slice 4).** `RunSummary` carries no stage and no time of last output (see Evidence). The radar's two axes need new contract data and a measurement first.
-- **Swipe between stations on the phone (slice 6).** A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes.
+- **Station swipes outside phone station lists.** No swipe on Ground pages, in threads or on the lock card. No amber edge line on the phone.
 - **A fighter-cockpit look.** No head-up overlay, gauges or bezels. Both concept rounds rejected them: they cost space and contrast and compete with the thread text.
 - **New card kinds, new task states, new plugin places.** Plugin navigation items keep their contract (`scope`, `order`, `mobile`).
 
@@ -199,12 +199,18 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 Below 768 px in slice 1:
 
 - The top bar holds the project switch with the elsewhere chip (without the word), search and **New task**. The project switch opens the panel of §4 as a sheet.
-- The tab bar keeps its items and order, with the labels of §3 and the counts of §1: one count at most for each tab. At most five `mobile: 'tab'` items, as `phoneItems` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
+- The tab bar keeps its items and order, with the labels of §3 and the counts of §1: one count at most for each tab. At most five `mobile: 'tab'` items, as `phoneTabs` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
 - The drawer and its left-edge swipe are removed. On a pushed screen the left-edge swipe still goes back.
 - The edge line, the glow and the arrival note are not drawn on the phone. On a list screen the tab bar shows the counts.
 - On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon when other tasks of the project need the user; a tap goes to Tower. The chip counts tasks, not decisions, and does not count the task on the screen.
 - While the keyboard is open, no chip shows, as today: the user is writing.
-- Row swipes do not change.
+
+**Station swipes (slice 6).** On a station list, swipe left for the next visible station in the tab bar or right for the previous one. Use the tab's target and add the same history entry as a tap. Skip plugin tabs and Ground. Do not wrap at either end.
+
+- A single finger starts in the page, more than 24 px from both screen edges. At 10 px of travel on either axis, only a mostly horizontal move starts a swipe. A tie goes to the vertical gesture. The axis stays fixed.
+- Move the page a short distance with the finger. Show only the neighbor's name at that side. Do not load or draw the neighbor before release. With reduced motion show the name without moving the page.
+- Release at 80 px, or flick at least 30 px at 0.5 px/ms or faster, to open the neighbor. Otherwise return to rest. A swipe never activates the control under the finger.
+- The same rule applies over a row, link or decision card. To archive a read result, use **⋯ → Archive**. The task list beside a desktop thread keeps its touch swipe to archive.
 
 ### 8. What slice 1 removes
 
@@ -291,7 +297,7 @@ The times are optional fields. A remote host that does not send them still shows
 | 3 | Hangar (unread results first, read results as a list) and Intake (issues and pull requests, with a link to automations), with title-first rows. New task as a panel beside the page (`new-task`), so an issue stays in view while the user writes. Spec: [Hangar, Intake and the new-task panel](2026-12-27-hangar-intake-new-task.md). | Slice 1 |
 | 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. Spec, with the results of the measurement: [In flight](2026-12-28-in-flight-page.md). | The measurement below, and the contract change of §10: the stage from two sources, the time of the last output and the last output line |
 | 5 | Thread: a 288 px instrument column that fits beside the open task list and the 820 px reading column from 1,404 px, and a decision in its place when one waits, beside the conversation. Spec: [The thread](2026-12-28-thread-page.md). | Slice 1, and the stage of slice 4 for its first part |
-| 6 | Phone: swipe between stations. | One rule for row swipes and station swipes |
+| 6 | Phone: swipe between visible stations, including over rows. Archive from the row menu. | Phone shell and Hangar (slices 1 and 3) |
 
 **The measurement before slice 4.** Render the scope rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many dots collide and from what count the scope must cluster. The list beside the scope finds a named task, so the scope's job is the picture: what is quiet, what is stuck, how the work is spread. Slice 4 starts only with these numbers, with a `stage` on every step of every bundled workflow that has more than one step (§10), and with two counts from real tasks: how long after a change `diffStat` and the check state reach the task summary, and how many running tasks sent a `squawk_report` in their first ten minutes. If the first number is above about 30 s, the derived stage needs its facts pushed, not polled. The list half of the page needs the same new contract data and no measurement.
 
@@ -330,7 +336,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D6 | Order of work | The shell first with pages unchanged except the section lists of §5 and the branch in the thread header, then Tower. The radar waits for a measurement and for data. |
 | D7 | The fighter-cockpit look | Not built (see Out of scope). |
 | D8 | Density | One primary zone for each screen; secondary facts are plain lines or sit behind a row, a hover or the lock. The owner asked for lower density without losing facts on 2026-12-18. |
-| D9 | Phone | Slice 1 keeps the tab bar and replaces the drawer with two sheets. Swipe between stations waits for slice 6. The author's proposal. |
+| D9 | Phone | Slice 1 keeps the tab bar and replaces the drawer with two sheets. For slice 6 the owner chose the station over the row on 2026-12-28: one swipe has one meaning, and the menu keeps Archive. |
 | D10 | The mockups and the code | Where a mockup shows a control the code does not have, the code wins: the first mockup set's `NOTES.md` lists these under "Where the brief and the code differ". A slice that wants such a control specifies it. |
 | D11 | Ease of use first | The owner adopted the twelve refinements of the second mockup set on 2026-12-25, with two corrections: the Hangar count states one fact (§1), and the task list opens by default only where the reading column keeps 820 px (§6). The test for every screen: a person who has never seen the cockpit can say within five seconds what needs them and where to click. |
 | D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
@@ -410,6 +416,22 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Below 768 px, the keyboard is open | No chip | No line, no glow, no note |
 | The counts have not loaded yet | The stations show with no counts | No line; the first loaded count is not an arrival |
 
+### Phone swipe cases
+
+| Case | Result |
+| --- | --- |
+| Left from Tower, In flight or Hangar with GitHub | In flight, Hangar or Intake respectively, in the same project. Back returns to the previous station. |
+| Right from Intake, Hangar or In flight | Hangar, In flight or Tower respectively |
+| All projects, or a project without GitHub | Tower, In flight and Hangar only, in that scope |
+| Right from Tower or left from the last station | Nothing moves or opens |
+| Swipe over a read result | The station wins. Nothing is archived. The row menu still offers **Archive**. In one project, **Undo** restores the task. On **All projects**, restore it from **Archive**. |
+| Short slow drag, browser cancel or second finger | The page returns to rest. No navigation. |
+| Start within 24 px of either edge, in a field or in a horizontal scroller | No station swipe |
+| Vertical first move | Scroll or pull to refresh, never a station swipe |
+| Zoom, open keyboard, sheet, menu or dialog | No station swipe |
+| Ground, a task, another pushed screen or a width of 768 px or more | No station swipe. The pushed screen keeps its edge gesture. |
+| Reduced motion | The name shows and the swipe works without a slide |
+
 ### Panel, key and page cases
 
 Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
@@ -487,3 +509,7 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | This spec at hearsay-tools/squawk#5907, §9: `J` and `K` move in the rows of a station page, from slice 1. | Moved to the slices that change the station pages because of D17. |
 | This spec at hearsay-tools/squawk#5907, §9: Escape is active while the user types in a field. | Kept for an open menu, panel or dialog. Dropped for leaving a Ground page because of D17. |
 | This spec at hearsay-tools/squawk#5907, Plan: four parts, with the bar drawn above the breadcrumb in a dev build only. | Dropped because of D22. The seven parts of the Plan replace them. |
+| This spec before slice 6, Out of scope: "Swipe between stations on the phone (slice 6). A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes." | Moved into §7. D9 supplies the rule that Plan row 6 was waiting for. |
+| This spec before slice 6, §7: "Row swipes do not change." | Dropped because of D9. On a phone the swipe changes stations even over a row. The desktop thread list keeps its swipe. |
+| [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: "Swipe gestures on a phone. They stay as they are." | Kept for slice 3 only. Slice 6 replaces the phone rule in §7 of this spec. |
+| [Mobile guide](../../docs/mobile.md), Gestures: a left swipe on a read result shows Archive and a long swipe archives it. | Dropped for both project and All projects lists because of D9. The row menu keeps **Archive**. In one project, **Undo** restores the task. On **All projects**, restore it from **Archive**. |

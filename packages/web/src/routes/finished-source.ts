@@ -103,7 +103,7 @@ interface FinishedColumns {
 
 /** What a row can do. Keep each callback stable: rows are memoised on their props. */
 export interface TaskRowActions {
-  /** The row's button and the phone card's swipe. Resolving `false` snaps the card back. */
+  /** Archive from the row menu or button. Resolving `false` keeps the row. */
   archive?: ((row: TaskRowModel) => Promise<unknown>) | undefined
   togglePin?: ((row: TaskRowModel, pinned: boolean) => void | Promise<boolean>) | undefined
   /** Archive or restore, from the row's Usage popover. */

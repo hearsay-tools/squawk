@@ -192,7 +192,7 @@ Read more: [Reviewing task files](docs/task-files.md) · [Configuration](docs/co
 Complex tasks do not have to run inside one giant context window:
 
 - **Owned workers:** A task can spawn its own tracked worker tasks — in isolated worktrees or in a shared workspace — on the same or a different runner and model (for example, delegating a parallel fix or a focused code review), wait for them, collect their results, and clean them up.
-- **Task messaging:** Root tasks in the same project can exchange structured requests, replies, and progress updates (`hsq message`). Open requests and live activity appear as a real-time graph in the **Activity** view.
+- **Task messaging:** Root tasks in the same project can exchange structured requests, replies, and progress updates (`hsq message`). The **In flight** list shows live activity and what each task waits for.
 
 Both **Allow Squawk workers** and **Allow task messaging** are on by default and can be toggled per task.
 

@@ -27,6 +27,7 @@ import {
   type ThreadRowAnchor,
   type ThreadRowPosition,
 } from './thread-scroll'
+import { holdScrollTarget, writeVirtualOffset } from './virtual-scroll-target'
 import type {
   ReaderScrollEvent,
   ReaderScrollListener,
@@ -132,17 +133,42 @@ export function useThreadScroll(
   /** virtua's handle while virtualized (VirtualRows fills it), null in flat mode. */
   const virtualizerRef = useRef<VirtualizerHandle | null>(null)
 
-  // EVERY programmatic scroll goes through virtua's handle when virtualized. A raw
-  // `scrollTop` write races virtua's own jump compensation (it also writes scrollTop, from
-  // its internally tracked offset) — observed on the 1,000-row fixture as restores landing
-  // at the bottom. `handle.scrollTo` updates that internal offset first, so the two agree.
-  const setOffset = useCallback((top: number) => {
+  const contentElRef = useRef<HTMLElement | null>(null)
+  /** Cancels the row target held in a virtualized thread. */
+  const cancelHeldTargetRef = useRef<(() => void) | undefined>(undefined)
+  const cancelHeldTarget = useCallback(() => {
+    cancelHeldTargetRef.current?.()
+    cancelHeldTargetRef.current = undefined
+  }, [])
+  useEffect(() => cancelHeldTarget, [cancelHeldTarget])
+
+  const writeOffset = useCallback((top: number) => {
     const scroller = scrollElRef.current
     if (!scroller) return
-    const handle = virtualizerRef.current
-    if (handle) handle.scrollTo(top)
+    if (virtualizerRef.current) writeVirtualOffset(scroller, () => virtualizerRef.current, top)
     else scroller.scrollTop = top
   }, [])
+
+  const setOffset = useCallback((top: number) => {
+    cancelHeldTarget()
+    writeOffset(top)
+  }, [cancelHeldTarget, writeOffset])
+
+  /** Puts a virtual row `offset` px below the scroller's top edge and follows it while rows
+   *  around it are measured. A panel passes no `rowKeys`; its rows keep the index they had. */
+  const holdRow = useCallback((row: { key: string; index: number }, offset: number) => {
+    cancelHeldTarget()
+    const content = contentElRef.current
+    if (!content) return
+    cancelHeldTargetRef.current = holdScrollTarget(content, () => {
+      const scroller = scrollElRef.current
+      const handle = virtualizerRef.current
+      const index = rowKeysRef.current.length > 0 ? rowKeysRef.current.indexOf(row.key) : row.index
+      if (!scroller || !handle || index < 0) return null
+      const start = content.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      return Math.max(0, Math.min(start + handle.getItemOffset(index) - offset, scroller.scrollHeight - scroller.clientHeight))
+    }, writeOffset)
+  }, [cancelHeldTarget, writeOffset])
 
   const toBottom = useCallback(() => {
     const scroller = scrollElRef.current
@@ -159,12 +185,12 @@ export function useThreadScroll(
     if (ask) {
       setOffset(scroller.scrollTop + ask.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset - 12)
     } else if (askIndex >= 0 && virtualizerRef.current) {
-      virtualizerRef.current.scrollToIndex(askIndex, { align: 'start', offset: -inset - 12 })
+      holdRow({ key: rowKeysRef.current[askIndex]!, index: askIndex }, inset + 12)
     } else {
       setOffset(scroller.scrollHeight - scroller.clientHeight)
     }
     setPillVisible(!isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX))
-  }, [setOffset])
+  }, [setOffset, holdRow])
 
   const applyArrival = useCallback(() => {
     const scroller = scrollElRef.current
@@ -210,6 +236,7 @@ export function useThreadScroll(
   const attachContent = useCallback((el: HTMLElement | null) => {
     setContentEl(el)
     if (el) {
+      contentElRef.current = el
       scrollElRef.current = el.closest<HTMLElement>(
         surface === 'panel'
           ? '[data-slot="transcript-viewport"]'
@@ -252,10 +279,11 @@ export function useThreadScroll(
     viewKey: string
   } | null>(null)
   const flatAnchorSettleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const clearFlatAnchorSettle = useCallback(() => {
+  const clearAnchorSettle = useCallback(() => {
+    cancelHeldTarget()
     flatAnchorSettleRef.current = null
     clearTimeout(flatAnchorSettleTimerRef.current)
-  }, [])
+  }, [cancelHeldTarget])
   const previousScrollTopRef = useRef(0)
   const historyRestoreGenerationRef = useRef(0)
 
@@ -292,7 +320,7 @@ export function useThreadScroll(
       historyRestoreGenerationRef.current += 1
       pendingHistoryRestoreRef.current = null
       inFlightHistoryAnchorRef.current = null
-      clearFlatAnchorSettle()
+      clearAnchorSettle()
       jumpingToLatestRef.current = false
       stuckRef.current = false
       askTargetRef.current = false
@@ -302,13 +330,13 @@ export function useThreadScroll(
     return () => {
       if (window.__cezThreadScrollTo === scrollTo) delete window.__cezThreadScrollTo
     }
-  }, [clearFlatAnchorSettle, setOffset])
+  }, [clearAnchorSettle, setOffset])
 
   const alignFlatHistoryAnchor = useCallback((scroller: HTMLElement) => {
     const settle = flatAnchorSettleRef.current
     if (!settle || virtualizerRef.current) return
     if (settle.viewKey !== viewKeyRef.current || settle.generation !== historyRestoreGenerationRef.current) {
-      clearFlatAnchorSettle()
+      clearAnchorSettle()
       return
     }
     const nextTop = threadAnchorScrollTop(
@@ -322,7 +350,7 @@ export function useThreadScroll(
       setOffset(nextTop)
       previousScrollTopRef.current = scroller.scrollTop
     }
-  }, [clearFlatAnchorSettle, measuredRows, setOffset])
+  }, [clearAnchorSettle, measuredRows, setOffset])
 
   const restoreHistoryAnchor = useCallback((anchorIndex: number) => {
     const pending = pendingHistoryRestoreRef.current
@@ -333,19 +361,9 @@ export function useThreadScroll(
     const viewportTop = current.getBoundingClientRect().top
     const key = rowKeysRef.current[anchorIndex]
     const anchor = key !== undefined && pending.anchor ? { key, offset: pending.anchor.offset } : undefined
-    const handle = virtualizerRef.current
-    if (handle && anchor) {
-      clearFlatAnchorSettle()
-      const align = (target: VirtualizerHandle) => target.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.offset })
-      align(handle)
-      // A changed leading key can reset virtua's size cache in a nested layout commit.
-      // Its replacement handle must own the alignment while the new rows are measured.
-      const generation = historyRestoreGenerationRef.current
-      queueMicrotask(() => {
-        const replacement = virtualizerRef.current
-        if (replacement && replacement !== handle && generation === historyRestoreGenerationRef.current &&
-          rowKeysRef.current[anchorIndex] === key) align(replacement)
-      })
+    if (virtualizerRef.current && anchor) {
+      clearAnchorSettle()
+      holdRow({ key: anchor.key, index: anchorIndex }, anchor.offset)
     } else {
       setOffset(threadAnchorScrollTop(
         current.scrollTop,
@@ -363,7 +381,7 @@ export function useThreadScroll(
           generation: historyRestoreGenerationRef.current,
           viewKey: viewKeyRef.current,
         }
-        clearFlatAnchorSettle()
+        clearAnchorSettle()
         flatAnchorSettleRef.current = settle
         flatAnchorSettleTimerRef.current = setTimeout(() => {
           if (flatAnchorSettleRef.current === settle) flatAnchorSettleRef.current = null
@@ -380,7 +398,7 @@ export function useThreadScroll(
         })
       }
     }
-  }, [alignFlatHistoryAnchor, clearFlatAnchorSettle, measuredRows, setOffset])
+  }, [alignFlatHistoryAnchor, clearAnchorSettle, holdRow, measuredRows, setOffset])
 
   const loadOlder = useCallback(() => {
     const scroller = scrollElRef.current
@@ -390,7 +408,7 @@ export function useThreadScroll(
     // as browsing history before the page grows, so ResizeObserver cannot re-pin it to the tail.
     pendingRestoreRef.current = null
     measurementRestoreRef.current = null
-    clearFlatAnchorSettle()
+    clearAnchorSettle()
     jumpingToLatestRef.current = false
     stuckRef.current = false
     loadingOlderRef.current = true
@@ -414,7 +432,7 @@ export function useThreadScroll(
         if (inFlightHistoryAnchorRef.current === inFlight) inFlightHistoryAnchorRef.current = null
       }
     })
-  }, [captureHistorySnapshot, clearFlatAnchorSettle])
+  }, [captureHistorySnapshot, clearAnchorSettle])
 
   useEffect(() => () => {
     clearTimeout(wheelGestureTimerRef.current)
@@ -442,7 +460,7 @@ export function useThreadScroll(
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
     inFlightHistoryAnchorRef.current = null
-    clearFlatAnchorSettle()
+    clearAnchorSettle()
     jumpingToLatestRef.current = false
     stuckRef.current = false
     downIntentAtRef.current = 0
@@ -456,14 +474,13 @@ export function useThreadScroll(
     const revealTarget = (row: HTMLElement, target: HTMLElement) => {
       const scrollerRect = scroller.getBoundingClientRect()
       const targetRect = target.getBoundingClientRect()
-      const handle = virtualizerRef.current
-      if (handle && savedTop === undefined) {
-        // virtua re-applies scrollToIndex's row start while item sizes settle, after this
-        // measurement. Give virtua the target's place inside the row, so its loop keeps the
-        // target in view. A target that fits below the row start keeps the row alignment.
+      if (virtualizerRef.current && savedTop === undefined) {
+        // The held row start is applied again while item sizes settle, after this
+        // measurement. Hold the target's place inside the row instead, so it stays
+        // in view. A target that fits below the row start keeps the row alignment.
         const withinRow = targetRect.top - row.getBoundingClientRect().top
         if (inset + withinRow + targetRect.height > scrollerRect.height) {
-          handle.scrollToIndex(index, { align: 'start', offset: withinRow - inset - 12 })
+          holdRow({ key, index }, inset + 12 - withinRow)
         }
       } else if (targetRect.top < scrollerRect.top + inset || targetRect.bottom > scrollerRect.bottom) {
         setOffset(scroller.scrollTop + targetRect.top - scrollerRect.top - inset - 12)
@@ -480,21 +497,20 @@ export function useThreadScroll(
       pendingFocusRef.current?.disconnect()
       return true
     }
-    const handle = virtualizerRef.current
     if (savedTop !== undefined) setOffset(savedTop)
-    else if (handle) handle.scrollToIndex(index, { align: 'start', ...(inset > 0 ? { offset: -inset } : {}) })
+    else if (virtualizerRef.current) holdRow({ key, index }, inset)
     else {
       const row = findRow()
       if (row) setOffset(scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - inset)
     }
-    // An off-screen virtual row mounts after scrollToIndex. Focus when it exists,
+    // An off-screen virtual row mounts after the scroll. Focus when it exists,
     // not after an assumed number of animation frames.
     if (!focusRow()) {
       pendingFocusRef.current = new MutationObserver(() => { focusRow() })
       pendingFocusRef.current.observe(contentEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
     }
     saveThreadScroll(viewKey, { top: savedTop ?? scroller.scrollTop, atBottom: false })
-  }, [clearFlatAnchorSettle, contentEl, setOffset, viewKey, bumpFocus])
+  }, [clearAnchorSettle, contentEl, setOffset, holdRow, viewKey, bumpFocus])
 
   const jumpToLatest = useCallback((focusTarget?: (root: HTMLElement) => HTMLElement | null | false) => {
     const generation = bumpFocus()
@@ -507,7 +523,7 @@ export function useThreadScroll(
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
     inFlightHistoryAnchorRef.current = null
-    clearFlatAnchorSettle()
+    clearAnchorSettle()
     jumpingToLatestRef.current = true
     stuckRef.current = true
     askTargetRef.current = true
@@ -557,7 +573,7 @@ export function useThreadScroll(
         })
       })
     })
-  }, [clearFlatAnchorSettle, onJumpToLatest, viewKey, toBottom, bumpFocus, ownsFocus, emitReaderScroll])
+  }, [clearAnchorSettle, onJumpToLatest, viewKey, toBottom, bumpFocus, ownsFocus, emitReaderScroll])
 
   const lastRowKey = rowKeys.at(-1)
   const rowCount = rowKeys.length
@@ -565,7 +581,7 @@ export function useThreadScroll(
     historyRestoreGenerationRef.current += 1
     pendingHistoryRestoreRef.current = null
     inFlightHistoryAnchorRef.current = null
-    clearFlatAnchorSettle()
+    clearAnchorSettle()
     jumpingToLatestRef.current = false
     loadingOlderRef.current = false
     if (surface !== 'document') focusGenerationRef.current += 1
@@ -574,7 +590,7 @@ export function useThreadScroll(
       documentFocus.viewKey = viewKey
       documentFocus.generation += 1
     }
-  }, [clearFlatAnchorSettle, viewKey, surface])
+  }, [clearAnchorSettle, viewKey, surface])
   useLayoutEffect(() => {
     const pending = pendingHistoryRestoreRef.current
     if (pending) {
@@ -656,7 +672,7 @@ export function useThreadScroll(
       pendingFocusRef.current?.disconnect()
       pendingRestoreRef.current = null
       measurementRestoreRef.current = null
-      clearFlatAnchorSettle()
+      clearAnchorSettle()
       jumpingToLatestRef.current = false
       stuckRef.current = false
       downIntentAtRef.current = 0 // the LATEST intent wins — an up gesture voids a recent down one
@@ -667,7 +683,7 @@ export function useThreadScroll(
       historyRestoreGenerationRef.current += 1
       pendingHistoryRestoreRef.current = null
       inFlightHistoryAnchorRef.current = null
-      clearFlatAnchorSettle()
+      clearAnchorSettle()
       jumpingToLatestRef.current = false
       downIntentAtRef.current = Date.now()
     }
@@ -882,7 +898,7 @@ export function useThreadScroll(
       scroller.removeEventListener('keydown', onKey)
       observer?.disconnect()
     }
-  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, clearFlatAnchorSettle, ownsMeasurementRestore, bumpFocus, emitReaderScroll, onLayoutResize])
+  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, clearAnchorSettle, ownsMeasurementRestore, bumpFocus, emitReaderScroll, onLayoutResize])
 
   // The task layout renders the run header above this route, and it can mount after the rows.
   // Its height takes room from the transcript, so a late header row must keep the tail in view.

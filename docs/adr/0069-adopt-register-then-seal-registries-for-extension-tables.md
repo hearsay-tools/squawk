@@ -79,9 +79,9 @@ and `createSingleRegistry`. Every process-wide registry follows the same rules:
   `deadline`, `via`, `payload`, optional `result`) carries plugin waits. `computeWaitingOn` ranks
   `plugin` after `process` and before `timer`; `deriveAttention` maps it to `monitoring` with
   `label: waitingOn.summary || 'waiting'` (never `needs-you`), and `deriveTaskState` maps it to
-  `'waiting-other'`; cockpit `packages/web/src/routes/task-thread/activity-waits.tsx` and
-  `packages/web/src/routes/activity/now-box.ts` render `summary` and optional `deadline`, while
-  `packages/web/src/lib/run-row-meta.ts` renders `summary` generically. `wait-engine.ts` delegates watch lifecycle to the registered row,
+  `'waiting-other'`; cockpit `packages/web/src/routes/task-thread/activity-waits.tsx` renders `summary`
+  and optional `deadline`, while `packages/web/src/routes/working/flight-model.ts` and
+  `packages/web/src/lib/run-row-meta.ts` render `summary` generically. `wait-engine.ts` delegates watch lifecycle to the registered row,
   removing its hardcoded `watches` map and `worker` branch.
 - **Workflow step kinds (`workflows/step-kind-registry.ts`, open contract `plugin` step).** Core
   registers `agent` and `check`. `packages/contract/src/workflows.ts` keeps existing `agent`

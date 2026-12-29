@@ -132,6 +132,140 @@ test('a reused PID is reclaimed but a live PID with unknown start identity stays
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+/** Opens a second connection to an existing lease database and takes its write lock. */
+async function lockLeaseDb(root: string, begin: string): Promise<DatabaseSync> {
+  (await acquireTestEnvLease(root)).release();
+  const db = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
+  db.exec(begin);
+  return db;
+}
+
+// EXCLUSIVE also locks out readers, so opening the database fails; IMMEDIATE fails only the claim.
+for (const begin of ['BEGIN IMMEDIATE', 'BEGIN EXCLUSIVE']) {
+  test(`a waiting run takes the lease after another connection ends ${begin}`, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+    try {
+      const other = await lockLeaseDb(root, begin);
+      try {
+        const waiting = acquireTestEnvLease(root);
+        other.exec('COMMIT');
+        await assert.doesNotReject(waiting);
+        const lease = await waiting;
+        await assert.rejects(acquireTestEnvLease(root, { timeoutMs: 20 }), /timed out waiting for test environment held by/);
+        lease.release();
+        assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 0);
+      } finally { other.close(); }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+}
+
+test('a wait on a locked database reports it once and later polls do not block the event loop', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const other = await lockLeaseDb(root, 'BEGIN IMMEDIATE');
+    try {
+      const timeouts: unknown[] = [];
+      const exec = DatabaseSync.prototype.exec;
+      t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+        if (sql === 'BEGIN IMMEDIATE') timeouts.push(this.prepare('PRAGMA busy_timeout').get()!.timeout);
+        exec.call(this, sql);
+      });
+      const messages: string[] = [];
+      const lease = await acquireTestEnvLease(root, { timeoutMs: 10_000, onWait: message => {
+        messages.push(message);
+        other.exec('COMMIT');
+      } }).catch(error => assert.fail(String(error)));
+      lease.release();
+      assert.deepEqual(messages, ['waiting for test environment: its lease database is locked']);
+      assert.deepEqual(timeouts, [1000, 0, 1000]);
+    } finally { other.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a database that stays locked ends the wait at its deadline', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const other = await lockLeaseDb(root, 'BEGIN IMMEDIATE');
+    try {
+      await assert.rejects(acquireTestEnvLease(root, { timeoutMs: 20 }), /timed out waiting for test environment: its lease database stayed locked/);
+    } finally { other.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a release blocked by a locked database completes while its process lives on', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const lease = await acquireTestEnvLease(root);
+    const other = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
+    try {
+      other.exec('BEGIN IMMEDIATE');
+      assert.doesNotThrow(() => lease.release());
+      assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 1);
+      other.exec('COMMIT');
+      const next = await acquireTestEnvLease(root);
+      assert.notEqual(next.token, lease.token);
+      next.release();
+    } finally { other.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+/** Runs a process that holds the lease and releases it once the database is locked. It exits after
+ * the release, or lives on until its IPC channel closes. */
+async function releaseUnderLock(root: string, livesOn: boolean, unlock: (other: DatabaseSync) => void) {
+  (await acquireTestEnvLease(root)).release();
+  const other = new DatabaseSync(join(root, '.ai/qa/test-env-lease.sqlite'));
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { once } from 'node:events';
+    import { acquireTestEnvLease } from ${JSON.stringify(helper)};
+    const lease = await acquireTestEnvLease(process.argv[1]);
+    process.send('held');
+    await once(process, 'message');
+    lease.release();
+    ${livesOn ? "process.on('message', () => {}); process.send('released');" : 'process.disconnect();'}
+  `, root], { env: fixtureEnv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], timeout: 15_000 }); // bound: guards a hang
+  let log = '';
+  child.stderr!.on('data', chunk => { log += chunk; });
+  const exited = once(child, 'close');
+  try {
+    await Promise.race([once(child, 'message'), exited]);
+    other.exec('BEGIN IMMEDIATE');
+    child.send('release');
+    if (livesOn) {
+      await Promise.race([once(child, 'message'), exited]);
+      unlock(other);
+    }
+    const [code] = await exited;
+    if (!livesOn) unlock(other);
+    return { code, log };
+  } finally {
+    other.close();
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
+test('a process that exits after a blocked release succeeds, and the next run reclaims its row', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const { code, log } = await releaseUnderLock(root, false, other => {
+      other.exec('COMMIT');
+      assert.equal(other.prepare('SELECT count(*) AS n FROM holders').get()!.n, 1);
+    });
+    assert.equal(code, 0, log);
+    assert.match(log, /lease database is locked/);
+    (await acquireTestEnvLease(root)).release();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an error other than a lock stays fatal when a blocked release tries again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const { code, log } = await releaseUnderLock(root, true, other => other.exec('DROP TABLE holders; COMMIT'));
+    assert.equal(code, 1, log);
+    assert.match(log, /no such table: holders/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 // Isolate the built-in fs scheduling hook from all other tests in this process.
 test('a same-group fork and exit during process enumeration retains the lease', { skip: process.platform !== 'linux' }, () => {
   const result = spawnSync(process.execPath, [resolve(import.meta.dirname, 'test-env-lease-fork.testkit.mjs'), helper], { encoding: 'utf8', timeout: 15_000 });

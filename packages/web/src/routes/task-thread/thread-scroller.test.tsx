@@ -40,6 +40,10 @@ afterEach(() => {
 const rows = (count: number): ThreadRow[] =>
   Array.from({ length: count }, (_, index) => ({ key: `row-${index}`, node: <p>row {index}</p> }))
 
+/** The part of virtua's handle the hook reads: where each row starts. */
+const virtualHandle = (itemOffset: (index: number) => number): VirtualizerHandle =>
+  ({ getItemOffset: itemOffset, scrollOffset: 0 }) as never
+
 /** The mode is the caller's (threadRenderMode is pinned in thread-scroll.test.ts) — these
  *  tests pin what each mode RENDERS: the flat path keeps every row in the DOM; the virtua
  *  path hands the same wrappers to the virtualizer. */
@@ -464,19 +468,18 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.append(content)
     document.body.append(scroller)
     act(() => result.current.attachContent(content))
-    const scrollToIndex = vi.fn()
-    if (virtual) result.current.virtualizerRef.current = { scrollToIndex } as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    if (virtual) result.current.virtualizerRef.current = virtualHandle(index => index * 100)
     act(() => result.current.jumpToRow('request-row', 3))
-    if (virtual) expect(scrollToIndex).toHaveBeenCalledWith(3, { align: 'start' })
-    else expect(scroller.scrollTop).toBe(400)
+    expect(scroller.scrollTop).toBe(virtual ? 300 : 400)
     expect(result.current.pillVisible).toBe(true)
     expect(document.activeElement).toBe(row)
     act(() => result.current.restickIfStuck())
-    if (!virtual) expect(scroller.scrollTop).toBe(400)
+    expect(scroller.scrollTop).toBe(virtual ? 300 : 400)
     scroller.remove()
   })
 
-  it('restores a report viewport through virtualizer offset and memory before late card focus', async () => {
+  it('restores a report viewport and its memory before late card focus', async () => {
     const { result } = renderHook(() => useThreadScroll('report-restore'))
     const scroller = document.createElement('main')
     scroller.dataset.slot = 'main'
@@ -485,21 +488,15 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.append(content)
     document.body.append(scroller)
     act(() => result.current.attachContent(content))
-    let trackedOffset = 1600
-    const scrollTo = vi.fn((top: number) => { trackedOffset = top })
-    const scrollToIndex = vi.fn()
-    result.current.virtualizerRef.current = { scrollTo, scrollToIndex } as never
+    result.current.virtualizerRef.current = virtualHandle(() => 1600)
     act(() => result.current.jumpToRow('report', 20, row => row.querySelector('button'), 740))
-    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(740)
-    expect(scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(740)
     expect(readThreadScroll('report-restore')).toEqual({ top: 740, atBottom: false })
     const row = document.createElement('div')
     row.dataset.rowKey = 'report'
     const button = document.createElement('button')
     row.append(button)
     await act(async () => {
-      // Model virtua applying its tracked offset and mounting the previously absent card.
-      scroller.scrollTop = trackedOffset
       content.append(row)
     })
     act(() => result.current.restickIfStuck())
@@ -555,7 +552,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.append(content)
     document.body.append(scroller)
     act(() => result.current.attachContent(content))
-    result.current.virtualizerRef.current = { scrollToIndex: () => {} } as never
+    result.current.virtualizerRef.current = virtualHandle(() => 0)
     act(() => result.current.jumpToRow('request', 0))
     const row = document.createElement('div')
     row.dataset.rowKey = 'request'
@@ -579,15 +576,10 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.append(content)
     document.body.append(scroller)
     act(() => result.current.attachContent(content))
-    // Model virtua: scrollToIndex and scrollTo keep re-applying their target as item sizes
-    // settle. The row start is first an estimate, then its measured offset.
+    content.getBoundingClientRect = () => ({ top: -scrollTop } as DOMRect)
+    // The row start is first an estimate, then its measured offset.
     let rowOffset = 4550
-    let target = () => scrollTop
-    const settle = () => { scrollTop = target() }
-    result.current.virtualizerRef.current = {
-      scrollToIndex: (_index: number, { offset = 0 }: { offset?: number } = {}) => { target = () => rowOffset + offset; settle() },
-      scrollTo: (top: number) => { target = () => top; settle() },
-    } as never
+    result.current.virtualizerRef.current = virtualHandle(() => rowOffset)
     const row = document.createElement('div')
     row.dataset.rowKey = 'origin'
     row.getBoundingClientRect = () => ({ top: rowOffset - scrollTop, bottom: rowOffset + 2000 - scrollTop, height: 2000 } as DOMRect)
@@ -596,11 +588,10 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     marker.getBoundingClientRect = () => ({ top: rowOffset + 1950 - scrollTop, bottom: rowOffset + 1970 - scrollTop, height: 20 } as DOMRect)
     row.append(marker)
     act(() => result.current.jumpToRow('origin', 7, () => marker))
-    // The row mounts measured, before virtua's loop re-applies the row start: at that moment
+    // The row mounts measured, before the held row start is applied again: at that moment
     // the marker reads in view against the stale scroll offset.
     rowOffset = 3000
     await act(async () => { content.append(row) })
-    act(settle)
     const rect = marker.getBoundingClientRect()
     expect(document.activeElement).toBe(marker)
     expect(rect.top).toBeGreaterThanOrEqual(0)
@@ -885,18 +876,17 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     await act(async () => { resolveLoad(); await Promise.resolve() })
     act(() => { while (frames.length) frames.shift()?.(0) })
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
-    expect(handle.scrollTo).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(80)
 
     act(() => hook.rerender({ rowKeys: ['task', 'older', 'turn-seq-2777:user'] }))
-    expect(handle.scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', offset: -80 })
+    expect(scroller.scrollTop).toBe(320)
     hook.unmount()
     scroller.remove()
   })
@@ -933,8 +923,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['group:before', 'survivor'], rowIdentities: ['entry-2', oldSibling] as (string | undefined)[] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
@@ -944,12 +934,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       rowKeys: ['older', 'group:after', 'survivor'],
       rowIdentities: ['entry-1', target, newSibling],
     }))
-    if (index !== undefined) {
-      expect(handle.scrollToIndex).toHaveBeenCalledWith(index, { align: 'start', offset: -80 })
-    } else {
-      expect(handle.scrollToIndex).not.toHaveBeenCalled()
-      expect(handle.scrollTo).toHaveBeenCalledWith(380)
-    }
+    expect(scroller.scrollTop).toBe(index === undefined ? 380 : index * 200 - 80)
     hook.unmount()
     scroller.remove()
   })
@@ -980,8 +965,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
@@ -990,8 +975,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       await Promise.resolve()
     })
     act(() => hook.rerender({ rowKeys: ['task', 'turn-seq-2777:user', 'turn-seq-2778:assistant'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
-    expect(handle.scrollTo).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(80)
     hook.unmount()
     scroller.remove()
   })
@@ -1022,15 +1006,14 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     await act(async () => { resolveLoad(); await Promise.resolve() })
     act(() => hook.rerender({ rowKeys: ['task', 'turn-seq-2777:user', 'turn-seq-2778:assistant'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
-    expect(handle.scrollTo).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(80)
     hook.unmount()
     scroller.remove()
   })
@@ -1062,15 +1045,15 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { viewKey: 'run-a:main', rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     act(() => hook.rerender({ viewKey: 'run-b:main', rowKeys: ['task', 'other'] }))
     await act(async () => { resolveLoad(); await Promise.resolve() })
     act(() => hook.rerender({ viewKey: 'run-b:main', rowKeys: ['task', 'older', 'turn-seq-2777:user'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(600)
     hook.unmount()
     scroller.remove()
   })
@@ -1101,16 +1084,15 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     await act(async () => { resolveLoad(); await Promise.resolve() })
     act(() => hook.result.current.jumpToLatest())
-    handle.scrollToIndex.mockClear()
     act(() => hook.rerender({ rowKeys: ['task', 'older', 'turn-seq-2777:user'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(600)
     hook.unmount()
     scroller.remove()
   })
@@ -1142,17 +1124,16 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { viewKey: 'run-a:main', rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     act(() => hook.rerender({ viewKey: 'run-b:main', rowKeys: ['task', 'other'] }))
     act(() => hook.rerender({ viewKey: 'run-a:main', rowKeys: ['task', 'turn-seq-2777:user'] }))
     await act(async () => { resolveLoad(); await Promise.resolve() })
-    handle.scrollToIndex.mockClear()
     act(() => hook.rerender({ viewKey: 'run-a:main', rowKeys: ['task', 'older', 'turn-seq-2777:user'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(600)
     hook.unmount()
     scroller.remove()
   })
@@ -1183,16 +1164,15 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['task', 'turn-seq-2777:user'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
 
     act(() => hook.result.current.loadOlder())
     act(() => { fireEvent.wheel(scroller, { deltaY: 120 }) })
     await act(async () => { resolveLoad(); await Promise.resolve() })
-    handle.scrollToIndex.mockClear()
     act(() => hook.rerender({ rowKeys: ['task', 'older', 'turn-seq-2777:user'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(80)
     hook.unmount()
     scroller.remove()
   })
@@ -1313,8 +1293,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
         { initialProps: { rowKeys: ['row-1', 'row-2'] } },
       )
       act(() => hook.result.current.attachContent(content))
-      const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-      hook.result.current.virtualizerRef.current = handle as never
+      content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+      hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
       scroller.scrollTop = 200
       fireEvent.scroll(scroller)
 
@@ -1340,7 +1320,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
 
       await act(async () => { resolveLoad(); await Promise.resolve() })
       act(() => hook.rerender({ rowKeys: ['older-1', 'older-2', 'row-1', 'row-2'] }))
-      expect(handle.scrollToIndex).toHaveBeenCalledWith(2, { align: 'start', offset: -25 })
+      expect(scroller.scrollTop).toBe(375)
       hook.unmount()
       scroller.remove()
     },
@@ -1372,8 +1352,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       { initialProps: { rowKeys: ['row-1'] } },
     )
     act(() => hook.result.current.attachContent(content))
-    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    content.getBoundingClientRect = () => ({ top: -scroller.scrollTop }) as DOMRect
+    hook.result.current.virtualizerRef.current = virtualHandle(index => index * 200)
     scroller.scrollTop = 80
     fireEvent.scroll(scroller)
 
@@ -1382,9 +1362,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     fireEvent.touchMove(scroller, { touches: [{ clientY: 160 }] })
     fireEvent.touchEnd(scroller)
     await act(async () => { resolveLoad(); await Promise.resolve() })
-    handle.scrollToIndex.mockClear()
     act(() => hook.rerender({ rowKeys: ['older', 'row-1'] }))
-    expect(handle.scrollToIndex).not.toHaveBeenCalled()
+    expect(scroller.scrollTop).toBe(80)
     hook.unmount()
     scroller.remove()
   })
@@ -1640,10 +1619,12 @@ describe('useThreadScroll — jump to latest', () => {
     hook.unmount()
   })
 
-  it('pins through virtua\'s handle when the thread is virtualized', async () => {
+  it('gives virtua the new offset when it pins a virtualized thread', async () => {
     const { scroller, scrollTo, hook } = attachScroller()
-    const handle = { scrollTo: vi.fn() }
-    hook.result.current.virtualizerRef.current = handle as never
+    document.body.append(scroller)
+    const offsets: number[] = []
+    scroller.addEventListener('scroll', () => offsets.push(scroller.scrollTop))
+    hook.result.current.virtualizerRef.current = virtualHandle(() => 0)
 
     await act(async () => {
       hook.result.current.jumpToLatest()
@@ -1651,7 +1632,8 @@ describe('useThreadScroll — jump to latest', () => {
     })
 
     expect(scrollTo).not.toHaveBeenCalled()
-    expect(handle.scrollTo).toHaveBeenCalledWith(600)
+    expect(scroller.scrollTop).toBe(600)
+    expect(offsets).toContain(600)
     hook.unmount()
     scroller.remove()
   })

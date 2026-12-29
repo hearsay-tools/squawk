@@ -309,7 +309,7 @@ it('does not claim the workspace is clear when a project could not be read', asy
   expect(browser.text('h1')).toBe('Tower is not complete')
   expect(browser.count('[role="region"][aria-label="No remaining decisions"]')).toBe(0)
   expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
-  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
+  expect(browser.evaluate(`document.body.innerText`)).not.toContain('No action needed')
   expect(browser.url()).toBe(url)
 })
 
@@ -324,6 +324,20 @@ it('hides the side column and its focus targets below 1100px of page width', asy
     const links = [...document.querySelectorAll('${side} a')];
     links.forEach(link => link.focus());
     return links.length > 0 && !document.querySelector('${side}').contains(document.activeElement);
+  })()`)).toBe(true)
+})
+
+it('balances wide Tower gutters and gives the decision more room than the radar', async () => {
+  await open('capture', 1726, 1000)
+  browser.waitForFunction(`document.querySelector('${expanded}')?.checkVisibility()`)
+  browser.recordLayout('wide-tower', { page: '.tower-page', columns: '.tower-columns', card: expanded, side: '.tower-side' })
+  expect(browser.evaluate(`(() => {
+    const page = document.querySelector('.tower-page').getBoundingClientRect();
+    const columns = document.querySelector('.tower-columns').getBoundingClientRect();
+    const card = document.querySelector('${expanded}').getBoundingClientRect();
+    const side = document.querySelector('.tower-side').getBoundingClientRect();
+    return Math.abs(columns.left - page.left - (page.right - columns.right)) <= 1
+      && card.width > 2 * side.width && side.left > card.right;
   })()`)).toBe(true)
 })
 
@@ -348,11 +362,11 @@ it.each([[1440, 900], [390, 844]] as const)('returns to the last opened thread o
     await withFiniteLive(browser, () => browser.goto(base + thread), fixture)
     browser.waitForFunction(`JSON.parse(localStorage.getItem('cez-last-threads') ?? '[]')[0]?.runId === '${id}'`)
     await withFiniteLive(browser, () => browser.goto(`${base}/p/${project}/needs-you`), fixture)
-    browser.waitForFunction(`document.querySelector('[aria-label="No remaining decisions"] a')?.innerText.includes('Back to Radar task 0801')`)
-    expect(browser.count(`[aria-label="No remaining decisions"] a[href="${thread}"]`)).toBe(1)
+    browser.waitForFunction(`document.querySelector('[aria-label="No remaining decisions"] [data-slot="tower-return"][href="${thread}"]')?.innerText.includes('Radar task 0801')`)
+    expect(browser.count(`[aria-label="No remaining decisions"] [data-slot="tower-return"][href="${thread}"]`)).toBe(1)
     // A failed task without an open card is not a decision: Hangar shows it (checked last).
     expect(browser.count(kind('failed'))).toBe(0)
-    expect(browser.evaluate(`document.querySelector('h1').innerText`)).toBe('Nothing needs you')
+    expect(browser.evaluate(`document.querySelector('h1').innerText`)).toBe('No action needed')
     for (const theme of ['dark', 'light'] as const) {
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       settleVisual(browser, page, { theme, idle: true })
@@ -379,8 +393,10 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
   const metrics = browser.evaluate(`(() => {
     const dial = document.querySelector('[data-slot="tower-scope-dial"]');
     const dialRect = dial.getBoundingClientRect();
-    const pageRect = document.querySelector('[data-slot="tower-side"]').getBoundingClientRect();
-    const headingRect = document.querySelector('[data-slot="tower-side"] h2').getBoundingClientRect();
+    const pageRect = document.querySelector('.tower-page').getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('h1'));
+    const headingRect = range.getBoundingClientRect();
     const sweep = document.querySelector('[data-slot="tower-scope-sweep"]');
     const dots = document.querySelectorAll('[data-slot="tower-scope-dot"]');
     const pageCenter = pageRect.left + pageRect.width / 2;
@@ -390,7 +406,7 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
       dialH: Math.round(dialRect.height),
       ariaHidden: dial.getAttribute('aria-hidden'),
       dotCount: dots.length,
-      headingCentered: Math.abs(pageCenter - headingCenter) <= 2,
+      headingCentered: Math.abs(pageCenter - headingCenter) <= 2 && Math.abs(pageCenter - dialRect.left - dialRect.width / 2) <= 2,
       sweepAnimation: getComputedStyle(sweep).animationName,
       text: document.querySelector('[data-route="needs-you"]').innerText,
       firstAriaLabel: dots[0]?.getAttribute('aria-label') ?? null,
@@ -400,13 +416,14 @@ it('shows the centered 304px radar, enforces caps, updates live without reload, 
     headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
   }
 
+  browser.recordLayout('calm-tower', { page: '.tower-page', heading: 'h1', dial: '[data-slot="tower-scope-dial"]' })
   expect(Math.abs(metrics.dialW - 304)).toBeLessThanOrEqual(1)
   expect(Math.abs(metrics.dialH - 304)).toBeLessThanOrEqual(1)
   expect(metrics.ariaHidden).toBe('true')
   expect(metrics.headingCentered).toBe(true)
   expect(metrics.dotCount).toBe(5)
-  expect(metrics.text).toContain('Tasks in flight')
-  expect(metrics.text).toContain('7 tasks are in flight. You get a notification when one needs you.')
+  expect(metrics.text).toContain('View In Flight')
+  expect(metrics.text).toContain('We’ll notify you when a task needs your attention.')
   expectLegend(6, 1)
   expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
   expect(metrics.sweepAnimation).not.toBe('none')
@@ -458,7 +475,7 @@ it('shows an incomplete Tower instead of the radar when workspace config fails t
   await openRadar('project', { runningCount: 2, workspaceMax: 4, configError: true })
   browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
   expect(browser.count('[data-slot="tower-scope"]')).toBe(0)
-  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Nothing needs you')
+  expect(browser.evaluate(`document.body.innerText`)).not.toContain('No action needed')
   expect(browser.text('h1')).toBe('Tower is not complete')
 })
 

@@ -703,8 +703,8 @@ describe('Supervisor Cards S1b', () => {
     expect(notice).toContain('no resumable agent session')
   })
 
-  it('links non-blocking actions to Needs you in the current Activity scope', () => {
-    const badge = `[data-activity-row="${live.run.activityCard}"] [data-slot="activity-actions"]`
+  it('links non-blocking actions to Needs you in the current In flight scope', () => {
+    const badge = `[data-slot="flight-row"][data-run-id="${live.run.activityCard}"] [data-slot="flight-actions"]`
     for (const scope of [`/p/${encodeURIComponent(project)}`, '']) {
       browser.goto(`${base}${scope}/working`)
       const action = browser.waitForValue(`(() => {

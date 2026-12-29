@@ -760,10 +760,21 @@ test('full-suite retries only eligible pnpm and cached Node setup attempts', () 
 test('remote setup downloads retry all curl errors without changing their bounds', () => {
   const remote = fs.readFileSync(path.join(repoRoot, '.ai', 'scripts', 'squeal-remote-setup.sh'), 'utf8');
   const docker = fs.readFileSync(path.join(repoRoot, '.ai', 'squeal-runner', 'Dockerfile'), 'utf8');
-  assert.equal((remote.match(/curl -fL --retry 3 --retry-all-errors --connect-timeout/g) || []).length, 2);
-  assert.match(remote, /--max-time 180/);
-  assert.match(remote, /--max-time 300/);
-  assert.match(docker, /curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300/);
+  const checkDownload = (source, target, flags, seconds) => {
+    const block = source.split(/^}|^RUN /m).find(body => body.includes(target));
+    assert.ok(block, target);
+    const commands = block.replace(/\\\n/g, ' ').split(/\n|&&/).filter(line => /^\s*curl\s/.test(line));
+    assert.equal(commands.length, 1, target);
+    const args = commands[0].trim().split(/\s+/);
+    assert.ok(args.includes(flags), target);
+    assert.ok(args.includes('--retry-all-errors'), target);
+    for (const [option, value] of [['--retry', 3], ['--connect-timeout', 30], ['--max-time', seconds]]) {
+      assert.deepEqual(args.flatMap((arg, i) => arg === option ? [args[i + 1]] : []), [String(value)], `${target} ${option}`);
+    }
+  };
+  checkDownload(remote, '/apptension/apptension-sdlc/tar.gz/', '-fL', 180);
+  checkDownload(remote, '/agent-browser/releases/download/', '-fL', 300);
+  checkDownload(docker, '/agent-browser/releases/download/', '-fsSL', 300);
 });
 
 test('the shared pnpm install body retries a failed or hung attempt once', () => {

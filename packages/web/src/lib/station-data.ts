@@ -54,15 +54,24 @@ export function indexRuns(index: RunsIndexResponse, projectId: string | null): R
   return index.unread?.includes(projectId) ? undefined : index.runs.filter((run) => run.projectId === projectId)
 }
 
+/** `signal` with the unread results of `list`. */
+function withUnread(signal: ProjectSignal, { failedUnread, finishedUnread, failedUnreadSince }: ProjectSignal): ProjectSignal {
+  const { failedUnreadSince: _replaced, ...rest } = signal
+  return { ...rest, failedUnread, finishedUnread, ...(failedUnreadSince === undefined ? {} : { failedUnreadSince }) }
+}
+
 /**
- * One state from the two sources of a project. The index has every task that waits, failed or
- * finished, and it feeds the project switch, so it comes first. It has no workers: only the
- * project's own list knows that a finished task still has an open one, so In flight comes from
- * the list.
+ * One state from the two sources of a project. Decisions come from the index. Unread results come
+ * from the project's own list: Hangar shows them from that list, and the index follows it later.
+ * In flight comes from the list too, because only the list has the workers of a finished task.
  */
 export function mergeStationData(index: StationData | undefined, list: StationData | undefined): StationData | undefined {
   if (!index || !list) return index ?? list
-  return { ...index, counts: { ...index.counts, inMotion: list.counts.inMotion } }
+  return {
+    ...index,
+    counts: { ...withUnread(index.counts, list.counts), inMotion: list.counts.inMotion },
+    signal: withUnread(index.signal, list.signal),
+  }
 }
 
 /** The project switch's data with the open project's signal from `data`, so its row and Tower cannot

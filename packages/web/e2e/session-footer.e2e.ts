@@ -97,6 +97,30 @@ it.each([
   })
 }, 90_000)
 
+it.each([[1440, 900], [390, 844]])('leaves the reader where they scroll right after the footer grows at %s×%s', (width, height) => {
+  browser.setViewport(width, height)
+  browser.goto(`${baseUrl}/p/${project}/tasks/${runId}?thread=virtual`)
+  waitForSettledSample(browser, `document.querySelector('[data-slot="thread-row"]') && document.querySelector('textarea') ? true : null`)
+  const reader = browser.evaluate(`(async () => {
+    const transcript = document.querySelector('[data-slot="thread-transcript"]');
+    const dock = document.querySelector('[data-slot="thread-dock"]');
+    const height = dock.offsetHeight;
+    document.querySelector('textarea').focus({ preventScroll: true });
+    document.execCommand('insertText', false, 'one\\ntwo\\nthree\\nfour\\nfive');
+    // The pin follows the footer in the ResizeObserver step of a frame; two frames contain it.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const pinned = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 2;
+    transcript.dispatchEvent(new WheelEvent('wheel', { deltaY: -1800, bubbles: true }));
+    transcript.scrollTop = 0;
+    return { footerGrew: dock.offsetHeight > height, pinned };
+  })()`)
+  expect(reader).toEqual({ footerGrew: true, pinned: true })
+  expect(waitForSettledSample(browser, `({
+    top: document.querySelector('[data-slot="thread-transcript"]').scrollTop,
+    jump: document.querySelector('[data-slot="jump-to-latest"]') !== null,
+  })`)).toEqual({ top: 0, jump: true })
+})
+
 it('keeps a short desktop session footer at the bottom', () => {
   browser.setViewport(1440, 900)
   browser.goto(`${baseUrl}/p/${project}/tasks/${shortId}`)

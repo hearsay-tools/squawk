@@ -86,7 +86,12 @@ takes you back.
 | Pull down | A list screen, scrolled to the top | Refreshes the live data without a page reload. |
 | Swipe right from the left edge | An open task or one of its commits, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
 | Swipe down | A bottom sheet, such as **Ground** | Closes the sheet. |
-| Swipe left | A read result on Hangar, in a project or **All projects** | Shows **Archive**. A long swipe archives the task. |
+| Swipe left or right | A station list, including its rows | Opens the next or previous station in the tab bar. Stop at the first or last station. |
+
+Start away from the screen edges. The name shows which station will open.
+Release after a long swipe or a quick flick. A short, slow swipe stays on the page.
+To archive a read result on Hangar, tap **⋯**, then **Archive**. In one project,
+tap **Undo** to restore the task. On **All projects**, restore it from **Archive**.
 
 A gesture that starts in a text field or in an area that scrolls sideways does
 nothing.

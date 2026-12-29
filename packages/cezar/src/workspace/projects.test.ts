@@ -64,9 +64,12 @@ describe('workspace projects', () => {
     repos = mkdtempSync(join(realpathSync(tmpdir()), 'cez-repos-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
     clearProjectProbeCache();
+    // The probe's time limit never passes here, so each read waits for `git`.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     if (originalHome === undefined) useTestHome(undefined);
     else useTestHome(originalHome ? Home.sandbox(originalHome) : undefined);
     rmSync(home, { recursive: true, force: true });

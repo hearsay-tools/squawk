@@ -8,9 +8,9 @@ import type { MobileProjectNav } from '@/components/mobile-projects'
 import { visibleNavItems, workspaceNavItems } from '@/components/nav-items'
 import { resetHostContextForTests } from '@/lib/host-context'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
-import type { ProjectSignal } from '@/lib/project-signal'
+import { projectSignal, type ProjectSignal } from '@/lib/project-signal'
 import {
-  arrivedDecision, barPlace, DROP_ORDER, dropsThatFit, edgeLineShows, elsewhereSignal, elsewhereWords, isStation, isTowerPage, newestDecision,
+  arrivedDecision, barPlace, dropsThatFit, edgeLineShows, elsewhereSignal, elsewhereWords, isStation, isTowerPage, newestDecision,
   oldestDecisionSince, stationOfTask, stationsOf, towerDecisions, type BarDrop, type StationInput, type TowerDecision,
 } from '@/lib/station-model'
 import { makeHostProjectsEntry, makeHostRunSummary, makeProject } from '@/test/multi-host.testkit'
@@ -102,13 +102,13 @@ describe('station counts', () => {
   })
 })
 
-describe('the decisions of Tower', () => {
-  const asks = (id: string, since: string, over: Partial<RunSummary> = {}) =>
-    run(id, { status: RUN_STATUS.waiting, hasHumanQuestion: true, humanWaitSince: since, ...over })
-  const card = (id: string, createdAt: string) =>
-    // oxlint-disable-next-line cez/test-enum-literal -- the phase of a decision card, not of a wait
-    ({ id, kind: 'merge_pr', title: 'Merge', blocking: false, authority: 'operator', phase: 'open', notify: 'while-open', createdAt } as const)
+const asks = (id: string, since: string, over: Partial<RunSummary> = {}) =>
+  run(id, { status: RUN_STATUS.waiting, hasHumanQuestion: true, humanWaitSince: since, ...over })
+const card = (id: string, createdAt: string) =>
+  // oxlint-disable-next-line cez/test-enum-literal -- the phase of a decision card, not of a wait
+  ({ id, kind: 'merge_pr', title: 'Merge', blocking: false, authority: 'operator', phase: 'open', notify: 'while-open', createdAt } as const)
 
+describe('the decisions of Tower', () => {
   it('are the rows the Needs you count counts: two for a task with two decisions', () => {
     const runs = [asks('one', ago(20), { openCards: [card('pr', ago(3))] }), run('busy'), run('broken', { status: RUN_STATUS.failed })]
     const decisions = towerDecisions(runs)
@@ -189,7 +189,9 @@ describe('the elsewhere chip', () => {
   })
 
   it('counts a task with two decisions once', () => {
-    expect(elsewhereSignal(nav({ here: signal(), there: signal({ needsYou: 1 }) }), 'here')).toEqual({ needsYou: 1, failedUnread: 0 })
+    const runs = [asks('one', ago(20), { openCards: [card('pr', ago(3))] })]
+    expect(needsYouDecisionCount(runs)).toBe(2)
+    expect(elsewhereSignal(nav({ here: signal(), there: projectSignal(runs) }), 'here')).toEqual({ needsYou: 1, failedUnread: 0 })
   })
 
   it('is absent when nothing elsewhere needs the user, and while activity is unknown', () => {
@@ -252,7 +254,13 @@ describe('the drop order', () => {
     expect(at(width)).toEqual(['search', 'detail', 'ground', 'new-task', 'host'].slice(0, dropped))
   })
 
-  it('names every part once', () => {
-    expect(new Set(DROP_ORDER).size).toBe(5)
+  it('stops measuring the bar as soon as it fits', () => {
+    const measured: BarDrop[][] = []
+    const drops = dropsThatFit((parts) => {
+      measured.push([...parts])
+      return parts.includes('detail')
+    })
+    expect(drops).toEqual(['search', 'detail'])
+    expect(measured).toEqual([[], ['search'], ['search', 'detail']])
   })
 })

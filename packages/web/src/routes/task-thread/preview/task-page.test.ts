@@ -1,13 +1,18 @@
 // @vitest-environment jsdom -- uses localStorage
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { FakeWebSocket } from '@/api/preview-socket.testkit'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 
 import { needsYouCapability } from './needs-you'
-import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory } from './preview-memory'
-import { restoredRequest } from './preview-state'
+import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview } from './preview-memory'
+import { restoredRequest, usePreviewPaneState } from './preview-state'
+import { usePreviewPaneTransport } from './use-preview-pane-transport'
 import {
   deriveTaskPage,
   reportMissing,
@@ -249,10 +254,34 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     })
   })
 
-  it('A saved preview target names a server that is no longer registered: the chooser, nothing starts', () => {
-    const request = restoredRequest({ port: 4000 })
-    expect(request).toEqual({ port: 4000, restored: true })
-    expect(request).not.toHaveProperty('run')
+  it('A saved preview target names a server that is no longer registered: the chooser, nothing starts', ({ onTestFinished }) => {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    onTestFinished(() => {
+      cleanup()
+      vi.unstubAllGlobals()
+      FakeWebSocket.instances = []
+    })
+    const run = makeRunRecord({ worktreePath: '/repo/task' })
+    const server = { port: 5173, command: 'npm run dev', cwd: '.', label: 'web', registeredAt: run.createdAt, answeredAtRegistration: false }
+    rememberPreview(run.id, { target: { port: 4000 } })
+    const page = deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview' }))
+    expect(page.preview).toBe('side')
+    const { result } = renderHook(() => {
+      const pane = usePreviewPaneState(run.id, page.preview)
+      const transport = usePreviewPaneTransport({ run, servers: [server], request: pane.request, onTarget: pane.setTarget, onClose: vi.fn() })
+      return { request: pane.request, transport }
+    }, { wrapper: MemoryRouter })
+    const socket = FakeWebSocket.instances.at(-1)!
+    act(() => socket.open())
+    expect(result.current.request).toStrictEqual({ port: 4000, restored: true })
+    expect(result.current.transport.empty).toBe(true)
+    expect(socket.sent).toEqual([])
+    expect(readPreviewMemory(run.id)?.target).toEqual({ port: 4000 })
+
+    // Only the owner's choice replaces the stale target for the next visit.
+    act(() => result.current.transport.openServer(server.port))
+    expect(socket.sent.map(data => JSON.parse(data))).toEqual([expect.objectContaining({ t: 'open', target: { port: 5173 } })])
+    expect(readPreviewMemory(run.id)?.target).toEqual({ port: 5173 })
   })
 
   it('An old cez-preview-tasks entry has open: true: the field is not read, the route decides', () => {

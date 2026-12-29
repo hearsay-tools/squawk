@@ -35,7 +35,6 @@
     "packages/web/src/lib/use-project-order.test.tsx": 1,
     "packages/web/src/lib/use-task-table-columns.test.tsx": 1,
     "packages/web/src/routes.test.tsx": 8,
-    "packages/web/src/routes/activity/activity-flow.test.tsx": 1,
     "packages/web/src/routes/cross-project-task-navigation.test.tsx": 1,
     "packages/web/src/routes/finished-routes.test.tsx": 1,
     "packages/web/src/routes/github/github-route-wiring.test.tsx": 1,

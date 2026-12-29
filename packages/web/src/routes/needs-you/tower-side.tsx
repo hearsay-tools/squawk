@@ -1,5 +1,4 @@
-import { Link } from 'react-router'
-import { Button } from '@/components/ui/button'
+import type { ReactElement } from 'react'
 import { useTowerTitle } from './tower-titles'
 import type { Project } from './calm'
 import { TimeLeft, type useFlight } from './flight'
@@ -7,15 +6,14 @@ import { Today } from './today'
 import { TowerScope } from './tower-scope'
 
 export function TowerSide({ projects, workspace, flight, dotLimit, calm }: {
-  projects: Project[]; workspace: boolean; flight: ReturnType<typeof useFlight>; dotLimit: number; calm: boolean
+  projects: Project[]; workspace: boolean; flight: ReturnType<typeof useFlight>; dotLimit: number; calm: ReactElement | null
 }) {
   const runTitle = useTowerTitle()
-  const { running, holding, first, at } = flight
-  const next = first[0]
+  const { running, holding, next, at } = flight
   return <aside data-slot="tower-side" aria-label="Tasks in flight" className="tower-side">
-    <h2 className="text-sm font-semibold">Tasks in flight</h2>
-    <TowerScope running={running} holding={holding} limit={dotLimit} workingTo="../working" />
-    {calm ? <Button asChild variant="outline"><Link to="../working" relative="path">See what's in flight</Link></Button> : null}
+    <h2 className={calm ? 'sr-only' : 'text-sm font-semibold'}>Tasks in flight</h2>
+    <TowerScope running={running} holding={holding} limit={dotLimit} workingTo="../working" showLink={calm !== null} />
+    {calm}
     <dl className="tower-facts">
       {next && Number.isFinite(at) ? <TimeLeft at={at} title={runTitle(next.run)} /> : null}
       <Today projects={projects} workspace={workspace} />

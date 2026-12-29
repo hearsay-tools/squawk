@@ -109,8 +109,9 @@ async function testPlugin(root, version, { install, npm, clone, log }) {
     await step(`The choice of the tests of ${PLUGIN} ${plugin.version}`, again,
       () => npm(source, ['pkg', 'set', `scripts.test:built=npm run ${MODULE_TESTS}`], { timeout: MINUTE_MS }));
   } else {
+    // Without --with-deps: it starts apt-get as root, which the time limit cannot stop.
     await step(`The browser install for the tests of ${PLUGIN} ${plugin.version}`, again,
-      () => npm(source, ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], { timeout: 5 * MINUTE_MS }));
+      () => npm(source, ['exec', '--', 'playwright', 'install', 'chromium'], { timeout: 5 * MINUTE_MS }));
   }
   await step(`The test run of ${PLUGIN} ${plugin.version}`,
     `The failed test is above. If a Squawk change broke the plugin, undo it, or first release a plugin version that works with the old and the new Squawk (${NEXT_STEP}).`,

@@ -335,15 +335,29 @@ it('clears a pending approval when navigating and reopens the new URL on reconne
   expect(last().send).toHaveBeenLastCalledWith(expect.objectContaining({ t: 'open', target: { url: 'https://example.com' }, resume: true }))
 })
 
-it('clears old frame state on an explicit reconnect so the next frame becomes visible', async () => {
-  const hook = mount()
-  transport('open')
-  await act(async () => { last().handlers.onFrame(new Blob(['a'])); await Promise.resolve() })
-  act(() => hook.result.current.reconnect())
-  transport('open')
-  await act(async () => { last().handlers.onFrame(new Blob(['b'])); await Promise.resolve() })
+it('draws the next frame after an explicit reconnect before acknowledging it on the new socket', async () => {
+  const hook = mount({ request: { port: server.port } })
+  transport('open'); stream()
+  const original = last()
+  const draw = vi.fn<(frame: Blob) => Promise<void>>().mockResolvedValue(undefined)
+  hook.result.current.stageHandle.current = { draw }
+  await act(async () => original.handlers.onFrame(new Blob(['first'])))
   expect(hook.result.current.hasFrame).toBe(true)
-  expect(last().send).toHaveBeenCalledWith({ t: 'ack' })
+  expect(original.send).toHaveBeenLastCalledWith({ t: 'ack' })
+
+  act(() => hook.result.current.reconnect())
+  const replacement = last()
+  expect(replacement).not.toBe(original)
+  transport('open'); stream()
+  const frame = new Blob(['replacement'])
+  let finish!: () => void
+  draw.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+  await act(async () => replacement.handlers.onFrame(frame))
+  expect(draw.mock.calls.at(-1)?.[0]).toBe(frame)
+  expect(replacement.send).not.toHaveBeenCalledWith({ t: 'ack' })
+  await act(async () => finish())
+  expect(hook.result.current.hasFrame).toBe(true)
+  expect(replacement.send).toHaveBeenLastCalledWith({ t: 'ack' })
 })
 
 it.each([

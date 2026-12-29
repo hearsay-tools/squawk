@@ -261,8 +261,8 @@ it('unpinning keeps the row and keyboard focus, and the task stays on /working a
     // Both unpinned tasks (plus the originally unpinned tasks) remain reachable on /working and /finished.
     browser.goto(`${base}/p/${project}/working`)
     const workingPageIds = browser.waitForValue<string[]>(`(() => {
-      const ids = [...document.querySelectorAll('[data-route="working"] [data-run-id], [data-route="working"] [data-activity-row]')]
-        .map(el => el.dataset.runId ?? el.dataset.activityRow)
+      const ids = [...document.querySelectorAll('[data-route="working"] [data-slot="flight-row"]')]
+        .map(el => el.dataset.runId)
       return ids.includes('work-pin-1') && ids.includes('work-unpinned') ? [...new Set(ids)].sort() : null
     })()`)
     expect(workingPageIds).toContain('work-pin-1')

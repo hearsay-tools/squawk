@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { openGroundSheet, GROUND_SHEET } from './phone-sheets.testkit'
+import { pathShown } from './route-shown'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
@@ -74,6 +76,16 @@ function inMain(dy: number): { x: number; y: number } {
   return { x: PHONE.width / 2, y: top + dy }
 }
 
+function linkPoint(link: string) {
+  return browser.waitForStable<{ x: number; y: number }>(`(() => {
+    const a = document.querySelector('${link}')
+    if (!a) return null
+    a.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    return a.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })()`, { holdMs: 150, failure: 'No visible task link' })
+}
+
 /** Finger moves from `from`, `dx`/`dy` in `steps` even steps. */
 function path(from: { x: number; y: number }, dx: number, dy: number, steps = 8) {
   return [from, ...Array.from({ length: steps }, (_, step) => ({ x: from.x + (dx * (step + 1)) / steps, y: from.y + (dy * (step + 1)) / steps }))]
@@ -84,7 +96,78 @@ const apiReads = `performance.getEntriesByType('resource').filter(entry => entry
 /** What a swipe from the edge can leave behind: a sheet, the hint of the gesture, another page. */
 const edgeSwipeDid = `({ dialogs: document.querySelectorAll('[role="dialog"]').length, hints: document.querySelectorAll('[data-slot="edge-swipe"][data-past]').length, path: location.pathname })`
 
+const hint = `document.querySelector('[data-slot="station-swipe"]')`
+const station = (name: string) => `/p/${project}/${name}`
+
+async function expectIgnoredEdgeDrag(dx: number, dy: number, steps?: number, timing?: { stepMs: number; inputGapMs: number }) {
+  await openList('dark')
+  let held: unknown
+  await browser.touchDrag(path({ x: 3, y: inMain(320).y }, dx, dy, steps), {
+    ...timing,
+    // Let the last move render before sampling. Release resets the hint, and a fling
+    // can show the bubble without ever crossing the distance threshold.
+    whileHeld: () => {
+      held = waitForSettledSample(browser, `(() => {
+        const edge = document.querySelector('[data-slot="edge-swipe"]')
+        const bubble = edge?.firstElementChild
+        return {
+          opacity: bubble ? getComputedStyle(bubble).opacity : null,
+          past: edge?.hasAttribute('data-past'),
+          station: ${hint} !== null,
+        }
+      })()`)
+    },
+  })
+  expect(held).toEqual({ opacity: '0', past: false, station: false })
+  expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: station('finished') })
+}
+
 describe('phone shell gestures', () => {
+  it('crosses In flight both ways and swipes over a decision without opening its task', async () => {
+    await openList('dark')
+    // This project has no GitHub remote: Hangar is the last station.
+    await browser.touchDrag(path(inMain(320), -140, 0))
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    expect(browser.evaluate(`getComputedStyle(document.querySelector("main")).touchAction`)).toBe('pan-y pinch-zoom')
+    // Approach the axis lock in 3 px steps. The browser must not take over the swipe.
+    const slowStart = path(inMain(320), 12, 0, 4)
+    await browser.touchDrag([...slowStart, ...path(inMain(320), 140, 0).slice(1)])
+    pathShown(browser, station('working'))
+    await browser.touchDrag(path(inMain(320), 140, 0))
+    pathShown(browser, station('needs-you'))
+    const link = '[data-slot="decision-frame"] footer a[href$="/tasks/gesture-other"]'
+    const point = linkPoint(link)
+    await browser.touchDrag(path(point, -110, 0))
+    pathShown(browser, station('working'))
+    await browser.touchDrag(path(inMain(320), -140, 0))
+    pathShown(browser, station('finished'))
+  })
+
+  it('returns from a short drag but opens the same neighbor with a quick flick', async () => {
+    await openList('light')
+    const drag = path(inMain(320), 60, 2, 4)
+    const held = await browser.touchDrag(drag, {
+      stepMs: 120,
+      whileDown: `!${hint}?.hasAttribute('data-past') && document.querySelector('main').getBoundingClientRect().x > 0 && ${hint}?.textContent`,
+    })
+    expect(held).toBe('In flight')
+    browser.waitForFunction(`${hint} === null && document.querySelector('main').getBoundingClientRect().x === 0`)
+    expect(browser.url()).toBe(base + station('finished'))
+    await browser.touchDrag(drag, { stepMs: 120, inputGapMs: 16 })
+    pathShown(browser, station('working'))
+  })
+
+  it('does not navigate behind a sheet or on a 768px touch screen', async () => {
+    await openList('dark')
+    openGroundSheet(browser)
+    await browser.touchDrag(path(inMain(320), 120, 0))
+    expect(waitForSettledSample(browser, `Boolean(document.querySelector('${GROUND_SHEET}')) && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+    browser.setViewport(768, 844)
+    browser.waitForFunction(`document.querySelector('[data-slot="edge-swipe"]') === null`)
+    await browser.touchDrag(path(inMain(320), 120, 0))
+    expect(waitForSettledSample(browser, `${hint} === null && document.querySelector('main').dataset.routePath`)).toBe(station('finished'))
+  })
+
   it.each(['dark', 'light'] as const)('pulls to refresh a list screen: a live resync, not a reload (%s)', async (theme) => {
     await openList(theme)
     browser.evaluate(`window.__gestureMarker = true`)
@@ -99,25 +182,22 @@ describe('phone shell gestures', () => {
   })
 
   it.each([
-    { how: 'a long swipe', run: () => browser.touchDrag(path({ x: 3, y: inMain(320).y }, 140, 6)) },
+    { how: 'a long swipe', run: () => expectIgnoredEdgeDrag(140, 6) },
     // 60px in four moves 16ms apart by their input stamps: a fling.
-    { how: 'a short fast fling', run: () => browser.touchDrag(path({ x: 3, y: inMain(320).y }, 60, 2, 4), { stepMs: 120, inputGapMs: 16 }) },
+    { how: 'a short fast fling', run: () => expectIgnoredEdgeDrag(60, 2, 4, { stepMs: 120, inputGapMs: 16 }) },
   ])('does nothing on $how from the left edge of a list screen', async ({ run }) => {
-    await openList('dark')
     await run()
-    expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: `/p/${project}/finished` })
   })
 
   it('leaves a vertical scroll that starts at the edge alone', async () => {
-    await openList('dark')
-    await browser.touchDrag(path({ x: 3, y: inMain(320).y }, 4, -120))
-    expect(waitForSettledSample(browser, edgeSwipeDid)).toEqual({ dialogs: 0, hints: 0, path: `/p/${project}/finished` })
+    await expectIgnoredEdgeDrag(4, -120)
   })
 
   it('goes back with a left-edge swipe on a pushed task screen, only in standalone mode', async () => {
     await openList('dark')
     const onTask = `location.pathname.includes('/tasks/${RUN_ID}') && document.querySelector('[data-slot="mobile-back"]') !== null`
-    browser.click(CARD)
+    // Small sideways drift must not eat the tap that opens the task.
+    await browser.touchDrag(path(linkPoint(CARD), 3, 0, 1))
     browser.waitForFunction(onTask)
     // A browser tab: the same swipe is the browser's own back, so the shell leaves it.
     await browser.touchDrag(path({ x: 3, y: 420 }, 160, 4))

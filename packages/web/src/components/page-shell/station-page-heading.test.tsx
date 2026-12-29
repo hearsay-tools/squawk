@@ -34,7 +34,7 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('station page headings', () => {
   it.each([
-    ['needs-you', 'Nothing needs you'],
+    ['needs-you', 'No action needed'],
     ['working', 'Nothing in flight'],
     ['finished', 'No unread results'],
     ['github', /Issues and pull requests/],
@@ -131,11 +131,11 @@ describe('station page headings', () => {
     cleanup()
 
     render(<Fixture value={data({ counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 0 } })} station="needs-you" />)
-    expect(screen.getByText('9 tasks are in flight. You get a notification when one needs you.')).toBeTruthy()
+    expect(screen.getByText('We’ll notify you when a task needs your attention.')).toBeTruthy()
     cleanup()
 
     render(<Fixture value={data()} station="needs-you" />)
-    expect(screen.getByText('You get a notification when a task needs you.')).toBeTruthy()
+    expect(screen.getByText('We’ll notify you when a task needs your attention.')).toBeTruthy()
   })
 
   it('does not invent a zero while the count is unread', () => {

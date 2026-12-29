@@ -158,14 +158,32 @@ test('queue aggregate rejects failures, and skips beyond the docs-only and infra
     }
   }
 });
-test('the main probe accepts exactly the job names GitHub gives skipped queue suites', () => {
+test('the main probe accepts exactly the job names GitHub gives skipped queue suites', async () => {
   const { SKIPPED_SUITE_JOBS } = require('./queue-ci-proof.cjs');
   const ci = workflow();
   assert.deepEqual(SKIPPED_SUITE_JOBS, [ci.jobs.vitest.name, ci.jobs['cockpit-browser'].name]);
   const proof = ci.jobs['queue-proof'];
   assert.equal(proof.steps[0].with['fetch-depth'], 2, 'the checkout holds the parent whose classifier judges the commit');
-  assert.match(proof.steps.find(s => s.id === 'proof').with.script,
-    /surfaceOf: base => mainCommitSurface\(\{ sha: context\.sha, base, tmpDir: process\.env\.RUNNER_TEMP \}\)/);
+  const script = proof.steps.find(s => s.id === 'proof').with.script;
+  const github = {}, repo = { owner: 'o', repo: 'r' };
+  const push = { repo, eventName: 'push', ref: 'refs/heads/main', sha: 'a'.repeat(40) };
+  const base = 'b'.repeat(40), tmpDir = '/runner/temp';
+  const calls = [], outputs = {};
+  const proofModule = {
+    mainCommitSurface(options) { calls.push(options); return 'docs-only'; },
+    async queueCiProof({ surfaceOf, ...inputs }) {
+      assert.deepEqual(inputs, { github, ...repo, eventName: 'push', ref: push.ref, sha: push.sha });
+      return { verified: await surfaceOf(base) === 'docs-only', url: 'https://example.invalid/run' };
+    },
+  };
+  const core = { setOutput(key, value) { outputs[key] = value; },
+    summary: { addHeading() { return this; }, addRaw() { return this; }, async write() {} } };
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  await new AsyncFunction('require', 'github', 'context', 'core', 'process', script)(
+    id => { assert.equal(id, './.github/scripts/queue-ci-proof.cjs'); return proofModule; },
+    github, push, core, { env: { RUNNER_TEMP: tmpDir } });
+  assert.deepEqual(calls, [{ sha: push.sha, base, tmpDir }]);
+  assert.equal(outputs.verified, 'true');
 });
 test('the required aggregate cannot pass a queue entry without queue admission', () => {
   const ci = workflow(), ctx = context();
@@ -207,14 +225,28 @@ test('two independently passing changes can merge cleanly and fail the combined 
     git('add', '.'); git('commit', '-m', 'base'); const base = git('rev-parse', 'HEAD');
     git('checkout', '-b', 'first'); fs.writeFileSync(path.join(dir, 'word.cjs'), "module.exports = 'new';\n");
     git('commit', '-am', 'change word');
-    const check = () => spawnSync(process.execPath, ['guard.cjs'], { cwd: dir, encoding: 'utf8' });
-    assert.equal(check().status, 0);
+    const { verify, 'build-and-package': build } = workflow().jobs;
+    const checkout = build.steps.find(step => step.uses?.startsWith('actions/checkout@'));
+    const check = expected => {
+      const ctx = context('merge_group');
+      ctx.github.sha = git('rev-parse', 'HEAD');
+      assert.equal(evaluate(build.if, ctx), true);
+      assert.equal(evaluate(checkout.with.ref, ctx), ctx.github.sha);
+      const guard = spawnSync(process.execPath, ['guard.cjs'], { cwd: dir, encoding: 'utf8' });
+      assert.equal(guard.status, expected, guard.stderr);
+      ctx.needs['build-and-package'] = { result: guard.status === 0 ? 'success' : 'failure' };
+      assert.equal(evaluate(verify.if, ctx), true);
+      const step = verify.steps[0];
+      // Hold the other leaves green to isolate the aggregate's build-result binding.
+      const gate = shell(step.run, { BUILD_AND_PACKAGE_RESULT: evaluate(step.env.BUILD_AND_PACKAGE_RESULT, ctx) });
+      assert.equal(gate.status, expected, gate.stderr);
+      return guard;
+    };
+    check(0);
     git('checkout', '-b', 'second', base);
     fs.writeFileSync(path.join(dir, 'guard.cjs'), "const assert = require('node:assert/strict'); assert.equal(require('./word.cjs'), 'old');\n");
-    git('commit', '-am', 'tighten guard'); assert.equal(check().status, 0);
-    git('merge', '--no-edit', 'first'); const combined = check();
-    assert.notEqual(combined.status, 0); assert.match(combined.stderr, /new.*old|AssertionError/s);
-    // Queue aggregate cannot authorize this cleanly merged but failing leaf.
-    assert.notEqual(shell(workflow().jobs.verify.steps[0].run, { BUILD_AND_PACKAGE_RESULT: 'failure' }).status, 0);
+    git('commit', '-am', 'tighten guard'); check(0);
+    git('merge', '--no-edit', 'first');
+    assert.match(check(1).stderr, /new.*old|AssertionError/s);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
