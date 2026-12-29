@@ -28,6 +28,7 @@ import { PreviewSplit } from './preview-split'
 import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, useTabPaneWidth, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
 import { deriveTaskPage, readSidePane, reportMissing, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
 import { useAgentPageLive } from './use-agent-page-live'
+import { ThreadRightContext, useThreadRight } from './thread-right'
 import { usePageMinWidth } from '@/lib/new-task-panel'
 import { SIDE_PANE_MIN_WIDTH } from '@/lib/use-media-query'
 
@@ -107,6 +108,7 @@ export function TaskPreviewLayout() {
   const route = taskRouteTab(location.pathname)
   const report = taskTabs.hasArtifact
   const page = deriveTaskPage({ route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
+  const { layout, right } = useThreadRight(page)
   useRememberThread(run, page, projectId, id)
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
@@ -133,10 +135,10 @@ export function TaskPreviewLayout() {
     <TaskHistoryProvider runId={page.route === 'reader' ? undefined : id}>
       <SplitWorkbenchContext.Provider value={workbench}>
         <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
-          <div data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
+          <div ref={layout} data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
             <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, taskTabs.tabGroups)} tabGroups={taskTabs.tabGroups} preview={preview === true} items={items} onSwitch={workbench.setOn}>
               <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
-                {main}
+                <ThreadRightContext.Provider value={right}>{main}</ThreadRightContext.Provider>
               </PreviewSplit>
             </TaskHeaderFrame>
             {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}

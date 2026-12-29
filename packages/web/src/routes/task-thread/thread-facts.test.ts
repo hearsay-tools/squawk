@@ -42,6 +42,11 @@ describe('The facts', () => {
     expect(rows(task, { status: 'Queued #3' })).toEqual([{ key: 'stage', time: 'Queued #3' }, { key: 'usage' }])
   })
 
+  it('keeps the start time and queue reason when queued again', () => {
+    const task = { ...active, status: RUN_STATUS.queued }
+    expect(rows(task, { status: 'Queued · Waiting for a slot' })[0]).toMatchObject({ time: 'Started 27m ago · Queued · Waiting for a slot' })
+  })
+
   it('Running, no report and no pull request', () => {
     const task = { ...active, worktree: false as const, worktreePath: undefined, id: 'in-place' }
     expect(rows(task)).toEqual([{ key: 'stage', time: 'Started 27m ago' }, { key: 'usage' }])
@@ -56,6 +61,27 @@ describe('The facts', () => {
   it.each(terminal)('Done, cancelled or archived, no pull request: %j', state => {
     const task = { ...shared, ...state, finishedAt: iso(-60_000) }
     expect(rows(task)).toEqual([{ key: 'stage', time: 'Started 27m ago · Finished 1m ago' }, { key: 'usage' }])
+  })
+
+  it('does not count the planned directory of a queued worker as a worktree', () => {
+    const task = makeRunRecord({ status: RUN_STATUS.queued, delegation: {
+      role: 'worker', permissions: [], parentRunId: active.id,
+      workspace: { kind: 'owned-isolated', branch: 'child', ownerRunId: 'child', resourceId: 'child', path: '/child', baselineSha: 'a'.repeat(40) },
+    } })
+    expect(rows(task).map(item => item.key)).toEqual(['stage', 'usage'])
+    expect(rows({ ...task, startedAt }).map(item => item.key)).toEqual(['stage', 'workspace', 'usage'])
+  })
+
+  it.each([[68, '1h 8m'], [420, '7h'], [7200, '5d']] as const)('uses compact words for %i minutes left', (minutes, text) => {
+    const task = { ...active, waitDisplay: { open: [{ ...wait, at: iso(minutes * 60_000) }], settled: [] } }
+    expect(rows(task)[1]).toMatchObject({ text: `PR #23 checks · ${text} left` })
+  })
+
+  it('names the last result and leaves an unknown deadline out', () => {
+    for (const at of ['invalid', undefined]) {
+      expect(rows({ ...active, waitDisplay: { open: [{ ...wait, at }], settled: [] } })[1]).toMatchObject({ text: wait.label })
+    }
+    expect(rows({ ...active, waitDisplay: { open: [], settled: [wait] } })[1]).toMatchObject({ text: 'Last result: PR #23 checks' })
   })
 
   it('Worker in a shared workspace', () => {

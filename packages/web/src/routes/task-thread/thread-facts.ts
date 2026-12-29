@@ -2,6 +2,7 @@ import type { ApiRun, ReferenceStatus } from '@open-mercato/cezar-api-client'
 import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
+import { span } from '../activity/activity-format'
 import { shortAge, withAgo } from '@/lib/format'
 import { taskReferences, type TaskReference } from '@/lib/tasks-table'
 
@@ -23,9 +24,12 @@ export function stageFor(run: ApiRun, tasks: readonly ActivityRun[]): TaskStage 
 
 /** An owned workspace descriptor alone can be an intent, before git created the directory. */
 function hadWorktree(run: ApiRun): boolean {
-  if (run.delegation?.role === 'worker') return ownsDirectory(run.delegation.workspace)
-  if (run.worktree === false || (run.workspace && run.workspace.kind !== 'owned')) return false
-  return Boolean(run.worktreePath || run.worktreeReclaimedAt || run.workspaceRemoval || (run.startedAt && run.branch))
+  const worker = run.delegation?.role === 'worker' ? run.delegation : undefined
+  const removed = run.worktreeReclaimedAt || run.workspaceRemoval || worker?.destroy
+  if (!run.worktreePath && !removed && !run.startedAt) return false
+  if (worker) return ownsDirectory(worker.workspace)
+  if (run.workspace) return run.workspace.kind === 'owned'
+  return run.worktree !== false && Boolean(run.worktreePath || removed || run.branch)
 }
 
 type Pr = { number: number; status?: ReferenceStatus | undefined }
@@ -65,24 +69,30 @@ export type FactRow =
   | { key: 'workspace'; prs: TaskReference[]; changes: string | undefined }
   | { key: 'usage' }
 
+function timeLeft(at: string | undefined, now: number): string | undefined {
+  if (!at) return undefined
+  const ms = Date.parse(at) - now
+  if (!Number.isFinite(ms)) return undefined
+  return ms > 0 ? `${span(Math.ceil(ms / 60_000) * 60_000)} left` : 'Overdue'
+}
+
 function waitText(run: ApiRun, input: FactInput): string | undefined {
   const display = run.waitDisplay
   const first = display?.open[0]
   if (!first || !display) {
-    if (display?.error || display?.settled.length) return 'Last result'
+    if (display?.error) return 'Wait details unavailable'
+    if (display?.settled[0]) return `Last result: ${display.settled[0].label}`
     return input.waitDetails ? input.status : undefined
   }
   const more = display.open.length - 1 + (display.openTruncated ?? 0)
-  const minutes = first.at && !first.owed ? Math.ceil((Date.parse(first.at) - input.now) / 60_000) : undefined
-  const left = minutes === undefined ? undefined : minutes > 0 ? `${minutes}m left` : 'Overdue'
+  const left = first.owed ? undefined : timeLeft(first.at, input.now)
   return [first.label, left, more && `+${more}`].filter(Boolean).join(' · ')
 }
 
 function timeText(run: ApiRun, { now, status }: FactInput): string {
-  if (run.status === 'queued' && !run.startedAt) return status
   const start = withAgo(shortAge(run.startedAt, now))
   const finish = withAgo(shortAge(run.finishedAt, now))
-  return [start && `Started ${start}`, finish && `Finished ${finish}`].filter(Boolean).join(' · ')
+  return [start && `Started ${start}`, run.status === 'queued' && status, finish && `Finished ${finish}`].filter(Boolean).join(' · ')
 }
 
 /** Order and presence belong here. The section components own the contents of an open row. */
