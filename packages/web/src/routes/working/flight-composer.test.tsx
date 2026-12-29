@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { setApiTransport } from '@/api/transport'
+import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { useComposerDraft } from '@/routes/task-thread/composer-draft'
 import { ThreadView } from '@/routes/task-thread/task-thread'
 import { reduceThreadOnce } from '@/routes/task-thread/shared-thread'
@@ -52,6 +53,7 @@ function mount() {
       return sent
     }
     reads.push(url)
+    if (url.startsWith('/api/v1/models?')) return Response.json({ models: [] })
     if (url === path) return detail()
     if (url.endsWith('/history')) return Response.json({ events: [], itemCount: 0, liveCursor: 'tail', asOfSeq: 0, hasOlder: false })
     if (url.endsWith('/history-context')) return Response.json({ contextEvents: [], asOfSeq: 0 })
@@ -132,4 +134,132 @@ it.each(['success', 'failure', 'new draft'])('keeps task identity through select
   fireEvent.click(screen.getByText('Select one'))
   expect((await field()).value).toBe(result === 'new draft' ? 'edited' : result === 'failure' ? 'my map' : '')
   expect(Boolean(screen.queryByLabelText('Remove map.png'))).toBe(result === 'failure')
+})
+
+const detailKey = ['alpha', 'runs', 'detail', 'one']
+const waiting = { ...first, status: RUN_STATUS.waiting }
+const holding = { ...a, group: 'Holding' as const, run: toRunSummary(waiting) }
+
+it.each(['row first', 'detail first'])('keeps focus, cursor and draft across running and waiting, %s', async order => {
+  const { client, draw } = mount()
+  const view = render(draw())
+  await type('my message')
+  const input = await field()
+  act(() => { input.focus(); input.setSelectionRange(3, 5) })
+  const check = () => {
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(input)
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['my message', 3, 5])
+  }
+  for (const [summary, detail, prompt] of [[holding, waiting, 'Reply'], [a, first, 'Message']] as const) {
+    if (order === 'row first') view.rerender(draw([summary]))
+    check()
+    client.setQueryData(detailKey, detail)
+    await waitFor(() => expect(input.placeholder).toContain(prompt))
+    check()
+    if (order === 'detail first') view.rerender(draw([summary]))
+    check()
+  }
+})
+
+it('heals a lost detail change without a Retry click', async () => {
+  const { detail, draw } = mount()
+  const view = render(draw())
+  const input = await field()
+  detail.mockResolvedValueOnce(Response.json(waiting))
+  view.rerender(draw([holding]))
+  // bound: allow the one-second reconciliation timer and the resulting detail read.
+  await waitFor(() => expect(input.placeholder).toContain('Reply'), { timeout: 3000 })
+  expect(detail).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the chosen engine through a change in status', async () => {
+  const { client, draw, detail } = mount()
+  client.setQueryData(['workspace', 'runners'], RUNNERS_RESPONSE)
+  client.setQueryData(['workspace', 'providers', 'status'], {
+    providers: ['claude', 'codex'].map(provider => ({ provider, enabled: true, status: 'connected' })),
+  })
+  const closed = { ...first, status: RUN_STATUS.done, runner: 'claude', steps: [{ id: 'step', sessionId: 'old' }] }
+  detail.mockResolvedValueOnce(Response.json(closed))
+  const parent = { ...holding, run: { ...holding.run, status: RUN_STATUS.done } }
+  const view = render(draw([parent]))
+  fireEvent.click(await screen.findByRole('button', { name: /Agent settings/ }))
+  fireEvent.pointerDown(screen.getByRole('button', { name: /^Runner · / }))
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: /Codex/ }))
+  view.rerender(draw([a]))
+  client.setQueryData(detailKey, first)
+  await waitFor(() => expect(screen.queryByLabelText('Continue')).toBeNull())
+  view.rerender(draw([parent]))
+  client.setQueryData(detailKey, closed)
+  expect(await screen.findByRole('button', { name: /Agent settings: Codex/ })).toBeTruthy()
+})
+
+it.each(['keys', 'order'])('reads only the resting task after 30 quick changes of %s', async mode => {
+  const { draw, reads, posts } = mount()
+  const rows = [...Array.from({ length: 29 }, (_, i) => row('alpha', record(`skip-${i}`))), a]
+  const view = render(draw(rows))
+  if (mode === 'keys') {
+    for (const _row of rows) fireEvent.keyDown(document.body, { key: 'j' })
+  } else {
+    for (let i = 1; i < rows.length; i++) view.rerender(draw(rows.slice(i)))
+  }
+  await field()
+  expect(reads.filter(url => url.includes('/runs/')).sort()).toEqual([path, `${path}/history`, `${path}/history-context`])
+  expect(posts).toEqual([])
+})
+
+async function askStop() {
+  const button = await screen.findByRole('button', { name: 'Stop' })
+  fireEvent.pointerDown(button)
+  fireEvent.click(button)
+  return screen.findByRole('alertdialog')
+}
+
+it('freezes the title and target across renaming, reordering, a new group and a late detail', async () => {
+  const { draw, detail, posts, release } = mount()
+  const view = render(draw())
+  const dialog = await askStop()
+  expect(posts).toEqual([])
+  view.rerender(draw([b, { ...holding, run: { ...holding.run, title: 'Renamed' } }], [b]))
+  expect(dialog.textContent).toContain('Task one')
+  expect(dialog.textContent).not.toContain('Renamed')
+  detail.mockResolvedValueOnce(Response.json(waiting))
+  fireEvent.click(screen.getByRole('button', { name: 'Stop task' }))
+  await waitFor(() => expect(posts).toEqual([[`${path}/cancel`, undefined]]))
+  expect(detail).toHaveBeenCalledTimes(2)
+  await act(async () => release(Response.json({ cancelled: true })))
+})
+
+it.each(['selection', 'departure', 'read error', 'ended', 'wrong id'])('revokes the question on %s without writing', async mode => {
+  const { detail, posts, draw, client } = mount()
+  const view = render(draw())
+  await askStop()
+  if (mode === 'selection') fireEvent.click(screen.getByText('Select two'))
+  else if (mode === 'departure') view.rerender(draw([b]))
+  else if (mode === 'read error') {
+    detail.mockResolvedValueOnce(Response.json({}, { status: 404 }))
+    await act(async () => { await client.invalidateQueries({ queryKey: detailKey }) })
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+  } else {
+    detail.mockResolvedValueOnce(Response.json(mode === 'ended' ? { ...first, status: RUN_STATUS.done } : second))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop task' }))
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+  }
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(posts).toEqual([])
+})
+
+it('does not send Stop if selection changes while confirming the task', async () => {
+  const { draw, detail, posts } = mount()
+  render(draw())
+  await askStop()
+  let finish!: (response: Response) => void
+  detail.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  fireEvent.click(screen.getByRole('button', { name: 'Stop task' }))
+  await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByText('Select two'))
+  await act(async () => finish(Response.json(first)))
+  await field()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(posts).toEqual([])
 })

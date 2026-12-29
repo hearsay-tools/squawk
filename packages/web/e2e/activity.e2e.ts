@@ -286,6 +286,23 @@ describe('In flight', () => {
     })
   })
 
+  it('stops only the task named in the lock question', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(cmdLongId)} [data-slot="flight-stage"]`)
+    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
+    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
+    browser.click(stop)
+    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
+    expect(browser.text('[role="alertdialog"]')).toContain('375: coordinating TS fix for remote batch sizing')
+    await waitForStatus(base, cmdLongId, ['waiting'])
+    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
+    await waitForStatus(base, cmdLongId, ['cancelled'])
+    browser.waitForFunction(`!document.querySelector('${row(cmdLongId)}') && ${readyParent}`)
+    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
+  })
+
   it('fits the measured 30-task mix with long project names in one line in both themes', async () => {
     // Render the actual component: the dry-run store cannot produce this mix of live stages.
     const name = 'flight-mix'
