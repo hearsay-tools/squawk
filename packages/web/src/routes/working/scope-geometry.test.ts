@@ -1,0 +1,118 @@
+// @vitest-environment node
+import { beforeAll, describe, expect, it } from 'vitest'
+import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
+import { scopeGeometry, type ScopeLayout, type ScopeMark, type ScopeTask } from './scope-geometry'
+
+const now = 10_000_000
+const stages = taskStageSchema.options
+const task = (index: number, patch: Partial<ScopeTask> = {}): ScopeTask => ({
+  key: `p/${index}`, start: index, stage: stages[0], holding: false, lastOutputAt: now, ...patch,
+})
+
+// Anonymous all-30 measurement, by stage (No stage last). Within each running
+// line only the seconds since output matter; holding tasks need only counts.
+const running = [[9, 1, 45], [71, 2, 6, 6, 3, 84, 3, 1], [9], [2], [24]]
+const holding = [6, 6, 1, 0, 3]
+const measured = running.flatMap((seconds, i) => [
+  ...seconds.map((age, n) => task(i * 100 + n, { stage: stages[i], lastOutputAt: now - age * 1000 })),
+  ...Array.from({ length: holding[i]! }, (_, n) => task(i * 100 + 50 + n, { stage: stages[i], holding: true })),
+])
+
+function samples() {
+  let seed = 6139
+  const draw = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return Math.floor(seed / 2 ** 32 * limit)
+  }
+  return [[], measured, ...Array.from({ length: 300 }, (_, i) =>
+    Array.from({ length: draw(101) }, (_, n) => task(n, {
+      stage: i % 7 === 0 ? undefined : stages[draw(5)],
+      start: draw(8),
+      holding: i % 5 !== 0 && draw(3) === 0,
+      lastOutputAt: now - draw(i % 3 === 0 ? 1800 : 60) * 1000,
+    })),
+  )]
+}
+
+function firstOverlap(layouts: ScopeLayout<ScopeTask>[], radius: (m: ScopeMark<ScopeTask>) => number) {
+  for (const { marks } of layouts) {
+    for (const [i, a] of marks.entries()) {
+      for (const b of marks.slice(i + 1)) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) < radius(a) + radius(b) - 1e-8) return [a, b]
+      }
+    }
+  }
+  return undefined
+}
+
+describe.each([400, 304])('scope at %i px', size => {
+  let sets: ScopeTask[][]
+  let layouts: ScopeLayout<ScopeTask>[]
+  beforeAll(() => {
+    sets = samples()
+    layouts = sets.map(rows => scopeGeometry(rows, now, size))
+  })
+
+  it('keeps every task exactly once', () => {
+    layouts.forEach(({ marks }, i) => {
+      expect(marks.flatMap(m => m.members.map(t => t.key)).sort()).toEqual(sets[i]!.map(t => t.key).sort())
+    })
+  })
+
+  it('does not depend on input order, including tied starts', () => {
+    sets.forEach((rows, i) => expect(scopeGeometry([...rows].reverse(), now, size)).toEqual(layouts[i]))
+  })
+
+  it('rejoins overlapping dots and badges until no visible shapes overlap', () => {
+    expect(firstOverlap(layouts, m => m.members.length === 1 ? 5 : 11)).toBeUndefined()
+  })
+
+  it.each(['hit', 'coarseHit'] as const)('keeps %s circles disjoint and at least as large as their marks', field => {
+    expect(firstOverlap(layouts, m => m[field])).toBeUndefined()
+    for (const { marks } of layouts) {
+      const valid = marks.every(m => {
+        const limits = marks.filter(n => n !== m).map(n => {
+          const d = Math.hypot(m.x - n.x, m.y - n.y)
+          return Math.min(d / 2, d - (n.members.length === 1 ? 5 : 11))
+        })
+        const expected = Math.max(m.members.length === 1 ? 5 : 11, Math.min(field === 'hit' ? 12 : 22, ...limits))
+        return Math.abs(m[field] - expected) < 1e-8 && Math.hypot(m.x, m.y) + m[field] <= size / 2
+      })
+      expect(valid).toBe(true)
+    }
+  })
+
+  it('keeps the measured 30 separate at 400 and groups only visible collisions at 304', () => {
+    const { marks } = scopeGeometry(measured, now, size)
+    expect(measured).toHaveLength(30)
+    expect(marks).toHaveLength(size === 400 ? 30 : 26)
+    expect(Math.max(...marks.map(m => m.members.length))).toBe(size === 400 ? 1 : 4)
+  })
+
+  it.each([
+    ['starting', undefined, false, 66], ['recent', 20, false, 66], ['one minute', 60, false, 82],
+    ['three minutes', 180, false, 94.5], ['five minutes', 300, false, 107], ['twelve minutes', 720, false, 124.5],
+    ['fifteen minutes', 900, false, 132], ['two hours', 7200, false, 132], ['holding', undefined, true, 160],
+    ['queued', undefined, true, 160], ['finished parent with a live worker', 20, true, 160],
+  ] as const)('places %s on the server-time scale', (_, seconds, isHolding, expected) => {
+    const lastOutputAt = seconds === undefined ? undefined : now - seconds * 1000
+    const [mark] = scopeGeometry([task(0, { lastOutputAt, holding: isHolding })], now, size).marks
+    expect(Math.hypot(mark!.x, mark!.y)).toBeCloseTo(expected * size / 400)
+  })
+})
+
+it('spaces running and holding separately by start within each quarter', () => {
+  const rows = [task(1), task(2, { holding: true }), task(3, { start: 0 }), ...stages.slice(1).map((stage, i) => task(i + 4, { stage }))]
+  const { marks, wedges } = scopeGeometry(rows, now, 400)
+  expect(wedges.map(w => w.start)).toEqual([0, 90, 180, 270])
+  const angles = marks.map(m => [m.members[0]!.key, Math.round(Math.atan2(m.x, -m.y) * 1800 / Math.PI + 3600) % 3600 / 10])
+  expect(Object.fromEntries(angles)).toEqual({ 'p/3': 22.5, 'p/1': 67.5, 'p/2': 45, 'p/4': 135, 'p/5': 225, 'p/6': 315 })
+})
+
+it('opens a 40 degree No stage wedge at the top only when needed', () => {
+  const rows = [task(0, { stage: undefined }), task(1, { stage: undefined }), task(2)]
+  const { marks, wedges } = scopeGeometry(rows, now, 400)
+  expect(wedges.map(w => w.start)).toEqual([20, 100, 180, 260, -20])
+  expect(marks.map(m => Math.round(Math.atan2(m.x, -m.y) * 180 / Math.PI)).sort((a, b) => a - b)).toEqual([-10, 10, 60])
+  expect(scopeGeometry([], now, 400).wedges).toHaveLength(4)
+})
