@@ -1,5 +1,6 @@
 import { FileQuestionIcon, FileWarningIcon, FileXIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { DecisionPane } from '../task-thread/preview/decision-pane'
+import { useContext, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Redirect } from '@/lib/project-router'
 
@@ -71,8 +72,10 @@ export function TaskReportRoute() {
   const selection = useReportSelection()
   const location = useLocation()
   const leave = useLeaveReader()
+  const pane = useContext(DecisionPane)
+  const beside = pane?.wide && (pane.visit || pane.target)
   if (selection.artifactId && !selection.conflict) return <PublicationRedirect runId={id} artifactId={selection.artifactId} />
-  return <ReportReader runId={id} selection={selection} fragment={location.hash} onBack={leave} variant="route" />
+  return <ReportReader runId={id} selection={selection} fragment={location.hash} onBack={beside ? undefined : leave} variant={beside ? 'tab' : 'route'} />
 }
 
 /** `/tasks/:id/report/:reportId` — a report's tab (hearsay-tools/squawk#4744), on the whole page or
@@ -113,7 +116,7 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
   const location = useLocation()
   const [source, setSource] = useState(false)
   const file = previewFile(result.data)
-  if (variant === 'route' && belongsInFiles(file)) return <Redirect replace to={{ pathname: location.pathname.replace(/\/report\/?$/, '/files'), search: location.search, hash: location.hash }} />
+  if (!selection.artifactId && belongsInFiles(file)) return <Redirect replace to={{ pathname: location.pathname.replace(/\/report\/?$/, '/files'), search: location.search, hash: location.hash }} />
   const name = reportName(file, path)
   const tab = variant === 'tab'
   const frameOnly = tab && !source && readableFile(file)

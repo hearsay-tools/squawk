@@ -255,8 +255,8 @@ function ReviewPath({ path, thread, children }: { path: string; thread: string; 
   }, [lookup, files, file.refetch])
   const noWorktree = removed && !changed && (changes.isSuccess || changesRefused) && !stored.pending && !stored.failed
   const gone = noWorktree || (lookup && file.isSuccess && file.data.type === 'unavailable')
-  const { click } = useEvidence({ type: 'review', path, changed, thread })
-  return <a href={thread} target="_blank" rel="noopener noreferrer" onClick={gone ? undefined : click}
+  const { click } = useEvidence({ type: 'review', path, changed: known ? changed : undefined, thread })
+  return <a href={thread} title={gone ? 'Open thread on GitHub' : 'Open file in the side pane'} target="_blank" rel="noopener noreferrer" onClick={gone ? undefined : click}
     className="min-w-0 text-link-foreground underline underline-offset-2 max-md:order-1 max-md:basis-full">{children}</a>
 }
 

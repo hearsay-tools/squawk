@@ -2,12 +2,13 @@
 import { useRef } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
+import { TaskReportRoute } from '../task-git/report-reader'
 import { ChangesPane } from '../task-git/task-changes'
 import { resetSelectedFiles, selectedFile } from '../task-git/selected-file'
 import { LinkedFilePreview } from '../task-git/linked-file-preview'
@@ -35,6 +36,7 @@ function Thread({ wide, outside }: { wide: boolean; outside: boolean }) {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const ref = useRef<((file: string) => boolean) | null>(null)
+  const waiting = resolveEvidence(run, base, { type: 'review', path, changed: undefined, thread: `${repo}/pull/87#discussion_1` })!
   const links = <TaskFileScope runId="one" projectId="demo">
     <Markdown breaks>{`[Note](/work/${path}) [HTML](index.html)`}</Markdown>
     <DecisionTaskLink internal href={publication}>Report</DecisionTaskLink>
@@ -44,18 +46,22 @@ function Thread({ wide, outside }: { wide: boolean; outside: boolean }) {
   return <DecisionPane.Provider value={pane}><VisitContext.Provider value={pane.visit}>
     <output>{pathname}{search}{pane.visit ? ' beside' : ''}</output>
     <button onClick={() => navigate(-1)}>Back</button>
+    <button onClick={() => pane.open(waiting)}>Pending review</button>
     <button onClick={() => pane.open({ to: files, path, thread: `${repo}/pull/87#discussion_1` })}>Review</button>
     <SplitWorkbenchContext.Provider value={workbench}>
       {outside ? links : <DecisionLinks run={run}>{links}</DecisionLinks>}
     </SplitWorkbenchContext.Provider>
     <PaneNavigation>
+      {pathname.endsWith('/report') && <Routes><Route path="/p/:projectId/tasks/:id/report" element={<TaskReportRoute />} /></Routes>}
       {pane.visit && pathname === changes && <ChangesPane run={run} revealRef={ref} />}
       {pane.visit && pathname.endsWith('/files') && <LinkedFilePreview runId={run.id} path={path} artifactId={null} />}
     </PaneNavigation>
   </VisitContext.Provider></DecisionPane.Provider>
 }
 
+const scrollIntoView = HTMLElement.prototype.scrollIntoView
 function show(wide = true, outside = false) {
+  HTMLElement.prototype.scrollIntoView = vi.fn()
   api = installApiRoutes([
     { path: /\/projects/, respond: () => jsonResponse({ projects: [{ id: 'demo', repoUrl: repo }] }) },
     { path: /\/health/, respond: () => jsonResponse({}) },
@@ -74,6 +80,7 @@ const note = () => screen.getByRole('link', { name: 'Note' })
 
 afterEach(() => {
   cleanup()
+  HTMLElement.prototype.scrollIntoView = scrollIntoView
   resetSelectedFiles()
   api?.restore()
 })
@@ -140,4 +147,28 @@ it('offers the review thread in Files after a failed read without navigating awa
   const thread = await screen.findByRole('link', { name: 'Open thread on GitHub' })
   expect(thread.getAttribute('href')).toBe(`${repo}/pull/87#discussion_1`)
   expect(here()).toBe(`${files} beside`)
+})
+
+it('renders a changed HTML file in the report pane and browser Back returns directly to Session', async () => {
+  show()
+  api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ files: [{ path: 'index.html' }] }) },
+    { path: /\/file-link/, respond: () => jsonResponse({ type: 'file', source: 'worktree', path: 'index.html', size: 12, binary: false, tooLarge: false, content: '<p>Draft</p>' }) })
+  fireEvent.click(screen.getByRole('link', { name: 'HTML' }))
+  expect(here()).toBe(`${base}/report?path=index.html beside`)
+  await waitFor(() => expect(document.querySelector('[data-slot="html-report-frame"]')?.getAttribute('srcdoc')).toContain('<p>Draft</p>'))
+  expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1)
+  fireEvent.click(screen.getByText('Back'))
+  expect(here()).toBe(base)
+})
+
+it.each([true, false])('waits after an early review click and keeps the GitHub fallback (changed: %s)', async changed => {
+  show()
+  let finish!: (response: Response) => void
+  api.prepend({ path: /\/changes$/, respond: () => new Promise(resolve => { finish = resolve }) })
+  fireEvent.click(screen.getByText('Pending review'))
+  expect(here()).toBe(`${changes} beside`)
+  await act(async () => finish(jsonResponse({ files: changed ? [{ path, patch: '', status: 'modified', adds: 0, dels: 0, binary: true }] : [] })))
+  if (changed) await waitFor(() => expect(selectedFile(run.id)).toBe(path))
+  else expect((await screen.findByRole('link', { name: 'Open thread on GitHub' })).getAttribute('href')).toContain('discussion_1')
+  expect(here()).toBe(`${changed ? changes : files} beside`)
 })

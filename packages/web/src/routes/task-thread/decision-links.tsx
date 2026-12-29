@@ -11,7 +11,7 @@ import { TaskLink } from './task-link'
 
 type Source =
   | { type: 'pr'; number: number; url: string; repo: string | undefined }
-  | { type: 'review'; path: string; changed: boolean; thread: string }
+  | { type: 'review'; path: string; changed: boolean | undefined; thread: string }
   | { type: 'internal'; href: string }
 
 /** Only already-resolved internal links enter here. In particular a URL typed in Markdown
@@ -25,11 +25,12 @@ export function resolveEvidence(run: ApiRun, root: string, source: Source): Evid
   }
   if (source.type === 'review') {
     const { path, thread } = source
-    return { path, thread, to: source.changed ? `${root}/changes` : filesPath(root, path) }
+    return { path, thread, to: source.changed === false ? filesPath(root, path) : `${root}/changes` }
   }
   const url = new URL(source.href, window.location.origin)
   if (url.pathname !== `${root}/report` && url.pathname !== `${root}/files`) return undefined
   const path = url.searchParams.get('path')
+  if (path && url.pathname === `${root}/report`) return { to: source.href }
   if (path) return { to: `${root}/changes`, path: worktreeRelative(path, run.worktreePath) }
   if (url.searchParams.has('artifact')) return { to: source.href }
   return undefined
@@ -80,7 +81,7 @@ function InternalEvidence({ href, children }: { href: string; children: ReactNod
   const workbench = useSplitWorkbench()
   const pane = useContext(DecisionPane)!
   const { target, click } = useEvidence({ type: 'internal', href })
-  if (!target?.path || !workbench || !href.includes('/files?')) {
+  if (!target?.path || !workbench) {
     return <TaskLink internal href={href} onClickCapture={click}>{children}</TaskLink>
   }
   return <SplitWorkbenchContext.Provider value={{ ...workbench, showing: true, revealChange() {

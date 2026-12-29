@@ -340,7 +340,7 @@ const pathLink = () => box(1).getByRole('link', { name: 'src/a.ts:3' })
 
 it.each([
   ['changed', 'changes', 0], ['file', 'files?path=src%2Fa.ts', 1], ['failure', 'files?path=src%2Fa.ts', 1],
-  ['unknown', 'files?path=src%2Fa.ts', 0], ['diff failure', 'files?path=src%2Fa.ts', 0],
+  ['unknown', 'changes', 0], ['diff failure', 'changes', 0],
 ] as const)('opens a %s review path in the thread with one read per distinct file', async (state, route, reads) => {
   api.prepend({ path: /\/changes$/, respond: () => {
     if (state === 'unknown') return new Promise(() => {})
@@ -351,6 +351,7 @@ it.each([
   await ready()
   if (state !== 'unknown') await waitFor(() => expect(client.isFetching()).toBe(0))
   await waitFor(() => expect(api.requests.filter(r => r.url.includes('/file-link'))).toHaveLength(reads))
+  expect(pathLink().title).toBe('Open file in the side pane')
   fireEvent.click(pathLink())
   expect(document.querySelector('output')!.textContent).toBe(`/tasks/${RUN}/${route}`)
 })
@@ -363,6 +364,7 @@ it.each([true, false])('keeps the edit and native thread link for an unavailable
   await waitFor(() => expect(client.isFetching()).toBe(0))
   fireEvent.click(choice(1, 'Return to agent'))
   const link = pathLink()
+  expect(link.title).toBe('Open thread on GitHub')
   expect(link.getAttribute('href')).toBe(`${PR_URL}#discussion_A1`)
   expect(link.getAttribute('target')).toBe('_blank')
   expect(link.getAttribute('rel')).toBe('noopener noreferrer')
@@ -388,4 +390,17 @@ it('takes a review path to its stored change even after worktree removal', async
   fireEvent.click(pathLink())
   expect(document.querySelector('output')!.textContent).toBe(`/tasks/${RUN}/changes`)
   expect(api.requests.some(r => r.url.includes('/file-link'))).toBe(false)
+})
+
+it('reads the diff once and each distinct missing file once for a review with many threads', async () => {
+  const threads = Array.from({ length: 9 }, (_, i) => thread(`T${i}`, { path: `src/${i % 3}.ts` }))
+  pull.threads = threads
+  api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ files: [{ path: 'src/0.ts' }] }) },
+    { path: /\/file-link/, respond: () => jsonResponse({ type: 'file' }) })
+  draw({ thread: true, input: { threads: threads.map(({ threadId }) => ({ threadId, recommendation: 'return' })) } })
+  await waitFor(() => expect(box(9).getByRole('link', { name: 'src/2.ts:3' })).toBeTruthy())
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  expect(api.requests.filter(r => r.url.endsWith('/changes'))).toHaveLength(1)
+  const reads = api.requests.filter(r => r.url.includes('/file-link')).map(r => new URL(r.url, 'http://localhost').searchParams.get('path'))
+  expect(reads.sort()).toEqual(['src/1.ts', 'src/2.ts'])
 })
