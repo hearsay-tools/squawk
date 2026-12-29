@@ -415,6 +415,30 @@ describe('a start before the answer', () => {
     expect(starts()).toHaveLength(0)
   })
 
+  it.each<[string, () => unknown]>([
+    ['another skill with the same template', () => pick('deploy')],
+    ['a setting', () => { fireEvent.click(document.querySelector('[data-slot="worktree-toggle"]')!) }],
+  ])('applies the template that landed while it waited when %s cancels it', async (_name, change) => {
+    const uiState = heldJson({ promptTemplates: [{ ...ASSIGNED.promptTemplates[0], skills: ['om-fix', 'deploy'] }] })
+    const accounts = heldJson(ACCOUNTS)
+    serve({ scoped: true, projects: PROJECTS, uiState: uiState.fetch, agentProfiles: accounts.fetch })
+    localStorage.setItem('cez-new-task-draft:acme:items', JSON.stringify({ text: '', source: OM_FIX, runner: 'claude', agentProfile: 'klaudiusz', draftVersion: 2 }))
+    await open()
+    openItem('acme', ITEM)
+    await ready()
+    start()
+    uiState.release()
+    await pickerReady()
+    await settle()
+    expect([isWaiting(), textarea().value]).toEqual([true, REFERENCE])
+    await act(async () => { await change() })
+    await waitFor(() => expect(textarea().value).toContain(TEMPLATE))
+    expect(status()).toBe(CHANGED)
+    accounts.release()
+    await settle()
+    expect(starts()).toHaveLength(0)
+  })
+
   it('shows and starts the saved workflow', async () => {
     saveDraft({ source: { source: 'workflow', ref: 'fix-and-verify' } })
     const release = hold('workflows')
