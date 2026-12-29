@@ -52,8 +52,15 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .flight-face .flight-sweep {
+  /* Only the rotating square's transparent corners can leave the dial. */
+  .flight-sweep-track {
+    position: absolute;
     inset: 7%;
+    overflow: clip;
+  }
+
+  .flight-face .flight-sweep {
+    inset: 0;
     translate: none;
     border-radius: 50%;
     background: conic-gradient(transparent 334deg, color-mix(in oklch, var(--accent-strong) 28%, transparent));

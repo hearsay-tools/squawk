@@ -8,3 +8,10 @@ export const flightMix = [
   ['hold', 206, 1], ['run', 1, 0], ['run', 3, 1], ['hold', 282, 0], ['run', 1, 1],
   ['run', 45, 0], ['hold', 1995, -1], ['hold', 51, 1], ['hold', 31, 2], ['hold', 16795, -1],
 ] as const
+
+/** At 45 degrees the transparent corners of the rotating sweep reach farthest. */
+export const freezeSweepAt45 = `(() => {
+  const sweep = document.querySelector('.flight-sweep').getAnimations()[0];
+  sweep.pause();
+  sweep.currentTime = sweep.effect.getComputedTiming().duration / 8;
+})()`

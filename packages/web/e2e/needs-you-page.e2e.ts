@@ -5,6 +5,7 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
+import { freezeSweepAt45 } from './fixtures/flight'
 import { withFiniteLive } from './finite-live'
 import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -478,6 +479,7 @@ it.each([[1440, 1000], [360, 640]] as const)('plots all 30 tasks without overlap
   await openRadar('workspace', { runningCount: 16, waitingCount: 6, queuedCount: 8, workspaceMax: 4 }, width, height)
   browser.waitForFunction(`document.querySelector('[data-slot="flight-mark"]') !== null`)
   expectLegend(16, 14)
+  browser.evaluate(freezeSweepAt45)
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })

@@ -49,7 +49,7 @@ function DialFace({ wedges }: Pick<ScopeProps['layout'], 'wedges'>) {
       {[DIAL.recent, DIAL.five, DIAL.fifteen].map(r => <circle key={r} r={r} />)}
       <circle r={DIAL.holding} stroke="var(--muted-foreground)" strokeDasharray="3 6" />
     </svg>
-    <span className="flight-sweep" />
+    <div className="flight-sweep-track"><span className="flight-sweep" /></div>
     {wedges.map(({ stage }) => <span key={stage ?? 'none'} data-stage={stage ?? 'none'}>{stageName(stage)}</span>)}
     {scale.map(({ text, y }) => (
       <span className="flight-scale" key={text} style={{ top: `${50 + y * 100 / DIAL.size}%` }}>{text}</span>

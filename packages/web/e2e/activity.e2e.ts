@@ -15,7 +15,7 @@ import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
-import { flightMix } from './fixtures/flight'
+import { flightMix, freezeSweepAt45 } from './fixtures/flight'
 // fixture-server starts: 1
 
 const HOLD = 'activity-e2e-hold'
@@ -204,6 +204,13 @@ describe('In flight', () => {
     expect(browser.count(`${row(runningId)} [role="img"][aria-label="Running"]`)).toBe(1)
     expect(browser.count(`${row(workerId)}, ${row(recipientId)}`)).toBe(0)
     expect(browser.count('[data-route="working"] table')).toBe(0)
+    browser.setViewport(1100, 900)
+    browser.waitForFunction(`document.querySelector('.flight-side .flight-sweep')?.getAnimations().length > 0`)
+    browser.evaluate(freezeSweepAt45)
+    expect(waitForSettledSample(browser, `(() => {
+      const side = document.querySelector('.flight-side');
+      return side.scrollWidth > side.clientWidth + 1;
+    })()`, undefined, '.flight-side')).toBe(false)
     const cancel = async (id: string) => {
       const response = await fetch(`${base}/api/v1/runs/${id}/cancel`, { method: 'POST' })
       expect(response.ok).toBe(true)
