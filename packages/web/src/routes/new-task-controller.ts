@@ -18,7 +18,7 @@ import {
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
-import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
+import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
 import {
@@ -1109,11 +1109,13 @@ export function useHeldStart(input: {
   const { contentKey } = form
   const panel = useNewTaskPanelNavigation()
   const [held, setHeld] = useState<{ sent: SentTask; shown: string } | null>(null)
+  /** Why the last held start did not go out. It stays while the user types on, until the next press. */
+  const [notice, setNotice] = useState<string | null>(null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
-  const cancel = (message: string, connection = false) => {
+  const cancel = (reason: string) => {
     setHeld(null)
-    updateNewTaskContent(contentKey, { error: { message, connection, unconfirmed: false, unanswered: null } })
+    setNotice(reason)
   }
   useEffect(() => {
     if (held === null) return
@@ -1121,7 +1123,7 @@ export function useHeldStart(input: {
     if (!input.providersReady) return cancel(input.unavailableReason)
     if (!holdsOnlySent(form, held.sent) || shown !== held.shown) return cancel('Not started, because the form changed. Check it and start again.')
     if (workflows.isError && workflows.data === undefined) {
-      return cancel(`The workflows did not load, so nothing started. ${failureText('plan', workflows.error)}`, isHostConnectionError(workflows.error))
+      return cancel(`The workflows did not load, so nothing started. ${workflows.error.message}`)
     }
     if (!ready) return
     setHeld(null)
@@ -1129,6 +1131,7 @@ export function useHeldStart(input: {
   })
   const onSubmit = () => {
     updateNewTaskContent(contentKey, { error: null })
+    setNotice(null)
     if (workflows.isError) void workflows.refetch()
     // Dictation can edit and submit in one event: the stored draft has the edit, this render does not.
     const text = taskText(form.item, readDraft(form.id).text)
@@ -1137,6 +1140,10 @@ export function useHeldStart(input: {
   const waiting = `${input.planFirst ? 'Planning' : 'Your task'} starts when the form has loaded. Change or close the form to cancel.`
   return {
     hold: ready ? undefined : { waiting: held === null ? null : waiting, onSubmit },
-    release: () => setHeld(null),
+    notice,
+    release: () => {
+      setHeld(null)
+      setNotice(null)
+    },
   }
 }

@@ -281,6 +281,9 @@ describe('a start before the answer', () => {
     await press()
     await act(async () => { await change() })
     await waitFor(() => expect(status()).toBe(CHANGED))
+    // It says so while the user types on.
+    type('A longer text')
+    expect(status()).toBe(CHANGED)
     await land(release)
     await settle()
     expect(starts()).toHaveLength(0)

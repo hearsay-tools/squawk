@@ -251,7 +251,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   })
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
-  const { hold, release } = useHeldStart({
+  const { hold, notice, release } = useHeldStart({
     form,
     surface,
     planFirst: draft.planFirst,
@@ -265,7 +265,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
 
   const { providers, providersReady } = engine
-  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice })
   const { mode } = view
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
@@ -296,7 +296,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           onAttachmentRead={(file) => takeFiles({ key: contentKey, task }, [file])}
           clearOnSuccess={mode.clearOnSuccess}
           pending={running !== null}
-          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
+          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError, release) }}
           value={draft.text}
           onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); clearError(); update({ text }) }}
           draftPersisted={persisted}
@@ -459,23 +459,24 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst, lock
   )
 }
 
-function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error }: {
+function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error, notice }: {
   running: NewTaskContent['running']
   planFirst: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
   error: NewTaskContent['error']
+  notice: string | null
 }) {
   return {
     submitting: running !== null || submittingDraft,
-    externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? null),
+    externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? notice),
     mode: planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start,
   }
 }
 
-function clearOnPending(pending: boolean, clearMoveError: () => void) {
-  if (pending) clearMoveError()
+function clearOnPending(pending: boolean, ...clear: (() => void)[]) {
+  if (pending) for (const run of clear) run()
 }
 
 function newTaskHeader(reviewingPlan: boolean) {
