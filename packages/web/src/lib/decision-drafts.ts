@@ -144,7 +144,13 @@ const useStore = pageDraftStore(client => {
       const run = lookup(project, runId, hostId)
       if (manual && run?.archived) continue
       if (run === undefined) continue
-      if (run && stillOpen(run, decision, version)) continue
+      if (run && stillOpen(run, decision, version)) {
+        // A result can be unread again before a pending write releases its note.
+        confirming.delete(key)
+        const inUse = held.get(key)
+        if (inUse) delete inUse.closed
+        continue
+      }
       void confirmClosed(key, { projectId: project, runId, hostId }, decision, version)
     }
   }
