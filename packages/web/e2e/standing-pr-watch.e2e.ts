@@ -281,9 +281,10 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     const rows = waitForSettledSample(browser, `(() => {
       const row = (id) => document.querySelector('[data-slot="flight-row"][data-run-id="' + id + '"]');
       const fb = row('${ids.feedbackRun}'), pf = row('${ids.pendingFinishRun}'), rw = row('${ids.runningWatchRun}');
-      if (!fb || !pf || !rw) return null;
+      if (!fb?.querySelector('[data-slot="flight-stage"]') || !pf || !rw) return null;
       return {
-        fbText: fb.textContent, fbTone: fb.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
+        fbText: fb.querySelector('[data-slot="flight-last"]')?.textContent,
+        fbTone: fb.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
         fbState: fb.querySelector('[role="img"]')?.getAttribute('aria-label'),
         pfText: pf.querySelector('[data-slot="flight-last"]')?.title,
         rwPill: rw.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
@@ -291,7 +292,7 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     })()`) as Record<string, string | boolean>
 
     expect(rows).toMatchObject({ fbTone: 'running', fbState: expect.stringContaining('Waiting for feedback'), pfText: expect.stringContaining('Will finish on merge'), rwPill: 'Watching PR #5194' })
-    expect(String(rows.fbText)).toContain('PR #5191')
+    expect(rows.fbText).toBe('PR #5191')
 
     for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-slot="flight-row"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)
@@ -357,11 +358,13 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
 
     browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
-      const row = (id) => document.querySelector('[data-slot="flight-row"][data-run-id="' + id + '"]');
-      const green = row('${ids.greenWatchRun}'), pending = row('${ids.pendingChecksRun}');
-      if (!green || !pending || !pending.textContent.includes('Waiting for CI')) return null;
-      return { green: green.textContent, pending: pending.textContent };
+      const last = (id) => document.querySelector('[data-slot="flight-row"][data-run-id="' + id + '"]:has([data-slot="flight-stage"]) [data-slot="flight-last"]');
+      const green = last('${ids.greenWatchRun}'), pending = last('${ids.pendingChecksRun}');
+      if (!green || !pending?.title.includes('Waiting for CI')) return null;
+      return { green: green.title, pending: pending.title, greenLabel: green.textContent, pendingLabel: pending.textContent };
     })()`) as Record<string, string>
+    expect(rows.greenLabel).toBe('PR #5195')
+    expect(rows.pendingLabel).toBe('PR #5196')
     expect(rows.green).toContain('Watching PR #5195')
     expect(rows.green).not.toContain('Waiting for feedback')
     expect(rows.pending).toContain('Waiting for CI')
