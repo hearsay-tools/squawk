@@ -13,9 +13,9 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { pollFor, waitForStatus } from './poll'
 import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
-import { flightMix, freezeSweepAt45 } from './fixtures/flight'
+import { flightBoard, freezeSweepAt45 } from './fixtures/flight'
 // fixture-server starts: 1
 
 const HOLD = 'activity-e2e-hold'
@@ -209,6 +209,15 @@ function checkTimerRow() {
   ])
 }
 
+function photograph(label: string, measure: () => void) {
+  for (const theme of ['dark', 'light']) {
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    measure()
+    waitForVisibleTransitions(browser)
+    browser.screenshot(join(artifacts, `${label}-${theme}.png`))
+  }
+}
+
 describe('In flight', () => {
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
@@ -266,7 +275,7 @@ describe('In flight', () => {
     browser.fill(input, '')
     browser.waitForFunction(`document.querySelector('${row(runningId)}') !== null`)
     for (const width of [1440, 768, 390, 360]) {
-      browser.setViewport(width, width === 360 ? 640 : 844)
+      browser.setViewport(width, width === 1440 ? 900 : width === 360 ? 640 : 844)
       browser.goto(`${base}/p/${project}/working`)
       browser.waitForFunction(readyParent)
       checkLayout()
@@ -278,11 +287,12 @@ describe('In flight', () => {
         browser.click('[data-slot="flight-mark"][aria-label*="Coordinate Spec"]')
         browser.waitForFunction(`document.querySelector('${row(timerId)}[aria-current="true"]') !== null`)
         expect(browser.text('[data-slot="flight-lock"]')).toContain('Coordinate Spec')
-        checkTimerRow()
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
+        photograph('timer-1440', checkTimerRow)
         browser.setViewport(1100, 900)
         browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
         checkLayout()
-        checkTimerRow()
+        photograph('timer-1100', checkTimerRow)
         browser.click(`${parent} [data-slot="flight-title"]`)
       }
       browser.waitForFunction(`document.querySelector('[data-slot="run-header"]') && location.pathname === '/p/${project}/tasks/${parentId}'`)
@@ -330,37 +340,25 @@ describe('In flight', () => {
     const name = 'flight-mix'
     const fixture = spawnViteFixture({ name,
       html: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><main id="root"></main><script type="module" src="./fixture.tsx"></script></body></html>',
-      tsx: `
-        import React from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { MemoryRouter } from 'react-router';
-        import { flightRows } from '../../src/routes/working/flight-model';
-        import { FlightList } from '../../src/routes/working/flight-list';
-        import '../../src/styles/index.css';
-        const now = Date.now();
-        const ago = seconds => new Date(now - seconds * 1000).toISOString();
-        const flights = ${JSON.stringify(flightMix)}.map(([state, age, step], i) => {
-          const status = state === 'run' ? 'running' : 'waiting';
-          const run = { id: String(i), title: 'Validate warehouse manifests and shipment tracking numbers ' + i,
-            status, createdAt: ago(50000 - i), waitingOn: state === 'run' ? undefined : { kind: 'workers', count: 2 } };
-          return { key: run.id, projectId: 'p', run, global: { run, projectName: i % 2 ? 'Parcel' : 'An exceptionally long name for a project' },
-            live: { lastOutputAt: ago(age), stage: ['plan', 'build', 'verify', 'deliver'][step] } };
-        });
-        createRoot(document.getElementById('root')).render(<MemoryRouter><div className="p-4 bg-background text-foreground">
-          <FlightList rows={flightRows(flights, now)} total={flights.length}/>
-        </div></MemoryRouter>);`,
+      tsx: flightBoard,
     })
     try {
+      browser.setViewport(1440, 900)
       browser.goto(`${await waitForViteFixture(fixture)}${viteFixturePath({ name })}`)
       browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 30`)
       expect(browser.count('[data-slot="flight-detail"]')).toBe(0)
       for (const [width, height] of [[1440, 900], [768, 900], [390, 844]] as const) {
         browser.setViewport(width, height)
-        for (const theme of ['dark', 'light']) {
-          browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-          checkLayout()
-          expect(browser.evaluate(`new Set([...document.querySelectorAll('[data-slot="flight-title"]')].map(el => el.getBoundingClientRect().left)).size`)).toBe(1)
-          browser.screenshot(join(artifacts, `flight-30-${width}-${theme}.png`), { viewport: true })
+        for (const size of width === 768 ? [30] : [30, 9, 0]) {
+          browser.evaluate(`window.draw(${size})`)
+          browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === ${size}
+            && Boolean(document.querySelector('[data-slot="flight-dial"]')) === ${width === 1440}
+            && Boolean(document.querySelector('[data-slot="flight-lock"] textarea')) === ${width === 1440 && size > 0}`)
+          if (size === 0) settleVisual(browser, '[data-slot="flight-empty"]')
+          photograph(`flight-${size}-${width}`, () => {
+            if (size > 0) checkLayout()
+            if (size === 30) expect(browser.evaluate(`new Set([...document.querySelectorAll('[data-slot="flight-title"]')].map(el => el.getBoundingClientRect().left)).size`)).toBe(1)
+          })
         }
       }
     } finally {

@@ -498,6 +498,13 @@ it.each([[1440, 1000], [360, 640]] as const)('plots all 30 tasks without overlap
     expect(layout).toEqual({ tasks: 30, dial: 304, overlaps: false, outside: false, clipped: false, overflow: false })
     browser.screenshot(resolve(artifacts, `tower-30-${width}x${height}-${theme}.png`))
   }
+  const [w, h] = width === 360 ? [390, 844] as const : [1440, 900] as const
+  browser.setViewport(w, h)
+  for (const theme of ['dark', 'light'] as const) {
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    settleVisual(browser, page, { theme, idle: true })
+    browser.screenshot(resolve(artifacts, `tower-30-${w}x${h}-${theme}.png`))
+  }
 }, 60_000)
 
 it.each([[1440, 1000], [360, 640]] as const)('shows three task groups at %i × %i in both themes', async (width, height) => {
