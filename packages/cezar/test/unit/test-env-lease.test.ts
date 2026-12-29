@@ -159,6 +159,29 @@ for (const begin of ['BEGIN IMMEDIATE', 'BEGIN EXCLUSIVE']) {
   });
 }
 
+test('a wait on a locked database reports it once and later polls do not block the event loop', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
+  try {
+    const other = await lockLeaseDb(root, 'BEGIN IMMEDIATE');
+    try {
+      const timeouts: unknown[] = [];
+      const exec = DatabaseSync.prototype.exec;
+      t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+        if (sql === 'BEGIN IMMEDIATE') timeouts.push(this.prepare('PRAGMA busy_timeout').get()!.timeout);
+        exec.call(this, sql);
+      });
+      const messages: string[] = [];
+      const lease = await acquireTestEnvLease(root, { timeoutMs: 10_000, onWait: message => {
+        messages.push(message);
+        other.exec('COMMIT');
+      } }).catch(error => assert.fail(String(error)));
+      lease.release();
+      assert.deepEqual(messages, ['waiting for test environment: its lease database is locked']);
+      assert.deepEqual(timeouts, [1000, 0, 1000]);
+    } finally { other.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('a database that stays locked ends the wait at its deadline', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-env-busy-'));
   try {

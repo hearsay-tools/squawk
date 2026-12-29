@@ -232,13 +232,15 @@ export function describeTestEnvHolders(holders, {
 
 const liveHolders = db => reclaimTestEnvHolders(db, identity, leaseGroupLive);
 
-function openLeaseDb(root, { create = true } = {}) {
+const BUSY_TIMEOUT_MS = 1000;
+
+function openLeaseDb(root, { create = true, busyMs = BUSY_TIMEOUT_MS } = {}) {
   const dir = resolve(root, '.ai/qa');
   // The watcher must never recreate a checkout deleted under it.
   if (create) mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(resolve(dir, 'test-env-lease.sqlite'));
   try {
-    db.exec('PRAGMA busy_timeout=1000');
+    db.exec(`PRAGMA busy_timeout=${busyMs}`);
     db.exec('CREATE TABLE IF NOT EXISTS holders (id TEXT PRIMARY KEY, token TEXT NOT NULL, pid INTEGER NOT NULL, start TEXT, pgid INTEGER)');
     // Rebuildable local state from an earlier development version remains usable.
     if (!db.prepare('PRAGMA table_info(holders)').all().some(column => column.name === 'pgid')) db.exec('ALTER TABLE holders ADD COLUMN pgid INTEGER');
@@ -335,8 +337,9 @@ function leaseTimeoutError(holders, snapshots) {
   return new Error(`timed out waiting for test environment held by ${owners}; the active environment was left unchanged${guidance}`);
 }
 
-/** The one-time wait log names holders with a fresh diagnostics snapshot. */
+/** The wait log names holders with a fresh diagnostics snapshot, or the lock that hides them. */
 function reportWait(holders, { deadline, onWait, snapshots }) {
+  if (!holders) { onWait?.('waiting for test environment: its lease database is locked'); return; }
   const { owners, guidance } = describeTestEnvHolders(holders, { deadline: Math.min(deadline, performance.now() + 2000), snapshots });
   onWait?.(`waiting for test environment held by ${owners}${guidance}`);
 }
@@ -350,22 +353,32 @@ export async function acquireTestEnvLease(root, { token, pid = process.pid, grou
   if (!own.start) throw new Error(`cannot verify test environment lease identity for pid ${pid}`);
   const claim = { id: randomUUID(), token, pid, start: own.start, group };
   const deadline = performance.now() + timeoutMs;
-  let logged = false;
+  const reported = new Set();
+  let busyMs = BUSY_TIMEOUT_MS;
   const snapshots = new Map();
   let db;
   try {
     while (true) {
       let holders;
       try {
-        db ??= openLeaseDb(root);
+        db ??= openLeaseDb(root, { busyMs });
         const result = claimOrHolders(db, claim);
-        if (result.lease) return result.lease;
+        if (result.lease) {
+          db.exec(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS}`);
+          return result.lease;
+        }
         holders = result.holders;
-      } catch (error) { if (!isBusy(error)) throw error; }
+      } catch (error) {
+        if (!isBusy(error)) throw error;
+        // Later polls must not block the event loop of a long-lived host.
+        busyMs = 0;
+        db?.exec('PRAGMA busy_timeout=0');
+      }
       if (performance.now() >= deadline) throw leaseTimeoutError(holders, snapshots);
-      if (holders && !logged) {
+      const state = holders ? 'held' : 'locked';
+      if (!reported.has(state)) {
         reportWait(holders, { deadline, onWait, snapshots });
-        logged = true;
+        reported.add(state);
       }
       await delay(Math.min(100, Math.max(1, deadline - performance.now())));
     }
