@@ -8,7 +8,7 @@ import {
   getRepoCommit,
   getWorkflows,
 } from '@/api/client'
-import type { NavigateFunction } from 'react-router'
+import { parsePath, type NavigateFunction } from 'react-router'
 import type { HealthResponse, ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { rememberedPageAvailability } from '@/lib/capabilities'
 import { rememberedProjectPage } from '@/lib/last-location'
@@ -27,6 +27,8 @@ export type ProjectSwitchContext = {
   /** The router's own matcher (`matchProjectRoute`), injected so this module does not load the
    *  route tree. */
   matchRoute: ProjectRouteMatcher
+  /** On phones a restored detail screen would hide the tabs with no project list in history. */
+  listForDetail?: ((pathname: string, search: string) => string | null) | undefined
   screens?: HealthResponse['cockpitScreens']
   settings?: HealthResponse['cockpitSettingsSections']
   navigation: HealthResponse['navigation']
@@ -52,12 +54,14 @@ export function projectSwitchTarget(
   const page = rememberedProjectPage(projectId, stored, context.registry)
   if (page === null) return home
   try {
-    const pathname = page.replace(/[?#].*$/, '')
+    const { pathname = '', search = '' } = parsePath(page)
     decodeURI(pathname) // a malformed percent escape is no page; the router would only warn
     const route = context.matchRoute(pathname, context.screens, context.settings)
     const availability = rememberedPageAvailability(route, context.navigation)
     if (availability === 'unknown') return { ...home, verify: true, pendingNavigation: true }
     if (!route || availability === 'absent') return home
+    const list = context.listForDetail?.(pathname, search)
+    if (list) return { href: String(scopeTo(projectId, list)), verify: false }
     const verify = route.pluginScreen
       ? route.screenEntity !== undefined
       : Object.keys(route.params).some((name) => name !== 'projectId')
