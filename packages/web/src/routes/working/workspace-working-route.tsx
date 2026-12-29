@@ -58,7 +58,7 @@ export function WorkspaceWorkingRoute() {
   const origin = filters.origin ?? 'all'
   return (
     <FlightPage group={flightGroup(workspace.searchParams, workspace.writeSearchParams)} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
-      all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
+      truncated={index.data?.truncated} all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>

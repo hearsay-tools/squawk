@@ -1,0 +1,29 @@
+.flight-side {
+  position: sticky;
+  inset-block-start: 12px;
+  flex: none;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 400px;
+  justify-content: center;
+  inline-size: 416px;
+  max-block-size: calc(100dvh - 6rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-slot="flight-lock"] dl > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--border);
+}
+
+[data-slot="flight-lock"] dt { color: var(--muted-foreground); }
+
+li.flight-grid { scroll-margin-block: 8px; }
+li.flight-grid[aria-current] {
+  background: var(--muted);
+  box-shadow: inset 3px 0 var(--foreground);
+}

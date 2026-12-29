@@ -22,7 +22,7 @@ interface ScopeProps {
   onActivate: (keys: string[]) => void
 }
 
-const stageName = (stage: DialTask['stage']) => stage ? stage.charAt(0).toUpperCase() + stage.slice(1) : 'No stage'
+export const stageName = (stage: DialTask['stage']) => stage ? stage.charAt(0).toUpperCase() + stage.slice(1) : 'No stage'
 const details = (task: DialTask) => [
   stageName(task.stage), task.holding ? 'Holding' : 'Running', task.wait, task.output,
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,

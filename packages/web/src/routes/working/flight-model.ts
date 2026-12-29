@@ -125,6 +125,18 @@ function flightRow(flight: Flight, now: number) {
 
 export type FlightRow = ReturnType<typeof flightRow>
 
+/** Short enough for the final column and the lock. Keep state for the full hint. */
+export function waitLabel({ run, live, state }: FlightRow) {
+  if (state === 'Waiting for workers' && run.status !== 'waiting') {
+    const count = live?.workers.filter(worker => isOpenWorkerStatus(worker.status)).length
+    if (count) return `${count} ${count === 1 ? 'worker' : 'workers'}`
+  }
+  const wait = run.waitingOn
+  if (state === 'Waiting for reply') return wait?.kind === 'workers' && wait.peers ? 'Task reply' : 'Reply'
+  if (wait?.kind === 'pr') return `PR #${wait.prNumber}`
+  return state.replace(/^Waiting for /, '')
+}
+
 /** Infinite order ties fall through to start time, also when the whole snapshot is missing. */
 export function flightRows(flights: readonly Flight[], now: number): FlightRow[] {
   return flights.map(flight => flightRow(flight, now)).sort((a, b) =>

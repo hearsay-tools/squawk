@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useActivityAvailability } from '@/lib/capabilities'
 import { scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
+import { FlightLock } from './flight-lock'
 import { FlightList } from './flight-list'
 import { usePageWidth } from '@/lib/use-page-width'
 import { flightRows, type Flight } from './flight-model'
@@ -68,6 +69,7 @@ interface FlightPageProps {
   data: ReturnType<typeof useFlightData>
   all: readonly Flight[]
   visible: readonly Flight[]
+  truncated?: readonly string[] | undefined
   unread: readonly string[]
   pending: boolean
   failed: boolean
@@ -175,7 +177,6 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const ordered = flightRows(flights, now)
   const rows = ordered.filter(row => keys.has(row.key))
   const selection = useFlightSelection(ordered, rows, wide)
-  const dial = wide && snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable))
   return <>
     {grouped && <GroupChip {...props} />}
     <div className="flex items-start gap-6">
@@ -185,9 +186,22 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
           <Empty {...props} filtered={grouped || props.filtered} clear={() => { group.show([]); props.clear() }} />}
         {!grouped && props.extra}
       </div>
-      {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
-        hoveredKey={selection.hover} onHover={selection.setHover}
-        onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />}
+      {wide && <FlightSide props={props} rows={rows} now={now} selection={selection} />}
     </div>
   </>
+}
+
+function FlightSide({ props, rows, now, selection }: {
+  props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
+}) {
+  const { group, data: { snapshot } } = props
+  const dial = snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable))
+  if (!dial && !selection.pin && !selection.current) return null
+  const uncertain = incompleteRead(props) || Boolean(selection.pin && props.truncated?.includes(selection.pin.projectId))
+  return <aside className="flight-side" aria-label="Scope and lock">
+    {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
+      hoveredKey={selection.hover} onHover={selection.setHover}
+      onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />}
+    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={uncertain} />
+  </aside>
 }

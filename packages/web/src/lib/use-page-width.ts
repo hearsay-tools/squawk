@@ -9,6 +9,7 @@ export function usePageWidth() {
     if (!page) return
     const measure = () => setWidth(page.getBoundingClientRect().width)
     measure()
+    if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(page, { box: 'border-box' })
     return () => observer.disconnect()

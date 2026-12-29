@@ -34,6 +34,7 @@ function activateRow(event: MouseEvent<HTMLLIElement>, row: FlightRow, selection
   if (window.getSelection()?.isCollapsed === false) return
   if (!row.global?.hostId && selection?.select) {
     event.currentTarget.focus({ preventScroll: true })
+    event.currentTarget.scrollIntoView?.({ block: 'nearest' })
     selection.select(row)
     return
   }
@@ -83,7 +84,7 @@ function Row({ row, dense, selection }: Interactive & { row: FlightRow; dense: b
   const last = dense && row.group === 'Holding' ? state.replace(/^Waiting for /, '') : !live || remote ? state : age
   return (
     <li data-slot="flight-row" data-run-id={row.run.id} {...rowEvents(row, selection)}
-      className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted aria-[current=true]:bg-accent/15 aria-[current=true]:inset-ring-1 aria-[current=true]:inset-ring-accent-strong focus-visible:outline-2 focus-visible:outline-ring">
+      className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
       <StatusDot role="img" aria-label={state} tone="running" shape={row.run.status === 'running' ? 'filled' : 'ring'} />
       <div className="min-w-0">
         <div className="flex items-baseline gap-2 text-sm">
