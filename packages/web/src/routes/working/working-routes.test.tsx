@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { activityQueryKey } from '@/api/activity-live'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
@@ -102,6 +103,7 @@ function serve({
   projectRuns = INDEX_RUNS.slice(0, 1) as unknown[],
   indexRuns = INDEX_RUNS as unknown[],
   unread = [] as string[],
+  truncated = [] as string[],
 }: {
   body?: unknown
   status?: number
@@ -111,6 +113,7 @@ function serve({
   projectRuns?: unknown[]
   indexRuns?: unknown[]
   unread?: string[]
+  truncated?: string[]
 } = {}) {
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://cockpit.test')
@@ -126,7 +129,7 @@ function serve({
     }
     if (path === '/api/v1/workspace/ui-state') return jsonResponse({ sidebar: { projectOrder: order } })
     if (path === '/api/v1/workspace/runs-index') {
-      return jsonResponse({ runs: indexRuns, referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread, generation: 'g1', eventSeq: 1 })
+      return jsonResponse({ runs: indexRuns, referenceStatuses: {}, perProjectLimit: 200, truncated, unread, generation: 'g1', eventSeq: 1 })
     }
     if (path === '/api/v1/runners') return jsonResponse({ runners: [] })
     if (path.endsWith('/run-summaries')) return jsonResponse(projectRuns)
@@ -607,6 +610,44 @@ describe('In flight scope and group address', () => {
     expect(screen.getByRole('button', { name: 'Show all tasks' }).textContent).not.toContain('0 tasks')
     expect(screen.queryByText('No matching tasks')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+  })
+
+  it.each(['alpha', 'beta', 'eps', 'delta'])('keeps an unknown group uncounted even with readable rows (%s)', async id => {
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: ['alpha'], truncated: ['delta'] })
+    renderWorking(`/working?flight=${id}/gone&flight=gamma/gone`)
+    await screen.findByText('Some stages and last outputs are missing.')
+    await waitFor(() => expect(screen.queryByText('Loading working tasks…')).toBeNull())
+    expect(screen.getByText('Task group')).toBeTruthy()
+    expect(screen.queryByText('No matching tasks')).toBeNull()
+  })
+
+  it('counts an empty group when only other projects are unread', async () => {
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: ['alpha'] })
+    renderWorking('/working?flight=gamma/gone')
+    await screen.findByText('No matching tasks')
+    expect(screen.getByText('0 tasks of a group')).toBeTruthy()
+  })
+
+  it.each(['alpha', 'gamma'])('checks the pinned project alone after losing a row with %s unread', async id => {
+    pageWidth(1100)
+    serve()
+    const { client } = renderWorking()
+    const mark = await screen.findByRole('button', { name: /Porting upstream SSE/ })
+    fireEvent.click(mark)
+    serve({ indexRuns: INDEX_RUNS.slice(1), unread: [id] })
+    await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.runsIndex }))
+    await screen.findByText(id === 'alpha' ? 'Could not confirm whether this task is still in flight.' : 'This task has left In flight.')
+  })
+
+  it('clears the group, facets and search from the filter bar with matching rows', async () => {
+    serve()
+    renderWorking('/working?project=alpha&q=Porting&flight=alpha/a1')
+    await screen.findByRole('link', { name: A1.title })
+    expect(screen.queryByRole('link', { name: G1.title })).toBeNull()
+    fireEvent.click(document.querySelector('[data-action="clear-filters"]')!)
+    await screen.findByRole('link', { name: G1.title })
+    expect(screen.queryByRole('button', { name: /Show all tasks/ })).toBeNull()
+    expect((screen.getByLabelText(/Search working tasks/) as HTMLInputElement).value).toBe('')
   })
 
   it('plots only visible live rows from a page width of 1100 and keeps an empty group clearable', async () => {

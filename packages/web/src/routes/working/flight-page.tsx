@@ -57,6 +57,7 @@ interface FlightPageProps {
   data: ReturnType<typeof useFlightData>
   all: readonly Flight[]
   visible: readonly Flight[]
+  unreadIds?: readonly string[] | undefined
   truncated?: readonly string[] | undefined
   unread: readonly string[]
   pending: boolean
@@ -112,6 +113,15 @@ function incompleteRead({ pending, failed, unread, data }: FlightPageProps) {
   return data.offline || pending || failed || unread.length > 0 || data.loading || (data.availability === 'available' && data.activity.isError)
 }
 
+/** An absent task is conclusive only for a project we could read in full. */
+function projectKnown({ pending, failed, data, unreadIds, truncated, projectId }: FlightPageProps, id: string) {
+  if (pending || failed || data.loading || (data.availability === 'available' && data.activity.isError)) return false
+  if ((projectId !== null && projectId !== id) || unreadIds?.includes(id) || truncated?.includes(id)) return false
+  if (!data.snapshot) return true
+  const project = data.snapshot.projects.find(item => item.projectId === id)
+  return Boolean(project?.loaded && !project.unavailable)
+}
+
 export function FlightPage(props: FlightPageProps) {
   const { projectId, name, newTaskProject, data, all, group, unread } = props
   const page = usePageWidth()
@@ -164,8 +174,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const ordered = flightRows(flights, now)
   const rows = ordered.filter(row => keys.has(row.key))
   const selection = useFlightSelection(ordered, rows, wide)
-  // Wait for both initial reads. An unrelated unread project must not block filtering known rows.
-  const groupReady = !props.pending && !data.loading && (!incomplete || all.length > 0)
+  const groupReady = [...group.members].every(key => projectKnown(props, key.slice(0, key.lastIndexOf('/'))))
   const count = grouped && groupReady ? all.filter(row => !row.global?.hostId && group.members.has(row.key)).length : undefined
   const showEmpty = grouped ? groupReady : !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
   return <>
@@ -174,7 +183,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
       <div className="min-w-0 flex-1">
         {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
         {!rows.length && showEmpty &&
-          <Empty {...props} filtered={grouped || props.filtered} clear={() => { group.show([]); props.clear() }} />}
+          <Empty {...props} filtered={grouped || props.filtered} />}
         {!grouped && props.extra}
       </div>
       {wide && <FlightSide props={props} rows={rows} now={now} selection={selection} />}
@@ -187,7 +196,7 @@ function FlightSide({ props, rows, now, selection }: {
 }) {
   const { group, data: { snapshot, dial } } = props
   if (!dial && !selection.pin && !selection.current) return null
-  const uncertain = incompleteRead(props) || Boolean(selection.pin && props.truncated?.includes(selection.pin.projectId))
+  const uncertain = Boolean(selection.pin && !projectKnown(props, selection.pin.projectId))
   return <aside className="flight-side" aria-label="Scope and lock">
     {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
       hoveredKey={selection.hover} onHover={selection.setHover}

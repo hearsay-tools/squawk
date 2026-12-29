@@ -336,6 +336,17 @@ describe('Tower scope', () => {
     expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
   })
 
+  it('keeps the task code on Next for duplicate titles on All projects', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
+    const runs = [runningTask(1, { title: 'Task 12' }), waitingTask(12, { waitingOn: {
+      kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: '2026-12-17T10:12:00Z',
+    } })]
+    live(match(runs))
+    render(<MemoryRouter><NeedsYouPage workspace projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('@5012 · Task 12, in 12m')
+  })
+
   it('updates usage-limit waits and removes the entire Next line at zero on a quiet page', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))

@@ -16,7 +16,7 @@ export function TowerSide({ projects, workspace, calm }: {
     <TowerScope flight={flight} workingTo="../working" showLink={calm !== null} />
     {calm}
     <dl className="tower-facts">
-      {next && Number.isFinite(at) ? <TimeLeft at={at} title={runTitle(next.run)} /> : null}
+      {next && Number.isFinite(at) ? <TimeLeft at={at} title={runTitle(next)} /> : null}
       <Today projects={projects} workspace={workspace} />
     </dl>
   </aside>

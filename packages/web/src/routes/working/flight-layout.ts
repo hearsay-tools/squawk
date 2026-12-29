@@ -12,7 +12,7 @@ export function flightLayout(rows: FlightRow[], now: number, size: number) {
     const { live, key, start, age, state } = row
     if (!live || row.global?.hostId) continue
     const holding = row.group === 'Holding'
-    const output = live.outputs?.[0] ?? (!holding && !live.lastOutputAt ? 'Starting' : undefined)
+    const output = holding ? live.outputs?.[0] : row.line
     const attention = deriveAttention(row.run)
     const wait = attention.rung === 'usage-limit' ? metaStateWord(attention, null, row.run, now) : state
     tasks.push({

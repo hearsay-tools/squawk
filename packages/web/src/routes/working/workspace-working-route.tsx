@@ -46,7 +46,9 @@ export function WorkspaceWorkingRoute() {
   if (data.availability === 'unknown' && !health.isError) return <ActivityLoading route="global-working" />
 
   const rows = workspaceRows(workspace, data)
+  const group = flightGroup(workspace.searchParams, workspace.writeSearchParams)
   const clear = () => {
+    group.show([])
     setQueryDraft('')
     commit(state => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
   }
@@ -58,8 +60,8 @@ export function WorkspaceWorkingRoute() {
   const extra = remote.extraSearchHits.filter(hit => isWorkingRoot(hit.run))
   const origin = filters.origin ?? 'all'
   return (
-    <FlightPage group={flightGroup(workspace.searchParams, workspace.writeSearchParams)} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
-      truncated={index.data?.truncated} all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
+    <FlightPage group={group} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
+      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>

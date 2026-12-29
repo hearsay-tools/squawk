@@ -45,8 +45,10 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const rows = flightRows(all, now)
   const holding = rows.filter(row => row.group === 'Holding')
   const clock = useNow(30_000)
-  const [next] = holding.sort((a, b) => deadline(a, clock) - deadline(b, clock)
+  const [first] = holding.sort((a, b) => deadline(a, clock) - deadline(b, clock)
     || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt))
-  const at = next ? deadline(next, clock) : Infinity
+  const at = first ? deadline(first, clock) : Infinity
+  // Tower qualifies duplicate titles by identity. The workspace join copied the summaries.
+  const next = first && projects.find(p => p.id === first.projectId)?.runs.find(run => run.id === first.run.id)
   return { rows, now, dial: data.dial, running: rows.length - holding.length, holding: holding.length, next, at }
 }

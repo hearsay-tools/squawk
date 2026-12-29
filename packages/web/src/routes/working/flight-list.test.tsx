@@ -49,6 +49,7 @@ describe('In flight rows', () => {
     expect(screen.getByText('No stage')).toBeTruthy()
     expect(screen.getByText('Verify')).toBeTruthy()
     expect(screen.getByText('Checking types')).toBeTruthy()
+    expect(screen.queryByText('Starting')).toBeNull()
     onRender.mockClear()
     act(() => vi.advanceTimersByTime(9999))
     expect(onRender).not.toHaveBeenCalled()

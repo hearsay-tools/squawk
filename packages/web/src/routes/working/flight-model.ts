@@ -124,7 +124,7 @@ function flightRow(flight: Flight, now: number) {
   const wait = matchingWait(flight)
   const order = running ? quietSince : holdStart(flight, wait)
   const state = stateLabel(flight, wait)
-  const line = running ? live?.outputs?.[0] ?? 'Starting' : state
+  const line = running ? live?.outputs?.[0] ?? (live?.lastOutputAt ? '' : 'Starting') : state
   return { ...flight, group, start, order, age, bold, state, line: live ? line : '' } as const
 }
 
