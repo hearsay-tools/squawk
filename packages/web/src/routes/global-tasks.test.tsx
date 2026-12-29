@@ -1,5 +1,4 @@
 import { chooseAction, viewLink, archiveTotal } from './hangar.testkit'
-import { TaskListScrollAnchor } from '@/components/task-list-items'
 import {
   RUN_STATUS,
   STEP_KIND,
@@ -511,20 +510,33 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       expect(search()).toBe('?group=project&archived=1')
     })
 
-    it('does not change the scroll anchor visibility revision when Filter opens', async () => {
+    it('keeps the page scroll position when Filter opens above a visible row', async () => {
       stubFetch()
-      renderPage(createQueryClient(), '/finished')
-      await screen.findByText('Add checkout endpoint')
-      const snapshot = vi.spyOn(TaskListScrollAnchor.prototype, 'getSnapshotBeforeUpdate')
-      try {
-        fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
-        expect(snapshot.mock.calls.length).toBeGreaterThan(0)
-        for (const [index, [previous]] of snapshot.mock.calls.entries()) {
-          expect(previous.visibilityRevision).toBe((snapshot.mock.contexts[index] as TaskListScrollAnchor).props.visibilityRevision)
-        }
-      } finally {
-        snapshot.mockRestore()
-      }
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter initialEntries={['/finished']}>
+            <SidebarOriginProvider>
+              <main data-slot="main"><WorkspaceFinishedRoute /></main>
+            </SidebarOriginProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      const item = (await screen.findByText('Checkout page')).closest<HTMLElement>('[data-task-item]')!
+      const owner = screen.getByRole('main')
+      const toggle = screen.getByRole('button', { name: 'Filter' })
+      const expanded = () => toggle.getAttribute('aria-expanded')
+      // jsdom has no layout. Opening the panel pushes the row down; scroll compensation would undo it.
+      owner.scrollTop = 120
+      owner.getBoundingClientRect = () => new DOMRect(0, 0, 600, 300)
+      item.getBoundingClientRect = () => new DOMRect(0, 160 + (expanded() === 'true' ? 80 : 0) - owner.scrollTop, 600, 60)
+      expect(expanded()).toBe('false')
+      expect(item.getBoundingClientRect().top).toBe(40)
+      fireEvent.click(toggle)
+      expect(expanded()).toBe('true')
+      expect(owner.contains(item)).toBe(true)
+      expect(owner.scrollTop).toBe(120)
+      expect(item.getBoundingClientRect().top).toBe(120)
     })
 
     it('keeps the facet panel behind a closed Filter toggle until something narrows the list', async () => {
@@ -654,9 +666,16 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('keeps archived rows grouped by project', async () => {
-      stubFetch({ runs: RUNS.map(run => ({ ...run, archived: true })) })
+      stubArchive()
       renderPage(createQueryClient(), '/finished?archived=1&group=project')
-      await waitFor(() => expect(rowIds().sort()).toEqual(RUNS.map(run => run.id).sort()))
+      await waitFor(() => expect(rowIds()).toHaveLength(3))
+      const groups = document.querySelectorAll('[data-slot="task-group"]')
+      expect(groups).toHaveLength(3)
+      for (const [project, id] of [['api', 'a1'], ['web', 'w1'], ['infra', 'i1']] as const) {
+        const group = document.querySelector(`[data-slot="task-group"][data-group-key="${project}"]`)!
+        expect(group.querySelector('[data-slot="group-project-link"]')?.getAttribute('href')).toBe(`/p/${project}/finished`)
+        expect([...group.querySelectorAll('[data-slot="global-task-row"]')].map(row => row.getAttribute('data-run-id'))).toEqual([id])
+      }
     })
 
     it('adds and removes the archived flag, leaving active as the bare default', async () => {
