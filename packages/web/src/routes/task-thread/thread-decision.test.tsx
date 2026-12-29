@@ -165,3 +165,83 @@ it('toasts a late refusal once when Session has unmounted', async () => {
   expect(await screen.findAllByText(/could not resume/)).toHaveLength(1)
   expect(slot('card-resume-notice')).toBeNull()
 })
+
+const moves = [
+  ['dock to column', dock, column], ['column to dock', column, dock], ['column to Needs you', column, beside],
+] as const
+
+const note = () => screen.getByLabelText<HTMLInputElement>('Note')
+const custom = () => screen.getByLabelText('Custom value for Labels')
+function edit() {
+  fireEvent.change(note(), { target: { value: 'later' } })
+  fireEvent.click(screen.getByText('Ready'))
+  // Already selected: typing this value does not add a second label.
+  fireEvent.change(custom(), { target: { value: 'ready' } })
+}
+
+it.each(moves)('keeps focus, selection, inner scroll and a custom value from %s', (_, from, to) => {
+  const move = show(from)
+  edit()
+  const field = note()
+  field.focus()
+  field.setSelectionRange(1, 4, 'backward')
+  field.scrollLeft = 8
+  const scroller = slot('action-view') ?? slot('card-dock-panel')!
+  scroller.scrollTop = 42
+  move(to)
+  expect(document.activeElement).toBe(field)
+  expect([field.selectionStart, field.selectionEnd, field.selectionDirection]).toEqual([1, 4, 'backward'])
+  expect(field.scrollLeft).toBe(8)
+  expect((slot('action-view') ?? slot('card-dock-panel'))?.scrollTop).toBe(42)
+  expect(custom()).toHaveProperty('value', 'ready')
+})
+
+it.each(moves)('keeps a running submit and the disabled fields from %s', async (_, from, to) => {
+  const move = show(from)
+  edit()
+  const field = note()
+  const finish = await submit()
+  move(to)
+  expect(note()).toBe(field)
+  expect(field.disabled).toBe(true)
+  expect(custom()).toHaveProperty('value', 'ready')
+  await finish()
+  expect(screen.getByText(/could not resume/)).toBeTruthy()
+})
+
+it('takes edits from the column through the whole Needs you page and back', () => {
+  const move = show(column)
+  edit()
+  move(whole)
+  expect(note().value).toBe('later')
+  expect(custom()).toHaveProperty('value', 'ready')
+  fireEvent.change(note(), { target: { value: 'now' } })
+  move(column)
+  expect(note().value).toBe('now')
+  expect(custom()).toHaveProperty('value', 'ready')
+})
+
+it('focuses the panel when the focused Fold button disappears, never on a new arrival', () => {
+  const move = show(column, { ...run, cards: [] })
+  const before = document.activeElement
+  move(column, run)
+  expect(document.activeElement).toBe(before)
+  screen.getByRole('button', { name: 'Fold' }).focus()
+  move(dock, run)
+  expect(document.activeElement).toBe(slot('card-dock-panel'))
+  move(column, run)
+  expect(document.activeElement).toBe(slot('decision-frame'))
+})
+
+it('follows a row into the opened card or the facts and Fold back to the same row', () => {
+  show(column)
+  click(/^Fold$/)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /Release notes.*Waiting/ }))
+  click(/Release notes.*Waiting/)
+  expect(document.activeElement).toBe(slot('decision-frame'))
+  click(/^Branch/)
+  expect(document.activeElement).toBe(slot('run-activity-workspace')?.querySelector('button'))
+  click(/Release notes.*Waiting/)
+  click(/^Task/)
+  expect(document.activeElement).toBe(slot('run-activity-usage')?.querySelector('button'))
+})

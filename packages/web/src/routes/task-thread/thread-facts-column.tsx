@@ -85,7 +85,7 @@ function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage'
   const pending = useContext(ThreadStageContext) === 'pending'
   const current = TASK_STAGES.findIndex(item => item.stage === stage)
   return (
-    <div data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
+    <div tabIndex={-1} data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
       <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
         {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
         <span className="text-end text-balance">{time}</span>
@@ -165,7 +165,7 @@ function Rows({ decision, run, thread, currentThread, currentComplete, ...scope 
     const open = (key: 'workers' | 'workspace') => {
       const section = disclosure(key)
       if (rows.some(row => row.key === key) && !section.open) section.onToggle()
-      decision.fold?.()
+      decision.fold?.(key)
     }
     return <ShortFacts rows={rows} branch={branch && <Branch {...branch} />} onOpen={open} />
   }

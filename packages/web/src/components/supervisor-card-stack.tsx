@@ -17,6 +17,7 @@ import {
   type CardViewProps,
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
+import { useColumnActions } from '@/routes/task-thread/thread-decision'
 import { useCardPanelSlot } from './card-panel-slot'
 import type { ThreadRight } from '@/routes/task-thread/preview/thread-right'
 import { useCardForm } from './use-card-form'
@@ -155,14 +156,15 @@ export function useSupervisorCardStack({ run, projectId, hostId, host }: Supervi
   const { engineDraftStore, notices, setNotices, getValues, renderCard } = useCardControls({
     run, projectId, hostId, compact, host, settleCard: dock.settleCard, notice, thread: true,
   })
-  const target = useCardPanelSlot()
   const tabs = namedDockTabs(dock.model.tabs, getValues)
   const sel = resolveStackSelection(dockId, tabs, dock, host)
   const barrierText = barrierCounterLabel(blockingCount)
   const resolveTitle = (tab: DockTab) => editedCardName(tab, getValues)
 
   const tab = sel.panelTab
-  const fold = column && tab ? () => dock.clickTab(tab) : undefined
+  const key = tab && `${run.id}:${tab.id}`
+  const target = useCardPanelSlot(key)
+  const { fold, select } = useColumnActions(column ? tab : undefined, dock.clickTab)
   const panel = tab ? (
     <CardDockPanel
       panelDomId={sel.panelDomId!} activeTabDomId={sel.activeTabDomId} tab={tab}
@@ -171,7 +173,7 @@ export function useSupervisorCardStack({ run, projectId, hostId, host }: Supervi
   ) : null
   const form = tab ? target.portal(
     <CardEngineDraftContext.Provider value={engineDraftStore}>
-      <CardBody key={`${run.id}:${tab.id}`} {...{ tab, run, projectId, compact, host, totalItemCount, renderCard }} />
+      <CardBody key={key} {...{ tab, run, projectId, compact, host, totalItemCount, renderCard }} />
     </CardEngineDraftContext.Provider>,
   ) : null
   const messages = notices.length ? <CardResumeNotices
@@ -220,7 +222,7 @@ export function useSupervisorCardStack({ run, projectId, hostId, host }: Supervi
     column: {
       panel: column ? panel : null, fold, notice: notice === 'column' ? messages : null,
       rows: column ? tabs.filter(item => item.id !== tab?.id) : [],
-      select: dock.clickTab, resolveTitle,
+      select, resolveTitle,
     },
   }
 }

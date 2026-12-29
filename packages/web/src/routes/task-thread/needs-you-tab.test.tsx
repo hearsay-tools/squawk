@@ -458,3 +458,15 @@ it('waits for history before showing a dock but can show a known card in the col
   frame.rerender(loading(1188))
   expect(view()?.textContent).toContain('Review import')
 })
+
+it('opens a folded standalone question at its marker and focuses the options in the column', async () => {
+  const run = taskRun()
+  render(page(<SessionHeaderHarness run={run}>
+    <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1188, choice: null })}>
+      <ThreadView run={run} thread={reduceThread(oneQuestion)} />
+    </ThreadRightContext.Provider>
+  </SessionHeaderHarness>, '/tasks/r1'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Fold' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Go to the question' }))
+  expect(document.activeElement).toBe(screen.getByRole('listbox', { name: /Which/ }))
+})

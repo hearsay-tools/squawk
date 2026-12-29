@@ -39,10 +39,19 @@ function activeAskControl(card: HTMLElement): HTMLElement {
   return firstAnswerControl(card)
 }
 
+const PINNED_ASK_SELECTOR = '[data-slot="ask-card"][data-pinned="true"], [data-slot="column-panel"] [data-slot="ask-card"]'
+
+function revealAnswer(card: HTMLElement) {
+  const control = activeAskControl(card)
+  const column = card.closest('[data-slot="column-panel"]')
+  if (column) control.scrollIntoView?.({ block: 'nearest' })
+  return control === card && column ? column.querySelector<HTMLElement>('[data-slot="decision-frame"]') : control
+}
+
 /** The pinned card's first answer control under `root`, or null while it is not mounted. */
 export function pinnedAnswerControl(root: HTMLElement): HTMLElement | null {
-  const card = root.querySelector<HTMLElement>('[data-slot="ask-card"][data-pinned="true"]')
-  if (card) return activeAskControl(card)
+  const card = root.querySelector<HTMLElement>(PINNED_ASK_SELECTOR)
+  if (card) return revealAnswer(card)
   const questionCard = root.querySelector<HTMLElement>('[data-slot="supervisor-card"][data-card-kind="question"]')
   if (!questionCard) return null
   return questionCard.querySelector<HTMLElement>(':is(button, input, textarea):not(:disabled)') ?? questionCard
@@ -59,13 +68,11 @@ export function pinnedAskFocus(askId: string, stillPending: () => boolean) {
     if (!stillPending()) return false
     const row = [...root.querySelectorAll<HTMLElement>('[data-row-key]')].find((el) => el.dataset.rowKey === key)
     if (row) return pinnedAnswerControl(row)
-    const card = [...root.querySelectorAll<HTMLElement>('[data-slot="ask-card"][data-pinned="true"]')]
+    const card = [...root.querySelectorAll<HTMLElement>(PINNED_ASK_SELECTOR)]
       .find((el) => el.dataset.askId === askId)
-    return card ? activeAskControl(card) : null
+    return card ? revealAnswer(card) : null
   }
 }
-
-const PINNED_ASK_SELECTOR = '[data-slot="ask-card"][data-pinned="true"]'
 
 /**
  * Whether the pinned ask card shows in the transcript's visible part, above the thread dock.
