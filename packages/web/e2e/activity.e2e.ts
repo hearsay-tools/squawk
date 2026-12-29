@@ -324,6 +324,7 @@ describe('In flight', () => {
     checkComposerInView()
     const message = 'Report the next checkpoint from In flight'
     browser.fill(field, message)
+    settleVisual(browser, lock)
     browser.click(`${lock} [aria-label="Send"]`)
     browser.waitForFunction(`document.querySelector('${field}')?.value === ''`)
     const history = await fetch(`${base}/api/v1/p/${project}/runs/${runningId}/history`)
@@ -385,7 +386,7 @@ describe('In flight', () => {
 
       browser.evaluate('window.draw(30)')
       browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 30
-        && document.querySelector('[data-slot="flight-lock"] textarea')`)
+        && document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
       settleVisual(browser, list)
       expect(browser.evaluate(`(() => {
         const side = document.querySelector('[aria-label="Scope and lock"]');
