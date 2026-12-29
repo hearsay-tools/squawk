@@ -97,16 +97,16 @@ describe('task thread', () => {
   })
 
   it('the step rail opens from the workflow row with the record steps over the progress bar', () => {
-    // The rail lives in the Session activity card's workflow section now (#402), whose row is
-    // titled by the current step and opens the same checklist. The card starts folded (#1601).
+    // The column names the workflow. The open checklist names its steps.
     openSessionActivity(browser)
-    expect(browser.text('[data-slot="run-activity-workflow"] > button')).toContain('Verify')
+    expect(browser.text('[data-slot="run-activity-workflow"] > button')).toContain(RUN.workflow)
     browser.click('[data-slot="run-activity-workflow"] > button')
     browser.waitForFunction(`document.querySelector('[data-slot="step-progress"] > div') !== null`)
     const rail = browser.evaluate(`(() => ({
       rows: document.querySelectorAll('[data-slot="step-row"]').length,
       bar: document.querySelector('[data-slot="step-progress"] > div').style.width,
     }))()`) as { rows: number; bar: string }
+    expect(browser.text('[data-slot="step-rail"]')).toContain('Verify')
     expect(rail.rows).toBe(2)
     expect(rail.bar).toBe('100%') // both steps terminal — (1 + 1) / 2
   })
@@ -115,9 +115,9 @@ describe('task thread', () => {
     openSessionActivity(browser)
     expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-dock"]').dataset.state`)).toBe('open')
     // The turn-2 snapshot won (turn 1 said 0/4 with "Read README and docs" in progress).
-    expect(browser.text('[data-slot="run-activity-plan"] [data-slot="run-activity-meta"]')).toBe('2 of 4 complete')
+    expect(browser.text('[data-slot="run-activity-plan"] > button')).toContain('2 of 4 complete')
 
-    // It sits in the header Activity panel, not in the bottom decision zone or transcript flow.
+    // It sits in the facts column, not in the bottom decision zone or transcript flow.
     expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-dock"] [data-slot="run-activity-plan"]') !== null`)).toBe(true)
     expect(browser.evaluate(`document.querySelector('[data-slot="thread-dock"] [data-slot="run-activity-plan"]') === null`)).toBe(true)
     browser.press('Escape')

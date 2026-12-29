@@ -149,12 +149,12 @@ function clickThreadControl(selector: string): void {
 }
 
 describe('the Agents dock against a replayed fan-out', () => {
-  it('docks both sub-agents with odometer, type badge, activity and tool count', () => {
+  it('docks both sub-agents with status count, type badge, activity and tool count', () => {
     browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     // The section mounts only once the replay has produced the fan-out.
     revealSubagentSection()
     expect(browser.evaluate(`document.querySelector('${DOCK} > button').getAttribute('aria-expanded')`)).toBe('false')
-    browser.waitForFunction(`document.querySelector('${METER}')?.textContent === '2 of 2 complete'`)
+    expect(browser.text(`${DOCK} > button`)).toContain('2 completed')
     clickThreadControl(`${DOCK} > button`)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 2`)
 
@@ -245,7 +245,8 @@ describe('the Agents dock against a replayed fan-out', () => {
     settledClick(`${AGENT} [data-slot="jump-to-latest"]`)
   }, 120_000)
 
-  it('collapses to a one-line odometer', () => {
+  it('collapses to a one-line odometer in the popover', () => {
+    browser.setViewport(1155, 900)
     browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     revealSubagentSection()
     clickThreadControl(`${DOCK} > button`)
@@ -307,11 +308,12 @@ describe('the Agents dock against a dry-run OMP sub-agent', () => {
   })
 
   it('lists the OMP sub-agent as a row with its type and tool count', () => {
+    browser.setViewport(1440, 900)
     browser.goto(ompTaskUrl)
     // The waiting hint shifts the sticky footer's Activity header; wait before aiming the click.
     browser.waitForFunction(`document.querySelector('[data-slot="paused-hint"]') !== null`)
     revealSubagentSection()
-    browser.waitForFunction(`document.querySelector('${METER}')?.textContent === '1 of 1 complete'`)
+    browser.waitForFunction(`document.querySelector('${DOCK} > button')?.textContent.includes('1 completed')`)
     clickThreadControl(`${DOCK} > button`)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 1`)
 

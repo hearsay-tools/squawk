@@ -12,12 +12,18 @@ import { ReadingPage } from '@/components/page-shell'
 export function ThreadLoading() {
   return (
     <ReadingPage route="task-thread" density="sparse" flushPadding>
-      <CenteredState
-        icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
-        tone="neutral"
-        title="Loading task…"
-        subtitle="Fetching the run and its session transcript."
-      />
+      <ThreadLoadingState />
     </ReadingPage>
+  )
+}
+
+export function ThreadLoadingState() {
+  return (
+    <CenteredState
+      icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
+      tone="neutral"
+      title="Loading task…"
+      subtitle="Fetching the run and its session transcript."
+    />
   )
 }

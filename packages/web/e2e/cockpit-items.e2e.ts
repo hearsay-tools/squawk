@@ -84,6 +84,7 @@ it.each(['default', 'disabled'])('keeps desktop, phone and automation history co
   browser.goto(`${project}/tasks/${runId}`)
   openSessionActivityRow(browser, 'workflow')
   settleVisual(browser, workflow, { idle: true })
+  expect(browser.text(`${workflow} > button`)).toContain('1 plugin line')
   expect(browser.text(workflow)).toMatch(/Launched by\s+Automation/)
   expect(browser.count(`${workflow} a`)).toBe(enabled ? 1 : 0)
   if (enabled) expect(browser.count(`${workflow} a[href$="/automations/nightly/log"]`)).toBe(1)

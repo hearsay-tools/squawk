@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
-import { BAR, BAR_SWITCH, closeGroundMenu, GROUND_BUTTON, GROUND_MENU, goToGround, listRow, openGroundMenu, openSwitchPanel, station, storeTaskList, SWITCH_PANEL, switchRow, TASK_LIST } from './desktop-bar.testkit'
+import { BAR, BAR_NEW_TASK, BAR_SWITCH, closeGroundMenu, GROUND_BUTTON, GROUND_MENU, goToGround, listRow, NEW_TASK_PANEL, openGroundMenu, openSwitchPanel, station, storeTaskList, SWITCH_PANEL, switchRow, TASK_LIST } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { dismissWithEscape } from './contrast'
@@ -31,6 +31,8 @@ import { waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/desktop-shell')
 const BUSY = 'parcel-pilot'
 const CALM = 'quiet-harbor'
+const FACTS = '[data-slot="run-activity-dock"][data-presentation="column"]'
+const ACTIVITY = '[data-slot="run-activity-trigger"]'
 const OPEN_TASK = 'parcel-open'
 // real-clock: the server and the browser render ages against their own clocks, and every date is an offset from now.
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString()
@@ -229,16 +231,19 @@ describe('the width of the desktop shell', () => {
 
   const threadWidths = `(() => {
     const width = (selector) => document.querySelector(selector)?.getBoundingClientRect().width ?? 0
-    return { list: width('${TASK_LIST}'), main: width('[data-slot="main"]'), column: width('[data-slot="session-conversation"]') }
+    return { list: width('${TASK_LIST}'), main: width('[data-slot="main"]'), column: width('[data-slot="session-conversation"]'), facts: width('${FACTS}') }
   })()`
 
   it('has the open task list and an 820 px reading column in a thread at 1440 px, and the whole window without the list', () => {
     open(pagePath(BUSY, `tasks/${OPEN_TASK}`))
     browser.waitForFunction(`document.querySelector('${listRow(OPEN_TASK)}[data-active="true"]') !== null && document.querySelector('[data-slot="session-conversation"]') !== null`)
-    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1192, column: 820 })
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1192, column: 820, facts: 288 })
+    browser.setViewport(1404, 900)
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1156, column: 820, facts: 288 })
+    browser.setViewport(1440, 900)
     browser.press('[')
     browser.waitForFunction(`document.querySelector('${TASK_LIST}') === null`)
-    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 0, main: 1440, column: 820 })
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 0, main: 1440, column: 820, facts: 288 })
     // The choice stays for the next page load.
     browser.goto(`${base}${pagePath(BUSY, 'tasks/parcel-asks')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="thread-task-list-toggle"]') !== null`)
@@ -275,6 +280,80 @@ describe('the width of the desktop shell', () => {
     expect(bar.outside).toEqual([])
     expect(bar.overflow).toEqual([0, 0, 0])
     expect(bar.stations).toEqual([expect.stringMatching(/^needs-you:3/), 'working:1', 'finished:1', 'github:'])
+  })
+})
+
+describe('task facts beside Session', () => {
+  const waitForFacts = (visible: boolean) => {
+    browser.waitForFunction(`document.querySelector('${ACTIVITY}')?.getAttribute('aria-expanded') === '${visible}' && !!document.querySelector('${FACTS}') === ${visible}`)
+    expect(browser.count('[data-slot="run-activity-dock"]')).toBe(visible ? 1 : 0)
+  }
+
+  it('switches at 1156px even with wide reading, closing an open popover without bringing it back', () => {
+    openThread('closed', 1155)
+    browser.evaluate(`document.documentElement.dataset.width = 'wide'`)
+    waitForFacts(false)
+    browser.press(']')
+    expect(waitForSettledSample(browser, `localStorage.getItem('cez-thread-facts') === null`)).toBe(true)
+    browser.click(ACTIVITY)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') !== null`)
+    browser.setViewport(1156, 900)
+    waitForFacts(true)
+    expect(waitForSettledSample(browser, `getComputedStyle(document.documentElement).getPropertyValue('--measure').trim()`)).toBe('1180px')
+    browser.setViewport(1155, 900)
+    waitForFacts(false)
+  })
+
+  it('keeps keyboard focus on Activity across both width changes', () => {
+    openThread('closed', 1155)
+    waitForFacts(false)
+    browser.evaluate(`document.querySelector('${ACTIVITY}').focus()`)
+    const focused = `document.activeElement === document.querySelector('${ACTIVITY}')`
+    browser.waitForFunction(focused)
+    browser.setViewport(1156, 900)
+    waitForFacts(true)
+    expect(browser.evaluate(focused)).toBe(true)
+    browser.setViewport(1155, 900)
+    waitForFacts(false)
+    expect(browser.evaluate(focused)).toBe(true)
+    browser.press('Enter')
+    dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: ACTIVITY })
+  })
+
+  it('measures the thread without the task list or New task panel', () => {
+    openThread('closed', 1280)
+    waitForFacts(true)
+    browser.press('[')
+    waitForFacts(false)
+    browser.press('[')
+    waitForFacts(true)
+    browser.click(BAR_NEW_TASK)
+    browser.waitForFunction(`document.querySelector('${NEW_TASK_PANEL}') !== null`)
+    waitForFacts(false)
+    dismissWithEscape(browser, { content: NEW_TASK_PANEL, focus: BAR_NEW_TASK })
+    waitForFacts(true)
+  })
+
+  it('shares the Activity and ] choice across tasks and reloads and returns focus to Activity', () => {
+    openThread('open', 1440)
+    waitForFacts(true)
+    expect(browser.evaluate(`document.querySelector('${ACTIVITY}').getAttribute('aria-controls') === document.querySelector('${FACTS}').id`)).toBe(true)
+    browser.evaluate(`document.querySelector('${FACTS} button').focus()`)
+    browser.waitForFunction(`document.activeElement === document.querySelector('${FACTS} button')`)
+    browser.press(']')
+    waitForFacts(false)
+    expect(browser.waitForValue(`document.activeElement === document.querySelector('${ACTIVITY}')`)).toBe(true)
+    open(pagePath(BUSY, 'tasks/parcel-asks'))
+    waitForFacts(false)
+    browser.click(ACTIVITY)
+    waitForFacts(true)
+    browser.click(ACTIVITY)
+    waitForFacts(false)
+    browser.press(']')
+    waitForFacts(true)
+    open(pagePath(BUSY, `tasks/${OPEN_TASK}`))
+    waitForFacts(true)
+    browser.evaluate(`localStorage.removeItem('cez-thread-task-list'); localStorage.removeItem('cez-thread-facts')`)
   })
 })
 

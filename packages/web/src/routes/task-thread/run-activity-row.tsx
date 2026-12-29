@@ -1,4 +1,4 @@
-import { isValidElement, type ReactNode } from 'react'
+import { createContext, isValidElement, useContext, type ReactNode } from 'react'
 
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
@@ -32,6 +32,9 @@ function isMetaParts(meta: ReactNode | MetaParts): meta is MetaParts {
   return typeof meta === 'object' && meta !== null && !isValidElement(meta) && 'keep' in meta
 }
 
+/** The thread column gives each existing section a short head, without changing its open body. */
+export const ActivityFactContext = createContext<{ label: string; value: ReactNode; details?: ReactNode } | null>(null)
+
 export function ActivityRow({
   slot,
   icon,
@@ -62,7 +65,13 @@ export function ActivityRow({
   className?: string | undefined
   children?: ReactNode
 }) {
-  const head = (
+  const fact = useContext(ActivityFactContext)
+  const head = fact ? (
+    <>
+      <span className="w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">{fact.label}</span>
+      <span className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{fact.value}</span>
+    </>
+  ) : (
     <>
       <span aria-hidden className="flex size-4 shrink-0 items-center justify-center text-accent-text">{icon}</span>
       {/* A plain label (`Workspace`) keeps its width and the meta truncates; a composed title
@@ -107,10 +116,10 @@ export function ActivityRow({
         <DisclosureButton
           open={open}
           onClick={onToggle}
-          className="min-h-tap w-full min-w-0 gap-2.5 px-3.5 py-2 hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className={cn('min-h-tap w-full min-w-0 hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring', fact ? 'gap-1.5 py-2.5' : 'gap-2.5 px-3.5 py-2')}
         >
           {head}
-          {aside}
+          {fact ? null : aside}
         </DisclosureButton>
       ) : (
         // The empty lead holds the chevron's place, so this row's icon lines up with its neighbours'.
@@ -118,7 +127,10 @@ export function ActivityRow({
       )}
       {disclosable && open ? (
         <div data-slot="run-activity-body" className="min-w-0 border-t border-border/60 bg-muted/30 px-3.5 py-2.5">
+          {fact && slot === 'status-row' ? title : null}
+          {fact ? aside : null}
           {children}
+          {fact?.details}
         </div>
       ) : null}
     </div>

@@ -18,6 +18,7 @@ export const BARE_KEYS = [
   { key: 'k', action: 'previous-item', leaves: true },
   { key: 'e', action: 'archive-result', leaves: false },
   { key: '[', action: 'toggle-task-list', leaves: false },
+  { key: ']', action: 'toggle-task-facts', leaves: false },
   { key: 'p', action: 'project-switch', leaves: false },
   { key: 'c', action: 'new-task', leaves: false },
 ] as const

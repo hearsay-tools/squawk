@@ -8,7 +8,7 @@ import { SessionHeaderContext } from './session-header'
  * Measure their rendered sizes: activity expansion and drafts both change the footer.
  * Phones dock only the header's facet tabs (`--run-header-lead`, a negative sticky offset in
  * session-layout.css), so the header height counts only the part that stays on screen. */
-export function useSessionViewport() {
+export function useSessionViewport(pending = false) {
   const ref = useRef<HTMLDivElement>(null)
   // The task layout renders the run header above the split, outside Session's own root, and it
   // loads after Session can: measure again once its status slot exists.
@@ -16,7 +16,7 @@ export function useSessionViewport() {
   const headerShown = slots.desktop ?? slots.mobile
   useLayoutEffect(() => {
     const root = ref.current
-    if (!root) return
+    if (!root || pending) return
     const main = root.closest<HTMLElement>('[data-slot="main"]')
     const header = main?.querySelector<HTMLElement>('[data-slot="run-header"]')
     const footer = root.querySelector<HTMLElement>('[data-slot="thread-dock"]')
@@ -53,7 +53,7 @@ export function useSessionViewport() {
       main.style.removeProperty('--thread-footer-height')
       main.style.removeProperty('--thread-viewport-height')
     }
-  }, [headerShown])
+  }, [headerShown, pending])
   return ref
 }
 
