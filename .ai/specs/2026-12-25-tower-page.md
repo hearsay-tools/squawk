@@ -12,7 +12,7 @@ Visual target: `tower-alert`, `tower-calm` and `phone-tower` in [`docs/mockups/c
 ## Out of scope
 
 - The rows and lists of In flight, Hangar and Intake (slices 3 and 4). They get only the page heading of §1.
-- Stages and the time of the last output on the scope (slice 4).
+- [In flight §3](2026-12-28-in-flight-page.md) defines the shared scope, stages and time scale.
 - A decision card beside the conversation in a thread (slice 5, [Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)).
 - New card kinds, new card fields, several answers in one step.
 
@@ -105,7 +105,7 @@ Show the position only for two or more decisions. The Needs you tab of a thread 
 
 From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits. On wide screens, balance the outer margins and limit the width of the scope so the decision column gets the extra space.
 
-- **The scope** uses the rules of [In flight §3](2026-12-28-in-flight-page.md) at 304 px, without permanent code labels. A dot opens its thread. A group opens In flight with only its members. Without live data Tower keeps the two counts and omits the dial.
+- **The scope** uses the rules of [In flight §3](2026-12-28-in-flight-page.md) at 304 px, without permanent code labels. A dot opens its thread. A group opens In flight in the same project or All projects, filtered to its members. Show every task with live data, not a fixed number of places. Without live data Tower keeps the two counts and omits the dial.
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
 - **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one. It shows a number only when the data is complete.
 
