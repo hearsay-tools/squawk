@@ -110,11 +110,13 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
-  // Drafts outlive a page. A read without the tasks lets each store drop its own.
+  // Drafts outlive a page. Confirm the empty list with a missing task on detail.
+  api.prepend({ method: 'GET', path: /\/runs\/[^/]+$/, respond: () => jsonResponse({ error: 'not found' }, 404) })
   for (const client of clients.splice(0)) {
     await client.fetchQuery({ queryKey: queryKeys.runs.list('acme'), queryFn: () => [], staleTime: 0 })
     await client.fetchQuery({ queryKey: hostRunDetailKey('lab', 'acme', 'bad'), queryFn: () => failed({ archived: true }), staleTime: 0 })
   }
+  await waitFor(() => expect(hasUnsentInput()).toBe(false))
   act(() => resetToasts())
   api.restore()
   host = undefined

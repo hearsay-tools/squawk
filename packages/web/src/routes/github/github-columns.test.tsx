@@ -336,6 +336,7 @@ it('waits for the project address before offering a start, but keeps links by nu
   await waitFor(() => expect(action(139)?.textContent).toBe('Open task'))
   expect(start(142).disabled).toBe(true)
   expect(start(137).disabled).toBe(true)
+  expect(screen.queryByText('Could not read the project address.')).toBeNull()
   expect(screen.queryByText('Retry reading tasks')).toBeNull()
   await act(async () => { release(); await registry })
   await waitFor(() => expect(action(142)?.querySelector('a')?.getAttribute('href')).toBe('/tasks/active'))
@@ -357,4 +358,24 @@ it('offers one retry when the registry has no project entry and health has no ad
   await waitFor(() => expect(start().disabled).toBe(false))
   expect(screen.queryByText('Could not read the project address.')).toBeNull()
   expect(sent.filter(r => r.path.endsWith('/projects'))).toHaveLength(1)
+})
+
+it('reports a failed project list until the pending health read supplies the address', async () => {
+  let reply!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { reply = resolve })
+  stubFetch({ 'GET /api/v1/health': () => pending })
+  const client = renderAt('/github')
+  await client.prefetchQuery({
+    queryKey: workspaceQueryKeys.projects,
+    queryFn: async () => { throw new Error('Project list unavailable') },
+    retry: false,
+  })
+  const notice = () => screen.queryByText('Could not read the project address.')
+  const start = () => rowLink(142).parentElement!.querySelector<HTMLButtonElement>('[data-action="gh-row-start"]')!
+  await waitFor(() => expect(notice()).not.toBeNull())
+  expect(screen.getByRole('button', { name: 'Retry reading tasks' })).toBeTruthy()
+  expect(start().disabled).toBe(true)
+  reply(jsonResponse(health(['claude'])))
+  await waitFor(() => expect(start().disabled).toBe(false))
+  expect(notice()).toBeNull()
 })

@@ -11,7 +11,7 @@ import { createQueryClient } from '@/api/query-client'
 import { ThreadCardWrites } from '@/components/thread-card-writes'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
-import { freshDecisionRun } from '@/lib/thread-card-drafts'
+import { freshDecisionRun } from '@/lib/fresh-decision-run'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import type { ThreadAsk } from '../thread-state'
 import { stripProjectPrefix } from '@/lib/project-router'
@@ -20,9 +20,7 @@ import { PaneNavigation, VisitContext } from './decision-history'
 import { DecisionPane, useDecisionPane } from './decision-pane'
 import { useDecisionSettlement } from './decision-settlement'
 
-vi.mock('@/lib/thread-card-drafts', async original => ({
-  ...await original<typeof import('@/lib/thread-card-drafts')>(), freshDecisionRun: vi.fn(),
-}))
+vi.mock('@/lib/fresh-decision-run', () => ({ freshDecisionRun: vi.fn() }))
 const read = vi.mocked(freshDecisionRun)
 const record = makeRunRecord({ id: 'one', status: RUN_STATUS.done })
 const card: SupervisorCard = {
