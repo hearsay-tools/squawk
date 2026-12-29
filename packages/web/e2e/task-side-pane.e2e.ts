@@ -70,6 +70,7 @@ const ISSUE_BODY = 'Repro: log in, hit reload'
 const COMPOSER = '[data-slot="task-main"] [data-slot="thread-composer-slot"]:not([hidden]) textarea'
 const MORE = '[data-slot="run-tabs"] [data-slot="run-tabs-more"]'
 const TRIGGER = '[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]'
+const FACTS = '[data-slot="run-activity-dock"][data-presentation="column"]'
 const POPOVER = '[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]'
 const SUBAGENTS = '[data-slot="run-activity-subagents"]'
 const AGENT_ROW = '[data-slot="agent-item"] a'
@@ -338,7 +339,7 @@ describe('below the side pane', () => {
   })
 })
 
-/** Wait for the status to be `expected`: the Activity trigger (opens the popover) or the inert
+/** Wait for the status to be `expected`: the Activity trigger (controls the column or popover) or the inert
  *  Activity chip (same status and facts while Activity is open). A timeout names the last one seen. */
 const pill = (expected: 'trigger' | 'chip') => browser.waitForValue<'trigger' | 'chip' | null>(`(() => {
   const slot = document.querySelector('[data-slot="run-title-row"] [data-slot="run-status-slot"]');
@@ -403,13 +404,14 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
       // The report's tab joins when the task's report list has loaded.
       value => value?.length === 7)
     expect(names).toEqual(['Session', 'Overview', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
-    // On Session the pill opens the popover.
+    // Session has the column; Changes uses the popover instead.
     expect(pill('trigger')).toBe('trigger')
-    popoverOpens()
-    // On Changes with the side pane off, the header keeps the exact same Activity trigger and popover.
+    expect(browser.count(FACTS)).toBe(1)
     browser.click(tab(WALK, 'changes'))
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'changes', side: null, switch: 'false', saved: { pane: null, tab: null } })
     expect(pill('trigger')).toBe('trigger')
+    browser.press(']')
+    expect(waitForSettledSample(browser, `document.querySelector('${FACTS}') === null && localStorage.getItem('cez-thread-facts') === null`)).toBe(true)
     popoverOpens()
     browser.click(tab(WALK, 'overview'))
     expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'overview', side: null, switch: 'false', saved: { pane: null, tab: null } })
@@ -419,6 +421,22 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     // A sub-path is the Activity tab with its list.
     browser.goto(`${base}${path(WALK, 'overview/agent/x')}`)
     expectPage({ path: path(WALK, 'overview/agent/x'), current: ['overview'], main: 'overview', side: null, switch: 'false', saved: { pane: null, tab: null } })
+  })
+
+  it('replaces facts with the side pane and restores them on close at 1192px of thread width', () => {
+    open(WALK, 1440)
+    browser.waitForFunction(`document.querySelector('${FACTS}') !== null`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="task-layout"]').clientWidth`)).toBe(1192)
+    markSession()
+    browser.click(SWITCH)
+    browser.waitForFunction(`document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') === 'true'`)
+    browser.press(']')
+    expect(waitForSettledSample(browser, `document.querySelector('${FACTS}') === null && localStorage.getItem('cez-thread-facts') === null`)).toBe(true)
+    popoverOpens()
+    browser.click(SWITCH)
+    browser.waitForFunction(`document.querySelector('${FACTS}') !== null`)
+    expect(browser.count('[data-slot="preview-pane"]')).toBe(0)
+    expect(sameSession()).toBe(true)
   })
 
   it('shows Activity beside Session with the switch on, keeps Session mounted, and the pill is the static chip only while Activity shows', () => {

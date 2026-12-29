@@ -142,7 +142,10 @@ it('retains all 32 scoped worker links only on Session, including archived worke
   expect(browser.count(`${region} a`)).toBe(32)
   expect(browser.evaluate(`[...document.querySelectorAll('${region} a')].every(a => a.getAttribute('href').startsWith('/p/${project}/tasks/'))`)).toBe(true)
   expect(browser.text(region)).toContain('Cleanup incomplete')
-  expect(browser.count('[data-slot="run-activity-workflow"]')).toBe(1)
+  // One step, no plugin lines: the rail lives in Agent instead of a separate Workflow row.
+  expect(browser.count('[data-slot="run-activity-workflow"]')).toBe(0)
+  browser.click('[data-slot="run-activity-usage"] > button')
+  expect(browser.waitForValue(`document.querySelector('[data-slot="run-activity-usage"] [data-slot="step-rail"]')?.textContent`)).toContain('Do the task')
   observations.push({ tab: 'Session', links: 32, scope: project })
 
   for (const suffix of ['/changes', '/commits', '/files', '/issue/751']) {
@@ -314,6 +317,15 @@ it('keeps a long worker transcript at the bottom when its parent record adds a h
   expect(after.bottomGap).toBeLessThanOrEqual(1)
 }, 120_000)
 
+/** No empty Workers row in the column. Its capacity note is still reachable in Agent. */
+function openEmptyRoot() {
+  browser.goto(`${base}${route(emptyId)}`)
+  const agent = '[data-presentation="column"] [data-slot="run-activity-usage"]'
+  browser.click(`${agent} > button`)
+  expect(browser.waitForValue(`document.querySelector('${agent} [data-slot="worker-capacity"]')?.textContent`)).toContain('0 of 32 in use')
+  expect(browser.count('[data-slot="run-activity-workers"]')).toBe(0)
+}
+
 it('shows unavailable parent with retry, successful empty state, worker wait and preserved human ask attribution', () => {
   browser.setViewport(1440, 900)
   open(orphanId)
@@ -324,13 +336,16 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   browser.evaluate(`(() => { const buttons = [...document.querySelectorAll('${parentRegion} button')]; buttons.find(button => button.textContent.includes('Retry')).click(); })()`)
   browser.waitForFunction(`document.querySelector('${parentRegion}').textContent.includes('Parent record unavailable')`)
   expect(browser.evaluate(`[...document.querySelectorAll('${parentRegion} a')].some(a => a.getAttribute('aria-label')?.includes('${absentId}'))`)).toBe(true)
-  open(emptyId); browser.waitForFunction(`document.querySelector('${region}').textContent.includes('No workers')`)
+  browser.setViewport(1155, 900)
+  open(emptyId)
+  browser.waitForFunction(`document.querySelector('${region}').textContent.includes('No workers')`)
+  browser.setViewport(1440, 900)
   // A full record carries its worker ids, so the count is said (#617).
   open(waitingId); expect(browser.text(region)).toContain('Waiting for 1 worker')
   expect(browser.count('[data-slot="ask-card"]')).toBe(0)
   // The real server derives attention from the seeded human wait.
   // Visit both lists before the ask detail so its history cannot prime attention.
-  open(emptyId)
+  openEmptyRoot()
   const projectAsk = listRow(askId)
   browser.waitForFunction(`document.querySelector('${projectAsk} [aria-label="Needs you"]') !== null`)
   expect(browser.count(`${projectAsk} [aria-label="Needs you"]`)).toBe(1)
@@ -353,7 +368,7 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
 })
 
 it('retains known IDs during loading, request error and offline pause, then retries real relationships', () => {
-  open(emptyId)
+  openEmptyRoot()
   // Fault only the browser's relationship fetch boundary; the app, cache, routing,
   // DOM and all successful responses still use the actual fixture server.
   browser.evaluate(`(() => { const original = window.fetch.bind(window); window.__relationshipMode = 'loading';

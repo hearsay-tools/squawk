@@ -287,8 +287,7 @@ describe('task thread', () => {
     browser.setViewport(1440, 900)
   })
 
-  // hearsay-tools/squawk#4374: Session activity lives in the header trigger, a popover at every
-  // width (hearsay-tools/squawk#4726), so opening it never reshapes the composer or transcript.
+  // Opening the Activity sections never reshapes the composer or transcript.
   it.each([[320, 640], [360, 640], [390, 844], [1280, 900]] as const)('Session activity fits %ipx closed and open without shifting composer or transcript', (width, height) => {
     browser.setViewport(width, height)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
@@ -329,8 +328,9 @@ describe('task thread', () => {
   })
 
   it.each([[320, 640, 'light'], [320, 640, 'dark'], [1280, 900, 'light'], [1280, 900, 'dark']] as const)(
-    'header Activity trigger names the active step at %ipx / %s and opens from the keyboard', (width, height, theme) => {
+    'without the column the Activity trigger names the active step at %ipx / %s and opens from the keyboard', (width, height, theme) => {
       browser.setViewport(width, height)
+      storeTaskList(browser, 'open') // At 1280px this leaves 1032px for the thread and its popover.
       browser.goto(`${baseUrl}${scoped(`/tasks/${STEP_RUN.id}`)}`)
       browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
@@ -382,6 +382,9 @@ describe('task thread', () => {
     browser.setViewport(1920, 900)
     browser.goto(`${baseUrl}${scoped(`/tasks/${STEP_RUN.id}`)}`)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-trigger"]') !== null`)
+    // Only the hidden column returns the step and cost to the trigger.
+    expect(sample(1920).shown).toEqual([])
+    browser.click(SESSION_ACTIVITY_SUMMARY)
     // 40px steps, not fixed widths per state: the width where a fact leaves follows the font.
     const widths = Array.from({ length: 14 }, (_, index) => 1920 - index * 40)
     const samples = widths.map(sample)
@@ -401,6 +404,7 @@ describe('task thread', () => {
     const counts = samples.map(each => each.shown.length)
     expect(counts).toEqual([...counts].sort((a, b) => b - a))
     expect(sample(1920)).toEqual(samples[0])
+    browser.click(SESSION_ACTIVITY_SUMMARY)
     browser.setViewport(1440, 900)
   })
 })

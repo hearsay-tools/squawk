@@ -14,13 +14,13 @@ import {
 } from './run-activity-dock'
 import { ActivityFactContext } from './run-activity-row'
 import { useAgentIdentity } from './run-agent-identity'
-import { hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
+import { CapacityNote, hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
 import { statusLineText } from './run-status'
 import { useResumeInTerminal } from './run-workspace'
 import { StepRail, railSteps } from './step-rail'
 import { THREAD_FACTS_ID } from './preview/thread-right'
 import { ThreadStageContext } from './thread-stage'
-import { factRows, preferredPullRequest, type FactRow } from './thread-facts'
+import { factRows, preferredPullRequest, workerCounts, type FactRow } from './thread-facts'
 import type { ThreadState } from './thread-state'
 import { useWorkerTally } from './worker-roster'
 
@@ -35,16 +35,15 @@ const labels: Record<SectionKey, string> = {
   status: 'Waits', workers: 'Workers', subagents: 'Subagents', plan: 'Plan', workflow: 'Workflow', workspace: 'Branch', usage: 'Agent',
 }
 
-function useWorkerCounts(run: ApiRun) {
+function useWorkerFacts(run: ApiRun) {
   const enabled = listsWorkers(run)
   const query = useRunRelationships(run.id, { enabled })
   const { entries, tally } = useWorkerTally(run, query.data)
-  if (!enabled) return undefined
+  if (!enabled) return {}
   const counts = tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status).toLowerCase()}`)
   const missing = entries.filter(entry => !entry.worker).length
-  if (missing) counts.push(`${missing} ${query.isPending ? 'loading' : 'unavailable'}`)
-  if (query.isError && !missing) counts.push('Status unavailable')
-  return counts.join(', ')
+  const text = workerCounts(counts, entries.length, missing, query)
+  return { text, capacity: text ? undefined : query.data?.capacity }
 }
 
 function agentCounts({ agents }: SessionActivity) {
@@ -56,18 +55,27 @@ function agentCounts({ agents }: SessionActivity) {
   return [...counts].map(([status, count]) => `${count} ${status}`).join(', ')
 }
 
+function workflowText(run: ApiRun, lines: number) {
+  if (!lines && run.steps.length < 2) return undefined
+  // A plugin can supply a line even on a task with no workflow name or steps.
+  const summary = lines ? `${lines} plugin ${lines === 1 ? 'line' : 'lines'}` : `${run.steps.length} steps`
+  return workflowLabel(run) || summary
+}
+
 function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
   const { repoBase } = useReferenceScope()
   const { data } = useCockpitTaskItems(run.id)
   const stage = useContext(ThreadStageContext)
   const { planCounts } = activity
-  return factRows(run, {
+  const workers = useWorkerFacts(run)
+  const rows = factRows(run, {
     now: useNow(30_000), stage: stage === 'pending' ? undefined : stage, stagePending: stage === 'pending', repoBase,
     status: statusLineText(activity.line), waitDetails: hasWorkerWaitDetails(run),
-    workers: useWorkerCounts(run), subagents: agentCounts(activity),
+    workers: workers.text, subagents: agentCounts(activity),
     plan: complete && planCounts.total ? `${planCounts.done} of ${planCounts.total} complete` : undefined,
-    workflow: run.steps.length > 1 || data?.lines.length ? workflowLabel(run) || run.workflow : undefined,
+    workflow: workflowText(run, data?.lines.length ?? 0),
   })
+  return { rows, capacity: workers.capacity }
 }
 
 function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage' | 'time'>) {
@@ -77,7 +85,7 @@ function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage'
     <div data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
       <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
         {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
-        <span className="text-end">{time}</span>
+        <span className="text-end text-balance">{time}</span>
       </div>
       {stage || pending ? <ol aria-label="Task stages" aria-hidden={pending} className={cn('mt-2.5 grid grid-cols-4 gap-1', pending && 'invisible')}>
         {TASK_STAGES.map(({ stage: value, label }, index) => (
@@ -137,7 +145,7 @@ function AgentExtras({ run, rows, workspace }: { run: ApiRun; rows: FactRow[]; w
 
 function Rows({ run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
   const activity = useSessionActivity(run, thread, currentThread, currentComplete, scope.prNumbers)
-  const rows = useRows(run, activity, currentComplete)
+  const { rows, capacity } = useRows(run, activity, currentComplete)
   const disclosure = useSectionDisclosure(run.id, () => false)
   const identity = useAgentIdentity(run)
   const resume = useResumeInTerminal(run)
@@ -154,7 +162,10 @@ function Rows({ run, thread, currentThread, currentComplete, ...scope }: ColumnP
     workspace: <WorkspaceSection run={run} column {...scope} conflicts={activity.conflicts} onResume={onResume} {...disclosure('workspace')} />,
   }
   const agent = [identity.runner, identity.model, activity.cost].filter(Boolean).join(' · ')
-  const extras = <AgentExtras run={run} rows={rows} workspace={workspace} />
+  const extras = <>
+    {capacity ? <CapacityNote capacity={capacity} /> : null}
+    <AgentExtras run={run} rows={rows} workspace={workspace} />
+  </>
   return rows.map(row => {
     if (row.key === 'stage') return <Stage key={row.key} stage={row.stage} time={row.time} />
     const value = row.key === 'workspace' ? <Branch prs={row.prs} changes={row.changes} /> : row.key === 'usage' ? agent : row.text

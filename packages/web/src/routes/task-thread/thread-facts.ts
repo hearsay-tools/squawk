@@ -51,6 +51,14 @@ function branchFact(run: ApiRun, repoBase: string | undefined): FactRow | undefi
   return { key: 'workspace', prs, changes }
 }
 
+/** A cached empty list stays empty after a refresh error. A failed first read needs a retry. */
+export function workerCounts(counts: string[], known: number, missing: number, query: { isError: boolean; fetchStatus: string; data: unknown }): string | undefined {
+  if (!known) return query.isError && !query.data ? 'Status unavailable' : undefined
+  if (query.isError || query.fetchStatus === 'paused') return `${known} unavailable`
+  if (!missing) return counts.join(', ')
+  return [...counts, `${missing} ${query.data ? 'unavailable' : 'loading'}`].join(', ')
+}
+
 interface FactInput {
   now: number
   status: string

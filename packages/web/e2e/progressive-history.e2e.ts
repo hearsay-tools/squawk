@@ -381,7 +381,7 @@ describe('progressive long-session history', () => {
     openSessionActivity(browser)
     // Both live in the one Session activity panel now (#402): the section heads carry the meters,
     // and the plan's own entries appear once its row is opened.
-    expect(browser.text('[data-slot="run-activity-subagents"] [data-slot="run-activity-meta"]')).toBe('0 of 1 complete')
+    expect(browser.text('[data-slot="run-activity-subagents"] > button')).toContain('1 running')
     // A programmatic toggle: this spec's thread is still settling into follow-tail, so a
     // coordinate click can land on whatever scrolled under the pointer.
     browser.evaluate(`document.querySelector('[data-slot="run-activity-plan"] > button').click()`)

@@ -39,7 +39,7 @@ const runId = 'task-items-1'
 const scoped = (path: string) => `/p/${bootProject}${path}`
 const tabs = '[data-slot="run-tabs"]'
 const activeTab = `${tabs} a[aria-current="page"]`
-const prChip = '[data-slot="run-activity-workspace"] [data-slot="pr-chip"]'
+const prChip = '[data-slot="run-activity-dock"] [data-slot="pr-chip"]'
 
 
 beforeAll(async () => {
@@ -86,9 +86,10 @@ afterAll(async () => {
 
 /** Opens the task, clicks the Session activity card's PR chip (hearsay-tools/cezarion#1333) and
  *  returns once the PR tab is the active one. */
-function openPrFromChip() {
+function openPrFromChip(section: 'usage' | 'workspace') {
   browser.goto(`${baseUrl}${scoped(`/tasks/${runId}`)}`)
-  openSessionActivityRow(browser, 'workspace')
+  // A declared reference with no worktree belongs to Agent in the column, Workspace in the popover.
+  openSessionActivityRow(browser, section)
   browser.click(prChip)
   return browser.waitForValue<string | null>(
     `(() => {
@@ -132,7 +133,7 @@ describe('task GitHub item tabs against the dry-run mock', () => {
 
   it('the Session activity PR chip opens the PR tab with its merge box, and the issue tab shows the issue body', () => {
     browser.setViewport(1440, 900)
-    const active = openPrFromChip()
+    const active = openPrFromChip('usage')
     expect(active).toContain(`#${PR}`)
     expect(browser.url()).toBe(`${baseUrl}${scoped(`/tasks/${runId}/pr/${PR}`)}`)
     // Visible, not merely mounted: a nonzero box with a visible computed style, read as one sample.
@@ -188,7 +189,7 @@ describe('task GitHub item tabs against the dry-run mock', () => {
 
   it('on a phone the chip lands on a PR tab that is inside the viewport', () => {
     browser.setViewport(390, 844)
-    openPrFromChip()
+    openPrFromChip('workspace')
     const rect = waitForSettledSample<{ left: number; right: number; width: number }>(browser,
       `(() => {
         const tab = document.querySelector('${activeTab}')

@@ -6,7 +6,7 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contra
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { iso, NOW, run, worker } from '../activity/activity.testkit'
 import { TASK_STAGES } from '@/lib/task-stages'
-import { canShowStage, factRows, preferredPullRequest, stageFor } from './thread-facts'
+import { canShowStage, factRows, preferredPullRequest, stageFor, workerCounts } from './thread-facts'
 
 const startedAt = iso(-27 * 60_000)
 const active = makeRunRecord({ id: 'root', status: RUN_STATUS.running, startedAt, worktreePath: '/work', branch: 'task' })
@@ -123,5 +123,25 @@ describe('The facts', () => {
     expect(preferredPullRequest(prs)?.number).toBe(7)
     expect(preferredPullRequest(prs.slice(2))?.number).toBe(9)
     expect(preferredPullRequest(prs.slice(3))?.number).toBe(10)
+  })
+})
+
+describe('Worker facts over a relationships read', () => {
+  const pending = { isError: false, fetchStatus: 'fetching', data: undefined }
+  const failed = { ...pending, isError: true }
+  const offline = { ...pending, fetchStatus: 'paused' }
+
+  it('leaves out empty reads until an initial failure needs a retry and keeps a confirmed empty answer', () => {
+    expect(workerCounts([], 0, 0, pending)).toBeUndefined()
+    expect(workerCounts([], 0, 0, offline)).toBeUndefined()
+    expect(workerCounts([], 0, 0, failed)).toBe('Status unavailable')
+    expect(workerCounts([], 0, 0, { ...failed, data: { workers: [] } })).toBeUndefined()
+  })
+
+  it('counts known workers even before their status arrives, but never repeats stale counts as current', () => {
+    expect(workerCounts([], 2, 2, pending)).toBe('2 loading')
+    expect(workerCounts([], 2, 2, failed)).toBe('2 unavailable')
+    expect(workerCounts(['1 done'], 2, 1, offline)).toBe('2 unavailable')
+    expect(workerCounts(['1 done'], 2, 1, { ...pending, data: {} })).toBe('1 done, 1 unavailable')
   })
 })
