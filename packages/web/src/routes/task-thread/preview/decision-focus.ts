@@ -5,26 +5,32 @@ import { revealCardControl } from '@/components/card-panel-slot'
 import type { Evidence } from './decision-target'
 import type { TaskPage } from './task-page'
 
-function matching(panel: HTMLElement | null, link: HTMLAnchorElement) {
-  return [...panel?.querySelectorAll('a') ?? []].filter(node => node.href === link.href)
+// Only To do groups several cards in one tab. Other cards can move their intro outside the article.
+function todoId(link: HTMLAnchorElement) {
+  return link.closest<HTMLElement>('[data-slot="card-dock-todo"] [data-card-id]')?.dataset.cardId
+}
+
+function matching(panel: HTMLElement | null, link: HTMLAnchorElement, card: string | undefined) {
+  return [...panel?.querySelectorAll('a') ?? []].filter(node => node.href === link.href && todoId(node) === card)
 }
 
 /** An intro link can remount. Remember its occurrence within this decision, never the URL alone. */
 export function evidenceOrigin(link: HTMLAnchorElement) {
   const panel = link.closest<HTMLElement>('div[data-tab-id]')
-  return { link, tab: panel?.dataset.tabId, index: matching(panel, link).indexOf(link) }
+  const card = todoId(link)
+  return { link, tab: panel?.dataset.tabId, card, index: matching(panel, link, card).indexOf(link) }
 }
 
 type Origin = ReturnType<typeof evidenceOrigin>
 
-function returnFocus(layout: HTMLElement, { link, tab, index }: Origin) {
+function returnFocus(layout: HTMLElement, { link, tab, card, index }: Origin) {
   // Once React removed the pane or the settled form, their focus is on body. Never
   // interrupt a separate edit when the last answer arrived in another window.
   const active = document.activeElement
   if (active && active !== document.body && !active.matches('[data-slot="side-pane-switch"]')) return
   const panel = [...layout.querySelectorAll<HTMLElement>('div[data-tab-id]')].find(node => node.dataset.tabId === tab)
-  const replacement = matching(panel ?? null, link)[index] ?? panel?.querySelector<HTMLElement>('[data-slot="ask-show-context"]')
-  const control = layout.contains(link) ? link : replacement
+  const links = matching(panel ?? null, link, card)
+  const control = links.includes(link) ? link : links[index] ?? panel?.querySelector<HTMLElement>('[data-slot="ask-show-context"]')
   if (control && panel) {
     control.focus({ preventScroll: true })
     revealCardControl(panel.querySelector<HTMLElement>('[data-slot="action-view"]') ?? panel, control)

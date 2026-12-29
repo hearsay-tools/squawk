@@ -8,8 +8,8 @@ import type { Evidence } from './decision-target'
 import { PreviewSplit } from './preview-split'
 import type { PaneTab } from './task-page'
 
-function Page({ task = 'one', loaded = false, answered = false, side = 'changes', saved = false }: {
-  task?: string; loaded?: boolean; answered?: boolean; side?: PaneTab; saved?: boolean
+function Page({ task = 'one', loaded = false, answered = false, side = 'changes', saved = false, todo }: {
+  task?: string; loaded?: boolean; answered?: boolean; side?: PaneTab; saved?: boolean; todo?: string[]
 }) {
   const layout = useRef<HTMLDivElement>(null)
   const [target, set] = useState<Evidence>()
@@ -23,15 +23,18 @@ function Page({ task = 'one', loaded = false, answered = false, side = 'changes'
     {side === 'pr' && <div data-slot="gh-description-card"><h2>Fix the view</h2></div>}
     {side === 'report' && <header data-slot="report-bar"><h1>Review</h1></header>}
   </>
+  const link = (path: string) => <a key={path} href="/same" onClick={event => {
+    event.preventDefault()
+    set({ to: '/same', path, origin: evidenceOrigin(event.currentTarget) })
+  }}>Open {path}</a>
   return <div ref={layout}>
     <input aria-label="Rename" defaultValue="Release" />
     <button data-slot="side-pane-switch" onClick={() => set(undefined)}>Close</button>
     <PreviewSplit kind={opened ? side : null} pane={pane} percent={40} setPercent={vi.fn()}>
       {!answered && <div key={String(Boolean(opened))} data-tab-id="first">
-        {['a', 'b'].map(path => <a key={path} href="/same" onClick={event => {
-          event.preventDefault()
-          set({ to: '/same', path, origin: evidenceOrigin(event.currentTarget) })
-        }}>Open {path}</a>)}
+        {todo ? <div data-slot="card-dock-todo">
+          {todo.map(id => <article key={id} data-card-id={id}>{link(id)}</article>)}
+        </div> : ['a', 'b'].map(link)}
       </div>}
       <div data-slot="thread-composer-slot"><textarea aria-label="Message" /></div>
     </PreviewSplit>
@@ -59,6 +62,14 @@ it('returns to the latest link across a card remount, even for the same href', (
   expect(document.activeElement).toBe(screen.getByText('b'))
   click('Close')
   expect(document.activeElement).toBe(screen.getByText('Open b'))
+})
+
+it.each(['a', 'b'])('returns only to To do item %s when the first identical link disappears', origin => {
+  const { rerender } = render(view({ todo: ['a', 'b'] }))
+  click(`Open ${origin}`)
+  rerender(view({ todo: ['b'] }))
+  click('Close')
+  expect(document.activeElement).toBe(origin === 'b' ? screen.getByText('Open b') : screen.getByLabelText('Message'))
 })
 
 it('does not steal focus on a late arrival and returns to the message field when answered', () => {
