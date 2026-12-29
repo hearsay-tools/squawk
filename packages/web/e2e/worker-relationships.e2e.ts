@@ -341,7 +341,8 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   browser.waitForFunction(`document.querySelector('${region}').textContent.includes('No workers')`)
   browser.setViewport(1440, 900)
   // A full record carries its worker ids, so the count is said (#617).
-  open(waitingId); expect(browser.text(region)).toContain('Waiting for 1 worker')
+  open(waitingId)
+  expect(browser.waitForValue(`document.querySelector('${region}')?.textContent`, text => String(text).includes('Waiting for 1 worker'))).toContain('Waiting for 1 worker')
   expect(browser.count('[data-slot="ask-card"]')).toBe(0)
   // The real server derives attention from the seeded human wait.
   // Visit both lists before the ask detail so its history cannot prime attention.
