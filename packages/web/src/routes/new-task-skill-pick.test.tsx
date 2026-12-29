@@ -63,7 +63,7 @@ it.each([true, false])('waits for account settlement only for explicit account d
   fireEvent.change(textarea(), { target: { value: 'Review changes' } })
   fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
   if (explicit) {
-    await screen.findByText(/Still loading agent accounts/)
+    await screen.findByText(/^Your task starts when the form has loaded/)
     expect(postedBody()).toBeUndefined()
   } else {
     await waitFor(() => expect(postedBody()).toBeDefined())
@@ -71,8 +71,7 @@ it.each([true, false])('waits for account settlement only for explicit account d
   await act(async () => { release(new Response(JSON.stringify({ ...ACCOUNTS, profiles: [{ ...ACCOUNTS.profiles[1]!, id: 'work' }] }), { headers: { 'content-type': 'application/json' } })) })
   if (explicit) {
     await waitFor(() => expect(requests.some((request) => request.url.includes('account=work'))).toBe(true))
-    await startTask()
-    expect(postedBody()).toMatchObject({ agentProfile: 'work' })
+    await waitFor(() => expect(postedBody()).toMatchObject({ agentProfile: 'work' }))
   }
 })
 

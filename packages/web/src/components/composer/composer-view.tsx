@@ -36,6 +36,8 @@ export interface ComposerSubmitMode {
   labelledStop: boolean
   submitLabel: string
   busy: boolean
+  /** A send waits for the host. The draft is not locked. */
+  waiting: boolean
   stopPending: boolean
   finishing: boolean
   finishLabel: string
@@ -87,6 +89,11 @@ export function composerSubmitLabel(
   sendAriaLabel: string,
 ): string {
   return !hasContent && emptySubmitLabel ? emptySubmitLabel : sendAriaLabel
+}
+
+/** The status line of a send that waits for the host, until that send is on its way. */
+export function composerWaiting(busy: boolean, hold: { waiting: string | null } | undefined): string | null {
+  return busy || hold === undefined ? null : hold.waiting
 }
 
 export function composerReadOnly(stopPending: boolean, retainDraftUntilSuccess: boolean, busy: boolean): boolean {
@@ -279,6 +286,8 @@ export function composerSubmitClass(mode: ComposerSubmitMode, emptySubmitLabel: 
     mode.executionOptions ? 'w-full gap-2 px-6' : mode.sessionControls && 'gap-2 px-5',
     !mode.hasContent && emptySubmitLabel && 'px-3',
     'active:opacity-80',
+    // The look of a disabled primary. The button keeps the focus, so Escape still closes the panel around it.
+    mode.waiting && 'pointer-events-none border border-border bg-muted/80 text-muted-foreground forced-colors:text-[GrayText]',
   )
 }
 

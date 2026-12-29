@@ -531,3 +531,37 @@ describe('the draft of an item', () => {
     expect(shown()).toBe('/p/a/github/issues/1 | closed general')
   })
 })
+
+describe('is the form still at the present entry', () => {
+  const ITEM: NewTaskItem = { kind: 'issue', number: 1, title: 'Header jumps', url: 'https://github.com/acme/shop/issues/1' }
+
+  it('the panel: for its own draft, until a close or a step to another project', async () => {
+    start('/p/a/needs-you')
+    expect(panel.shows('panel', 'a', null)).toBe(false)
+    await step(() => go('/p/a/new'))
+    expect([panel.shows('panel', 'a', null), panel.shows('panel', 'b', null), panel.shows('panel', 'a', ITEM)]).toEqual([true, false, false])
+    await step(() => go('/p/a/working'))
+    expect(panel.shows('panel', 'a', null)).toBe(true)
+    // Before the page renders the new entry.
+    act(() => {
+      go('/p/b/working')
+      expect([text('panel'), panel.shows('panel', 'a', null)]).toEqual(['a', false])
+    })
+    await step(() => go('/p/a/needs-you'))
+    await step(() => panel.open('a', ITEM))
+    expect(panel.shows('panel', 'a', ITEM)).toBe(true)
+    await travel(() => {
+      panel.close()
+      expect(panel.shows('panel', 'a', ITEM)).toBe(false)
+    })
+  })
+
+  it('the full page: for its project, until the user goes on', async () => {
+    start('/p/a/new')
+    expect([panel.shows('page', 'a', null), panel.shows('page', 'b', null), panel.shows('page', null, null)]).toEqual([true, false, true])
+    act(() => {
+      go('/p/a/working')
+      expect([text('at'), panel.shows('page', 'a', null)]).toEqual(['/p/a/new', false])
+    })
+  })
+})

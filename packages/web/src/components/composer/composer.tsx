@@ -74,6 +74,7 @@ import {
   composerShowStop,
   composerStopRefused,
   composerSubmitLabel,
+  composerWaiting,
   composerWidthChanged,
   HostReportedSubmitError,
   type ComposerMenuCandidate,
@@ -131,6 +132,12 @@ export interface ComposerProps {
   onPendingChange?: (pending: boolean) => void
   /** A request that an earlier form of this draft sent is on its way: locked as for one of its own. */
   pending?: boolean
+  /**
+   * The host cannot take a message yet. A send goes to `onSubmit` here, and the host delivers it later
+   * with `ComposerHandle.submit`. `waiting` is the status line of a send that waits: the button is
+   * pending, and the draft can still change.
+   */
+  hold?: { waiting: string | null; onSubmit: () => void } | undefined
   /**
    * Controlled text (pass BOTH or neither): the /new host owns the draft so it survives
    * navigation (spec: "Queued form state survives navigation"). Every internal edit — typing,
@@ -215,6 +222,8 @@ export interface ComposerHandle {
    *  the caret parked end after it. */
   insertAtCaret: (snippet: string) => void
   focus: (options?: FocusOptions) => void
+  /** Send the draft, as a press of the send button does. */
+  submit: () => void
 }
 
 const QUICK_REPLIES: Record<string, string> = { KeyA: 'Yes, approved.', KeyC: 'Continue.' }
@@ -404,7 +413,7 @@ export function Composer(props: ComposerProps) {
   const {
     onSubmit, retainDraftUntilSuccess, onStop, onFinish, finishing, secondaryAction, stopOnEmpty,
     stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, externalError, pendingLabel, failureHint,
-    clearOnSuccess, onPendingChange, pending, value, onValueChange, autoFocus, phoneRest,
+    clearOnSuccess, onPendingChange, pending, hold, value, onValueChange, autoFocus, phoneRest,
     footerScope, footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
@@ -418,6 +427,7 @@ export function Composer(props: ComposerProps) {
   stopPendingRef.current = stopPending
   const [sending, setBusy] = useState(false)
   const busy = sending || pending === true
+  const waiting = composerWaiting(busy, hold)
   const busyRef = useRef(false)
   const pendingRef = useRef(pending === true)
   pendingRef.current = pending === true
@@ -628,6 +638,11 @@ export function Composer(props: ComposerProps) {
   const send = useCallback(async (messageText: string, messageImages: PendingAttachment[], restoreOnError: boolean) => {
     const body = messageText.trim()
     if (sendRefused(messageText, messageImages)) return
+    if (hold) {
+      setSubmissionError(null)
+      setTrigger(null)
+      return hold.onSubmit()
+    }
     // Lock before any callback/state update: two keyboard events can share a render.
     busyRef.current = true
     if (retainDraftUntilSuccess) attachmentEpoch.current += 1
@@ -661,7 +676,7 @@ export function Composer(props: ComposerProps) {
         setBusy(false)
       }
     }
-  }, [sendRefused, onSubmit, retainDraftUntilSuccess, clearOnSuccess, onPendingChange, setSubmissionError, setText])
+  }, [sendRefused, hold, onSubmit, retainDraftUntilSuccess, clearOnSuccess, onPendingChange, setSubmissionError, setText])
 
   /** Returns whether the send started: false when `sendRefused` (disabled, stopping, busy, empty). */
   const submitDraft = useCallback(() => {
@@ -674,6 +689,7 @@ export function Composer(props: ComposerProps) {
   // than a rAF: the caret is set in the same paint as the text, so there is no window in which a
   // closing dropdown can take the focus back (the QA finding on #413's first cut).
   useImperativeHandle(ref, () => ({
+    submit: submitDraft,
     focus: (options) => focusPrompt(textareaRef.current, options),
     insertAtCaret: (snippet: string) => {
       if (editsBlocked()) return
@@ -684,7 +700,7 @@ export function Composer(props: ComposerProps) {
       pendingCaretRef.current = result.caret
       element?.focus()
     },
-  }), [setText, retainDraftUntilSuccess])
+  }), [setText, submitDraft, retainDraftUntilSuccess])
 
   const stop = async () => {
     if (composerStopRefused(onStop, stopping, busyRef.current)) return
@@ -802,6 +818,7 @@ export function Composer(props: ComposerProps) {
     labelledStop: composerLabelledStop(primaryStop, primaryFinish, hasContent, emptySubmitLabel),
     submitLabel: composerSubmitLabel(hasContent, emptySubmitLabel, sendAriaLabel),
     busy,
+    waiting: waiting !== null,
     stopPending,
     finishing,
     finishLabel: composerFinishLabel(finishing),
@@ -831,6 +848,7 @@ export function Composer(props: ComposerProps) {
       externalError={externalError}
       stopPending={stopPending}
       busy={busy}
+      waiting={waiting}
       pendingLabel={pendingLabel}
       failureHint={failureHint}
       idleFeedback={idleFeedback}

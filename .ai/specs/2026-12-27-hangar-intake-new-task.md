@@ -97,6 +97,7 @@ A failed or finished task with an open card stays on Tower, because the card is 
 - **Closing:** Close, Back, or Escape while the focus is in the panel. While a proposed plan is under review, Escape there discards the plan, as on `/new`, and the panel stays. Closing loses nothing. Text stays as today; attachments, a proposed plan and plugin options stay until the browser page is closed or loaded again. When the address of the page changed under the open panel, such as by a filter, Close keeps the new address.
 - What replaces the text replaces the attachments, the plan and the plugin options: a link with a text, and a draft from another host unless it is appended. A notice gives the attachments back. What keeps the text keeps the attachments.
 - One request at a time: the form is locked while a start or a plan is on its way. Every control that changes the draft looks off and is off. Close, **Stop waiting** and the project switch stay on. After 30 s without an answer it offers **Stop waiting**, which unlocks the form and loses nothing. A late answer changes only a form that the user has not changed. A changed skill, runner or option counts as a change too; an option that the page puts in review does not.
+- Start before the workflows, the saved settings or the chosen account have loaded waits for them, and the form says so. The form is not locked. The start goes out once, and only for the form as it was at the press: a change by the user, or by an answer that lands, cancels it, and the form says so. Closing the form or leaving its page cancels it too. When the workflows do not load, the form gives the reason.
 - A start takes the text, the attachments and the plugin options. A file that is read during a request, under a plan or after its task went is not added: the notice says why and offers it again.
 - While `default` stands for a project whose name has not loaded, the panel shows "Loading…" and takes no content. When it does not load, the panel says so and offers **Try again**.
 - A link with a text during a request starts another task: the form is open at once, and the end of the first request gives only a notice. A link with only a skill waits for the request; a start that succeeds then takes the sent text away and leaves the skill.
@@ -181,6 +182,8 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Open with text | Another project | The panel closes; the text stays with the first project |
 | Open with an attachment | Close, then open | The same text and attachment |
 | Open with an attachment | Reload | The text; the attachment is gone, as today |
+| Start pressed, the workflows still load | The workflows arrive | The task starts once, if the form did not change |
+| Start pressed, the workflows still load | A change of the form | Nothing starts; the form says so |
 | Start pressed | The server refuses | The panel stays open with everything in it and the reason |
 
 ## Removed rule text

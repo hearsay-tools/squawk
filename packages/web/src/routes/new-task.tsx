@@ -54,6 +54,9 @@ import {
   useFormDraft,
   useNewTaskDeepLink,
   useNewTaskDraft,
+  isAccountPending,
+  shownAccounts,
+  useHeldStart,
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
@@ -225,13 +228,13 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     attachmentCount: attachments.length,
     submissionPending,
   })
-  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
   useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
+  const inheritedWakeLimit = resolveComposerWakeLimit(config.data, runWorkflow)
   const { plan, setPlan, running, error, clearError, submit, startPlanned } = useNewTaskSubmit({
     form,
     surface,
@@ -239,7 +242,6 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     engine,
     agentProfile: accounts.agentProfile,
     accountsSettled: accounts.accountsSettled,
-    sourcesReady,
     source,
     runMode,
     pluginOptions: composer.pluginOptions,
@@ -249,6 +251,18 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   })
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
+  const { hold, release } = useHeldStart({
+    form,
+    surface,
+    planFirst: draft.planFirst,
+    sources,
+    accountPending: isAccountPending(draft, accounts),
+    providersReady: engine.providersReady,
+    unavailableReason: providerUnavailableReason(engine.providers),
+    shown: [source, engine.runner, engine.model, engine.effort, ...shownAccounts(draft, engine, accounts), runMode, taskAccess, inheritedWakeLimit, repo.data?.baseBranch],
+    submit: () => composerRef.current?.submit(),
+  })
+  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, edits, update })
 
   const { providers, providersReady } = engine
   const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error })
@@ -271,6 +285,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           taskMentions
           ref={composerRef}
           onSubmit={submit}
+          hold={hold}
           retainDraftUntilSuccess
           idleFeedback={runModeNote({ worktree: runMode.worktree, hasGit })}
           pendingLabel={mode.pendingLabel}
@@ -314,7 +329,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
                   targets={runOn.targets}
                   currentProject={runOn.currentProject}
                   disabled={view.submitting}
-                  onSelectHost={runOn.selectHost}
+                  onSelectHost={(host) => { release(); runOn.selectHost(host) }}
                 />
               }
               engine={engine}
@@ -332,7 +347,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
-              inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
+              inheritedWakeLimit={inheritedWakeLimit}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
             />
@@ -713,7 +728,7 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
           <span className="truncate text-start [grid-area:1/1]">{!ready ? '…' : offersWorkflows ? EMPTY_SOURCE_LABELS.workflows : EMPTY_SOURCE_LABELS.skills}</span>
         </span>
       ) : (
-        <span className="max-w-44 truncate">{!ready ? '…' : (skillLabel ?? source.ref)}</span>
+        <span className="max-w-44 truncate">{skillLabel ?? source.ref}</span>
       )}
       {chevron}
     </button>
