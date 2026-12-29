@@ -2,7 +2,7 @@ import { installApiRoutes, jsonResponse, pendingResponse } from '@/test/fetch-ro
 import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
 import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRoutesFromElements, MemoryRouter, useLocation, useNavigate, type RouteObject } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cockpitScreenSchema, RESERVED_SCREEN_SEGMENTS } from '@open-mercato/cezar-api-client/contract/cockpit-items'
@@ -17,14 +17,16 @@ import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
 import { AppRoutes, appRouteTree, matchProjectRoute, pageTitleContext } from './routes'
 import { resetDraft } from './routes/new-task-draft'
 
+const loadScreen = vi.fn(async (url: string) => {
+  if (url !== automationsScreen.entryUrl) throw new Error(url)
+  return { default: () => <div>Fixture screen</div> }
+})
+
 vi.mock('./routes/plugin-screens/plugin-screen-host', async original => {
   const { PluginScreenHost } = await original<typeof import('./routes/plugin-screens/plugin-screen-host')>()
   return {
     PluginScreenHost: (props: React.ComponentProps<typeof PluginScreenHost>) => (
-      <PluginScreenHost {...props} load={async url => {
-        if (url !== automationsScreen.entryUrl) throw new Error(url)
-        return { default: () => <div>Fixture screen</div> }
-      }} />
+      <PluginScreenHost {...props} load={loadScreen} />
     ),
   }
 })
@@ -32,6 +34,7 @@ vi.mock('./routes/plugin-screens/plugin-screen-host', async original => {
 // The `/` overview fetches `/api/v1/run-summaries` on mount. A never-answering fetch keeps every route
 // honestly in its loading state — this file is about the URL map, not about data.
 beforeEach(() => {
+  loadScreen.mockClear()
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
   // The /new draft store is a module singleton by design — isolate it per test.
   resetDraft()
@@ -461,11 +464,17 @@ describe('the global settings area (/settings/global)', () => {
     },
   )
 
-  it('holds a new automation on a loading state until health answers', () => {
-    renderAt(`/p/${BOOT}/automations/new`, { health: null })
+  it('holds a new automation on a loading state until health answers', async () => {
+    const path = `/p/${BOOT}/automations/new`
+    const client = renderAt(path, { health: null })
     expect(screen.getByText('Loading…')).toBeTruthy()
     expect(screen.queryByText('Fixture screen')).toBeNull()
-    expect(document.querySelector('#automation-name')).toBeNull()
+    expect(loadScreen).not.toHaveBeenCalled()
+
+    act(() => { client.setQueryData(queryKeys.health, HEALTH) })
+    expect(await screen.findByText('Fixture screen')).toBeTruthy()
+    expect(loadScreen).toHaveBeenCalledWith(automationsScreen.entryUrl)
+    expect(currentPathname()).toBe(path)
   })
 
   it('shows Not Found for a missing screen without requesting automations', async () => {
