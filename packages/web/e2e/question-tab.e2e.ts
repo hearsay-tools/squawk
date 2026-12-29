@@ -42,6 +42,7 @@ const WAITING = 'abababab-4711-4222-8333-000000000001'
 const WORKER = 'abababab-4711-4222-8333-000000000002'
 const PARENT = 'abababab-4711-4222-8333-000000000003'
 const STEPPED = 'abababab-4711-4222-8333-000000000004'
+const PROOF = randomUUID()
 const SHORT = 'abababab-4711-4222-8333-000000000005'
 const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
 
@@ -136,6 +137,12 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
+  const evidenceSession = randomUUID()
+  const proof = transcript(PROOF, evidenceSession, {
+    context: 'See [the proposal](README.md) for the changes.',
+    questions: [{ header: 'Scope', question: 'Deploy this change?', options: [{ label: 'Yes' }, { label: 'No' }] }],
+  })
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${PROOF}.ndjson`), proof.ndjson)
   const waiting = transcript(WAITING, 'a0000000-0000-4000-8000-000000004711', {
     context: CONTEXT,
     questions: [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }],
@@ -171,6 +178,7 @@ beforeAll(async () => {
   seedTranscript(join(dataRoot, '.ai/squawk/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
     releaseRun(),
+    waitingRun(PROOF, 'Check the proposal', evidenceSession, proof.wait, { worktreePath: dataRoot }),
     waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
     waitingRun(STEPPED, 'Answer four questions with long context', 'a0000000-0000-4000-8000-000000004713', stepped.wait),
     waitingRun(SHORT, 'Answer four options with short context', 'a0000000-0000-4000-8000-000000004714', short.wait),
@@ -1001,4 +1009,26 @@ describe('the Needs you tab', () => {
     expect(browser.text(`${PINNED} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
     shootBothThemes('question-supervised-390')
   })
+})
+
+it('keeps the reply from whole Needs you through evidence, both context controls, another tab and close', () => {
+  open(PROOF, 1440, 900, 'off', 'needs-you')
+  const link = `${VIEW} [data-slot="ask-context"] a`
+  const reply = '[data-slot="ask-free-text"] textarea'
+  browser.click(`${VIEW} [data-slot="ask-mode-reply"]`)
+  browser.fill(reply, 'Keep the fallback')
+  browser.click(link)
+  const atDock = () => browser.waitForFunction(`document.querySelector('[data-slot="thread-dock"] ${reply}')?.value === 'Keep the fallback' && document.querySelector('[data-slot="side-pane"][data-tab="files"]') !== null`)
+  atDock()
+  browser.click(`${PINNED} [data-slot="ask-show-origin"]`)
+  browser.waitForFunction(`document.querySelector('[data-slot="ask-origin"]') !== null`)
+  atDock()
+  browser.click(`${PINNED} [data-slot="ask-show-context"]`)
+  browser.waitForFunction(`document.querySelector('${PANE} ${reply}')?.value === 'Keep the fallback'`)
+  browser.click(`[data-slot="run-tabs"] a[href="${path(PROOF, 'files')}"]`)
+  atDock()
+  browser.click(SWITCH)
+  routeShown(PROOF)
+  browser.waitForFunction(`document.querySelector('${COLUMN} ${link}') !== null`)
+  expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${link}') && document.querySelector('${reply}')?.value === 'Keep the fallback'`)).toBe(true)
 })
