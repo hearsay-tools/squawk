@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardViewHost } from './card-views'
 import type { ThreadRight } from '@/routes/task-thread/preview/thread-right'
+import { useOnHostRecover } from '@/api/host-connection'
 import { getActiveHostId } from '@/lib/host-context'
 
 export interface RefusalNotice {
@@ -21,9 +22,9 @@ function useWrites(key: string) {
   const [changed, setChanged] = useState<Record<string, true>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
   const noticePlace = useRef<ThreadRight['notice']>('toast')
-  const [owner, setOwner] = useState(() => ({ key }))
+  const [owner, setOwner] = useState(() => ({ key, connections: new Set<string>() }))
   if (owner.key !== key) {
-    setOwner({ key })
+    setOwner({ key, connections: new Set() })
     setInFlight({})
     setErrors({})
     setChanged({})
@@ -38,7 +39,7 @@ function useWrites(key: string) {
     if (typeof seq === 'number') next.add(`ask:${seq}`)
     return next
   })
-  return { accepted, accept, inFlight, setInFlight, errors, setErrors, changed, setChanged, notices, setNotices, noticePlace, active }
+  return { connections: owner.connections, accepted, accept, inFlight, setInFlight, errors, setErrors, changed, setChanged, notices, setNotices, noticePlace, active }
 }
 
 type Writes = ReturnType<typeof useWrites>
@@ -49,6 +50,11 @@ export function ThreadCardWrites({ projectId, runId, children }: {
   projectId?: string | undefined; runId: string | undefined; children: ReactNode
 }) {
   const writes = useWrites(JSON.stringify([getActiveHostId(), projectId, runId]))
+  useOnHostRecover(() => {
+    const cleared = [...writes.connections]
+    writes.connections.clear()
+    if (cleared.length) writes.setErrors(prev => cleared.reduce(withoutKey<string>, prev))
+  })
   return <ThreadWrites.Provider value={writes}>{children}</ThreadWrites.Provider>
 }
 
@@ -69,15 +75,6 @@ export function useThreadReply(host: CardViewHost | undefined, id: string | unde
   const writes = useContext(ThreadWrites)
   const delivery = host?.replyDelivery
   const origin = useRef(host)
-  // The ask seam clears connection errors on host recovery, not every refusal.
-  const previous = useRef(delivery?.error)
-  useLayoutEffect(() => {
-    const cleared = previous.current
-    previous.current = delivery?.error
-    if (cleared && !delivery?.error && id && writes?.errors[id] === cleared) {
-      writes.setErrors(prev => withoutKey(prev, id))
-    }
-  }, [delivery?.error, id, writes])
   useLayoutEffect(() => {
     origin.current = host
     return () => { origin.current = undefined }
@@ -93,13 +90,17 @@ export function useThreadReply(host: CardViewHost | undefined, id: string | unde
       error: errors[id],
       async send(...args) {
         if (inFlight[id]) return 'An answer is already being sent.'
+        writes.connections.delete(id)
         setInFlight(prev => ({ ...prev, [id]: 'submit' }))
         setErrors(prev => withoutKey(prev, id))
         try {
           const error = await delivery.send(...args)
           if (active()) {
             if (error === undefined) writes.accept(id, args[2])
-            else setErrors(prev => ({ ...prev, [id]: error }))
+            else {
+              if (delivery.isConnectionFailure?.()) writes.connections.add(id)
+              setErrors(prev => ({ ...prev, [id]: error }))
+            }
           }
           return error
         } finally {

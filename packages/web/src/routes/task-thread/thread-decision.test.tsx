@@ -8,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
+import { initHostContext } from '@/lib/host-context'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { createQueryClient } from '@/api/query-client'
@@ -352,4 +354,30 @@ it('keeps an ask answer busy across views and does not let the old page navigate
   await act(async () => finish())
   expect(screen.getByText('Sent').hasAttribute('disabled')).toBe(false)
   expect(leave).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('after a view change clears only the connection error on recovery (connection: %s)', async connection => {
+  initHostContext({ pathname: '/h/remote/' })
+  try {
+    function Question() {
+      const delivery = useThreadReply({ replyDelivery: {
+        mode: 'live', isPending: false, send: async () => 'Not delivered', isConnectionFailure: () => connection,
+      } }, 'question')!.replyDelivery!
+      return <button onClick={() => void delivery.send('yes')}>{delivery.error ?? 'Send'}</button>
+    }
+    const view = (key: string) => <ThreadCardWrites runId="run"><Question key={key} /></ThreadCardWrites>
+    const { rerender } = render(view('page'))
+    click(/^Send$/)
+    await screen.findByText('Not delivered')
+    rerender(view('dock'))
+    expect(screen.getByText('Not delivered')).toBeTruthy()
+    act(() => {
+      reportHostGatewayError('remote', 'host-unreachable')
+      reportHostConnected('remote')
+    })
+    expect(screen.getByText(connection ? 'Send' : 'Not delivered')).toBeTruthy()
+  } finally {
+    initHostContext({ pathname: '/' })
+    resetHostConnectionForTests()
+  }
 })
