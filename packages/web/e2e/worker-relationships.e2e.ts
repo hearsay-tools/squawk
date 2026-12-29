@@ -357,8 +357,15 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   browser.waitForFunction(`document.querySelector('[data-route="needs-you"]')?.textContent?.includes('Which implementation should I use?') === true`)
   expect(browser.text('[data-route="needs-you"]')).not.toMatch(/Waiting for (\d+ )?workers?/i)
   observations.push({ pendingHumanAsk: 'project and global lists need you before detail history loads' })
-  open(askId)
-  browser.waitForFunction(`document.body.textContent.includes('Which implementation should I use?')`)
+  browser.goto(`${base}${route(askId)}`)
+  const question = `document.querySelector('[data-slot="column-panel"]')?.textContent.includes('Which implementation should I use?')`
+  browser.waitForFunction(question)
+  // The Task row opens the workers behind the decision. Reopen the waiting question from its row.
+  browser.click('[data-slot="decision-facts"] > button:first-child')
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(region)}) !== null`)
+  expect(waitForSettledSample(browser, `document.activeElement.matches('[data-slot="run-activity-workers"] > button')`)).toBe(true)
+  browser.click('[data-card-row]')
+  browser.waitForFunction(question)
   expect(browser.snapshot()).toContain('Minimal')
   expect(browser.text('[data-slot="paused-hint"]')).toContain('waiting for your reply')
   expect(browser.text('header [data-slot="pill"]')).toContain('Needs you')

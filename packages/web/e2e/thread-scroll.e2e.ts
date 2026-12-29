@@ -257,6 +257,26 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     browser.screenshot(`${artifactsDir}/thread-long-desktop.png`)
   })
 
+  it('keeps a reader in place at the review gate when a question arrives beside the virtual transcript', () => {
+    browser.setViewport(1440, 900)
+    openThread('', REVIEW_ID)
+    const activity = '[data-slot="run-activity-trigger"]'
+    browser.waitForFunction(`document.querySelector('#thread-facts') && document.querySelector('[data-slot="review-strip"]') !== null`)
+    parkAt('(m.scrollHeight - m.clientHeight) / 2')
+    browser.evaluate(`document.querySelector('${activity}').focus()`)
+    const before = waitForSettledSample<number>(browser, `${MAIN}.scrollTop`)
+    expect(before).toBeGreaterThan(100)
+    browser.evaluate(`window.__emitThreadEvent({
+      type: 'ask.requested', seq: 100000, ts: new Date().toISOString(), stepId: 'task', requestId: 'review-plan',
+      questions: [{ header: 'Plan', question: 'Should I update the plan?' }],
+    })`)
+    browser.waitForFunction(`document.querySelector('[data-slot="column-panel"] [data-slot="ask-card"]') !== null`)
+    expect(waitForSettledSample(browser, `({
+      top: ${MAIN}.scrollTop, focused: document.activeElement === document.querySelector('${activity}'),
+      strip: !!document.querySelector('[data-slot="review-strip"]'), dock: !!document.querySelector('[data-slot="card-dock-strip"]'),
+    })`)).toEqual({ top: before, focused: true, strip: true, dock: false })
+  })
+
   it.each([[1440, 900], [390, 844]])('keeps the review jump button clear of transcript and strip at %s×%s', (width, height) => {
     browser.setViewport(width!, height!)
     openThread('', REVIEW_ID)

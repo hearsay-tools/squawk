@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { RUN_STATUS, STEP_STATUS, STEP_KIND } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { contrastSampleExpression, type ContrastSample } from './contrast'
@@ -92,6 +92,8 @@ beforeAll(async () => {
   }
   project = await bootProjectId(baseUrl)
   browser = AgentBrowser.open(`e2e-pending-question-${process.pid}`)
+  browser.goto(`${baseUrl}/p/${project}/finished`)
+  browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
 }, 120_000)
 
 afterAll(async () => {
@@ -132,6 +134,117 @@ function inViewport(selector: string): string {
     return box.bottom > 0 && box.top < innerHeight
   })()`
 }
+
+const COLUMN = '[data-slot="column-panel"]'
+const SCROLLER = `${COLUMN} [data-slot="action-view"]`
+
+function showColumn() {
+  browser.click('[data-slot="run-activity-trigger"]')
+  browser.waitForFunction(`document.querySelector('${SCROLLER}') !== null`)
+}
+
+describe('the pending question in the column', () => {
+  afterEach(() => { browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`) })
+
+  it('reveals the focused reply above the buttons in both directions in a short window', () => {
+    openTask(1440, 600)
+    showColumn()
+    const reply = '[data-slot="ask-free-text"] textarea'
+    const visible = (box: string) => waitForSettledSample(browser, `(() => {
+      const view = document.querySelector('${box}');
+      const field = view?.querySelector('${reply}');
+      if (!field) return null;
+      const rect = field.getBoundingClientRect(), bounds = view.getBoundingClientRect();
+      const footer = document.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
+      return { text: field.value, focus: field === document.activeElement, start: field.selectionStart, end: field.selectionEnd,
+        visible: rect.top >= bounds.top - 1 && rect.bottom <= Math.min(bounds.bottom, footer.top) + 1,
+        buttons: footer.bottom <= innerHeight && footer.top >= 0, fits: view.clientWidth === view.scrollWidth };
+    })()`)
+    const expected = { text: 'Keep this reply]', focus: true, start: 1, end: 4, visible: true, buttons: true, fits: true }
+    browser.evaluate(`(() => { const view = document.querySelector('${SCROLLER}'); view.scrollTop = view.scrollHeight / 2 })()`)
+    expect(waitForSettledSample(browser, `(() => {
+      const view = document.querySelector('${SCROLLER}'), footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
+      return view.scrollTop > 0 && view.scrollTop + view.clientHeight < view.scrollHeight && footer.bottom <= view.getBoundingClientRect().bottom + 1 && footer.top >= view.getBoundingClientRect().top;
+    })()`)).toBe(true)
+    browser.setViewport(1404, 600)
+    browser.click(`${PINNED} [data-slot="ask-mode-reply"]`)
+    browser.fill(reply, 'Keep this reply')
+    browser.press(']')
+    expect(waitForSettledSample(browser, `document.querySelector('#thread-facts')?.getBoundingClientRect().width`)).toBe(288)
+    browser.evaluate(`document.querySelector('${reply}').setSelectionRange(1, 4, 'backward')`)
+    browser.setViewport(1440, 600)
+    expect(visible(SCROLLER)).toEqual(expected)
+    expect(waitForSettledSample(browser, `document.querySelector('${SCROLLER}').scrollTop`)).toBeGreaterThan(0)
+    browser.setViewport(1404, 600)
+    expect(visible('[data-slot="ask-body"]')).toEqual(expected)
+  })
+
+  it('opens the folded decision from the jump pill and focuses the options beyond a long context', () => {
+    openTask(1440, 900)
+    showColumn()
+    browser.click(`${COLUMN} [data-slot="action-header"] button`)
+    browser.waitForFunction(`document.querySelector('[data-card-row]') !== null`)
+    scrollAwayFromTail()
+    browser.click(PILL)
+    const options = `${COLUMN} [data-slot="ask-options"]`
+    browser.waitForFunction(`document.querySelector('${options}') !== null`)
+    expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('${options}') && ${inViewport(options)}`)).toBe(true)
+  })
+
+  it.each(['reader', 'tail'])('keeps focus and the %s position when history reveals a late standalone question', position => {
+    browser.setViewport(1440, 900)
+    browser.evaluate(`localStorage.setItem('cez-thread-facts', 'open')`)
+    browser.goto(`${baseUrl}/p/${project}/tasks/${OTHER_ID}`)
+    browser.waitForFunction(`document.querySelector('#thread-facts') && window.__cezIdle === true`)
+    browser.evaluate(`(() => {
+      const original = window.fetch.bind(window);
+      const gate = new Promise(resolve => { window.releaseContext = resolve });
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        // Recovery converts a saved ask to a question card. Present the native ask before that
+        // conversion: only the history context can supply the question above the newest page.
+        if (response.url.endsWith('/runs/${RUN_ID}')) {
+          const run = await response.json();
+          return Response.json({ ...run, cards: [], cardUis: {}, waits: ${JSON.stringify(RUNS[0]!.waits)} });
+        }
+        if (response.url.endsWith('/runs/${RUN_ID}/history-context')) {
+          window.contextHeld = true;
+          await gate;
+          // The same recovery also appends a converted close to the compact history.
+          const context = await response.json();
+          context.contextEvents = context.contextEvents.filter(e => !(e.type === 'human-ask-closed' && e.reason === 'converted'));
+          return Response.json(context);
+        }
+        return response;
+      };
+      history.pushState({}, '', '/p/${project}/tasks/${RUN_ID}');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    })()`)
+    browser.waitForFunction(`window.contextHeld && ${MAIN}?.textContent.includes('Worker update ${LATER_MESSAGES}:')`)
+    const composer = '[data-slot="thread-composer-slot"] textarea'
+    browser.click(composer)
+    if (position === 'reader') {
+      browser.evaluate(`(() => {
+        ${MAIN}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
+        window.__cezThreadScrollTo(Math.round(${MAIN}.scrollHeight / 3))
+      })()`)
+      browser.waitForFunction(`document.querySelector('${PILL}') !== null`)
+    }
+    const sample = () => waitForSettledSample<number>(browser, `(() => {
+      const main = ${MAIN};
+      return ${position === 'reader' ? 'main.scrollTop' : 'main.scrollHeight - main.clientHeight - main.scrollTop'};
+    })()`)
+    const before = sample()
+    if (position === 'reader') expect(before).toBeGreaterThan(100)
+    else expect(Math.abs(before)).toBeLessThan(2)
+    expect(waitForSettledSample(browser, `document.querySelector('#thread-facts')?.getAttribute('aria-label')`)).toBe('Task facts')
+    browser.evaluate('window.releaseContext()')
+    browser.waitForFunction(`document.querySelector('${SCROLLER}') && window.__cezIdle === true`)
+    expect(browser.evaluate(`document.querySelector('${COLUMN}').dataset.tabId`)).toMatch(/^__standalone_ask__:/)
+    expect(Math.abs(sample() - before)).toBeLessThan(2)
+    expect(browser.evaluate(`document.activeElement === document.querySelector('${composer}')`)).toBe(true)
+  })
+})
 
 // `?thread=virtual` forces virtua's rows: the newest page alone stays under its threshold.
 describe.each([

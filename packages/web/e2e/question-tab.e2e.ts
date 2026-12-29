@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { assistantWidthExpression } from './transcript-measurements'
 import { waitForStatus } from './poll'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
@@ -222,14 +223,15 @@ function unfoldPinned() {
   browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
 }
 
-/** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
-function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
+/** `dock` keeps the pane off and hides the column to exercise Session’s wide dock. */
+function open(id: string, width: number, height: number, pane: 'on' | 'off' | 'dock' = 'off', tab = '') {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${path(id)}`)
   browser.evaluate(`(() => {
     localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab');
     // The Needs you pane takes the task's shared width: the task's saved entry, else the last width.
     localStorage.removeItem('cez-preview-tasks'); localStorage.removeItem('cez.preview.pane-width');
+    localStorage.setItem('cez-thread-facts', '${pane === 'dock' ? 'closed' : 'open'}');
     ${pane === 'on' ? `localStorage.setItem('cez-side-pane', 'on');` : ''}
   })()`)
   browser.goto(`${baseUrl}${path(id, tab)}`)
@@ -377,6 +379,84 @@ function expectOnlyAnswerOutline(selector: string, index: number) {
   })()`)
 }
 
+const COLUMN = '[data-slot="column-panel"]'
+const ACTIVITY = '[data-slot="run-activity-trigger"]'
+const SWITCH = '[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]'
+
+function expectOneQuestion(destination: 'column' | 'dock') {
+  const column = destination === 'column'
+  const selector = `${column ? COLUMN : '[data-slot="card-dock-panel"]'} [data-slot="ask-options"]`
+  settleVisual(browser, selector, { idle: true })
+  expect(browser.count('[data-slot="ask-card"][data-resolved="false"]')).toBe(1)
+  expect(browser.count(`${COLUMN}, [data-slot="card-dock-panel"]`)).toBe(1)
+  expect(browser.count('[data-slot="decision-frame"]')).toBe(column ? 1 : 0)
+  expect(browser.count(STRIP)).toBe(column ? 0 : 1)
+}
+
+describe('decisions beside Session', () => {
+  it.each([[SHORT, 'question'], [MIXED, 'question-and-merge']] as const)('leaves 692 px for text and the message field with the list and decision open: %s', (id, name) => {
+    open(id, 1440, 900)
+    expectOneQuestion('column')
+    expect(waitForSettledSample(browser, `(() => {
+      const width = selector => document.querySelector(selector).getBoundingClientRect().width;
+      const activity = document.querySelector('${ACTIVITY}');
+      return {
+        list: width('[data-slot="thread-task-list"]'), page: width('[data-slot="task-layout"]'),
+        decision: width('#thread-facts[aria-label="Decision"]'), text: ${assistantWidthExpression()},
+        composer: width('[data-slot="thread-composer-slot"]'), expanded: activity.getAttribute('aria-expanded'),
+        controls: activity.getAttribute('aria-controls'), tabs: document.querySelectorAll('#thread-facts [role="tab"]').length,
+      };
+    })()`)).toEqual({ list: 248, page: 1192, decision: 452, text: 692, composer: 692, expanded: 'true', controls: 'thread-facts', tabs: 0 })
+    shootBothThemes(`column-${name}-1440`)
+  })
+
+  it('folds every decision to one waiting row over the facts and keeps the fold across ]', () => {
+    open(MIXED, 1440, 900)
+    expectOneQuestion('column')
+    expect(browser.text('[data-slot="waiting-rows"] h3')).toMatch(/^After this$/i)
+    expect(browser.text(`[data-card-row="${MERGE}"]`)).toContain(MERGE_TITLE)
+    expect(browser.text('[data-card-row="__todo__"]')).toContain('To do · 2')
+    browser.click(`${COLUMN} [data-slot="action-header"] button`)
+    const folded = () => expect(waitForSettledSample(browser, `(() => {
+      const facts = document.querySelector('#thread-facts:has([data-slot="run-activity-usage"])');
+      if (!facts) return null;
+      return {
+        width: facts.getBoundingClientRect().width,
+        rows: [...facts.querySelectorAll('button[data-card-row]')].filter(row => row.textContent.includes('Waiting')).map(row => row.dataset.cardRow),
+        panels: document.querySelectorAll('${COLUMN}, ${STRIP}').length,
+      };
+    })()`)).toEqual({ width: 288, rows: [ASK, MERGE, '__todo__'], panels: 0 })
+    folded()
+    expect(browser.evaluate(`document.activeElement.dataset.cardRow`)).toBe(ASK)
+    browser.press(']')
+    settleVisual(browser, STRIP)
+    expect(browser.count('#thread-facts, [data-slot="card-dock-panel"]')).toBe(0)
+    expect(browser.count(`${STRIP} [role="tab"]`)).toBe(3)
+    browser.click(ACTIVITY)
+    folded()
+    browser.click(`[data-card-row="${MERGE}"]`)
+    settleVisual(browser, `${COLUMN} [data-card-id="${MERGE}"] [data-field-control="select"]`)
+    expect(browser.evaluate(`document.activeElement.dataset.slot`)).toBe('decision-frame')
+    browser.click(`[data-card-row="${ASK}"]`)
+    expectOneQuestion('column')
+    browser.click(ACTIVITY)
+    expectOneQuestion('dock')
+    expect(waitForSettledSample(browser, `document.querySelector('${ACTIVITY}').getAttribute('aria-expanded')`)).toBe('false')
+    browser.press(']')
+    expectOneQuestion('column')
+  })
+
+  it('puts the only answer form in the dock beside Changes and in the column when Changes closes', () => {
+    open(SHORT, 1440, 900, 'on')
+    settleVisual(browser, '[data-slot="side-pane"][data-tab="changes"]', { idle: true })
+    expectOneQuestion('dock')
+    expect(browser.count('#thread-facts')).toBe(0)
+    browser.click(SWITCH)
+    expectOneQuestion('column')
+    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="side-pane"]') === null`)).toBe(true)
+  })
+})
+
 describe('the Needs you tab', () => {
   for (const [width, height] of [[1440, 1000], [360, 640]] as const) {
     it(`scrolls the context and answer together at ${width} × ${height}`, () => {
@@ -435,7 +515,7 @@ describe('the Needs you tab', () => {
   }
 
   it('shares the selected card with Session and opens each pill on the page', () => {
-    open(MIXED, 1440, 1000)
+    open(MIXED, 1440, 1000, 'dock')
     const context = `${PINNED} [data-slot="ask-show-context"]`
     browser.waitForFunction(`document.querySelector('${context}') !== null`)
     expect(browser.evaluate(`document.querySelector('${context}').getAttribute('href')`)).toBe(`${path(MIXED, 'needs-you')}?card=${ASK}`)
@@ -557,7 +637,7 @@ describe('the Needs you tab', () => {
   })
 
   it('answers a live question from the whole-page view at 1440 px with the side pane off', async () => {
-    open(livePage, 1440, 900, 'off')
+    open(livePage, 1440, 900, 'dock')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.count(`${needsYouTab(livePage)} [data-tone="pending"]`)).toBe(1)
     browser.click(needsYouTab(livePage))
@@ -651,7 +731,7 @@ describe('the Needs you tab', () => {
   })
 
   it('answers from the whole-page view at 1440 px with the side pane off, after it chose an option in Session', () => {
-    open(chosenPage, 1440, 900, 'off')
+    open(chosenPage, 1440, 900, 'dock')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     const label = chooseInSession()
     browser.click(needsYouTab(chosenPage))
@@ -676,7 +756,7 @@ describe('the Needs you tab', () => {
   })
 
   it('keeps the reply text typed in Session\'s question card as the view\'s reply', () => {
-    open(WAITING, 1440, 900, 'off')
+    open(WAITING, 1440, 900, 'dock')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     browser.click(`${PINNED} [data-slot="ask-mode-reply"]`)
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-free-text"] textarea') !== null`)
@@ -903,6 +983,7 @@ describe('the Needs you tab', () => {
     open(WORKER, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.count(`${needsYouTab(WORKER)} [data-tone="pending"]`)).toBe(1)
+    expect(browser.count(`${COLUMN} [data-slot="ask-supervisor-notified"]`)).toBe(1)
     browser.click(needsYouTab(WORKER))
     routeShown(WORKER, 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)

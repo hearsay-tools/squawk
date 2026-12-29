@@ -375,6 +375,9 @@ beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   browser = AgentBrowser.open(`e2e-cards-${process.pid}`)
   browser.setViewport(1280, 800)
+  // The wide desktop cases below exercise the dock with the column hidden.
+  browser.goto(`${base}/p/${encodeURIComponent(project)}/finished`)
+  browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
 }, 180_000)
 
 afterAll(async () => {
@@ -512,6 +515,42 @@ describe('Supervisor Cards S1b', () => {
     const view = '[data-route="task-needs-you"] [data-slot="action-view"]'
     settleVisual(browser, `${view} [data-slot="action-view-card"] [data-slot="execution-options"]`, { idle: true })
     expect(browser.text(`${view} [data-slot="action-header"]`)).toContain('Optional')
+  })
+
+  it('keeps the edit of a finished task’s optional card across the 1188 px boundary and the whole Needs you page', () => {
+    const path = `/p/${encodeURIComponent(project)}/tasks/${shown.run.opOnly}`
+    const title = `[data-card-id="${shown.card.opOnly}"] [data-field-id="title"] input`
+    const edit = 'Run the staging worker'
+    const settings = `[data-card-id="${shown.card.opOnly}"] [data-slot="execution-options"]`
+    const position = (width: number) => {
+      browser.setViewport(width + 248, 900)
+      const slot = width === 1187 ? 'card-dock-panel' : 'column-panel'
+      expect(waitForSettledSample(browser, `(() => {
+        const field = document.querySelector('[data-slot="${slot}"] ${title}');
+        if (!field) return null;
+        return {
+          value: field.value, focus: document.activeElement === field, copies: document.querySelectorAll('${title}').length,
+          thread: document.querySelector('[data-slot="task-layout"]').clientWidth,
+          column: document.querySelector('#thread-facts').getBoundingClientRect().width,
+          strip: !!document.querySelector('[data-slot="card-dock-strip"]'),
+        };
+      })()`)).toEqual({ value: edit, focus: true, copies: 1, thread: width, column: width === 1187 ? 288 : 452, strip: width === 1187 })
+    }
+    browser.evaluate(`localStorage.removeItem('cez-thread-facts')`)
+    try {
+      browser.setViewport(1440, 900)
+      browser.goto(`${base}${path}`)
+      browser.click(`[data-slot="column-panel"] ${settings} > summary`)
+      browser.fill(title, edit)
+      position(1187)
+      position(1188)
+      browser.click(`[data-slot="run-tabs"] a[href="${path}/needs-you"]`)
+      browser.click(`[data-route="task-needs-you"] ${settings} > summary`)
+      expect(waitForSettledSample(browser, `document.querySelector('${title}')?.value`)).toBe(edit)
+      expect(browser.count('[data-slot="thread-dock"]')).toBe(0)
+    } finally {
+      browser.evaluate(`localStorage.setItem('cez-thread-facts', 'closed')`)
+    }
   })
 
   it('names the start_task card once and puts Worktree and Autonomous side by side on a wide card', () => {
