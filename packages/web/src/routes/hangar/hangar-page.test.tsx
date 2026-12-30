@@ -845,17 +845,17 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(document.querySelector('[data-slot="refused-note-place"]')?.textContent).toMatch(/^acme/i)
     expect(posts()).toHaveLength(1)
     // The text is only in the notice, so Dismiss ends it although no read closed the result.
-    fireEvent.click(button('Dismiss'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(hasUnsentInput()).toBe(false)
     fireEvent.click(row('bad'))
     expect((await note()).value).toBe('')
   })
 
   it.each([
-    ['J', () => press('j'), 1],
-    ['another row', () => fireEvent.click(row('new')), 1],
-    ['Next', () => fireEvent.click(button('Next')), 0],
-  ] as const)('ends the text of a refused Retry only by Next when the newer result is on the page, not by %s', async (_way, goOn, notices) => {
+    ['another row', () => fireEvent.click(row('new')), ['Keep this']],
+    ['leaving the page', page => { page.leave(); page.back() }, ['Keep this']],
+    ['Next', () => fireEvent.click(button('Next')), []],
+  ] satisfies [string, (page: ReturnType<typeof open>) => void, string[]][])('keeps the text of a refused Retry past a gone result unless the user ends it (%s)', async (_way, goOn, kept) => {
     startCockpit(three())
     const page = open(name)
     fireEvent.change(await note(), { target: { value: 'Keep this' } })
@@ -865,13 +865,23 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     patch('bad', undefined, { error: 'Failed again', resultId: 'second' })
     await answer(jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409))
     await page.refresh()
-    expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe('Keep this')
-    expect(document.querySelector('[data-slot="refused-note"]')).toBeNull()
-    goOn()
-    await waitFor(() => expect(document.querySelector('[data-slot="result-gone"]')).toBeNull())
-    expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(notices)
-    expect(screen.queryAllByDisplayValue('Keep this')).toHaveLength(notices)
-    expect(hasUnsentInput()).toBe(notices > 0)
+    const unsent = (place: string) => [...document.querySelectorAll<HTMLTextAreaElement>(`[data-slot="${place}"] [aria-label="Unsent note"]`)].map(({ value }) => value)
+    const gone = () => document.querySelectorAll('[data-slot="result-gone"]').length
+    const inFrame = () => {
+      expect(gone()).toBe(1)
+      expect(unsent('result-gone')).toEqual(['Keep this'])
+      expect(unsent('refused-note')).toEqual([])
+    }
+    await waitFor(inFrame)
+    // J and K wait until the user has answered the frame.
+    press('j')
+    press('k')
+    inFrame()
+    goOn(page)
+    await waitFor(() => expect(gone()).toBe(0))
+    expect(unsent('refused-note')).toEqual(kept)
+    expect(screen.queryAllByDisplayValue('Keep this')).toHaveLength(kept.length)
+    expect(hasUnsentInput()).toBe(kept.length > 0)
   })
 
   it.each(['Mark read', 'Archive', 'Retry'].flatMap(action => [[action, false], [action, true]] as const))(

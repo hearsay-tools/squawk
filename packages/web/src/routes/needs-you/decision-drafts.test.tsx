@@ -206,7 +206,7 @@ async function staleOnTower(action: string) {
   staleRefusal.mockReturnValue(true)
   send.mockImplementation(async () => { await held; return REASON })
   const reply = action === 'Send reply'
-  const page = reply ? mount(makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, replySince: first })) : await towerFailure()
+  const page = reply ? mount(pendingTarget('reply')) : await towerFailure()
   if (reply) fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep the customer ID' } })
   routes.prepend({ method: 'POST', path: /\/runs\/target\/archive$/, respond: async () => { await held; return jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409) } })
   const button = screen.getByRole('button', { name: action })
@@ -291,9 +291,13 @@ it.each(['Retry task', 'Archive', 'Send reply', 'Finish task'].flatMap(action =>
     if (way === 'goes on') page.leave()
     await act(async () => accept())
     if (way === 'goes on') page.back()
+    const posts = routes.requests.filter(({ method, url }) => method === 'POST' && /\/target\/(archive|finish)$/.test(url)).map(({ url }) => url.split('/').at(-1))
+    expect(posts).toEqual({ 'Finish task': ['finish'], Archive: ['archive', 'archive'] }[action] ?? [])
+    expect(send).toHaveBeenCalledTimes({ 'Finish task': 1, Archive: 0 }[action] ?? 2)
     // Finish does not send the text. A user who left before the answer still gets it back.
-    const kept = action === 'Finish task' && way === 'goes on' ? 1 : 0
-    await waitFor(() => expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(kept))
+    const kept = action === 'Finish task' && way === 'goes on' ? ['Keep the customer ID'] : []
+    await waitFor(() => expect(screen.queryAllByLabelText<HTMLTextAreaElement>('Unsent note').map(({ value }) => value)).toEqual(kept))
+    expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(kept.length)
     dismissRefusals()
     await waitFor(() => expect(hasUnsentInput()).toBe(false))
   })
