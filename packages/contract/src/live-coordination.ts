@@ -10,9 +10,10 @@ import { liveRunDemandSchema, liveRunFrameSchema } from './live.ts'
  *  Version 5: the worker answers a topic the server refuses or cannot serve with a `value` that
  *  carries `error`; a document waits for that answer, which a version-4 worker never sends
  *  (hearsay-tools/squawk#5548). Version 6: run streams carry an explicit replay-complete
- *  control after stored events and snapshots. */
-export const LIVE_PROTOCOL = 6
-export const LIVE_WORKER_NAME = 'cezar-live-v6'
+ *  control after stored events and snapshots. Version 7: a Changes value is only for subscriptions
+ *  held when the poll started. A v6 worker could send an older result to a new subscription. */
+export const LIVE_PROTOCOL = 7
+export const LIVE_WORKER_NAME = 'cezar-live-v7'
 export const LEASE_MS = 15_000
 export const RENEW_MS = 5_000
 

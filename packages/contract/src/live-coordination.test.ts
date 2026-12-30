@@ -15,18 +15,20 @@ describe('recurring read cadence', () => {
 })
 
 describe('protocol version (hearsay-tools/cezarion#2729)', () => {
-  it('is 6 with a matching worker name and rejects older worker messages', () => {
+  it('is 7 with a matching worker name and rejects older worker messages', () => {
     expect(LIVE_WORKER_NAME).toBe(`cezar-live-v${LIVE_PROTOCOL}`)
     expect(ownerOutputSchema.safeParse({ type: 'hello', version: 5 }).success).toBe(false)
-    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 6 }).success).toBe(true)
+    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 7 }).success).toBe(true)
     expect(ownerInputSchema.safeParse({ version: 5, documentId: 'tab', epoch: 1, type: 'sync', entries: [] }).success).toBe(false)
-    expect(LIVE_PROTOCOL).toBe(6)
-    const ack = { version: 6, documentId: 'tab', epoch: 1, type: 'ack-snapshot', id: 'run' }
+    expect(ownerInputSchema.safeParse({ version: 6, documentId: 'tab', epoch: 1, type: 'sync', entries: [] }).success).toBe(false)
+    expect(ownerOutputSchema.safeParse({ type: 'value', version: 6, epoch: 1, id: 'changes', value: {} }).success).toBe(false)
+    expect(LIVE_PROTOCOL).toBe(7)
+    const ack = { version: 7, documentId: 'tab', epoch: 1, type: 'ack-snapshot', id: 'run' }
     expect(ownerInputSchema.parse(ack)).toEqual(ack)
     expect(ownerInputSchema.safeParse({ ...ack, version: 5 }).success).toBe(false)
     // A document that lost the workspace ready asks for it on its sync.
-    expect(ownerInputSchema.safeParse({ version: 6, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: true }).success).toBe(true)
-    expect(ownerInputSchema.safeParse({ version: 6, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: false }).success).toBe(false)
+    expect(ownerInputSchema.safeParse({ version: 7, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: true }).success).toBe(true)
+    expect(ownerInputSchema.safeParse({ version: 7, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: false }).success).toBe(false)
   })
 })
 

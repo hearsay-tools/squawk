@@ -1107,10 +1107,88 @@ describe('ChangesPane', () => {
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
   })
 
+  function captureChangesPolls() {
+    type Poll = NonNullable<live.LiveHandlers['value']>
+    const polls: Poll[] = []
+    const subscribe = vi.spyOn(live, 'subscribeLive').mockImplementation((demand, handlers) => {
+      if (demand.kind === 'read' && demand.path.endsWith('/r1/changes') && handlers.value) polls.push(handlers.value)
+      return Object.assign(() => {}, { rotateChanges: (poll: Poll) => { polls.push(poll) } })
+    })
+    return { subscribe, current: () => polls.at(-1)! }
+  }
+
+  it('discards delayed Changes polls across denials, cancellation, recovery and query replacement', async () => {
+    const client = createQueryClient()
+    const key = queryKeys.runs.changes('r1')
+    const { subscribe, current } = captureChangesPolls()
+    const stale = { ...CHANGES, files: [] }
+    try {
+      stubFetch()
+      const view = render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await notesFile()
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'reclaimed' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+      })
+      const refresh = () => client.invalidateQueries({ queryKey: key })
+      const before = current()
+      await act(refresh)
+      await screen.findByText('reclaimed')
+      await act(async () => { before(stale) })
+      expect(screen.getByText('reclaimed')).toBeTruthy()
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const first = current()
+      await act(refresh)
+      await act(async () => { first(stale) })
+      expect(screen.getByText('reclaimed')).toBeTruthy()
+      const second = current()
+      await act(async () => { second(CHANGES) })
+      await notesFile()
+      stubFetch()
+      await act(refresh)
+      await act(async () => { second(stale) })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const pending = current()
+      await act(async () => {
+        const read = refresh()
+        pending(stale)
+        await client.cancelQueries({ queryKey: key })
+        await read
+        pending(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const paused = current()
+      const query = client.getQueryCache().find({ queryKey: key })!
+      await act(async () => {
+        query.setState({ fetchStatus: 'paused' })
+        paused(stale)
+        expect(query.state.fetchStatus).toBe('paused')
+        query.setState({ fetchStatus: 'idle' })
+        paused(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const removed = current()
+      await act(async () => {
+        client.removeQueries({ queryKey: key })
+        client.setQueryData(key, CHANGES)
+        removed(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const last = current()
+      view.unmount()
+      await act(async () => { last(stale) })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+    } finally { subscribe.mockRestore() }
+  })
+
   it('restores a refused active diff only after a successful full live read', async () => {
     const client = createQueryClient()
     const key = queryKeys.runs.changes('r1')
-    const subscribe = vi.spyOn(live, 'subscribeLive').mockReturnValue(() => {})
+    const { subscribe, current } = captureChangesPolls()
     try {
       stubFetch({
         'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'temporary refusal' }, 409),
@@ -1122,8 +1200,7 @@ describe('ChangesPane', () => {
         </QueryClientProvider>,
       )
       await screen.findByText('temporary refusal')
-      const poll = subscribe.mock.calls.find(([demand]) => demand.kind === 'read' && demand.path.endsWith('/r1/changes'))?.[1].value
-      if (!poll) throw new Error('No active Changes subscription')
+      const poll = current()
       await act(async () => { client.setQueryData(key, CHANGES) })
       await act(async () => { poll(CHANGES, 'offline') })
       await act(async () => { poll(undefined) })
