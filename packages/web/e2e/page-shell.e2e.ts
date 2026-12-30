@@ -138,10 +138,11 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} desktop overflow`).toBe(false)
         if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
-        if (entry.path === '/finished') {
+        // New task is in the top bar, so the Hangar header has no button.
+        if (entry.path === '/finished') expect(sample.headerButtons, entry.name).toEqual([])
+        if (entry.path === '/skills') {
           expect(sample.headerRight).toBeTypeOf('number')
           expect(sample.actionsRight, entry.name).toBe(sample.headerRight)
-          if (entry.scoped) expect(sample.primaryAction?.right, entry.name).toBe(Math.round(sample.headerRight!))
         }
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} header button "${button.label}" height`).toBe(36)
