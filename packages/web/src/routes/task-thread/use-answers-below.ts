@@ -20,30 +20,33 @@ export function useAnswersBelow(viewRef: RefObject<HTMLElement | null>, enabled:
     const view = viewRef.current
     if (!enabled || !view || typeof ResizeObserver === 'undefined') return
     let end = 0
-    let height = 0
+    let observed: Element[] = []
+    let heights: number[] = []
     const mark = () => {
       const last = view.querySelector('[data-slot="ask-body"]')?.lastElementChild
       const footer = view.querySelector('[data-slot="ask-footer"]')
       const below = last && footer && last.getBoundingClientRect().bottom > footer.getBoundingClientRect().top + 1
       view.toggleAttribute('data-overflow-end', Boolean(below))
       end = cardControlEnd(view)
-      height = view.clientHeight
     }
     const resized = () => {
+      heights = observed.map(node => node.getBoundingClientRect().height)
       const before = end
       mark()
       const control = end < before ? focusedControl(view) : null
       const box = control?.getBoundingClientRect()
       if (control && box && box.top >= view.getBoundingClientRect().top && box.bottom <= before) revealCardControl(view, control)
     }
-    // In a frame with a scroll and a new height, `resized` runs last and needs the old end.
+    // Scroll runs before ResizeObserver. Preserve the old end for any pending resize,
+    // but update it on a plain scroll (including when the fade disappears).
     const scrolled = () => {
-      if (view.clientHeight === height) mark()
+      if (observed.every((node, index) => node.getBoundingClientRect().height === heights[index])) mark()
     }
     const sizes = new ResizeObserver(resized)
     const track = () => {
       sizes.disconnect()
-      for (const node of [view, ...view.querySelectorAll('[data-slot="ask-body"], [data-slot="ask-footer"]')]) sizes.observe(node)
+      observed = [view, ...view.querySelectorAll('[data-slot="ask-body"], [data-slot="ask-footer"]')]
+      for (const node of observed) sizes.observe(node, { box: 'border-box' })
     }
     const changes = new MutationObserver(track)
     track()

@@ -460,6 +460,43 @@ describe('decisions beside Session', () => {
     }
   })
 
+  it('keeps the marked answer above the fade when the Send row grows during a scroll', () => {
+    open(SHORT, 1440, 640)
+    expectOneQuestion('column')
+    browser.evaluate(`document.querySelector('${COLUMN} [data-slot="ask-options"]').focus({ preventScroll: true })`)
+    browser.press('ArrowDown')
+    browser.press('ArrowDown')
+    const geometry = `
+      const view = document.querySelector('${COLUMN} [data-slot="action-view"]');
+      const footer = view.querySelector('[data-slot="ask-footer"]');
+      const list = view.querySelector('[data-slot="ask-options"]');
+      const marked = document.getElementById(list.getAttribute('aria-activedescendant'));
+      const fade = getComputedStyle(footer, '::before');
+      const gap = footer.getBoundingClientRect().top - parseFloat(fade.height) - marked.getBoundingClientRect().bottom;
+    `
+    const sample = () => waitForSettledSample<{ id: string; height: number; clear: boolean; focused: boolean }>(browser, `(() => {
+      ${geometry}
+      const clear = fade.content !== 'none' && gap >= -1 && marked.getBoundingClientRect().top >= view.getBoundingClientRect().top;
+      return { id: marked.id, height: footer.offsetHeight, clear, focused: document.activeElement === list };
+    })()`)
+    browser.evaluate(`(() => { ${geometry} view.scrollTop += 8 - gap; })()`)
+    const before = sample()
+    expect(before).toMatchObject({ clear: true, focused: true })
+    // Activate Add comment without moving focus. The new Send button wraps to a second row.
+    const scrolled = browser.evaluate(`(() => {
+      ${geometry}
+      const start = view.scrollTop;
+      view.scrollTop += 1;
+      footer.querySelector('[data-slot="ask-add-comment"]').click();
+      return view.scrollTop > start;
+    })()`)
+    expect(scrolled).toBe(true)
+    const after = sample()
+    expect(after.height).toBeGreaterThan(before.height)
+    expect(after).toMatchObject({ id: before.id, clear: true, focused: true })
+    shootBothThemes('column-send-growth-1440')
+  })
+
   it('leaves a marked answer that was scrolled away when the card gets less height', () => {
     open(SHORT, 1440, 640)
     expectOneQuestion('column')
@@ -483,12 +520,12 @@ describe('decisions beside Session', () => {
     open(SHORT, 1404, 900)
     expectOneQuestion('dock')
     const card = '[data-slot="ask-card"][data-resolved="false"]'
-    const answer = '[data-slot="ask-options"] ~ * textarea'
+    const answer = '[data-action="ask-written-answer"]'
     // The open comment keeps content below the answer, so the fade stays on.
     await pollFor(() => {
       if (!browser.evaluate(`!!document.querySelector('${card} [data-slot="ask-additional-comment"]')`)) browser.click(`${card} [data-slot="ask-add-comment"]`)
       if (browser.evaluate(`document.activeElement === document.querySelector('${card} ${answer}')`)) return true
-      browser.click(`${card} ${browser.count(`${card} ${answer}`) ? answer : '[role="option"]:last-of-type'}`)
+      browser.click(`${card} ${browser.count(`${card} ${answer}`) ? answer : '[data-action="ask-write-answer"]'}`)
       return undefined
     }, () => 'the field of the written answer never took the focus')
     browser.evaluate(`document.querySelector('[data-slot="ask-body"]').scrollTop = 0`)
