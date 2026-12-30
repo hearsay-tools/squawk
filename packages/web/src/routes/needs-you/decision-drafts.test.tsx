@@ -236,6 +236,81 @@ it.each(['Retry task', 'Archive', 'Send reply'].flatMap(action => Object.keys(mo
     await waitFor(() => expect(hasUnsentInput()).toBe(false))
   })
 
+it.each([
+  ['Retry task', 'failed', 'Retry instruction (optional)'],
+  ['Archive', 'failed', 'Retry instruction (optional)'],
+  ['Send reply', 'reply', 'Reply to task'],
+])('ends the text of a refused %s with Dismiss when the reads still say the older state', async (action, kind, label) => {
+  const { page, refuse } = await staleOnTower(action)
+  await refuse()
+  const others = () => fireEvent.click(document.querySelector<HTMLElement>('[data-slot="needs-you-row"]:not([data-active]) button[aria-expanded="false"]')!)
+  others()
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  dismissRefusals()
+  expect(hasUnsentInput()).toBe(false)
+  if (kind === 'failed') page.open(kind)
+  else others()
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', '')
+  expect(screen.queryByDisplayValue('Keep the customer ID')).toBeNull()
+})
+
+it.each(['Newer words', 'Keep the customer ID'])('leaves a newer draft (%s) in its form after a slow refusal', async words => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  // The user changes the draft while the first press still waits.
+  page.open('reply')
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'failed', `at:${first}`), {
+    wrapper: ({ children }) => <QueryClientProvider client={page.client}>{children}</QueryClientProvider> })
+  expect(result.current.draft.text).toBe('Keep the customer ID')
+  act(() => result.current.update(draft => ({ ...draft, text: 'Changed' })))
+  act(() => result.current.update(draft => ({ ...draft, text: words })))
+  await refuse()
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(result.current.draft.text).toBe(words)
+  dismissRefusals()
+  expect(result.current.draft.text).toBe(words)
+  expect(hasUnsentInput()).toBe(true)
+  page.open('failed')
+  const field = await screen.findByLabelText('Retry instruction (optional)')
+  expect(field).toHaveProperty('value', words)
+  fireEvent.change(field, { target: { value: '' } })
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it.each(['Retry task', 'Archive', 'Send reply', 'Finish task'].flatMap(action => [[action, 'stays'], [action, 'goes on']] as const))(
+  'says nothing about an earlier refusal after an accepted %s when the user %s', async (action, way) => {
+    const { page, refuse } = await staleOnTower(action === 'Finish task' ? 'Send reply' : action)
+    await refuse()
+    let accept!: () => void
+    const held = new Promise<void>(resolve => { accept = resolve })
+    staleRefusal.mockReturnValue(false)
+    send.mockImplementation(async () => { await held })
+    routes.prepend({ method: 'POST', path: /\/runs\/target\/(archive|finish)$/, respond: async () => { await held; return jsonResponse({ ok: true }) } })
+    const button = await screen.findByRole('button', { name: action })
+    await waitFor(() => expect(button.matches(':disabled')).toBe(false))
+    fireEvent.click(button)
+    if (way === 'goes on') page.leave()
+    await act(async () => accept())
+    if (way === 'goes on') page.back()
+    // Finish does not send the text. A user who left before the answer still gets it back.
+    const kept = action === 'Finish task' && way === 'goes on' ? 1 : 0
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(kept))
+    dismissRefusals()
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  })
+
+it('keeps the first refusal when the second press fails for another reason', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  await refuse()
+  staleRefusal.mockReturnValue(false)
+  send.mockResolvedValue('No connection')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry task' }).matches(':disabled')).toBe(false))
+  page.replace(movedOn['a finish']())
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(screen.getByText(REASON, { selector: '[data-slot="refused-note"] *' })).toBeTruthy()
+})
+
 it('does not act on, or give its text to, a failure at the same time that the row has not shown', async () => {
   const page = await towerFailure()
   const second = { ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: first, resultId: 'second' }

@@ -38,36 +38,35 @@ export async function readResultAgain(client: QueryClient, result: Result): Prom
 
 interface WriteOptions {
   row: Result
-  /** Keeps the text of the result until the write is settled, also when its frame is gone. */
-  holdNote: () => () => void
+  /** A new press. Keeps the text of the result until it is settled, also when its frame is gone. */
+  start: () => () => void
   /** Takes the text of the result out of its draft, and gives the way to put it back. */
   takeNote: () => () => void
   onAccepted: () => void
   /** The list must be read again: after the write, and after an Undo. */
   onChanged: () => Promise<void>
-  /** The task was past this result. */
-  onStale: (reason: string) => void
+  /** The write failed. The reason is there when the task was past this result. */
+  onRefused: (reason?: string) => void
 }
 
 /** Archive and Mark read of the open result, on the host that owns it. Nothing is shown before the
  *  server accepts: until the list is read again, the result is still in its one place. */
-export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged, onStale }: WriteOptions) {
-  const start = useStartDecisionWrite()
+export function useResultWrites({ row, start, takeNote, onAccepted, onChanged, onRefused }: WriteOptions) {
+  const lock = useStartDecisionWrite()
   const { address, runId, title, version } = row
   const write = async (request: () => Promise<RunRecord>, accepted?: (putBack: () => void, answer: RunRecord) => void) => {
-    const release = start()
+    const release = lock()
     if (!release) return
-    const letGo = holdNote()
+    const letGo = start()
     let answered: RunRecord
     try {
       answered = await namingStaleTask(title, request())
     } catch (error) {
       letGo()
       release(formatApiError(error), true)
-      if (isStaleResult(error)) {
-        onStale(formatApiError(error))
-        void onChanged()
-      }
+      const stale = isStaleResult(error)
+      onRefused(stale ? formatApiError(error) : undefined)
+      if (stale) void onChanged()
       return
     }
     const putBack = takeNote()

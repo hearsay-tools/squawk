@@ -844,6 +844,11 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe(' Keep this ')
     expect(document.querySelector('[data-slot="refused-note-place"]')?.textContent).toMatch(/^acme/i)
     expect(posts()).toHaveLength(1)
+    // The text is only in the notice, so Dismiss ends it although no read closed the result.
+    fireEvent.click(button('Dismiss'))
+    expect(hasUnsentInput()).toBe(false)
+    fireEvent.click(row('bad'))
+    expect((await note()).value).toBe('')
   })
 
   it.each([
@@ -868,6 +873,25 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(screen.queryAllByDisplayValue('Keep this')).toHaveLength(notices)
     expect(hasUnsentInput()).toBe(notices > 0)
   })
+
+  it.each(['Mark read', 'Archive', 'Retry'].flatMap(action => [[action, false], [action, true]] as const))(
+    'says nothing about an earlier refusal after an accepted %s (the user went on: %s)', async (action, wentOn) => {
+      startCockpit(three())
+      open(name)
+      fireEvent.change(await note(), { target: { value: 'Keep this' } })
+      await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+      const refuse = hold(/\/bad\//)
+      fireEvent.click(button(action))
+      await refuse(jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409))
+      await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+      const accept = hold(/\/bad\//)
+      fireEvent.click(button(action))
+      if (wentOn) press('j')
+      await accept(jsonResponse(tasks.find(({ id }) => id === 'bad')))
+      await waitFor(() => expect(hasUnsentInput()).toBe(false))
+      expect(document.querySelector('[data-slot="refused-note"]')).toBeNull()
+      expect(screen.queryByDisplayValue('Keep this')).toBeNull()
+    })
 
   it('opens the thread and a new task in the project of the task', async () => {
     startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])

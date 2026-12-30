@@ -1,6 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useEffect } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { hasUnsentInput } from '@/lib/version-reload'
@@ -15,8 +14,6 @@ const note = (identity: Identity, place: string, text: string): Note => ({ ident
 function Form({ identity, place, text, at }: Note & { at: number }) {
   const store = useDecisionDraft('project', `run-${at}`, 'failed', 'version')
   const refusal = useRefusal({ identity, place, store })
-  // The read that takes the form away also closes its draft.
-  useEffect(() => store.clear, [store.clear])
   return <>
     <input aria-label="Note" value={store.draft.text} onChange={event => store.update(draft => ({ ...draft, text: event.target.value }))} />
     <button type="button" onClick={() => { store.update(draft => ({ ...draft, text })); refusal.refused(reason) }}>Refuse</button>
@@ -34,6 +31,7 @@ function mount(notes: Note[], change?: string) {
   expect(shown()).toEqual([])
   if (change !== undefined) fireEvent.change(screen.getByLabelText('Note'), { target: { value: change } })
   view.rerender(page(false))
+  return { back: () => view.rerender(page(true)) }
 }
 const shown = () => screen.queryAllByLabelText<HTMLTextAreaElement>('Unsent note').map(({ value }) => value)
 const places = () => [...document.querySelectorAll('[data-slot="refused-note-place"]')].map(item => item.textContent)
@@ -65,6 +63,16 @@ it('keeps the same text apart for each host, project, task and result, and says 
   ])
   expect(shown()).toHaveLength(5)
   expect(places()).toEqual(['Shop · 0001', 'Billing · 0001', 'Build server · Shop · 0001', 'Shop · 0001', 'Shop · 0002'])
+})
+
+it('moves the text: after Dismiss the form is empty again, also when no read closed its draft', () => {
+  const page = mount([note(['', 'shop', 'a', 'id:1'], 'Shop', 'Sent')])
+  page.back()
+  expect(screen.getByLabelText('Note')).toHaveProperty('value', '')
+  expect(shown()).toEqual(['Sent'])
+  dismiss(0)
+  expect(hasUnsentInput()).toBe(false)
+  expect(screen.queryByDisplayValue('Sent')).toBeNull()
 })
 
 it('says a repeated refusal of one text once, and keeps a changed text beside the first', () => {

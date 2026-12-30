@@ -43,16 +43,18 @@ function Reply({
   const store = useDecisionDraft(projectId, run.id, 'reply', version)
   const { draft, update, clear } = store
   const refusal = useRefusal({ identity: [projectId, run.id, 'reply', version], place: placeOf([projectName, run.squawkCode]), store })
-  const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
+  const finish = useFinishRun(run.id, { projectId, onSuccess: () => { refusal.end(); clear(); onResolved() } })
   const text = draft.text
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
+    const settled = refusal.start()
     const error = await delivery.send(trimmed)
     if (error === undefined) {
       clear()
       onResolved()
-    } else if (delivery.isStaleRefusal?.()) refusal.refused(error)
+    } else refusal.refused(delivery.isStaleRefusal?.() ? error : undefined)
+    settled()
   }
   return (
     <div data-slot="quick-reply" className="flex flex-col gap-3">
@@ -114,11 +116,13 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
   }
   const archive = useMutation({
     mutationFn: (expectedResult: string) => namingStaleTask(runTitle(run), archiveRun(runAddress(run.id, { projectId }), true, { expectedResult })),
+    onMutate: refusal.start,
     onError: error => {
-      if (!isStaleResult(error)) return
-      refusal.refused(formatApiError(error))
-      void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
+      const stale = isStaleResult(error)
+      refusal.refused(stale ? formatApiError(error) : undefined)
+      if (stale) void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
     },
+    onSettled: (_answer, _error, _expected, settled) => settled?.(),
     onSuccess: () => {
       done('Failed task archived.')
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
@@ -130,7 +134,7 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
       <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{run.error}</pre>
     </div> : null}
     <ContinueForm run={run} address={{ projectId }} draft={store} action="Retry task" onSent={() => done('Task resumed.')}
-      onRefused={(reason, stale) => { if (stale) refusal.refused(reason) }}>
+      onSend={refusal.start} onRefused={(reason, stale) => refusal.refused(stale ? reason : undefined)}>
       <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, observedResult(run))}>
         <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
       </Button>

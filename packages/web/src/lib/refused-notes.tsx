@@ -35,22 +35,28 @@ interface Refusal {
 }
 
 /**
- * One owner for the text of a refused action. While its form is on the screen, the form has the
- * text and the user can change it. A refusal reads the task again, and that read takes the form
- * away: its row leaves, is stale, or belongs to a newer result. Then the notice has the text as it
- * was last, until the user dismisses it. `shown` ends that when the user went on from a form that showed the refusal.
+ * One owner for the text of a refused action. The text is in one place, and it ends with that place.
+ * While the form is on the screen, its draft has the text and the user can change it. When the form
+ * goes away, the text moves to the notice as it was last, and Dismiss ends it. `end` is for a form
+ * that shows the refusal and lets the user go on. No read has to close the draft for either.
+ *
+ * `start` is a new press. It takes over from an earlier refusal, so an accepted press leaves nothing
+ * to move. When it fails for another reason (`refused` without a reason), the earlier one stands.
  */
-export function useRefusal({ identity, place, store: { draft: { text }, hold }, onlyText = false }: Refusal) {
+export function useRefusal({ identity, place, store: { draft, hold, release }, onlyText = false }: Refusal) {
   const notices = useStore()
   const stands = React.useRef(false)
   const pending = React.useRef<string>(undefined)
+  const earlier = React.useRef<string>(undefined)
   // A read that closes the decision must not empty the form before the notice has the text.
   React.useLayoutEffect(hold, [hold])
   const keep = (reason: string) => {
+    const { text } = draft
     if (onlyText && !hasText(text)) return
     const next = { identity, place, reason, text, id: ++lastId }
     const same = (old: RefusedNote) => old.text === text && JSON.stringify(old.identity) === JSON.stringify(identity)
     notices.write('page', 'refused', notes => [...notes.filter(old => !same(old)), next])
+    release(draft)
   }
   const leave = React.useEffectEvent(() => {
     if (pending.current !== undefined) keep(pending.current)
@@ -63,11 +69,22 @@ export function useRefusal({ identity, place, store: { draft: { text }, hold }, 
     }
   }, [])
   return {
-    refused: (reason: string) => {
-      if (stands.current) pending.current = reason
-      else keep(reason)
+    /** Also holds the draft until the answer. The caller lets go. */
+    start: () => {
+      earlier.current = pending.current
+      pending.current = undefined
+      return hold()
     },
-    shown: () => { pending.current = undefined },
+    refused: (reason = earlier.current) => {
+      earlier.current = undefined
+      if (stands.current) pending.current = reason
+      else if (reason !== undefined) keep(reason)
+    },
+    end: () => {
+      if (pending.current === undefined) return
+      pending.current = undefined
+      release(draft)
+    },
   }
 }
 

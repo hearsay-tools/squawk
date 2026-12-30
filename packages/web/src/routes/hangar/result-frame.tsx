@@ -136,9 +136,9 @@ function FrameBody(props: ResultFrameProps) {
   const refusal = useRefusal({
     identity: row.identity, place: placeOf([row.hostLabel, row.projectName ?? address.projectId, row.run.squawkCode]), store, onlyText: true,
   })
-  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged, onStale: refusal.refused })
+  const writes = useResultWrites({ row, start: refusal.start, takeNote: store.take, onAccepted: onSettled, onChanged, onRefused: refusal.refused })
   const goOn = () => {
-    refusal.shown()
+    refusal.end()
     onSettled()
   }
   if (props.gone || expired) {
@@ -155,7 +155,7 @@ function FrameBody(props: ResultFrameProps) {
   // The task can be past this result, so the list is read again, as after the other actions.
   const refused = (answer: string, stale: boolean) => {
     setReason(answer)
-    if (stale) refusal.refused(answer)
+    refusal.refused(stale ? answer : undefined)
     void onChanged()
   }
   return <>
@@ -164,7 +164,7 @@ function FrameBody(props: ResultFrameProps) {
     <div className={cn('mt-3', !offline && formHeight(row.run.status === 'failed'))}>
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
-        onText={() => setReason(undefined)} onSend={store.hold} onSent={sent} onRefused={refused} />
+        onText={() => setReason(undefined)} onSend={refusal.start} onSent={sent} onRefused={refused} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
         : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
     </div>

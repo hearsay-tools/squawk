@@ -213,5 +213,9 @@ export function useDecisionDraft(projectId: string, runId: string, decision: str
     store.clear(key)
     return () => store.write('tower', key, previous => previous.text.trim() === '' ? taken : previous)
   }, [key, store])
-  return { draft, update, clear, hold, take }
+  /** Clears this one draft. Each edit makes a new draft, which stays, also with the same words. */
+  const release = useCallback((own: DecisionDraft) => {
+    if (store.read('tower', key) === own) store.clear(key)
+  }, [key, store])
+  return { draft, update, clear, hold, take, release }
 }
