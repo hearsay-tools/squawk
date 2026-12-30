@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -580,6 +580,7 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     // Runs for every write to this key, so also for the answer of a Retry.
     structuralSharing: (held, next) => newerRepoName(held as RepoName | undefined, next as RepoName),
   })
+  const [failedRetry, setFailedRetry] = useState<{ base: string; scope: string; message: string; endedAt: number }>()
   // A person's Retry is a request of its own, the only one that passes the server's cache and failure
   // pause. It carries its target, so it cannot act for another project or read.
   const retry = useMutation({
@@ -587,16 +588,21 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     networkMode: 'always',
     mutationFn: (target: { base: string; scope: string }) => retryRepoName(target.scope),
     onSuccess: (data, target) => queryClient.setQueryData(queryKeys.githubRepoName(target.base, target.scope), data),
+    onError: (error, target) => setFailedRetry({ ...target, message: error.message, endedAt: Date.now() }),
   })
-  const retrying = retry.isPending && retry.variables.scope === scope && retry.variables.base === base
+  const onScreen = (target?: { base: string; scope: string }) => target?.scope === scope && target.base === base
+  const retrying = retry.isPending && onScreen(retry.variables)
   const { repo, sync } = lookup.data ?? {}
   const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
   const cached = sync?.status === 'stale' || sync?.status === 'rate-limited'
   const failure = lookup.error?.message ?? (cached ? sync.error ?? 'GitHub is unavailable.' : undefined)
+  const retryEndedLast = failedRetry !== undefined && onScreen(failedRetry)
+    && failedRetry.endedAt > Math.max(lookup.dataUpdatedAt, lookup.errorUpdatedAt)
   return {
     repoBase,
     name: {
-      failure,
+      // The reason of the attempt that ended last. A failed Retry changes only this text.
+      failure: failure !== undefined && retryEndedLast ? failedRetry.message : failure,
       confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
       // Not while another read runs: that one may hang, and the newer list wins anyway.
       retrying,

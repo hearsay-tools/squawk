@@ -426,7 +426,8 @@ describe('TaskGithubItemRoute', () => {
         fireEvent.click(retryButton())
         await waitFor(() => expect(client.getMutationCache().getAll().at(-1)?.state.status).toBe('error'))
         await waitFor(() => expect(retryButton().disabled).toBe(false))
-        expect(screen.getByText('gh auth token expired')).toBeTruthy()
+        expect(screen.getByText('Offline.')).toBeTruthy()
+        expect(screen.queryByText('gh auth token expired')).toBeNull()
         expect(requests).toEqual([])
         expect(other).not.toHaveBeenCalled()
 
@@ -457,6 +458,7 @@ describe('TaskGithubItemRoute', () => {
           await vi.advanceTimersByTimeAsync(45_000)
           expect(client.isMutating()).toBe(0)
           await waitFor(() => expect(retryButton().disabled).toBe(false))
+          expect(screen.getByText('GitHub did not give the repository name in time.')).toBeTruthy()
         } finally {
           vi.useRealTimers()
         }
@@ -526,6 +528,34 @@ describe('TaskGithubItemRoute', () => {
           forced()[0]!.answer(named('hearsay-tools/squawk'))
           await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
         })
+      })
+
+      it.each([
+        ['fails', () => json({ available: false, reason: 'gh is not installed', issues: [], prs: [] }), 'gh is not installed'],
+        ['gives a stale list', () => at('hearsay-tools/cezarion', { status: 'stale', syncedAt: OLD_LIST, error: 'GitHub did not answer' }), 'GitHub did not answer'],
+      ])('shows its reason until a later read %s', async (_case, answer, reason) => {
+        const client = await renderUnavailable()
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(requestOf('other', true)).toBeDefined())
+        expect(screen.getByText('gh auth token expired')).toBeTruthy()
+        requestOf('other', true)!.answer(json({ available: false, reason: 'API rate limit exceeded', issues: [], prs: [] }))
+        expect(await screen.findByText('API rate limit exceeded')).toBeTruthy()
+        list = answer
+        void client.invalidateQueries({ queryKey: ['other', 'github', 'repo-name'] })
+        expect(await screen.findByText(reason)).toBeTruthy()
+        expect(screen.queryByText('API rate limit exceeded')).toBeNull()
+      })
+
+      it('keeps the reason of its failure out of another project', async () => {
+        await renderUnavailable()
+        onlineManager.setOnline(false)
+        fireEvent.click(retryButton())
+        expect(await screen.findByText('Offline.')).toBeTruthy()
+        onlineManager.setOnline(true)
+        list = () => json({ available: false, reason: 'gh is not installed', issues: [], prs: [] })
+        fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+        expect(await screen.findByText('gh is not installed')).toBeTruthy()
+        expect(screen.queryByText('Offline.')).toBeNull()
       })
 
       it('stays with the project it was pressed in', async () => {
