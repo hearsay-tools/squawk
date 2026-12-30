@@ -1344,11 +1344,11 @@ it('shows a parked parent human question from the slim workspace index', async (
 })
 
 
-it('starts a new task in the boot project from the workspace toolbar', async () => {
+it('leaves New task to the bar', async () => {
   stubFetch()
   renderPage()
   await screen.findByText('Add checkout endpoint')
-  expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/api/new')
+  expect(screen.queryByRole('link', { name: 'New task' })).toBeNull()
 })
 
 

@@ -22,7 +22,7 @@ Squawk ignores an unrecognized stage so older workflows still open.
 For a **one-step task**, Squawk uses the task's work instead. A task with its own worktree starts
 in Plan and moves to Build when files change. A shared worker gets neither stage from files.
 A pull request the task created moves it to Verify until all such pull requests pass checks,
-then Deliver. A merged pull request counts as passed. Squawk ignores a pull request closed
+then Land (value `deliver`). A merged pull request counts as passed. Squawk ignores a pull request closed
 without a merge. If the task created a pull request in another repository, Squawk cannot read
 its checks and keeps the task in Verify. A task in review also stays in Verify. If the worktree
 points at another branch, Squawk derives no stage.

@@ -8,7 +8,7 @@ export function TaskStageBar({ stage, time, pending = false }: { stage: TaskStag
   return (
     <div tabIndex={-1} data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
       <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
-        {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
+        {stage ? <span className="font-semibold tracking-wide uppercase">{TASK_STAGES[current]?.label}</span> : null}
         <span className="text-end text-balance">{time}</span>
       </div>
       {stage || pending ? <ol aria-label="Task stages" aria-hidden={pending} className={cn('mt-2.5 grid grid-cols-4 gap-1', pending && 'invisible')}>

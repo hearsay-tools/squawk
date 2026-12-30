@@ -290,7 +290,6 @@ describe('scoped route map (/p/:projectId)', () => {
     expect(currentPathname()).toBe('/working')
     await vi.dynamicImportSettled()
     await waitFor(() => expect(routeName()).toBe('global-working'))
-    expect((await screen.findByRole('combobox', { name: 'In flight scope' })).getAttribute('data-value')).toBe('')
     cleanup()
     renderAt('/finished')
     expect(currentPathname()).toBe('/finished')

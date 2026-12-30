@@ -16,46 +16,44 @@
 }
 
 .flight-face svg {
-  --dial-surface: color-mix(in oklch, var(--border) 30%, var(--background));
   inline-size: 100%;
   stroke: var(--border);
 }
 
-.flight-unstaged {
-  fill: oklch(from var(--dial-surface) calc(l - 0.035) c h);
+/* The surface gets stronger toward the centre. */
+.flight-face circle[data-ring] { fill: color-mix(in oklch, var(--border) var(--strength), var(--background)); }
+.flight-face circle[data-ring='plan'] { --strength: 22%; }
+.flight-face circle[data-ring='build'] { --strength: 42%; }
+.flight-face circle[data-ring='verify'] { --strength: 64%; }
+.flight-face circle[data-ring='deliver'] { --strength: 90%; }
+
+.flight-face .flight-unstaged {
+  stroke: var(--muted-foreground);
+  stroke-dasharray: 3 6;
 }
 
 .flight-face span {
   position: absolute;
-  translate: 0 -50%;
 }
 
 .flight-face [data-stage] {
-  inset-block-start: 2%;
-  inset-inline-start: 0;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
   letter-spacing: 0.06em;
+  white-space: nowrap;
   text-transform: uppercase;
 }
 
-.flight-face [data-stage='plan'], .flight-face [data-stage='build'] {
-  inset-inline-start: auto;
-  inset-inline-end: 0;
-}
-
-.flight-face [data-stage='build'], .flight-face [data-stage='verify'] {
-  inset-block-start: 98%;
-}
-
-.flight-face [data-stage='none'], .flight-face .flight-scale {
-  inset-inline-start: 50%;
-  translate: -50% -50%;
+/* The name breaks the dashed line under it. */
+.flight-face [data-stage='none'] {
+  padding: 2px 6px;
+  background: var(--background);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Only the rotating square's transparent corners can leave the dial. */
+  /* Only the rotating square's transparent corners can leave the Plan ring. */
   .flight-sweep-track {
     position: absolute;
-    inset: 7%;
     overflow: clip;
   }
 
@@ -90,6 +88,12 @@
   .flight-target { --target: var(--coarse); }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .flight-target {
+    transition: inset-inline-start 0.5s ease, inset-block-start 0.5s ease;
+  }
+}
+
 /* Nearby dots remain above the corners of a selection frame. */
 .flight-target:not([aria-current]) { z-index: 1; }
 .flight-target > * { pointer-events: none; }
@@ -107,12 +111,6 @@
   overflow: clip;
 }
 
-.flight-point[data-unstaged='true'] {
-  inline-size: 8px;
-  block-size: 8px;
-  border-radius: 2px;
-}
-
 .flight-target [data-slot='worker-point'] {
   position: absolute;
   translate: -50% -50%;
@@ -120,6 +118,17 @@
   block-size: 4px;
   border-radius: 50%;
   background: color-mix(in oklch, var(--status-running) 72%, transparent);
+}
+
+.flight-target [data-slot='silent-time'] {
+  position: absolute;
+  translate: 0 -50%;
+  border-radius: 3px;
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--background) 80%, transparent);
+  font: 700 12px/14px var(--mono);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .flight-target[data-state='holding'] .flight-point {
@@ -156,10 +165,14 @@
   mask-composite: intersect;
 }
 
+/* The origin is the centre of the mark, so the line moves with it. */
 .flight-leader {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: visible;
   stroke: var(--foreground);
   stroke-width: 1px;
 }

@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useParams } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { workspaceQueryKeys } from '@/api/query-keys'
@@ -16,7 +16,6 @@ import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
-import { openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import {
@@ -128,6 +127,7 @@ function serve({
       return jsonResponse({ projects: ['alpha', 'beta', 'gamma', 'delta', 'eps'].map(registryEntry), bootProject: 'alpha', projectsDir: '~/projects' })
     }
     if (path === '/api/v1/workspace/ui-state') return jsonResponse({ sidebar: { projectOrder: order } })
+    if (path === '/api/v1/hosts/projects') return jsonResponse({ local: { projects: [], bootProject: 'alpha' }, hosts: [] })
     if (path === '/api/v1/workspace/runs-index') {
       return jsonResponse({ runs: indexRuns, referenceStatuses: {}, perProjectLimit: 200, truncated, unread, generation: 'g1', eventSeq: 1 })
     }
@@ -161,6 +161,7 @@ function renderWorking(
   const tree = (lost: boolean) => <ServerOfflineContext.Provider value={lost}>
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[pathname]}>
+        {shell && <Link to="/p/alpha/working">Go to alpha</Link>}
         {shell ? <ThemeProvider><AppShell navigation={bundledNavigation()} stationData={stationData(INDEX_RUNS)}>{routes}</AppShell></ThemeProvider> : routes}
       </MemoryRouter>
     </QueryClientProvider>
@@ -175,9 +176,7 @@ function renderWorking(
   return { ...view, client, setOffline: (lost: boolean) => view.rerender(tree(lost)) }
 }
 
-const SCOPE = 'In flight scope'
 const header = () => document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')!
-const scopeTrigger = () => within(header()).getByRole('combobox', { name: SCOPE })
 beforeEach(() => {
   live.topics.length = 0
   live.reads.length = 0
@@ -255,6 +254,22 @@ describe('In flight reads', () => {
     expect(await screen.findByText(/Some stages and last outputs are missing/)).toBeTruthy()
   })
 
+  it.each([
+    { entry: '/working', href: '/p/alpha/new' },
+    { entry: '/p/gamma/working', href: '/p/gamma/new' },
+  ])('offers New task on the empty page $entry, not when a filter hides the tasks', async ({ entry, href }) => {
+    serve({ body: snapshot(), indexRuns: [], projectRuns: [] })
+    renderWorking(entry, { zeroCount: true })
+    await screen.findByText('No tasks running or holding')
+    expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe(href)
+    expect(screen.getByRole('link', { name: 'View finished' })).toBeTruthy()
+    cleanup()
+    serve()
+    renderWorking(`${entry}?q=missing`)
+    await screen.findByText('No matching tasks')
+    expect(screen.queryByRole('link', { name: 'New task' })).toBeNull()
+  })
+
   it('keeps new summaries in place while their first topic entries are in transit', async () => {
     serve({ body: snapshot(project({ projectId: 'gamma', tasks: [G1] }), project({ projectId: 'alpha' })) })
     const { client } = renderWorking('/working')
@@ -327,21 +342,16 @@ describe('WorkspaceWorkingRoute', () => {
     expect(await screen.findByText('Could not read 2 projects: beta, eps')).toBeTruthy()
   })
 
-  it('switches projects, names every unread project and ignores a retired grouping', async () => {
+  it('names every unread project and ignores a retired grouping, with no controls in the header', async () => {
     serve()
     renderWorking('/working?group=project')
     await screen.findByText('Adding verdict schema')
     expect(await screen.findByText('Could not read 2 projects: beta, eps')).toBeTruthy()
     expect(within(header()).getByText('In flight · All projects')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Group by project' })).toBeNull()
-    // ScopeSwitch navigates to /p/alpha/working and back to /working
-    expect(selectedValue(scopeTrigger())).toBe('')
-    await waitFor(async () => expect(await optionValues(SCOPE)).toContain('alpha'))
-    await openOptions(scopeTrigger())
-    const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!
-    fireEvent.keyDown(within(listbox).getByRole('option', { name: 'alpha' }), { key: 'Enter' })
-    await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy())
-    expect(within(header()).getByText('In flight · alpha')).toBeTruthy()
+    // The bar holds the one project switch and the one New task button.
+    expect(within(header()).queryByRole('combobox')).toBeNull()
+    expect(within(header()).queryByRole('link', { name: 'New task' })).toBeNull()
   })
 
   it('narrows workspace live Working rows via search and keeps unread project notices visible', async () => {
@@ -555,8 +565,7 @@ describe('Workspace count lifecycle', () => {
     serve({ body: snapshot(project({ projectId: 'alpha', tasks: [A1] })), indexRuns: INDEX_RUNS.slice(0, 1) })
     renderWorking('/working', { shell: true })
     await screen.findByText('1 task in flight')
-    await openOptions(scopeTrigger())
-    fireEvent.keyDown(screen.getByRole('option', { name: 'alpha' }), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('link', { name: 'Go to alpha' }))
     await screen.findByText('In flight · alpha')
     expectCounts(2)
   })
@@ -774,14 +783,26 @@ describe('In flight scope and group address', () => {
     expect(within(dial).getAllByRole('button')).toHaveLength(1)
   })
 
+  it('counts the tasks on the dial in the legend under it', async () => {
+    pageWidth(1400)
+    serve()
+    renderWorking('/working?flight=alpha/a1')
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    await within(dial).findByRole('button', { name: /Porting upstream SSE/ })
+    const legend = document.querySelector('[data-slot="flight-legend"]')!
+    expect([...legend.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
+      .toEqual([['Running', '1'], ['Holding', '0']])
+  })
+
   it('narrows the list to a group of live tasks and restores the other rows', async () => {
     pageWidth(1400)
-    const tasks = Array.from({ length: 6 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}` }))
+    // More tasks than the Land ring can show apart.
+    const tasks = Array.from({ length: 30 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}`, stage: 'deliver' }))
     const indexRuns = tasks.map(t => ({ ...INDEX_RUNS[0]!, id: t.runId, title: t.title, titleSummary: t.title }))
     serve({ indexRuns: [...indexRuns, INDEX_RUNS[1]], body: snapshot(project({ projectId: 'alpha', tasks })) })
     renderWorking()
     const [group] = await screen.findAllByRole('button', { name: /tasks: Title/ })
-    const members = group!.getAttribute('aria-label')!.match(/Title \d/g)!
+    const members = group!.getAttribute('aria-label')!.match(/Title \d+/g)!
     expect(screen.getByRole('link', { name: G1.title })).toBeTruthy()
     fireEvent.click(group!)
     await screen.findByRole('button', { name: /Show all tasks/ })

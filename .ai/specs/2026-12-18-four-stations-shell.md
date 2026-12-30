@@ -169,11 +169,12 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - The second group is **Unread results**: the other projects with an unread failed or finished result. Projects with a failure are first, the oldest failure first. Its heading has the cross, the check or both, for the outcomes in the group. A row opens the project's Hangar.
 - A project can be in both groups. A row there has only the counts of its group, and names its host in its second line. A project whose host does not send the time is last in its part.
 - Every project follows, grouped by host, also one that a group above lists. "This server" is first, then saved hosts in their order. A host header shows its state.
-- **All projects** is the last row of each server's group. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
+- **All projects** is the last row of each server's group. It keeps the station too, and opens Tower from Intake and from every page that is not a station. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
-- Choosing a project under its host goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today, and opens its Tower.
+- Choosing a project under its host from a station opens the same station of that project (`stationPathIn`), without the search and filters. An issue or pull request page counts as Intake. From Intake, a project without GitHub opens Tower. From any other page, such as a thread or a Ground page, the row goes to `projectSwitchTarget`: the last page of that project. The command palette has the same rule.
+- A project on another host is a full page load, as today. It keeps the station by the same rule. From any other page it opens its Tower.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** and **Unread results** groups have their own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the control that opened the panel: the project name, the counts chip or the host chip. When that control is gone, focus goes to the project name.
@@ -255,7 +256,7 @@ In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as toda
 
 ### 10. Stages (for slice 4)
 
-In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deliver**. No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
+In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Land** (stored as `deliver`; [In flight](2026-12-28-in-flight-page.md) F5). No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
 
 **Source 1: derived from facts.** A pure function over what Squawk knows of the task, the same for every runner, with no prompt.
 
@@ -264,7 +265,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | Plan | It has its own worktree, no changed file and no pull request | `worktreePath`; `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
 | Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
 | Verify | At least one pull request it created has checks that are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state comes from the forge cache ([In flight](2026-12-28-in-flight-page.md) §2) |
-| Deliver | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same check state |
+| Land | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same check state |
 
 - The rows are read from the bottom: the last row that matches gives the stage. A pull request with no checks at all counts as passed.
 - A task can create several pull requests. One of them with checks not passed keeps the task in Verify. A merged pull request counts as passed. A pull request closed without a merge is left out.
@@ -278,7 +279,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 
 **The clock.** Both times are the times Squawk stores the value, on one clock. The changed-file fact is read at the end of a turn today, so a file changed before a report would get a later time than that report and hide it. Slice 4 closes this: when a report with a `stage` arrives, Squawk first reads the changed files again and records a change of the derived stage, and then stores the report. A change the agent made before its report is thus never recorded after it.
 
-**No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
+**No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the No stage ring on the scope. That state is correct, not an error.
 
 **The other two fields need no agent.** The time of the last output and the last output line come from the event stream the run already writes.
 
@@ -355,7 +356,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D21 | The reading column | At 1440 px with the task list open, the reading column keeps 820 px beside the facts. Beside an open decision the text keeps 692 px ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). |
 | D22 | Parts of slice 1 | Seven parts, the phone before the desktop and the removal last (Plan). Each stays small enough to review. The bar is not drawn in a dev build first: the unit tests cover it before it is mounted. |
 | D23 | Manage hosts | The row stays and opens the guide: the hosts section of `docs/remote-access.md`, in a new tab. The owner chose it on 2026-12-25. |
-| D24 | New task in the bar | Neutral, on the desktop and the phone: gold in the bar means only that a task needs the user. The primary button elsewhere does not change. The owner chose it on 2026-12-25. |
+| D24 | New task in the bar | Neutral, on the desktop and the phone: gold in the bar means only that a task needs the user. In flight and Hangar have no New task in their headers: the bar has the one button. Their empty states keep the primary button. The owner chose the neutral button on 2026-12-25 and one button for each page on 2026-12-30 (hearsay-tools/squawk#6279). |
 
 ## Case tables
 
@@ -469,7 +470,7 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | The first file changes after that report | Build | Build, older | Build |
 | The agent reports `stage: verify`, no pull request yet | Build | Verify, newer | Verify |
 | The task creates a pull request; checks are pending | Verify | Verify, older | Verify |
-| Checks pass | Deliver | Verify, older | Deliver |
+| Checks pass | Land | Verify, older | Land |
 | Checks fail after they passed | Verify | Any older value | Verify |
 | The agent reports `stage: build` after a failed check, to fix it | Verify | Build, newer | Build |
 | The agent reports with no `stage` | Unchanged | The earlier declared stage stays, with its own time | The newer of the two, as before |
@@ -482,16 +483,16 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | A multi-step workflow moves between two steps with no `stage` | None, unchanged: nothing is recorded | None, or a value from an earlier report | The declared stage, else no stage |
 | The agent reports a stage in a step with no `stage` | None, older | A value, newer | The declared stage |
 | A task created two pull requests; one has passed checks, one has failed checks | Verify | Any | The newer of the two |
-| A task created two pull requests; one is merged, one has passed checks | Deliver | Any | The newer of the two |
+| A task created two pull requests; one is merged, one has passed checks | Land | Any | The newer of the two |
 | A task is holding or needs the user | Unchanged: a wait is a state, not a stage | Unchanged | The stage it had |
 | A task record written before slice 4 | From its facts; the time of the last change is unknown and counts as older than any report | None | The derived stage |
 | The agent changes a file, then reports `stage: verify` in the same turn | Build, recorded before the report is stored | Verify, newer | Verify |
 | The agent reports `stage: verify`, then reverts its only changed file | Plan, newer | Verify, older | Plan |
 | Checks go from pending to failed | Verify, unchanged: nothing is recorded | Build, from a report newer than the last recorded change | Build |
 | The status is `review` and the checks of every created pull request passed | Verify: the `review` status wins over passed checks | Any | The newer of the two |
-| The status leaves `review` and the checks of every created pull request passed | Deliver; the status change is recorded | Any older value | Deliver |
+| The status leaves `review` and the checks of every created pull request passed | Land; the status change is recorded | Any older value | Land |
 | The summary has not loaded the check state of a created pull request | Verify, by the table of §10 | Any | The newer of the two |
-| A created pull request has no checks at all | Deliver: nothing is pending | Any | The newer of the two |
+| A created pull request has no checks at all | Land: nothing is pending | Any | The newer of the two |
 
 ### Removed rule text
 
@@ -517,3 +518,6 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | This spec before slice 6, §7: "Row swipes do not change." | Dropped because of D9. On a phone the swipe changes stations even over a row. The desktop thread list keeps its swipe. |
 | [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: "Swipe gestures on a phone. They stay as they are." | Kept for slice 3 only. Slice 6 replaces the phone rule in §7 of this spec. |
 | [Mobile guide](../../docs/mobile.md), Gestures: a left swipe on a read result shows Archive and a long swipe archives it. | Dropped for both project and All projects lists because of D9. The row menu keeps **Archive**. In one project, **Undo** restores the task. On **All projects**, restore it from **Archive**. |
+| This spec before hearsay-tools/squawk#6279, §4: "Choosing a project under its host goes to `projectSwitchTarget`, as the rail does." | Kept in §4 for a page that is not a station. Dropped for a station because the switch now keeps the station (`stationPathIn`): the bar has the only project picker of In flight and Hangar. |
+| This spec before hearsay-tools/squawk#6279, §4: a project on another host "opens its Tower". | Kept in §4 for a page that is not a station. Dropped for a station because the switch keeps the station on each host. The full page load stays. |
+| This spec before hearsay-tools/squawk#6279, D24: "The primary button elsewhere does not change." | Dropped because the owner chose one **New task** button for each page on 2026-12-30. D24 is the rule now: the headers of In flight and Hangar have no button, and their empty states keep the primary button. |

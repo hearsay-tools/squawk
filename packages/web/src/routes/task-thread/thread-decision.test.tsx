@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
 import { initHostContext } from '@/lib/host-context'
@@ -20,6 +21,7 @@ import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
 import { seedRunners } from '@/test/runners.testkit'
 import { useSessionCards } from './decision-zone'
 import { NeedsYouPaneContext } from './needs-you-pane'
+import { ShortFacts } from './thread-decision'
 import { ThreadRightContext, threadRight } from './preview/thread-right'
 import { ThreadFactsColumn } from './thread-facts-column'
 import { reduceThread } from './thread-state'
@@ -380,4 +382,9 @@ it.each([true, false])('after a view change clears only the connection error on 
     initHostContext({ pathname: '/' })
     resetHostConnectionForTests()
   }
+})
+
+it('names the last stage Land in the short facts', () => {
+  render(<ShortFacts rows={[{ key: 'stage', stage: taskStageSchema.enum.deliver, time: 'Started 1h ago' }]} branch={null} onOpen={vi.fn()} />)
+  expect(slot('decision-task-row')?.textContent).toBe('TaskLand · Started 1h ago')
 })

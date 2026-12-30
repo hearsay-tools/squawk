@@ -4,6 +4,7 @@ import type { NavCounts, NavItem } from '@/components/nav-items'
 import { isTaskPathname, shellRoute } from '@/lib/app-shell-route'
 import { shortAge } from '@/lib/format'
 import { needsYouGroups } from '@/lib/needs-you-model'
+import { stripProjectPrefix } from '@/lib/project-router'
 import { scopedSignal } from '@/lib/signal-scope'
 import { cardKindLabel } from '@/lib/supervisor-cards'
 import { bucketOf, runTitle } from '@/lib/task-groups'
@@ -64,6 +65,21 @@ export function barPlace(pathname: string, items: readonly NavItem[], taskStatio
  */
 export function isTowerPage(pathname: string, items: readonly NavItem[]): boolean {
   return barPlace(pathname, items, null) === 'needs-you'
+}
+
+/**
+ * The station whose page `pathname` is, in a project or in All projects. An issue or a pull request
+ * is a page of Intake. A task thread is none, whatever station the bar marks for it.
+ */
+export function stationOfPathname(pathname: string): StationId | null {
+  const [, first, second] = stripProjectPrefix(pathname).toLowerCase().split('/')
+  const station = STATION_IDS.find((id) => id === first)
+  return station && (station === 'github' || !second) ? station : null
+}
+
+/** The page of `station` in a project, or in All projects (null). Tower where there is no Intake. */
+export function stationPathIn(station: StationId, project: { forge?: string | undefined } | null): string {
+  return station === 'github' && project?.forge !== 'github' ? '/needs-you' : `/${station}`
 }
 
 /** One decision that waits for the user: one row of the Needs you page. */

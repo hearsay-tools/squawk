@@ -567,9 +567,28 @@ describe('Tower scope', () => {
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })
 
+  it('explains the silent time under the scope only while a running task has one', () => {
+    const runs = [runningTask(1), waitingTask(2)]
+    const draw = () => <MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>
+    const heard = (lastOutputAt: string) => live(project({ projectId: 'one', tasks: runs.map(item =>
+      run({ runId: item.id, status: item.status, stage: 'build', lastOutputAt })) }))
+    const silent = () => document.querySelector('[data-slot="silent-legend"]')?.textContent
+    // The page keeps the clock of its first render: count from before it.
+    const start = Date.now()
+    heard(new Date(start).toISOString())
+    const view = render(draw())
+    expect(silent()).toBeUndefined()
+    // The holding task is as old and is not counted: the sample is the running one's.
+    heard(new Date(start - 12 * 60_000).toISOString())
+    view.rerender(draw())
+    expect(silent()).toBe('12mSilent for 10m or more')
+    expectInFlight(1, 1)
+  })
+
   it.each(['/p/one', ''])('opens all and only the members of a group under %s/working', prefix => {
-    const runs = Array.from({ length: 20 }, (_, i) => runningTask(i))
-    live(match(runs))
+    // More tasks than the Land ring can show apart.
+    const runs = Array.from({ length: 30 }, (_, i) => runningTask(i))
+    live(project({ projectId: 'one', tasks: runs.map(item => run({ runId: item.id, status: item.status, stage: 'deliver' })) }))
     render(<MemoryRouter initialEntries={[`${prefix}/needs-you`]}>
       <Location />
       <Routes>
@@ -577,7 +596,7 @@ describe('Tower scope', () => {
         <Route path={`${prefix}/working`} element={<p>List</p>} />
       </Routes>
     </MemoryRouter>)
-    expectInFlight(20, 0)
+    expectInFlight(30, 0)
     const buttons = screen.getAllByRole('button', { name: /tasks: Task/ })
     const members = (button: HTMLElement) => Array.from(button.getAttribute('aria-label')!.matchAll(/Task (\d+) ·/g), m => `one/run-${m[1]}`)
     expect(buttons.flatMap(members).sort()).toEqual(runs.map(r => `one/${r.id}`).sort())

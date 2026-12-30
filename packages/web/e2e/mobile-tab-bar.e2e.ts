@@ -25,10 +25,10 @@ import { pathShown, urlShown } from './route-shown'
 const PHONE = { width: 360, height: 640 }
 
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
-// New task lives on the Tasks page header's title row; nothing floats over the page.
-const NEW_TASK = '[data-route="finished"] [data-slot="page-header"] [data-slot="new-task-inline"]'
-const FLOATING_NEW_TASK = '[data-slot="mobile-new-task"]'
 const TOP_BAR = '[data-slot="mobile-top-bar"]'
+// New task lives in the top bar; nothing floats over the page.
+const NEW_TASK = `${TOP_BAR} [data-bar-item="new-task"]`
+const FLOATING_NEW_TASK = '[data-slot="mobile-new-task"]'
 const BACK = `${TOP_BAR} [data-slot="mobile-back"]`
 
 const RUN_ID = 'tab-bar-done'
@@ -81,7 +81,7 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-/** Open the project Finished list (which has task cards and the inline New task button). */
+/** Open the project Finished list (which has task cards). */
 function openList(): void {
   browser.goto(`${base}${scoped('/finished')}`)
   browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="hangar-read-row"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
@@ -217,14 +217,14 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     browser.waitForFunction(`location.pathname === '/finished' && document.querySelector('${TAB_BAR}') !== null`)
     expect(browser.waitForValue(counts, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you amber:1', '/finished green:1'])
     openList()
-    // No button floats over the list: New task is the page header's own action.
-    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)
+    // No button floats over the list: New task is in the top bar, and not in the page header.
+    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('[data-route="finished"] [data-slot="page-header"]') !== null && document.querySelector('[data-slot="page-header"] a[href$="/new"]') === null`)).toBe(true)
     browser.click(NEW_TASK)
     browser.waitForFunction(`document.querySelector('[data-slot="new-task-panel"][role="dialog"] [data-slot="composer"]') !== null`)
     browser.goto(`${base}${scoped('/new')}`)
     browser.waitForFunction(`document.querySelector('[data-route="new"]') !== null`)
-    // /new has no New task button pointing at itself, and the bar stays.
-    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') === null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('${TAB_BAR}') !== null`)).toBe(true)
+    // On /new the button of the top bar is current, and the tab bar stays.
+    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}[aria-current="page"]') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('${TAB_BAR}') !== null`)).toBe(true)
   })
 
   it('fits every tab at 320px, with three-digit counts', () => {
@@ -243,7 +243,7 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
     expect(undersized(`${TAB_BAR} a, ${TAB_BAR} button`)).toEqual([])
-    // The header New task button: a 44px target that fits the phone, on a page that never scrolls sideways.
+    // The New task button: a 44px target that fits the phone, on a page that never scrolls sideways.
     const newTask = waitForSettledSample(browser, `(() => { const r = document.querySelector('${NEW_TASK}')?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth, overflow: document.documentElement.scrollWidth - innerWidth } : null })()`, (value) => value !== null) as { w: number; h: number; inside: boolean; overflow: number }
     expect(newTask.h).toBeGreaterThanOrEqual(44)
     expect(newTask.w).toBeGreaterThanOrEqual(44)
