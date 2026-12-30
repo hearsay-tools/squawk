@@ -13,6 +13,7 @@ import { usePageWidth } from '@/lib/use-page-width'
 import { flightRows, type Flight } from './flight-model'
 import type { flightGroup } from './flight-group'
 import { flightLayout } from './flight-layout'
+import { FlightLegend } from './flight-legend'
 import { FlightScope } from './flight-scope'
 import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
@@ -152,10 +153,16 @@ function FlightSide({ props, rows, now, selection }: {
   const { group, data: { snapshot, dial } } = props
   if (!dial && !selection.pin && !selection.current) return null
   const uncertain = Boolean(selection.pin && !projectKnown(props, selection.pin.projectId))
+  const layout = dial ? flightLayout(rows, now, 400) : undefined
+  const plotted = layout?.marks.flatMap(mark => mark.members) ?? []
+  const holding = plotted.filter(task => task.holding).length
   return <aside className="flight-side" aria-label="Scope and lock">
-    {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
-      hoveredKey={selection.hover} onHover={selection.setHover}
-      onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />}
+    {layout && <>
+      <FlightScope layout={layout} selectedKey={selection.selectedKey}
+        hoveredKey={selection.hover} onHover={selection.setHover}
+        onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />
+      <FlightLegend slot="flight-legend" running={plotted.length - holding} holding={holding} tasks={plotted} />
+    </>}
     <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={uncertain} />
   </aside>
 }
