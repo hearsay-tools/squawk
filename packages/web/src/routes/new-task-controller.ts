@@ -865,8 +865,11 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     .catch(() => {})
 }
 
+let submissionOrder = 0
+
 /** What a request sent, and all that the form held then. */
 interface SentTask {
+  order: number
   owner: TaskOwner
   text: string
   images: AttachmentInput[]
@@ -880,7 +883,7 @@ interface SentTask {
 
 function sentTask({ contentKey, id }: { contentKey: string; id: string | null }, { text, images, plan }: Pick<SentTask, 'text' | 'images' | 'plan'>): SentTask {
   const { task, attachments, options } = readNewTaskContent(contentKey)
-  return { owner: { key: contentKey, task }, text, images, files: attachments, plan, options: userChoices(options), draft: JSON.stringify(readDraft(id)) }
+  return { order: ++submissionOrder, owner: { key: contentKey, task }, text, images, files: attachments, plan, options: userChoices(options), draft: JSON.stringify(readDraft(id)) }
 }
 
 /** What the user chose, also when the page took it back for a review. */
@@ -900,9 +903,15 @@ function holdsOnlySent({ id, item }: FormDraft, sent: SentTask): boolean {
     && attachments === sent.files
 }
 
+// Keep the order even after the list clears the link. An older response must not restore it.
+const lastSuccessfulStart = new Map<string, number>()
+
 /** Remember the new task until the list of tasks has it, or a read that began after the start shows that
  *  it is gone: archived, removed or on another host. From then on, the list decides. */
-async function keepStartedTask(queryClient: QueryClient, projectId: string, contentKey: string, runId: string): Promise<void> {
+async function keepStartedTask(queryClient: QueryClient, projectId: string, sent: SentTask, runId: string): Promise<void> {
+  const contentKey = sent.owner.key
+  if (sent.order < (lastSuccessfulStart.get(contentKey) ?? 0)) return
+  lastSuccessfulStart.set(contentKey, sent.order)
   const isLast = () => readNewTaskContent(contentKey).started?.runId === runId
   updateNewTaskContent(contentKey, { started: { runId, listed: false } })
   const listed = await isRunListed(queryClient, projectId, runId)
@@ -953,7 +962,7 @@ export function useNewTaskSubmit(input: {
 
   const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: SentTask, late: boolean) => {
     void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
-    if (item !== null) void keepStartedTask(queryClient, projectId, contentKey, created.id)
+    if (item !== null) void keepStartedTask(queryClient, projectId, sent, created.id)
     const thread = startedRunPath(created)
     const notice = () => toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
     if (late) {

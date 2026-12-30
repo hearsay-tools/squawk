@@ -7,7 +7,7 @@ import { newTaskDraftId, type NewTaskItem } from '@/lib/new-task-item'
 import { hasDraft, readDraft } from '@/routes/new-task-draft'
 import { location, PLAN, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
 import {
-  attached, closed, closePanel, newTaskButton, open, openItem, panel, paste, PROJECTS, ready, refusal, setUpPanel, start, started, starts, type,
+  attached, client, closed, closePanel, newTaskButton, open, openItem, panel, paste, PROJECTS, ready, refusal, setUpPanel, start, started, starts, type,
 } from './new-task-panel.testkit'
 
 setUpPanel()
@@ -169,6 +169,31 @@ describe('a start from an item', () => {
     start()
     await waitFor(() => expect(within(panel()!).getByRole('alert').textContent).toContain('No free slot'))
     expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${newTaskDraftId('acme', A)}`)!)).toMatchObject({ text: githubTaskRef(A) })
+  })
+
+  it.each([A, B])('keeps the newer $kind start when the first answers last, with a notice for each', async item => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { answer, accept } = heldStarts()
+    await open()
+    await show(item)
+    start()
+    await started()
+    act(() => { vi.advanceTimersByTime(30_000) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }))
+    await ready()
+    start()
+    await waitFor(() => expect(starts()).toHaveLength(2))
+    await answer(1, accept('second'))
+    await closed()
+    expect(content(item).started).toEqual({ runId: 'second', listed: false })
+    await answer(0, accept('first'))
+    vi.useRealTimers()
+    expect(screen.getAllByText('Task started')).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open task' })[1]!)
+    await waitFor(() => expect(location()).toBe('/p/acme/tasks/first'))
+    expect(content(item).started).toEqual({ runId: 'second', listed: false })
+    await act(async () => { await client.fetchQuery({ queryKey: ['acme', 'runs', 'list'], queryFn: () => [] }) })
+    expect(content(item).started).toBeNull()
   })
 
   it('answered late, empties only an unchanged form of its item', async () => {
