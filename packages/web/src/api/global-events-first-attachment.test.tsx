@@ -50,6 +50,7 @@ const KINDS = [
 const body = (version: string) => JSON.stringify({
   version,
   providers: [{ provider: 'claude', status: 'connected', enabled: true, hint: version }],
+  projects: [{ id: 'web', name: version }],
   runs: [], nextCursor: version, total: 0,
   workers: [], titles: [{ id: 'r2', title: version }],
   lines: [{ id: 'line', text: version }],
