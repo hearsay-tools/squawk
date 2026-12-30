@@ -13,6 +13,7 @@ import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { AppRoutes, matchProjectRoute } from '@/routes'
 import { resetDraft } from '@/routes/new-task-draft'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { bundledNavigation } from '@/test/navigation.testkit'
@@ -202,7 +203,7 @@ it.each(['default', 'boot'])('keeps Tower open on /p/%s/ and does not call it cl
 it('keeps the navigation and Tower of a known list when a later read fails', async () => {
   const client = open('/p/shop/needs-you', { registry: REGISTRY })
   await screen.findByRole('region', { name: 'No remaining decisions' })
-  await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
+  await deliverQueries(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
   expect(client.getQueryState(workspaceQueryKeys.projects)?.status).toBe('error')
   expect(banner()).toBeNull()
   expect(intake()).not.toBeNull()

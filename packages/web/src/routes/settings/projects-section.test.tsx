@@ -7,6 +7,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, ProjectsResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
@@ -778,7 +779,7 @@ it('offers one Retry for an unavailable project list, and keeps a known list whe
   expect(answer).toHaveBeenCalledTimes(failed + 1)
 
   answer.mockImplementation(() => jsonResponse({ error: 'Unavailable' }, 403))
-  await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
+  await deliverQueries(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
   expect(client.getQueryState(workspaceQueryKeys.projects)?.status).toBe('error')
   expect(rows()).toHaveLength(PROJECTS.length)
 })
