@@ -575,8 +575,8 @@ const listSide = (argv: string[]): 'issues' | 'pullRequests' | null => {
 const listReply = (
   side: 'issues' | 'pullRequests',
   nodes: unknown[],
-  opts: { total?: number | undefined; next?: string | null | undefined } = {},
-): string => JSON.stringify({ data: { repository: { [side]: {
+  opts: { total?: number | undefined; next?: string | null | undefined; repo?: string } = {},
+): string => JSON.stringify({ data: { repository: { nameWithOwner: opts.repo ?? 'owner/n', [side]: {
   totalCount: opts.total ?? nodes.length,
   pageInfo: { hasNextPage: opts.next != null, endCursor: opts.next ?? null },
   nodes,
@@ -614,8 +614,8 @@ const ghAs = (whoOf: (opts: GhCallOptions) => 'a' | 'b') =>
     else if (listSide(argv) === 'issues')
       stdout = listReply('issues', [
         listNode(1, { title: `${who}-issue`, author: { login: who }, body: `${who} body`, url: `https://github.com/owner/${who}/issues/1` }),
-      ]);
-    else if (listSide(argv) === 'pullRequests') stdout = listReply('pullRequests', []);
+      ], { repo: `owner/${who}` });
+    else if (listSide(argv) === 'pullRequests') stdout = listReply('pullRequests', [], { repo: `owner/${who}` });
     else if (argv[1]?.includes('/comments'))
       stdout = JSON.stringify([
         {
@@ -1781,7 +1781,7 @@ describe('paged GitHub list (#1183)', () => {
     const { calls, run } = fakeConnection(88);
     const page = await fetchListConnection(run, 'o', 'n', 'issues', 50, undefined, true);
     expect(calls).toEqual([{ first: 0 }]);
-    expect(page).toEqual({ totalCount: 88, nodes: [], nextCursor: null });
+    expect(page).toEqual({ totalCount: 88, nodes: [], nextCursor: null, names: [{ owner: 'owner', name: 'n' }] });
   });
 
   it('a side whose page comes back empty or without hasNextPage stops', async () => {

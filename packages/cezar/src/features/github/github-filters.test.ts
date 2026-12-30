@@ -22,10 +22,10 @@ function mockGh(viewerFail = false) {
     if (argv[0] === 'repo') return ok('o/r');
     const query = argv.find(a => a.startsWith('query=')) ?? '';
     // The paged list (hearsay-tools/cezarion#1183): one GraphQL connection per side.
-    if (query.includes('issues(first')) return ok({ data: { repository: { issues: { totalCount: 1, pageInfo, nodes: [
+    if (query.includes('issues(first')) return ok({ data: { repository: { nameWithOwner: 'o/r', issues: { totalCount: 1, pageInfo, nodes: [
       { number: 1, title: 'Task', author: { login: 'o' }, createdAt: '', labels: { nodes: [] }, body: '', url: 'https://github.com/o/r/issues/1', assignees: { nodes: [{ login: 'alice' }] } },
     ] } } } });
-    if (query.includes('pullRequests(first')) return ok({ data: { repository: { pullRequests: { totalCount: 0, pageInfo, nodes: [] } } } });
+    if (query.includes('pullRequests(first')) return ok({ data: { repository: { nameWithOwner: 'o/r', pullRequests: { totalCount: 0, pageInfo, nodes: [] } } } });
     if (query.includes('viewer')) return viewerFail ? cb(new Error('offline'), null) : ok({ data: { viewer: { login: 'alice' } } });
     return cb(new Error('unexpected gh call'), null);
   });
@@ -71,11 +71,11 @@ function mockPagedGh() {
       : query.includes('pullRequests(first') ? 'prs'
         : 'other');
     if (query.includes('issues(first')) {
-      return ok({ data: { repository: { issues: after === 'c1'
+      return ok({ data: { repository: { nameWithOwner: 'o/r', issues: after === 'c1'
         ? { totalCount: 2, pageInfo, nodes: [issueNode(2)] }
         : { totalCount: 2, pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [issueNode(1)] } } } });
     }
-    if (query.includes('pullRequests(first')) return ok({ data: { repository: { pullRequests: { totalCount: 0, pageInfo, nodes: [] } } } });
+    if (query.includes('pullRequests(first')) return ok({ data: { repository: { nameWithOwner: 'o/r', pullRequests: { totalCount: 0, pageInfo, nodes: [] } } } });
     if (query.includes('viewer')) return ok({ data: { viewer: { login: 'alice' } } });
     return cb(new Error('unexpected gh call'), null);
   });

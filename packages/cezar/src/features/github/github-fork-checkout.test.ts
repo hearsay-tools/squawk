@@ -40,7 +40,7 @@ function repositoryOf(args: string[]): string {
 function graphql(query: string, slug: string): unknown {
   if (query.includes('viewer')) return { data: { viewer: { login: 'me' } } };
   const side = query.includes('issues(first') ? 'issues' : 'pullRequests';
-  return { data: { repository: { [side]: {
+  return { data: { repository: { nameWithOwner: slug, [side]: {
     totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null },
     nodes: [{ ...item(slug, side === 'issues' ? 'issues' : 'pull'), labels: { nodes: [] }, assignees: { nodes: [] } }],
   } } } };

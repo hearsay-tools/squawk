@@ -104,11 +104,14 @@ it('takes the chip to the task pull request and leaves a modified click native',
 
 it('takes a card that names the renamed repository to the task pull request', async () => {
   const client = show()
+  // The refetch would reuse a first read that still runs, and never see the old remote.
+  await waitFor(() => expect(client.isFetching()).toBe(0))
   api.prepend(
     { path: /\/projects/, respond: () => jsonResponse({ projects: [{ id: 'demo', repoUrl: 'https://github.com/acme/old' }] }) },
     { path: /\/github\?limit=1$/, respond: () => jsonResponse({ available: true, repo: 'acme/demo', issues: [], prs: [] }) },
   )
   await client.invalidateQueries()
+  await waitFor(() => expect(api.requests.some(({ url }) => url.endsWith('/github?limit=1'))).toBe(true))
   await waitFor(() => expect(client.isFetching()).toBe(0))
   fireEvent.click(document.querySelector('[data-slot="pr-chip"]')!)
   expect(here()).toBe(`${base}/pr/87 beside`)

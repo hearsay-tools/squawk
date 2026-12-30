@@ -72,12 +72,12 @@ function replyGraphql(query: string, version: number): string {
   if (query.includes('viewer { login }')) return JSON.stringify({ data: { viewer: { login: 'octocat' } } });
   if (query.includes('issues(first')) {
     return JSON.stringify({
-      data: { repository: { issues: { totalCount: version, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } },
+      data: { repository: { nameWithOwner: 'acme/demo', issues: { totalCount: version, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } },
     });
   }
   if (query.includes('pullRequests(first')) {
     return JSON.stringify({
-      data: { repository: { pullRequests: { totalCount: version, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } },
+      data: { repository: { nameWithOwner: 'acme/demo', pullRequests: { totalCount: version, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } },
     });
   }
   if (query.includes('comments { totalCount }')) {

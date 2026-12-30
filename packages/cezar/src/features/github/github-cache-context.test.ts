@@ -92,6 +92,7 @@ function variantGraphqlReply(query: string, v: Variant): string {
     return JSON.stringify({
       data: {
         repository: {
+          nameWithOwner: v.repo,
           issues: {
             totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null },
             nodes: [{ number: 1, title: v.title, author: { login: v.commentAuthor }, createdAt: '2026-12-18T10:00:00Z', url: `https://github.com/${v.repo}/issues/1`, body: '', labels: { nodes: [] }, assignees: { nodes: [] } }],
@@ -104,6 +105,7 @@ function variantGraphqlReply(query: string, v: Variant): string {
     return JSON.stringify({
       data: {
         repository: {
+          nameWithOwner: v.repo,
           pullRequests: {
             totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null },
             nodes: [{ number: 42, title: v.title, author: { login: v.commentAuthor }, createdAt: '2026-12-18T10:00:00Z', url: `https://github.com/${v.repo}/pull/42`, body: '', labels: { nodes: [] }, isDraft: false, additions: 1, deletions: 0 }],

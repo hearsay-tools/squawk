@@ -7,7 +7,7 @@ import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factorie
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { seedRuns } from './seed-runs'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
@@ -244,16 +244,19 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     const task = `/p/${renamedProject}/tasks/${id}`
     const evidence = resolve(import.meta.dirname, '../../../.ai/qa/issue-6127')
     mkdirSync(evidence, { recursive: true })
+    const setTheme = () => browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
     browser.setViewport(width, height)
     // A direct visit: no other page has asked GitHub for the name.
     browser.goto(`${baseUrl}${task}/issue/${ISSUE}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-body"]')?.textContent.includes('Repro: log in, hit reload')`)
-    browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
+    setTheme()
     expect(browser.text(activeTab)).toContain(`#${ISSUE}`)
+    settleVisual(browser, '[data-slot="gh-body"]', { theme, idle: true })
     browser.screenshot(join(evidence, `${id}-issue-${width}-${theme}.png`), { viewport: true })
     browser.click(`${tabs} a[href$="${task}/pr/${PR}"]`)
     browser.waitForFunction(`location.pathname === '${task}/pr/${PR}' && document.querySelector('[data-slot="gh-merge-box"]') !== null`)
     expect(browser.text(activeTab)).toContain(`#${PR}`)
+    settleVisual(browser, '[data-slot="gh-merge-box"]', { theme, idle: true })
     browser.screenshot(join(evidence, `${id}-pr-${width}-${theme}.png`), { viewport: true })
     if (width < 1000) return
     browser.goto(`${baseUrl}${task}`)
@@ -261,6 +264,8 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     openSessionActivityRow(browser, 'workspace')
     browser.waitForFunction(`document.querySelector('${prChip}')?.getAttribute('href') === '${task}/pr/${PR}'
       && document.querySelector('${issueChip}')?.getAttribute('href') === '${task}/issue/${ISSUE}'`)
+    setTheme()
+    settleVisual(browser, issueChip, { theme, idle: true })
     browser.screenshot(join(evidence, `${id}-session-${width}-${theme}.png`), { viewport: true })
     browser.click(issueChip)
     browser.waitForFunction(`location.pathname === '${task}/issue/${ISSUE}' && document.querySelector('${activeTab}')?.textContent.includes('#${ISSUE}')`)
