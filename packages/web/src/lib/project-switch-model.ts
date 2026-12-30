@@ -5,7 +5,7 @@ import { orderHosts } from '@/lib/host-state'
 import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
 import { remoteProjectSignal } from '@/lib/remote-project-signal'
 import { scopedSignal } from '@/lib/signal-scope'
-import type { ElsewhereSignal } from '@/lib/station-model'
+import { attentionCounts, unreadWords, type ElsewhereSignal } from '@/lib/station-model'
 
 /**
  * What the project switch lists (`.ai/specs/2026-12-18-four-stations-shell.md` §4). Pure: the
@@ -46,7 +46,7 @@ export interface SwitchHost {
   open: boolean
   /** Absent for This server, which answers this page. */
   state: HostState | undefined
-  /** The projects that are not in the Need you group. */
+  /** Every project of the host, also one that a group above lists. */
   projects: readonly SwitchProject[]
   /** Null while a server that is not open has no project to show, and when the search excludes it. */
   allProjects: SwitchAllProjects | null
@@ -55,7 +55,10 @@ export interface SwitchHost {
 }
 
 export interface SwitchList {
+  /** The other projects with a task that needs the user. The signal has only those tasks. */
   needYou: readonly SwitchProject[]
+  /** The other projects with an unread result. The signal has only those results. */
+  results: readonly SwitchProject[]
   hosts: readonly SwitchHost[]
 }
 
@@ -73,15 +76,13 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
     ...server, open: server.id === activeHostId, answered: projects !== null,
     rows: server.id === activeHostId ? openRows(server.id, server.label) : otherRows(server, projects ?? [], nav.hostsData),
   }))
-  const needYou = byNeed(servers.flatMap(({ rows }) => rows).filter(needsLook))
-  const taken = new Set(needYou.map((row) => row.key))
+  const others = servers.flatMap(({ rows }) => rows).filter((row) => row.known && !row.current)
   return {
-    needYou,
+    needYou: waitingRows(others),
+    results: resultRows(others),
     hosts: servers.map(({ rows, answered, ...server }) => ({
-      ...server,
-      projects: rows.filter((row) => !taken.has(row.key)),
-      allProjects: allProjectsOf(server, rows, nav, currentProjectId),
-      note: emptyNote(server.state, answered || server.open, rows.length, rows.some((row) => !taken.has(row.key))),
+      ...server, projects: rows, allProjects: allProjectsOf(server, rows, nav, currentProjectId),
+      note: rows.length > 0 ? null : emptyNote(server.state, answered || server.open),
     })),
   }
 }
@@ -126,38 +127,43 @@ function otherRows({ id, label, state }: Pick<Server, 'id' | 'label' | 'state'>,
   })
 }
 
-function emptyNote(state: HostState | undefined, answered: boolean, total: number, listed: boolean): string | null {
-  if (listed) return null
-  if (total > 0) return 'All its projects are under Need you'
+function emptyNote(state: HostState | undefined, answered: boolean): string | null {
   // The header already says why a host that is not connected has none.
   if (state !== undefined && state !== 'connected') return null
   return answered ? 'No projects' : 'Could not load projects'
 }
 
-function needsLook(row: SwitchProject): boolean {
-  return !row.current && projectNeed(row) !== null
+/** The projects with a task that needs the user, the longest wait first. */
+function waitingRows(rows: readonly SwitchProject[]): SwitchProject[] {
+  return oldestFirst(rows.flatMap((row) => {
+    const { needsYou = 0, needsYouSince } = row.signal ?? {}
+    return needsYou > 0 ? [{ row: { ...row, signal: { ...sumSignals([]), needsYou, needsYouSince } }, since: needsYouSince }] : []
+  }))
 }
 
-/**
- * The tasks that need the user first, the longest wait first; then the projects with only an unread
- * failed result, the oldest failure first. A project without the time is last in its part, and
- * projects with equal times keep the order of the list.
- */
-function byNeed(rows: readonly SwitchProject[]): SwitchProject[] {
-  const rank = ({ signal }: SwitchProject): [part: number, since: number] => {
-    const waits = (signal?.needsYou ?? 0) > 0
-    const since = Date.parse((waits ? signal?.needsYouSince : signal?.failedUnreadSince) ?? '')
-    return [waits ? 0 : 1, Number.isNaN(since) ? Number.MAX_VALUE : since]
+/** The projects with an unread result: the oldest failure first, then those with only finished
+ *  results, for which the server sends no time. */
+function resultRows(rows: readonly SwitchProject[]): SwitchProject[] {
+  const unread = rows.flatMap((row) => {
+    const { failedUnread = 0, finishedUnread = 0, failedUnreadSince } = row.signal ?? {}
+    const signal = { ...sumSignals([]), failedUnread, finishedUnread, failedUnreadSince }
+    return failedUnread + finishedUnread > 0 ? [{ row: { ...row, signal }, since: failedUnreadSince, failed: failedUnread > 0 }] : []
+  })
+  return [...oldestFirst(unread.filter(({ failed }) => failed)), ...oldestFirst(unread.filter(({ failed }) => !failed))]
+}
+
+/** A row without the time is last. Rows with equal times keep the order of the list. */
+function oldestFirst(rows: readonly { row: SwitchProject; since: string | undefined }[]): SwitchProject[] {
+  const time = (since: string | undefined) => {
+    const parsed = Date.parse(since ?? '')
+    return Number.isNaN(parsed) ? Number.MAX_VALUE : parsed
   }
-  return rows.map((row) => ({ row, rank: rank(row) }))
-    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1])
-    .map(({ row }) => row)
+  return [...rows].sort((a, b) => time(a.since) - time(b.since)).map(({ row }) => row)
 }
 
 /** The counts a row draws, as the elsewhere chip draws them. Null when nothing asks for the user. */
 export function projectNeed({ signal, known }: Pick<SwitchProject, 'signal' | 'known'>): ElsewhereSignal | null {
-  if (!known || !signal || signal.needsYou + signal.failedUnread === 0) return null
-  return { needsYou: signal.needsYou, failedUnread: signal.failedUnread }
+  return known && signal ? attentionCounts(signal) : null
 }
 
 /** The one state fact of a row, in words that name the unit. */
@@ -165,12 +171,18 @@ export function projectFact({ signal, known }: Pick<SwitchProject, 'signal' | 'k
   if (!known) return 'counts unknown'
   const { needsYou = 0, failedUnread = 0, inMotion = 0, finishedUnread = 0 } = signal ?? {}
   if (needsYou > 0) return needsYou === 1 ? '1 task needs you' : `${needsYou} tasks need you`
-  if (failedUnread > 0) return failedWords(failedUnread)
+  if (failedUnread > 0) return unreadWords({ failedUnread, finishedUnread })
   if (inMotion > 0) return `${inMotion} working`
-  return finishedUnread > 0 ? `${finishedUnread} unread ${finishedUnread === 1 ? 'result' : 'results'}` : 'idle'
+  return finishedUnread > 0 ? unreadWords({ failedUnread, finishedUnread }) : 'idle'
 }
 
-export const failedWords = (count: number) => `${count} failed ${count === 1 ? 'result' : 'results'} unread`
+/** The unread results of a row in words, when its state fact does not say them. Else null. */
+export function projectAside(row: Pick<SwitchProject, 'signal' | 'known'>): string | null {
+  const need = projectNeed(row)
+  if (!need || need.failedUnread + need.finishedUnread === 0) return null
+  const results = unreadWords(need)
+  return results === projectFact(row) ? null : results
+}
 
 const words = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
 
@@ -181,11 +193,12 @@ export function matchesQuery(text: string, query: string): boolean {
 }
 
 /** The rows whose name or host name has the words of `query`. A host stays for its own name. */
-export function filterSwitchList({ needYou, hosts }: SwitchList, query: string): SwitchList {
-  if (words(query).length === 0) return { needYou, hosts }
+export function filterSwitchList({ needYou, results, hosts }: SwitchList, query: string): SwitchList {
+  if (words(query).length === 0) return { needYou, results, hosts }
   const matching = (rows: readonly SwitchProject[]) => rows.filter((row) => matchesQuery(`${row.project.name} ${row.hostLabel}`, query))
   return {
     needYou: matching(needYou),
+    results: matching(results),
     hosts: hosts.map((host) => ({
       ...host, projects: matching(host.projects),
       allProjects: matchesQuery(`All projects ${host.label}`, query) ? host.allProjects : null,

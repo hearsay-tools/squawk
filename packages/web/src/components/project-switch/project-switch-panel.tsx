@@ -8,8 +8,8 @@ import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { ReorderableProjects, type ProjectSort } from '@/components/project-switch/reorderable-projects'
-import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow } from '@/components/project-switch/switch-row'
-import { DiamondGlyph } from '@/components/station-bar/station-glyph'
+import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow, type SwitchStation } from '@/components/project-switch/switch-row'
+import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { getActiveHostId } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchAllProjects, type SwitchHost, type SwitchList, type SwitchProject } from '@/lib/project-switch-model'
@@ -53,8 +53,8 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
   const [query, setQuery] = React.useState('')
   const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId() }), [nav, currentProjectId])
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
-  const lead = list && [...list.needYou, ...list.hosts.flatMap((host) => host.projects)][0]?.key
-  const leadHost = lead === undefined ? leadAllProjects(list?.hosts ?? []) : undefined
+  const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
+  const leadHost = lead ? undefined : leadAllProjects(list?.hosts ?? [])
 
   React.useEffect(() => {
     if (!atHost) return
@@ -66,9 +66,9 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
     return () => cancelAnimationFrame(frame)
   }, [atHost])
 
-  const renderRow = (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => (
+  const renderRow = (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => (
     <SwitchRow
-      key={row.key} row={row} showHost={showHost} lead={row.key === lead} target={projectTarget(row.project.id)}
+      key={row.key} row={row} station={station} lead={row === lead} target={projectTarget(row.project.id)}
       now={now} sort={sort} onSwitchProject={onSwitchProject} onClose={onClose}
     />
   )
@@ -86,14 +86,19 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-2">
         {list?.needYou.length ? (
           <Group heading={<><DiamondGlyph className="text-semantic-amber" />Need you</>} label="Need you" slot="switch-need-you">
-            {list.needYou.map((row) => renderRow(row, true))}
+            {list.needYou.map((row) => renderRow(row, 'needs-you'))}
+          </Group>
+        ) : null}
+        {list?.results.length ? (
+          <Group heading={<><ResultGlyphs rows={list.results} />Unread results</>} label="Unread results" slot="switch-results">
+            {list.results.map((row) => renderRow(row, 'finished'))}
           </Group>
         ) : null}
         {list?.hosts.map((host) => (
           <Group key={host.id ?? 'local'} hostId={host.id} heading={<HostHeading host={host} />} label={host.label} slot="switch-host">
             {host.open
               ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
-              : host.projects.map((row) => renderRow(row, false))}
+              : host.projects.map((row) => renderRow(row))}
             {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
             {host.allProjects ? <AllProjectsRow row={host.allProjects} showHost={(all?.hosts.length ?? 0) > 1} lead={host === leadHost} onClose={onClose} /> : null}
           </Group>
@@ -113,6 +118,16 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
   )
 }
 
+/** The marks of the outcomes in the group, as its rows draw them. */
+function ResultGlyphs({ rows }: { rows: readonly SwitchProject[] }) {
+  return (
+    <span className="flex items-center gap-1">
+      {rows.some(({ signal }) => signal?.failedUnread) ? <CrossGlyph className="text-semantic-red" /> : null}
+      {rows.some(({ signal }) => signal?.finishedUnread) ? <CheckGlyph className="text-semantic-green" /> : null}
+    </span>
+  )
+}
+
 /** Enter opens All projects only when no project matches: that of the open server before another. */
 function leadAllProjects(hosts: readonly SwitchHost[]): SwitchHost | undefined {
   const found = hosts.filter((host) => host.allProjects)
@@ -120,7 +135,7 @@ function leadAllProjects(hosts: readonly SwitchHost[]): SwitchHost | undefined {
 }
 
 function NoMatch({ list }: { list: SwitchList }) {
-  if (list.needYou.length + list.hosts.length > 0) return null
+  if (list.hosts.length > 0) return null
   return <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
 }
 
@@ -158,7 +173,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
   nav: MobileProjectNav | null
   searching: boolean
   onReorder: ((ids: readonly string[]) => void) | undefined
-  renderRow: (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => React.ReactNode
+  renderRow: (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => React.ReactNode
 }) {
   const rows = React.useRef<HTMLDivElement>(null)
   const registry = nav?.projects
@@ -175,7 +190,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
         projects={projects} onReorder={write} list={rows}
         renderProject={(project: ProjectListEntry, sort) => {
           const row = host.projects.find((entry) => entry.project.id === project.id)
-          return row ? renderRow(row, false, sort) : null
+          return row ? renderRow(row, undefined, sort) : null
         }}
       />
     </div>

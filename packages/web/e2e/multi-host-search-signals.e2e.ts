@@ -136,7 +136,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     // 1b. Under /h/remote-b/, "This server" still shows its project counts in the switch.
     openSwitchPanel(browser)
     browser.waitForFunction(
-      `/1 task needs you|1 unread result/.test(document.querySelector('${switchRow(mainProjectId)}')?.textContent ?? '')`,
+      `/1 task needs you|1 finished result unread/.test(document.querySelector('${switchRow(mainProjectId)}')?.textContent ?? '')`,
     )
 
     // 2. Needs-you count rises live in the desktop switch and the phone's elsewhere chip when a remote task asks a question, then falls on answer.

@@ -10,8 +10,13 @@ import { shortAge } from '@/lib/format'
 import { hostPrefixedHref, hostProjectHref } from '@/lib/host-context'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { failedWords, projectFact, projectNeed, type SwitchAllProjects, type SwitchProject } from '@/lib/project-switch-model'
+import { projectAside, projectFact, projectNeed, type SwitchAllProjects, type SwitchProject } from '@/lib/project-switch-model'
+import { scopeTo } from '@/lib/project-router'
+import { STATION_NAMES, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
+
+/** The station that a row of a group above the hosts opens. */
+export type SwitchStation = Extract<StationId, 'needs-you' | 'finished'>
 
 /** Marks the links that the arrow keys visit. */
 export const SWITCH_LINK_SLOT = 'switch-link'
@@ -36,16 +41,18 @@ const linkProps = (lead: boolean, current: boolean) => ({
 
 /** What a row draws: the mark, the name, a muted second line, and either the counts that ask for
  *  the user or one muted fact. The fact names the unit of the counts, so then it leads the line. */
-function RowBody({ mark, name, details, signal, known, now }: {
+function RowBody({ mark, name, details, signal, known, now, end }: {
   mark: ReactNode
   name: string
   details: readonly ReactNode[]
   signal: ProjectSignal | undefined
   known: boolean
   now: number
+  end?: ReactNode
 }) {
   const need = projectNeed({ signal, known })
   const fact = projectFact({ signal, known })
+  const aside = projectAside({ signal, known })
   const line = [need ? fact : null, ...details].filter(Boolean)
   const age = need?.needsYou ? shortAge(signal?.needsYouSince, now) : ''
   return (
@@ -56,7 +63,7 @@ function RowBody({ mark, name, details, signal, known, now }: {
         {line.length > 0 ? (
           <span className="truncate text-xs text-soft-foreground">
             {line.map((part, index) => <span key={index}>{index > 0 ? ' · ' : null}{part}</span>)}
-            {need?.needsYou && need.failedUnread ? <span className="sr-only">, {failedWords(need.failedUnread)}</span> : null}
+            {aside ? <span className="sr-only">, {aside}</span> : null}
           </span>
         ) : null}
       </span>
@@ -64,6 +71,7 @@ function RowBody({ mark, name, details, signal, known, now }: {
         <span className="flex shrink-0 items-center gap-2 text-xs">
           <ElsewhereCounts signal={need} />
           {age ? <span data-slot="switch-age" className="text-muted-foreground tabular-nums">{age}</span> : null}
+          {end}
         </span>
       ) : <span className="shrink-0 text-xs text-soft-foreground">{fact}</span>}
     </>
@@ -71,10 +79,10 @@ function RowBody({ mark, name, details, signal, known, now }: {
 }
 
 /** One project. Its link is a route change on the open server and a page load on another host. */
-export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProject, onClose }: {
+export function SwitchRow({ row, station, lead, target, now, sort, onSwitchProject, onClose }: {
   row: SwitchProject
-  /** Name the host in the second line: the row is not under its host's header. */
-  showHost: boolean
+  /** The row is in the group of this station, not under its host: it opens the station and names the host. */
+  station?: SwitchStation | undefined
   lead: boolean
   target: ProjectSwitchTarget
   now: number
@@ -83,13 +91,15 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
   onClose: () => void
 }) {
   const { project, current } = row
+  const to = station ? { href: String(scopeTo(project.id, `/${station}`)), verify: false } : target
   const base = linkProps(lead, current)
   // The menu of the open project keeps the grip's room itself.
   const link = current ? { ...base, className: cn(base.className, 'touch:pe-2') } : base
   const body = (
     <RowBody
       mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
-      details={[showHost ? row.hostLabel : null, project.branch ? <span data-slot="switch-branch" className="font-mono">{project.branch}</span> : null, current ? 'you are here' : null]}
+      end={station ? <StationHint station={station} lead={lead} /> : null}
+      details={[station ? row.hostLabel : null, project.branch ? <span data-slot="switch-branch" className="font-mono">{project.branch}</span> : null, current ? 'you are here' : null]}
     />
   )
   return (
@@ -104,13 +114,24 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
       className={cn('group/row relative flex items-center rounded-md', current && CURRENT_CLASS, dragClass(sort))}
     >
       {row.open ? (
-        <RouterLink {...link} to={target.href} onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
+        <RouterLink {...link} to={to.href} onClick={(event) => followProject(event, project.id, to, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
       ) : (
-        <a {...link} href={hostProjectHref(row.hostId, project.id)} onClick={closeOn(onClose)}>{body}</a>
+        <a {...link} href={hostProjectHref(row.hostId, project.id) + (station ?? '')} onClick={closeOn(onClose)}>{body}</a>
       )}
       {current ? <ProjectMenu projectId={project.id} triggerClassName="me-6 size-7 touch:me-12 touch:size-tap" /> : null}
       {sort ? <ProjectGrip slot="switch-grip" name={project.name} sort={sort} /> : null}
     </div>
+  )
+}
+
+/** Where the row goes, in words while it is the one that a click or Enter opens. */
+function StationHint({ station, lead }: { station: SwitchStation; lead: boolean }) {
+  return (
+    <span className={cn(
+      'w-12 text-end text-muted-foreground max-md:sr-only',
+      'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100',
+      lead && 'group-has-[input:focus]/switch:opacity-100',
+    )}>{STATION_NAMES[station].name}</span>
   )
 }
 

@@ -384,7 +384,7 @@ describe('the project switch of the phone', () => {
   it('keeps the fact at the end of each row, and the menu of the open project, clear of the 44 px grip', () => {
     open(pagePath(BUSY, 'working'), 390, 844)
     openSwitchSheet(browser)
-    browser.waitForFunction(`document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]').length === 2`)
+    browser.waitForFunction(`document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]').length === 3`)
     // The end of the link's content, so it holds for every fact: "idle", "2 working", "counts unknown".
     const rows = waitForSettledSample<{ grip: number; free: number }[]>(browser, `[...document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]')].map((grip) => {
       const row = grip.closest('[data-slot="switch-project"]'), link = row.querySelector('a'), box = grip.getBoundingClientRect()
