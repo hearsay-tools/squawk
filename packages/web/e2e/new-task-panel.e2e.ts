@@ -27,9 +27,13 @@ let baseUrl: string
 let project: string
 let settings: string
 
-/** The items of the dry-run forge. */
+/** The items of the dry-run forge. The tests share one server and run in any order: a started item
+ *  shows "Open task" from then on, so each item has one test that starts it, or none. */
 const ISSUE = 142
+const ROW_ISSUE = 139
+const UNSTARTED_ISSUE = 135
 const PR = 128
+const UNSTARTED_PR = 124
 const REPORT_TASK = randomUUID()
 const close = `${panel} [aria-label="Close"]`
 const attachment = `${panel} [aria-label="Remove notes.txt"]`
@@ -274,7 +278,7 @@ const linkedTask = async (place: 'header' | 'row', row = '') => {
 }
 
 it('Intake follows the panel entry across reload and Back, and J/K work beside the panel, not inside it', () => {
-  const search = `?filter=all&q=${ISSUE}`
+  const search = `?filter=all&q=${UNSTARTED_ISSUE}`
   const row = (n: number) => `[data-slot="gh-row"][data-number="${n}"]`
   const action = (n: number) => `${row(n)} + [data-slot="gh-row-actions"] [data-action="gh-row-start"]`
   // Press once. Repeating a movement could skip the row whose focus we need to measure.
@@ -285,15 +289,15 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   const onTab = (name: string) => browser.waitForFunction(`document.querySelector('[data-slot="gh-tabs"] a[aria-current="page"]')?.textContent.startsWith('${name}')`)
   const split = () => {
     waitForPanel(false)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-preview"] ${row(124)}') !== null && document.querySelector('${action(ISSUE)}')?.disabled === false`)
+    browser.waitForFunction(`document.querySelector('[data-slot="gh-preview"] ${row(UNSTARTED_PR)}') !== null && document.querySelector('${action(UNSTARTED_ISSUE)}')?.disabled === false`)
     expect(browser.evaluate('location.search')).toBe(search)
-    expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe(String(ISSUE))
+    expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe(String(UNSTARTED_ISSUE))
   }
   browser.goto(`${baseUrl}${project}/github${search}`)
   split()
   // The dry-run draft has failing checks. Enter on its button opens the panel, not the detail.
-  browser.waitForFunction(`document.querySelector('${action(124)}')?.disabled === false`)
-  browser.evaluate(`document.querySelector('${action(124)}').focus()`)
+  browser.waitForFunction(`document.querySelector('${action(UNSTARTED_PR)}')?.disabled === false`)
+  browser.evaluate(`document.querySelector('${action(UNSTARTED_PR)}').focus()`)
   browser.press('Enter')
   promptFocused()
   onTab('Pull requests')
@@ -306,7 +310,7 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   browser.press('Shift+j')
   expectFocus(row(PR))
   browser.press('j')
-  waitForRowFocus(124)
+  waitForRowFocus(UNSTARTED_PR)
   browser.press('k')
   waitForRowFocus(PR)
   browser.evaluate(`document.documentElement.dataset.beforeReload = 'yes'; location.reload()`)
@@ -316,7 +320,7 @@ it('Intake follows the panel entry across reload and Back, and J/K work beside t
   expect(browser.evaluate(`document.querySelector('[data-slot="gh-search"]').value`)).toBe('')
   browser.click(close)
   split()
-  clickInView(browser, action(ISSUE))
+  clickInView(browser, action(UNSTARTED_ISSUE))
   promptFocused()
   onTab('Issues')
   browser.evaluate('history.back()')
@@ -357,7 +361,7 @@ it('the issue page scrolls beside the panel, and a task that starts there shows 
 }, 90_000)
 
 it('a start from an issue row keeps the list and links that row to the new task', async () => {
-  const actions = '[data-slot="gh-row"][data-number="139"] + [data-slot="gh-row-actions"] '
+  const actions = `[data-slot="gh-row"][data-number="${ROW_ISSUE}"] + [data-slot="gh-row-actions"] `
   browser.goto(`${baseUrl}${project}/github`)
   clickInView(browser, `${actions}[data-action="gh-row-start"]`)
   promptFocused()
@@ -366,7 +370,7 @@ it('a start from an issue row keeps the list and links that row to the new task'
   start()
   pathShown(browser, `${project}/github`)
   const task = await linkedTask('row', actions)
-  expect(task.issueNumber).toBe(139)
+  expect(task.issueNumber).toBe(ROW_ISSUE)
   expect(task.task).toContain('Work on the issue from Intake.')
 }, 90_000)
 
