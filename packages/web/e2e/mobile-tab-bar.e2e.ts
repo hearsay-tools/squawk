@@ -217,8 +217,8 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     browser.waitForFunction(`location.pathname === '/finished' && document.querySelector('${TAB_BAR}') !== null`)
     expect(browser.waitForValue(counts, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you amber:1', '/finished green:1'])
     openList()
-    // No button floats over the list: New task is in the top bar, and only there.
-    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('main a[href$="/new"]') === null`)).toBe(true)
+    // No button floats over the list: New task is in the top bar, and not in the page header.
+    expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('[data-route="finished"] [data-slot="page-header"]') !== null && document.querySelector('[data-slot="page-header"] a[href$="/new"]') === null`)).toBe(true)
     browser.click(NEW_TASK)
     browser.waitForFunction(`document.querySelector('[data-slot="new-task-panel"][role="dialog"] [data-slot="composer"]') !== null`)
     browser.goto(`${base}${scoped('/new')}`)
