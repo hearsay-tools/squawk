@@ -327,5 +327,5 @@ function projectEmpty(
   if (view === 'archived') {
     return { kind: 'archive', title: 'Nothing archived yet', subtitle: 'Finished tasks you archive land here.' }
   }
-  return { kind: 'no-tasks', title: 'No finished tasks yet', subtitle: 'Completed tasks appear here.', inviteTask: true }
+  return { kind: 'no-tasks', title: 'No read results.', subtitle: 'Completed tasks appear here.', inviteTask: true }
 }
