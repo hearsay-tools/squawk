@@ -1,10 +1,15 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { HostIndexStatusStrip } from '@/routes/global-tasks-states'
 import { activityAwaitingAnswer, activityQueryKey } from './activity-live'
 import { GlobalEventsProvider } from './global-events'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from './host-connection'
+import { onLiveReconcile } from './live-coordinator'
+import { createQueryClient } from './query-client'
 
 const wire = vi.hoisted(() => ({ source: new EventTarget(), health: vi.fn(), remote: false }))
 vi.mock('./live-workspace-source', () => ({ LiveWorkspaceSource: class {
@@ -22,25 +27,33 @@ function delayedHealth() {
   return { promise, resolve }
 }
 
-function mount(indexError?: string) {
+function mount(indexError?: string, client = new QueryClient(), extra?: ReactNode) {
   vi.useFakeTimers()
   wire.source = new EventTarget()
-  const client = new QueryClient()
   render(
     <QueryClientProvider client={client}>
       <GlobalEventsProvider>
         <HostOfflineBanner />
         <HostIndexStatusStrip entries={[]} error={indexError} />
+        {extra}
       </GlobalEventsProvider>
     </QueryClientProvider>,
   )
   return client
 }
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const network = (state: 'online' | 'offline') => act(async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(state === 'online')
+  window.dispatchEvent(new Event(state))
+  await vi.advanceTimersByTimeAsync(0)
+})
 const warning = () => screen.queryByText(/Connection to Squawk lost/)
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
+  resetHostContextForTests()
+  resetHostConnectionForTests()
   vi.useRealTimers()
   wire.health.mockReset()
   wire.remote = false
@@ -135,4 +148,172 @@ it('suppresses a failed global host index during server loss but keeps independe
   await advance(3_000)
   expect(warning()).toBeNull()
   expect(screen.getByText(/502 Bad Gateway/)).toBeTruthy()
+})
+
+it('stays live while the browser is offline and the server still answers', async () => {
+  wire.health.mockResolvedValue({ version: '1' })
+  const client = mount()
+  const scope = { kind: 'workspace' } as const
+  client.setQueryData(activityQueryKey(scope), { projects: [] })
+  await network('offline')
+  expect(wire.health).toHaveBeenCalledOnce()
+  expect(warning()).toBeNull()
+  expect(activityAwaitingAnswer(client, scope)).toBe(false)
+  // The server can still stop later, with no further network event.
+  wire.health.mockRejectedValue(new TypeError('network'))
+  await advance(20_000)
+  expect(warning()).toBeTruthy()
+  expect(activityAwaitingAnswer(client, scope)).toBe(true)
+})
+
+it('names the offline browser and reconciles once when it is online again', async () => {
+  wire.health.mockRejectedValue(new TypeError('network'))
+  mount()
+  const reconciled = vi.fn()
+  const release = onLiveReconcile(reconciled)
+  await network('offline')
+  expect(warning()?.parentElement?.textContent).toContain('Your browser is offline.')
+  await advance(3_000)
+  expect(warning()).toBeTruthy()
+  expect(reconciled).not.toHaveBeenCalled()
+  wire.health.mockResolvedValue({ version: '1' })
+  await network('online')
+  expect(warning()).toBeNull()
+  await advance(30_000)
+  expect(reconciled).toHaveBeenCalledOnce()
+  release()
+})
+
+it('checks at once when the page starts in an offline browser', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  wire.health.mockRejectedValue(new TypeError('network'))
+  mount()
+  await advance(0)
+  expect(screen.getByText(/Your browser is offline/)).toBeTruthy()
+})
+
+it('runs one read for repeated events and ignores a read from before the change', async () => {
+  const before = delayedHealth()
+  const during = delayedHealth()
+  wire.health.mockReturnValueOnce(before.promise).mockReturnValueOnce(during.promise)
+  mount()
+  wire.source.dispatchEvent(new Event('error'))
+  await network('offline')
+  await network('offline')
+  wire.source.dispatchEvent(new Event('error'))
+  expect(wire.health).toHaveBeenCalledTimes(2)
+  before.resolve({ version: '1' })
+  await advance(4_999)
+  expect(warning()).toBeNull()
+  // The repeated event did not move the deadline of the read.
+  await advance(1)
+  expect(warning()).toBeTruthy()
+  during.resolve({ version: '1' })
+  await advance(0)
+  expect(warning()).toBeTruthy()
+})
+
+it('waits for the page to show before it reads after a network change', async () => {
+  wire.health.mockRejectedValue(new TypeError('network'))
+  mount()
+  window.dispatchEvent(new Event('pagehide'))
+  await network('offline')
+  await advance(30_000)
+  expect(wire.health).not.toHaveBeenCalled()
+  window.dispatchEvent(new Event('pageshow'))
+  await advance(0)
+  expect(warning()).toBeTruthy()
+  cleanup()
+  wire.health.mockClear()
+  await network('online')
+  expect(wire.health).not.toHaveBeenCalled()
+})
+
+/** A read, a send and a draft, as a page has them. */
+function page() {
+  const read = vi.fn(async () => 'fresh')
+  const send = vi.fn(async (_text: string) => 'sent')
+  let start!: () => void
+  function Page() {
+    const query = useQuery({ queryKey: ['page-read'], queryFn: read, staleTime: 0 })
+    const mutation = useMutation({ mutationFn: send })
+    start = () => mutation.mutate('hello')
+    return <><output>{`${query.fetchStatus} ${mutation.isPaused ? 'held' : mutation.status}`}</output><textarea /></>
+  }
+  const client = createQueryClient()
+  const refresh = () => act(async () => {
+    void client.invalidateQueries({ queryKey: ['page-read'] })
+    start()
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox')
+  return { read, send, client, refresh, field, node: <Page />, state: () => screen.getByRole('status').textContent }
+}
+
+it('holds a read and a send until the server answers the offline browser, then runs each once', async () => {
+  const held = delayedHealth()
+  wire.health.mockReturnValue(held.promise)
+  const { node, client, read, send, refresh, field, state } = page()
+  mount(undefined, client, node)
+  await advance(0)
+  field().value = 'My draft'
+  await network('offline')
+  read.mockClear()
+  await refresh()
+  expect(state()).toBe('paused held')
+  expect(send).not.toHaveBeenCalled()
+  held.resolve({ version: '1' })
+  await advance(0)
+  expect(state()).toBe('idle success')
+  expect(read).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledOnce()
+  // A new event needs a new answer. The online event then must not repeat the send.
+  wire.health.mockRejectedValue(new TypeError('network'))
+  await network('offline')
+  expect(onlineManager.isOnline()).toBe(false)
+  expect(warning()).toBeTruthy()
+  wire.health.mockResolvedValue({ version: '1' })
+  await network('online')
+  await advance(30_000)
+  expect(warning()).toBeNull()
+  expect(send).toHaveBeenCalledOnce()
+  expect(field().value).toBe('My draft')
+})
+
+it('drops a confirmed answer on loss, on hide and on unmount', async () => {
+  wire.health.mockResolvedValue({ version: '1' })
+  mount(undefined, createQueryClient())
+  await network('offline')
+  expect(onlineManager.isOnline()).toBe(true)
+  wire.health.mockRejectedValue(new TypeError('network'))
+  await advance(20_000)
+  expect(onlineManager.isOnline()).toBe(false)
+  // Recovery with no online event: the server itself came back.
+  wire.health.mockResolvedValue({ version: '1' })
+  await advance(3_000)
+  expect(warning()).toBeNull()
+  expect(onlineManager.isOnline()).toBe(true)
+  window.dispatchEvent(new Event('pagehide'))
+  expect(onlineManager.isOnline()).toBe(false)
+  window.dispatchEvent(new Event('pageshow'))
+  await advance(0)
+  expect(onlineManager.isOnline()).toBe(true)
+  cleanup()
+  expect(onlineManager.isOnline()).toBe(false)
+})
+
+it('keeps reads of a disconnected host paused although the main server answers', async () => {
+  initHostContext({ pathname: '/h/remote/' })
+  wire.health.mockResolvedValue({ version: '1' })
+  const { node, client, read, refresh, state } = page()
+  mount(undefined, client, node)
+  await advance(0)
+  act(() => reportHostGatewayError('remote', 'host-paused'))
+  await network('offline')
+  read.mockClear()
+  await refresh()
+  expect(state()).toContain('paused')
+  expect(read).not.toHaveBeenCalled()
+  await act(async () => { reportHostConnected('remote'); await vi.advanceTimersByTimeAsync(0) })
+  expect(read).toHaveBeenCalledOnce()
 })
