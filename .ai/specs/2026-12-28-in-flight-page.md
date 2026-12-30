@@ -85,6 +85,7 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 - **Order:** running tasks with no output for a minute or more are first, the quietest on top. The others follow in the order they started, and their time is "now". So rows do not jump with each output. Holding tasks: the one that waits longest first. When the start of the wait is not known, the finish time counts for a finished parent, the creation time for a queued task, and else the time of the last output.
 - Above 12 tasks a row is one line.
 - From ten minutes without output the time is bold for a running task only. The time of a holding task is never bold.
+- The header has no actions. The project switch in the bar changes the project and stays on In flight, and **New task** is in the bar. With no task on the page, the empty state offers **New task** and **View finished** (hearsay-tools/squawk#6279).
 - Search and the filters of today stay over the list, as chips. They narrow the scope too. They never change the heading or the count.
 - Tasks of other hosts come last under "On other hosts", with their state and no stage. They are not on the scope and cannot be selected. A click on such a row opens the task on its host, as today. `Tab` reaches it, and `Enter` then opens the task on its host.
 

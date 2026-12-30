@@ -169,11 +169,12 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - The second group is **Unread results**: the other projects with an unread failed or finished result. Projects with a failure are first, the oldest failure first. Its heading has the cross, the check or both, for the outcomes in the group. A row opens the project's Hangar.
 - A project can be in both groups. A row there has only the counts of its group, and names its host in its second line. A project whose host does not send the time is last in its part.
 - Every project follows, grouped by host, also one that a group above lists. "This server" is first, then saved hosts in their order. A host header shows its state.
-- **All projects** is the last row of each server's group. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
+- **All projects** is the last row of each server's group. It keeps the station too, and opens Tower from Intake and from every page that is not a station. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
-- Choosing a project under its host goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today, and opens its Tower.
+- Choosing a project under its host from a station opens the same station of that project (`stationPathIn`), without the search and filters. An issue or pull request page counts as Intake. From Intake, a project without GitHub opens Tower. From any other page, such as a thread or a Ground page, the row goes to `projectSwitchTarget`: the last page of that project. The command palette has the same rule.
+- A project on another host is a full page load, as today. It keeps the station by the same rule. From any other page it opens its Tower.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** and **Unread results** groups have their own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the control that opened the panel: the project name, the counts chip or the host chip. When that control is gone, focus goes to the project name.
@@ -355,7 +356,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D21 | The reading column | At 1440 px with the task list open, the reading column keeps 820 px beside the facts. Beside an open decision the text keeps 692 px ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). |
 | D22 | Parts of slice 1 | Seven parts, the phone before the desktop and the removal last (Plan). Each stays small enough to review. The bar is not drawn in a dev build first: the unit tests cover it before it is mounted. |
 | D23 | Manage hosts | The row stays and opens the guide: the hosts section of `docs/remote-access.md`, in a new tab. The owner chose it on 2026-12-25. |
-| D24 | New task in the bar | Neutral, on the desktop and the phone: gold in the bar means only that a task needs the user. The primary button elsewhere does not change. The owner chose it on 2026-12-25. |
+| D24 | New task in the bar | Neutral, on the desktop and the phone: gold in the bar means only that a task needs the user. In flight and Hangar have no New task in their headers: the bar has the one button. Their empty states keep the primary button. The owner chose the neutral button on 2026-12-25 and one button for each page on 2026-12-30 (hearsay-tools/squawk#6279). |
 
 ## Case tables
 

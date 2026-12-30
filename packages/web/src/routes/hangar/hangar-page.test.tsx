@@ -765,7 +765,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await note()
     const href = (label: string) => screen.getByRole('link', { name: label }).getAttribute('href')
     expect(href('Open task')).toBe('/p/acme/tasks/bad')
-    expect(href('New task')).toBe('/p/acme/new')
+    expect(screen.queryByRole('link', { name: 'New task' })).toBeNull()
     expect(href(name === 'project' ? 'Start another task' : 'Start a task')).toBe('/p/acme/new')
   })
 

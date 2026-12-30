@@ -7,7 +7,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { githubRepoBase } from '@/lib/tasks-table'
 import { useCockpitScreens, useSettingsSections, useNavigationItems } from '@/lib/capabilities'
 import { readStoredProjectLocation } from '@/lib/last-location'
-import { pathnameProjectId } from '@/lib/project-router'
+import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import {
   projectSwitchTarget,
@@ -16,6 +16,7 @@ import {
   switchToProject,
   type ProjectSwitchTarget,
 } from '@/lib/project-switch'
+import { stationOfPathname, stationPathIn } from '@/lib/station-model'
 
 /** Tells the app-lifetime switch controller where the router is now. Layout effect: a location
  *  change must cancel a pending switch before any later click can run. */
@@ -29,7 +30,8 @@ export function useSwitchHost(): void {
 
 /**
  * The one behind every "switch to project X" control (the rail, expanded and collapsed, and the
- * ⌘K Projects group): X's remembered page, or X's home.
+ * ⌘K Projects group). From a station it opens the same station of X (`stationPathIn`); from any
+ * other page, X's remembered page, or X's home.
  *
  * `target` is synchronous and feeds a link's `href`. `go` is the click: it confirms an entity
  * page still exists before landing on it, and drops its navigation if the user went somewhere
@@ -55,26 +57,39 @@ export function useProjectSwitch(): {
     [registry, health],
   )
   useSwitchHost()
+  const navigate = useNavigate()
   const { pathname, search, hash } = useLocation()
   const currentProjectId = pathnameProjectId(pathname)
   const currentHref = `${pathname}${search}${hash}`
+  const station = stationOfPathname(pathname)
+  const stationHref = React.useCallback(
+    (projectId: string) => station && String(scopeTo(projectId, stationPathIn(station, registry?.projects.find((project) => project.id === projectId) ?? null))),
+    [registry, station],
+  )
 
   // The page you are on IS the current project's latest page. Storage lags it by one effect
   // (the controller files a page after the render that shows it), so the current mark and a
   // new-tab click on it read the location, never the store.
   const target = React.useCallback(
-    (projectId: string): ProjectSwitchTarget =>
-      projectId === currentProjectId
-        ? { href: currentHref, verify: false }
-        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, screens, settings, navigation, listForDetail }),
-    [registry, matchRoute, screens, settings, navigation, listForDetail, currentProjectId, currentHref],
+    (projectId: string): ProjectSwitchTarget => {
+      const href = projectId === currentProjectId ? currentHref : stationHref(projectId)
+      return href !== null
+        ? { href, verify: false }
+        : projectSwitchTarget(projectId, readStoredProjectLocation(projectId), { registry, matchRoute, screens, settings, navigation, listForDetail })
+    },
+    [registry, matchRoute, screens, settings, navigation, listForDetail, currentProjectId, currentHref, stationHref],
   )
   const go = React.useCallback(
     async (projectId: string) => {
       if (projectId === currentProjectId) return supersedeProjectSwitch()
+      const href = stationHref(projectId)
+      if (href !== null) {
+        supersedeProjectSwitch()
+        return navigate(href)
+      }
       await switchToProject(projectId, readStoredProjectLocation(projectId), { registry, repoBaseOf, matchRoute, screens, settings, navigation, listForDetail })
     },
-    [registry, repoBaseOf, matchRoute, screens, settings, navigation, listForDetail, currentProjectId],
+    [registry, repoBaseOf, matchRoute, screens, settings, navigation, listForDetail, currentProjectId, stationHref, navigate],
   )
   return { target, go }
 }

@@ -221,7 +221,7 @@ it('boots, answers health and tools, completes a task and gates every Activity a
 
       // 4. The list survives feature removal, with an explicit notice and zero Activity traffic.
       for (const path of ['/working', `/p/${project}/working`]) {
-        const ready = `location.pathname === ${JSON.stringify(path)} && document.querySelector('[data-slot="flight-scope"]') !== null`
+        const ready = `location.pathname === ${JSON.stringify(path)} && document.querySelector('[data-slot="flight-row"]') !== null`
         const traffic = await observeActivityTraffic(`${base}${path}`, ready)
         if (activity) {
           // Positive controls: the same probes see the view's HTTP read and its topic subscription.

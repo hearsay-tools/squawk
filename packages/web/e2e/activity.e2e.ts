@@ -11,7 +11,7 @@ import { createDeliveryControl } from '../../cezar/scripts/mock-delivery-control
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, waitForStatus } from './poll'
-import { chooseSelectOption } from './settings-control'
+import { openSwitchPanel, switchAllProjects, switchRow } from './desktop-bar.testkit'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
@@ -171,7 +171,6 @@ const list = '[data-slot="flight-list"]'
 const row = (id: string) => `[data-slot="flight-row"][data-run-id="${id}"]`
 const parent = row(parentId)
 const readyParent = `document.querySelector('${parent} [data-slot="flight-last"]')?.textContent === '1 worker'`
-const scope = '[data-slot="flight-scope"]'
 const count = `[data-station="working"] [data-slot="station-count"]`
 
 /** Measure all rows, not just the visible ones. Long titles can truncate; a stage or age must fit. */
@@ -273,9 +272,12 @@ describe('In flight', () => {
     browser.waitForFunction(readyParent)
     expect(browser.text(`${parent} [data-slot="flight-detail"]`)).toBeTruthy()
     expect(browser.text(`${parent} [data-slot="flight-last"]`)).toBe('1 worker')
-    chooseSelectOption(browser, scope, project)
+    // The project switch keeps the station, and the search of the old scope goes.
+    openSwitchPanel(browser)
+    browser.click(`${switchRow(project)} a`)
     browser.waitForFunction(`document.querySelector('[data-route="working"]') && ${readyParent} && location.pathname === '/p/${project}/working'`)
-    chooseSelectOption(browser, scope, '')
+    openSwitchPanel(browser)
+    browser.click(`${switchAllProjects()} a`)
     browser.waitForFunction(`document.querySelector('[data-route="global-working"]') && ${readyParent} && location.pathname === '/working'`)
     settleVisual(browser, list)
     const heading = '[data-route="global-working"] h1'
