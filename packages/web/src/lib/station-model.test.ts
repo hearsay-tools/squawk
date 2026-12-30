@@ -172,7 +172,7 @@ describe('where the user is', () => {
 })
 
 describe('the elsewhere chip', () => {
-  const signal = (over: Partial<ProjectSignal> = {}): ProjectSignal => ({ needsYou: 0, failedUnread: 0, inMotion: 5, finishedUnread: 5, ...over })
+  const signal = (over: Partial<ProjectSignal> = {}): ProjectSignal => ({ needsYou: 0, failedUnread: 0, inMotion: 5, finishedUnread: 0, ...over })
   const nav = (projects: Record<string, ProjectSignal>, hosts: Record<string, ProjectSignal> = {}): MobileProjectNav => ({
     projects: Object.keys(projects).map((id) => makeProject(id)),
     signals: new Map(Object.entries(projects)),
@@ -183,15 +183,15 @@ describe('the elsewhere chip', () => {
     },
   })
 
-  it('counts the tasks and the failed results of every other project and host', () => {
-    const data = nav({ here: signal({ needsYou: 7, failedUnread: 7 }), there: signal({ needsYou: 1 }) }, { alpha: signal({ needsYou: 1, failedUnread: 1 }) })
-    expect(elsewhereSignal(data, 'here')).toEqual({ needsYou: 2, failedUnread: 1 })
+  it('counts the tasks and the unread results of every other project and host', () => {
+    const data = nav({ here: signal({ needsYou: 7, failedUnread: 7 }), there: signal({ needsYou: 1, finishedUnread: 3 }) }, { alpha: signal({ needsYou: 1, failedUnread: 1, finishedUnread: 1 }) })
+    expect(elsewhereSignal(data, 'here')).toEqual({ needsYou: 2, failedUnread: 1, finishedUnread: 4 })
   })
 
   it('counts a task with two decisions once', () => {
     const runs = [asks('one', ago(20), { openCards: [card('pr', ago(3))] })]
     expect(needsYouDecisionCount(runs)).toBe(2)
-    expect(elsewhereSignal(nav({ here: signal(), there: projectSignal(runs) }), 'here')).toEqual({ needsYou: 1, failedUnread: 0 })
+    expect(elsewhereSignal(nav({ here: signal(), there: projectSignal(runs) }), 'here')).toEqual({ needsYou: 1, failedUnread: 0, finishedUnread: 0 })
   })
 
   it('is absent when nothing elsewhere needs the user, and while activity is unknown', () => {
@@ -201,13 +201,15 @@ describe('the elsewhere chip', () => {
   })
 
   it('counts the other hosts only on All projects', () => {
-    expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 0 })
+    expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 0, finishedUnread: 0 })
     expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal() }), null)).toBeNull()
   })
 
   it.each([
-    [{ needsYou: 2, failedUnread: 0 }, 'in other projects', '2 tasks in other projects need you'],
-    [{ needsYou: 1, failedUnread: 2 }, 'on other hosts', '1 task on other hosts needs you, 2 failed results unread on other hosts'],
+    [{ needsYou: 2, failedUnread: 0, finishedUnread: 0 }, 'in other projects', '2 tasks in other projects need you'],
+    [{ needsYou: 1, failedUnread: 2, finishedUnread: 0 }, 'on other hosts', '1 task on other hosts needs you, 2 failed results unread on other hosts'],
+    [{ needsYou: 0, failedUnread: 1, finishedUnread: 1 }, 'in other projects', '1 failed, 1 finished results unread in other projects'],
+    [{ needsYou: 0, failedUnread: 0, finishedUnread: 1 }, 'in other projects', '1 finished result unread in other projects'],
   ] as const)('names its unit in words', (value, where, words) => {
     expect(elsewhereWords(value, where)).toBe(words)
   })

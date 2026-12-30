@@ -292,13 +292,16 @@ describe.each(SHEETS)('the $name sheet', ({ name, button, sheet, first }) => {
 })
 
 describe('the project switch sheet', () => {
+  /** The rows under This server, without the groups above it. */
+  const underHost = () => within(openSwitch().getByRole('region', { name: 'This server' }))
+
   it('opens a project, and a verified one through the shell', async () => {
     const onSwitchProject = vi.fn()
     show('/p/x/working', { projectSwitch: { projectTarget: (id) => ({ href: `/p/${id}/working`, verify: id === 'beta' }), onSwitchProject } })
-    fireEvent.click(openSwitch().getByRole('link', { name: /beta/ }))
+    fireEvent.click(underHost().getByRole('link', { name: /beta/ }))
     expect([onSwitchProject.mock.calls, path()]).toEqual([[['beta']], '/p/x/working'])
     await waitFor(() => expect(slot('project-switch-sheet')).toBeNull())
-    fireEvent.click(openSwitch().getByRole('link', { name: /alpha/ }))
+    fireEvent.click(underHost().getByRole('link', { name: /alpha/ }))
     expect(path()).toBe('/p/alpha/working')
     await waitFor(() => expect(slot('project-switch-sheet')).toBeNull())
   })
@@ -306,7 +309,7 @@ describe('the project switch sheet', () => {
   it('is the way to every project and host, All projects, Add project and the menu of the open project', async () => {
     show()
     const sheet = openSwitch()
-    expect([...document.querySelectorAll('[data-slot="switch-project"]')].map((row) => row.getAttribute('data-project-id')).sort()).toEqual(['alpha', 'beta', 'far', 'x'])
+    expect([...document.querySelectorAll('[data-slot="switch-host"] [data-slot="switch-project"]')].map((row) => row.getAttribute('data-project-id')).sort()).toEqual(['alpha', 'beta', 'far', 'x'])
     expect(sheet.getAllByRole('link', { name: /^All projects/ }).map((link) => link.getAttribute('href'))).toEqual(['/needs-you', '/h/h1/needs-you'])
     expect(sheet.getByRole('button', { name: 'Add project' })).toBeTruthy()
     fireEvent.pointerDown(sheet.getByRole('button', { name: 'Project menu' }), { button: 0, ctrlKey: false })
