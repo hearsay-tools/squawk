@@ -16,7 +16,7 @@ import {
 } from 'react-router'
 
 
-import { useHealth, useProjects } from './api/queries'
+import { isProjectListUnavailable, useHealth, useProjects } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
 import { rememberedPageAvailability, useCockpitScreens, useSettingsSections, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
@@ -162,8 +162,8 @@ function ScopeResolving() {
  *    cache for the whole routed subtree (`<Outlet />`).
  *
  * When `/api/projects` itself errors (server unreachable), the gate mounts the scope anyway:
- * known-ness cannot be verified, and the routed views' own error states are the honest surface
- * for an unreachable server — a permanent "Loading…" here would not be.
+ * known-ness cannot be verified, and the shell says that the list is unavailable. The scope stays
+ * mounted while the list is read again, so a retry does not discard what the page holds.
  */
 function defaultProjectAliasElement(
   projects: ReturnType<typeof useProjects>,
@@ -173,7 +173,7 @@ function defaultProjectAliasElement(
   const boot =
     projects.data !== undefined
       ? projects.data.bootProject
-      : (projects.isError ? health.data?.bootProject : undefined)
+      : (isProjectListUnavailable(projects) ? health.data?.bootProject : undefined)
   if (typeof boot === 'string') {
     const rest = location.pathname.replace(/^\/p\/default(?=\/|$)/, '')
     return (
@@ -189,7 +189,7 @@ function defaultProjectAliasElement(
     }
     return <NoProjectsRoute />
   }
-  return projects.isError ? undefined : <ScopeResolving />
+  return isProjectListUnavailable(projects) ? undefined : <ScopeResolving />
 }
 
 function ProjectScopeRoute() {
@@ -208,7 +208,7 @@ function ProjectScopeRoute() {
       (projects.data.bootProject !== null && projects.data.bootProject === projectId) ||
       projects.data.projects.some((project) => project.id === projectId)
     if (!known) return <UnknownProjectRoute projectId={projectId} registry={projects.data} />
-  } else if (!projects.isError) {
+  } else if (!isProjectListUnavailable(projects)) {
     return <ScopeResolving />
   }
 

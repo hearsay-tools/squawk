@@ -10,6 +10,7 @@ import { seedRuns } from './seed-runs'
 import { clickInView, waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
+import { withFiniteLive } from './finite-live'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { SHOWN_URL, searchShown } from './route-shown'
@@ -703,6 +704,32 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(facts).toEqual({ listVisible: true, fullWidth: true, overflow: false })
   }, 90_000)
 
+  it('restores Intake and the filters with one Retry after the project list failed, without a reload', () => {
+    withSession('project-list', DESKTOP, (target) => {
+      const retry = '[data-slot="project-list-banner"] button'
+      const listRoute = '**/api/v1/projects'
+      const readsJs = `performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname === '/api/v1/projects').length`
+      const reads = () => target.waitForStable<number>(`window.__cezIdle ? ${readsJs} : null`, { holdMs: 1_000 })
+      route(target)
+      target.abortRoute(listRoute)
+      target.goto(`${base}${scoped('/github?filter=has-task')}`)
+      target.waitForFunction(`document.querySelector('${retry}')?.disabled === false`)
+      expect(target.count(station('github'))).toBe(0)
+      const failed = reads()
+      target.evaluate(`window.__sameDocument = true`)
+
+      target.click(retry)
+      expect(target.waitForStable<number>(`document.querySelector('${retry}')?.disabled === false ? ${readsJs} : null`, { holdMs: 1_000, matcher: (count) => count > failed })).toBe(failed + 1)
+      target.unroute(listRoute)
+      target.click(retry)
+      target.waitForFunction(`document.querySelector('${retry}') === null && document.querySelector('${station('github')}') !== null`)
+      expect(target.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
+      expect(target.waitForValue(rowNumbersJs, sameJson([101, 103]))).toEqual([101, 103])
+      expect(reads()).toBe(failed + 2)
+      expect(target.evaluate(`window.__sameDocument`)).toBe(true)
+    })
+  }, 90_000)
+
   it('leaves the other phone views on their own screens', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/finished')}`)
@@ -712,5 +739,49 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     browser.goto(`${base}/settings/global/appearance`)
     browser.waitForFunction(`document.querySelector('[data-route="settings-global-appearance"]') !== null`)
     expect(browser.count(PILLS)).toBe(0)
+  }, 90_000)
+})
+
+describe('New task page while the project list is unavailable (hearsay-tools/squawk#6115)', () => {
+  it('locks the default draft while the project list is read, and keeps its text', async () => {
+    const prompt = 'textarea[aria-label="Describe a task for the agent"]'
+    const retry = '[data-slot="project-list-banner"] button'
+    const draftJs = `(() => {
+      const field = document.querySelector('${prompt}')
+      return { same: field === window.__field, text: field.value, readOnly: field.readOnly,
+        reason: document.body.innerText.includes('Reading the project list. You can edit again if it fails.') }
+    })()`
+    const locked = { same: true, text: 'Typed before', readOnly: true, reason: true }
+    // Nobody names the start project: health does not answer, and the test answers for the list.
+    const setup = `const send = globalThis.fetch;
+      const fail = () => Promise.reject(new TypeError('Failed to fetch'));
+      globalThis.__hold = false;
+      globalThis.fetch = (input, init) => {
+        const path = new URL(input.url ?? input, location.href).pathname;
+        if (path !== '/api/v1/health' && path !== '/api/v1/projects') return send(input, init);
+        if (path === '/api/v1/health' || !globalThis.__hold) return fail();
+        return new Promise((resolve) => { globalThis.__answer = resolve }).then((ok) => ok ? send(input, init) : fail());
+      };`
+    browser.setViewport(DESKTOP.width, DESKTOP.height)
+    await withFiniteLive(browser, () => {
+      browser.goto(`${base}/p/default/new`)
+      browser.waitForFunction(`document.querySelector('${retry}')?.disabled === false && document.querySelector('${prompt}')?.disabled === false`)
+      browser.fill(prompt, 'Typed before')
+      browser.evaluate(`window.__field = document.querySelector('${prompt}'); window.__hold = true`)
+      browser.click(retry)
+      expect(browser.waitForValue(draftJs, sameJson(locked))).toEqual(locked)
+      browser.screenshot(`${artifactsDir}/default-draft-locked.png`, { viewport: true })
+
+      browser.evaluate(`window.__answer(false)`)
+      const open = { ...locked, readOnly: false, reason: false }
+      expect(browser.waitForValue(draftJs, sameJson(open))).toEqual(open)
+
+      browser.click(retry)
+      expect(browser.waitForValue(draftJs, sameJson(locked))).toEqual(locked)
+      browser.evaluate(`window.__answer(true)`)
+      browser.waitForFunction(`location.pathname === '${scoped('/new')}' && document.querySelector('${retry}') === null`)
+      expect(browser.evaluate(`JSON.parse(localStorage.getItem('cez-new-task-draft:default')).text`)).toBe('Typed before')
+      browser.evaluate(`localStorage.removeItem('cez-new-task-draft:default')`)
+    }, setup)
   }, 90_000)
 })

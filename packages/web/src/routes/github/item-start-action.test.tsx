@@ -92,7 +92,7 @@ describe('Start task', () => {
   it('waits for the list of tasks and says so', () => {
     draw('unknown')
     expect(startButton()!.disabled).toBe(true)
-    expect(startButton()!.title).toBe('Waits for the tasks of this project. If the read fails, use Retry reading tasks.')
+    expect(startButton()!.title).toBe('Waits for the tasks of this project. If a read fails, use Retry or Retry reading tasks.')
   })
 })
 

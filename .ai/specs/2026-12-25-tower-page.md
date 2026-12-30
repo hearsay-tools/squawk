@@ -182,6 +182,7 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 | None | None | No | Calm |
 | None | Some | No | Calm |
 | Any | Any | Yes | The warning with Retry, then what is known; never "No action needed" |
+| Any | Any | The project list is unavailable | On a project page, the notice of the shell with its one Retry, then what is known; never "No action needed" |
 
 ## Removed rule text
 

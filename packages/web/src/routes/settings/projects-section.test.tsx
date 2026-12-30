@@ -1,12 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, ProjectsResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
@@ -757,4 +758,28 @@ describe('Global settings → Projects', () => {
     expect(open.textContent).toBe('Open')
     expect(remove.dataset.buttonSize).toBe(open.dataset.buttonSize)
   })
+})
+
+it('offers one Retry for an unavailable project list, and keeps a known list when a later read fails', async () => {
+  const api = serve()
+  const answer = vi.fn(() => jsonResponse({ error: 'Unavailable' }, 403))
+  api.prepend({ method: 'GET', path: '/api/v1/projects', respond: () => answer() })
+  const client = createQueryClient()
+  client.setQueryData(queryKeys.health, { bootProject: 'cezar' })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/settings/global/projects']}><AppRoutes /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  const failed = answer.mock.calls.length
+  answer.mockImplementation(() => jsonResponse({ projects: PROJECTS, bootProject: 'cezar', projectsDir: '~/squawk/projects' }))
+  fireEvent.click(retry)
+  await waitFor(() => expect(rows()).toHaveLength(PROJECTS.length))
+  expect(answer).toHaveBeenCalledTimes(failed + 1)
+
+  answer.mockImplementation(() => jsonResponse({ error: 'Unavailable' }, 403))
+  await deliverQueries(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
+  expect(client.getQueryState(workspaceQueryKeys.projects)?.status).toBe('error')
+  expect(rows()).toHaveLength(PROJECTS.length)
 })

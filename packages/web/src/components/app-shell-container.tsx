@@ -20,6 +20,7 @@ import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
+import { ProjectListBanner } from '@/components/project-list-banner'
 import { SavedWebhooksBanner } from '@/components/saved-webhooks-banner'
 import { SkippedPluginsBanner } from '@/components/skipped-plugins-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -334,7 +335,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
           hasProjects={hasProjects}
           taskList={shellTaskList(sidebarProjectId, projectQueriesEnabled)}
           taskStation={openTask.station}
-          banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
+          banner={<><HostOfflineBanner /><ProjectListBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
           mobileProjects={switchProjects}
           workspaceCounts={workspaceCounts}
           toolsProblem={health.data ? toolsBlocker(health.data, runners.data) : null}
