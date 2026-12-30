@@ -50,7 +50,7 @@ export function ProjectGeneral() {
   if (isProjectListUnavailable(projects)) {
     return (
       <p data-slot="project-general-unavailable" className="text-[13px] text-muted-foreground">
-        These settings show when the project list is available.
+        The project details show when the project list is available.
       </p>
     )
   }

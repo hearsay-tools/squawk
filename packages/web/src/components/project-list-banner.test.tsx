@@ -159,6 +159,7 @@ it.each([
   const other = vi.fn(() => refused())
   api.prepend({ path: failing, respond: other })
   open(`/p/shop/${page}`)
+  await waitFor(() => expect(banner()).not.toBeNull())
   const notice = (await screen.findByText(text)).parentElement!
   expect(banner()!.contains(notice)).toBe(false)
   const reads = other.mock.calls.length
