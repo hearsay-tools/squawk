@@ -1,10 +1,10 @@
 import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 import { LIVE_PROTOCOL } from './live-protocol'
-import { configureLiveSession, resetLiveSession } from './live-coordinator'
+import { configureLiveSession, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
 import { useLiveRead } from './live-reads'
 import { queryKeys, useRunCommits, workspaceQueryKeys } from './queries'
 import { createQueryClient } from './query-client'
@@ -81,6 +81,42 @@ it.each(['pending', 'complete'])('a reader that mounts, or mounts again, during 
   await flush()
   await poll('late')
   expect(shown()).toContain('final')
+})
+
+it('keeps the newest read when a refresh follows a restore at once and an older poll answers last', async () => {
+  vi.stubGlobal('SharedWorker', Worker)
+  configureLiveSession({ bootProject: 'boot', apiBase: '' })
+  let reads = 0
+  setApiTransport(async (url) => Response.json(url.endsWith('/commits') ? commits(`read ${++reads}`) : { bootProject: 'boot', capabilities: {
+    localHandoff: true, automations: false, preview: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true,
+  } }))
+  // As the workspace stream does: a restore and a refresh both read the open tabs again.
+  onTestFinished(onLiveReconcile(() => client.invalidateQueries({ queryKey: queryKeys.runs.all })))
+  const view = renderHook(() => useRunCommits('r1', true), { wrapper })
+  await flush()
+  await poll('late')
+  await poll('poll before the page hides')
+  expect(shown()).toContain('poll before the page hides')
+  const before = Worker.last
+
+  act(() => { window.dispatchEvent(new Event('pagehide')) })
+  act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) })
+  await flush()
+  expect(Worker.last).not.toBe(before) // joined the shared worker again
+  await act(async () => { await resyncLive() })
+  await flush()
+  const newest = `read ${reads}`
+  expect(reads).toBe(3)
+  await poll('late')
+  expect(shown()).toContain(newest)
+
+  view.unmount()
+  renderHook(() => useRunCommits('r1', true), { wrapper })
+  await flush()
+  await poll('late')
+  expect(shown()).toContain(newest)
+  await poll('next poll')
+  expect(shown()).toContain('next poll')
 })
 
 it('a poll that starts after a failed local read restores the list', async () => {
