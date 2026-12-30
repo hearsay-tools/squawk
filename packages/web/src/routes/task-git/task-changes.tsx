@@ -6,11 +6,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { useParams } from 'react-router'
 
 import { useChangesReadError } from '@/api/changes-read-error'
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, useHealth, useProjectForge, useRepo, useRun, useRunChanges } from '@/api/queries'
+import { queryKeys, useHealth, useProjectForge, useRepo, useRunChanges } from '@/api/queries'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -30,7 +29,7 @@ import { showsReviewGate } from '../task-thread/review-gate'
 import { ChangesTree } from './changes-tree'
 import { CommitDialog } from './commit-dialog'
 import { buildFileTree, type TreeDir } from './file-tree'
-import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
+import { GitTabRun } from './git-tab-run'
 import { GitToolbar } from './git-toolbar'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
@@ -55,14 +54,8 @@ function useChangesDiff(run: ApiRun) {
  * has no honest room for a second column.
  */
 export function TaskChangesRoute() {
-  const { id } = useParams<{ id: string }>()
-  const run = useRun(id)
-
-  const error = useChangesReadError(queryKeys.runs.detail(id ?? ''), run.error, run.data !== undefined)
-  if (error) return <GitTabLoadError tab="changes" error={error} />
-  if (!run.data) return <GitTabLoading tab="changes" />
   // One view per task: its line-note drafts and view toggles never carry over to another task.
-  return <ChangesView key={run.data.id} run={run.data} />
+  return <GitTabRun>{run => <ChangesView key={run.id} run={run} />}</GitTabRun>
 }
 
 /**

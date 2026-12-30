@@ -402,10 +402,10 @@ export function createLiveCoordinator() {
         if (subscriptions.size) { sync(); return }
         stop(); unwatch()
       }
-      // A local Changes read fences just this consumer. Replace the object too:
+      // A local Changes or Commits read fences just this consumer. Replace the object too:
       // finite cycles hold it directly. Keep the path, timer and run epoch intact.
       release.rotateChanges = (value: NonNullable<LiveHandlers['value']>) => {
-        if (disposed || current.released || demand.kind !== 'read' || !/^[^?]+\/changes(?:\?|$)/.test(demand.path)) return
+        if (disposed || current.released || demand.kind !== 'read' || !/^[^?]+\/(?:changes|commits)(?:\?|$)/.test(demand.path)) return
         retire()
         current = createEntry({ ...initial, value })
         sync()

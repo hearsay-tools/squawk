@@ -12,7 +12,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts, refreshMainHostQueries } from './global-host-events'
-import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, refreshPendingProjects, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, refreshPendingProjects, refreshReadsBeforeAttachment, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -627,6 +627,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
     const runListBatcher = createRunListBatcher(queryClient)
     const relationshipsRefresher = createRelationshipsRefresher(queryClient)
     let attachmentNeedsReconcile = false
+    let everAttached = false
     let reopenTimer: ReturnType<typeof setTimeout> | undefined
     let everOpened = false
     let disposed = false
@@ -748,9 +749,15 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             // snapshots taken in that gap, without touching never-requested list keys.
             attachmentNeedsReconcile = false
             void refreshNewTaskOptions(queryClient)
-            refreshPendingProjects(queryClient)
+            const firstAttachment = !everAttached
+            everAttached = true
+            if (!firstAttachment) refreshPendingProjects(queryClient)
             // A `hosts-changed` in that gap went to nobody (hearsay-tools/squawk#5998).
-            trackSseReconcile(() => [...reconcileRunLists(queryClient), ...refreshMainHostQueries(queryClient)])
+            trackSseReconcile(() => [
+              ...reconcileRunLists(queryClient),
+              ...refreshMainHostQueries(queryClient),
+              firstAttachment ? refreshReadsBeforeAttachment(queryClient) : undefined,
+            ])
             setWorkspaceLive(true)
           }
           // The cross-project index first, and BEFORE the scope filter below — it is the one

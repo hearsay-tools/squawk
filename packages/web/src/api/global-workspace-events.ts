@@ -129,10 +129,31 @@ function invalidateCockpitItems(queryClient: QueryClient, payload: unknown): voi
 const isProjectsQuery = ({ queryKey }: { queryKey: readonly unknown[] }) =>
   workspaceQueryKeys.projects.every((part, index) => queryKey[index] === part)
 
+/** Commits and Changes poll only while the detail says that the task runs. A detail read again here
+ *  can end that poll, so they need their own last read. */
+const RUN_READS_BEFORE_ATTACHMENT = new Set<unknown>([
+  'detail', 'relationships', 'archived', 'cockpit-items', 'artifacts', 'commits', 'changes',
+])
+
 /**
- * Call when a stream has attached: details that arrived before it did were announced to nobody.
- * Only an answer with an entry that still waits for them is read again, so a normal boot reads
- * the registry once.
+ * Read again, once, what the page asked for before its stream first attached
+ * (hearsay-tools/squawk#6030): a change in that gap was announced to nobody. The run lists, the
+ * runs index, health and the host queries have their own refresh. A key without an active reader
+ * only goes stale, so its next reader fetches it.
+ */
+export function refreshReadsBeforeAttachment(client: QueryClient): Promise<void> {
+  const roots = [workspaceQueryKeys.providerStatus, workspaceQueryKeys.agentProfiles, workspaceQueryKeys.projects]
+  return invalidateWithColdCancel(client, ({ queryKey }) =>
+    roots.some(root => root.every((part, index) => queryKey[index] === part))
+    || (queryKey[1] === 'runs' && RUN_READS_BEFORE_ATTACHMENT.has(queryKey[2]))
+    || queryKey[1] === 'worktrees'
+    || (queryKey[1] === 'repo' && queryKey[2] === 'branches'))
+}
+
+/**
+ * Call when a stream has attached again: details that arrived before it did were announced to nobody.
+ * Only an answer with an entry that still waits for them is read again: the reconnect itself
+ * already read the registry.
  */
 export function refreshPendingProjects(queryClient: QueryClient): void {
   const query = queryClient.getQueryCache().find<ProjectsResponse>({ queryKey: workspaceQueryKeys.projects, exact: true })
