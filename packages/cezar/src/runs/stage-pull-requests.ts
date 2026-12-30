@@ -118,13 +118,16 @@ export function foldWaits(run: RunRecord, before: Readonly<RunRecord> | undefine
   latest: (fact: StagePr) => StagePr): StageHistory | undefined {
   const history = run.stageHistory;
   if (!repo || !run.pullRequests?.length) return history;
-  if (!waitInputsChanged(run, before)) return history;
+  const firstWrite = before !== undefined && !before.stageHistory;
+  if (!firstWrite && !waitInputsChanged(run, before)) return history;
   const remote = remoteOf(repo);
+  const created = run.pullRequests.filter(entry => ownCreated(entry, remote));
+  if (!created.length) return history;
   const waits = [...run.waits ?? [], ...run.lastWaits ?? []].filter(isPrWait);
   const prs = { ...history?.prs };
-  let dirty = false;
-  for (const entry of run.pullRequests) {
-    if (!ownCreated(entry, remote)) continue;
+  // An empty PR map also records that no saved wait matched this legacy task.
+  let dirty = firstWrite && !history;
+  for (const entry of created) {
     const key = stagePrKey(entry);
     const previous = prs[key];
     const stored = previous ?? prs[entry.number];
