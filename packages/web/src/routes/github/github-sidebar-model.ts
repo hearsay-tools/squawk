@@ -7,6 +7,7 @@ import {
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { GITHUB_PAGE_SIZE, githubSideExhausted } from '@/api/github-pages'
+import type { RepoBase } from '@/lib/github-repo-base'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 import { isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 
@@ -98,19 +99,8 @@ export const appLoginReason = (viewerLogin: string | undefined): string | null =
 const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
-/** Task URLs can predate a rename. Keep the remote alongside GitHub's current name. */
-export type GithubTaskRepo = string | readonly [current: string, remote: string] | { nameOnly: string } | undefined
-
-export function githubTaskRepo(base: string | undefined, repo: string | undefined): GithubTaskRepo {
-  if (!base || !repo) return base
-  try {
-    const remote = new URL(base)
-    if (remote.pathname.toLowerCase() === `/${repo.toLowerCase()}`) return base
-    return [`${remote.origin}/${repo}`, base]
-  } catch {
-    return base
-  }
-}
+/** `nameOnly`: the project has no address, so only owner/name can match. */
+export type GithubTaskRepo = RepoBase | { nameOnly: string } | undefined
 
 /**
  * Numbers of this repo's issues that a live task references: non-archived runs of THIS project,
@@ -137,9 +127,8 @@ function ownIssueNumbers(run: RunSummary, repo: GithubTaskRepo, projectId: strin
 
 function ownReferences(run: RunSummary, repo: GithubTaskRepo, projectId: string | undefined) {
   return taskReferences(run, undefined, projectId).filter(ref => {
-    if (typeof repo !== 'object') return isOwnRepoReference(ref, repo)
-    if ('nameOnly' in repo) return !ref.url || repoOfUrl(ref.url) === repo.nameOnly
-    return repo.some(base => isOwnRepoReference(ref, base))
+    if (typeof repo === 'object' && 'nameOnly' in repo) return !ref.url || repoOfUrl(ref.url) === repo.nameOnly
+    return isOwnRepoReference(ref, repo)
   })
 }
 

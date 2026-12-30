@@ -4,6 +4,7 @@ import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github
 import { describe, expect, it } from 'vitest'
 
 import type { GithubData, GithubItem, GithubSearchData, RunSummary } from '@open-mercato/cezar-api-client'
+import { withCurrentRepoName } from '@/lib/github-repo-base'
 
 import { parseGithubFilter } from './github-filter-names'
 import {
@@ -14,7 +15,6 @@ import {
   formatCount,
   githubFilterPath,
   githubListNarrows,
-  githubTaskRepo,
   issueNumbersWithTask,
   linkedIssueTasks,
   newestItemTasks,
@@ -178,10 +178,10 @@ describe('filterCounts', () => {
 
 it('keeps one project address unless GitHub reports a different name on that host', () => {
   const base = 'https://git.example.com:8443/Acme/Demo'
-  expect(githubTaskRepo(base, 'acme/demo')).toBe(base)
-  expect(githubTaskRepo(base, undefined)).toBe(base)
-  expect(githubTaskRepo(undefined, 'acme/demo')).toBeUndefined()
-  expect(githubTaskRepo(base, 'team/new')).toEqual(['https://git.example.com:8443/team/new', base])
+  expect(withCurrentRepoName(base, 'acme/demo')).toBe(base)
+  expect(withCurrentRepoName(base, undefined)).toBe(base)
+  expect(withCurrentRepoName(undefined, 'acme/demo')).toBeUndefined()
+  expect(withCurrentRepoName(base, 'team/new')).toEqual(['https://git.example.com:8443/team/new', base])
 })
 
 describe('newestItemTasks', () => {

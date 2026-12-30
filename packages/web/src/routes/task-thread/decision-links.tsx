@@ -1,7 +1,8 @@
 import { createContext, useContext, useRef, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import type { RepoBase } from '@/lib/github-repo-base'
 import { isOwnRepoReference, taskItemTabs } from '@/lib/tasks-table'
-import { useProjectRepoBase } from '@/api/queries'
+import { useTaskRepoBase } from '@/api/queries'
 import { useProjectPath } from '@/lib/project-router'
 import { worktreeRelative } from './file-links'
 import { DecisionPane } from './preview/decision-pane'
@@ -11,7 +12,7 @@ import { SplitWorkbenchContext, useSplitWorkbench } from './preview/preview-stat
 import { TaskLink } from './task-link'
 
 type Source =
-  | { type: 'pr'; number: number; url: string; repo: string | undefined }
+  | { type: 'pr'; number: number; url: string; repo: RepoBase | undefined }
   | { type: 'review'; path: string; changed: boolean | undefined; thread: string }
   | { type: 'internal'; href: string }
 
@@ -73,7 +74,8 @@ export function useEvidence(source: Source) {
 }
 
 export function DecisionPullRequest({ number, url, children }: { number: number; url: string; children: ReactNode }) {
-  const { click } = useEvidence({ type: 'pr', number, url, repo: useProjectRepoBase() })
+  const { repoBase } = useTaskRepoBase(useDecisionRun(), url)
+  const { click } = useEvidence({ type: 'pr', number, url, repo: repoBase })
   return click ? <span className="contents" onClickCapture={click}>{children}</span> : children
 }
 

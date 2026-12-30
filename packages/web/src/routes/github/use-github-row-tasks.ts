@@ -4,12 +4,13 @@ import type { GithubItem, RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjectRepoAddress } from '@/api/queries-workspace'
 import { useQueryScope } from '@/api/project-scope-context'
 import { useProjectRunsForStart } from '@/api/project-runs'
+import { withCurrentRepoName } from '@/lib/github-repo-base'
 import { newTaskContentKey, useNewTaskContent, type StartedTask } from '@/lib/new-task-content'
 import { newTaskDraftId } from '@/lib/new-task-item'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 import { isFinishedOrArchived, isOwnedWorker } from '@/lib/task-groups'
 
-import { githubTaskRepo, newestItemTasks, preferredTask, type GithubTaskRepo } from './github-sidebar-model'
+import { newestItemTasks, preferredTask, type GithubTaskRepo } from './github-sidebar-model'
 
 /** The task of an item: the newest live one that names it, or the one that just started from it. */
 export interface GithubRowTask {
@@ -43,7 +44,7 @@ export function useGithubPageTasks(currentRepo: string | undefined): { repo: Git
   const absent = !base && !!registered && !registered.detailsPending && registry.isSuccess && healthQuery.isSuccess
   const repo = useMemo(() => {
     if (absent && currentRepo) return { nameOnly: currentRepo.toLowerCase() }
-    return githubTaskRepo(base, currentRepo)
+    return withCurrentRepoName(base, currentRepo)
   }, [absent, base, currentRepo])
   const tasks = useGithubTasks(repo)
   if (base || absent) return { repo, tasks }

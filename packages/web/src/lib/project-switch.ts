@@ -12,7 +12,7 @@ import { parsePath, type NavigateFunction } from 'react-router'
 import type { HealthResponse, ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { rememberedPageAvailability } from '@/lib/capabilities'
 import { rememberedProjectPage } from '@/lib/last-location'
-import { taskItemTabs } from '@/lib/tasks-table'
+import { mayBeRenamedItem, taskItemTabs } from '@/lib/tasks-table'
 import { scopeTo } from '@/lib/project-router'
 import type { ProjectRouteMatcher } from '@/lib/project-route-matcher'
 
@@ -124,7 +124,8 @@ async function checkTaskItem(check: EntityCheck, kind: 'issue' | 'pr'): Promise<
   // The route only opens items the TASK references (`taskItemTabs`), judged against the
   // project's repository. Without that identity a detached link cannot be proven.
   const linked = taskItemTabs(run, check.repoBase).some((tab) => tab.kind === kind && tab.number === number)
-  if (!linked) return check.repoBase === undefined ? null : false
+  // After a rename only GitHub can tell whose link this is. The page asks it.
+  if (!linked) return check.repoBase === undefined || mayBeRenamedItem(run, { kind, number }, check.repoBase) ? null : false
   return forgeItemExists(kind, number, check)
 }
 

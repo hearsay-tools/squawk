@@ -337,6 +337,16 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
       expect(client.getGithubItem).not.toHaveBeenCalled()
     })
 
+    it('keeps an item that another repository name on the same host links, and goes home for another host', async () => {
+      const link = (host: string) => `https://${host}/acme/renamed/${kind === 'issue' ? 'issues' : 'pull'}/7`
+      const linked = (host: string) => (kind === 'issue' ? { referencedIssueUrl: link(host) } : { pullRequestUrl: link(host) }) as never
+      vi.mocked(client.getRun).mockResolvedValue(linked('github.com'))
+      expect(await landing(pathname, withRepo)).toBe('kept')
+      vi.mocked(client.getRun).mockResolvedValue(linked('git.example.com'))
+      expect(await landing(pathname, withRepo)).toBe('home')
+      expect(client.getGithubItem).not.toHaveBeenCalled()
+    })
+
     it('goes home for a number the task links as the other kind', async () => {
       vi.mocked(client.getRun).mockResolvedValue(otherKind as never)
       expect(await landing(pathname, withRepo)).toBe('home')

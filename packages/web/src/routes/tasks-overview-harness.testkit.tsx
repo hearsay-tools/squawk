@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
 import { useReferenceScope } from '@/components/reference-status'
+import { remoteRepoBase } from '@/lib/github-repo-base'
 import { normalizeExpandedColumns, type NormalizedExpandedColumns, type TaskColumnId } from '@/lib/task-columns'
 import type { ListView } from '@/lib/task-groups'
 import type { TaskOrigin } from '@/lib/task-origin'
@@ -82,6 +83,7 @@ export function TasksOverview({
     }),
     [onArchiveRun, onTogglePin],
   )
+  const reference = useReferenceScope()
   const source = useProjectFinishedSource({
     runs,
     error,
@@ -103,7 +105,7 @@ export function TasksOverview({
     columns: { expanded: expandedColumns, toggle: onToggleColumn, pending: columnsPending },
     scope: { label: projectName, pending: false },
     foldScope: 'project',
-    references: { ...useReferenceScope(), requests: [] },
+    references: { projectId: reference.projectId, repoBase: remoteRepoBase(reference.repoBase), requests: [] },
     rename: onRename,
     actions,
   })

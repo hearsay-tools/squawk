@@ -680,6 +680,27 @@ describe('taskItemTabs', () => {
     expect(taskItemTabs(run({ pullRequestUrl: reference.url }), BASE)).toEqual([prTab(5)])
   })
 
+  // hearsay-tools/squawk#6127: the remote still has the old name of a renamed repository.
+  const RENAMED = ['https://github.com/hearsay-tools/squawk', BASE] as const
+  it.each([
+    ['new address, name unknown', 'https://github.com/hearsay-tools/squawk', BASE, false],
+    ['new address, name known', 'https://github.com/hearsay-tools/squawk', RENAMED, true],
+    ['old address, name unknown', BASE, BASE, true],
+    ['old address, name known', BASE, RENAMED, true],
+    ['another repository on the host', 'https://github.com/other/repo', RENAMED, false],
+    ['the new path on another host', 'https://git.example.com/hearsay-tools/squawk', RENAMED, false],
+    ['the old path on another host', 'https://git.example.com/hearsay-tools/cezarion', RENAMED, false],
+  ] as const)('matches issues and PRs after a rename: %s', (_case, address, repoBase, own) => {
+    const task = run({ pullRequestUrl: `${address}/pull/5`, referencedIssueUrl: `${address}/issues/7` })
+    expect(taskItemTabs(task, repoBase)).toEqual(own ? [prTab(5), { kind: 'issue', number: 7 }] : [])
+    expect(taskItemPath('p1', 'r1', { kind: 'PR', number: 5, url: `${address}/pull/5` }, repoBase)).toBe(own ? '/p/p1/tasks/r1/pr/5' : undefined)
+    expect(taskItemPath('p1', 'r1', { kind: 'Issue', number: 7, url: `${address}/issues/7` }, repoBase)).toBe(own ? '/p/p1/tasks/r1/issue/7' : undefined)
+  })
+
+  it('builds the link of a bare number on the remote, also after a rename', () => {
+    expect(taskReferences(run({ prNumber: 5, issueNumber: 7 }), RENAMED).map((reference) => reference.url)).toEqual([`${BASE}/pull/5`, `${BASE}/issues/7`])
+  })
+
   it('includes an uncorroborated HSQ:PR declaration', () => {
     expect(taskItemTabs(run({ markerRefs: { pr: 9 } }), BASE)).toEqual([prTab(9)])
   })

@@ -19,3 +19,21 @@ export function githubRepoBase(remote: string | undefined): string | undefined {
   const repo = parts[parts.length - 1]
   return owner && repo ? `https://github.com/${owner}/${repo}` : undefined
 }
+
+/** A project's repository: its remote's web root, led by the current one once GitHub reports a rename. */
+export type RepoBase = string | readonly [current: string, remote: string]
+
+/** Task URLs can predate a rename. Keep the remote alongside GitHub's current name. */
+export function withCurrentRepoName(base: string | undefined, repo: string | undefined): RepoBase | undefined {
+  if (!base || !repo) return base
+  try {
+    const remote = new URL(base)
+    if (remote.pathname.toLowerCase() === `/${repo.toLowerCase()}`) return base
+    return [`${remote.origin}/${repo}`, base]
+  } catch {
+    return base
+  }
+}
+
+/** The address links are built on: always the remote's, whatever GitHub calls the repository now. */
+export const remoteRepoBase = (base: RepoBase | undefined): string | undefined => typeof base === 'object' ? base[1] : base

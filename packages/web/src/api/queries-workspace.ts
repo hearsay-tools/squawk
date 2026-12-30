@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -17,13 +17,15 @@ import type {
   UpdateProjectInput,
 } from '@open-mercato/cezar-api-client'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { githubRepoBase } from '@/lib/github-repo-base'
+import { githubRepoBase, withCurrentRepoName } from '@/lib/github-repo-base'
+import { mayNameRenamedRepo, taskReferences, type TaskReferenceInput } from '@/lib/tasks-table'
 import { projectForgeInfo } from '@/lib/git-actions'
 import { normalizeTagsForDisplay } from '@/lib/project-tags'
 import { applyProviderStatusRow, mergeProviderStatusResponse, providerStatusFor } from '@/lib/provider-status'
+import { githubPoll } from './github-sync'
 import { invalidateRunnerModels } from './model-catalog'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
-import { useProjectScope } from './project-scope-context'
+import { useProjectScope, useQueryScope } from './project-scope-context'
 import { subscribeTopic } from './ws'
 import { queryKeys, workspaceQueryKeys } from './query-keys'
 import {
@@ -34,6 +36,7 @@ import {
   createProject,
   getAgentAccountStatus,
   getAgentProfiles,
+  getGithub,
   getGithubOwners,
   getHealth,
   getProjects,
@@ -512,6 +515,34 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
   const isBootProject = health?.bootProject !== null && (projectId === null || projectId === health?.bootProject)
   const base = registered?.repoUrl || (isBootProject ? githubRepoBase(health?.repo?.remote) : undefined)
   return { base, registered, healthQuery, registry }
+}
+
+/**
+ * The repository of the project on screen, under every name a link of `run` can carry
+ * (hearsay-tools/squawk#6127). GitHub is asked for the current name only when the task, or `url`,
+ * names another repository on the remote's host. Until it answers, and when it cannot, only the
+ * remote's own name matches.
+ */
+export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
+  const { base } = useProjectRepoAddress()
+  const scope = useQueryScope()
+  const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
+  const lookup = useQuery({
+    enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
+    // The remote is part of the key: an answer for a previous project or remote never lands here.
+    queryKey: queryKeys.githubRepoName(base ?? '', scope),
+    queryFn: async ({ signal }) => {
+      const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope }, { signal })
+      // Thrown, so a later failure keeps the name already known.
+      if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
+      return { repo, sync }
+    },
+    retry: false,
+    refetchInterval: githubPoll,
+  })
+  const name = lookup.data?.repo
+  const repoBase = useMemo(() => withCurrentRepoName(base, name), [base, name])
+  return { repoBase, lookup }
 }
 
 /**

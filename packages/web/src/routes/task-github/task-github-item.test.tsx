@@ -84,6 +84,8 @@ let paths: string[] = []
 let run: Partial<RunRecord>
 /** What the item route answers; `undefined` leaves it pending forever. */
 let item: ((path: string) => Response) | undefined
+/** What the list answers, which carries GitHub's current name; `undefined` leaves it pending forever. */
+let list: ((path: string) => Response | Promise<Response>) | undefined
 /** What the lazy checks route answers; `undefined` leaves it pending forever. */
 let checks: ((path: string) => Response) | undefined
 
@@ -93,6 +95,7 @@ beforeEach(() => {
   paths = []
   run = RUN
   item = undefined
+  list = undefined
   checks = undefined
   localStorage.clear()
   vi.stubGlobal(
@@ -103,6 +106,7 @@ beforeEach(() => {
       if (path === '/api/v1/health') return json(HEALTH)
       if (path === '/api/v1/projects') return json(REGISTRY)
       if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(run)
+      if (path.endsWith('/github?limit=1') && list) return list(path)
       if (path.includes('/github/items/') && item) return item(path)
       if (path.includes('/github/checks') && checks) return checks(path)
       // Everything else stays pending: this file is about the item route, not the shell's data.
@@ -253,6 +257,77 @@ describe('TaskGithubItemRoute', () => {
     expect(await screen.findByText('#99 is not linked to this task')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Back to the session' }).getAttribute('href')).toBe('/p/other/tasks/r1')
     expect(itemRequests()).toEqual([])
+  })
+
+  describe('after the repository is renamed and the remote keeps the old name', () => {
+    const NEW = 'https://github.com/hearsay-tools/squawk'
+    const named = (repo: string) => json({ available: true, repo, issues: [], prs: [] })
+    const links = (address: string) => ({ ...RUN, prNumber: undefined, issueNumber: undefined, pullRequestUrl: `${address}/pull/5`, referencedIssueUrl: `${address}/issues/7` })
+    const nameRequests = () => paths.filter((path) => path.endsWith('/github?limit=1'))
+    beforeEach(() => {
+      run = links(NEW)
+      item = (path) => json({ available: true, item: path.includes('/issue/') ? { ...PR_5, kind: 'issue', number: 7, url: `${NEW}/issues/7` } : PR_5 })
+    })
+
+    it.each([['issue', 7, 'Issue #7'], ['pr', 5, 'Pull request #5']] as const)('opens the %s of a direct visit once GitHub gives the name', async (kind, number, name) => {
+      let answer!: (response: Response) => void
+      list = () => new Promise((resolve) => { answer = resolve })
+      renderAt(`/p/other/tasks/r1/${kind}/${number}`)
+      await waitFor(() => expect(answer).toBeDefined())
+      await waitFor(() => expect(inRoute('[data-slot="task-github-loading"]')).not.toBeNull())
+      expect(screen.queryByText(/is not linked to this task/)).toBeNull()
+      expect(itemRequests()).toEqual([])
+      answer(named('hearsay-tools/squawk'))
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      expect((await tabRow()).getByRole('link', { name }).getAttribute('aria-current')).toBe('page')
+      expect(nameRequests()).toHaveLength(1)
+    })
+
+    it('says GitHub is unavailable when the name cannot be read, and Retry opens the item', async () => {
+      list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
+      renderAt('/p/other/tasks/r1/pr/5')
+      expect(await screen.findByText('gh auth token expired')).toBeTruthy()
+      expect(screen.getByRole('link', { name: /open on GitHub/ }).getAttribute('href')).toBe(`${NEW}/pull/5`)
+      expect(itemRequests()).toEqual([])
+      list = () => named('hearsay-tools/squawk')
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+    })
+
+    it('keeps the tab when a later read of the name fails', async () => {
+      list = () => named('hearsay-tools/squawk')
+      const client = renderAt('/p/other/tasks/r1/pr/5')
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      list = () => json({ available: false, reason: 'offline', issues: [], prs: [] })
+      await client.invalidateQueries({ queryKey: ['other', 'github', 'repo-name'] })
+      expect(nameRequests()).toHaveLength(2)
+      expect((await tabRow()).getByRole('link', { name: 'Pull request #5' })).toBeTruthy()
+      expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull()
+    })
+
+    it('does not use the late name of one project in the next', async () => {
+      const answers = new Map<string, (response: Response) => void>()
+      list = (path) => new Promise((resolve) => { answers.set(path.split('/')[4]!, resolve) })
+      renderAt('/p/other/tasks/r1/pr/5')
+      await waitFor(() => expect(answers.has('other')).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+      await waitFor(() => expect(answers.has('third')).toBe(true))
+      answers.get('other')!(named('hearsay-tools/squawk'))
+      answers.get('third')!(named('hearsay-tools/cezarion'))
+      expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+      expect(itemRequests()).toEqual([])
+    })
+
+    it.each([
+      ['the current name on the remote', REPO, true],
+      ['another host', 'https://git.example.com/hearsay-tools/squawk', false],
+    ])('asks for no name with %s', async (_case, address, linked) => {
+      run = links(address)
+      renderAt('/p/other/tasks/r1/pr/5')
+      if (linked) await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      else expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+      expect(nameRequests()).toEqual([])
+    })
   })
 
   it('shows a failed request inline and retries with refresh=1', async () => {
