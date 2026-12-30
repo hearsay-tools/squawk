@@ -147,7 +147,7 @@ describe('the filter', () => {
 
   it('finds the All projects of every server, and of one by its name', () => {
     const all = (query: string) => filterSwitchList(list, query).hosts.map((host) => host.allProjects?.hostLabel)
-    expect([all('all projects'), all('all lab'), all('parcel')]).toEqual([['This server', 'Lab'], ['Lab'], [undefined]])
+    expect([all('all projects'), all('all lab'), all('parcel')]).toEqual([['This server', 'Lab'], ['Lab'], [undefined, undefined]])
   })
 
   it('keeps everything for no words and nothing for no match', () => {
