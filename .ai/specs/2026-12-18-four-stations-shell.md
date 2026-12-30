@@ -167,7 +167,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - A search field filters projects and hosts. It has focus when the panel opens.
 - The first group is **Need you**: the other projects with a task that needs the user or an unread failed result. Projects with a task that needs the user are first, the longest wait first. Projects with only an unread failed result follow, the oldest failure first. A project whose host does not send the time is last in its part. A row in this group names its host in its second line.
 - The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
-- **All projects** is the last row. It is the workspace scope and shows the summed counts.
+- **All projects** is the last row of each server's group. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.

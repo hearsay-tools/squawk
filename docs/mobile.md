@@ -38,8 +38,8 @@ never runs a task again.
 ## Move around
 
 The top bar has the project switch, search and **New task**, which opens over the page and keeps its text when you close it. Tap the project name
-to open the project switch: your projects and hosts, **All projects** and
-**Add project**. The projects that need you are first. When other projects need
+to open the project switch: your projects and hosts, **All projects** for each
+server, and **Add project**. The projects that need you are first. When other projects need
 you, their counts are beside the name.
 
 The tab bar has the pages of your tasks, with one count at most on each tab:
