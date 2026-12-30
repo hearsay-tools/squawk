@@ -11,8 +11,10 @@ import { AppShellContainer } from '@/components/app-shell-container'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { AppRoutes, matchProjectRoute } from '@/routes'
-import { resetNewTaskContent } from '@/lib/new-task-content'
-import { PLAN, PROVIDERS_CONNECTED, REPO, WORKFLOWS } from '@/routes/new-task.testkit'
+import { newTaskContentKey, readNewTaskContent, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
+import { Toaster } from '@/components/ui/toaster'
+import { holdFiles, takeFiles } from '@/routes/new-task-controller'
+import { PLAN, PROVIDERS_CONNECTED, REPO, SKILLS, WORKFLOWS } from '@/routes/new-task.testkit'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { deliverQueries } from '@/test/deliver-queries'
@@ -80,6 +82,7 @@ function open(entry: string, { registry, health = HEALTH }: { registry?: Project
           <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
             <AppShellContainer><AppRoutes /></AppShellContainer>
             <Probe />
+            <Toaster />
           </ProjectRouteMatcherContext.Provider>
         </MemoryRouter>
       </ThemeProvider>
@@ -234,24 +237,46 @@ function holdList() {
   list.mockImplementation(() => new Promise<Response>(resolve => { answer = resolve }))
   return (response: Response) => act(async () => answer(response))
 }
+function later<Value>() {
+  let resolve!: (value: Value) => void
+  const promise = new Promise<Value>(done => { resolve = done })
+  return { promise, resolve }
+}
+const DEFAULT_KEY = newTaskContentKey('default')
+const files = (key = DEFAULT_KEY) => readNewTaskContent(key).attachments.map(({ name }) => name)
+/** Attach a file whose read ends when the test says so. */
+function attach(name: string) {
+  const bytes = later<ArrayBuffer>()
+  const file = Object.assign(new File(['x'], name, { type: 'text/plain' }), { arrayBuffer: () => bytes.promise })
+  fireEvent.paste(promptField(), { clipboardData: { items: [{ kind: 'file', getAsFile: () => file }] } })
+  return () => act(async () => bytes.resolve(new ArrayBuffer(1)))
+}
+const retryAndLock = async () => {
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  return answer
+}
+const unlocked = () => waitFor(() => expect(promptField().readOnly).toBe(false))
 const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url)
 
+type Answer = () => Response | Promise<Response>
 /** `/new` with a runner that can start, while the list failed and nobody names the start project. */
-async function openForm(project = 'default', workflows: () => Response | Promise<Response> = () => jsonResponse(WORKFLOWS)) {
+async function openForm(project = 'default', { search = '', ...answers }: { search?: string; workflows?: Answer; uiState?: Answer; runners?: Answer } = {}) {
   api.prepend(
-    { path: RUNNERS_PATH, respond: () => jsonResponse(RUNNERS_RESPONSE) },
+    { path: RUNNERS_PATH, respond: answers.runners ?? (() => jsonResponse(RUNNERS_RESPONSE)) },
     { path: '/api/v1/providers/status', respond: () => jsonResponse(PROVIDERS_CONNECTED) },
     { path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse({ error: 'none' }, 404) },
-    { path: /\/runner-skills\?/, respond: () => jsonResponse({ runner: 'claude', skills: [], problems: [], source: 'live' }) },
-    { path: /\/ui-state$/, respond: () => jsonResponse({}) },
+    { path: /\/runner-skills\?/, respond: () => jsonResponse({ runner: 'claude', skills: SKILLS, problems: [], source: 'live' }) },
+    { path: /\/ui-state$/, respond: answers.uiState ?? (() => jsonResponse({})) },
     { path: /\/repo$/, respond: () => jsonResponse(REPO) },
     { path: /\/new-task-options$/, respond: () => jsonResponse([]) },
-    { method: 'GET', path: /\/workflows$/, respond: workflows },
+    { method: 'GET', path: /\/workflows$/, respond: answers.workflows ?? (() => jsonResponse(WORKFLOWS)) },
     { method: 'POST', path: /\/plan$/, respond: () => jsonResponse(PLAN) },
   )
-  open(`/p/${project}/new`, { health: null })
+  open(`/p/${project}/new${search}`, { health: null })
   await waitFor(() => expect(banner()).not.toBeNull())
-  await waitFor(() => expect(promptField().disabled).toBe(false))
+  if (!answers.runners) await waitFor(() => expect(promptField().disabled).toBe(false))
 }
 
 it('locks the draft of /p/default while the list is read, and gives it back when the read fails', async () => {
@@ -278,6 +303,7 @@ it('locks the draft of /p/default while the list is read, and gives it back when
   expect(readDraft('default').text).toBe('Typed after')
 })
 
+// Guard: true before the lock too.
 it('shows the draft of the start project after the read, and moves nothing from /p/default', async () => {
   writeDraft({ ...readDraft('boot'), text: 'Text of boot' }, 'boot')
   await openForm()
@@ -292,6 +318,7 @@ it('shows the draft of the start project after the read, and moves nothing from 
   expect(readDraft('default').text).toBe('Text of default')
 })
 
+// Guard: true before the lock too.
 it('does not lock a named project', async () => {
   await openForm('shop')
   holdList()
@@ -321,15 +348,15 @@ it('locks the draft of /p/default only when a read that waited for the network s
 })
 
 it('keeps a start that waits until the list was read', async () => {
-  let loaded!: (response: Response) => void
-  await openForm('default', () => new Promise<Response>(resolve => { loaded = resolve }))
+  const workflows = later<Response>()
+  await openForm('default', { workflows: () => workflows.promise })
   fireEvent.change(promptField(), { target: { value: 'Start me' } })
   fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
   await screen.findByText(/^Your task starts when the form has loaded/)
   const answer = holdList()
   fireEvent.click(button())
   await waitFor(() => expect(promptField().readOnly).toBe(true))
-  await act(async () => loaded(jsonResponse(WORKFLOWS)))
+  await act(async () => workflows.resolve(jsonResponse(WORKFLOWS)))
   await act(() => vi.dynamicImportSettled())
   expect(posts()).toEqual([])
 
@@ -357,4 +384,156 @@ it('locks the plan of /p/default for the same time, and keeps it when the read f
   await waitFor(() => expect(remove().disabled).toBe(false))
   fireEvent.click(remove())
   expect(steps()).toBe(2)
+})
+
+const TEMPLATES = { promptTemplates: [{ id: 'fix', label: 'Fix', text: 'Follow the rules.', skills: ['om-fix'] }] }
+
+it('applies an automatic template once, and only after the lock', async () => {
+  writeDraft({ ...readDraft('default'), source: { source: 'skill', ref: 'om-fix' } }, 'default')
+  const uiState = later<void>()
+  await openForm('default', { uiState: () => uiState.promise.then(() => jsonResponse(TEMPLATES)) })
+  const answer = await retryAndLock()
+  await act(async () => uiState.resolve())
+  await act(() => vi.dynamicImportSettled())
+  expect(promptField().value).toBe('')
+
+  await answer(refused())
+  await waitFor(() => expect(promptField().value).toBe('Follow the rules.'))
+  const again = await retryAndLock()
+  await again(refused())
+  await unlocked()
+  expect(promptField().value).toBe('Follow the rules.')
+})
+
+it('does not put an automatic template over text that the user typed before the lock', async () => {
+  writeDraft({ ...readDraft('default'), source: { source: 'skill', ref: 'om-fix' } }, 'default')
+  const uiState = later<void>()
+  await openForm('default', { uiState: () => uiState.promise.then(() => jsonResponse(TEMPLATES)) })
+  fireEvent.change(promptField(), { target: { value: 'My words' } })
+  const answer = await retryAndLock()
+  await act(async () => uiState.resolve())
+  await answer(refused())
+  await unlocked()
+  await act(() => vi.dynamicImportSettled())
+  expect(promptField().value).toBe('My words')
+})
+
+it('takes the runner of a link only after the lock', async () => {
+  const runners = later<Response>()
+  await openForm('default', { search: '?runner=codex', runners: () => runners.promise })
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(button().textContent).toBe('Retrying…'))
+  await act(async () => runners.resolve(jsonResponse(RUNNERS_RESPONSE)))
+  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  expect(readDraft('default').runner).not.toBe('codex')
+
+  await answer(refused())
+  await waitFor(() => expect(readDraft('default').runner).toBe('codex'))
+})
+
+it.each(['fails', 'opens the start project'])('adds a file once to its own draft when the read of the list %s', async end => {
+  await openForm()
+  const ready = attach('late.txt')
+  const answer = await retryAndLock()
+  await ready()
+  expect(files()).toEqual([])
+  if (end === 'fails') {
+    await answer(refused())
+    await unlocked()
+  } else {
+    await answer(jsonResponse(REGISTRY))
+    await waitFor(() => expect(path()).toBe('/p/boot/new'))
+  }
+  expect(files()).toEqual(['late.txt'])
+  expect(files(newTaskContentKey('boot'))).toEqual([])
+})
+
+it('holds Add again during the lock, and keeps a file whose task was replaced out of the next one', async () => {
+  await openForm()
+  const replaced = attach('replaced.txt')
+  act(() => updateNewTaskContent(DEFAULT_KEY, { task: readNewTaskContent(DEFAULT_KEY).task + 1 }))
+  await replaced()
+  const again = await screen.findByRole('button', { name: 'Add again' })
+  const answer = await retryAndLock()
+  fireEvent.click(again)
+  expect(files()).toEqual([])
+  await answer(refused())
+  await unlocked()
+  expect(files()).toEqual(['replaced.txt'])
+
+  const late = attach('late.txt')
+  const next = await retryAndLock()
+  await late()
+  act(() => updateNewTaskContent(DEFAULT_KEY, { task: readNewTaskContent(DEFAULT_KEY).task + 1, attachments: [] }))
+  await next(refused())
+  await unlocked()
+  expect(files()).toEqual([])
+  expect(await screen.findByText(/“late.txt” was not added: your task was already sent or replaced/)).toBeTruthy()
+})
+
+it('releases held files once, in order, when the last holder lets go', () => {
+  const file = (name: string) => [{ name, mediaType: 'text/plain', data: '', isImage: false }]
+  const owner = { key: DEFAULT_KEY, task: readNewTaskContent(DEFAULT_KEY).task }
+  const first = holdFiles(DEFAULT_KEY)
+  const second = holdFiles(DEFAULT_KEY)
+  takeFiles(owner, file('a.txt'))
+  first()
+  first()
+  takeFiles(owner, file('b.txt'))
+  expect(files()).toEqual([])
+  second()
+  expect(files()).toEqual(['a.txt', 'b.txt'])
+
+  // An old release does not end a later hold.
+  const third = holdFiles(DEFAULT_KEY)
+  second()
+  takeFiles(owner, file('c.txt'))
+  expect(files()).toEqual(['a.txt', 'b.txt'])
+  third()
+  takeFiles(owner, file('d.txt'))
+  expect(files()).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt'])
+})
+
+it.each([
+  { end: 'the start project opens', file: false },
+  { end: 'a file arrived', file: true },
+])('sends no waiting start when $end', async ({ file }) => {
+  const workflows = later<Response>()
+  await openForm('default', { workflows: () => workflows.promise })
+  fireEvent.change(promptField(), { target: { value: 'Start me' } })
+  const ready = file ? attach('late.txt') : async () => {}
+  fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+  await screen.findByText(/^Your task starts when the form has loaded/)
+  const answer = await retryAndLock()
+  await act(async () => workflows.resolve(jsonResponse(WORKFLOWS)))
+  await ready()
+  await answer(file ? refused() : jsonResponse(REGISTRY))
+  if (file) await screen.findByText(/^Not started, because the form changed/)
+  else await waitFor(() => expect(path()).toBe('/p/boot/new'))
+  await act(() => vi.dynamicImportSettled())
+  expect(posts()).toEqual([])
+})
+
+it('closes an open Base branch menu when the lock begins, saves nothing and keeps a waiting start', async () => {
+  const workflows = later<Response>()
+  await openForm('default', { workflows: () => workflows.promise })
+  fireEvent.change(promptField(), { target: { value: 'Start me' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+  await screen.findByText(/^Your task starts when the form has loaded/)
+  const answer = holdList()
+  const retry = button()
+  const pill = () => document.querySelector<HTMLButtonElement>('[data-slot="base-pill"]')!
+  await waitFor(() => expect(pill()).not.toBeNull())
+  fireEvent.pointerDown(pill())
+  const develop = (await screen.findAllByRole('menuitemradio')).find(item => item.textContent?.includes('develop'))!
+  fireEvent.click(retry)
+  await waitFor(() => expect(pill().disabled).toBe(true))
+  fireEvent.click(develop)
+  expect(screen.queryAllByRole('menuitemradio')).toEqual([])
+  expect(pill().textContent).toContain('main')
+  await act(async () => workflows.resolve(jsonResponse(WORKFLOWS)))
+  await answer(refused())
+  await waitFor(() => expect(posts()).toEqual(['/api/v1/p/default/runs']))
+  expect(api.requests.filter(({ method }) => method === 'PUT')).toEqual([])
 })

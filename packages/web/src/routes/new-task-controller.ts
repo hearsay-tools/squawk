@@ -177,8 +177,29 @@ const NOT_ADDED: Record<OwnerState, string> = {
   replaced: 'your task was already sent or replaced',
 }
 
+const fileHolds = new Map<string, { holders: Set<symbol>; waiting: Array<() => void> }>()
+
+/** Files for this content wait until its last holder releases it. Then they come in, in their order,
+ *  by the rules of `takeFiles` at that time. */
+export function holdFiles(contentKey: string): () => void {
+  const hold = fileHolds.get(contentKey) ?? { holders: new Set(), waiting: [] }
+  const holder = Symbol(contentKey)
+  hold.holders.add(holder)
+  fileHolds.set(contentKey, hold)
+  return () => {
+    if (!hold.holders.delete(holder) || hold.holders.size > 0) return
+    fileHolds.delete(contentKey)
+    for (const take of hold.waiting) take()
+  }
+}
+
 /** Files enter only the form of their own task, while it can change. Otherwise the notice keeps them. */
 export function takeFiles(owner: TaskOwner, files: readonly PendingAttachment[]): void {
+  const hold = fileHolds.get(owner.key)
+  if (hold !== undefined) {
+    hold.waiting.push(() => takeFiles(owner, files))
+    return
+  }
   const state = ownerState(owner)
   const left = state === 'open' ? files.filter((file) => !addNewTaskAttachment(owner.key, file)) : files
   if (left.length === 0) return
@@ -1116,7 +1137,7 @@ export function useHeldStart(input: {
   surface: 'page' | 'panel'
   planFirst: boolean
   sources: Pick<ReturnType<typeof useSourceSelection>, 'sourcesReady' | 'workflows'>
-  /** The draft names an account, and the accounts have not loaded. */
+  /** The draft names an account, and the accounts have not loaded; or the form is locked for the project list. */
   accountPending: boolean
   providersReady: boolean
   unavailableReason: string
