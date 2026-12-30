@@ -19,7 +19,7 @@ export interface StoredDiffState {
   stat: DiffStat | undefined
 }
 
-function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
+export function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
   const version = runResultVersion(run)
   const result = useRunResult(run.id, { includeDiff: true, enabled, version })
   const data = enabled ? result.data : undefined

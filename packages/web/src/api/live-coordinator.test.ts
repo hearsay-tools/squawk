@@ -39,6 +39,56 @@ const local = { bootProject: 'boot', apiBase: '' }
 const lastEpoch = (worker: Worker) => (worker.port.postMessage.mock.calls.at(-1)![0] as { epoch: number }).epoch
 
 describe('document live demand', () => {
+  const changes = { kind: 'read', path: '/api/v1/p/boot/runs/one/changes', intervalMs: 1000 } as const
+  it('retires only the Changes id, including across suspension and session replacement', async () => {
+    coordinator.configure(local)
+    const value = vi.fn()
+    coordinator.subscribe({ kind: 'run', projectId: 'boot', runId: 'run', afterSeq: 0 }, {})
+    const release = coordinator.subscribe(changes, { value })
+    const worker = Worker.all[0]!
+    const epoch = lastEpoch(worker)
+    const old = worker.port.onmessage!
+    const reply = (id: string) => ({ type: 'value', version: LIVE_PROTOCOL, id, epoch, value: id })
+    release.rotateChanges(value)
+    expect(lastEpoch(worker)).toBe(epoch)
+    worker.reply(reply('2'))
+    worker.reply(reply('3'))
+    expect(value.mock.calls).toEqual([['3', undefined]])
+    window.dispatchEvent(new Event('pagehide'))
+    release.rotateChanges(value)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    const resumed = Worker.all[1]!
+    old({ data: reply('3') })
+    resumed.reply({ ...reply('4'), epoch: lastEpoch(resumed) })
+    const beforeReset = resumed.port.onmessage!
+    coordinator.configure({ ...local, bootProject: 'other' })
+    beforeReset({ data: { ...reply('4'), epoch: lastEpoch(Worker.all[2]!) } })
+    expect(value.mock.calls).toEqual([['3', undefined], ['4', undefined]])
+    release()
+  })
+
+  it('drops the retired finite Changes consumer without restarting the shared path', async () => {
+    vi.stubGlobal('SharedWorker', undefined)
+    let finish!: (response: Response) => void
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    coordinator.configure(local)
+    const value = vi.fn(), sibling = vi.fn()
+    const release = coordinator.subscribe(changes, { value })
+    coordinator.subscribe(changes, { value: sibling })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    release.rotateChanges(value)
+    finish(new Response('"old"'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(value).not.toHaveBeenCalled()
+    expect(sibling).toHaveBeenCalledWith('old', undefined)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(value).toHaveBeenCalledTimes(1)
+    expect(sibling).toHaveBeenCalledTimes(2)
+  })
+
   it('waits for authenticated bootstrap and suspends hidden/pagehide work', async () => {
     const release = coordinator.subscribe({ kind: 'workspace' }, {})
     expect(Worker.all).toHaveLength(0)

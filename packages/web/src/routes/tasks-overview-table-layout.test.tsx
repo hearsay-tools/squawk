@@ -822,13 +822,13 @@ describe('TasksOverview — empty and loading states', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   })
 
-  it('celebrates no-finished-tasks-yet: the twinkle backdrop and a New-task action', () => {
+  it('shows the empty read list with the twinkle backdrop and a New-task action', () => {
     renderOverview({ runs: [] })
     const empty = document.querySelector<HTMLElement>('[data-slot="tasks-empty"]')
     if (!empty) throw new Error('no empty state rendered')
 
     expect(empty.getAttribute('data-empty-kind')).toBe('no-tasks')
-    expect(within(empty).getByRole('heading', { name: 'No finished tasks yet' })).not.toBeNull()
+    expect(within(empty).getByRole('heading', { name: 'No read results.' })).not.toBeNull()
     // Scoped inside the state — the mobile FAB is also a link named "New task".
     expect(within(empty).getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/new')
     // The hero moment: this is the one overview state that gets the decorative backdrop.

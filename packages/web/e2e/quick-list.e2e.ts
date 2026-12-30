@@ -1189,9 +1189,9 @@ describe('empty quick-list', () => {
 
   it('shows the honest empty state — a fresh cezar has nothing to list', () => {
     browser.goto(`${emptyUrl}/p/${emptyProject}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="main"]')?.textContent.includes('No finished tasks yet')`)
+    browser.waitForFunction(`document.querySelector('[data-slot="main"]')?.textContent.includes('No read results.')`)
 
-    expect(browser.text('[data-slot="main"]')).toContain('No finished tasks yet')
+    expect(browser.text('[data-slot="main"]')).toContain('No read results.')
     expect(browser.count(ROW)).toBe(0)
     expect(browser.count('[data-slot="quick-list-bucket"]')).toBe(0)
 

@@ -27,6 +27,33 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 describe('shared live ownership', () => {
+  it('shares Changes but never sends an older poll to a rotated or late subscriber', async () => {
+    const owner = createLiveOwner(deps)
+    const a = new Port(), b = new Port(), late = new Port()
+    const read = { id: '1', demand: { kind: 'read', path: '/api/v1/p/boot/runs/one/changes', intervalMs: 1000 } }
+    let finish!: (value: { value: string }) => void
+    vi.mocked(deps.read).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    owner.attach(a); owner.attach(b)
+    a.sync('a', [read, run()]); b.sync('b', [read])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(deps.read).toHaveBeenCalledTimes(1)
+    a.sync('a', [{ ...read, id: '2' }, run()])
+    owner.attach(late); late.sync('late', [read])
+    finish({ value: 'old' })
+    await vi.advanceTimersByTimeAsync(0)
+    const values = (port: Port) => port.frames.filter(frame => frame.type === 'value').map(frame => frame.value)
+    expect(values(a)).toEqual([])
+    expect(values(late)).toEqual([])
+    expect(values(b)).toEqual(['old'])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(deps.read).toHaveBeenCalledTimes(2)
+    expect(streams).toHaveLength(1)
+    expect(values(a)).toEqual([{}])
+    expect(values(late)).toEqual([{}])
+    expect(values(b)).toEqual(['old', {}])
+    owner.dispose()
+  })
+
   it('keeps a ten-minute read alive after two of three documents leave without polling early', async () => {
     const owner = createLiveOwner(deps)
     const ports = [new Port(), new Port(), new Port()]
