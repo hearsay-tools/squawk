@@ -95,6 +95,9 @@ export function createLiveCoordinator() {
    *  transient failure: unlike `workerFailed`, a visibility restore does not retry it. */
   let channelsRefused = false
   let restoration: AbortController | undefined
+  let restores = 0
+  /** The newest restore while its delivery holds; `completed` tells whether it read everything. */
+  let restored: { id: number; completed: Promise<boolean> } | undefined
   let restoreRetry: ReturnType<typeof setTimeout> | undefined
   let restoreFailures = 0
   let transport: LiveTransport | undefined
@@ -240,7 +243,7 @@ export function createLiveCoordinator() {
     } catch { failWorker() }
   }
   const stop = () => {
-    active = false; disconnect(); fallback.stop(); reconciliation?.abort()
+    active = false; restored = undefined; disconnect(); fallback.stop(); reconciliation?.abort()
     restoration?.abort(); restoration = undefined
     clearTimeout(restoreRetry); restoreRetry = undefined
     for (const entry of subscriptions.values()) entry.recovery?.abort()
@@ -254,7 +257,7 @@ export function createLiveCoordinator() {
     const deadline = setTimeout(() => current.abort(), 10_000)
     // Cached health is not proof of the current proxy session or boot project.
     // Keep all shared delivery closed until authenticated scope and history recover.
-    void (async () => {
+    const completed = (async () => {
       const response = await observeLiveFetch(`${session!.apiBase}/api/v1/health`, { credentials: 'include', signal: current.signal, cache: 'no-store' })
       if (!response.ok) throw new Error(`bootstrap HTTP ${response.status}`)
       const health = healthPayloadSchema.pick({ bootProject: true }).parse(await response.json())
@@ -266,15 +269,18 @@ export function createLiveCoordinator() {
       await reconcileLive(current.signal)
       await Promise.all(available().filter(entry => entry.demand.kind === 'run').map(entry => recover(entry, 'document resumed', current.signal)))
       current.signal.throwIfAborted()
-      if (restoration !== current) return
+      if (restoration !== current) return false
       restoration = undefined; restoreFailures = 0
       start(true)
+      return true
     })().catch(() => {
-      if (restoration !== current || disposed || !pageIsActive()) return
+      if (restoration !== current || disposed || !pageIsActive()) return false
       active = false
       restoreFailures = Math.min(restoreFailures + 1, 5)
       restoreRetry = setTimeout(() => { restoreRetry = undefined; onActivity(true) }, Math.min(30_000, 1_000 * 2 ** restoreFailures))
+      return false
     }).finally(() => clearTimeout(deadline))
+    restored = { id: ++restores, completed }
   }
   const onHostChange = () => {
     if (hostOffline()) {
@@ -295,6 +301,24 @@ export function createLiveCoordinator() {
     else fallback.refresh()
   }
   const invalidateReads = () => refreshReads(false)
+  /** Refresh the live reads and reopen a closed event stream. True when one reopened. */
+  const reopen = () => {
+    refreshReads(true)
+    let reopened = false
+    for (const listener of [...resyncListeners]) reopened = listener() || reopened
+    return reopened
+  }
+  const resync = (): Promise<void> => reopen() ? Promise.resolve() : reconcile()
+  /** True once a restore newer than `mark` read everything. One that a newer restore replaced hands over to it. */
+  const joinRestore = async (mark: number): Promise<boolean> => {
+    let joined = restored
+    while (joined && joined.id > mark) {
+      const completed = await joined.completed
+      if (restored === joined) return completed
+      joined = restored
+    }
+    return false
+  }
   const watch = () => {
     if (releaseActivity || typeof window === 'undefined') return
     wasHostOffline = hostOffline()
@@ -392,11 +416,22 @@ export function createLiveCoordinator() {
      *  one), then reopen a closed event stream, or else run the non-periodic reconcile. A reopened
      *  stream reconciles on its own `open`, so one pull starts one invalidation wave. Settles when
      *  the reconcile ends, fails or hits its deadline. */
-    resync(): Promise<void> {
-      refreshReads(true)
-      let reopened = false
-      for (const listener of [...resyncListeners]) reopened = listener() || reopened
-      return reopened ? Promise.resolve() : reconcile()
+    resync,
+    /** Names the restores so far. A caller takes it when it loses the server. */
+    restoreMark: () => restores,
+    /** The server is back after a loss at `mark`. The browser's `online` event or a returning tab may
+     *  already restore this document: wait for that wave instead of starting a second one. */
+    async recover(mark: number, signal: AbortSignal): Promise<void> {
+      const wasOffline = hostOffline()
+      let bound: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<boolean>(resolve => { bound = setTimeout(() => resolve(false), 10_000) })
+      const joined = await Promise.race([joinRestore(mark), late]).finally(() => clearTimeout(bound))
+      if (signal.aborted || !pageIsActive()) return
+      // The remote host went away during the wait. Its disconnect ends a running reconcile, and some
+      // listeners read the host directly, so none may start now. The host's return refreshes the host's own data.
+      if (hostOffline() && !wasOffline) return
+      if (joined) reopen()
+      else await resync()
     },
     invalidateReads,
     dispose() {
@@ -409,6 +444,8 @@ export const configureLiveSession = coordinator.configure
 export const subscribeLive = coordinator.subscribe
 export const invalidateLiveReads = coordinator.invalidateReads
 export const resyncLive = coordinator.resync
+export const liveRestoreMark = coordinator.restoreMark
+export const recoverLive = coordinator.recover
 export const liveTransport = coordinator.transport
 export const onLiveTransport = coordinator.onTransport
 

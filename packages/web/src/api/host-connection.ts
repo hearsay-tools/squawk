@@ -53,11 +53,12 @@ function readBrowserOnline(): boolean {
 }
 
 let browserOnline = readBrowserOnline()
+let mainServerAnswers = false
 let onlineManagerSetter: ((online: boolean) => void) | null = null
 let onlineManagerInstalled = false
 
 function syncOnlineManager(): void {
-  const next = browserOnline && !cachedSnapshot.offline
+  const next = (browserOnline || mainServerAnswers) && !cachedSnapshot.offline
   if (onlineManagerSetter) {
     onlineManagerSetter(next)
   } else if (onlineManagerInstalled) {
@@ -66,20 +67,34 @@ function syncOnlineManager(): void {
 }
 
 /**
- * Connect TanStack Query's `onlineManager` to both real browser online/offline events and the
- * active remote host's offline state (`online = browserOnline && !activeHostOffline`). Idempotent.
+ * Whether the last main-server health check got an answer. It keeps reads and sends running in an
+ * offline browser that still reaches a server on the same computer. It says nothing about a remote host.
+ */
+export function reportMainServerAnswer(answers: boolean): void {
+  if (mainServerAnswers === answers) return
+  mainServerAnswers = answers
+  syncOnlineManager()
+}
+
+/**
+ * Connect TanStack Query's `onlineManager` to real browser online/offline events, the main
+ * server's answer and the active remote host's offline state
+ * (`online = (browserOnline || mainServerAnswers) && !activeHostOffline`). Idempotent.
  */
 export function installHostOnlineManager(): void {
   if (onlineManagerInstalled) return
   onlineManagerInstalled = true
   onlineManager.setEventListener((setOnline) => {
     browserOnline = readBrowserOnline()
+    mainServerAnswers = false
     onlineManagerSetter = setOnline
     const onBrowserOnline = () => {
       browserOnline = true
       syncOnlineManager()
     }
     const onBrowserOffline = () => {
+      // A repeated event is not a new loss: the last answer still holds.
+      if (browserOnline) mainServerAnswers = false
       browserOnline = false
       syncOnlineManager()
     }
@@ -386,5 +401,6 @@ export function resetHostConnectionForTests(): void {
   currentReportedState = null
   cachedSnapshot = CONNECTED_SNAPSHOT
   browserOnline = readBrowserOnline()
+  mainServerAnswers = false
   syncOnlineManager()
 }

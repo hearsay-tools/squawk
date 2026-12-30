@@ -1,8 +1,12 @@
 // @vitest-environment jsdom -- uses document, window
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { useCheckoutProgress } from '@/components/use-checkout-progress'
 import { attachQueryIdle } from '@/lib/cez-idle'
 import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { reportHostGatewayError, resetHostConnectionForTests } from './host-connection'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
 import { setApiTransport, type ApiTransport } from './transport'
 
@@ -391,6 +395,144 @@ describe('authoritative restoration barriers', () => {
       await vi.advanceTimersByTimeAsync(1)
       expect(settled).toBe(true)
     } finally { off() }
+  })
+  describe('recovery after a lost server', () => {
+    const wave = () => {
+      const settle: Array<{ done: () => void; fail: () => void }> = []
+      const run = vi.fn((_signal: AbortSignal, _periodic: boolean) => new Promise<void>((done, fail) => { settle.push({ done, fail: () => fail(new Error('read failed')) }) }))
+      return { run, settle, off: onLiveReconcile(run) }
+    }
+    const online = async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(0) }
+    const recover = (mark: number, signal = new AbortController().signal) => {
+      const state = { settled: false }
+      void coordinator.recover(mark, signal).then(() => { state.settled = true })
+      return state
+    }
+    const tick = () => vi.advanceTimersByTimeAsync(0)
+    let waves: ReturnType<typeof wave>
+    beforeEach(() => {
+      coordinator.configure(local)
+      coordinator.subscribe({ kind: 'workspace' }, {})
+      waves = wave()
+    })
+    afterEach(() => { waves.off(); for (const { done } of waves.settle) done() })
+
+    it('joins the restore of the online event, then refreshes reads and reopens streams without a second wave', async () => {
+      coordinator.subscribe({ kind: 'read', path: '/api/v1/p/P/reports/state', intervalMs: 5_000 }, {})
+      const reopened = vi.fn(() => false)
+      const off = onLiveResync(reopened)
+      const mark = coordinator.restoreMark()
+      await online()
+      const recovery = recover(mark)
+      await tick()
+      expect(recovery.settled).toBe(false)
+      waves.settle[0]!.done(); await tick()
+      expect(recovery.settled).toBe(true)
+      expect(waves.run).toHaveBeenCalledOnce()
+      expect(reopened).toHaveBeenCalledOnce()
+      expect(Worker.all.at(-1)!.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'refresh' }))
+      // One that completed before the health answer counts too.
+      recover(mark); await tick()
+      expect(waves.run).toHaveBeenCalledOnce()
+      off()
+    })
+    it('does not reuse a restore from before the loss, even in the same tick', async () => {
+      window.dispatchEvent(new Event('online'))
+      const mark = coordinator.restoreMark()
+      await tick()
+      waves.settle[0]!.done(); await tick()
+      recover(mark); await tick()
+      expect(waves.run).toHaveBeenCalledTimes(2)
+    })
+    it('reconciles itself after a failed restore', async () => {
+      const mark = coordinator.restoreMark()
+      await online()
+      const recovery = recover(mark)
+      waves.settle[0]!.fail(); await tick()
+      expect(waves.run).toHaveBeenCalledTimes(2)
+      waves.settle[1]!.done(); await tick()
+      expect(recovery.settled).toBe(true)
+    })
+    it('follows the restore that replaced an interrupted one', async () => {
+      const mark = coordinator.restoreMark()
+      await online()
+      const recovery = recover(mark)
+      await online()
+      expect(waves.run.mock.calls[0]![0].aborted).toBe(true)
+      expect(recovery.settled).toBe(false)
+      waves.settle[1]!.done(); await tick()
+      expect(recovery.settled).toBe(true)
+      expect(waves.run).toHaveBeenCalledTimes(2)
+    })
+    it('does not reuse the restore of another session', async () => {
+      const mark = coordinator.restoreMark()
+      await online()
+      waves.settle[0]!.done(); await tick()
+      coordinator.configure({ ...local, bootProject: 'other' })
+      recover(mark); await tick()
+      expect(waves.run).toHaveBeenCalledTimes(2)
+    })
+    it('stops waiting after 10 s of replaced restores', async () => {
+      const mark = coordinator.restoreMark()
+      await online()
+      recover(mark)
+      await vi.advanceTimersByTimeAsync(6_000)
+      await online()
+      await vi.advanceTimersByTimeAsync(3_999)
+      expect(waves.run).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(waves.run).toHaveBeenCalledTimes(3)
+    })
+    it.each(['cancelled', 'hidden'])('starts nothing when it is %s while it waits', async reason => {
+      const mark = coordinator.restoreMark()
+      await online()
+      const controller = new AbortController()
+      const recovery = recover(mark, controller.signal)
+      if (reason === 'cancelled') { controller.abort(); waves.settle[0]!.fail() }
+      else window.dispatchEvent(new Event('pagehide'))
+      await tick()
+      expect(recovery.settled).toBe(true)
+      expect(waves.run).toHaveBeenCalledOnce()
+      window.dispatchEvent(new Event('pageshow'))
+    })
+    describe('on a remote host', () => {
+      const disconnect = () => reportHostGatewayError('remote', 'host-paused')
+      beforeEach(() => { initHostContext({ pathname: '/h/remote/' }) })
+      afterEach(() => { resetHostContextForTests(); resetHostConnectionForTests() })
+
+      it('sends nothing to the host when it disconnects during the wait, also from a clone that is pending', async () => {
+        const clone = renderHook(() => useCheckoutProgress('clone-', true))
+        const mark = coordinator.restoreMark()
+        await online()
+        // The listener reads the host itself, with no query that a disconnect could pause.
+        const remote = () => fetchMock.mock.calls.filter(([url]) => url.includes('/hosts/remote/'))
+        expect(remote()).toHaveLength(1)
+        const recovery = recover(mark)
+        const workers = Worker.all.length
+        disconnect()
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(recovery.settled).toBe(true)
+        expect(waves.run).toHaveBeenCalledOnce()
+        expect(remote()).toHaveLength(1)
+        expect(Worker.all).toHaveLength(workers)
+        clone.unmount()
+      })
+      it('still reconciles the main server when the host was away before', async () => {
+        disconnect()
+        recover(coordinator.restoreMark()); await tick()
+        expect(waves.run).toHaveBeenCalledOnce()
+      })
+    })
+    it('leaves a manual refresh alone: it reconciles right after a restore, and on a hidden page', async () => {
+      await online()
+      waves.settle[0]!.done(); await tick()
+      void coordinator.resync(); await tick()
+      expect(waves.run).toHaveBeenCalledTimes(2)
+      window.dispatchEvent(new Event('pagehide'))
+      void coordinator.resync(); await tick()
+      expect(waves.run).toHaveBeenCalledTimes(3)
+      window.dispatchEvent(new Event('pageshow'))
+    })
   })
   it('authenticates and reconciles before a restored document rejoins shared traffic', async () => {
     coordinator.configure(local)

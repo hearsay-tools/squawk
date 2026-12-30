@@ -1,6 +1,6 @@
 import { useServerOffline } from '@/api/server-connection'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { getHealth } from '@/api/client'
 import { mainQueryKeys, useActiveHostStatus } from '@/api/hosts'
@@ -11,6 +11,24 @@ import { cn } from '@/lib/utils'
 
 function formatCheckTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+function subscribeNetwork(notify: () => void) {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+
+function ServerOfflineBanner() {
+  const browserOffline = useSyncExternalStore(subscribeNetwork, () => navigator.onLine === false)
+  return (
+    <div data-slot="server-offline-banner" role="alert" className="border-be border-border bg-destructive/10 px-4 py-2 text-sm text-foreground">
+      <strong>Connection to Squawk lost.</strong> {browserOffline ? 'Your browser is offline. ' : ''}Showing last known data. Reconnecting…
+    </div>
+  )
 }
 
 /**
@@ -32,13 +50,7 @@ export function HostOfflineBanner() {
     if (!isOffline) setCheckedFeedback(null)
   }, [isOffline])
 
-  if (useServerOffline()) {
-    return (
-      <div data-slot="server-offline-banner" role="alert" className="border-be border-border bg-destructive/10 px-4 py-2 text-sm text-foreground">
-        <strong>Connection to Squawk lost.</strong> Showing last known data. Reconnecting…
-      </div>
-    )
-  }
+  if (useServerOffline()) return <ServerOfflineBanner />
 
   if (!status || !status.offline || status.state === null) return null
 
