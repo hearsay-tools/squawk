@@ -4,7 +4,6 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useCockpitTaskItems, useRunRelationships } from '@/api/queries'
 import { usePullRequestLookup, useReferenceScope } from '@/components/reference-status'
 import { REFERENCE_STATUS } from '@/lib/reference-status'
-import { TASK_STAGES } from '@/lib/task-stages'
 import { isOwnRepoReference, workflowLabel } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
@@ -16,16 +15,17 @@ import {
 import { runActionFlags } from './run-actions'
 import { ActivityFactContext, meterText } from './run-activity-row'
 import { useAgentIdentity } from './run-agent-identity'
-import { CapacityNote, hasWorkerWaitDetails, listsWorkers, workerStatusLabel } from './run-relationships'
+import { CapacityNote, hasWorkerWaitDetails, listsWorkers } from './run-relationships'
 import { statusLineText } from './run-status'
 import { useResumeInTerminal } from './run-workspace'
 import { StepRail, railSteps } from './step-rail'
 import { THREAD_FACTS_ID } from './preview/thread-right'
 import { WaitingRows, ShortFacts, type ColumnDecision } from './thread-decision'
+import { TaskStageBar } from './task-stage-bar'
 import { ThreadStageContext } from './thread-stage'
 import { factRows, preferredPullRequest, workerCounts, type FactRow } from './thread-facts'
 import type { ThreadState } from './thread-state'
-import { useWorkerTally } from './worker-roster'
+import { useWorkerTally, workerTallyTexts } from './worker-roster'
 
 interface ColumnProps {
   decision?: ColumnDecision
@@ -44,9 +44,8 @@ function useWorkerFacts(run: ApiRun) {
   const query = useRunRelationships(run.id, { enabled })
   const { entries, tally } = useWorkerTally(run, query.data)
   if (!enabled) return {}
-  const counts = tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status).toLowerCase()}`)
   const missing = entries.filter(entry => !entry.worker).length
-  const text = workerCounts(counts, entries.length, missing, query)
+  const text = workerCounts(workerTallyTexts(tally), entries.length, missing, query)
   return { text, capacity: text ? undefined : query.data?.capacity }
 }
 
@@ -83,23 +82,7 @@ function useRows(run: ApiRun, activity: SessionActivity, complete: boolean) {
 }
 
 function Stage({ stage, time }: Pick<Extract<FactRow, { key: 'stage' }>, 'stage' | 'time'>) {
-  const pending = useContext(ThreadStageContext) === 'pending'
-  const current = TASK_STAGES.findIndex(item => item.stage === stage)
-  return (
-    <div tabIndex={-1} data-slot="task-stage" className="min-w-0 pb-4 text-xs text-muted-foreground">
-      <div className="flex min-h-4 items-baseline justify-between gap-2 font-mono">
-        {stage ? <span className="font-semibold tracking-wide uppercase">{stage}</span> : null}
-        <span className="text-end text-balance">{time}</span>
-      </div>
-      {stage || pending ? <ol aria-label="Task stages" aria-hidden={pending} className={cn('mt-2.5 grid grid-cols-4 gap-1', pending && 'invisible')}>
-        {TASK_STAGES.map(({ stage: value, label }, index) => (
-          <li key={value} aria-current={value === stage ? 'step' : undefined} className={cn('border-t-[3px] pt-1 font-semibold', index < current ? 'border-success' : index === current ? 'border-status-running text-foreground' : 'border-border')}>
-            {label}{value === stage ? <><span className="sr-only"> (current stage)</span><span aria-hidden> ●</span></> : null}
-          </li>
-        ))}
-      </ol> : null}
-    </div>
-  )
+  return <TaskStageBar stage={stage} time={time} pending={useContext(ThreadStageContext) === 'pending'} />
 }
 
 function Branch({ prs, changes }: Pick<Extract<FactRow, { key: 'workspace' }>, 'prs' | 'changes'>) {

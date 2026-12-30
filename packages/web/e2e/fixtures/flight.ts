@@ -62,7 +62,7 @@ export const flightBoard = `
     if (count === 3) {
       const live = rows.find(row => row.run.status === 'running').live
       live.outputs = titles.slice(0, 3).map(title => (title + ' for the next delivery. ').repeat(3))
-      live.workers = titles.slice(3).map((title, i) => ({ runId: 'worker-' + i, title, status: 'running' }))
+      live.workers = titles.slice(3).map((title, i) => ({ runId: 'worker-' + i, title, status: i < 2 ? 'running' : 'done', rung: i < 2 ? 'running' : 'done' }))
     }
     const source = { data: { counts: { inMotion: count }, decisions: [] }, unread: false, incomplete: false, otherHosts: null }
     root.render(<MemoryRouter><QueryClientProvider client={client}><StationPageContext.Provider value={source}>

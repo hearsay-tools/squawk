@@ -1,28 +1,64 @@
 import { useServerOffline } from '@/api/server-connection'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
+import { rungNeedsYou } from '@open-mercato/cezar-api-client/contract/attention'
+import { runnerDisplayName, useRunners } from '@/api/runners'
 import { formatFullTime } from '@/components/data-primitives'
+import { ChevronRightIcon } from '@/components/design-icons'
 import { SquawkCode } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { shortAge, withAgo } from '@/lib/format'
 import { scopeTo } from '@/lib/project-router'
-import { rawRunStatusLabel, SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
+import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
 import { prNumber, taskPrUrl } from '@/lib/tasks-table'
+import { openSection, type SectionKey } from '@/routes/task-thread/run-activity-dock'
+import { FactHead } from '@/routes/task-thread/run-activity-row'
+import { TaskStageBar } from '@/routes/task-thread/task-stage-bar'
+import { tallyWorkers, workerTallyTexts } from '@/routes/task-thread/worker-roster'
 import { FlightComposer } from './flight-composer'
-import { stageName, waitLabel, type FlightRow } from './flight-model'
+import { waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
 import './flight-lock.css'
 
-function Requests({ project, id }: { project: ActivityProject | undefined; id: string }) {
+/** A row with `opens` leads to that section of the thread. The sections act on the project of the
+ *  page, so they do not unfold here, where the page can show another project or all of them. */
+function Fact({ row, label, opens, title, children }: {
+  row: FlightRow; label: string; opens?: SectionKey; title?: string | undefined; children: ReactNode
+}) {
+  const className = 'flex min-h-tap w-full min-w-0 items-center gap-1.5 border-t border-border py-2.5'
+  const head = <FactHead label={label} value={children} />
+  if (!opens) return <div className={className}><span aria-hidden className="size-3.5 shrink-0" />{head}</div>
+  return <Link to={scopeTo(row.projectId, `/tasks/${encodeURIComponent(row.run.id)}`)} title={title} onClick={() => openSection(row.run.id, opens)}
+    className={`${className} hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}>
+    <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground [:hover>&]:text-foreground" />
+    {head}
+  </Link>
+}
+
+const REQUESTS_SHOWN = 3
+
+function Requests({ row, project }: { row: FlightRow; project: ActivityProject | undefined }) {
+  const { id } = row.run
   const requests = project?.requests.filter(r => r.senderRunId === id || r.recipientRunId === id)
   if (!requests?.length) return null
-  return <div>
-    <dt>Open requests</dt>
-    <dd><ul>{requests.map(r => <li key={r.requestId}>
-      {r.senderRunId === id ? `To ${r.recipientTitle ?? r.recipientRunId}` : `From ${r.senderTitle ?? r.senderRunId}`}: {r.text}
-    </li>)}</ul></dd>
-  </div>
+  const more = requests.length - REQUESTS_SHOWN
+  return <Fact row={row} label="Requests">
+    <ul className="grid gap-1">{requests.slice(0, REQUESTS_SHOWN).map(r => {
+      const text = `${r.senderRunId === id ? `To ${r.recipientTitle ?? r.recipientRunId}` : `From ${r.senderTitle ?? r.senderRunId}`}: ${r.text}`
+      return <li key={r.requestId} title={text} className="line-clamp-2">{text}</li>
+    })}</ul>
+    {more > 0 && `+${more} more`}
+  </Fact>
+}
+
+function Agent({ row }: { row: FlightRow }) {
+  const runners = useRunners()
+  const runner = row.live?.runner ?? row.run.runner
+  if (!runner) return null
+  const model = row.live?.model ?? row.run.model
+  return <Fact row={row} label="Agent" opens="usage">{[runnerDisplayName(runners.data, runner), model].filter(Boolean).join(' · ')}</Fact>
 }
 
 function Outputs({ row }: { row: FlightRow }) {
@@ -37,29 +73,36 @@ function Outputs({ row }: { row: FlightRow }) {
   </div>
 }
 
+function Branch({ row }: { row: FlightRow }) {
+  const { run } = row
+  const pr = taskPrUrl(run)
+  if (!run.branch && !pr) return null
+  return <Fact row={row} label="Branch">
+    {run.branch && <span className="font-mono">{run.branch}</span>}
+    {run.branch && pr && ' · '}
+    {pr && <a className="text-accent-text hover:underline" href={pr} target="_blank" rel="noreferrer">
+      {prNumber(pr) ? `PR #${prNumber(pr)}` : pr}
+    </a>}
+  </Fact>
+}
+
 function Facts({ row, project, now }: { row: FlightRow; now: number; project: ActivityProject | undefined }) {
   const { run, live } = row
-  const pr = taskPrUrl(run)
   const start = run.startedAt ?? live?.startedAt
   const timestamp = start ?? run.createdAt
+  const workers = tallyWorkers(live?.workers.map(({ status, rung }) => status === 'waiting' && rungNeedsYou(rung) ? 'needs-you' : status) ?? [])
   return <>
-    <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-      {live && <span>{stageName(live.stage)}</span>}
-      <time dateTime={timestamp} title={formatFullTime(timestamp)}>{start ? 'started' : 'created'} {withAgo(shortAge(timestamp, now))}</time>
-      <SquawkCode code={run.squawkCode} />
+    <div title={formatFullTime(timestamp)}>
+      <TaskStageBar stage={live?.stage} time={`${start ? 'Started' : 'Created'} ${withAgo(shortAge(timestamp, now))}`} />
     </div>
     <Outputs row={row} />
-    <dl>
-      {row.group === 'Holding' && <div><dt>Waits for</dt><dd title={row.state}>{waitLabel(row)}</dd></div>}
-      {live && live.workers.length > 0 && <div><dt>Workers</dt><dd><ul>
-        {live.workers.map(worker => <li key={worker.runId}>{worker.title} · {rawRunStatusLabel(worker.status)}</li>)}
-      </ul></dd></div>}
-      <Requests project={project} id={run.id} />
-      {run.branch && <div><dt>Branch</dt><dd className="font-mono">{run.branch}</dd></div>}
-      {pr && <div><dt>Pull request</dt><dd><a className="text-accent-text hover:underline" href={pr} target="_blank" rel="noreferrer">
-        {prNumber(pr) ? `PR #${prNumber(pr)}` : pr}
-      </a></dd></div>}
-    </dl>
+    <div data-slot="flight-facts">
+      {row.group === 'Holding' && <Fact row={row} label="Waits" opens="status" title={row.state}>{waitLabel(row)}</Fact>}
+      {workers.length > 0 && <Fact row={row} label="Workers" opens="workers">{workerTallyTexts(workers).join(', ')}</Fact>}
+      <Requests row={row} project={project} />
+      <Branch row={row} />
+      <Agent row={row} />
+    </div>
   </>
 }
 
@@ -81,9 +124,10 @@ export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
   return <section data-slot="flight-lock" aria-label="Lock" className="grid gap-2 rounded-xl border border-border bg-card p-4 text-xs wrap-anywhere"
     onPointerDownCapture={capture} onFocusCapture={capture}>
     <div className="flex items-center gap-2">
-      <h2 className="font-semibold">Lock</h2>
-      <span className="text-muted-foreground">{row.global?.projectName}</span>
-      {current && <strong className={`ms-auto ${SEMANTIC_TEXT_CLASS.running}`}>{offline && <span data-slot="last-known">Last known: </span>}{current.group}</strong>}
+      <h2 className="shrink-0 font-semibold">Lock</h2>
+      <span className="min-w-0 truncate text-muted-foreground" title={row.global?.projectName}>{row.global?.projectName}</span>
+      <SquawkCode code={run.squawkCode} />
+      {current && <strong className={`ms-auto shrink-0 ${SEMANTIC_TEXT_CLASS.running}`}>{offline && <span data-slot="last-known">Last known: </span>}{current.group}</strong>}
     </div>
     <h3 aria-live="polite" className="text-base font-semibold">{runTitle(run)}</h3>
     {current ? <Facts now={now} row={current} project={project} /> : <p role="status">
