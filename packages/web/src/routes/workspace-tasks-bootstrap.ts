@@ -28,9 +28,12 @@ import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
 import { panelFacetCount, useQueryDraft } from './global-tasks-filter-bar'
 import { useRemoteHostsData } from './global-tasks-hosts'
+import type { SharedPoll } from './hangar/use-failed-read'
 import { answeredOnce } from './task-list-parts'
 
 const RUNS_INDEX_POLL_MS = 15_000
+
+export const RUNS_INDEX_POLL: SharedPoll = { path: '/api/v1/workspace/runs-index', intervalMs: RUNS_INDEX_POLL_MS }
 
 /** Deduplicated reference-status lookup requests for visible workspace tasks. */
 export function buildGlobalReferenceRequests(visible: readonly GlobalTask[]): ReferenceStatusRequest[] {

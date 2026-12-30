@@ -20,6 +20,9 @@ export interface UnreadSource {
   unreadable: readonly string[]
   /** Not every host has answered yet, so there can be more unread results. */
   incomplete: boolean
+  /** The last read failed and the page shows the one before it, so no part may say that there is
+   *  nothing, and no action may take the whole list. */
+  stale?: boolean | undefined
 }
 
 interface ResultRowProps {
@@ -49,9 +52,9 @@ function ResultRow({ row, now, showCost, onOpen, settled, notRead, onReadAgain }
   </div>
 }
 
-function emptyText({ all, unreadable, incomplete }: UnreadSource): string {
-  if (all.length > 0) return 'No unread result matches the search and the filters.'
-  return unreadable.length > 0 || incomplete ? 'Not all results could be read yet.' : 'New results appear here.'
+function emptyText({ all, unreadable, incomplete, stale }: UnreadSource): string {
+  if (all.length > 0 && !stale) return 'No unread result matches the search and the filters.'
+  return unreadable.length > 0 || incomplete || stale ? 'Not all results could be read yet.' : 'New results appear here.'
 }
 
 /** The focus follows a move. After an action it goes to the next result, except when the user is
@@ -91,7 +94,7 @@ export function UnreadResults({ source, now, showCost, marked = [], onSettled }:
     if (answer === 'unread') selection.restore(row.key)
     if (answer === 'not-read') setNotRead(keys => [...keys, row.key])
   }
-  const none = all.length === 0 && unreadable.length === 0 && !source.incomplete && !context.incomplete && !context.unread
+  const none = all.length === 0 && unreadable.length === 0 && !source.incomplete && !source.stale && !context.incomplete && !context.unread
   const open = <div key="open" ref={frame} data-slot="hangar-focus" tabIndex={-1}
     {...(display ? {} : { role: 'region', 'aria-label': none ? 'No unread results' : 'Unread results' })}
     className="my-1 min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
