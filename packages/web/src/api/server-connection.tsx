@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { markActivityLost } from './activity-live'
 import { getMainHealth } from './client-hosts'
 import { reportMainServerAnswer } from './host-connection'
-import { resyncLive } from './live-coordinator'
+import { liveRestoreMark, recoverLive } from './live-coordinator'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
 
 // The workspace sends a ping every 15 s. Finite HTTP refreshes health every 5 s.
@@ -29,6 +29,7 @@ export function useServerConnection() {
     let timer: ReturnType<typeof setTimeout>
     let pending: AbortController | undefined
     let lost = false
+    let mark = 0
     let online = navigator.onLine !== false
     const stop = () => {
       clearTimeout(timer)
@@ -45,6 +46,7 @@ export function useServerConnection() {
       reportMainServerAnswer(!failed)
       if (failed && !lost) markActivityLost(client)
       lost = failed
+      if (failed) mark = liveRestoreMark()
       setOffline(lost)
       schedule()
     }
@@ -61,9 +63,9 @@ export function useServerConnection() {
         const health = await getMainHealth({ signal: request.signal })
         if (pending !== request) return
         clearTimeout(timer)
-        // Before the resync: its reads would otherwise wait for the browser to be online.
+        // Before the recovery: its reads would otherwise wait for the browser to be online.
         if (health?.version) reportMainServerAnswer(true)
-        if (lost && health?.version) await resyncLive()
+        if (lost && health?.version) await recoverLive(mark, request.signal)
         if (pending === request) finish(!health?.version)
       } catch {
         if (pending === request) finish(true)
