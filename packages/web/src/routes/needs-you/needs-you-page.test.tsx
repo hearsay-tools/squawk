@@ -610,6 +610,11 @@ describe('Tower scope', () => {
       expect(document.body.textContent).toContain('Ready for review')
     })
 
+    it('keeps a list that this visit has read, also while it is read again', () => {
+      setup({ data: [], isFetching: true, isFetchedAfterMount: true, dataUpdatedAt: 10 }, index())
+      expect(document.body.textContent).not.toContain('Ready for review')
+    })
+
     it.each([
       ['the index has no decision', { runs: [] }],
       ['the index could not read the project', { unread: ['one'] }],

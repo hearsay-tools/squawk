@@ -22,15 +22,16 @@ interface PageProps {
   refresh: () => void
 }
 
-type Read<T> = Pick<ReturnType<typeof useRuns>, 'isFetching' | 'dataUpdatedAt'> & { data: T | undefined }
+type Read<T> = Pick<ReturnType<typeof useRuns>, 'isFetching' | 'isFetchedAfterMount' | 'dataUpdatedAt'> & { data: T | undefined }
 
 /**
  * The tasks of Tower. The bar counts decisions from the workspace index, which is live for every
  * project, so while the project's own list is on its way the page shows the index: a decision that
  * the bar counts is then on the page too. A saved list keeps its other tasks, such as workers.
  */
-function towerRuns(projectId: string, list: Read<RunSummary[]>, index: Read<RunsIndexResponse>): RunSummary[] | undefined {
-  if (list.data && (!list.isFetching || index.dataUpdatedAt <= list.dataUpdatedAt)) return list.data
+function towerRuns(projectId: string, list: Read<RunSummary[]>, index: Pick<Read<RunsIndexResponse>, 'data' | 'dataUpdatedAt'>): RunSummary[] | undefined {
+  // After its first read of this visit the list is live itself, and the index may trail it.
+  if (list.data && (list.isFetchedAfterMount || !list.isFetching || index.dataUpdatedAt <= list.dataUpdatedAt)) return list.data
   const live = index.data && indexRuns(index.data, projectId)
   if (!live) return list.data
   // Without decisions there is nothing to show early, and only the list may say that Tower is clear.
