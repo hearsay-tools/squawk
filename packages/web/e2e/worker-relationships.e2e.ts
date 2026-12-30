@@ -78,17 +78,6 @@ beforeAll(async () => {
   // A second real registered project exercises the slim workspace index in Tasks/palette.
   const other = join(root, 'other-project')
   execFileSync('git', ['init', '-q', '-b', 'main', other])
-  const finished = { finishedAt: now, seenAt: now }
-  seedRuns(other, [
-    record(finishedId, 'Finished parent of a waiting worker', { ...finished, delegation: rootMetadata([openWorkerId]) }),
-    record(openWorkerId, 'Waiting worker of a finished parent', {
-      status: RUN_STATUS.waiting,
-      delegation: worker(openWorkerId, finishedId),
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: futureDeadline }],
-    }),
-    record(reviewedId, 'Finished parent of a worker in review', { ...finished, delegation: rootMetadata([reviewWorkerId]) }),
-    record(reviewWorkerId, 'Worker in review', { status: RUN_STATUS.review, delegation: worker(reviewWorkerId, reviewedId) }),
-  ])
   mkdirSync(join(root, '.cez-home'), { recursive: true })
   const home = Home.sandbox(join(root, '.cez-home'))
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'other-project', name: 'Other project', root: other, source: 'local', addedAt: now, lastOpenedAt: now }] })))
@@ -505,6 +494,23 @@ it('keeps request waits consistent in threads, global tasks and the palette at p
 }, 120_000)
 
 it('counts finished parents with an open worker in the bar, In flight, Tower and the switch, until the worker settles', async () => {
+  // Registered after the boot, so no store opens it: its counts come from its files.
+  const finishedRoot = join(root, 'finished-parents')
+  execFileSync('git', ['init', '-q', '-b', 'main', finishedRoot])
+  const finished = { finishedAt: now, seenAt: now }
+  seedRuns(finishedRoot, [
+    record(finishedId, 'Finished parent of a waiting worker', { ...finished, delegation: rootMetadata([openWorkerId]) }),
+    record(openWorkerId, 'Waiting worker of a finished parent', {
+      status: RUN_STATUS.waiting,
+      delegation: worker(openWorkerId, finishedId),
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: futureDeadline }],
+    }),
+    record(reviewedId, 'Finished parent of a worker in review', { ...finished, delegation: rootMetadata([reviewWorkerId]) }),
+    record(reviewWorkerId, 'Worker in review', { status: RUN_STATUS.review, delegation: worker(reviewWorkerId, reviewedId) }),
+  ])
+  const registered = await fetch(`${base}/api/v1/projects`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root: finishedRoot }) })
+  expect(registered.ok).toBe(true)
+  const { project: { id: finishedProject } } = await registered.json() as { project: { id: string } }
   const count = `${station('working')} [data-slot="station-count"]`
   const parents = [finishedId, reviewedId]
   const rows = () => browser.evaluate(`document.querySelectorAll('[data-slot="flight-row"]').length`)
@@ -518,7 +524,6 @@ it('counts finished parents with an open worker in the bar, In flight, Tower and
   expect(browser.text('h1')).toBe(`${total} tasks in flight`)
   browser.screenshot(join(artifacts, 'open-workers-in-flight.png'), { viewport: true })
 
-  // Nothing has opened this project yet: its counts come from its files.
   browser.goto(`${base}/needs-you`)
   waitForBar(browser)
   browser.waitForFunction(shown(total))
@@ -527,15 +532,15 @@ it('counts finished parents with an open worker in the bar, In flight, Tower and
   expect(Number(held[0]) + Number(held[1])).toBe(total)
   browser.screenshot(join(artifacts, 'open-workers-tower.png'), { viewport: true })
   openSwitchPanel(browser)
-  browser.waitForFunction(`document.querySelector('${switchRow('other-project')}')?.textContent.includes('2 working')`)
+  browser.waitForFunction(`document.querySelector('${switchRow(finishedProject)}')?.textContent.includes('2 working')`)
   browser.screenshot(join(artifacts, 'open-workers-switch.png'), { viewport: true })
 
   browser.evaluate('window.sameDocument = true')
-  const run = `${base}/api/v1/p/other-project/runs/${openWorkerId}`
+  const run = `${base}/api/v1/p/${finishedProject}/runs/${openWorkerId}`
   expect((await fetch(`${run}/cancel`, { method: 'POST' })).ok).toBe(true)
   expect(await (await fetch(run)).json()).toMatchObject({ status: RUN_STATUS.cancelled })
   browser.waitForFunction(`${shown(total - 1)} && ${holding(Number(held[1]) - 1)}`)
-  browser.waitForFunction(`document.querySelector('${switchRow('other-project')}')?.textContent.includes('1 working')`)
+  browser.waitForFunction(`document.querySelector('${switchRow(finishedProject)}')?.textContent.includes('1 working')`)
   expect(browser.evaluate('window.sameDocument')).toBe(true)
   browser.screenshot(join(artifacts, 'open-workers-settled.png'), { viewport: true })
   browser.goto(`${base}/working`)
