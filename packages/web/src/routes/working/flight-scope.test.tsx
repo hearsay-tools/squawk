@@ -21,7 +21,7 @@ const group = Array.from({ length: 5 }, (_, i) => ({
 
 it('draws the four quarters with no controls when empty', () => {
   render(<FlightScope layout={layout([])} onActivate={vi.fn()} />)
-  for (const stage of ['Plan', 'Build', 'Verify', 'Deliver']) expect(screen.getByText(stage)).toBeTruthy()
+  for (const stage of ['Plan', 'Build', 'Verify', 'Land']) expect(screen.getByText(stage)).toBeTruthy()
   expect(screen.queryByText('No stage')).toBeNull()
   expect(document.querySelector('.flight-unstaged')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
