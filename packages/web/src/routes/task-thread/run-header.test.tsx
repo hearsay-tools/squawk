@@ -976,7 +976,7 @@ it('confirms archive before retiring an active-list task', async () => {
   fireEvent.click(document.querySelector('[data-slot="archive-action"]') as HTMLElement)
   expect(sent.some(r => r.path.endsWith('/archive'))).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Archive task' }))
-  await waitFor(() => expect(sent.find(r => r.path.endsWith('/archive'))?.body).toEqual({ archived: true }))
+  await waitFor(() => expect(sent.find(r => r.path.endsWith('/archive'))?.body).toEqual({ archived: true, expectedResult: expect.any(String) }))
 })
 
 describe('Copy resume command in the task actions menu (hearsay-tools/squawk#4962)', () => {

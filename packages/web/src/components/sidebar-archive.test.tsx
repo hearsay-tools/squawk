@@ -5,13 +5,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/api/client-core'
 import { createQueryClient } from '@/api/query-client'
 import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 
 const api = vi.hoisted(() => ({
   archiveRun: vi.fn(),
-  pinRun: vi.fn(),
-  archiveFinished: vi.fn(),
 }))
 vi.mock('@/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/client')>()), ...api }))
 const toastMock = vi.hoisted(() => vi.fn())
@@ -28,7 +27,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('archivedToastMessage', () => {
-  it('names one row, counts a sweep', () => {
+  it('names one row, counts several', () => {
     expect(archivedToastMessage({ title: 'X' })).toBe('Archived "X"')
     expect(archivedToastMessage({ count: 1 })).toBe('Archived 1 task')
     expect(archivedToastMessage({ count: 4 })).toBe('Archived 4 tasks')
@@ -42,51 +41,35 @@ describe('archivedToastMessage', () => {
 })
 
 describe('undoArchive', () => {
-  it('unarchives every id, and re-pins a pinned one only after its unarchive resolved', async () => {
-    const order: string[] = []
-    let releaseB!: () => void
-    api.archiveRun.mockImplementation(async ({ runId: id }: RunAddress) => {
-      if (id === 'b') await new Promise<void>((r) => { releaseB = r })
-      order.push(`unarchive ${id}`)
-      return {}
-    })
-    api.pinRun.mockImplementation(async ({ runId: id }: RunAddress) => { order.push(`pin ${id}`); return {} })
-    const done = undoArchive({ projectId: 'proj' }, ['a', 'b'], ['b'])
-    await waitFor(() => expect(order).toEqual(['unarchive a']))
-    expect(api.pinRun).not.toHaveBeenCalled()
-    releaseB()
-    await done
-    expect(order).toEqual(['unarchive a', 'unarchive b', 'pin b'])
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('a', { projectId: 'proj' }), false)
-    expect(api.pinRun).toHaveBeenCalledWith(runAddress('b', { projectId: 'proj' }), true)
-  })
+  const archived = (id: string) => ({ id, title: `Task ${id}`, receipt: `receipt-${id}` })
+  const stale = (reason: string) => new ApiError(409, reason, { code: 'stale_result' })
 
-  it('lets the other ids finish when one fails, and toasts once with the server message', async () => {
-    api.archiveRun.mockImplementation(async ({ runId: id }: RunAddress) => {
-      if (id === 'a') throw new Error('Run a is gone')
-      return {}
-    })
-    await undoArchive({ projectId: 'proj' }, ['a', 'b', 'c'], ['a', 'c'])
-    expect(api.archiveRun).toHaveBeenCalledTimes(3)
-    // a failed to unarchive, so its pin is not attempted; c is re-pinned.
-    expect(api.pinRun).toHaveBeenCalledTimes(1)
-    expect(api.pinRun).toHaveBeenCalledWith(runAddress('c', { projectId: 'proj' }), true)
-    expect(toastMock).toHaveBeenCalledTimes(1)
-    expect(toastMock).toHaveBeenCalledWith('Run a is gone', { tone: 'danger' })
-  })
-
-  it('acts on the host that owns the task, and names the task when that host refuses', async () => {
+  it('takes back each archive by its receipt, on the host that owns the task', async () => {
     const address = { projectId: 'proj', hostId: 'lab' }
-    expect(await undoArchive(address, ['a'], ['a'], 'Fix the thing')).toBe(true)
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('a', address), false)
-    expect(api.pinRun).toHaveBeenCalledWith(runAddress('a', address), true)
-    // The task is back without its pin.
-    api.pinRun.mockRejectedValueOnce(new Error('No pin'))
-    expect(await undoArchive(address, ['a'], ['a'], 'Fix the thing')).toBe(true)
-    expect(toastMock).toHaveBeenCalledWith('Fix the thing: No pin', { tone: 'danger' })
-    api.archiveRun.mockRejectedValueOnce(new Error('No connection'))
-    expect(await undoArchive(address, ['a'], [], 'Fix the thing')).toBe(false)
-    expect(toastMock).toHaveBeenCalledWith('Fix the thing: No connection', { tone: 'danger' })
+    expect(await undoArchive(address, [archived('a'), archived('b')])).toBe(true)
+    expect(api.archiveRun.mock.calls).toEqual(['a', 'b'].map(id => [runAddress(id, address), false, { receipt: `receipt-${id}` }]))
+    expect(toastMock).not.toHaveBeenCalled()
+  })
+
+  it('names each task that was archived again later, and offers no new Undo for it', async () => {
+    api.archiveRun.mockImplementation(async ({ runId: id }: RunAddress) => {
+      if (id !== 'b') throw stale('The task was archived again later.')
+      return {}
+    })
+    expect(await undoArchive({ projectId: 'proj' }, ['a', 'b', 'c'].map(archived), vi.fn())).toBe(false)
+    expect(toastMock.mock.calls).toEqual([['Task a: The task was archived again later.\nTask c: The task was archived again later.', { tone: 'danger' }]])
+  })
+
+  it('offers Undo again only for the tasks that a new press can still bring back', async () => {
+    api.archiveRun.mockImplementation(async ({ runId: id }: RunAddress) => {
+      throw id === 'a' ? stale('The task is not archived any more.') : new Error('No connection')
+    })
+    const again = vi.fn()
+    await undoArchive({ projectId: 'proj' }, ['a', 'b', 'c'].map(archived), again)
+    expect(toastMock).toHaveBeenCalledTimes(1)
+    expect(toastMock.mock.calls[0]![0]).toBe('Task a: The task is not archived any more.\nTask b: No connection')
+    toastMock.mock.calls[0]![1].action.onAction()
+    expect(again).toHaveBeenCalledWith([archived('b'), archived('c')])
   })
 })
 
@@ -95,41 +78,17 @@ describe('useSidebarArchive', () => {
 
   it('archives one row in its own project and offers Undo bound to that project', async () => {
     const { result, rerender } = renderHook(({ project }: { project: string }) => useSidebarArchive(projectAddress({ projectId: project })), { wrapper, initialProps: { project: 'p1' } })
-    act(() => { void result.current.archiveOne(record({ id: 'r1', pinned: true })) })
+    api.archiveRun.mockResolvedValue({ archiveReceipt: { id: 'receipt-1', pinned: true } })
+    act(() => { void result.current.archiveOne(record({ id: 'r1', pinned: true, resultId: 'finish-1' })) })
     await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('r1', { projectId: 'p1' }), true)
+    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('r1', { projectId: 'p1' }), true, { expectedResult: 'id:finish-1' })
     expect(toastMock.mock.calls[0]![0]).toBe('Archived "Fix the thing"')
     // The user navigates to another project before pressing Undo (Review Focus 5).
     rerender({ project: 'p2' })
     api.archiveRun.mockClear()
     await act(async () => { toastMock.mock.calls[0]![1].action.onAction() })
     // bound: hang guard; the mock resolves on the next microtask
-    await waitFor(() => expect(api.pinRun).toHaveBeenCalledWith(runAddress('r1', { projectId: 'p1' }), true))
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('r1', { projectId: 'p1' }), false)
-  })
-
-  it('sweeps with the response ids, not the visible rows, and undoes with pinnedIds', async () => {
-    api.archiveFinished.mockResolvedValue({ archived: 3, ids: ['x', 'y', 'ghost'], pinnedIds: ['y'] })
-    const { result } = renderHook(() => useSidebarArchive(projectAddress({ projectId: 'p1' })), { wrapper })
-    act(() => result.current.sweep('unpinned'))
-    expect(result.current.sweeping).toBe('unpinned')
-    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
-    expect(api.archiveFinished).toHaveBeenCalledWith(projectAddress({ projectId: 'p1' }), { scope: 'unpinned' })
-    expect(toastMock.mock.calls[0]![0]).toBe('Archived 3 tasks')
-    await waitFor(() => expect(result.current.sweeping).toBeNull())
-    await act(async () => { toastMock.mock.calls[0]![1].action.onAction() })
-    // bound: hang guard; the mock resolves on the next microtask
-    await waitFor(() => expect(api.pinRun).toHaveBeenCalledWith(runAddress('y', { projectId: 'p1' }), true))
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('ghost', { projectId: 'p1' }), false)
-    expect(api.pinRun).toHaveBeenCalledTimes(1)
-  })
-
-  it('toasts nothing when a sweep took nothing', async () => {
-    api.archiveFinished.mockResolvedValue({ archived: 0, ids: [], pinnedIds: [] })
-    const { result } = renderHook(() => useSidebarArchive(projectAddress({ projectId: 'p1' })), { wrapper })
-    act(() => result.current.sweep('pinned'))
-    await waitFor(() => expect(result.current.sweeping).toBeNull())
-    expect(toastMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.archiveRun).toHaveBeenCalledWith(runAddress('r1', { projectId: 'p1' }), false, { receipt: 'receipt-1' }))
   })
 
   it('surfaces a failed archive as a danger toast', async () => {
@@ -226,19 +185,5 @@ describe('useSidebarArchive guards and focus (#780)', () => {
     act(() => ui.row('a').remove())
     await delivered
     expect(document.activeElement).toBe(elsewhere)
-  })
-
-  it('moves focus out of a swept group once its button is gone', async () => {
-    api.archiveFinished.mockResolvedValue({ archived: 1, ids: ['a'], pinnedIds: [] })
-    const host = document.createElement('div')
-    host.innerHTML = `<div data-slot="quick-list-bucket" data-bucket="Finished"><button data-action="archive-group" data-scope="unpinned">Archive all</button><div data-slot="task-row" data-run-id="a"><a href="#a">a</a></div></div><div data-slot="quick-list-bucket" data-bucket="Archived"><div data-slot="task-row" data-run-id="z"><a href="#z">z</a></div></div>`
-    document.body.append(host)
-    const button = host.querySelector<HTMLElement>('[data-action="archive-group"]')!
-    const { result } = renderHook(() => useSidebarArchive(projectAddress({ projectId: 'p1' })), { wrapper })
-    button.focus()
-    act(() => result.current.sweep('unpinned'))
-    await waitFor(() => expect(toastMock).toHaveBeenCalled())
-    act(() => host.querySelector('[data-bucket="Finished"]')!.remove())
-    await waitFor(() => expect(document.activeElement).toBe(host.querySelector('a[href="#z"]')))
   })
 })

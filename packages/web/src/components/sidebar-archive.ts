@@ -3,20 +3,22 @@ import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import * as React from 'react'
 
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { ArchiveFinishedScope, RunSummary } from '@open-mercato/cezar-api-client'
-import { archiveRun, archiveFinished, pinRun } from '@/api/client'
+import type { RunSummary } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { archiveRun, formatApiError } from '@/api/client'
 import { toast } from '@/components/ui/toaster'
 import { settleAll } from '@/lib/settle-all'
+import { isStaleResult, skippedLines } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
 
 /**
- * Archiving from the sidebar (#780): the row button, the group sweeps and the mobile swipe all
+ * Archiving from the sidebar (#780): the row button and the mobile swipe both
  * land here, so the toast copy and the Undo rule exist once.
  */
 
 const TOAST_TITLE_MAX = 60
 
-/** `Archived "<title>"` for one row, `Archived N tasks` for a sweep. A long title is cut so the
+/** `Archived "<title>"` for one row, `Archived N tasks` for several. A long title is cut so the
  *  toast stays a line or two; the row's own title tooltip carries the rest. */
 export function archivedToastMessage(input: { title: string } | { count: number }): string {
   if ('title' in input) {
@@ -26,37 +28,39 @@ export function archivedToastMessage(input: { title: string } | { count: number 
   return `Archived ${input.count} ${input.count === 1 ? 'task' : 'tasks'}`
 }
 
+/** One archive that Undo can take back. The receipt names it, and restores the pin that it cleared. */
+export interface ArchivedTask {
+  id: string
+  title: string
+  receipt: string
+}
+
 /**
- * Undo: unarchive every id, then re-pin each one that was pinned. The pin has to come after the
- * unarchive because the server refuses to pin an archived run. Ids run in parallel, the two calls
- * per id in sequence, and every call settles; failures show ONE danger toast with the server's
- * own message, after the `title` when it is for one named task. `address` is the one captured when
- * the archive happened: the user may be in another project by the time they press Undo.
- * `again` puts an Undo on that toast when a task is not back.
- * Resolves whether every task is back, also when its pin is not.
+ * Undo: take back exactly these archives. The server restores a task and its pin in one write, and
+ * refuses a task that was archived again later. Every call settles; ONE danger toast names each
+ * refused task, and the first other failure. `address` is the one captured when the archive
+ * happened: the user may be in another project by the time they press Undo. `again` puts an Undo on
+ * that toast when a new press can still bring a task back.
+ * Resolves whether every task is back.
  */
 export async function undoArchive(
   address: ProjectAddress,
-  ids: readonly string[],
-  pinnedIds: readonly string[],
-  title?: string,
-  again?: (missing: string[]) => void,
+  tasks: readonly ArchivedTask[],
+  again?: (missing: ArchivedTask[]) => void,
 ): Promise<boolean> {
-  const pinned = new Set(pinnedIds)
-  const missing = new Set(ids)
-  const results = await settleAll(ids, async id => {
-    await archiveRun(runAddress(id, address), false)
-    missing.delete(id)
-    if (pinned.has(id)) await pinRun(runAddress(id, address), true)
+  const results = await settleAll(tasks, ({ id, receipt }) => archiveRun(runAddress(id, address), false, { receipt }))
+  const refused = results.flatMap((result, index) => {
+    const task = tasks[index]
+    return result.status === 'rejected' && task ? [{ task, error: result.reason as unknown }] : []
   })
-  const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-  if (!failed) return true
-  const reason = failed.reason instanceof Error ? failed.reason.message : 'Could not undo the archive.'
-  const allBack = missing.size === 0
-  toast(title === undefined ? reason : `${title}: ${reason}`, {
-    tone: 'danger', ...(again && !allBack ? { action: { label: 'Undo', onAction: () => again([...missing]) } } : {}),
+  if (refused.length === 0) return true
+  const missing = refused.filter(({ error }) => !isStaleResult(error))
+  const said = [...refused.filter(({ error }) => isStaleResult(error)), ...missing.slice(0, 1)]
+  toast(skippedLines(said.map(({ task, error }) => ({ title: task.title, reason: formatApiError(error) }))).join('\n'), {
+    tone: 'danger',
+    ...(again && missing.length > 0 ? { action: { label: 'Undo', onAction: () => again(missing.map(({ task }) => task)) } } : {}),
   })
-  return allBack
+  return false
 }
 
 /** True when focus has nowhere useful to be: nothing, <body>, or a node that left the page. */
@@ -137,17 +141,8 @@ const linkOf = (row: Element | undefined) => row?.querySelector('a') ?? null
 export function useSidebarArchive(address: ProjectAddress | undefined) {
   const projectId = address?.projectId
   const writer = useRunCacheWriter()
-  const [sweeping, setSweeping] = React.useState<ArchiveFinishedScope | null>(null)
 
   const refresh = (scope: string) => writer.invalidateAfter('runs', projectAddress({ projectId: scope }))
-  const offerUndo = (message: string, scope: string, ids: readonly string[], pinnedIds: readonly string[]) =>
-    toast(message, {
-      action: {
-        label: 'Undo',
-        onAction: () => void undoArchive(projectAddress({ projectId: scope }), ids, pinnedIds).finally(() => void refresh(scope)),
-      },
-    })
-
   // A second click before the first answers would send a second archive and a second toast.
   const inFlight = React.useRef(new Map<string, Promise<boolean>>())
 
@@ -158,7 +153,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
     if (pending) return pending
     // Captured before the request: navigation during the round trip must not retarget either half.
     const scope = projectId ?? queryScope()
-    const wasPinned = Boolean(run.pinned)
+    const title = runTitle(run)
     const row = rowElement(run.id)
     const restoreFocus = keepFocusAfterRemoval(
       row,
@@ -169,16 +164,20 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
       },
       row?.closest('[data-slot="quick-list-bucket"]')?.parentElement ?? null,
     )
-    const request = archiveRun(runAddress(run.id, { projectId }), true)
+    const request = archiveRun(runAddress(run.id, { projectId }), true, { expectedResult: observedResult(run) })
       .then(
-        () => {
+        ({ archiveReceipt }) => {
           void refresh(scope)
-          offerUndo(archivedToastMessage({ title: runTitle(run) }), scope, [run.id], wasPinned ? [run.id] : [])
+          const task = archiveReceipt && { id: run.id, title, receipt: archiveReceipt.id }
+          toast(archivedToastMessage({ title }), task && {
+            action: { label: 'Undo', onAction: () => void undoArchive(projectAddress({ projectId: scope }), [task]).finally(() => void refresh(scope)) },
+          })
           restoreFocus()
           return true
         },
         (error: Error) => {
-          toast(`${runTitle(run)}: ${error.message}`, { tone: 'danger' })
+          toast(`${title}: ${error.message}`, { tone: 'danger' })
+          if (isStaleResult(error)) void refresh(scope)
           return false
         },
       )
@@ -187,32 +186,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined) {
     return request
   }
 
-  /** `filter` narrows the sweep to the sidebar task filter it was pressed on (hearsay-tools/squawk#5459). */
-  const sweep = (scopeOfSweep: ArchiveFinishedScope, filter?: string) => {
-    const scope = projectId ?? queryScope()
-    setSweeping(scopeOfSweep)
-    const active = document.activeElement
-    const button = active?.matches('[data-action="archive-group"]') ? active : null
-    const restoreFocus = keepFocusAfterRemoval(
-      button,
-      (el) => linkOf(el.closest('[data-slot="quick-list-bucket"]')?.nextElementSibling?.querySelector('[data-slot="task-row"]') ?? undefined),
-      button?.closest('[data-slot="quick-list-bucket"]')?.parentElement ?? null,
-    )
-    void archiveFinished(projectAddress({ projectId }), { scope: scopeOfSweep, filter })
-      .then(
-        ({ ids, pinnedIds }) => {
-          void refresh(scope)
-          // The count is what the server took, not what was on screen: a run that finished a
-          // moment ago may be in it, and Undo restores it too.
-          if (ids.length > 0) offerUndo(archivedToastMessage({ count: ids.length }), scope, ids, pinnedIds)
-          restoreFocus()
-        },
-        (error: Error) => toast(error.message, { tone: 'danger' }),
-      )
-      .finally(() => setSweeping(null))
-  }
-
-  return { archiveOne, sweep, sweeping }
+  return { archiveOne }
 }
 
 /** The sidebar row's archive (toast with Undo, one request per run), as one stable callback:

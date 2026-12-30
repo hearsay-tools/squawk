@@ -1,6 +1,7 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
 import type { ApiRun, HostRunsIndexState, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
@@ -61,25 +62,43 @@ function patch(id: string, hostId: string | undefined, change: Partial<Task>) {
   tasks = tasks.map(item => item.id === id && item.hostId === hostId ? { ...item, ...change } : item)
   return jsonResponse(find(id, hostId))
 }
-const NEXT: Record<string, (body: Record<string, unknown>) => Partial<Task>> = {
+let receipts = 0
+const NEXT: Record<string, (body: Record<string, unknown>, before: Task) => Partial<Task>> = {
   read: () => ({ seenAt: SEEN }),
   unread: () => ({ seenAt: undefined }),
-  archive: body => ({ archived: body.archived === true, pinned: false }),
+  archive: (body, { pinned, archiveReceipt }) => body.archived === true
+    ? { archived: true, pinned: false, archiveReceipt: { id: `receipt-${++receipts}`, ...(pinned ? { pinned: true as const } : {}) } }
+    : { archived: false, pinned: archiveReceipt?.pinned ?? false, archiveReceipt: undefined },
   pin: body => ({ pinned: body.pinned === true }),
   continue: () => ({ status: RUN_STATUS.running, finishedAt: undefined }),
 }
+
+/** The refusal of the server when the task is past what the request names. */
+function stale(item: Task, { expectedResult, receipt }: Record<string, unknown>): Response | undefined {
+  const reason = expectedResult !== undefined && expectedResult !== observedResult(item) ? 'The task has a newer result.'
+    : receipt !== undefined && receipt !== item.archiveReceipt?.id ? 'The task was archived again later.' : undefined
+  return reason ? jsonResponse({ code: 'stale_result', error: reason }, 409) : undefined
+}
+const receiptsOf = (ids: string[]) => Object.fromEntries(ids.map(id => [id, `receipt-of-${id}`]))
+/** The answer to a bulk archive that took `ids`. */
+const bulkAnswer = (ids: string[], skipped: { id: string; reason: string }[] = []) =>
+  jsonResponse({ archived: ids.length, ids, pinnedIds: [], receipts: receiptsOf(ids), skipped })
 
 function startCockpit(list: Task[]) {
   tasks = list
   api = installApiRoutes([
     { method: 'POST', path: /\/p\/acme\/runs\/archive-finished$/, respond: ({ body, url }) => {
-      const { ids } = body as { ids: string[] }
-      return gate?.(url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
+      const { results } = body as { results: { id: string }[] }
+      return gate?.(url) ?? bulkAnswer(results.map(({ id }) => id))
     } },
     { method: 'POST', path: /(?:\/hosts\/(\w+)\/api\/v1)?\/p\/acme\/runs\/(\w+)\/(read|unread|archive|pin|continue)$/, respond: ({ url, body }, match) => {
       const answer = gate?.(url)
       const act = () => {
-        const result = patch(match![2]!, match![1], NEXT[match![3]!]!((body ?? {}) as Record<string, unknown>))
+        const before = find(match![2]!, match![1])!
+        const sent = (body ?? {}) as Record<string, unknown>
+        const refused = stale(before, sent)
+        if (refused) return refused
+        const result = patch(match![2]!, match![1], NEXT[match![3]!]!(sent, before))
         return match![3] === 'continue' ? jsonResponse({ continued: true }) : result
       }
       if (answer === undefined) return act()
@@ -302,27 +321,30 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await waitFor(() => expect(openId()).toBe('new'))
     expect(heading()).toBe('1 failed result to read')
     expect(places(child)).toBe(0)
-    gate = () => jsonResponse({ archived: 2, ids: [parent], pinnedIds: [] })
+    gate = () => bulkAnswer([parent])
     fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
     await screen.findByRole('button', { name: 'Undo' })
-    expect(api.requests.filter(r => r.method === 'POST').map(r => r.body)).toEqual([{ ids: [parent] }])
+    expect(api.requests.filter(r => r.method === 'POST').map(r => r.body)).toEqual([{ results: [{ id: parent, expectedResult: observedResult(find(parent)!) }] }])
     expect(screen.getByText('Archived 1 task')).toBeTruthy()
     expect(heading()).toBe('1 failed result to read')
   })
 
-  it('Undo after leaving restores only the returned roots and their returned pins', async () => {
+  it('Undo after leaving takes back only the returned archives, each by its receipt', async () => {
     startCockpit(['one', 'two', 'skipped'].map(id => task(id, id, 8, { seenAt: SEEN })))
     const page = open(name)
-    gate = () => jsonResponse({ archived: 3, ids: ['one', 'two'], pinnedIds: ['two'] })
+    gate = () => {
+      for (const id of ['one', 'two']) patch(id, undefined, { archived: true, archiveReceipt: { id: `receipt-of-${id}`, ...(id === 'two' ? { pinned: true } : {}) } })
+      return bulkAnswer(['one', 'two'], [{ id: 'skipped', reason: 'The task has a newer result.' }])
+    }
     fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 3' }))
     const undo = await screen.findByRole('button', { name: 'Undo' })
-    expect(screen.getByText('Archived 2 tasks')).toBeTruthy()
+    expect(screen.getByText(/Archived 2 tasks/).textContent).toBe('Archived 2 tasks\nNot archived:\nskipped: The task has a newer result.')
     expect(places('skipped')).toBe(1)
     page.leave()
     gate = undefined
     fireEvent.click(undo)
-    await waitFor(() => expect(posts()).toHaveLength(4))
-    expect(posts().slice(1).sort()).toEqual(['/p/acme/runs/one/archive', '/p/acme/runs/two/archive', '/p/acme/runs/two/pin'])
+    await waitFor(() => expect(posts()).toHaveLength(3))
+    expect(posts().slice(1).sort()).toEqual(['/p/acme/runs/one/archive', '/p/acme/runs/two/archive'])
     expect(find('two')?.pinned).toBe(true)
   })
 
@@ -344,8 +366,8 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     startCockpit(['one', 'two'].map(id => task(id, id, 8, { seenAt: SEEN, pinned: id === 'two' })))
     open(name)
     gate = () => {
-      for (const id of ['one', 'two']) patch(id, undefined, { archived: true, pinned: false })
-      return jsonResponse({ archived: 2, ids: ['one', 'two'], pinnedIds: ['two'] })
+      for (const id of ['one', 'two']) patch(id, undefined, { archived: true, pinned: false, archiveReceipt: { id: `receipt-of-${id}`, ...(id === 'two' ? { pinned: true } : {}) } })
+      return bulkAnswer(['one', 'two'])
     }
     fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 2' }))
     const undo = await screen.findByRole('button', { name: 'Undo' })
@@ -357,7 +379,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     gate = undefined
     fireEvent.click(within(failure).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(places('two')).toBe(1))
-    expect(posts().slice(1)).toEqual(['one/archive', 'two/archive', 'two/archive', 'two/pin'].map(path => `/p/acme/runs/${path}`))
+    expect(posts().slice(1)).toEqual(['one/archive', 'two/archive', 'two/archive'].map(path => `/p/acme/runs/${path}`))
     expect(find('two')?.pinned).toBe(true)
   })
 
@@ -369,8 +391,8 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await page.refresh()
     const unsent = await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')
     gate = () => {
-      patch('bad', undefined, { archived: true })
-      return jsonResponse({ archived: 1, ids: ['bad'], pinnedIds: [] })
+      patch('bad', undefined, { archived: true, archiveReceipt: { id: 'receipt-of-bad' } })
+      return bulkAnswer(['bad'])
     }
     fireEvent.click(screen.getByRole('button', { name: 'Archive read results 1' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Archive read results/ })).toBeNull())
@@ -474,24 +496,47 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(hasUnsentInput()).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(row('bad')).toBeTruthy())
-    expect(posts()).toEqual(['archive', 'archive', 'pin'].map(action => `/p/acme/runs/bad/${action}`))
+    expect(posts()).toEqual(['archive', 'archive'].map(action => `/p/acme/runs/bad/${action}`))
     expect(find('bad')).toMatchObject({ archived: false, pinned: true })
     expect(openId()).toBe('new')
     fireEvent.click(row('bad'))
     expect((await note()).value).toBe('Keep this')
   })
 
-  it('puts the text back when Undo brings back the task but not its pin', async () => {
-    startCockpit([failed({ pinned: true }), ...three().slice(1)])
+  it.each(['Mark read', 'Archive', 'Retry'])('%s of a result that is not the newest changes nothing, says why and keeps the text', async (action) => {
+    startCockpit(three())
     open(name)
     fireEvent.change(await note(), { target: { value: 'Keep this' } })
-    press('e')
-    gate = url => url.endsWith('/pin') ? jsonResponse({ error: 'Not now' }, 409) : undefined
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-    expect(await screen.findByText(/Migrate the table: .*Not now/)).toBeTruthy()
-    await waitFor(() => expect(row('bad')).toBeTruthy())
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    // The page has not read the second failure yet. It came at the same time as the first.
+    patch('bad', undefined, { error: 'Failed again', resultId: 'second' })
+    fireEvent.click(button(action))
+    const reason = await screen.findByText(/Migrate the table: The task has a newer result\./)
+    expect(reason.closest('[role="alert"]')).toBeTruthy()
+    expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe('Keep this')
+    expect(find('bad')).toMatchObject({ status: RUN_STATUS.failed, archived: false })
+    expect(find('bad')?.seenAt).toBeUndefined()
+    // It never tries the newer result by itself. The user has to open that one.
+    expect(posts()).toHaveLength(1)
+    await waitFor(() => expect(row('bad')?.textContent).toContain('Failed again'))
     fireEvent.click(row('bad'))
-    expect((await note()).value).toBe('Keep this')
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    fireEvent.click(button(action))
+    await waitFor(() => expect(posts()).toHaveLength(2))
+    expect(find('bad')).toMatchObject({ 'Mark read': { seenAt: SEEN }, Archive: { archived: true }, Retry: { status: RUN_STATUS.running } }[action]!)
+  })
+
+  it('Undo leaves a task that was archived again later, and says so', async () => {
+    startCockpit(three())
+    open(name)
+    await note()
+    press('e')
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    patch('bad', undefined, { archiveReceipt: { id: 'later' } })
+    fireEvent.click(undo)
+    const refused = await screen.findByText('Migrate the table: The task was archived again later.')
+    expect(find('bad')?.archived).toBe(true)
+    expect(within(refused.closest<HTMLElement>('[data-slot="toast"]')!).queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
   it('takes E in the note as a letter', async () => {
@@ -689,6 +734,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await screen.findByRole('button', { name: 'Mark all read 1' })
     expect(find('t0')?.seenAt).toBeUndefined()
     expect(screen.queryByText(/Mark all read failed/)).toBeNull()
+    expect(screen.getByText(/Not marked as read: Task 0: This result is no longer unread\./)).toBeTruthy()
   })
 
   it('does not say that the other results are read when one of them finished again', async () => {

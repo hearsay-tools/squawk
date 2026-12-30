@@ -154,7 +154,7 @@ describe('another store\'s runs are readable and refuse writes', () => {
     owner.persistence.flush();
     const other = open({ keepLive: true });
     expect(other.readFlags.markAllRead()).toBe(0);
-    expect(other.archive.archiveFinished()).toEqual({ archived: 0, ids: [], pinnedIds: [] });
+    expect(other.archive.archiveFinished()).toEqual({ archived: 0, ids: [], pinnedIds: [], receipts: {}, skipped: [] });
 
     owner.runPins.unpin(run.id, 'active');
     owner.persistence.flush();

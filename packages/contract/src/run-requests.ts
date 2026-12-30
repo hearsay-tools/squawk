@@ -30,6 +30,10 @@ export const queuedMessagePatchSchema = z
     message: 'message edit needs text or attachments',
   });
 
+/** The result the person acted on (`observedResult`). The server refuses the action with
+ *  `stale_result` when the task is past it. Absent: the caller saw no result and checks none. */
+const expectedResultSchema = z.string().min(1).max(200);
+
 // "Continue"/"Send back" body (spec 003 / legacy reference 401): every field optional, so an empty POST reopens
 // the last session on the run's current backend (backward compat). A runner/model override
 // lets the follow-up composer choose which engine handles the continuation. `text` stays bounded
@@ -44,13 +48,23 @@ export const continueSchema = z.object({
   /** Reasoning-effort pin (legacy reference 45). Omitted keeps the run's pin; empty string clears it. */
   effort: z.string().max(32).optional(),
   askSeq: z.number().int().nonnegative().optional(),
+  expectedResult: expectedResultSchema.optional(),
 });
 
+/** `POST /runs/:id/read` body; optional. */
+export const markReadSchema = z.object({ expectedResult: expectedResultSchema.optional() }).strict();
+export type MarkReadInput = z.infer<typeof markReadSchema>;
+
 // `POST /api/runs/:id/archive` (legacy reference 429) — no body archives; `{archived:false}`
-// un-archives. A tiny schema so the route follows the safeParse convention.
+// un-archives. With `receipt` it is the Undo of that one archive, with its pin.
 export const archiveSchema = z.object({
   archived: z.boolean().optional(),
+  expectedResult: expectedResultSchema.optional(),
+  receipt: z.string().min(1).max(200).optional(),
+}).strict().refine(({ archived, expectedResult, receipt }) => archived === false ? expectedResult === undefined : receipt === undefined, {
+  message: 'expectedResult goes with an archive, receipt with an unarchive',
 });
+export type ArchiveInput = z.infer<typeof archiveSchema>;
 
 // "Open in…" (#open-in / legacy reference 365): `target` selects the app; `path` (optional, worktree-relative)
 // narrows the target's own worktree/repo-root default to one file — used by the diff pane's
@@ -119,13 +133,13 @@ export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
 
 export const ARCHIVE_READ_MAX_IDS = 1000;
 
-/** An explicit list takes only still-read results. Without ids, sweep by scope and filter as usual. */
+/** An explicit list takes only the named results that are still read. Without it, sweep by scope and filter. */
 export const archiveFinishedRequestSchema = z.object({
-  ids: z.array(z.string().min(1)).min(1).max(ARCHIVE_READ_MAX_IDS).optional(),
+  results: z.array(z.object({ id: z.string().min(1), expectedResult: expectedResultSchema }).strict()).min(1).max(ARCHIVE_READ_MAX_IDS).optional(),
   scope: archiveFinishedScopeSchema.optional(),
   filter: z.string().min(1).max(80).optional(),
-}).strict().refine(({ ids, scope, filter }) => ids === undefined || (scope === undefined && filter === undefined), {
-  message: 'ids cannot be combined with scope or filter',
+}).strict().refine(({ results, scope, filter }) => results === undefined || (scope === undefined && filter === undefined), {
+  message: 'results cannot be combined with scope or filter',
 });
 export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
 
@@ -134,6 +148,10 @@ export const archiveFinishedResponseSchema = z.object({
   archived: z.number(),
   ids: z.array(z.string()),
   pinnedIds: z.array(z.string()),
+  /** The receipt of each archive in `ids`, for its Undo. */
+  receipts: z.record(z.string(), z.string()),
+  /** Each named result that was not archived, with the reason. Empty for a sweep. */
+  skipped: z.array(z.object({ id: z.string(), reason: z.string() })),
 });
 export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
 

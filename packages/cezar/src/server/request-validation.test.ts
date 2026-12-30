@@ -13,6 +13,7 @@ import type { RunManager, StartRunInput } from '../workflows/run.ts';
 import type { WorkflowDef } from '../workflows/types.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
+import { observedResult } from '@open-mercato/cezar-contract/run-predicates';
 import { workflowsResponseSchema } from '@open-mercato/cezar-contract/workflows';
 import { createRunInputSchema } from '@open-mercato/cezar-contract/runs';
 import { connectedProviderAuth } from './provider-auth.testkit.ts';
@@ -317,7 +318,7 @@ describe('request validation bounds (#429)', () => {
     expect(res.status).toBe(400);
   });
 
-  it('archive-finished accepts only a bounded list of ids alone and returns each archived root and pin once', async () => {
+  it('archive-finished accepts only a bounded list of named results alone and returns each archived root and pin once', async () => {
     const path = '/api/v1/p/default/runs/archive-finished';
     const finish = () => {
       const { id, createdAt } = store.createRun({ title: 'read', workflow: 'w', task: 't', steps: [] });
@@ -328,13 +329,16 @@ describe('request validation bounds (#429)', () => {
     const shown = finish(), hidden = finish(), unread = finish();
     store.readFlags.setUnread(unread);
     store.readFlags.setPinned(shown, true);
-    const ids = [shown, unread, 'not-in-project', ...Array<string>(997).fill(shown)];
-    for (const body of [{ ids: [] }, { ids: [''] }, { ids: [null] }, { ids: [...ids, shown] }, { ids, scope: 'pinned' }, { ids, filter: 'direct' }]) {
+    const named = (id: string) => ({ id, expectedResult: observedResult(store.getRun(id) ?? {}) });
+    const results = [shown, unread, 'not-in-project', ...Array<string>(997).fill(shown)].map(named);
+    // An id without the result that the user saw would archive a newer finish.
+    for (const body of [{ ids: [shown] }, { results: [] }, { results: [{ id: shown }] }, { results: [{ ...named(shown), id: '' }] }, { results: [...results, named(shown)] },
+      { results, scope: 'pinned' }, { results, filter: 'direct' }]) {
       expect((await postJson(path, body)).status).toBe(400);
     }
-    const response = await postJson(path, { ids });
+    const response = await postJson(path, { results });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ archived: 1, ids: [shown], pinnedIds: [shown] });
+    expect(await response.json()).toMatchObject({ archived: 1, ids: [shown], pinnedIds: [shown], receipts: { [shown]: expect.any(String) }, skipped: [{ id: unread }, { id: 'not-in-project' }] });
     expect(store.getRun(hidden)?.archived).toBe(false);
     expect(store.getRun(unread)?.archived).toBe(false);
     expect(store.getRun(shown)?.archived).toBe(true);
@@ -359,7 +363,7 @@ describe('request validation bounds (#429)', () => {
 
       const scoped = await postJson(path, { scope: 'pinned' });
       expect(scoped.status).toBe(200);
-      expect(await scoped.json()).toEqual({ archived: 1, ids: [pinned], pinnedIds: [pinned] });
+      expect(await scoped.json()).toMatchObject({ archived: 1, ids: [pinned], pinnedIds: [pinned], skipped: [] });
 
       const mal = await apiRequest(app, path, {
         method: 'POST', body: '{"scope":', headers: { 'content-type': 'application/json' },
@@ -368,12 +372,12 @@ describe('request validation bounds (#429)', () => {
 
       const unpinnedRes = await postJson(path, { scope: 'unpinned' });
       expect(unpinnedRes.status).toBe(200);
-      expect(await unpinnedRes.json()).toEqual({ archived: 1, ids: [loose], pinnedIds: [] });
+      expect(await unpinnedRes.json()).toMatchObject({ archived: 1, ids: [loose], pinnedIds: [], skipped: [] });
       store.archive.setArchived(loose, false);
 
       const all = await apiRequest(app, path, { method: 'POST' });
       expect(all.status).toBe(200);
-      expect(await all.json()).toEqual({ archived: 1, ids: [loose], pinnedIds: [] });
+      expect(await all.json()).toMatchObject({ archived: 1, ids: [loose], pinnedIds: [], skipped: [] });
 
       // Generic task-filter sweep: rejects legacy automation key, wrong types, and unknown filters.
       store.archive.setArchived(loose, false);
@@ -384,7 +388,7 @@ describe('request validation bounds (#429)', () => {
       expect(await unknown.json()).toMatchObject({ code: 'unknown_filter' });
       const manual = await postJson(path, { scope: 'unpinned', filter: 'direct' });
       expect(manual.status).toBe(200);
-      expect(await manual.json()).toEqual({ archived: 1, ids: [loose], pinnedIds: [] });
+      expect(await manual.json()).toMatchObject({ archived: 1, ids: [loose], pinnedIds: [], skipped: [] });
     },
   );
 

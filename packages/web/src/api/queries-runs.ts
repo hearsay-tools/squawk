@@ -25,6 +25,7 @@ import { toast } from '@/components/ui/toaster'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { projectAddress, runAddress, type ProjectAddress, type RunAddress } from './run-address'
 import type { ReadPatch } from './run-cache'
+import { isStaleResult } from '@/lib/stale-result'
 import { useRunCacheWriter } from './use-run-cache-writer'
 import { useLiveRead } from './live-reads'
 import { mergeRunsIndexRead, RUNS_INDEX_BACKSTOP_MS, runsIndexSync } from './runs-index-sync'
@@ -362,27 +363,30 @@ export function useMarkRunSeen(address?: ProjectAddress) {
   const writer = useRunCacheWriter()
   const projectId = address?.projectId
   const hostId = address?.hostId
-  type Receipt = RunAddress & { id: string }
+  type Receipt = RunAddress & { id: string; expectedResult: string | undefined }
   type Snapshot = ReadPatch
   const mutation = useMutation<RunRecord, Error, Receipt, Snapshot>({
-    mutationFn: (target) => setRunRead(target, true),
+    mutationFn: ({ expectedResult, ...target }) => setRunRead(target, true, expectedResult),
     onMutate: (target) => writer.patchRead(target, true),
-    onError: (_error, _target, snapshot) => snapshot?.rollback(),
+    onError: (error, target, snapshot) => {
+      snapshot?.rollback()
+      if (isStaleResult(error)) void writer.invalidateAfter('runs', target)
+    },
     onSuccess: (updated, _target, snapshot) => snapshot?.settle(updated),
   })
-  const capture = useCallback((id: string): Receipt => {
-    return { ...runAddress(id, { projectId, hostId }), id }
+  const capture = useCallback((id: string, expectedResult: string | undefined): Receipt => {
+    return { ...runAddress(id, { projectId, hostId }), id, expectedResult }
   }, [projectId, hostId])
   // Preserve the existing string-variable API, including per-call callbacks and variables.
-  type Options = MutateOptions<RunRecord, Error, string, Snapshot>
+  type Options = MutateOptions<RunRecord, Error, string, Snapshot> & { /** The result that the user saw. */ expectedResult?: string }
   const callbacks = useCallback((options?: Options): MutateOptions<RunRecord, Error, Receipt, Snapshot> => ({
     onSuccess: (data, receipt, snapshot, context) => options?.onSuccess?.(data, receipt.id, snapshot, context),
     onError: (error, receipt, snapshot, context) => options?.onError?.(error, receipt.id, snapshot, context),
     onSettled: (data, error, receipt, snapshot, context) => options?.onSettled?.(data, error, receipt.id, snapshot, context),
   }), [])
   const { mutate, mutateAsync } = mutation
-  const mutateSeen = useCallback((id: string, options?: Options) => mutate(capture(id), callbacks(options)), [mutate, capture, callbacks])
-  const mutateSeenAsync = useCallback((id: string, options?: Options) => mutateAsync(capture(id), callbacks(options)), [mutateAsync, capture, callbacks])
+  const mutateSeen = useCallback((id: string, options?: Options) => mutate(capture(id, options?.expectedResult), callbacks(options)), [mutate, capture, callbacks])
+  const mutateSeenAsync = useCallback((id: string, options?: Options) => mutateAsync(capture(id, options?.expectedResult), callbacks(options)), [mutateAsync, capture, callbacks])
   return {
     ...mutation,
     variables: mutation.variables?.id,
@@ -449,6 +453,9 @@ export function useContinueRun(id: string, projectId?: string, hostId?: string) 
     mutationFn: (opts: ContinueOptions = {}) => continueRun(runAddress(id, { projectId, hostId }), opts),
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _opts, address) => writer.invalidateAfter('continue', address),
+    onError: (error, _opts, address) => {
+      if (isStaleResult(error) && address) void writer.invalidateAfter('continue', address)
+    },
   })
 }
 

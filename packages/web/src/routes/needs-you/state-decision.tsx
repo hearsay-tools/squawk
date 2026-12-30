@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { archiveRun } from '@/api/client'
 import { onLiveReconcile } from '@/api/live-coordinator'
 import { queryKeys, useProjectRun } from '@/api/queries'
@@ -17,6 +18,7 @@ import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
 import { useDecisionDraft } from '@/lib/decision-drafts'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
+import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
 import { ContinueForm } from '@/routes/hangar/continue-form'
 import { useDecisionDelivery } from './decision-delivery'
@@ -104,7 +106,10 @@ function Failure({ run, projectId, title, version, onResolved }: {
     onResolved()
   }
   const archive = useMutation({
-    mutationFn: () => archiveRun(runAddress(run.id, { projectId }), true),
+    mutationFn: (expectedResult: string) => namingStaleTask(runTitle(run), archiveRun(runAddress(run.id, { projectId }), true, { expectedResult })),
+    onError: error => {
+      if (isStaleResult(error)) void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
+    },
     onSuccess: () => {
       done('Failed task archived.')
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
@@ -116,7 +121,7 @@ function Failure({ run, projectId, title, version, onResolved }: {
       <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{run.error}</pre>
     </div> : null}
     <ContinueForm run={run} address={{ projectId }} draft={store} action="Retry task" onSent={() => done('Task resumed.')}>
-      <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, undefined)}>
+      <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, observedResult(run))}>
         <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
       </Button>
     </ContinueForm>

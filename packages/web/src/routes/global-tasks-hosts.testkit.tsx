@@ -127,8 +127,8 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     if (failure) return failure
     if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
     if (method === 'POST' && url.endsWith('/archive-finished')) {
-      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] }
-      return fixture.archiveAnswer?.(ids, url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [] })
+      const ids = (JSON.parse(String(init?.body)) as { results: { id: string }[] }).results.map(({ id }) => id)
+      return fixture.archiveAnswer?.(ids, url) ?? jsonResponse({ archived: ids.length, ids, pinnedIds: [], receipts: Object.fromEntries(ids.map(id => [id, `receipt-${id}`])), skipped: [] })
     }
     const exact = exactGet[url]
     if (exact) return jsonResponse(exact())

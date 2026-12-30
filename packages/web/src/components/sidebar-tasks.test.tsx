@@ -14,7 +14,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 
-const api = vi.hoisted(() => ({ archiveRun: vi.fn(), pinRun: vi.fn() }))
+const api = vi.hoisted(() => ({ archiveRun: vi.fn() }))
 vi.mock('@/api/client', async (original) => ({ ...(await original<typeof import('@/api/client')>()), ...api }))
 
 const NOW = new Date('2026-07-01T01:00:00Z')
@@ -26,8 +26,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
   setApiTransport(() => new Promise(() => {}))
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
-  api.archiveRun.mockResolvedValue({})
-  api.pinRun.mockResolvedValue({})
+  api.archiveRun.mockResolvedValue({ archiveReceipt: { id: 'receipt-1', pinned: true } })
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); resetToasts(); resetSwipeStore(); localStorage.clear(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
@@ -50,7 +49,7 @@ function renderThread(route: string) {
 }
 
 describe('thread task list in the shell (#811)', () => {
-  it('keeps swipe Undo on a pinned Finished row exposed and keyboard reachable, and Undo restores the pin', async () => {
+  it('keeps swipe Undo on a pinned Finished row exposed and keyboard reachable, and Undo names the archive that it takes back', async () => {
     const list = renderThread('/p/boot/tasks/unpinned-finished')
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 47 } as DOMRect)
     const row = list.querySelector('[data-run-id="finished"]')!
@@ -63,8 +62,7 @@ describe('thread task list in the shell (#811)', () => {
     act(() => undo.focus())
     expect(document.activeElement).toBe(undo)
     fireEvent.click(undo)
-    await waitFor(() => expect(api.archiveRun).toHaveBeenCalledWith(runAddress('finished', { projectId: 'boot' }), false))
-    await waitFor(() => expect(api.pinRun).toHaveBeenCalledWith(runAddress('finished', { projectId: 'boot' }), true))
-    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('finished', { projectId: 'boot' }), true)
+    await waitFor(() => expect(api.archiveRun).toHaveBeenCalledWith(runAddress('finished', { projectId: 'boot' }), false, { receipt: 'receipt-1' }))
+    expect(api.archiveRun).toHaveBeenCalledWith(runAddress('finished', { projectId: 'boot' }), true, { expectedResult: expect.any(String) })
   })
 })

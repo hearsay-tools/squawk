@@ -1,4 +1,5 @@
 import type { ApiRun, RunSummary } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { projectAddress, type ProjectAddress } from '@/api/run-address'
 import { runSignalCategory } from '@/lib/project-signal'
 import { isDoneItem } from '@/lib/read-state'
@@ -22,12 +23,13 @@ export function resultPlace(run: RunSummary): ResultPlace {
 /** One finish of one task: a second finish is another result. */
 export interface Result extends TaskRowModel {
   address: ProjectAddress
-  /** The finish that the user saw. */
+  /** The finish that the user saw (`observedResult`). Every action names it. */
   version: string
   identity: string[]
 }
 
-function toResult(row: TaskRowModel, version: string): Result {
+function toResult(row: TaskRowModel): Result {
+  const version = observedResult(row.run)
   const address = projectAddress(row)
   const identity = [address.hostId ?? '', address.projectId, row.runId, version]
   return { ...row, address, version, identity, key: JSON.stringify(identity) }
@@ -37,10 +39,10 @@ function toResult(row: TaskRowModel, version: string): Result {
  *  first, then the newest finish. A pin does not lift one. */
 export function unreadResults(rows: readonly TaskRowModel[]): Result[] {
   return rows
-    .flatMap((row) => resultPlace(row.run) === 'unread' && row.run.finishedAt ? [toResult(row, row.run.finishedAt)] : [])
+    .flatMap((row) => resultPlace(row.run) === 'unread' && row.run.finishedAt ? [toResult(row)] : [])
     .sort((a, b) => Number(a.hostId !== undefined) - Number(b.hostId !== undefined)
       || Number(b.run.status === 'failed') - Number(a.run.status === 'failed')
-      || Date.parse(b.version) - Date.parse(a.version))
+      || Date.parse(b.run.finishedAt ?? '') - Date.parse(a.run.finishedAt ?? ''))
 }
 
 /** The read list, already filtered by the page. A saved task without a finish stays last. */

@@ -200,6 +200,18 @@ export function isUnread(run: ReadStateInput): boolean {
   return run.seenAt === undefined || run.seenAt < finishedAt;
 }
 
+/** What a person saw when nothing had finished: a request says so, instead of naming no result. */
+export const NO_RESULT = 'none';
+
+/**
+ * The identity of the result a run shows: one finish, or one failure held for an automatic retry.
+ * Records and summaries answer alike. A row saved before `resultId` is named by its finish time.
+ */
+export function observedResult(run: Pick<RunRecord, 'resultId' | 'finishedAt'>): string {
+  if (run.resultId !== undefined) return `id:${run.resultId}`;
+  return run.finishedAt === undefined ? NO_RESULT : `at:${run.finishedAt}`;
+}
+
 /** History retention archives a settled, unpinned task with its whole worker family. A task at
  *  `review` stays, and so do a worker (it leaves with its root) and an invalid record. The store
  *  also keeps a family while any member is live (hearsay-tools/squawk#777). */

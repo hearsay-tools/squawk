@@ -118,6 +118,11 @@ const SITES: Site[] = [
     before: () => ({ error: 'interrupted — cezar process exited during the run', finishedAt: SHARED }), after: () => ({}), s7: ['B1-B3', 'B4'] },
 ];
 
+/** The first settlement and a hold name the result they leave (hearsay-tools/squawk#6111). */
+const resultFact = (exit: RunExitId, from: RunStatus): RunPatch =>
+  (settlesRun(exit) && !['done', 'review', 'failed', 'cancelled'].includes(from)) || exit === 'hold' || exit === 'hold-failure'
+    ? { resultId: expect.any(String) as unknown as string } : {};
+
 const plainRun = (status: RunStatus): ExitRead => ({ status, delegation: undefined });
 const rootWithIntent = (status: RunStatus): ExitRead => ({ status,
   delegation: { role: 'root', permissions: [], receipts: [], finishRequestedAt: INTENT } as unknown as RunRecord['delegation'] });
@@ -132,7 +137,7 @@ describe('run exits settle the fields all their sites agree on (S5)', () => {
         const run = make(row.from);
         const old = row.manager ? oldManagerPatch(run, row.exit, row.before(run)) : row.before(run);
         const expected = { ...(row.s7 ?? []).reduce((write, s7) => S7_ROWS[s7](run, write), old), ...row.facts };
-        expect(applyExit(run, row.exit, row.after(run))).toStrictEqual({ ...expected, status: RUN_EXITS[row.exit].to });
+        expect(applyExit(run, row.exit, row.after(run))).toStrictEqual({ ...expected, ...resultFact(row.exit, row.from), status: RUN_EXITS[row.exit].to });
       });
     }
   }
@@ -146,7 +151,7 @@ describe('run exits settle the fields all their sites agree on (S5)', () => {
     for (const id of fieldless as RunExitId[]) {
       const run = rootWithIntent(RUN_EXITS[id].from[0]!);
       const settled = settlesRun(id) ? S7_ROWS['B1-B3'](run, {}) : {};
-      expect(applyExit(run, id, { finishedAt: SHARED })).toStrictEqual({ finishedAt: SHARED, ...settled, status: RUN_EXITS[id].to });
+      expect(applyExit(run, id, { finishedAt: SHARED })).toStrictEqual({ finishedAt: SHARED, ...settled, ...resultFact(id, run.status), status: RUN_EXITS[id].to });
     }
   });
 });

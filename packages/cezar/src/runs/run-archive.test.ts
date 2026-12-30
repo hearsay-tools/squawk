@@ -59,7 +59,9 @@ describe('RunArchiveTopic.archiveFinished concurrency (hearsay-tools/squawk#4086
       return claim(families, opts);
     });
 
-    expect(store.archive.archiveFinished(undefined, undefined, ids)).toEqual({ archived: 1, ids: ['still-read'], pinnedIds: [] });
+    const answer = store.archive.archiveFinished(undefined, undefined, ids.map((id) => ({ id, expectedResult: `at:${seenAt}` })));
+    expect(answer).toMatchObject({ archived: 1, ids: ['still-read'], pinnedIds: [] });
+    expect(answer.skipped.map(({ id }) => id)).toEqual(['again', 'claimed', 'marked-unread']);
     store.persistence.flush();
     expect(persisted('again')).toMatchObject({ archived: false, seenAt, finishedAt: '2026-01-03T00:00:00.000Z' });
     expect(persisted('claimed')?.archived).toBe(false);
@@ -86,7 +88,7 @@ describe('RunArchiveTopic.archiveFinished concurrency (hearsay-tools/squawk#4086
     const result = store.archive.archiveFinished('unpinned');
     store.persistence.flush();
 
-    expect(result).toEqual({ archived: 1, ids: ['stays-unpinned'], pinnedIds: [] });
+    expect(result).toMatchObject({ archived: 1, ids: ['stays-unpinned'], pinnedIds: [], skipped: [] });
     expect(persisted('pinned-later')).toMatchObject({ archived: false, pinned: true });
     expect(persisted('stays-unpinned')).toMatchObject({ archived: true });
   });
@@ -108,7 +110,7 @@ describe('RunArchiveTopic.archiveFinished concurrency (hearsay-tools/squawk#4086
     const result = store.archive.archiveFinished();
     store.persistence.flush();
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       archived: 2,
       ids: ['stays-unpinned', 'pinned-later'],
       pinnedIds: ['pinned-later'],

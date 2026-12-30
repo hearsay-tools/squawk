@@ -1,19 +1,21 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type { HostsRunsIndexResponse, RunRecord, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { archiveRun, formatApiError, setRunRead } from '@/api/client'
 import { queryKeys } from '@/api/queries'
 import { runAddress } from '@/api/run-address'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from '@/api/runs-index-sync'
-import { archivedToastMessage, undoArchive } from '@/components/sidebar-archive'
+import { archivedToastMessage, undoArchive, type ArchivedTask } from '@/components/sidebar-archive'
 import { toast } from '@/components/ui/toaster'
 import { useStartDecisionWrite } from '@/lib/decision-write'
+import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
 import { resultPlace, type Result } from './hangar-model'
 
 /** What the list says about a result after an accepted write. */
 type ListAnswer = 'gone' | 'unread' | 'not-read'
 
 function answer(run: RunSummary | undefined, { version }: Result): ListAnswer {
-  return run && resultPlace(run) === 'unread' && run.finishedAt === version ? 'unread' : 'gone'
+  return run && resultPlace(run) === 'unread' && observedResult(run) === version ? 'unread' : 'gone'
 }
 
 /** Read the lists that show the result again, and find it there. */
@@ -49,16 +51,18 @@ interface WriteOptions {
  *  server accepts: until the list is read again, the result is still in its one place. */
 export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged }: WriteOptions) {
   const start = useStartDecisionWrite()
-  const { address, runId, title, pinned } = row
-  const write = async (request: () => Promise<unknown>, accepted?: (putBack: () => void) => void) => {
+  const { address, runId, title, version } = row
+  const write = async (request: () => Promise<RunRecord>, accepted?: (putBack: () => void, answer: RunRecord) => void) => {
     const release = start()
     if (!release) return
     const letGo = holdNote()
+    let answered: RunRecord
     try {
-      await request()
+      answered = await namingStaleTask(title, request())
     } catch (error) {
       letGo()
       release(formatApiError(error), true)
+      if (isStaleResult(error)) void onChanged()
       return
     }
     const putBack = takeNote()
@@ -66,19 +70,21 @@ export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged
     onAccepted()
     release()
     void onChanged()
-    accepted?.(putBack)
+    accepted?.(putBack, answered)
   }
-  const undo = async (putBack: () => void) => {
-    const back = await undoArchive(address, [runId], pinned ? [runId] : [], title, () => void undo(putBack))
+  const undo = async (task: ArchivedTask, putBack: () => void) => {
+    const back = await undoArchive(address, [task], () => void undo(task, putBack))
     // A read from before the Undo still says that the task is archived, and would take the text again.
     await onChanged()
     if (back) putBack()
   }
   return {
-    markRead: () => void write(() => setRunRead(runAddress(runId, address), true)),
+    markRead: () => void write(() => setRunRead(runAddress(runId, address), true, version)),
     archive: () => void write(
-      () => archiveRun(runAddress(runId, address), true),
-      putBack => toast(archivedToastMessage({ title }), { action: { label: 'Undo', onAction: () => void undo(putBack) } }),
+      () => archiveRun(runAddress(runId, address), true, { expectedResult: version }),
+      (putBack, { archiveReceipt }) => toast(archivedToastMessage({ title }), archiveReceipt && {
+        action: { label: 'Undo', onAction: () => void undo({ id: runId, title, receipt: archiveReceipt.id }, putBack) },
+      }),
     ),
   }
 }

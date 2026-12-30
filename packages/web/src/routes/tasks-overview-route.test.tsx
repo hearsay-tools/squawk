@@ -43,7 +43,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       if (url === '/api/v1/run-summaries') return new Response(JSON.stringify(runs), { status: 200 })
       if (url === '/api/v1/health') return new Response(JSON.stringify({ ...makeHealthResponse('boot'), capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
       if (url === '/api/v1/runs/archive-finished')
-        return new Response(JSON.stringify({ archived: 1, ids: ['d1'], pinnedIds: [] }), { status: 200 })
+        return new Response(JSON.stringify({ archived: 1, ids: ['d1'], pinnedIds: [], receipts: { d1: 'receipt-1' }, skipped: [] }), { status: 200 })
       return new Response('[]', { status: 200 })
     })
     return render(
@@ -507,7 +507,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(([path]) => String(path) === '/api/v1/runs/archive-finished')
       expect(posted?.[1]?.method).toBe('POST')
-      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ ids: ['d1'] })
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ results: [{ id: 'd1', expectedResult: expect.any(String) }] })
     })
     // The doctrine: after the mutation, ask the endpoint again rather than trusting the cache.
     await waitFor(() => {
@@ -521,7 +521,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return json([run({ id: 'd1', title: 'Read result', status: RUN_STATUS.done })])
-      if (url.endsWith('/runs/d1/archive')) return json({ ok: true })
+      if (url.endsWith('/runs/d1/archive')) return json({ archiveReceipt: { id: 'receipt-1' } })
       return json([])
     })
     render(
@@ -533,7 +533,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     await waitFor(() => {
       const posted = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/runs/d1/archive'))
       expect(posted?.[1]?.method).toBe('POST')
-      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ archived: true })
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ archived: true, expectedResult: 'none' })
     })
     expect(await screen.findByText('Archived "Read result"')).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Undo' })).not.toBeNull()

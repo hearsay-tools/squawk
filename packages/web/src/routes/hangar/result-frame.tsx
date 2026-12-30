@@ -1,5 +1,6 @@
 import * as React from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { useProjectRun } from '@/api/queries'
 import { RelativeTime } from '@/components/data-primitives'
@@ -102,7 +103,7 @@ function ResultActions({ row, offline, writes }: { row: Result; offline: boolean
 function useResultDetail({ address, runId, version }: Result, enabled: boolean) {
   const detail = useProjectRun(address.projectId, runId, enabled, { staleTime: 0, refetchOnMount: 'always', hostId: address.hostId })
   const run = detail.isFetchedAfterMount && detail.data?.id === runId ? detail.data : undefined
-  const expired = run !== undefined && (run.finishedAt !== version || resultPlace(toRunSummary(run)) !== 'unread')
+  const expired = run !== undefined && (observedResult(run) !== version || resultPlace(toRunSummary(run)) !== 'unread')
   return { run, expired, failed: detail.isError && run === undefined, reload: () => void detail.refetch() }
 }
 
@@ -133,13 +134,18 @@ function FrameBody(props: ResultFrameProps) {
     onSettled()
     void onChanged()
   }
+  // The task can be past this result, so the list is read again, as after the other actions.
+  const refused = (reason: string) => {
+    setRefusal(reason)
+    void onChanged()
+  }
   return <>
     <div className="mt-3 min-h-5 text-sm"><ResultText row={row} run={run} /></div>
     <FrameFacts row={row} showCost={showCost} />
     <div className={cn('mt-3', !offline && formHeight(row.run.status === 'failed'))}>
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
-        onText={() => setRefusal(undefined)} onSend={store.hold} onSent={sent} onRefused={setRefusal} />
+        onText={() => setRefusal(undefined)} onSend={store.hold} onSent={sent} onRefused={refused} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
         : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
     </div>
@@ -151,7 +157,7 @@ function StateWords({ row }: { row: Result }) {
   // The header reads only what the frame already asked for.
   const { data } = useProjectRun(row.address.projectId, row.runId, false, { hostId: row.address.hostId })
   if (row.run.status !== 'failed') return 'Finished'
-  const step = data?.finishedAt === row.version ? failedStepName(data) : undefined
+  const step = data && observedResult(data) === row.version ? failedStepName(data) : undefined
   return step ? `Failed in ${step}` : 'Failed'
 }
 
@@ -165,7 +171,7 @@ export function ResultFrame(props: ResultFrameProps) {
       <span className={cn('flex min-w-0 items-center gap-1.5 font-semibold', failed ? 'text-signal-word-red' : 'text-foreground')}>
         <ResultGlyph failed={failed} /><span className="min-w-0 truncate"><StateWords row={row} /></span>
       </span>
-      <RelativeTime iso={row.version} now={now} ago className="shrink-0" />
+      <RelativeTime iso={row.run.finishedAt ?? row.run.createdAt} now={now} ago className="shrink-0" />
     </div>
     <h2 className="mt-1.5 text-lg leading-tight font-semibold wrap-anywhere">{row.title}</h2>
     <DecisionWrite identity={['result', ...row.identity]} title={row.title}><FrameBody {...props} /></DecisionWrite>

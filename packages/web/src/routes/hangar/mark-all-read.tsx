@@ -8,23 +8,33 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { settleAll } from '@/lib/settle-all'
+import { isStaleResult, skippedLines } from '@/lib/stale-result'
 import { cn } from '@/lib/utils'
 import { hostIsOffline, type Result } from './hangar-model'
 import { readResultAgain } from './use-result-writes'
 
 const results = (count: number) => `${count} ${count === 1 ? 'result' : 'results'}`
 
-/** Names each host that refused, with its first reason. */
+/** Names each task that is past its result, and each host that refused with its first reason. */
 function refusal(rows: readonly Result[], answers: readonly PromiseSettledResult<unknown>[]): string | null {
   const reasons = new Map<string, string>()
+  const skipped: { title: string; reason: string }[] = []
   answers.forEach((answer, index) => {
-    const host = rows[index]?.hostLabel ?? 'This server'
-    if (answer.status === 'rejected' && !reasons.has(host)) reasons.set(host, formatApiError(answer.reason))
+    const row = rows[index]
+    if (!row) return
+    if (answer.status === 'fulfilled') {
+      if (answer.value === 'gone') skipped.push({ title: row.title, reason: 'This result is no longer unread.' })
+      return
+    }
+    const host = row.hostLabel ?? 'This server'
+    if (isStaleResult(answer.reason)) skipped.push({ title: row.title, reason: formatApiError(answer.reason) })
+    else if (!reasons.has(host)) reasons.set(host, formatApiError(answer.reason))
   })
-  if (reasons.size === 0) return null
+  const failed = reasons.size > 0 ? [`Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.`] : []
   const others = answers.filter(answer => answer.status === 'fulfilled')
-  const rest = others.length > 0 && others.every(({ value }) => value === 'marked') ? ' The other results are read.' : ''
-  return `Mark all read failed on ${Array.from(reasons, ([host, reason]) => `${host} (${reason})`).join(', ')}.${rest}`
+  if (failed.length > 0 && skipped.length === 0 && others.length > 0) failed.push('The other results are read.')
+  const left = skipped.length > 0 ? `Not marked as read: ${skippedLines(skipped).join(' ')}` : ''
+  return [...failed, left].filter(Boolean).join(' ') || null
 }
 
 /** Marks exactly the results that the user saw, one request each: a result that finishes meanwhile
@@ -52,7 +62,7 @@ export function useMarkAllRead(shown: readonly Result[], all: readonly Result[])
     const answers = await settleAll(taken, async row => {
       // While it waited for its turn, the task can have finished again. The user has not seen that result.
       if (!present.current.some(item => item.key === row.key)) return 'gone'
-      await setRunRead(runAddress(row.runId, row.address), true)
+      await setRunRead(runAddress(row.runId, row.address), true, row.version)
       return 'marked'
     })
     setAccepted(taken.flatMap((row, index) => {

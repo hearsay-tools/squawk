@@ -269,7 +269,7 @@ function stubFetch({
       path: /^\/api\/v1\/p\/([^/]+)\/runs\/archive-finished$/,
       respond: ({ body }, match) => {
         const [, projectId] = match!
-        const { ids } = body as { ids: string[] }
+        const ids = (body as { results: { id: string }[] }).results.map(({ id }) => id)
         let archived = 0
         index.rows = index.rows.map((run) => {
           if (run.projectId === projectId && ids.includes(run.id) && !run.archived && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) {
@@ -278,7 +278,7 @@ function stubFetch({
           }
           return run
         })
-        return jsonResponse({ archived, ids, pinnedIds: [] })
+        return jsonResponse({ archived, ids, pinnedIds: [], receipts: Object.fromEntries(ids.map(id => [id, `receipt-${id}`])), skipped: [] })
       },
     },
   ]
@@ -1179,7 +1179,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       expect(sent.find((request) => request.method === 'POST')).toEqual({
         method: 'POST',
         path: '/api/v1/p/infra/runs/i1/archive',
-        body: { archived: true },
+        body: { archived: true, expectedResult: expect.any(String) },
       }),
     )
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))

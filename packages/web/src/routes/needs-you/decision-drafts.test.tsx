@@ -198,7 +198,7 @@ it('clears the failed task note after Archive on Tower without sending it', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
   await waitFor(() => expect(hasUnsentInput()).toBe(false))
   expect(routes.requests.filter(request => request.method === 'POST').map(request => [request.url, request.body]))
-    .toEqual([['/api/v1/p/project/runs/target/archive', { archived: true }]])
+    .toEqual([['/api/v1/p/project/runs/target/archive', { archived: true, expectedResult: expect.any(String) }]])
   expect(send).not.toHaveBeenCalled()
 })
 
@@ -634,7 +634,7 @@ it.each(['list', 'detail'] as const)('keeps new drafts when an old %s read finis
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   const { result } = renderHook(() => ({
     tower: useDecisionDraft('project', 'target', card.id),
-    hangar: useDecisionDraft('project', 'other', 'result', first),
+    hangar: useDecisionDraft('project', 'other', 'result', `at:${first}`),
   }), { wrapper })
   const old = (id: string) => makeRunRecord({ id, status: RUN_STATUS.running })
   let finish!: () => void
@@ -709,7 +709,7 @@ it('checks a real closure that arrives during confirmation of a stale read', asy
 it('keeps a note restored by Undo when an earlier archive check finishes late', async () => {
   const client = createQueryClient()
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'result', first), { wrapper })
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'result', `at:${first}`), { wrapper })
   act(() => result.current.update(prev => ({ ...prev, text: 'Restore this' })))
   const release = result.current.hold()
   let finish!: () => void

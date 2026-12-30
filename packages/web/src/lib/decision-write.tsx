@@ -50,7 +50,7 @@ export function DecisionWrite({ identity, title, children, ownStatus }: { title:
       writes.drop('tower', key)
       if (!failure) return
       // A replacement may have the same task and a different wait or request.
-      if (!origin?.isConnected) toast(`${title}: ${failure}`, { tone: 'danger' })
+      if (!origin?.isConnected) toast(failure.includes(`${title}: `) ? failure : `${title}: ${failure}`, { tone: 'danger' })
       else if (inline) setError({ key, message: failure })
     }
   }

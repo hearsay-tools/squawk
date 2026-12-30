@@ -1,3 +1,4 @@
+import { observedResult } from '@open-mercato/cezar-contract/run-predicates';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -57,6 +58,23 @@ describe('read receipts (#unread-done-items)', () => {
       const body = (await res.json()) as RunRecord;
       expect(body.seenAt).toBeDefined();
       expect(store.getRun(id)?.seenAt).toBe(body.seenAt);
+    });
+
+    it('refuses an older result with 409 stale_result, and so does Archive', async () => {
+      const id = store.createRun({ title: 't', workflow: 'quick-task', task: 't', steps: [] }).id;
+      store.move(id, 'start');
+      store.move(id, 'succeed');
+      const seen = observedResult(store.getRun(id)!);
+      store.move(id, 'continue-now');
+      store.move(id, 'succeed');
+      for (const action of ['read', 'archive']) {
+        const res = await postJson(`/api/v1/runs/${id}/${action}`, { expectedResult: seen });
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({ code: 'stale_result', error: 'The task has a newer result.' });
+      }
+      expect(store.getRun(id)).toMatchObject({ archived: false });
+      expect(store.getRun(id)?.seenAt).toBeUndefined();
+      expect((await postJson(`/api/v1/runs/${id}/read`, { expectedResult: observedResult(store.getRun(id)!) })).status).toBe(200);
     });
 
     it('404s an unknown id', async () => {

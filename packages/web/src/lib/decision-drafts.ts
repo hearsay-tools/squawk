@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
@@ -39,7 +40,7 @@ export function decisionSince(run: RunSummary, row: NeedsYouRow) {
 }
 
 function stillOpen(run: RunSummary, decision: string, version: string | null) {
-  if (decision === 'result') return isUnread(run) && run.finishedAt === version
+  if (decision === 'result') return isUnread(run) && observedResult(run) === version
   const row = needsYouGroups([run])[0]?.rows.find(item => item.id === decision)
   return row && (row.card !== undefined || stateVersion(run, row.kind) === version)
 }

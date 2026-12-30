@@ -12,7 +12,9 @@ import {
   useActiveProviderAvailability,
   useExistingProviderAvailability,
 } from './active-provider'
-import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { engineOwnsRun, observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
+import { runTitle } from '@/lib/task-groups'
 import { lastSessionId, runActionFlags } from './run-actions'
 
 /**
@@ -155,17 +157,19 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
         ? (mode === 'resume' ? existingProvider.reason : activeProvider.reason)
         : undefined
 
-  const resumeWith = (text: string, images?: MessageInput['images'], askSeq?: number) => {
+  const resumeWith = (seen: string, text: string, images?: MessageInput['images'], askSeq?: number) => {
     if (!remoteHost && !existingProvider.usable) {
       return Promise.reject(new Error(existingProvider.reason ?? 'The run provider is unavailable.'))
     }
     // No runner override: the server keeps the run's own backend and model, so answering a
     // question cannot silently switch engines when another provider happens to be connected.
-    return resume.mutateAsync({
+    return namingStaleTask(runTitle(run), resume.mutateAsync({
       text,
+      // An answer is bound to its question, not to a result.
+      ...(askSeq === undefined ? { expectedResult: seen } : {}),
       ...(images === undefined ? {} : { images }),
       ...(askSeq === undefined ? {} : { askSeq }),
-    })
+    }))
   }
 
   const send = async (text: string, images?: MessageInput['images'], askSeq?: number): Promise<string | undefined> => {
@@ -178,9 +182,12 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     deliveringRef.current = true
     setDelivering(true)
     setErrorState(undefined)
+    // Once for the whole delivery: neither a retry nor a message sent while the task was live
+    // continues a result that the user has not seen (hearsay-tools/squawk#6111).
+    const seen = observedResult(run)
     try {
       if (mode === 'resume') {
-        await resumeAfterIdleTeardown(() => resumeWith(text, images, askSeq))
+        await resumeAfterIdleTeardown(() => resumeWith(seen, text, images, askSeq))
         return undefined
       }
       try {
@@ -198,12 +205,14 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
           sendError instanceof ApiError &&
           sendError.status === 409 &&
           sendError.code !== 'stale_question' &&
+          !isStaleResult(sendError) &&
           (sendError.code === undefined || !GATEWAY_ERROR_CODE_SET.has(sendError.code)) &&
           lastSessionId(run) !== undefined
         ) {
           try {
-            await resumeAfterIdleTeardown(() => resumeWith(text, images, askSeq))
+            await resumeAfterIdleTeardown(() => resumeWith(seen, text, images, askSeq))
           } catch (resumeError) {
+            if (isStaleResult(resumeError)) throw resumeError
             const detail = formatApiError(resumeError)
             throw new Error(`Session closed. Retry to reopen the session. ${detail}`, { cause: resumeError })
           }
