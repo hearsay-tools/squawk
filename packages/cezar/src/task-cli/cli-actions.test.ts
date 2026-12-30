@@ -76,7 +76,9 @@ describe('cez task', () => {
       const active = await start('active');
       setRunStatus(ctx.store, finished, RUN_STATUS.done);
       expect(await run(['archive-finished'])).toBe(0);
-      expect(last()).toEqual({ archived: 1, ids: [finished], pinnedIds: [] });
+      const receipt = ctx.store.getRun(finished)?.archiveReceipt?.id;
+      expect(receipt).toMatch(/./);
+      expect(last()).toEqual({ archived: 1, ids: [finished], pinnedIds: [], receipts: { [finished]: receipt }, skipped: [] });
       expect(ctx.store.getRun(finished)?.archived).toBe(true);
       expect(ctx.store.getRun(active)?.archived).toBe(false);
     });
