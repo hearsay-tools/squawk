@@ -315,13 +315,13 @@ describe('wait row actions', () => {
     renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] }), second], settled: [] })} />)
     fireEvent.click(await open('Actions for Fix review for #5382'))
     await waitFor(() => expect(perform).toHaveBeenCalledTimes(1))
-    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(62), rowId: second.id, actionId: 'stop-watching' }, { projectId: undefined, hostId: undefined })
+    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(62), rowId: second.id, actionId: 'stop-watching' }, { projectId: 'sample' })
     cleanup()
     perform.mockClear()
     renderWithQuery(<WaitList run={run({ open: [prRow(474, { actions: [STOP] }), second], settled: [] })} />)
     fireEvent.click(await open('Actions for owner/repo#474'))
     await waitFor(() => expect(perform).toHaveBeenCalledTimes(1))
-    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(474), rowId: uuid(474), actionId: 'stop-watching' }, { projectId: undefined, hostId: undefined })
+    expect(perform).toHaveBeenCalledWith(uuid(1), { waitId: uuid(474), rowId: uuid(474), actionId: 'stop-watching' }, { projectId: 'sample' })
   })
 
   it('disables the menu while its action runs', async () => {

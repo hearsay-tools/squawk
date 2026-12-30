@@ -56,9 +56,8 @@ function show() {
     if (url.endsWith('/open-targets')) return Response.json({ targets: [{ id: 'editor', label: 'Editor', icon: 'vscode' }] })
     return Response.json(init?.method === 'POST' ? {} : [])
   })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   seedRunners(client)
-  client.setQueryData(['alpha', 'open-targets'], { targets: [{ id: 'editor', label: 'Editor', icon: 'vscode' }] })
   render(<QueryClientProvider client={client}><ProjectScopeProvider projectId="alpha"><MemoryRouter initialEntries={['/p/alpha/working']}>
     <FlightLock now={NOW} projects={[source]} uncertain={false}
       selection={{ pin: row, current: row } as unknown as Parameters<typeof FlightLock>[0]['selection']} />
@@ -94,7 +93,7 @@ it('sends each action of a section to the project of the task, not of the page',
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop waiting' }))
   const branch = (await section('Branch')).parentElement!
   fireEvent.click(await section('Branch'))
-  fireEvent.pointerDown(within(branch).getByRole('button', { name: /Open in/ }))
+  fireEvent.pointerDown(await within(branch).findByRole('button', { name: /Open in/ }))
   fireEvent.click(await screen.findByRole('menuitem', { name: /Editor/ }))
   await waitFor(() => expect(requests.filter(request => request.startsWith('POST')).sort()).toEqual([
     `POST /api/v1/p/beta/runs/${taskId}/open-in`,

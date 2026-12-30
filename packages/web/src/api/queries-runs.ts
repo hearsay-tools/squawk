@@ -69,9 +69,10 @@ import {
 /** The local "Open in…" targets (#open-in). Machine-level and stable, so it caches broadly;
  *  empty in hosted mode. */
 export function useOpenTargets() {
+  const projectId = useQueryScope()
   return useQuery({
-    queryKey: queryKeys.openTargets,
-    queryFn: ({ signal }) => getOpenTargets({ signal }),
+    queryKey: queryKeys.openTargets(projectId),
+    queryFn: ({ signal }) => getOpenTargets({ signal, projectId }),
     staleTime: 5 * 60_000,
   })
 }

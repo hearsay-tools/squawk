@@ -561,7 +561,7 @@ export async function openRunInCli(id: string, projectId = queryScope()): Promis
 export async function getOpenTargets(opts?: ReadOptions): Promise<OpenTargetsResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId']['open-targets'].$get(
-      { param: { projectId: queryScope() } },
+      { param: { projectId: opts?.projectId ?? queryScope() } },
       init(opts),
     ),
     '/open-targets',
