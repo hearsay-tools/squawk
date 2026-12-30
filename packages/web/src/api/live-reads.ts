@@ -46,6 +46,23 @@ function subscribeChanges(client: QueryClient, key: QueryKey, input: { path: str
 }
 
 /**
+ * Says if a Commits answer can be older than the newest local read. One path has one poll in flight,
+ * also when tabs share it, so only the first answer to a new reader, or after a local read starts,
+ * can be. Drop that answer: the local read is newer, and the next poll starts after it.
+ */
+function commitsFence(client: QueryClient, key: QueryKey) {
+  let known: Promise<unknown> | null | undefined = null
+  return () => {
+    const newest = client.getQueryCache().get(hashKey(key))?.promise
+    if (newest === known) return false
+    known = newest
+    return true
+  }
+}
+
+const isRunTab = (key: QueryKey, tab: string) => key.length === 4 && key[1] === 'runs' && key[2] === tab
+
+/**
  * Initial reads/mutations stay in QueryClient; only explicitly recurring demand is shared.
  *
  * `merge` is the hook for a cache whose snapshots must pass a fence before they are written (the
@@ -63,12 +80,13 @@ export function useLiveRead(
   const stableKey = useMemo(() => JSON.parse(signature) as unknown[], [signature])
   useEffect(() => {
     if (!path || intervalMs === false) return
-    if (!merge && stableKey.length === 4 && stableKey[1] === 'runs' && stableKey[2] === 'changes') {
+    if (!merge && isRunTab(stableKey, 'changes')) {
       return subscribeChanges(client, stableKey, { path, intervalMs })
     }
     let active = true
+    const mayBeOlder = isRunTab(stableKey, 'commits') ? commitsFence(client, stableKey) : undefined
     const release = subscribeLiveRead({ path, intervalMs }, (value, error) => {
-      if (error) return
+      if (mayBeOlder?.() || error) return
       // A stale document-local request must not overwrite the owner's newer snapshot.
       void client.cancelQueries({ queryKey: stableKey, exact: true }).then(() => {
         if (!active) return

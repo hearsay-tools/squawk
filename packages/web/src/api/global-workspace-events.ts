@@ -129,7 +129,11 @@ function invalidateCockpitItems(queryClient: QueryClient, payload: unknown): voi
 const isProjectsQuery = ({ queryKey }: { queryKey: readonly unknown[] }) =>
   workspaceQueryKeys.projects.every((part, index) => queryKey[index] === part)
 
-const RUN_READS_BEFORE_ATTACHMENT = new Set<unknown>(['detail', 'relationships', 'archived', 'cockpit-items', 'artifacts'])
+/** Commits and Changes poll only while the detail says that the task runs. A detail read again here
+ *  can end that poll, so they need their own last read. */
+const RUN_READS_BEFORE_ATTACHMENT = new Set<unknown>([
+  'detail', 'relationships', 'archived', 'cockpit-items', 'artifacts', 'commits', 'changes',
+])
 
 /**
  * Read again, once, what the page asked for before its stream first attached
