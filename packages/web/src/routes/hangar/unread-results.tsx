@@ -53,7 +53,7 @@ function ResultRow({ row, now, showCost, onOpen, settled, notRead, onReadAgain }
 }
 
 function emptyText({ all, unreadable, incomplete, stale }: UnreadSource): string {
-  if (all.length > 0) return 'No unread result matches the search and the filters.'
+  if (all.length > 0 && !stale) return 'No unread result matches the search and the filters.'
   return unreadable.length > 0 || incomplete || stale ? 'Not all results could be read yet.' : 'New results appear here.'
 }
 

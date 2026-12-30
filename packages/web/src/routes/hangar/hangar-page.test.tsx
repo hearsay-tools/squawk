@@ -953,6 +953,21 @@ describe.each(['index', 'registry'])('All projects after a failed new read of th
     expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
   })
 
+  it('does not say that nothing matches a search of an old list', async () => {
+    startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    const page = openWorkspace()
+    await note()
+    fireEvent.change(screen.getByLabelText('Search tasks across projects'), { target: { value: 'nowhere' } })
+    expect(await screen.findByText('No unread result matches the search and the filters.')).toBeTruthy()
+    expect(screen.getByText('No matching tasks')).toBeTruthy()
+    fail()
+    await page.refresh()
+    expect(await notice()).toBeTruthy()
+    expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
+    expect(screen.queryByText('No unread result matches the search and the filters.')).toBeNull()
+    expect(screen.queryByText('No matching tasks')).toBeNull()
+  })
+
   it('does not say that nothing is read beside an unread result of an old list', async () => {
     startCockpit(three())
     const page = openWorkspace()

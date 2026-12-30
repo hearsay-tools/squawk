@@ -152,7 +152,7 @@ function ResultCount({ source: { count, fixed } }: { source: FinishedSource }) {
 
 function EmptyResults({ source }: { source: FinishedSource }) {
   const { empty } = source
-  if (source.unread.shown.length > 0 && (empty || !source.unread.stale)) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results.'}</p>
+  if (source.unread.shown.length > 0 && !source.unread.stale) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results.'}</p>
   return empty ? <EmptyList source={source} empty={empty} /> : null
 }
 

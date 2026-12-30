@@ -1,5 +1,4 @@
 import * as React from 'react'
-import type { RunsIndexResponse } from '@open-mercato/cezar-api-client'
 
 import {
   useHealth,
@@ -34,17 +33,7 @@ import { answeredOnce } from './task-list-parts'
 
 const RUNS_INDEX_POLL_MS = 15_000
 
-/** The poll of the task index. A frame leaves the sequence number of the last full read as it is,
- *  so the cache holds an answer when both have the same one. */
-export const RUNS_INDEX_POLL: SharedPoll = {
-  path: '/api/v1/workspace/runs-index',
-  intervalMs: RUNS_INDEX_POLL_MS,
-  isWritten: (answer, cached) => {
-    const read = answer as RunsIndexResponse | undefined
-    const index = cached as RunsIndexResponse | undefined
-    return Array.isArray(read?.runs) && read.generation === index?.generation && read.eventSeq === index.eventSeq
-  },
-}
+export const RUNS_INDEX_POLL: SharedPoll = { path: '/api/v1/workspace/runs-index', intervalMs: RUNS_INDEX_POLL_MS }
 
 /** Deduplicated reference-status lookup requests for visible workspace tasks. */
 export function buildGlobalReferenceRequests(visible: readonly GlobalTask[]): ReferenceStatusRequest[] {

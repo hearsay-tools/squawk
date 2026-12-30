@@ -10,14 +10,15 @@ import { liveRefetchInterval } from '@/lib/live-refetch'
  * | Event | Failure |
  * | --- | --- |
  * | a request of the query fails | kept, with the new reason |
- * | a request of the query succeeds, or its shared poll writes an answer | cleared |
- * | the cache is written, a request starts or is cancelled, the page closes | unchanged |
+ * | a request of the query succeeds | cleared |
+ * | the cache is written, the shared poll answers, a request starts or is cancelled, the page closes | unchanged |
  * | the query leaves the cache | cleared, there is no list |
  */
 interface FailedRead {
   get: () => Error | null
   subscribe: (listener: () => void) => () => void
-  clear: () => void
+  /** When the page last asked again by itself. */
+  askedAt: number
 }
 
 /** What the query still knows about the time before the first look. Its next request starts without
@@ -52,7 +53,7 @@ function createFailedRead(client: QueryClient, hash: string): FailedRead {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    clear: () => set(null),
+    askedAt: -Infinity,
   }
 }
 
@@ -71,39 +72,49 @@ function failedRead(client: QueryClient, hash: string): FailedRead {
 export interface SharedPoll {
   path: string
   intervalMs: number
-  /** The cache holds this answer. A late or broken one is not written. */
-  isWritten: (answer: unknown, cached: unknown) => boolean
 }
 
-/** Why the last full read of a cached list failed, or `null`. */
+/** The page asks again by itself at most once in this time. */
+const ASK_AGAIN_MS = 15_000
+/** Each reader of the poll gets its own message and cancels the request that runs. Wait for them all. */
+const AFTER_ANSWER_MS = 1_000
+
+/** Asks again while the failure stands: once for many calls, and together with a request that runs. */
+function createAskAgain(client: QueryClient, queryKey: QueryKey, read: FailedRead) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return {
+    after(delay: number) {
+      timer ??= setTimeout(() => {
+        timer = undefined
+        if (!read.get()) return
+        read.askedAt = Date.now()
+        void client.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false })
+      }, Math.max(delay, read.askedAt + ASK_AGAIN_MS - Date.now()))
+    },
+    stop: () => clearTimeout(timer),
+  }
+}
+
+/** Why the last full read of a cached list failed, or `null`. Keep the key stable. */
 export function useFailedRead(queryKey: QueryKey, poll?: SharedPoll): Error | null {
   const client = useQueryClient()
-  const hash = hashKey(queryKey)
-  const read = failedRead(client, hash)
+  const read = failedRead(client, hashKey(queryKey))
   const failure = useSyncExternalStore(read.subscribe, read.get)
-  useEffect(() => {
-    // The shared poll can have read the list while no page listened, so ask again.
-    const query = client.getQueryCache().get<unknown, Error>(hash)
-    if (query && query.state.error === null && read.get()) {
-      void client.refetchQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false })
-    }
-  }, [client, hash, read])
   const failed = failure !== null
   useEffect(() => {
-    // The gate of the reader: where it does not poll, no answer reaches the cache.
+    if (!failed) return
+    const askAgain = createAskAgain(client, queryKey, read)
+    // The query itself reports no error, so its reader does not ask when the page opens.
+    if (client.getQueryState(queryKey)?.error === null) askAgain.after(0)
+    // The gate of the reader: where it does not poll, this page does not listen.
     const intervalMs: number | false = liveRefetchInterval<number | false>(poll?.intervalMs ?? false)
-    if (!failed || !poll || intervalMs === false) return
-    let active = true
-    const release = subscribeLiveRead({ path: poll.path, intervalMs }, (answer, error) => {
-      if (error !== undefined) return
-      const answered = read.get()
-      // The reader of the poll writes the cache after this call, and not when the page is closed.
-      notifyManager.schedule(() => {
-        const cached = client.getQueryCache().get(hash)?.state.data
-        if (active && read.get() === answered && poll.isWritten(answer, cached)) read.clear()
-      })
-    })
-    return () => { active = false; release() }
-  }, [client, hash, failed, poll, read])
+    const release = poll && intervalMs !== false
+      ? subscribeLiveRead({ path: poll.path, intervalMs }, (_answer, error) => {
+          // The server answers again. The order against a failed request is not known, so only ask.
+          if (error === undefined) askAgain.after(AFTER_ANSWER_MS)
+        })
+      : undefined
+    return () => { askAgain.stop(); release?.() }
+  }, [client, queryKey, failed, poll, read])
   return failure
 }

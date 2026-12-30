@@ -93,7 +93,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     [remote.extraSearchHits],
   )
   const load = workspaceLoad(data, staleError)
-  const unexplained = moreMatches.length === 0 && (filtered || (unreadProjects.length === 0 && !stale))
+  const unexplained = !stale && moreMatches.length === 0 && (filtered || unreadProjects.length === 0)
 
   return {
     fixed: WORKSPACE_LIST,
