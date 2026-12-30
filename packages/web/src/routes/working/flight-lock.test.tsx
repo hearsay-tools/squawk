@@ -8,6 +8,7 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { NOW, RUN_STATUS, iso, project, request, run, worker } from './activity.testkit'
 import { flightRows, projectFlights, type FlightRow } from './flight-model'
 import { FlightLock } from './flight-lock'
+import { resetActivityDisclosureForTests } from '@/routes/task-thread/run-activity-dock'
 import { useFlightSelection } from './use-flight-selection'
 
 const summary = toRunSummary(makeRunRecord({ id: 'one', title: 'Update map', status: RUN_STATUS.running,
@@ -21,25 +22,37 @@ const source = project({ projectId: 'p', requests: [ask,
 ] })] })
 const [a, b] = flightRows(projectFlights('p', [summary, { ...summary, id: 'two', title: 'Print labels' }], source), NOW) as [FlightRow, FlightRow]
 
-function Panel({ rows, uncertain }: { rows: FlightRow[]; uncertain: boolean }) {
+function Panel({ rows, uncertain, from = source }: { rows: FlightRow[]; uncertain: boolean; from?: typeof source }) {
   const selection = useFlightSelection(rows, rows, true)
   const other = project({ projectId: 'other', requests: [{ ...ask, text: 'Wrong project' }] })
-  return <FlightLock now={NOW} projects={[other, source]} selection={selection} uncertain={uncertain} />
+  return <FlightLock now={NOW} projects={[other, from]} selection={selection} uncertain={uncertain} />
 }
-const draw = (rows: FlightRow[], uncertain = false) => (
+const draw = (rows: FlightRow[], uncertain = false, from = source) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter><Panel rows={rows} uncertain={uncertain} /></MemoryRouter>
+    <MemoryRouter><Panel rows={rows} uncertain={uncertain} from={from} /></MemoryRouter>
   </QueryClientProvider>
 )
-afterEach(cleanup)
+afterEach(() => { cleanup(); resetActivityDisclosureForTests() })
 
 it('shows live facts and both directions of open requests from this project only', () => {
   render(draw([a, b]))
   const lock = screen.getByRole('region', { name: 'Lock' }).textContent!
-  for (const text of ['Update map', 'Verify', 'started 27m ago', '0100', 'ThirdSecondFirst', 'Check labels · Done', 'Fix route · Running',
-    'To Print labels: Ready?', 'From Save routes: Where?', 'update', 'PR #42']) expect(lock).toContain(text)
-  expect(lock).not.toMatch(/Wrong project|Unrelated/)
+  for (const text of ['Update map', 'Verify (current stage)', 'Started 27m ago', '0100', 'ThirdSecondFirst', 'Workers1 running, 1 done',
+    'To Print labels: Ready?', 'From Save routes: Where?', 'update', 'PR #42', 'opus-5.5']) expect(lock).toContain(text)
+  expect(lock).not.toMatch(/Wrong project|Unrelated|Check labels|Fix route/)
   expect(screen.getByRole('link', { name: 'Open thread' }).getAttribute('href')).toBe('/p/p/tasks/one')
+})
+
+it('counts a large family by state, tells a worker that needs a person apart and limits the requests', () => {
+  const workers = [
+    ...Array.from({ length: 58 }, () => worker({ status: RUN_STATUS.done, rung: 'done' })),
+    worker({ status: RUN_STATUS.waiting, rung: 'waiting-for-ci' }), worker({ status: RUN_STATUS.waiting, rung: 'needs-you' }), worker(),
+  ]
+  const requests = Array.from({ length: 5 }, (_, i) => request({ senderRunId: 'one', recipientRunId: 'two', text: `Question ${i}` }))
+  render(draw([{ ...a, live: run({ workers }) }], false, { ...source, requests }))
+  expect(screen.getByText('Workers').parentElement?.textContent).toBe('Workers1 needs you, 1 running, 1 waiting, 58 done')
+  expect(screen.getAllByRole('listitem').filter(item => item.textContent.includes('Question'))).toHaveLength(3)
+  expect(screen.getByText(/\+2 more/)).toBeTruthy()
 })
 
 it.each(['pointer', 'focus'])('follows the first row until %s pins it, then distinguishes missing data from departure', action => {
@@ -63,11 +76,11 @@ it.each(['pointer', 'focus'])('follows the first row until %s pins it, then dist
 
 it('shows time alone for reasoning, Starting before output, and a short wait without output for a queue', () => {
   const view = render(draw([{ ...a, age: '3m', live: run({ lastOutputAt: iso(-180_000) }) }]))
-  expect(screen.getByText('started 27m ago').getAttribute('title')).toBeTruthy()
+  expect(screen.getByText('Started 27m ago').closest('[title]')).toBeTruthy()
   expect(screen.getByText('Last output · 3m').parentElement?.textContent).toBe('Last output · 3m')
   view.rerender(draw([{ ...a, live: run({}) }]))
   expect(screen.getByText('Starting')).toBeTruthy()
   view.rerender(draw([{ ...a, group: 'Holding', live: run({}), state: 'Waiting for 2 workers' }]))
-  expect(screen.getByTitle('Waiting for 2 workers').textContent).toBe('2 workers')
+  expect(screen.getByTitle('Waiting for 2 workers').textContent).toBe('Waits2 workers')
   expect(screen.queryByText(/Last output/)).toBeNull()
 })

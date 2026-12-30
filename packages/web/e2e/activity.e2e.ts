@@ -383,7 +383,7 @@ describe('In flight', () => {
       browser.evaluate('window.draw(3)')
       browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 3
         && document.querySelector('[data-slot="flight-lock"] textarea')
-        && document.querySelector('[data-slot="flight-lock"]').textContent.includes('Prepare the weekly report')`)
+        && document.querySelector('[data-slot="flight-lock"]').textContent.includes('2 running, 4 done')`)
       photograph('flight-tall-lock', checkComposerInView)
 
       browser.evaluate('window.draw(30)')

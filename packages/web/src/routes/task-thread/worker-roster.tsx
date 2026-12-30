@@ -53,6 +53,15 @@ interface RosterEntry {
   shown?: ShownWorkerStatus | undefined
 }
 
+/** The statuses present in a family, in the order of the pills. */
+export function tallyWorkers(statuses: readonly (ShownWorkerStatus | undefined)[]) {
+  return STATUS_MARKS.map(mark => ({ ...mark, count: statuses.filter(status => status === mark.status).length })).filter(mark => mark.count > 0)
+}
+
+export function workerTallyTexts(tally: ReturnType<typeof tallyWorkers>): string[] {
+  return tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status).toLowerCase()}`)
+}
+
 /** Both the Overview filters and the thread count each receipt once, even before its status arrives. */
 export function useWorkerTally(run: ApiRun, data: RunRelationships | undefined) {
   const shownStatus = useShownWorkerStatus()
@@ -61,8 +70,7 @@ export function useWorkerTally(run: ApiRun, data: RunRelationships | undefined) 
     const worker = workers.get(id)
     return { id, worker, shown: worker ? shownStatus(worker) : undefined }
   })
-  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.shown === mark.status).length })).filter(mark => mark.count > 0)
-  return { entries, tally }
+  return { entries, tally: tallyWorkers(entries.map(entry => entry.shown)) }
 }
 
 /** A worker the bulk clean up takes: finished, with cleanup still owed. A worker at its review gate

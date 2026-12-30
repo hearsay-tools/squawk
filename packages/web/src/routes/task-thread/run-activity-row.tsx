@@ -35,6 +35,14 @@ function isMetaParts(meta: ReactNode | MetaParts): meta is MetaParts {
 /** The thread column gives each existing section a short head, without changing its open body. */
 export const ActivityFactContext = createContext<{ label: string; value: ReactNode; details?: ReactNode } | null>(null)
 
+/** The label and value of one fact, after its chevron. */
+export function FactHead({ label, value }: { label: string; value: ReactNode }) {
+  return <>
+    <span className="w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</span>
+    <span className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{value}</span>
+  </>
+}
+
 export function ActivityRow({
   slot,
   icon,
@@ -67,10 +75,7 @@ export function ActivityRow({
 }) {
   const fact = useContext(ActivityFactContext)
   const head = fact ? (
-    <>
-      <span className="w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">{fact.label}</span>
-      <span className="min-w-0 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{fact.value}</span>
-    </>
+    <FactHead label={fact.label} value={fact.value} />
   ) : (
     <>
       <span aria-hidden className="flex size-4 shrink-0 items-center justify-center text-accent-text">{icon}</span>

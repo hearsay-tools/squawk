@@ -12,13 +12,14 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { isRunListed } from './project-runs'
+import { BesideProjectScope } from './project-scope-context'
 import { createQueryClient } from './query-client'
 import { mainQueryKeys } from './hosts'
 import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from './hosts-sync.testkit'
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { setApiTransport, type ApiTransport } from './transport'
-import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProjects, useProviderStatus, workspaceQueryKeys } from './queries'
+import { queryKeys, useCockpitTaskItems, useHealth, useProjectRun, useRun, useRunRelationships, useRuns, useProjectRuns, useProjects, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
 import { TaskBadges } from '../routes/task-thread/run-header'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
@@ -2249,7 +2250,7 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     expect(client.getQueryState(thread)?.isInvalidated).toBe(false)
   })
 
-  it('marks every cached run list stale on reconnect, not only the active scope', () => {
+  it('marks the run lists and shown task facts of every project stale on reconnect, not only the active scope', () => {
     setApiScope('other-project')
     const { source } = mount()
     source.open()
@@ -2263,9 +2264,9 @@ describe('useGlobalEvents — reconcile doctrine', () => {
       .filter((predicate): predicate is (query: { queryKey: readonly unknown[] }) => boolean => typeof predicate === 'function')
     expect(predicates.some((predicate) => predicate({ queryKey: ['default', 'runs', 'list'] }))).toBe(true)
     expect(predicates.some((predicate) => predicate({ queryKey: ['shop', 'runs', 'list'] }))).toBe(true)
-    expect(predicates.every((predicate) => !predicate({ queryKey: ['shop', 'runs', 'detail', 'r1'] }))).toBe(
-      true,
-    )
+    // The Lock shows the record of a task of another project. No page shows its diff.
+    expect(predicates.some((predicate) => predicate({ queryKey: ['shop', 'runs', 'detail', 'r1'] }))).toBe(true)
+    expect(predicates.some((predicate) => predicate({ queryKey: ['shop', 'runs', 'diff', 'r1'] }))).toBe(false)
   })
 
   it('leaves visibility reconciliation to the authenticated coordinator', async () => {
@@ -2622,7 +2623,7 @@ describe('relationships refresh (#659)', () => {
   }
   const invalidated = (k: readonly unknown[]) => client.getQueryState(k)?.isInvalidated
 
-  it.each(['run', 'run-deleted', 'reconnect'] as const)('invalidates relationships for an invisible worker on %s without crossing projects', async event => {
+  it.each(['run', 'run-deleted', 'reconnect'] as const)('invalidates relationships for an invisible worker on %s, in other projects only when events of all were lost', async event => {
     vi.useFakeTimers()
     seed()
     client.setQueryData(queryKeys.runs.list(), [])
@@ -2640,7 +2641,52 @@ describe('relationships refresh (#659)', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(400) })
     }
     expect(invalidated(key)).toBe(true)
-    expect(invalidated(otherKey)).toBe(false)
+    expect(invalidated(otherKey)).toBe(event === 'reconnect')
+  })
+
+  it('reads the record, workers and lines of a task of another project again on reconnect, once each', async () => {
+    const { source } = mount()
+    await act(async () => source.open())
+    const reads: string[] = []
+    setApiTransport(async url => {
+      if (url.includes('/p/other/')) reads.push(url.slice(url.lastIndexOf('/') + 1))
+      if (url.endsWith('/relationships')) return json({ workers: [] })
+      return json(url.endsWith('/cockpit-items') ? { lines: [] } : runRecord('task'))
+    })
+    const beside = ({ children }: { children: ReactNode }) => wrapper({ children: <BesideProjectScope projectId="other">{children}</BesideProjectScope> })
+    const view = renderHook(() => [useProjectRun('other', 'task'), useRunRelationships('task'), useCockpitTaskItems('task')], { wrapper: beside })
+    await waitFor(() => expect(view.result.current.every(query => query.isSuccess)).toBe(true))
+    reads.length = 0
+    source.drop()
+    await act(async () => source.open())
+    await waitFor(() => expect([...reads].sort()).toEqual(['cockpit-items', 'relationships', 'task']))
+  })
+
+  it.each([false, true])('cancels the hanging reads of a task of another project when the recovery deadline passes; page opened that project: %s', async opened => {
+    vi.useFakeTimers()
+    const { source } = mount()
+    await act(async () => source.open())
+    client.setQueryData(['other', 'runs', 'detail', 'task'], runRecord('task'))
+    client.setQueryData(['other', 'runs', 'relationships', 'task'], { workers: [] })
+    client.setQueryData(['other', 'runs', 'cockpit-items', 'task'], { lines: [] })
+    client.setQueryData(['other', 'runs', 'detail', 'selected-later'], runRecord('selected-later'))
+    const beside = ({ children }: { children: ReactNode }) => wrapper({ children: <BesideProjectScope projectId="other">{children}</BesideProjectScope> })
+    const signals: AbortSignal[] = []
+    setApiTransport((url, init) => url.includes('/p/other/')
+      ? new Promise((_resolve, reject) => {
+          signals.push(init!.signal!)
+          init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
+        })
+      : Promise.resolve(json({})))
+    renderHook(() => [useProjectRun('other', 'task'), useRunRelationships('task'), useCockpitTaskItems('task')], { wrapper: beside })
+    signals.length = 0
+    await act(async () => { void resyncLive(); await vi.advanceTimersByTimeAsync(5_000) })
+    expect(signals.map(signal => signal.aborted)).toEqual([false, false, false])
+    renderHook(() => useProjectRun('other', 'selected-later', true, { staleTime: 0, refetchOnMount: 'always' }), { wrapper: beside })
+    if (opened) setApiScope('other')
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    // The last read is not one of the recovery: the user selected its task in the meantime.
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, false])
   })
 
   it('tracks identical worker digests and deletions separately for each explicit project', async () => {

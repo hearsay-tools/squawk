@@ -94,7 +94,9 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 
 ### 5. The lock
 
-- The panel under the scope shows the selected task: title, state, stage, start time and code; its last three outputs; what it waits for; its workers with their state; open requests to and from it; its branch and pull request; a message field; **Open thread** and **Stop**.
+- The panel under the scope shows the selected task: title, state and code; the stage bar with the start time; its last three outputs; rows of facts; a message field; **Open thread** and **Stop**.
+- The stage bar and the rows look as in the [thread](2026-12-28-thread-page.md): Waits, Workers with the count by state, Requests, Branch with its pull request, and Agent. A row without content is absent. A folded panel never lists single workers, and the unfolded list scrolls. It shows the first three open requests, at most two lines each, then how many more there are.
+- Until the record arrives the rows are lines without a chevron, from the data of the list. Then they are the rows of the thread, Subagents, Plan and Workflow included, and each unfolds in the panel. They start folded, and a section unfolded here is also unfolded beside the thread. The links and actions in a section use the project of the task, also on **All projects**.
 - Keep the scope and panel in view as the list scrolls. Scroll inside the column when it is taller than the available space. Showing a task here does not mark it read.
 - Read the task after the selection rests. Until a matching record arrives, show the facts and **Open thread** without the field or **Stop**. If the read fails or returns another task, offer **Retry**. A change of state can reach the list and the record in either order. Keep the field and focus, use the last confirmed record as the thread does, and read again if the two still differ after a second.
 - Use the thread's rules to send, answer, finish or continue, including for a queued task. Each action uses the project and run of the displayed task, even on **All projects**.
@@ -182,6 +184,7 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | §3: "The angle is the stage", with a quarter for each stage and a "No stage" wedge | Replaced on 2026-12-30 by "The distance is the stage" and the No stage ring (F1). |
 | §3: "The distance is the time since the last output", with rings at 1, 5 and 15 minutes and holding tasks on the dashed outer ring | Replaced on 2026-12-30 by the stage rings, the hollow dot for holding and the silent time (F1). |
 | §3: the server clock, and running and holding tasks spaced separately in start order, with ties broken by task address | Replaced on 2026-12-30: running and holding tasks share the ring, and the direction comes from the task address. The dial places no task by time. The rule for local rows with live data stays. |
+| §5: the panel shows the stage as text, its workers with their state, and all open requests to and from it | Replaced on 2026-12-30 by the stage bar and the rows of facts that unfold in the panel. A folded panel shows the count of workers and the first three open requests. |
 | [Tower spec](2026-12-25-tower-page.md) §5: the scope has no stage names before slice 4 | Replaced by §3. |
 | Shell spec §3: Scope and Lock are words for later slices | Part d puts both in the table of words in use. "Scope" is the picture of the tasks in flight and "Lock" is the selected task; "map" and "details" would each fit other things on the page. |
 | Shell spec §9: `J` and `K` do nothing on In flight; `↑`, `↓` and `Enter` serve a list of choices or a menu | Extended by §6 to the rows of In flight. |

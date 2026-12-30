@@ -4,7 +4,7 @@ import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cez
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
-import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { useQueryClient, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
@@ -104,6 +104,11 @@ function isRunListQueryKey(queryKey: readonly unknown[]): boolean {
   return queryKey[1] === 'runs' && queryKey[2] === 'list'
 }
 
+/** The record, workers and task lines of a task that the page shows from another project, as the Lock of In flight does. */
+function isBesideTaskQueryKey([scope, area, kind]: readonly unknown[]): boolean {
+  return area === 'runs' && scope !== queryScope() && ['detail', 'relationships', 'cockpit-items'].includes(String(kind))
+}
+
 function reconcileBackgroundQuery(queryClient: QueryClient, key: readonly unknown[]): Promise<void> {
   // With no cached data, invalidation reuses an in-flight cold request. Cancel
   // it first so a completion missed during disconnect cannot leave discovery empty.
@@ -160,23 +165,30 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   const exactMainKeys = isHostPrefixed() || periodic
     ? []
     : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]
+  // By read and not by key: the page can open that project, or start its own read, before the abort.
+  let besideReads: { query: Query; read: Promise<unknown> | undefined }[] = []
   const cancel = () => {
     for (const key of keys) void queryClient.cancelQueries({ queryKey: key })
     for (const key of exactMainKeys) void queryClient.cancelQueries({ queryKey: key, exact: true })
+    for (const { query, read } of besideReads) if (query.promise === read) void query.cancel({ revert: true })
   }
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
     // Warm invalidation already replaces a running GET. Cold invalidation reuses it, so cancel
     // only that uncovered case for lists and the active project's task lines and artifact lists.
     for (const query of queryClient.getQueryCache().findAll({ predicate: ({ queryKey }) =>
-      isRunListQueryKey(queryKey)
+      isRunListQueryKey(queryKey) || isBesideTaskQueryKey(queryKey)
       || (queryKey[0] === queryScope() && queryKey[1] === 'runs' && (queryKey[2] === 'cockpit-items' || queryKey[2] === 'artifacts')),
     })) {
       if (query.state.data === undefined && query.state.fetchStatus !== 'idle') {
         void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
       }
     }
+    const beside = queryClient.invalidateQueries({ predicate: query => isBesideTaskQueryKey(query.queryKey) })
+    besideReads = queryClient.getQueryCache().findAll({ fetchStatus: 'fetching', predicate: query => isBesideTaskQueryKey(query.queryKey) })
+      .map(query => ({ query, read: query.promise }))
     return [
+      beside,
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all,
         ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived', 'cockpit-items', 'artifacts'].includes(String(query.queryKey[2])) } : {}),
       }),
