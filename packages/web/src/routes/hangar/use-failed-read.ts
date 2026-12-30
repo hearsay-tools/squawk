@@ -1,46 +1,101 @@
-import { hashKey, notifyManager, useQueryClient, type QueryKey, type QueryState } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { hashKey, notifyManager, useQueryClient, type QueryClient, type QueryKey, type QueryState } from '@tanstack/react-query'
+import { useEffect, useSyncExternalStore } from 'react'
 import { subscribeLiveRead } from '@/api/live-reads'
-
-/** A cache write clears `error` but keeps the reason of the last request, until the next one starts. */
-function failureOf({ error, fetchStatus, fetchFailureReason }: QueryState<unknown, Error>): Error | null {
-  return error ?? (fetchStatus === 'idle' ? fetchFailureReason : null)
-}
+import { liveRefetchInterval } from '@/lib/live-refetch'
 
 /**
- * Why the last full read of a cached list failed, or `null`. The error of the query is not enough:
- * live task frames and optimistic edits write into the same cache, and each write clears it. Here
- * only a full read clears the failure: a request of the query, or an answer of its shared poll.
+ * Whether the last full read of a cached list failed. The error of the query does not say it: live
+ * task frames and optimistic edits write into the same cache, and each write clears that error.
+ *
+ * | Event | Failure |
+ * | --- | --- |
+ * | a request of the query fails | kept, with the new reason |
+ * | a request of the query succeeds, or its shared poll answers | cleared |
+ * | the cache is written, a request starts or is cancelled, the page closes | unchanged |
+ * | the query leaves the cache | cleared, there is no list |
  */
-export function useFailedRead(queryKey: QueryKey, poll?: { path: string; intervalMs: number }): Error | null {
+interface FailedRead {
+  get: () => Error | null
+  subscribe: (listener: () => void) => () => void
+  clear: () => void
+}
+
+/** What the query still knows about the time before the first look. Its next request starts without
+ *  the reason of the last one, so an earlier failure stays in doubt until that request ends. */
+function earlierFailure(state: QueryState<unknown, Error> | undefined): Error | null {
+  if (!state) return null
+  if (state.error) return state.error
+  if (state.fetchStatus === 'idle') return state.fetchFailureReason
+  return state.data !== undefined && state.errorUpdateCount > 0 ? new Error('An earlier read failed.') : null
+}
+
+function createFailedRead(client: QueryClient, hash: string): FailedRead {
+  const cache = client.getQueryCache()
+  const listeners = new Set<() => void>()
+  let failure = earlierFailure(cache.get<unknown, Error>(hash)?.state)
+  const set = (next: Error | null) => {
+    if (next === failure) return
+    failure = next
+    notifyManager.schedule(() => { for (const listener of listeners) listener() })
+  }
+  cache.subscribe(event => {
+    if (event.query.queryHash !== hash) return
+    if (event.type === 'removed') set(null)
+    if (event.type !== 'updated') return
+    const { action } = event
+    if (action.type === 'error') set(action.error as Error)
+    else if (action.type === 'success' && !action.manual) set(null)
+  })
+  return {
+    get: () => failure,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    clear: () => set(null),
+  }
+}
+
+/** They live as long as the client: a page that opens again must not forget a failure. */
+const failedReads = new WeakMap<QueryClient, Map<string, FailedRead>>()
+
+function failedRead(client: QueryClient, hash: string): FailedRead {
+  let reads = failedReads.get(client)
+  if (!reads) failedReads.set(client, reads = new Map())
+  let read = reads.get(hash)
+  if (!read) reads.set(hash, read = createFailedRead(client, hash))
+  return read
+}
+
+/** The shared poll that also writes this query. Keep the object stable. */
+export interface SharedPoll {
+  path: string
+  intervalMs: number
+  isAnswer: (value: unknown) => boolean
+}
+
+/** Why the last full read of a cached list failed, or `null`. */
+export function useFailedRead(queryKey: QueryKey, poll?: SharedPoll): Error | null {
   const client = useQueryClient()
   const hash = hashKey(queryKey)
-  const current = () => client.getQueryCache().get<unknown, Error>(hash)?.state
-  const [failure, setFailure] = useState(() => {
-    const state = current()
-    return state ? failureOf(state) : null
-  })
-  useEffect(() => client.getQueryCache().subscribe(event => {
-    if (event.type !== 'updated' || event.query.queryHash !== hash) return
-    const { action } = event
-    // In the same batch as the new data of the query, so no render has one without the other.
-    if (action.type === 'error') notifyManager.schedule(() => setFailure(action.error as Error))
-    else if (action.type === 'success' && !action.manual) notifyManager.schedule(() => setFailure(null))
-  }), [client, hash])
+  const read = failedRead(client, hash)
+  const failure = useSyncExternalStore(read.subscribe, read.get)
   useEffect(() => {
-    // Written since the failure: the shared poll can have read the list meanwhile, so ask again.
+    // The shared poll can have read the list while no page listened, so ask again.
     const query = client.getQueryCache().get<unknown, Error>(hash)
-    if (query && query.state.error === null && failureOf(query.state)) {
+    if (query && query.state.error === null && read.get()) {
       void client.refetchQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false })
     }
-  }, [client, hash])
+  }, [client, hash, read])
   const failed = failure !== null
-  const { path, intervalMs } = poll ?? {}
   useEffect(() => {
-    if (!failed || path === undefined || intervalMs === undefined) return
-    return subscribeLiveRead({ path, intervalMs }, (_value, error) => {
-      if (error === undefined) setFailure(null)
+    // The gate of the reader: where it does not poll, no answer reaches the cache.
+    const intervalMs: number | false = liveRefetchInterval<number | false>(poll?.intervalMs ?? false)
+    if (!failed || !poll || intervalMs === false) return
+    return subscribeLiveRead({ path: poll.path, intervalMs }, (value, error) => {
+      // The reader of the poll writes the cache after this call. Clear after that write.
+      if (error === undefined && poll.isAnswer(value)) notifyManager.schedule(read.clear)
     })
-  }, [failed, path, intervalMs])
-  return current()?.error ?? failure
+  }, [failed, poll, read])
+  return failure
 }

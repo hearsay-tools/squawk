@@ -30,7 +30,7 @@ import { hostIsOffline, resultPlace, unreadResults } from './hangar/hangar-model
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
 import { useArchiveRead } from './hangar/archive-read'
-import { useFailedRead } from './hangar/use-failed-read'
+import { useFailedRead, type SharedPoll } from './hangar/use-failed-read'
 import {
   HostIndexStatusStrip,
   HostSearchMoreMatches,
@@ -192,7 +192,11 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
-const INDEX_POLL = { path: '/api/v1/workspace/runs-index', intervalMs: RUNS_INDEX_POLL_MS }
+const INDEX_POLL: SharedPoll = {
+  path: '/api/v1/workspace/runs-index',
+  intervalMs: RUNS_INDEX_POLL_MS,
+  isAnswer: (value) => typeof value === 'object' && value !== null && Array.isArray((value as { runs?: unknown }).runs),
+}
 
 /** Why the page shows an old list: both reads answered before, and the last one of either failed. */
 function useStaleListError({ index, projects }: WorkspaceData): string | undefined {
