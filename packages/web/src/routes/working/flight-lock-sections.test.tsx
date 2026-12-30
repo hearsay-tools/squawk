@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Element.prototype.scrollIntoView = vi.fn()
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetActivityDisclosureForTests() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); resetActivityDisclosureForTests() })
 
 /** The page stands in `alpha`. The lock shows a task of `beta`, as on All projects. */
 function show(relationshipsStatus = 200) {
@@ -104,14 +104,19 @@ it('sends each action of a section to the project of the task, not of the page',
 })
 
 it('keeps the rows and stops asking when the workers cannot be read', async () => {
+  vi.useFakeTimers({ now: NOW })
+  // React draws at the end of each act, so time passes in steps.
+  const pass = async (seconds: number) => {
+    for (let step = 0; step < seconds * 5; step++) await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+  }
   const { requests, answerFamily } = show(500)
   const reads = () => requests.filter(request => request.endsWith('/relationships')).length
   answerFamily()
-  const workers = await section('Workers')
+  await pass(2)
   // The rows ask once more as they mount.
-  await waitFor(() => expect(reads()).toBe(2))
-  // bound: a loop would ask many times in this window.
-  await new Promise(resolve => setTimeout(resolve, 200))
+  expect(reads()).toBe(2)
+  const workers = screen.getByRole('button', { name: /^Workers/ })
+  await pass(20)
   expect(reads()).toBe(2)
   expect(workers.isConnected).toBe(true)
   expect(workers.textContent).toBe('Workers1 unavailable')
