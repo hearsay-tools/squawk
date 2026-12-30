@@ -1,3 +1,4 @@
+import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { TablePage, useStationPageHeading } from '@/components/page-shell'
 
 /** Keep the heading in place before the route chunk and its list are ready. */
@@ -6,9 +7,9 @@ export function StationTableLoading({ route }: { route: 'needs-you' | 'finished'
   const header = useStationPageHeading({ station: tower ? 'needs-you' : 'finished' })
   return (
     <TablePage route={route} density="sparse" header={header}>
-      <p role="status" className="text-sm text-muted-foreground">
-        {tower ? 'Loading decisions…' : 'Loading tasks…'}
-      </p>
+      {tower ? (
+        <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div>
+      ) : <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p>}
     </TablePage>
   )
 }

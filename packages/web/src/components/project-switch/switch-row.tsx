@@ -7,10 +7,10 @@ import { ProjectMenu } from '@/components/sidebar-project-header'
 import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
 import { followProject, isPlainClick } from '@/lib/follow-project'
 import { shortAge } from '@/lib/format'
-import { hostProjectHref } from '@/lib/host-context'
+import { hostPrefixedHref, hostProjectHref } from '@/lib/host-context'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { projectAside, projectFact, projectNeed, type SwitchProject } from '@/lib/project-switch-model'
+import { projectAside, projectFact, projectNeed, type SwitchAllProjects, type SwitchProject } from '@/lib/project-switch-model'
 import { scopeTo } from '@/lib/project-router'
 import { STATION_NAMES, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
@@ -137,19 +137,27 @@ function StationHint({ station, lead }: { station: SwitchStation; lead: boolean 
 
 const closeOn = (onClose: () => void) => (event: MouseEvent) => { if (isPlainClick(event)) onClose() }
 
-/** The workspace scope: the pages of every project of the open server, with their summed counts. */
-export function AllProjectsRow({ signal, known, current, lead, onClose }: {
-  signal: ProjectSignal | undefined
-  known: boolean
-  current: boolean
+/** Every project of one server. As with a project, another server is a page load. */
+export function AllProjectsRow({ row, showHost, lead, onClose }: {
+  row: SwitchAllProjects
+  /** Name the server in the second line: the list has the same row for another server. */
+  showHost: boolean
   lead: boolean
   onClose: () => void
 }) {
+  const { hostId, current } = row
+  const link = { ...linkProps(lead, current), onClick: closeOn(onClose) }
+  const body = (
+    <RowBody
+      mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={row.signal} known={row.known} now={0}
+      details={[showHost ? row.hostLabel : null, current ? 'you are here' : null]}
+    />
+  )
   return (
-    <div data-slot="switch-all-projects" className={cn('flex rounded-md', current && CURRENT_CLASS)}>
-      <RouterLink {...linkProps(lead, current)} to="/needs-you" onClick={closeOn(onClose)}>
-        <RowBody mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={signal} known={known} now={0} details={[current ? 'you are here' : null]} />
-      </RouterLink>
+    <div data-slot="switch-all-projects" data-host-id={hostId ?? 'local'} className={cn('flex rounded-md', current && CURRENT_CLASS)}>
+      {row.open
+        ? <RouterLink {...link} to="/needs-you">{body}</RouterLink>
+        : <a {...link} href={hostId === null ? '/needs-you' : hostPrefixedHref(hostId, '/needs-you')}>{body}</a>}
     </div>
   )
 }

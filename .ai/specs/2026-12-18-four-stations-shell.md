@@ -169,11 +169,11 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - The second group is **Unread results**: the other projects with an unread failed or finished result. Projects with a failure are first, the oldest failure first. Its heading has the cross, the check or both, for the outcomes in the group. A row opens the project's Hangar.
 - A project can be in both groups. A row there has only the counts of its group, and names its host in its second line. A project whose host does not send the time is last in its part.
 - Every project follows, grouped by host, also one that a group above lists. "This server" is first, then saved hosts in their order. A host header shows its state.
-- **All projects** is the last row. It is the workspace scope and shows the summed counts.
+- **All projects** is the last row of each server's group. It is the workspace scope of that server and shows the summed counts of its projects. With more than one server, its second line names the server. On another server it is a full page load. A server that is not open and has no listed project has no such row.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
-- Choosing a project under its host goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
+- Choosing a project under its host goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today, and opens its Tower.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** and **Unread results** groups have their own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the control that opened the panel: the project name, the counts chip or the host chip. When that control is gone, focus goes to the project name.

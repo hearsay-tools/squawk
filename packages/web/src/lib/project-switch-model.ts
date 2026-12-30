@@ -4,6 +4,7 @@ import type { BarHost } from '@/components/station-bar/bar-controls'
 import { orderHosts } from '@/lib/host-state'
 import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
 import { remoteProjectSignal } from '@/lib/remote-project-signal'
+import { scopedSignal } from '@/lib/signal-scope'
 import { attentionCounts, unreadWords, type ElsewhereSignal } from '@/lib/station-model'
 
 /**
@@ -28,6 +29,16 @@ export interface SwitchProject {
   current: boolean
 }
 
+/** The workspace scope of one server: the pages of all its projects, with their summed counts. */
+export interface SwitchAllProjects {
+  hostId: string | null
+  hostLabel: string
+  open: boolean
+  signal: ProjectSignal | undefined
+  known: boolean
+  current: boolean
+}
+
 export interface SwitchHost {
   /** Null is This server. */
   id: string | null
@@ -37,6 +48,8 @@ export interface SwitchHost {
   state: HostState | undefined
   /** Every project of the host, also one that a group above lists. */
   projects: readonly SwitchProject[]
+  /** Null while a server that is not open has no project to show, and when the search excludes it. */
+  allProjects: SwitchAllProjects | null
   /** Why the group lists no project, or null when it lists one or has nothing to say. */
   note: string | null
 }
@@ -68,12 +81,20 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
     needYou: waitingRows(others),
     results: resultRows(others),
     hosts: servers.map(({ rows, answered, ...server }) => ({
-      ...server, projects: rows, note: rows.length > 0 ? null : emptyNote(server.state, answered || server.open),
+      ...server, projects: rows, allProjects: allProjectsOf(server, rows, nav, currentProjectId),
+      note: rows.length > 0 ? null : emptyNote(server.state, answered || server.open),
     })),
   }
 }
 
-/** Are the counts of All projects known? The open project's own list alone is not enough. */
+function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'open'>, rows: readonly SwitchProject[], nav: MobileProjectNav, currentProjectId: string | null): SwitchAllProjects | null {
+  const row = { hostId: id, hostLabel: label, open }
+  if (open) return { ...row, signal: scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+  if (rows.length === 0) return null
+  return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }
+}
+
+/** Are the counts of the open server's All projects known? The open project's own list alone is not enough. */
 export function allProjectsKnown({ projects, signals, unread = [] }: MobileProjectNav, currentProjectId: string | null): boolean {
   if (signals === null) return false
   return unread.length === 0 || projects.some(({ id }) => id !== currentProjectId && !unread.includes(id))
@@ -171,15 +192,17 @@ export function matchesQuery(text: string, query: string): boolean {
   return words(query).every((word) => haystack.includes(word))
 }
 
-/** The rows whose project or host name has the words of `query`. A host stays for its own name. */
+/** The rows whose name or host name has the words of `query`. A host stays for its own name. */
 export function filterSwitchList({ needYou, results, hosts }: SwitchList, query: string): SwitchList {
   if (words(query).length === 0) return { needYou, results, hosts }
   const matching = (rows: readonly SwitchProject[]) => rows.filter((row) => matchesQuery(`${row.project.name} ${row.hostLabel}`, query))
   return {
     needYou: matching(needYou),
     results: matching(results),
-    hosts: hosts.map((host) => ({ ...host, projects: matching(host.projects) }))
-      .filter((host) => host.projects.length > 0 || matchesQuery(host.label, query)),
+    hosts: hosts.map((host) => ({
+      ...host, projects: matching(host.projects),
+      allProjects: matchesQuery(`All projects ${host.label}`, query) ? host.allProjects : null,
+    })).filter((host) => host.projects.length > 0 || host.allProjects !== null || matchesQuery(host.label, query)),
   }
 }
 

@@ -102,6 +102,14 @@ describe('the host groups', () => {
     ])
   })
 
+  it('gives each server its own All projects, and none to a closed server without projects', () => {
+    const hosts = [makeHostProjectsEntry('h1', 'connected', [C, B], 'Lab'), makeHostProjectsEntry('h2', 'unreachable', null, 'Void')]
+    const list = switchList(switchNav({ projects: [A], signals: { a: waits(5) }, hosts, remote: { h1: { b: signalOf({ inMotion: 1 }), c: signalOf({ inMotion: 2 }) } } }), ROOT)
+    expect(list.hosts.map(({ allProjects }) => allProjects && [allProjects.hostLabel, allProjects.open, allProjects.current, projectFact(allProjects)])).toEqual([
+      ['This server', true, true, '1 task needs you'], ['Lab', false, false, '3 working'], null,
+    ])
+  })
+
   it('still lists the open host when it is not a saved host', () => {
     expect(listed(switchList(switchNav({ projects: [B], hosts: [], local: [A] }), { currentProjectId: 'b', activeHostId: 'gone' }))).toEqual([['This server', 'A'], ['gone', 'B']])
   })
@@ -135,6 +143,11 @@ describe('the filter', () => {
     const found = filterSwitchList(list, ' PARCEL ')
     expect([needYou(found), listed(found)]).toEqual([['parcel-pilot'], [['This server', 'parcel-pilot'], ['Lab', 'parcel-api']]])
     expect(listed(filterSwitchList(list, 'lab parcel'))).toEqual([['Lab', 'parcel-api']])
+  })
+
+  it('finds the All projects of every server, and of one by its name', () => {
+    const all = (query: string) => filterSwitchList(list, query).hosts.map((host) => host.allProjects?.hostLabel)
+    expect([all('all projects'), all('all lab'), all('parcel')]).toEqual([['This server', 'Lab'], ['Lab'], [undefined]])
   })
 
   it('keeps everything for no words and nothing for no match', () => {

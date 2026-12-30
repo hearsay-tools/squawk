@@ -38,8 +38,8 @@ never runs a task again.
 ## Move around
 
 The top bar has the project switch, search and **New task**, which opens over the page and keeps its text when you close it. Tap the project name
-to open the project switch: your projects and hosts, **All projects** and
-**Add project**. The projects that need you are first and open Tower. The projects
+to open the project switch: your projects and hosts, **All projects** for each
+server, and **Add project**. The projects that need you are first and open Tower. The projects
 with unread results are next and open Hangar. The counts of other projects are
 beside the name: tasks that need you, failed results and finished results.
 

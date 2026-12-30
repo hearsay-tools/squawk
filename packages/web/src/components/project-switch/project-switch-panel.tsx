@@ -12,8 +12,7 @@ import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow, type SwitchStation } from 
 import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { getActiveHostId } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { allProjectsKnown, filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchHost, type SwitchProject } from '@/lib/project-switch-model'
-import { scopedSignal } from '@/lib/signal-scope'
+import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchAllProjects, type SwitchHost, type SwitchList, type SwitchProject } from '@/lib/project-switch-model'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +21,9 @@ const MANAGE_HOSTS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs
 
 const HEADING_CLASS = 'flex min-h-8 items-center gap-2 px-2 text-xs font-medium text-soft-foreground'
 const FOOTER_CLASS = 'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:h-tap'
+
+/** The open server's row before the registry answers. */
+const LOADING_ALL_PROJECTS: Omit<SwitchAllProjects, 'current'> = { hostId: null, hostLabel: '', open: true, signal: undefined, known: false }
 
 export interface ProjectSwitchPanelProps {
   /** The shell's projects, signals and hosts. Null until the registry answers. */
@@ -51,8 +53,8 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
   const [query, setQuery] = React.useState('')
   const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId() }), [nav, currentProjectId])
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
-  const allProjects = matchesQuery('All projects', query)
   const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
+  const leadHost = lead ? undefined : leadAllProjects(list?.hosts ?? [])
 
   React.useEffect(() => {
     if (!atHost) return
@@ -98,15 +100,10 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
               ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
               : host.projects.map((row) => renderRow(row))}
             {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
+            {host.allProjects ? <AllProjectsRow row={host.allProjects} showHost={(all?.hosts.length ?? 0) > 1} lead={host === leadHost} onClose={onClose} /> : null}
           </Group>
         ))}
-        {!list ? <p className="px-2 py-6 text-center text-sm text-muted-foreground">Loading projects…</p> : null}
-        {allProjects ? (
-          <div className="border-t border-border pt-1">
-            <AllProjectsRow signal={scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined} known={nav !== null && allProjectsKnown(nav, currentProjectId)} current={currentProjectId === null} lead={!lead} onClose={onClose} />
-          </div>
-        ) : null}
-        {list && !allProjects && !lead && list.hosts.length === 0 ? <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : null}
+        {list ? <NoMatch list={list} /> : <LoadingProjects query={query} current={currentProjectId === null} onClose={onClose} />}
         {nav?.hostsData?.warning ? <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">{nav.hostsData.warning}</p> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
@@ -128,6 +125,27 @@ function ResultGlyphs({ rows }: { rows: readonly SwitchProject[] }) {
       {rows.some(({ signal }) => signal?.failedUnread) ? <CrossGlyph className="text-semantic-red" /> : null}
       {rows.some(({ signal }) => signal?.finishedUnread) ? <CheckGlyph className="text-semantic-green" /> : null}
     </span>
+  )
+}
+
+/** Enter opens All projects only when no project matches: that of the open server before another. */
+function leadAllProjects(hosts: readonly SwitchHost[]): SwitchHost | undefined {
+  const found = hosts.filter((host) => host.allProjects)
+  return found.find((host) => host.open) ?? found[0]
+}
+
+function NoMatch({ list }: { list: SwitchList }) {
+  if (list.hosts.length > 0) return null
+  return <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
+}
+
+/** Before the registry answers, the open server's All projects is the one place to go. */
+function LoadingProjects({ query, current, onClose }: { query: string; current: boolean; onClose: () => void }) {
+  return (
+    <>
+      <p className="px-2 py-6 text-center text-sm text-muted-foreground">Loading projects…</p>
+      {matchesQuery('All projects', query) ? <AllProjectsRow row={{ ...LOADING_ALL_PROJECTS, current }} showHost={false} lead onClose={onClose} /> : null}
+    </>
   )
 }
 

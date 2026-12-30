@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { RunEvent } from '@open-mercato/cezar-api-client'
 import { getRunHistoryContext } from '@/api/client'
 import { useProjectRun } from '@/api/queries'
+import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { Button } from '@/components/ui/button'
 import { PermissionCard } from '../task-thread/permission-card'
 import { hasLiveSession } from '../task-thread/run-actions'
@@ -73,7 +74,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
       void context.refetch()
     }}>Retry</Button></p>
   }
-  if (!ready) return <p role="status">Loading permissions…</p>
+  if (!ready) return <DecisionSkeleton label="Loading permissions…" />
   if (!hasLiveSession(run.data) || !permission) return <p role="status">No pending permission request.</p>
   // The POST invalidates context. Join that read instead of deciding from the
   // pre-submit count: another request may have arrived while this one was open.
