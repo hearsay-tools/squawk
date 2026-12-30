@@ -336,6 +336,17 @@ describe('Task facts beside the conversation', () => {
     expect(document.querySelector('[data-slot="workspace-tools"]')).toBeNull()
   })
 
+  it('names the last stage Land in the heading and the strip', () => {
+    live.available.mockReturnValue('available')
+    const landing = snapshot(project({ tasks: [run({ runId: active.id, stage: taskStageSchema.enum.deliver })] }))
+    live.read.mockReturnValue({ data: landing, isFetchedAfterMount: true, dataUpdatedAt: 1 })
+    show()
+    const stage = document.querySelector('[data-slot="task-stage"]')
+    expect(stage?.firstElementChild?.textContent).toMatch(/^Land/)
+    expect(currentStage()?.textContent).toMatch(/^Land/)
+    expect(stage?.textContent).not.toMatch(/deliver/i)
+  })
+
   it('shows both start and queue reason when queued again', () => {
     live.reason.mockReturnValue('project-cap')
     show({ ...active, status: RUN_STATUS.queued })
