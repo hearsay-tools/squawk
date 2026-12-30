@@ -2662,7 +2662,7 @@ describe('relationships refresh (#659)', () => {
     await waitFor(() => expect([...reads].sort()).toEqual(['cockpit-items', 'relationships', 'task']))
   })
 
-  it('cancels the hanging reads of a task of another project when the recovery deadline passes', async () => {
+  it.each([false, true])('cancels the hanging reads of a task of another project when the recovery deadline passes; page opened that project: %s', async opened => {
     vi.useFakeTimers()
     const { source } = mount()
     await act(async () => source.open())
@@ -2681,6 +2681,7 @@ describe('relationships refresh (#659)', () => {
     signals.length = 0
     await act(async () => { void resyncLive(); await vi.advanceTimersByTimeAsync(5_000) })
     expect(signals.map(signal => signal.aborted)).toEqual([false, false, false])
+    if (opened) setApiScope('other')
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, true])
   })

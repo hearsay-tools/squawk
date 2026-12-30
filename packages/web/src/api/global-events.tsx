@@ -165,10 +165,12 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   const exactMainKeys = isHostPrefixed() || periodic
     ? []
     : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]
+  // Taken now: the page can open that project before the abort.
+  const besideTask = queryClient.getQueryCache().findAll({ predicate: query => isBesideTaskQueryKey(query.queryKey) })
   const cancel = () => {
     for (const key of keys) void queryClient.cancelQueries({ queryKey: key })
     for (const key of exactMainKeys) void queryClient.cancelQueries({ queryKey: key, exact: true })
-    void queryClient.cancelQueries({ predicate: query => isBesideTaskQueryKey(query.queryKey) })
+    for (const query of besideTask) void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
   }
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
