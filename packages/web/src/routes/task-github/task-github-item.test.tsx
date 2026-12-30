@@ -324,6 +324,27 @@ describe('TaskGithubItemRoute', () => {
       expect(nameRequests().at(-1)).toContain('refresh=1')
     })
 
+    it('forces a refresh only for Retry, not for the reads after a failure or a recovery', async () => {
+      const failed = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
+      list = failed
+      const client = renderAt('/p/other/tasks/r1/pr/5')
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(nameRequests()).toHaveLength(2))
+      await screen.findByRole('button', { name: 'Retry' })
+      // What a login change does, for each state of the name.
+      const reread = async (count: number) => {
+        void client.invalidateQueries({ queryKey: ['other', 'github'] })
+        await waitFor(() => expect(nameRequests()).toHaveLength(count))
+      }
+      await reread(3)
+      await screen.findByRole('button', { name: 'Retry' })
+      list = () => named('hearsay-tools/squawk')
+      await reread(4)
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      await reread(5)
+      expect(nameRequests().map((path) => path.includes('refresh=1'))).toEqual([false, true, false, false, false])
+    })
+
     it('refuses a link of another repository once the name is confirmed', async () => {
       list = () => json({ available: true, repo: 'hearsay-tools/cezarion', issues: [], prs: [], sync: { status: 'fresh' } })
       renderAt('/p/other/tasks/r1/pr/5')

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -528,14 +528,15 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   const { base } = useProjectRepoAddress()
   const scope = useQueryScope()
   const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
-  const queryClient = useQueryClient()
-  const queryKey = queryKeys.githubRepoName(base ?? '', scope)
+  // Only the one read a person's Retry starts passes the server's cache and failure pause.
+  const retryPressed = useRef(false)
   const lookup = useQuery({
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
-    queryKey,
+    queryKey: queryKeys.githubRepoName(base ?? '', scope),
     queryFn: async ({ signal }) => {
-      const refresh = queryClient.getQueryState(queryKey)?.isInvalidated === true
+      const refresh = retryPressed.current
+      retryPressed.current = false
       const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope, refresh }, { signal })
       // Thrown, so a later failure keeps the name already known.
       if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
@@ -554,7 +555,10 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
       failure,
       confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
       retrying: lookup.isFetching,
-      retry: () => void queryClient.invalidateQueries({ queryKey, exact: true }),
+      retry: () => {
+        retryPressed.current = true
+        void lookup.refetch()
+      },
     },
   }
 }
