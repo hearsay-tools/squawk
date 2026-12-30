@@ -12,26 +12,37 @@ export function subscribeLiveRead(input: { path: string; intervalMs: number }, o
   return subscribeLive({ kind: 'read', path: `${url.pathname}${url.search}`, intervalMs: input.intervalMs }, { value: onResult })
 }
 
+const isRunTab = (key: QueryKey, tab: string) => key.length === 4 && key[1] === 'runs' && key[2] === tab
+
 // A shared poll cannot establish whether it ran before or after a concurrent
 // local read. Close delivery during that read (including pauses), then give
-// the idle query a new subscription. Never cancel it in favour of a poll.
-function subscribeChanges(client: QueryClient, key: QueryKey, input: { path: string; intervalMs: number }) {
+// the idle query a new subscription: answers queued for the old one are lost.
+// Never cancel the local read in favour of a poll.
+function subscribeRunTab(client: QueryClient, key: QueryKey, input: { path: string; intervalMs: number }) {
   const cache = client.getQueryCache()
   const hash = hashKey(key)
+  const isChanges = isRunTab(key, 'changes')
   const idleQuery = () => {
     const query = cache.get(hash)
     return query?.state.fetchStatus === 'idle' ? query : undefined
   }
   let eligible = idleQuery()
   let generation = 0
-  const receiver = (token: number) => (value: unknown, error?: string) => {
-    const query = eligible
-    if (error !== undefined || !query || token !== generation || query !== idleQuery()) return
-    if (!changesPayloadSchema.safeParse(value).success) return
-    client.setQueryData(key, value)
-    // Live writes bypass QueryCache.onSettled. A synchronous cache listener
-    // may itself have replaced the query or started another local fetch.
-    if (token === generation && query === idleQuery()) settleChangesRead(null, query)
+  const receiver = (token: number) => {
+    // The owner never sends a new Changes subscription a poll that was already in flight. It does
+    // for Commits. One path has one poll in flight, so only the first answer can be that old.
+    let mayBeOlder = !isChanges
+    return (value: unknown, error?: string) => {
+      const older = mayBeOlder
+      mayBeOlder = false
+      const query = eligible
+      if (older || error !== undefined || !query || token !== generation || query !== idleQuery()) return
+      if (isChanges && !changesPayloadSchema.safeParse(value).success) return
+      client.setQueryData(key, value)
+      // Live writes bypass QueryCache.onSettled. A synchronous cache listener
+      // may itself have replaced the query or started another local fetch.
+      if (token === generation && query === idleQuery()) settleChangesRead(null, query)
+    }
   }
   const release = subscribeLiveRead(input, receiver(generation))
   const unsubscribe = cache.subscribe(event => {
@@ -63,8 +74,8 @@ export function useLiveRead(
   const stableKey = useMemo(() => JSON.parse(signature) as unknown[], [signature])
   useEffect(() => {
     if (!path || intervalMs === false) return
-    if (!merge && stableKey.length === 4 && stableKey[1] === 'runs' && stableKey[2] === 'changes') {
-      return subscribeChanges(client, stableKey, { path, intervalMs })
+    if (!merge && (isRunTab(stableKey, 'changes') || isRunTab(stableKey, 'commits'))) {
+      return subscribeRunTab(client, stableKey, { path, intervalMs })
     }
     let active = true
     const release = subscribeLiveRead({ path, intervalMs }, (value, error) => {
