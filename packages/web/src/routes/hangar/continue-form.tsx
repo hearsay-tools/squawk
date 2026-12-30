@@ -21,7 +21,8 @@ interface ContinueFormProps {
   onSend?: () => () => void
   /** The server took the message. */
   onSent: () => void
-  onRefused?: (reason: string) => void
+  /** `stale`: the task was past the result of this form. */
+  onRefused?: (reason: string, stale: boolean) => void
   /** Other actions in the row of the button. */
   children?: ReactNode
 }
@@ -37,7 +38,7 @@ export function ContinueForm({ run, address, draft: { draft, update }, action, o
     try {
       const error = await delivery.send(draft.text.trim() || RETRY_PROMPT)
       if (error === undefined) onSent()
-      else onRefused?.(error)
+      else onRefused?.(error, delivery.isStaleRefusal?.() ?? false)
     } finally {
       settled?.()
     }

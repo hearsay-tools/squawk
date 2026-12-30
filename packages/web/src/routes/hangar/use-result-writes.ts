@@ -45,11 +45,13 @@ interface WriteOptions {
   onAccepted: () => void
   /** The list must be read again: after the write, and after an Undo. */
   onChanged: () => Promise<void>
+  /** The task was past this result. */
+  onStale: (reason: string) => void
 }
 
 /** Archive and Mark read of the open result, on the host that owns it. Nothing is shown before the
  *  server accepts: until the list is read again, the result is still in its one place. */
-export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged }: WriteOptions) {
+export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged, onStale }: WriteOptions) {
   const start = useStartDecisionWrite()
   const { address, runId, title, version } = row
   const write = async (request: () => Promise<RunRecord>, accepted?: (putBack: () => void, answer: RunRecord) => void) => {
@@ -62,7 +64,10 @@ export function useResultWrites({ row, holdNote, takeNote, onAccepted, onChanged
     } catch (error) {
       letGo()
       release(formatApiError(error), true)
-      if (isStaleResult(error)) void onChanged()
+      if (isStaleResult(error)) {
+        onStale(formatApiError(error))
+        void onChanged()
+      }
       return
     }
     const putBack = takeNote()

@@ -12,6 +12,7 @@ import { toast } from '@/components/ui/toaster'
 import { useBareKeys } from '@/lib/bare-keys'
 import { useDecisionDraft } from '@/lib/decision-drafts'
 import { DecisionWrite, useDecisionBusy } from '@/lib/decision-write'
+import { placeOf, useRefuseNote } from '@/lib/refused-notes'
 import { cn } from '@/lib/utils'
 import { useUnsentDraft } from '@/lib/version-reload'
 import { Markdown } from '@/routes/task-thread/markdown'
@@ -133,8 +134,35 @@ function FrameBody(props: ResultFrameProps) {
     setActed(true)
     return props.onChanged()
   }
-  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged })
-  if (props.gone || expired) {
+  const refuse = useRefuseNote()
+  const keep = (reason: string, text: string) => {
+    if (text.trim() !== '') refuse({ identity: row.identity, place: placeOf([row.hostLabel, row.projectName ?? address.projectId, row.run.squawkCode]), reason, text }, null)
+  }
+  const stands = React.useRef(false)
+  // A refusal that this frame has not shown as gone yet.
+  const unsettled = React.useRef<string>(undefined)
+  const isGone = props.gone || expired
+  React.useLayoutEffect(() => {
+    if (isGone) unsettled.current = undefined
+  })
+  const leave = React.useEffectEvent(() => {
+    if (unsettled.current !== undefined) keep(unsettled.current, store.draft.text)
+  })
+  React.useLayoutEffect(() => {
+    stands.current = true
+    return () => {
+      stands.current = false
+      leave()
+    }
+  }, [])
+  // The frame of a gone result keeps the text itself. When the user goes on before that frame
+  // shows, for example with J, the notice keeps it.
+  const onStale = (reason: string) => {
+    if (stands.current) unsettled.current = reason
+    else keep(reason, store.draft.text)
+  }
+  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged, onStale })
+  if (isGone) {
     if (busy) return null
     return <GoneResult note={store.draft.text} error={refusal} acted={acted} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
       onNext={onSettled} setDetailStale={props.setDetailStale} />
@@ -146,8 +174,9 @@ function FrameBody(props: ResultFrameProps) {
     void onChanged()
   }
   // The task can be past this result, so the list is read again, as after the other actions.
-  const refused = (reason: string) => {
+  const refused = (reason: string, stale: boolean) => {
     setRefusal(reason)
+    if (stale) onStale(reason)
     void onChanged()
   }
   return <>

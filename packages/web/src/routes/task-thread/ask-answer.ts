@@ -88,6 +88,8 @@ export interface AskAnswerDelivery {
   error?: string | undefined
   /** Read just after send settles, even if the form has since moved to another view. */
   isConnectionFailure?(): boolean
+  /** Read just after send settles: the task was past the result that the user answered. */
+  isStaleRefusal?(): boolean
   /**
    * Deliver the answer. Never rejects: a failure lands in `error` AND comes back from the call,
    * which is one fact offered two ways because two kinds of caller need it differently. The ask
@@ -136,6 +138,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
   const [delivering, setDelivering] = useState(false)
   const deliveringRef = useRef(false)
   const connectionFailure = useRef(false)
+  const staleRefusal = useRef(false)
 
   const mode = askDeliveryMode(run)
   const remoteHost = hostId !== undefined
@@ -177,6 +180,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     // renders `reason` on its own, so repeating it as an error would say the same thing twice.
     // The REASON still comes back, for the caller that has no `reason` on screen to repeat.
     connectionFailure.current = false
+    staleRefusal.current = false
     if (blockedBy) return reason
     if (deliveringRef.current) return 'An answer is already being sent.'
     deliveringRef.current = true
@@ -224,6 +228,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     } catch (err) {
       const message = formatApiError(err)
       connectionFailure.current = isHostConnectionError(err)
+      staleRefusal.current = isStaleResult(err)
       setErrorState({ message, clearOnHostRecovery: connectionFailure.current })
       return message
     } finally {
@@ -239,6 +244,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     isPending: delivering || sendMessage.isPending || resume.isPending,
     error,
     isConnectionFailure: () => connectionFailure.current,
+    isStaleRefusal: () => staleRefusal.current,
     send,
   }
 }

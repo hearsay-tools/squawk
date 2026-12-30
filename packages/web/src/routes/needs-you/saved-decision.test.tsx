@@ -132,7 +132,7 @@ describe('a saved review', () => {
   const review = (finishedAt: string) => task({ status: RUN_STATUS.review, finishedAt })
   const decision = (run: ApiRun, setDetailStale = vi.fn()) => {
     const row = needsYouGroups([toRunSummary(run)])[0]!.rows.find(item => item.kind === 'review')!
-    return <StateDecision projectId="acme" runId="r" row={row} version={run.finishedAt!} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+    return <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={run.finishedAt!} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
   }
 
   it('shows at once when it is the review of the row', () => {
@@ -154,7 +154,7 @@ describe('a saved task that waits for a reply', () => {
   const waiting = (over: Partial<ApiRun> = {}) => task({ replySince: ts, finishBlocked: null, ...over })
   const row = needsYouGroups([toRunSummary(waiting())])[0]!.rows.find(item => item.kind === 'reply')!
   const decision = (version: string, setDetailStale = vi.fn()) => (
-    <StateDecision projectId="acme" runId="r" row={row} version={version} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+    <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={version} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
   )
 
   it('takes a reply at once, but offers Finish only after the new read', async () => {

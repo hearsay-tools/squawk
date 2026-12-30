@@ -1,6 +1,6 @@
 // real-clock: fixed timestamps distinguish successive requests, not their age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
@@ -27,7 +27,8 @@ import { NeedsYouPage } from './page'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 
 const send = vi.hoisted(() => vi.fn())
-vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live', send }) }))
+const staleRefusal = vi.hoisted(() => vi.fn(() => false))
+vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live', send, isStaleRefusal: staleRefusal }) }))
 vi.mock('@/components/engine-pills', async importOriginal => ({
   ...await importOriginal<typeof import('@/components/engine-pills')>(),
   useResolvedEngine: () => ({ runner: 'claude', canRun: true }),
@@ -44,7 +45,7 @@ const card: SupervisorCard = {
 }
 
 let routes: ReturnType<typeof installApiRoutes>
-afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset() })
+afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset(); staleRefusal.mockReset() })
 
 function hangarSource(runs: ApiRun[]) {
   const all = unreadResults(runs.map(run => ({ ...projectRunToTaskModel({ run: toRunSummary(run) }), projectId: 'project' })))
@@ -190,6 +191,68 @@ it('keeps a refused Retry note on Tower across a row switch', async () => {
   expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', 'Keep the customer ID')
   page.leave()
   await page.settle()
+})
+
+const REASON = 'Target: The task has a newer result.'
+/** Presses an action whose answer comes when the test says, and refuses it as stale. */
+async function staleOnTower(action: string) {
+  let refuse!: () => void
+  const held = new Promise<void>(resolve => { refuse = resolve })
+  staleRefusal.mockReturnValue(true)
+  send.mockImplementation(async () => { await held; return REASON })
+  const reply = action === 'Send reply'
+  const page = reply ? mount(makeRunRecord({ id: 'target', status: RUN_STATUS.waiting, replySince: first })) : await towerFailure()
+  if (reply) fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep the customer ID' } })
+  routes.prepend({ method: 'POST', path: /\/runs\/target\/archive$/, respond: async () => { await held; return jsonResponse({ code: 'stale_result', error: REASON }, 409) } })
+  const button = screen.getByRole('button', { name: action })
+  button.focus()
+  fireEvent.click(button)
+  return { page, refuse: () => act(async () => refuse()) }
+}
+const movedOn = {
+  'a finish': () => makeRunRecord({ id: 'target', status: RUN_STATUS.done, finishedAt: later }),
+  'a newer failure': () => ({ ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: later }),
+}
+
+it.each(['Retry task', 'Archive', 'Send reply'].flatMap(action => Object.keys(movedOn).map(next => [action, next] as const)))(
+  'keeps the text and the reason of a refused %s on Tower after %s', async (action, next) => {
+    const { page, refuse } = await staleOnTower(action)
+    await refuse()
+    const reason = await screen.findByText(new RegExp(REASON), { selector: '[data-slot="refused-note"] *' })
+    expect(document.activeElement).toBe(reason.closest('[data-slot="refused-note"]'))
+    page.replace(movedOn[next as keyof typeof movedOn]())
+    await waitFor(() => expect(screen.queryByDisplayValue('Keep the customer ID')).toBe(screen.getByLabelText('Unsent note')))
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.click(within(reason.closest<HTMLElement>('[data-slot="refused-note"]')!).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByLabelText('Unsent note')).toBeNull()
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  })
+
+it('dismisses a refused note without the text that the user wrote for the newer failure', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  await refuse()
+  page.replace(movedOn['a newer failure']())
+  await waitFor(() => expect(screen.queryByDisplayValue('Keep the customer ID')).toBe(screen.getByLabelText('Unsent note')))
+  if (!screen.queryByLabelText('Retry instruction (optional)')) page.open('failed')
+  const field = await screen.findByLabelText('Retry instruction (optional)')
+  expect(field).toHaveProperty('value', '')
+  fireEvent.change(field, { target: { value: 'For the newer one' } })
+  fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="refused-note"]')!).getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByLabelText('Unsent note')).toBeNull()
+  expect(field).toHaveProperty('value', 'For the newer one')
+  expect(hasUnsentInput()).toBe(true)
+  fireEvent.change(field, { target: { value: '' } })
+  expect(hasUnsentInput()).toBe(false)
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('shows the text of a refused Retry when the user comes back to Tower', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  page.leave()
+  await refuse()
+  page.replace(movedOn['a finish']())
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(screen.getByText(REASON)).toBeTruthy()
 })
 
 it('clears the failed task note after Archive on Tower without sending it', async () => {

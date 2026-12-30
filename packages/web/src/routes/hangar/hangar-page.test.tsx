@@ -808,6 +808,43 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect((await note()).value).toBe('Keep this')
   })
 
+  it.each(['Mark read', 'Archive', 'Retry'])('keeps the text of a slow %s that is refused for a newer result after the user went on', async (action) => {
+    startCockpit(three())
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this' } })
+    const answer = hold(/\/bad\//)
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    fireEvent.click(button(action))
+    press('j')
+    expect(openId()).toBe('new')
+    patch('bad', undefined, { error: 'Failed again', resultId: 'second' })
+    await answer(jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409))
+    await page.refresh()
+    expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe('Keep this')
+    expect(document.querySelector('[data-slot="refused-note"]')?.textContent).toContain('Migrate the table: The task has a newer result.')
+    expect(openId()).toBe('new')
+    expect(posts()).toHaveLength(1)
+  })
+
+  it.each(['Mark read', 'Archive', 'Retry'])('keeps the text of a refused %s when the user goes on before the page has read the newer result', async (action) => {
+    startCockpit(three())
+    open(name)
+    fireEvent.change(await note(), { target: { value: ' Keep this ' } })
+    const answer = hold(/\/bad\//)
+    await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
+    fireEvent.click(button(action))
+    // The reads after the refusal still say the older result, so its form stays.
+    await answer(jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409))
+    await screen.findByText(/Migrate the table: The task has a newer result\./)
+    expect(document.querySelector('[data-slot="refused-note"]')).toBeNull()
+    expect((await note()).value).toBe(' Keep this ')
+    press('j')
+    expect(openId()).toBe('new')
+    expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe(' Keep this ')
+    expect(document.querySelector('[data-slot="refused-note-place"]')?.textContent).toContain('Acme')
+    expect(posts()).toHaveLength(1)
+  })
+
   it('opens the thread and a new task in the project of the task', async () => {
     startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
     open(name)
