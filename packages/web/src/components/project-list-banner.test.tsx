@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,12 +11,15 @@ import { AppShellContainer } from '@/components/app-shell-container'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { AppRoutes, matchProjectRoute } from '@/routes'
-import { resetDraft } from '@/routes/new-task-draft'
+import { resetNewTaskContent } from '@/lib/new-task-content'
+import { PLAN, PROVIDERS_CONNECTED, REPO, WORKFLOWS } from '@/routes/new-task.testkit'
+import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
 import { bundledNavigation } from '@/test/navigation.testkit'
+import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
 
 const project = (id: string): ProjectListEntry => ({
@@ -39,6 +42,7 @@ const refused = (status = 403) => jsonResponse({ error: 'Unavailable' }, status)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 6, 21, 14) })
   resetDraft()
+  resetNewTaskContent()
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
   list.mockReset().mockImplementation(() => refused())
@@ -220,4 +224,137 @@ it('does not take an empty list or the first read for a failure', async () => {
   await act(async () => answer(jsonResponse({ ...REGISTRY, projects: [] })))
   await waitFor(() => expect(document.querySelector('[data-route="unknown-project"]')).not.toBeNull())
   expect(banner()).toBeNull()
+})
+
+const promptField = () => screen.getByLabelText<HTMLTextAreaElement>('Describe a task for the agent')
+const READING = 'Reading the project list. You can edit again if it fails.'
+/** The next answer of the project list, when the test gives it. */
+function holdList() {
+  let answer!: (response: Response) => void
+  list.mockImplementation(() => new Promise<Response>(resolve => { answer = resolve }))
+  return (response: Response) => act(async () => answer(response))
+}
+const posts = () => api.requests.filter(({ method }) => method === 'POST').map(({ url }) => url)
+
+/** `/new` with a runner that can start, while the list failed and nobody names the start project. */
+async function openForm(project = 'default', workflows: () => Response | Promise<Response> = () => jsonResponse(WORKFLOWS)) {
+  api.prepend(
+    { path: RUNNERS_PATH, respond: () => jsonResponse(RUNNERS_RESPONSE) },
+    { path: '/api/v1/providers/status', respond: () => jsonResponse(PROVIDERS_CONNECTED) },
+    { path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse({ error: 'none' }, 404) },
+    { path: /\/runner-skills\?/, respond: () => jsonResponse({ runner: 'claude', skills: [], problems: [], source: 'live' }) },
+    { path: /\/ui-state$/, respond: () => jsonResponse({}) },
+    { path: /\/repo$/, respond: () => jsonResponse(REPO) },
+    { path: /\/new-task-options$/, respond: () => jsonResponse([]) },
+    { method: 'GET', path: /\/workflows$/, respond: workflows },
+    { method: 'POST', path: /\/plan$/, respond: () => jsonResponse(PLAN) },
+  )
+  open(`/p/${project}/new`, { health: null })
+  await waitFor(() => expect(banner()).not.toBeNull())
+  await waitFor(() => expect(promptField().disabled).toBe(false))
+}
+
+it('locks the draft of /p/default while the list is read, and gives it back when the read fails', async () => {
+  await openForm()
+  const field = promptField()
+  fireEvent.change(field, { target: { value: 'Typed before' } })
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(field.readOnly).toBe(true))
+  expect(promptField()).toBe(field)
+  expect(screen.getByText(READING).getAttribute('role')).toBe('status')
+  fireEvent.change(field, { target: { value: 'Typed during' } })
+  fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start task' }).disabled).toBe(true)
+  expect(readDraft('default').text).toBe('Typed before')
+  expect(posts()).toEqual([])
+
+  await answer(refused())
+  await waitFor(() => expect(field.readOnly).toBe(false))
+  expect(promptField()).toBe(field)
+  expect(field.value).toBe('Typed before')
+  expect(screen.queryByText(READING)).toBeNull()
+  fireEvent.change(field, { target: { value: 'Typed after' } })
+  expect(readDraft('default').text).toBe('Typed after')
+})
+
+it('shows the draft of the start project after the read, and moves nothing from /p/default', async () => {
+  writeDraft({ ...readDraft('boot'), text: 'Text of boot' }, 'boot')
+  await openForm()
+  fireEvent.change(promptField(), { target: { value: 'Text of default' } })
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  await answer(jsonResponse(REGISTRY))
+  await waitFor(() => expect(path()).toBe('/p/boot/new'))
+  await waitFor(() => expect(promptField().value).toBe('Text of boot'))
+  expect(promptField().readOnly).toBe(false)
+  expect(readDraft('default').text).toBe('Text of default')
+})
+
+it('does not lock a named project', async () => {
+  await openForm('shop')
+  holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(button().textContent).toBe('Retrying…'))
+  expect(promptField().readOnly).toBe(false)
+  fireEvent.change(promptField(), { target: { value: 'Typed during' } })
+  expect(readDraft('shop').text).toBe('Typed during')
+  expect(screen.queryByText(READING)).toBeNull()
+})
+
+it('locks the draft of /p/default only when a read that waited for the network starts', async () => {
+  await openForm()
+  const answer = holdList()
+  try {
+    act(() => onlineManager.setOnline(false))
+    fireEvent.click(button())
+    await act(async () => {})
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(promptField().readOnly).toBe(false)
+  } finally {
+    act(() => onlineManager.setOnline(true))
+  }
+  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  await answer(refused())
+  await waitFor(() => expect(promptField().readOnly).toBe(false))
+})
+
+it('keeps a start that waits until the list was read', async () => {
+  let loaded!: (response: Response) => void
+  await openForm('default', () => new Promise<Response>(resolve => { loaded = resolve }))
+  fireEvent.change(promptField(), { target: { value: 'Start me' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+  await screen.findByText(/^Your task starts when the form has loaded/)
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  await act(async () => loaded(jsonResponse(WORKFLOWS)))
+  await act(() => vi.dynamicImportSettled())
+  expect(posts()).toEqual([])
+
+  await answer(refused())
+  await waitFor(() => expect(posts()).toEqual(['/api/v1/p/default/runs']))
+})
+
+it('locks the plan of /p/default for the same time, and keeps it when the read fails', async () => {
+  await openForm()
+  fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+  fireEvent.change(promptField(), { target: { value: 'Plan me' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+  await screen.findByText('Proposed chain')
+  const remove = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Remove step 1' })
+  const steps = () => document.querySelectorAll('[data-slot="plan-step"]').length
+  const answer = holdList()
+  fireEvent.click(button())
+  await waitFor(() => expect(remove().disabled).toBe(true))
+  const review = document.querySelector<HTMLElement>('[data-slot="plan-review"]')!
+  expect(within(review).getByText(READING)).toBeTruthy()
+  fireEvent.keyDown(review, { key: 'Escape' })
+  expect(steps()).toBe(3)
+
+  await answer(refused())
+  await waitFor(() => expect(remove().disabled).toBe(false))
+  fireEvent.click(remove())
+  expect(steps()).toBe(2)
 })
