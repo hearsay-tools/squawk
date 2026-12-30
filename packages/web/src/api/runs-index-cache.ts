@@ -8,6 +8,9 @@ import type {
   RunSummary,
 } from '@open-mercato/cezar-api-client'
 
+import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import type { OpenWorkersByProject } from '@open-mercato/cezar-api-client/contract/workspace-events'
+
 import {
   carryHostSignals,
   replaceHostSignalsForSlice,
@@ -536,21 +539,107 @@ function applyLocalUsage(
   return nextRuns === index.runs ? index : withRuns(index, nextRuns)
 }
 
-/** A removed project leaves the index whole: its rows, its read and truncation flags, and its statuses. */
+/** The root of a frame's worker while the worker is open, else undefined. */
+function openWorkerRoot(change: IndexChange): string | undefined {
+  if (change.type === 'deleted' || change.run.archived || !isOpenWorkerStatus(change.run.status)) return undefined
+  return change.run.delegation?.role === 'worker' ? change.run.delegation.parentRunId : undefined
+}
+
+/**
+ * Fold one run frame into the open workers of the roots. The last worker that settles, is archived
+ * or is deleted takes its root's entry with it. A project without a key is unknown, and stays so
+ * until a snapshot confirms it: one frame does not say what its other tasks own.
+ */
+export function applyOpenWorkers(held: OpenWorkersByProject, change: IndexChange): OpenWorkersByProject {
+  if (!Object.hasOwn(held, change.project)) return held
+  const roots = held[change.project]!
+  const id = changeId(change)
+  const owner = openWorkerRoot(change)
+  const next: Array<[string, string[]]> = []
+  let changed = false
+  for (const [root, workers] of Object.entries(roots)) {
+    const kept = root === owner ? workers : workers.filter((worker) => worker !== id)
+    const gone = kept.length === 0 || (change.type === 'deleted' && root === id)
+    changed ||= gone || kept.length !== workers.length
+    if (!gone) next.push([root, kept])
+  }
+  if (owner !== undefined) {
+    const entry = next.find(([root]) => root === owner)
+    if (!entry) next.push([owner, [id]])
+    else if (!entry[1].includes(id)) entry[1] = [...entry[1], id].sort()
+    else if (!changed) return held
+    changed = true
+  }
+  return changed ? { ...held, [change.project]: Object.fromEntries(next) } : held
+}
+
+/** Where a project's open workers were last confirmed: the snapshot that had its key. */
+export type OwnershipFloors = Map<string, { generation: string; seq: number }>
+
+/**
+ * Apply frames of one generation to the open workers. The index's `eventSeq` alone does not fence them: a
+ * snapshot that could not read a project moves `eventSeq`, and leaves that project's frames out.
+ */
+export function applyOwnershipFrames(
+  held: OpenWorkersByProject | undefined,
+  changes: readonly IndexChange[],
+  { generation, eventSeq }: Pick<RunsIndexResponse, 'generation' | 'eventSeq'>,
+  floors: OwnershipFloors,
+): OpenWorkersByProject | undefined {
+  if (!held) return held
+  return changes.reduce((next, change) => {
+    const floor = floors.get(change.project)
+    // A cancelled read can confirm more than the cache holds: `eventSeq` bounds the floor.
+    const included = floor?.generation === generation && change.seq <= Math.min(floor.seq, eventSeq)
+    return included ? next : applyOpenWorkers(next, change)
+  }, held)
+}
+
+/** Record which projects `snapshot` confirms. Only for a snapshot that enters the cache. */
+export function confirmOwnership(floors: OwnershipFloors, { openWorkers = {}, generation, eventSeq: seq }: RunsIndexResponse): void {
+  for (const project of Object.keys(openWorkers)) floors.set(project, { generation, seq })
+}
+
+/**
+ * The snapshot's open workers with the last confirmed ones for each project it could not read, and
+ * the held frames on top. Call it before the merge, which drops the frames the snapshot covers. An
+ * older server sends none at all, and none are then kept.
+ */
+export function mergeOwnership(
+  overlay: IndexOverlay<IndexChange>,
+  previous: RunsIndexResponse | undefined,
+  snapshot: RunsIndexResponse,
+  floors: OwnershipFloors,
+): OpenWorkersByProject | undefined {
+  if (!snapshot.openWorkers) return undefined
+  const { generation } = snapshot
+  const next = new Map(floors)
+  confirmOwnership(next, snapshot)
+  const frames = [...overlay.changes.values()].filter((entry) => entry.generation === generation).sort((a, b) => a.seq - b.seq)
+  return applyOwnershipFrames({ ...previous?.openWorkers, ...snapshot.openWorkers }, frames, snapshot, next)
+}
+
+/** A removed project leaves the index whole: its rows, its read and truncation flags, its open workers and its statuses. */
 export function dropIndexProject(index: RunsIndexResponse, project: string): RunsIndexResponse {
   const runs = index.runs.filter((row) => row.projectId !== project)
   const truncated = index.truncated.filter((id) => id !== project)
   const unread = index.unread?.filter((id) => id !== project)
   const hasStatuses = Object.prototype.hasOwnProperty.call(index.referenceStatuses, project)
+  const { openWorkers } = index
+  const hasOwnership = openWorkers !== undefined && Object.hasOwn(openWorkers, project)
   if (
     runs.length === index.runs.length
     && truncated.length === index.truncated.length
     && unread?.length === index.unread?.length
     && !hasStatuses
+    && !hasOwnership
   ) return index
   const referenceStatuses = { ...index.referenceStatuses }
   delete referenceStatuses[project]
-  return { ...index, runs, truncated, unread, referenceStatuses }
+  const owned = hasOwnership
+    ? { openWorkers: Object.fromEntries(Object.entries(openWorkers).filter(([id]) => id !== project)) }
+    : {}
+  return { ...index, runs, truncated, unread, referenceStatuses, ...owned }
 }
 
 /** A recorded frame and the generation of the stream that delivered it. */
@@ -783,8 +872,10 @@ export function reuseSnapshotIdentity(
   const referenceStatuses = replaceEqualDeep(previous.referenceStatuses, incoming.referenceStatuses)
   const truncated = replaceEqualDeep(previous.truncated, incoming.truncated)
   const unread = replaceEqualDeep(previous.unread, incoming.unread)
+  const openWorkers = replaceEqualDeep(previous.openWorkers, incoming.openWorkers)
   if (
     runs === previous.runs
+    && openWorkers === previous.openWorkers
     && referenceStatuses === previous.referenceStatuses
     && truncated === previous.truncated
     && unread === previous.unread
@@ -799,10 +890,11 @@ export function reuseSnapshotIdentity(
     && referenceStatuses === incoming.referenceStatuses
     && truncated === incoming.truncated
     && unread === incoming.unread
+    && openWorkers === incoming.openWorkers
   ) {
     return incoming
   }
-  return { ...incoming, runs, referenceStatuses, truncated, unread }
+  return { ...incoming, runs, referenceStatuses, truncated, unread, ...(openWorkers ? { openWorkers } : {}) }
 }
 
 /** Preserve unchanged row and host-state references across remote-hosts index HTTP polls and slices. */

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import type { RunRecord, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { mergeStationData, otherWaitingTasks, stableStationData, stationData, withOpenSignal } from '@/lib/station-data'
+import { indexOwnership, indexOwnsWorker, mergeStationData, otherWaitingTasks, stableStationData, stationData, withOpenSignal, workerParentsByProject } from '@/lib/station-data'
 import { makeProject } from '@/test/multi-host.testkit'
 import { switchNav, waits } from '@/test/project-switch.testkit'
 import { summaryOf } from '@/test/run-summary-fixture'
@@ -31,6 +31,39 @@ describe('stationData', () => {
     const data = stationData(RUNS)
     expect(['asks', 'works', null].map((open) => otherWaitingTasks(data, open))).toEqual([1, 2, 2])
     expect(otherWaitingTasks(undefined, 'asks')).toBe(0)
+  })
+})
+
+describe('the open workers of the workspace index', () => {
+  const row = (projectId: string, id: string, over: Partial<RunRecord> = {}) => ({ ...run(id, over), projectId })
+  const finished = { status: RUN_STATUS.done, finishedAt: AT, seenAt: AT }
+  const index = {
+    runs: [row('a', 'parent', finished), row('b', 'parent', finished), row('a', 'live'), row('a', 'constructor', finished)],
+    referenceStatuses: {}, perProjectLimit: 200, truncated: [], generation: 'g', eventSeq: 0,
+    openWorkers: { a: { parent: ['w'], live: ['w2'] }, b: {} },
+  } satisfies RunsIndexResponse
+
+  it('puts a finished task with an open worker in flight, and leaves the signal as it was', () => {
+    const data = stationData(index.runs, indexOwnership(index))
+    expect([data.counts.inMotion, data.signal.inMotion, data.workerParents]).toEqual([2, 1, 1])
+    expect(workerParentsByProject(index)).toEqual(new Map([['a', 1]]))
+  })
+
+  it('has none from an older server', () => {
+    const { openWorkers: _, ...older } = index
+    expect(stationData(older.runs, indexOwnership(older)).counts.inMotion).toBe(1)
+    expect(workerParentsByProject(older).size).toBe(0)
+  })
+
+  it('tells confirmed none from unknown', () => {
+    const at = (projectId: string, id = 'parent') => indexOwnsWorker(index.openWorkers, { projectId, id })
+    expect([at('a'), at('b'), at('c'), at('constructor'), at('a', 'constructor')]).toEqual([true, false, undefined, undefined, false])
+  })
+
+  it('counts the worker of a list from its own rows', () => {
+    const list = [run('parent', finished), run('w', { status: RUN_STATUS.review, delegation: { role: 'worker', parentRunId: 'parent' } as RunRecord['delegation'] })]
+    const data = stationData(list)
+    expect([data.counts.inMotion, data.workerParents]).toEqual([1, 1])
   })
 })
 

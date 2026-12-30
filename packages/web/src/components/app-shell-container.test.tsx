@@ -1140,6 +1140,21 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     await waitFor(() => expect(tab('finished')).toBe('Hangar, 2 failed results unread'))
   })
 
+  it('counts a finished task with an open worker on In flight of the workspace', async () => {
+    const seen = { finishedAt: run().createdAt, seenAt: run().createdAt, status: RUN_STATUS.done }
+    const indexRuns = [run({ id: 'live' }), run({ id: 'parent', ...seen }), run({ id: 'finished', ...seen })].map(row => ({ ...row, projectId: 'shop' }))
+    serve({
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/workspace/runs-index': { runs: indexRuns, truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0, openWorkers: { cezar: {}, shop: { parent: ['w'] } } },
+      '/api/v1/run-summaries': [],
+      '/api/v1/p/cezar/run-summaries': [],
+    })
+    desktop()
+    renderShell('/needs-you')
+    await waitFor(() => expect(station('working')).toContain('In flight2'))
+  })
+
   it('counts every decision and card on Tower, on project and workspace routes, at every width', async () => {
     const open = cardOpenPhaseSchema.enum.open
     const startA = {

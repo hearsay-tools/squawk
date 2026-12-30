@@ -46,7 +46,7 @@ const setRegistry = (ids: string[]) => act(() => {
 })
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 3) })
   registry = ['a', 'b']
   vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(
     String(path).includes('/workspace/runs-index') ? INDEX
@@ -112,6 +112,21 @@ it('keeps the shell observer quiet when token and usage fields change', async ()
   await act(async () => vi.advanceTimersByTimeAsync(0))
   expect(result.current?.signals?.get('a')?.inMotion).toBe(0)
   expect(render.mock.calls.length).toBeGreaterThan(before)
+})
+
+it('counts a finished task with an open worker apart from the signals, until the worker settles', async () => {
+  const parent = { ...INDEX.runs[0]!, id: 'a2', status: RUN_STATUS.done, seenAt: '2026-01-02', finishedAt: '2026-01-02' }
+  client.setQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex, { ...INDEX, runs: [...INDEX.runs, parent], openWorkers: { a: { a2: ['w'] }, b: {} } })
+  const { result } = renderHook(() => useWorkspaceSignals(), { wrapper })
+  await act(async () => vi.advanceTimersByTimeAsync(0))
+  const signals = result.current?.signals
+  // The chip for other projects, the rail and the notifications read `signals`.
+  expect(signals?.get('a')?.inMotion).toBe(1)
+  expect(result.current?.workerParents).toEqual(new Map([['a', 1]]))
+  act(() => client.setQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex, (current) => ({ ...current!, openWorkers: { a: {}, b: {} } })))
+  await act(async () => vi.advanceTimersByTimeAsync(0))
+  expect(result.current?.workerParents).toEqual(new Map())
+  expect(result.current?.signals).toBe(signals)
 })
 
 describe('useWorkspaceSignals: remote host signals (hearsay-tools/squawk#4541)', () => {

@@ -10,6 +10,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { deriveHostSignals, hostSignalsEqual, type HostSignalsSnapshot } from '@/lib/host-signals'
 import { canPersistProjectOrder, orderProjects } from '@/lib/project-order'
 import { projectSignalsEqual, signalsByProject, type ProjectSignal } from '@/lib/project-signal'
+import { workerParentsByProject } from '@/lib/station-data'
 import { useProjectOrder } from '@/lib/use-project-order'
 
 export type WorkspaceSignals = {
@@ -17,6 +18,8 @@ export type WorkspaceSignals = {
   projects: readonly ProjectListEntry[]
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
+  /** `MobileProjectNav.workerParents`. */
+  workerParents?: ReadonlyMap<string, number> | undefined
   /** The projects the server could not read for the index: their counts are unknown, not zero. */
   unread?: readonly string[] | undefined
   /**
@@ -66,6 +69,15 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
     }
   }, [])
   const signals = useRunsIndex(true, undefined, selectSignals).data ?? null
+  const selectWorkerParents = React.useMemo(() => {
+    let previous: Map<string, number> | undefined
+    return (index: RunsIndexResponse) => {
+      const next = workerParentsByProject(index)
+      if (previous?.size !== next.size || [...next].some(([id, count]) => previous?.get(id) !== count)) previous = next
+      return previous
+    }
+  }, [])
+  const workerParents = useRunsIndex(true, undefined, selectWorkerParents).data
   // Joined, so an unrelated live event gives an equal value.
   const unreadIds = useRunsIndex(true, undefined, selectUnread).data
 
@@ -111,7 +123,7 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
   }, [queryClient, registry])
 
   return React.useMemo(
-    () => (projects ? { projects, signals, ...(unreadIds ? { unread: unreadIds.split('\n') } : {}), ...(hostSignals !== undefined ? { hostSignals } : {}), canReorder, onReorder: setOrder } : null),
-    [projects, signals, unreadIds, hostSignals, canReorder, setOrder],
+    () => (projects ? { projects, signals, workerParents, ...(unreadIds ? { unread: unreadIds.split('\n') } : {}), ...(hostSignals !== undefined ? { hostSignals } : {}), canReorder, onReorder: setOrder } : null),
+    [projects, signals, workerParents, unreadIds, hostSignals, canReorder, setOrder],
   )
 }

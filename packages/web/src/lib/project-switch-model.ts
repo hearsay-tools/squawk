@@ -70,7 +70,7 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
 }): SwitchList {
   const openRows = (hostId: string | null, hostLabel: string): SwitchProject[] => nav.projects.map((project) => ({
     ...rowOf(hostId, hostLabel, project), open: true, current: project.id === currentProjectId,
-    signal: nav.signals?.get(project.id), known: nav.signals !== null && !nav.unread?.includes(project.id),
+    signal: withWorkerParents(nav.signals?.get(project.id), nav.workerParents?.get(project.id)), known: nav.signals !== null && !nav.unread?.includes(project.id),
   }))
   const servers = serversOf(nav.hostsData, activeHostId).map(({ projects, ...server }) => ({
     ...server, open: server.id === activeHostId, answered: projects !== null,
@@ -87,9 +87,15 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
   }
 }
 
+/** A row counts a finished task with an open worker as working, as In flight does. */
+function withWorkerParents(signal: ProjectSignal | undefined, parents = 0): ProjectSignal | undefined {
+  return parents === 0 ? signal : { ...sumSignals([]), ...signal, inMotion: (signal?.inMotion ?? 0) + parents }
+}
+
 function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'open'>, rows: readonly SwitchProject[], nav: MobileProjectNav, currentProjectId: string | null): SwitchAllProjects | null {
   const row = { hostId: id, hostLabel: label, open }
-  if (open) return { ...row, signal: scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+  const parents = [...nav.workerParents?.values() ?? []].reduce((sum, count) => sum + count, 0)
+  if (open) return { ...row, signal: withWorkerParents(scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, parents), known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
   if (rows.length === 0) return null
   return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }
 }

@@ -31,7 +31,7 @@ import { useDocumentTitle } from '@/lib/use-document-title'
 import { toolsBlocker } from '@/lib/tool-status'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
-import { indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
+import { indexOwnership, indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
 import { WorkspaceProjectContext, useActiveProjectId } from '@/lib/project-router'
 import { stationOfTask, type StationId } from '@/lib/station-model'
 import { runTitle } from '@/lib/task-groups'
@@ -45,7 +45,7 @@ type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 function workspaceCountsSelector() {
   let previous: ProjectSignal | undefined
   return (index: RunsIndexResponse) => {
-    const next = navCounts(index.runs)
+    const next = navCounts(index.runs, indexOwnership(index))
     if (!projectSignalsEqual(previous, next)) previous = next
     return previous
   }
@@ -212,7 +212,7 @@ function useStationData(projectId: string | null, listsProject: boolean): { data
     const select = stableStationData()
     return (index: RunsIndexResponse) => {
       const runs = indexRuns(index, projectId)
-      return runs ? select(runs) : null
+      return runs ? select(runs, indexOwnership(index)) : null
     }
   }, [projectId])
   const selectProject = useMemo(() => stableStationData(), [])
