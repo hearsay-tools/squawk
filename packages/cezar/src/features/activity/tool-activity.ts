@@ -3,8 +3,7 @@ import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@hearsay-tools/s
 import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
-import type { RunProgressSource } from '../../runs/run-progress.ts';
-import type { RunAccess, RunLifecycleSource, RunLookup, RunWrites } from '../../runs/ports.ts';
+import type { RunAccess, RunLifecycleSource, RunLookup, RunProgressSource, RunWrites } from '../../runs/ports.ts';
 import { RunOutput } from './output.ts';
 import type { ToolActivitySource } from './read-model.ts';
 import { clampText } from '../../core/clamp-text.ts';

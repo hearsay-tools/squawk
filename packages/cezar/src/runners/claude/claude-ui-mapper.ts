@@ -87,6 +87,7 @@ export interface ClaudeUiMapping {
 export function createClaudeUiState(opts: { fallbackSessionId?: string | undefined } = {}): ClaudeUiMapperState {
   return {
     streamMessageId: undefined,
+    streamOpen: false,
     streamBlocks: new Map(),
     stoppedStreamBlocks: new Map(),
     fallbackSessionId: opts.fallbackSessionId,
@@ -825,6 +826,7 @@ function mapResult(msg: Record<string, unknown>, state: ClaudeUiMapperState): Cl
       turnSeq,
       currentTurnId: null,
       streamMessageId: undefined,
+      streamOpen: false,
       streamBlocks: new Map(),
       stoppedStreamBlocks: new Map(),
       forkedCommandStarts: new Map(),

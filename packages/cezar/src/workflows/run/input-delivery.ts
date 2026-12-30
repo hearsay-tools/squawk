@@ -666,6 +666,7 @@ export class InputDelivery {
     sink: UiEventSink,
     openingAccepted: boolean,
     onUi: (id: string, active: ActiveRun, uiSink: UiEventSink, event: UiEvent, emitting: AgentSession | undefined) => void,
+    turnClosed: () => boolean,
   ) {
     return {
       onUiEvent: (event: UiEvent) => {
@@ -673,9 +674,9 @@ export class InputDelivery {
         onUi(runId, state, sink, event, session());
       },
       onThinkingProgress: () => {
-        // A frame can still arrive after a stop, or after another session took over.
+        // A frame can still arrive after the result, after a stop, or after another session took over.
         const emitting = session();
-        if (this.context.disposed() || state.liveSession.cancelled || this.facade.active.get(runId) !== state ||
+        if (turnClosed() || this.context.disposed() || state.liveSession.cancelled || this.facade.active.get(runId) !== state ||
           (emitting && state.liveSession.session !== emitting)) return;
         this.context.store.progress.note(runId);
       },

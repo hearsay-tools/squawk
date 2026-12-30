@@ -1,12 +1,7 @@
+import type { RunProgressListener, RunProgressSource } from './ports.ts';
+
 /** At most one signal per run in this time. */
 export const PROGRESS_INTERVAL_MS = 5_000;
-
-export type RunProgressListener = (runId: string, at: string) => void;
-
-/** What activity reads of it. */
-export interface RunProgressSource {
-  subscribe(listener: RunProgressListener): () => void;
-}
 
 /**
  * Says that a run's agent works while it has nothing to show (hearsay-tools/squawk#6148). It is live

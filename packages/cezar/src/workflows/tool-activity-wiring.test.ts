@@ -5,6 +5,9 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { activityToolSchema } from '@open-mercato/cezar-contract/activity';
+import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
+import type { AgentRunResult } from '../core/agent-runner.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { ToolActivityTracker } from '../features/activity/tool-activity.ts';
 
 sealTestRunners(claudeRunner);
@@ -59,6 +62,41 @@ describe('Activity from a real session through the store', () => {
     expect(published).not.toHaveBeenCalled();
     release();
     detach();
+  }, 30_000);
+
+  it.each(['result', 'error'] as const)('takes no hidden thinking once the session gave its %s, while it is still attached', async (end) => {
+    let resolve!: (result: AgentRunResult) => void;
+    let reject!: (error: Error) => void;
+    const result = new Promise<AgentRunResult>((yes, no) => { resolve = yes; reject = no; });
+    let ended = false;
+    runnerHook.runner = {
+      backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+      run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+      startSession: () => ({
+        result, get open() { return !ended; }, sendMessage: () => false, sendAgentMessage: () => false,
+        discardQueuedMessages: () => {}, holdsHumanInput: () => false, end: () => {}, interrupt: () => {},
+      }),
+    };
+    const progress = vi.fn();
+    fixture.store.progress.subscribe(progress);
+    const record = fixture.manager.startRun(fixture.SINGLE_STEP, { task: 'think', runner: 'claude', worktree: false });
+    fixture.currentId = record.id;
+    // bound: the engine starts the fake session after its launch steps.
+    await vi.waitFor(() => { runnerHook.thinkingProgress(); }, { timeout: 10_000 });
+    // bound: the run attaches the session it just started.
+    await vi.waitFor(() => { expect(progress).toHaveBeenCalledTimes(1); }, { timeout: 10_000 });
+
+    // The rate limit would hide a late signal: count what reaches the store, before the limit.
+    const note = vi.spyOn(fixture.store.progress, 'note');
+    let late = 0;
+    fixture.store.lifecycle.subscribe({ 'run.event': ({ event }) => { if (event.type === 'session.ended') { late++; runnerHook.thinkingProgress(); } } });
+    ended = true;
+    if (end === 'result') resolve({ text: 'Done.', toolCalls: [], tokensUsed: 0 });
+    else reject(new Error('provider failed'));
+    await fixture.waitFor(record.id, (run) => run !== undefined && !isLiveStatus(run.status));
+    expect(late).toBe(1);
+    expect(note).not.toHaveBeenCalled();
+    runnerHook.runner = undefined;
   }, 30_000);
 
   it('clears the store’s runs from the tracker on detach, and ignores the session’s later events', async () => {

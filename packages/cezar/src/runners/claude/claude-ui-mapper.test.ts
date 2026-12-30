@@ -1030,6 +1030,9 @@ describe('Claude partial messages', () => {
       ['a block of another index', open, partial(delta('', 'thinking_delta', 1))],
       ['a text block', [partial(start), partial(block())], partial(empty)],
       ['an unknown block', [partial(start), partial(block('redacted_thinking'))], partial(empty)],
+      ['a block with no message start', [partial(block('thinking'))], partial(empty)],
+      ['a block left open by a stopped message', [...open, partial({ type: 'message_stop' })], partial(empty)],
+      ['a block opened after its message stopped', [partial(start), partial({ type: 'message_stop' }), partial(block('thinking'))], partial(empty)],
       ['a nested frame', open, partial(empty, 'tool-child')],
       ['a stopped block', [...open, stop], partial(empty)],
       ['a block whose complete frame came', [...open, { type: 'assistant', message: { id: 'stream-message', content: [{ type: 'thinking', thinking: '' }] } }], partial(empty)],
@@ -1047,6 +1050,12 @@ describe('Claude partial messages', () => {
     ])('sends no signal for %s', (_name, before, frame) => {
       expect(signal(before, frame).mapped).not.toHaveProperty('thinking');
     });
+  });
+
+  it('still shows visible text around a missing message start and a message stop', () => {
+    const text = (frames: unknown[]) => fold(frames).events.filter(e => e.type === 'item.delta').map(e => e.delta);
+    expect(text([partial(block()), partial(delta('no start'))])).toEqual(['no start']);
+    expect(text([partial(start), partial(block()), partial({ type: 'message_stop' }), partial(delta('late'))])).toEqual(['late']);
   });
 
   it('completes stale blocks before starting a new API message', () => {

@@ -127,6 +127,13 @@ export interface RunEventLog {
   hasProjection(runId: string, projectionId: string): boolean;
 }
 
+export type RunProgressListener = (runId: string, at: string) => void;
+
+/** The live signal that a run's agent works without output (`runs/run-progress.ts`, `store.progress`). */
+export interface RunProgressSource {
+  subscribe(listener: RunProgressListener): () => void;
+}
+
 /** The reference markers an agent declares and the PR a run created (`runs/event-log.ts`, `store.eventLog`). */
 export interface RunMarkerRefs {
   applyMarkerRefs(runId: string, refs: { pr?: number | undefined; prs?: readonly number[] | undefined; issue?: number | undefined }): RunRecord | undefined;

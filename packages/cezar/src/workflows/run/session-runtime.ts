@@ -244,6 +244,7 @@ export class SessionRuntime {
             try { sessionEvents.handleRunnerUiEvent(this.context, this.peers.launch.sessionHelperHost, id, active, uiSink, event, emitting); }
             catch (error) { options.turn.callbackFailure ??= { error }; throw error; }
           },
+          () => options.turn.closed === true,
         ),
       );
       sessionEvents.reportBriefDelivery(this.context, runId, options.stepId, session, spec, options.brief);

@@ -190,14 +190,14 @@ it.each([true, false])('accepts opening before UI only for continuation=%s', con
     f.calls.push('ui');
   };
   f.reconcileWorkerWaits.mockImplementation(() => { f.calls.push('receipt'); });
-  const callbacks = f.delivery.inputReceiptCallbacks(f.recipient.id, f.state, () => f.session, sink, continuation, onUi);
+  const callbacks = f.delivery.inputReceiptCallbacks(f.recipient.id, f.state, () => f.session, sink, continuation, onUi, () => false);
   callbacks.onUiEvent({ type: 'item.completed', item: { id: 'message', kind: 'message', role: 'assistant', text: 'complete' } });
   callbacks.onUiEvent({ type: 'turn.started', turnId: 'turn' });
   expect(f.calls).toEqual(continuation ? ['ui', 'receipt', 'ui'] : ['ui', 'ui']);
 });
 
 it.each([
-  ['starting', true], ['attached', true], ['cancelled', false], ['stale', false], ['replaced', false], ['retired', false], ['disposed', false],
+  ['starting', true], ['attached', true], ['cancelled', false], ['stale', false], ['replaced', false], ['retired', false], ['disposed', false], ['closed', false],
 ] as const)('a thinking signal from a %s session reaches the store: %s', (mode, reaches) => {
   const f = receiptFixture();
   const session = mode === 'starting' ? undefined : f.session;
@@ -208,7 +208,7 @@ it.each([
   if (mode === 'disposed') f.context.disposed = () => true;
   const listener = vi.fn();
   store.progress.subscribe(listener);
-  const callbacks = f.delivery.inputReceiptCallbacks(f.recipient.id, f.state, () => session, {} as UiEventSink, false, vi.fn());
+  const callbacks = f.delivery.inputReceiptCallbacks(f.recipient.id, f.state, () => session, {} as UiEventSink, false, vi.fn(), () => mode === 'closed');
   callbacks.onThinkingProgress();
   expect(listener.mock.calls).toEqual(reaches ? [[f.recipient.id, expect.any(String)]] : []);
 });
