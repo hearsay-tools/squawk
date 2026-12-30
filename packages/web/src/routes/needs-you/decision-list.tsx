@@ -30,7 +30,7 @@ function ExpandedBody({ item, cardProps, selection }: {
   const { row } = item
   return (
     <div className="min-w-0">
-      {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} rowUpdatedAt={row.card?.updatedAt} />
+      {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} rowVersion={row.card ? row.card.updatedAt : item.group.run.humanWaitSince} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
         : <StateDecision {...cardProps} setDetailStale={selection.setDetailStale} dismiss={() => selection.select('')} row={row} version={stateVersion(item.group.run, row.kind)} />}
     </div>

@@ -4,6 +4,7 @@ import type { ApiRun, CardField, RunEvent, SupervisorCard, UiAskQuestion } from 
 import { cardBriefDecisionCount, cardPullRequestFromRecord, isOpenCardPhase, toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { isLiveStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError, getRunHistoryContext } from '@/api/client'
 import { useProjectRun } from '@/api/queries'
@@ -27,8 +28,9 @@ export interface CardDecisionProps {
   projectId: string
   runId: string
   cardId: string | undefined
-  /** `updatedAt` of the card as the list row shows it. A saved copy of another version is not shown. */
-  rowUpdatedAt?: string | undefined
+  /** What the list row shows: `updatedAt` of its card, or `humanWaitSince` of a question without a
+   *  card. A saved copy of another version is not shown. */
+  rowVersion?: string | undefined
   onResolved: () => void
   onStale: () => void
 }
@@ -66,12 +68,12 @@ function ReadError({ retry }: { retry: () => void }) {
 }
 
 /** May the cached task stand in while it is read again? The live row must show the same version of the
- *  card, so what is on screen is what a submit names. The one-click button always waits. */
-function showsSavedCopy(run: ApiRun, { runId, cardId, rowUpdatedAt, quick }: RowProps) {
-  if (quick || run.id !== runId || run.archived || run.delegation?.role === 'worker') return false
-  if (cardId === undefined) return true
+ *  card or question, so what is on screen is what a submit names. The one-click button always waits. */
+function showsSavedCopy(run: ApiRun, { runId, cardId, rowVersion, quick }: RowProps) {
+  if (quick || rowVersion === undefined || run.id !== runId || run.archived || run.delegation?.role === 'worker') return false
+  if (cardId === undefined) return toRunSummary(run).humanWaitSince === rowVersion
   const card = run.cards?.find(item => item.id === cardId)
-  return card !== undefined && isOpenCardPhase(card.phase) && card.updatedAt === rowUpdatedAt
+  return card !== undefined && isOpenCardPhase(card.phase) && card.updatedAt === rowVersion
 }
 
 function DecisionRow(props: RowProps) {

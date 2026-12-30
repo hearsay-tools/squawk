@@ -59,7 +59,7 @@ const done = () => screen.queryByRole('button', { name: /Done: Verify rollout/ }
 
 describe('a saved card', () => {
   it('shows at once with the syncing mark, which goes when the new read arrives', async () => {
-    const page = open(<><SyncMark projectId="acme" runId="r" /><CardDecision {...props()} cardId={card.id} rowUpdatedAt={ts} /></>, withCard())
+    const page = open(<><SyncMark projectId="acme" runId="r" /><CardDecision {...props()} cardId={card.id} rowVersion={ts} /></>, withCard())
     expect(done()).toBeTruthy()
     expect(await screen.findByText('Syncing…')).toBeTruthy()
     await page.answer(withCard())
@@ -68,7 +68,7 @@ describe('a saved card', () => {
   })
 
   it('shows no syncing mark when the saved copy is only seconds old', () => {
-    open(<><SyncMark projectId="acme" runId="r" /><CardDecision {...props()} cardId={card.id} rowUpdatedAt={ts} /></>, withCard(), 1_000)
+    open(<><SyncMark projectId="acme" runId="r" /><CardDecision {...props()} cardId={card.id} rowVersion={ts} /></>, withCard(), 1_000)
     expect(done()).toBeTruthy()
     expect(screen.queryByText('Syncing…')).toBeNull()
   })
@@ -79,7 +79,7 @@ describe('a saved card', () => {
     ['the saved card is closed', withCard({ updatedAt: later, phase: cardPhaseSchema.enum.submitted })],
   ])('waits, and does not call the item gone, when %s', async (_name, saved) => {
     const item = props()
-    const page = open(<CardDecision {...item} cardId={card.id} rowUpdatedAt={later} />, saved)
+    const page = open(<CardDecision {...item} cardId={card.id} rowVersion={later} />, saved)
     expect(screen.getByText('Loading…')).toBeTruthy()
     expect(done()).toBeNull()
     expect(item.onStale).not.toHaveBeenCalled()
@@ -98,11 +98,22 @@ describe('a saved card', () => {
 
 describe('a saved question', () => {
   const questions = [{ header: 'Target', question: 'Deploy where?', options: [{ label: 'East' }, { label: 'West' }] }]
-  const asking = () => task({ waits: [makeHumanWait({ askSeq: 7, questions })] })
+  const asking = () => task({ waits: [makeHumanWait({ registeredAt: ts, askSeq: 7, questions })] })
   const history = () => jsonResponse({ asOfSeq: 7, contextEvents: [{ type: 'ask.requested', ts, seq: 7, requestId: 'q7', questions }] })
 
+  it('waits when the row shows a newer question', async () => {
+    const element = (since: string) => <CardDecision {...props()} cardId={undefined} rowVersion={since} />
+    const page = open(element(ts), asking())
+    await deliverQueries(async () => { page.histories[0]!(history()) })
+    expect(await screen.findByText('Deploy where?')).toBeTruthy()
+    page.show(null)
+    page.show(element(later))
+    expect(screen.queryByText('Deploy where?')).toBeNull()
+    expect(screen.getByText('Loading…')).toBeTruthy()
+  })
+
   it('shows at once when the operator comes back to it', async () => {
-    const element = <CardDecision {...props()} cardId={undefined} />
+    const element = <CardDecision {...props()} cardId={undefined} rowVersion={ts} />
     const page = open(element, asking())
     expect(screen.getByText('Loading question…')).toBeTruthy()
     await deliverQueries(async () => { page.histories[0]!(history()) })
@@ -114,6 +125,28 @@ describe('a saved question', () => {
     expect(screen.getByText('Deploy where?')).toBeTruthy()
     // It is still read again.
     await waitFor(() => expect(page.histories).toHaveLength(2))
+  })
+})
+
+describe('a saved review', () => {
+  const review = (finishedAt: string) => task({ status: RUN_STATUS.review, finishedAt })
+  const decision = (run: ApiRun, setDetailStale = vi.fn()) => {
+    const row = needsYouGroups([toRunSummary(run)])[0]!.rows.find(item => item.kind === 'review')!
+    return <StateDecision projectId="acme" runId="r" row={row} version={run.finishedAt!} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+  }
+
+  it('shows at once when it is the review of the row', () => {
+    open(decision(review(ts)), review(ts))
+    expect(screen.queryByText('Loading task details…')).toBeNull()
+    expect(screen.queryAllByRole('button').length).toBeGreaterThan(0)
+  })
+
+  it('waits when the row shows a newer review', () => {
+    const setDetailStale = vi.fn()
+    open(decision(review(later), setDetailStale), review(ts))
+    expect(screen.getByText('Loading task details…')).toBeTruthy()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(setDetailStale).not.toHaveBeenCalled()
   })
 })
 

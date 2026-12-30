@@ -162,7 +162,9 @@ export function StateDecision({ projectId, runId, row, version, onResolved, setD
   const run = synced ? detail.data : withoutFinishVerdict(detail.data)
   const summary = toRunSummary(run)
   const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
-  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return !synced ? loading : <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
+  const matches = stateVersion(summary, row.kind) === version
+  if (!synced && !(current && matches)) return loading
+  if (!current || (row.kind !== 'review' && !matches)) return <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
   return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, row.kind, version]}>
     {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
       : row.kind === 'failed' ? <Failure projectId={projectId} title={row.title} run={run} version={version} onResolved={onResolved} />
