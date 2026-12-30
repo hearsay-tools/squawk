@@ -39,3 +39,7 @@ createRoot(container).render(
     <App />
   </StrictMode>,
 )
+
+// Tower is the first page of every project. Load its files once the open page is done, so the first
+// switch does not wait for them. A failed load is tried again by the route itself.
+window.setTimeout(() => { void import('./routes/needs-you/page').catch(() => undefined) }, 2_000)

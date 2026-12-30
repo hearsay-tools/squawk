@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { scopeTo } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 import { PeekSession } from './peek-session'
+import { SyncMark } from './sync-mark'
 
 export interface DecisionFrameProps {
   runId: string
@@ -54,7 +55,7 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
       className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card wrap-break-word focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         fold ? 'min-h-0 pt-3' : 'p-4 md:p-5',
         blocking ? 'border-pending' : 'border-border')}>
-      <FrameHeader {...{ failed, fold, tower, kind, since, blocking, position, count, task, title }} />
+      <FrameHeader {...{ runId, failed, fold, tower, kind, since, blocking, position, count, task, title }} />
       {children}
       {fold ? null : <footer className="flex flex-wrap items-center justify-between gap-2">
         {projectId ? <PeekSession projectId={projectId} runId={runId} /> : null}
@@ -66,7 +67,7 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
   )
 }
 
-function FrameHeader({ failed, fold, tower, kind, since, blocking, position, count, task, title }: Omit<DecisionFrameProps, 'runId'> & { failed: boolean }) {
+function FrameHeader({ runId, failed, fold, tower, kind, since, blocking, position, count, task, title }: DecisionFrameProps & { failed: boolean }) {
   return (
     <header data-slot="action-header" className={cn('flex min-w-0 flex-col gap-2 wrap-anywhere', fold && 'px-4')}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -77,6 +78,7 @@ function FrameHeader({ failed, fold, tower, kind, since, blocking, position, cou
         <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
         <DecisionTime since={since} failed={failed} />
         {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
+        {tower ? <SyncMark projectId={tower.projectId} runId={runId} /> : null}
         {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
         {fold ? <Button type="button" data-action="decision-fold" size="sm" variant="ghost" className={position > 0 && count > 1 ? undefined : 'ms-auto'} onClick={() => fold()}>Fold</Button> : null}
       </div>

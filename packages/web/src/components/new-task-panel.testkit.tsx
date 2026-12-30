@@ -9,6 +9,9 @@ import { workspaceQueryKeys } from '@/api/query-keys'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
+import { ThemeProvider } from '@/components/theme-provider'
+import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
+import { matchProjectRoute } from '@/routes'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { newTaskContentKey, readNewTaskContent } from '@/lib/new-task-content'
 import type { NewTaskItem } from '@/lib/new-task-item'
@@ -57,7 +60,11 @@ export async function open(at = '/p/acme/needs-you', usr: unknown = null) {
               <Route path="*" element={<Page name="All projects page" />} />
             </Routes>
           </AppShell>
-          <CommandPalette />
+          <ThemeProvider>
+            <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+              <CommandPalette />
+            </ProjectRouteMatcherContext.Provider>
+          </ThemeProvider>
           <LocationProbe />
           <Toaster />
         </NewTaskPanelRouter>

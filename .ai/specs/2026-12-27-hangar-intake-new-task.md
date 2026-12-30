@@ -66,6 +66,8 @@ A state glyph, the title, a second line, and the finish time at the right ("12m 
 
 The page is the same. Results of other connected hosts come after those of this host under "On other hosts", because the count in the bar leaves them out. An action goes to the host that owns the task. While that host is offline the actions are off and the row says so. **Archive read results** skips offline hosts. It sends each host and project its own requests in order. One notice names any failures and offers one Undo for all the tasks the servers confirmed, including their pins. It counts only the returned task ids, not their workers.
 
+When a new read of the task list or the project list fails, the page keeps its last list, the open result and its note. A notice says that the list can be old and offers **Retry**. Until a read succeeds, the page does not say that nothing is unread or read, and **Mark all read** and **Archive read results** are not offered. If one of the two lists was never read, the failure replaces the page.
+
 ### 5. Tower loses its Failed section
 
 A failed or finished task with an open card stays on Tower, because the card is a decision. Every other failed task is on Hangar only. A retry note typed on Tower stays in the open page, which does not reload itself for the update while it holds one. A manual reload loses it, as today.

@@ -307,7 +307,7 @@ describe('the project switch sheet', () => {
     show()
     const sheet = openSwitch()
     expect([...document.querySelectorAll('[data-slot="switch-project"]')].map((row) => row.getAttribute('data-project-id')).sort()).toEqual(['alpha', 'beta', 'far', 'x'])
-    expect(sheet.getByRole('link', { name: /^All projects/ }).getAttribute('href')).toBe('/needs-you')
+    expect(sheet.getAllByRole('link', { name: /^All projects/ }).map((link) => link.getAttribute('href'))).toEqual(['/needs-you', '/h/h1/needs-you'])
     expect(sheet.getByRole('button', { name: 'Add project' })).toBeTruthy()
     fireEvent.pointerDown(sheet.getByRole('button', { name: 'Project menu' }), { button: 0, ctrlKey: false })
     expect(await screen.findByRole('menuitem', { name: /Mark all read/ })).toBeTruthy()
