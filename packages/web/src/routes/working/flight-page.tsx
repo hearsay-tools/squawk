@@ -1,11 +1,9 @@
 import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
-import { useProjects } from '@/api/queries'
 import { PlusIcon } from '@/components/design-icons'
-import { OptionSelect } from '@/components/option-select'
-import { BoardPage, PageShellActionButton, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
+import { BoardPage, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
@@ -15,43 +13,17 @@ import { usePageWidth } from '@/lib/use-page-width'
 import { flightRows, type Flight } from './flight-model'
 import type { flightGroup } from './flight-group'
 import { flightLayout } from './flight-layout'
+import { FlightLegend } from './flight-legend'
 import { FlightScope } from './flight-scope'
 import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
 
-const ALL_PROJECTS = ''
-
-/** The scope Select: All projects, then every registered project, on the project view and the
- *  global one alike, so the control keeps its place and its list when the scope changes
- *  (hearsay-tools/squawk#4585). Before the registry loads, it lists the current project. The
- *  global view is outside every project, so it navigates with the plain router. */
-function ScopeSwitch({ projectId, projectName }: { projectId: string | null; projectName?: string | undefined }) {
-  const navigate = useNavigate()
-  const registry = useProjects().data?.projects ?? []
-  const current = projectId !== null && !registry.some((project) => project.id === projectId) ? [{ id: projectId, name: projectName ?? projectId }] : []
-  const options = [{ value: ALL_PROJECTS, label: 'All projects' }, ...[...current, ...registry].map((project) => ({ value: project.id, label: project.name }))]
-  return (
-    <OptionSelect
-      data-slot="flight-scope"
-      aria-label="In flight scope"
-      size="sm"
-      value={projectId ?? ALL_PROJECTS}
-      options={options}
-      onValueChange={(next) => {
-        if (next === ALL_PROJECTS) void navigate('/working')
-        else void navigate(`/p/${encodeURIComponent(next)}/working`)
-      }}
-      className="min-w-0 max-w-full rounded-lg bg-card text-[12px] font-medium text-foreground data-[size=sm]:h-9 max-md:flex-1 max-md:data-[size=sm]:h-tap md:w-56 pointer-coarse:data-[size=sm]:h-tap"
-      contentClassName="max-h-[min(24rem,var(--radix-select-content-available-height))]"
-    />
-  )
-}
-
 interface FlightPageProps {
   group: ReturnType<typeof flightGroup>
   projectId: string | null
   name: string
+  /** Where the empty page starts a task. Null while the server has no project. */
   newTaskProject: string | null | undefined
   data: ReturnType<typeof useFlightData>
   all: readonly Flight[]
@@ -80,11 +52,14 @@ function flightNotice({ availability, activity, loading }: FlightPageProps['data
   return partial ? 'Some stages and last outputs are missing.' : undefined
 }
 
-function Empty({ filtered, clear, projectId }: FlightPageProps) {
+function Empty({ filtered, clear, projectId, newTaskProject }: FlightPageProps) {
   if (filtered) return <PageShellEmptyState slot="working-filtered-empty" title="No matching tasks" description="No tasks in flight match these filters."
     actions={<Button variant="outline" data-action="clear-task-filters" onClick={clear}>Clear filters</Button>} />
   return <PageShellEmptyState slot="flight-empty" title="No tasks running or holding" description="Tasks appear here when they start or join the queue."
-    actions={<Button variant="outline" size="sm" asChild><Link to={scopeTo(projectId, '/finished')}>View finished</Link></Button>} />
+    actions={<>
+      {newTaskProject !== null && <Button size="sm" asChild><Link to={scopeTo(newTaskProject ?? 'default', '/new')}><PlusIcon aria-hidden="true" />New task</Link></Button>}
+      <Button variant="outline" size="sm" asChild><Link to={scopeTo(projectId, '/finished')}>View finished</Link></Button>
+    </>} />
 }
 
 function Notices({ props, notice }: { props: FlightPageProps; notice: string | undefined }) {
@@ -112,7 +87,7 @@ function projectKnown(props: FlightPageProps, id: string) {
 }
 
 export function FlightPage(props: FlightPageProps) {
-  const { projectId, name, newTaskProject, data, all, group, unread } = props
+  const { projectId, name, data, all, group, unread } = props
   const page = usePageWidth()
   const wide = page.width >= 1100
   const grouped = group.members.size > 0
@@ -125,13 +100,6 @@ export function FlightPage(props: FlightPageProps) {
   useWorkspaceCount(projectId === null && data.hasMembership && !props.pending && !props.failed ? local.length : undefined)
   const header = useStationPageHeading({
     station: 'working', scope: name, loadFailed: incomplete,
-    secondaryActions: <ScopeSwitch projectId={projectId} projectName={name} />,
-    primaryAction: newTaskProject !== null && (
-      <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-        <Link to={scopeTo(newTaskProject ?? 'default', '/new')}><PlusIcon aria-hidden="true" />New task</Link>
-      </PageShellActionButton>
-    ),
-    fullWidthActionsOnMobile: true,
   })
   return (
     <BoardPage fillHeight={wide} rootRef={page.ref} route={projectId === null ? 'global-working' : 'working'} header={header} headerSpacing="compact"
@@ -185,10 +153,16 @@ function FlightSide({ props, rows, now, selection }: {
   const { group, data: { snapshot, dial } } = props
   if (!dial && !selection.pin && !selection.current) return null
   const uncertain = Boolean(selection.pin && !projectKnown(props, selection.pin.projectId))
+  const layout = dial ? flightLayout(rows, now, 400) : undefined
+  const plotted = layout?.marks.flatMap(mark => mark.members) ?? []
+  const holding = plotted.filter(task => task.holding).length
   return <aside className="flight-side" aria-label="Scope and lock">
-    {dial && <FlightScope layout={flightLayout(rows, now, 400)} selectedKey={selection.selectedKey}
-      hoveredKey={selection.hover} onHover={selection.setHover}
-      onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />}
+    {layout && <>
+      <FlightScope layout={layout} selectedKey={selection.selectedKey}
+        hoveredKey={selection.hover} onHover={selection.setHover}
+        onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />
+      <FlightLegend slot="flight-legend" running={plotted.length - holding} holding={holding} tasks={plotted} />
+    </>}
     <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={uncertain} />
   </aside>
 }

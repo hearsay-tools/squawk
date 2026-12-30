@@ -4,6 +4,7 @@ import type { NavCounts, NavItem } from '@/components/nav-items'
 import { isTaskPathname, shellRoute } from '@/lib/app-shell-route'
 import { shortAge } from '@/lib/format'
 import { needsYouGroups } from '@/lib/needs-you-model'
+import { stripProjectPrefix } from '@/lib/project-router'
 import { scopedSignal } from '@/lib/signal-scope'
 import { cardKindLabel } from '@/lib/supervisor-cards'
 import { bucketOf, runTitle } from '@/lib/task-groups'
@@ -64,6 +65,21 @@ export function barPlace(pathname: string, items: readonly NavItem[], taskStatio
  */
 export function isTowerPage(pathname: string, items: readonly NavItem[]): boolean {
   return barPlace(pathname, items, null) === 'needs-you'
+}
+
+/**
+ * The station whose page `pathname` is, in a project or in All projects. An issue or a pull request
+ * is a page of Intake. A task thread is none, whatever station the bar marks for it.
+ */
+export function stationOfPathname(pathname: string): StationId | null {
+  const [, first, second] = stripProjectPrefix(pathname).toLowerCase().split('/')
+  const station = STATION_IDS.find((id) => id === first)
+  return station && (station === 'github' || !second) ? station : null
+}
+
+/** The page of `station` in a project, or in All projects (null). Tower where there is no Intake. */
+export function stationPathIn(station: StationId, project: { forge?: string | undefined } | null): string {
+  return station === 'github' && project?.forge !== 'github' ? '/needs-you' : `/${station}`
 }
 
 /** One decision that waits for the user: one row of the Needs you page. */
@@ -177,11 +193,15 @@ function flightCount(value: number): StationCount | null {
 
 /** One fact: the failed results while one is unread, else the finished ones. Never their sum. */
 function hangarCount(failed: number, finished: number): StationCount | null {
-  if (failed > 0) return { value: failed, tone: 'red', words: resultWords(failed, 'failed') }
-  return finished > 0 ? { value: finished, tone: 'green', words: resultWords(finished, 'finished') } : null
+  if (failed > 0) return { value: failed, tone: 'red', words: unreadWords({ failedUnread: failed, finishedUnread: 0 }) }
+  return finished > 0 ? { value: finished, tone: 'green', words: unreadWords({ failedUnread: 0, finishedUnread: finished }) } : null
 }
 
-const resultWords = (count: number, outcome: 'failed' | 'finished') => `${count} ${outcome} ${count === 1 ? 'result' : 'results'} unread`
+/** `1 failed result unread`, `1 failed, 2 finished results unread`. */
+export function unreadWords({ failedUnread, finishedUnread }: Pick<ElsewhereSignal, 'failedUnread' | 'finishedUnread'>): string {
+  const outcomes = [failedUnread > 0 && `${failedUnread} failed`, finishedUnread > 0 && `${finishedUnread} finished`].filter(Boolean)
+  return `${outcomes.join(', ')} ${failedUnread + finishedUnread === 1 ? 'result' : 'results'} unread`
+}
 
 /** A wait as a person says it: `14 minutes`. One unit is enough for a spoken age. */
 function ageWords(since: string, now: number): string {
@@ -195,24 +215,29 @@ function ageWords(since: string, now: number): string {
 export interface ElsewhereSignal {
   needsYou: number
   failedUnread: number
+  finishedUnread: number
 }
 
 /**
  * The elsewhere chip. On a project: every other project and connected host. On All projects
  * (`projectId` null): the other hosts only, because the stations already count the open one.
- * Null when nothing there needs the user, and while activity is unknown.
+ * Null when nothing there waits or is unread, and while activity is unknown.
  */
 export function elsewhereSignal(nav: MobileProjectNav | null | undefined, projectId: string | null): ElsewhereSignal | null {
   const signal = scopedSignal(nav, projectId === null ? { kind: 'otherHosts' } : { kind: 'elsewhere', except: projectId })
-  if (!signal || signal.needsYou + signal.failedUnread === 0) return null
-  return { needsYou: signal.needsYou, failedUnread: signal.failedUnread }
+  return signal && attentionCounts(signal)
+}
+
+/** The counts the elsewhere chip and the project switch draw. Null when all are zero. */
+export function attentionCounts({ needsYou, failedUnread, finishedUnread }: ElsewhereSignal): ElsewhereSignal | null {
+  return needsYou + failedUnread + finishedUnread === 0 ? null : { needsYou, failedUnread, finishedUnread }
 }
 
 /** The elsewhere counts in words. The unit is the task, where the Tower count is the decision. */
-export function elsewhereWords({ needsYou, failedUnread }: ElsewhereSignal, where: 'in other projects' | 'on other hosts'): string {
+export function elsewhereWords({ needsYou, failedUnread, finishedUnread }: ElsewhereSignal, where: 'in other projects' | 'on other hosts'): string {
   const parts: string[] = []
   if (needsYou > 0) parts.push(`${needsYou} ${needsYou === 1 ? 'task' : 'tasks'} ${where} ${needsYou === 1 ? 'needs' : 'need'} you`)
-  if (failedUnread > 0) parts.push(`${resultWords(failedUnread, 'failed')} ${where}`)
+  if (failedUnread + finishedUnread > 0) parts.push(`${unreadWords({ failedUnread, finishedUnread })} ${where}`)
   return parts.join(', ')
 }
 

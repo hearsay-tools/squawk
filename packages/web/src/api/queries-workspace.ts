@@ -127,6 +127,25 @@ export function useProjects(options: { retryOnMount?: boolean; enabled?: boolean
   })
 }
 
+/** The last read of the project list failed and no earlier list is held. It stays true during a
+ *  retry, when the query is pending again, so a page that already shows does not go away. */
+export function isProjectListUnavailable(projects: { data: unknown; isFetched: boolean }): boolean {
+  return projects.data === undefined && projects.isFetched
+}
+
+/** Read an unavailable project list again: one request for each press, joined to a read that
+ *  already runs. The result, or the new error, arrives through `useProjects`. */
+export function useRetryProjects(): () => void {
+  const queryClient = useQueryClient()
+  return () => {
+    queryClient.fetchQuery({
+      queryKey: workspaceQueryKeys.projects,
+      queryFn: ({ signal }) => getProjects({ signal }),
+      retry: false,
+    }).catch(() => {})
+  }
+}
+
 /** One directory listing for the add-project folder picker (step 4.2). `path: null` asks for
  *  the browse root. Retries are off: the interesting failures here are the deliberate 400/404s
  *  (outside the root, no such directory) — re-asking cannot change those answers, and the

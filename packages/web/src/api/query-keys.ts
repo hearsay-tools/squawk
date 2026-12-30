@@ -147,9 +147,7 @@ export const queryKeys = {
     return hostId === undefined ? tail : (['host', hostId, ...tail] as const)
   },
   githubMergeState: (number: number) => [queryScope(), 'github', 'merge-state', number] as const,
-  get openTargets() {
-    return [queryScope(), 'open-targets'] as const
-  },
+  openTargets: (scope = queryScope()) => [scope, 'open-targets'] as const,
 }
 
 /**

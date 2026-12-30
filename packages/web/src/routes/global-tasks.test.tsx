@@ -130,6 +130,7 @@ function stubFetch({
   projects = PROJECTS,
   truncated = [] as string[],
   indexStatus = 200,
+  projectsStatus = 200,
   archiveStatus = 200,
   costMetrics = true,
   refStatus,
@@ -140,6 +141,7 @@ function stubFetch({
   projects?: ProjectListEntry[]
   truncated?: string[]
   indexStatus?: number
+  projectsStatus?: number
   archiveStatus?: number
   costMetrics?: boolean
   /** Per-project chip status, as the forge would answer it. Absent = the forge is unreachable,
@@ -207,7 +209,8 @@ function stubFetch({
         }),
     },
     { method: 'POST', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)\/continue$/, respond: () => jsonResponse({ ok: true }) },
-    { path: '/api/v1/projects', respond: () => jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) },
+    { path: '/api/v1/projects', respond: () => projectsStatus === 200
+      ? jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) : jsonResponse({ error: 'registry unreadable' }, projectsStatus) },
     {
       path: '/api/v1/workspace/runs-index',
       respond: () => {
@@ -1277,8 +1280,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     ).toBe('Settings → Projects')
   })
 
-  it('renders the server’s error rather than an empty table', async () => {
-    stubFetch({ indexStatus: 500 })
+  it.each([{ indexStatus: 500 }, { projectsStatus: 500 }])('renders the server’s error rather than an empty table for %o', async (failure) => {
+    stubFetch(failure)
     renderPage()
 
     // The query retries a 5xx once with a backoff, so this settles later than the happy paths.
@@ -1287,23 +1290,30 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     ).toBeTruthy()
   })
 
-  it('replaces a loaded page with the error of a later read, until Retry brings the list back', async () => {
+  it.each(['index', 'registry'])('keeps a loaded page through failed later reads of the %s, until Retry brings a fresh list', async (source) => {
+    const down = () => stubFetch(source === 'index' ? { indexStatus: 500 } : { projectsStatus: 500 })
     stubFetch()
     const client = createQueryClient()
     renderPage(client)
     await screen.findByText('Bump the runner')
 
-    stubFetch({ indexStatus: 500 })
-    act(() => void client.invalidateQueries())
-    // The query retries a 5xx once with a backoff.
-    expect(await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 })).toBeTruthy()
-    expect(rowIds()).toEqual([])
-    expect(document.querySelector('[data-slot="hangar-view-link"]')).toBeNull()
+    expect(document.querySelector('[data-slot="archive-read-results"]')).not.toBeNull()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    for (let read = 0; read < 2; read += 1) {
+      down()
+      await act(async () => { await client.invalidateQueries() })
+      expect(await screen.findByText(/^The task list could not be read again, so it can be old: /)).toBeTruthy()
+      expect(screen.queryByText('Tasks across projects did not load')).toBeNull()
+      expect(rowIds()).toEqual(['w1', 'a1', 'i1'])
+      expect(document.querySelector('[data-slot="hangar-view-link"]')).not.toBeNull()
+      expect(document.querySelector('[data-slot="archive-read-results"]')).toBeNull()
+    }
 
-    stubFetch()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
-    expect(document.querySelector('[data-slot="hangar-view-link"]')).not.toBeNull()
+    stubFetch({ runs: RUNS.filter(run => run.id !== 'a1') })
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="workspace-unread-notice"]')!).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'i1']))
+    await waitFor(() => expect(screen.queryByText(/could not be read again/)).toBeNull())
+    expect(document.querySelector('[data-slot="archive-read-results"]')).not.toBeNull()
   })
 })
 
@@ -1334,11 +1344,11 @@ it('shows a parked parent human question from the slim workspace index', async (
 })
 
 
-it('starts a new task in the boot project from the workspace toolbar', async () => {
+it('leaves New task to the bar', async () => {
   stubFetch()
   renderPage()
   await screen.findByText('Add checkout endpoint')
-  expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/api/new')
+  expect(screen.queryByRole('link', { name: 'New task' })).toBeNull()
 })
 
 

@@ -14,7 +14,9 @@ export function dropFinishVerdict(queryClient: QueryClient, key: readonly unknow
   const cached = queryClient.getQueryData<ApiRun>(key)
   if (cached?.finishBlocked === undefined) return
   const { finishBlocked: _stale, ...run } = cached
-  queryClient.setQueryData<ApiRun>(key, run)
+  // The record is as old as it was: only a read makes it current.
+  const updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt
+  queryClient.setQueryData<ApiRun>(key, run, updatedAt === undefined ? undefined : { updatedAt })
 }
 
 /** The fastest an open task detail refetches under sustained events (D1). */

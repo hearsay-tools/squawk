@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { markActivityLost } from './activity-live'
 import { getMainHealth } from './client-hosts'
-import { resyncLive } from './live-coordinator'
+import { reportMainServerAnswer } from './host-connection'
+import { liveRestoreMark, recoverLive } from './live-coordinator'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
 
 // The workspace sends a ping every 15 s. Finite HTTP refreshes health every 5 s.
@@ -18,7 +19,8 @@ export const useServerOffline = () => useContext(ServerOfflineContext)
 type Signal = 'alive' | 'check'
 
 /** Only a failed read of the main server confirms loss. In particular, a workspace
- * open can mean HTTP fallback, and a remote gateway failure isn't a local outage. */
+ * open can mean HTTP fallback, and a remote gateway failure isn't a local outage.
+ * An offline browser can still reach a server on the same computer, so it only asks for a read. */
 export function useServerConnection() {
   const [offline, setOffline] = useState(false)
   const client = useQueryClient()
@@ -27,25 +29,29 @@ export function useServerConnection() {
     let timer: ReturnType<typeof setTimeout>
     let pending: AbortController | undefined
     let lost = false
-    const active = () => pageIsActive() && navigator.onLine !== false
+    let mark = 0
+    let online = navigator.onLine !== false
     const stop = () => {
       clearTimeout(timer)
       pending?.abort()
       pending = undefined
+      reportMainServerAnswer(false)
     }
     const schedule = () => {
       clearTimeout(timer)
-      if (active()) timer = setTimeout(check, lost ? RETRY_MS : SILENCE_MS)
+      if (pageIsActive()) timer = setTimeout(check, lost ? RETRY_MS : SILENCE_MS)
     }
     const finish = (failed: boolean) => {
       pending = undefined
+      reportMainServerAnswer(!failed)
       if (failed && !lost) markActivityLost(client)
       lost = failed
+      if (failed) mark = liveRestoreMark()
       setOffline(lost)
       schedule()
     }
     async function check() {
-      if (pending || !active()) return
+      if (pending || !pageIsActive()) return
       const request = new AbortController()
       pending = request
       clearTimeout(timer)
@@ -57,7 +63,9 @@ export function useServerConnection() {
         const health = await getMainHealth({ signal: request.signal })
         if (pending !== request) return
         clearTimeout(timer)
-        if (lost && health?.version) await resyncLive()
+        // Before the recovery: its reads would otherwise wait for the browser to be online.
+        if (health?.version) reportMainServerAnswer(true)
+        if (lost && health?.version) await recoverLive(mark, request.signal)
         if (pending === request) finish(!health?.version)
       } catch {
         if (pending === request) finish(true)
@@ -70,18 +78,26 @@ export function useServerConnection() {
     }
     const resume = () => {
       stop()
-      if (active()) void check()
+      void check()
+    }
+    // A read from before the network changed proves nothing about now. A repeated event changes nothing.
+    const onNetwork = ({ type }: Event) => {
+      const next = type === 'online'
+      if (next !== online) stop()
+      online = next
+      void check()
     }
     const unsubscribe = subscribePageActivity(resume)
-    window.addEventListener('online', resume)
-    window.addEventListener('offline', stop)
-    schedule()
+    window.addEventListener('online', onNetwork)
+    window.addEventListener('offline', onNetwork)
+    if (online) schedule()
+    else void check()
     return () => {
       stop()
       report.current = () => {}
       unsubscribe()
-      window.removeEventListener('online', resume)
-      window.removeEventListener('offline', stop)
+      window.removeEventListener('online', onNetwork)
+      window.removeEventListener('offline', onNetwork)
     }
   }, [client])
   return { offline, report }

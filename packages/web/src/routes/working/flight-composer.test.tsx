@@ -285,7 +285,7 @@ it.each(['keys', 'order'])('reads only the resting task after 30 quick changes o
     for (let i = 1; i < rows.length; i++) view.rerender(draw(rows.slice(i)))
   }
   await field()
-  expect(reads.filter(url => url.includes('/runs/')).sort()).toEqual([path, `${path}/history`, `${path}/history-context`])
+  expect(reads.filter(url => url.includes('/runs/')).sort()).toEqual([path, `${path}/cockpit-items`, `${path}/history`, `${path}/history-context`, `${path}/queue-reason`])
   expect(posts).toEqual([])
 })
 

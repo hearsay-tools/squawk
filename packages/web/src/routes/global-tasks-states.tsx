@@ -221,16 +221,22 @@ export function TruncatedNotice({ projects, perProjectLimit }: { projects: reado
   )
 }
 
-/** Alert banner listing workspace projects whose runs could not be read. */
-export function WorkspaceUnreadNotice({ unread, onRetry }: { unread: readonly string[]; onRetry: () => void }) {
-  if (unread.length === 0) return null
+/** Alert banner for what the last read of the workspace missed: the whole list, or the runs of some projects. */
+export function WorkspaceUnreadNotice({ staleError, unread, onRetry }: {
+  /** Why the list could not be read again, while the page keeps the last one. */
+  staleError?: string | undefined
+  unread: readonly string[]
+  onRetry: () => void
+}) {
+  if (staleError === undefined && unread.length === 0) return null
   return (
     <div
       role="alert"
       data-slot="workspace-unread-notice"
       className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm"
     >
-      <span>Could not read {unread.length} {unread.length === 1 ? 'project' : 'projects'}: {unread.join(', ')}</span>
+      {staleError !== undefined && <span>The task list could not be read again, so it can be old: {staleError}</span>}
+      {unread.length > 0 && <span>Could not read {unread.length} {unread.length === 1 ? 'project' : 'projects'}: {unread.join(', ')}</span>}
       <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
     </div>
   )

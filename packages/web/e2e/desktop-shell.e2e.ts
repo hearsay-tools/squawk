@@ -373,6 +373,7 @@ describe('the project switch and Tower', () => {
     })()`)
     expect(facts.tower).toBe(`3· ${facts.rowAge}`)
     expect(facts.row).toContain('3 tasks need you')
+    expect(browser.evaluate(`[...document.querySelectorAll('${SWITCH_PANEL} [data-slot="switch-all-projects"] a')].map((link) => link.getAttribute('href'))`)).toEqual(['/finished', '/h/night-owl/finished'])
     expect(facts.far).toContain('night-harvest')
     expect(facts.far).toContain('counts unknown')
     expect(facts.chip).toBe('1 task in other projects needs you, 1 failed result unread in other projects')
@@ -383,7 +384,7 @@ describe('the project switch of the phone', () => {
   it('keeps the fact at the end of each row, and the menu of the open project, clear of the 44 px grip', () => {
     open(pagePath(BUSY, 'working'), 390, 844)
     openSwitchSheet(browser)
-    browser.waitForFunction(`document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]').length === 2`)
+    browser.waitForFunction(`document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]').length === 3`)
     // The end of the link's content, so it holds for every fact: "idle", "2 working", "counts unknown".
     const rows = waitForSettledSample<{ grip: number; free: number }[]>(browser, `[...document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]')].map((grip) => {
       const row = grip.closest('[data-slot="switch-project"]'), link = row.querySelector('a'), box = grip.getBoundingClientRect()

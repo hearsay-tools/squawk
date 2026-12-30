@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { GithubItem, RunSummary } from '@open-mercato/cezar-api-client'
 
-import { useProjectRepoAddress } from '@/api/queries-workspace'
+import { isProjectListUnavailable, useProjectRepoAddress } from '@/api/queries-workspace'
 import { useQueryScope } from '@/api/project-scope-context'
 import { useProjectRunsForStart } from '@/api/project-runs'
 import { withCurrentRepoName } from '@/lib/github-repo-base'
@@ -35,6 +35,8 @@ export interface GithubTasks {
   retry: (() => void) | null
   retrying: boolean
   addressUnknown?: boolean
+  /** `retry` reads the project address too. Absent while only the tasks are read again. */
+  retriesAddress?: boolean
 }
 
 /** Intake observes the shell's reads. Never infer the project host from a row or a task URL. */
@@ -48,16 +50,20 @@ export function useGithubPageTasks(currentRepo: string | undefined): { repo: Git
   }, [absent, base, currentRepo])
   const tasks = useGithubTasks(repo)
   if (base || absent) return { repo, tasks }
+  // The shell's banner has the Retry of an unavailable project list.
+  const listUnavailable = isProjectListUnavailable(registry)
   const waitingForAddress = (healthQuery.isLoading || registry.isLoading) && !healthQuery.isError && !registry.isError
   const retry = () => {
     tasks.retry?.()
     void healthQuery.refetch()
     void registry.refetch()
   }
+  if (waitingForAddress || listUnavailable) return { repo, tasks: { ...tasks, addressUnknown: true } }
   return { repo, tasks: {
     ...tasks,
     addressUnknown: true,
-    retry: waitingForAddress ? tasks.retry : retry,
+    retriesAddress: true,
+    retry,
     retrying: tasks.retrying || healthQuery.fetchStatus !== 'idle' || registry.fetchStatus !== 'idle',
   } }
 }

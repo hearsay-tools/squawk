@@ -169,6 +169,7 @@ export function ExecutionSettings({
   inheritedWakeLimit,
   selectedWorkflow,
   options,
+  locked,
   onPickBase,
 }: {
   engine: Engine
@@ -181,6 +182,8 @@ export function ExecutionSettings({
   inheritedWakeLimit: WakeLimit
   selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
+  /** Nothing can change now, also not the base branch, which is saved outside the draft. */
+  locked: boolean
   onPickBase: () => void
 }) {
   const workflowSpawnGrant = selectedWorkflow?.spawnGrant
@@ -216,7 +219,7 @@ export function ExecutionSettings({
               onChange={(on) => update({ worktree: on })}
             />
           ) : null}
-          <BaseBranchRow repo={repo} worktree={runMode.worktree || !hasGit} onPick={onPickBase} />
+          <BaseBranchRow repo={repo} worktree={runMode.worktree || !hasGit} locked={locked} onPick={onPickBase} />
           <AutonomousToggle
             on={runMode.autonomous}
             disabled={draft.planFirst}
@@ -343,7 +346,7 @@ function optionRows(options: OptionRow[], group: OptionRow['group']) {
 /** The Base branch row of the run settings. It stays while `/repo` loads and after it fails:
  *  it sits above Autonomous, so inserting or removing it moved that toggle under a pointer
  *  mid-click (hearsay-tools/cezarion#1605). Only the picker waits for the repo. */
-function BaseBranchRow({ repo, worktree, onPick }: { repo: RepoResponse | undefined; worktree: boolean; onPick: () => void }) {
+function BaseBranchRow({ repo, worktree, locked, onPick }: { repo: RepoResponse | undefined; worktree: boolean; locked: boolean; onPick: () => void }) {
   return (
     <div
       data-slot="base-branch-row"
@@ -354,7 +357,7 @@ function BaseBranchRow({ repo, worktree, onPick }: { repo: RepoResponse | undefi
         Base branch
         {worktree ? null : <span data-slot="base-branch-hint" className="block text-[12px]">Not used while Worktree is off.</span>}
       </span>
-      {repo ? <BaseBranchPill repo={repo} disabled={!worktree} onPick={onPick} /> : null}
+      {repo ? <BaseBranchPill repo={repo} disabled={!worktree || locked} onPick={onPick} /> : null}
     </div>
   )
 }
@@ -388,7 +391,8 @@ function BaseBranchPill({ repo, disabled, onPick }: { repo: RepoResponse; disabl
       label={<span className="text-xs">{current}</span>}
       value={repo.baseBranch ?? ''}
       onPick={(value) => {
-        if (value === (repo.baseBranch ?? '')) return
+        // A menu that was open can still answer before it closes.
+        if (disabled || value === (repo.baseBranch ?? '')) return
         onPick()
         mutation.mutate(value === '' ? null : value)
       }}

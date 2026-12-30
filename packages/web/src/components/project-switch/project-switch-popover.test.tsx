@@ -1,4 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,7 +24,7 @@ beforeEach(() => {
   setApiTransport(() => new Promise(() => {}))
   HTMLElement.prototype.scrollIntoView = vi.fn()
 })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); setApiBaseUrl(''); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 const OPEN = [makeProject('x', 'parcel-pilot'), makeProject('alpha'), makeProject('beta'), makeProject('gamma')]
 const NAV = switchNav({
@@ -56,13 +57,13 @@ function Path() {
   return <><p data-slot="path">{useLocation().pathname}</p><button data-slot="back" onClick={() => void navigate(-1)} /></>
 }
 
-function show(props: Props = {}, { localHandoff = true } = {}) {
+function show(props: Props = {}, { localHandoff = true, at = props.project === false ? '/needs-you' : '/p/x/working' } = {}) {
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, { bootProject: 'x', repo: { name: 'x', root: '/work/x', branch: 'main' }, capabilities: { localHandoff } })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'x', projects: OPEN })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[props.project === false ? '/needs-you' : '/p/x/working']}><Bar {...props} /><Path /></MemoryRouter>
+      <MemoryRouter initialEntries={[at]}><Bar {...props} /><Path /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -75,16 +76,18 @@ const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Find 
 const open = () => fireEvent.click(switchButton())
 const rows = () => [...document.querySelectorAll('[data-slot="switch-link"]')]
 const names = () => rows().map((row) => row.querySelector('.font-semibold.truncate')?.textContent)
-const row = (id: string) => document.querySelector<HTMLElement>(`[data-slot="switch-project"][data-project-id="${id}"]`)!
-const link = (id: string) => row(id).querySelector('a')!
+const allRows = () => [...document.querySelectorAll('[data-slot="switch-all-projects"] a')]
+/** The first row of a project, or its row in one group. */
+const row = (id: string, group = 'project-switch-panel') => document.querySelector<HTMLElement>(`[data-slot="${group}"] [data-slot="switch-project"][data-project-id="${id}"]`)!
+const link = (id: string, group?: string) => row(id, group).querySelector('a')!
 const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name })
 
 describe('the list', () => {
-  it('has the Need you group, each host with its projects, and All projects last', () => {
+  it('has the Need you and Unread results groups, and each host with its projects and its own All projects last', () => {
     show()
     open()
-    expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'This server', 'Attic', 'Lab'])
-    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'gamma', 'lost', 'All projects'])
+    expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'Unread results', 'This server', 'Attic', 'Lab'])
+    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'beta', 'gamma', 'All projects', 'lost', 'All projects', 'far', 'All projects'])
   })
 
   it('names the host of a project in the Need you group, its count and its wait', () => {
@@ -93,6 +96,17 @@ describe('the list', () => {
     expect(link('beta').textContent).toContain('1 task needs you · This server · main')
     expect(row('beta').querySelector('[data-slot="switch-age"]')?.textContent).toBe('20m')
     expect(link('far').textContent).toContain('1 failed result unread · Lab · main')
+  })
+
+  it.each([
+    { outcomes: 'failed', far: failed(60), glyphs: ['cross'] },
+    { outcomes: 'finished', far: signalOf({ finishedUnread: 1 }), glyphs: ['check'] },
+    { outcomes: 'failed and finished', far: signalOf({ failedUnread: 1, finishedUnread: 2 }), glyphs: ['cross', 'check'] },
+  ])('marks the Unread results group and its row as $outcomes', ({ far, glyphs }) => {
+    show({ nav: switchNav({ projects: OPEN, signals: {}, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')], remote: { h1: { far } } }) })
+    open()
+    const group = screen.getByRole('region', { name: 'Unread results' })
+    expect([...group.querySelectorAll<HTMLElement>('[data-glyph]')].map((glyph) => glyph.dataset.glyph)).toEqual([...glyphs, ...glyphs])
   })
 
   it('keeps the projects of an offline host and says that its counts are unknown', () => {
@@ -114,10 +128,43 @@ describe('the list', () => {
     expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('All projects')])
   })
 
+  it.each([
+    ['/p/x/working', '/h/h1/p/far/working', '/h/h1/working'],
+    ['/p/x/github', '/h/h1/p/far/needs-you', '/h/h1/needs-you'],
+    ['/p/x/skills', '/h/h1/p/far/', '/h/h1/needs-you'],
+  ])('from %s opens %s and %s on another host', (at, project, allProjects) => {
+    show({}, { at })
+    open()
+    const lab = screen.getByRole('region', { name: 'Lab' })
+    expect([...lab.querySelectorAll('[data-slot="switch-link"]')].map((entry) => entry.getAttribute('href'))).toEqual([project, allProjects])
+    // A group above the hosts names its own station.
+    expect(link('far', 'switch-results').getAttribute('href')).toBe('/h/h1/p/far/finished')
+  })
+
+  it('names the server of each All projects, with the counts of that server alone', () => {
+    show({ project: false })
+    open()
+    expect(allRows().map((entry) => [entry.getAttribute('href'), entry.textContent])).toEqual([
+      ['/needs-you', expect.stringContaining('1 task needs you · This server · you are here')],
+      ['/h/h2/needs-you', expect.stringMatching(/Attic.*counts unknown/)],
+      ['/h/h1/needs-you', expect.stringContaining('1 failed result unread · Lab')],
+    ])
+  })
+
+  it('does not name the server of All projects while there is only one', () => {
+    show({ nav: switchNav({ projects: OPEN }) })
+    open()
+    expect(allRows().map((entry) => entry.textContent)).toEqual(['All projectsidle'])
+  })
+
   it('says that it loads before the registry answers', () => {
     show({ nav: null })
     open()
     expect(screen.getByText('Loading projects…')).toBeTruthy()
+    expect(allRows().map((entry) => entry.getAttribute('href'))).toEqual(['/working'])
+    fireEvent.change(field(), { target: { value: 'gam' } })
+    key('Enter')
+    expect([allRows(), path()]).toEqual([[], '/p/x/working'])
   })
 
   it('keeps the ways to add a project, and links to the guide for hosts in a new tab', async () => {
@@ -137,7 +184,7 @@ describe('the search and the keys', () => {
     open()
     expect(document.activeElement).toBe(field())
     fireEvent.change(field(), { target: { value: 'lab' } })
-    expect(names()).toEqual(['far'])
+    expect(names()).toEqual(['far', 'far', 'All projects'])
     fireEvent.change(field(), { target: { value: 'zzz' } })
     expect([names(), within(panel()!).getByRole('status').textContent]).toEqual([[], 'Nothing matches.'])
   })
@@ -167,7 +214,15 @@ describe('the search and the keys', () => {
     open()
     fireEvent.change(field(), { target: { value: 'all pro' } })
     key('Enter')
-    expect([path(), panel()]).toEqual(['/needs-you', null])
+    expect([path(), panel()]).toEqual(['/working', null])
+  })
+
+  it('prefers All projects of the open server to that of This server', () => {
+    setApiBaseUrl('/api/v1/hosts/h1')
+    show({ project: false, nav: switchNav({ projects: [makeProject('far')], local: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')] }) })
+    open()
+    fireEvent.change(field(), { target: { value: 'all pro' } })
+    expect(allRows().map((entry) => [entry.getAttribute('href'), entry.hasAttribute('data-lead')])).toEqual([['/needs-you', false], ['/needs-you', true]])
   })
 
   it('closes on Escape and gives the focus back to the switch', async () => {
@@ -211,6 +266,27 @@ describe('the search and the keys', () => {
 })
 
 describe('a choice', () => {
+  it('opens Tower from Need you and Hangar from Unread results, also when the project remembers another page', () => {
+    const onSwitchProject = vi.fn()
+    const nav = switchNav({ projects: OPEN, signals: { beta: signalOf({ ...waits(20), finishedUnread: 1 }) } })
+    show({ nav, onSwitchProject, verify: true })
+    open()
+    fireEvent.click(link('beta', 'switch-results'))
+    expect([path(), panel()]).toEqual(['/p/beta/finished', null])
+    open()
+    fireEvent.click(link('beta', 'switch-need-you'))
+    expect([path(), panel(), onSwitchProject.mock.calls]).toEqual(['/p/beta/needs-you', null, []])
+    open()
+    fireEvent.click(link('beta', 'switch-host'))
+    expect(onSwitchProject.mock.calls).toEqual([['beta']])
+  })
+
+  it('links the stations of a project on another host', () => {
+    show({ nav: switchNav({ projects: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')], remote: { h1: { far: signalOf({ ...waits(5), failedUnread: 1 }) } } }) })
+    open()
+    expect(['switch-need-you', 'switch-results', 'switch-host'].map((group) => link('far', group).getAttribute('href'))).toEqual(['/h/h1/p/far/needs-you', '/h/h1/p/far/finished', '/h/h1/p/far/working'])
+  })
+
   it('checks a page that must be verified first, instead of following the link', () => {
     const onSwitchProject = vi.fn()
     show({ onSwitchProject, verify: true })
@@ -229,8 +305,8 @@ describe('a choice', () => {
   it('loads the page of another host', () => {
     show()
     open()
-    const far = link('far')
-    expect(far.getAttribute('href')).toBe('/h/h1/p/far/')
+    const far = link('far', 'switch-host')
+    expect(far.getAttribute('href')).toBe('/h/h1/p/far/working')
     let routed: boolean | undefined
     // A router link has prevented the click before the window hears it.
     window.addEventListener('click', (event) => { routed = event.defaultPrevented; event.preventDefault() }, { once: true })
@@ -269,7 +345,7 @@ describe('the project menu', () => {
 })
 
 describe('the reorder', () => {
-  const grip = (id: string) => row(id).querySelector<HTMLButtonElement>('[data-slot="switch-grip"]')
+  const grip = (id: string) => row(id, 'switch-host').querySelector<HTMLButtonElement>('[data-slot="switch-grip"]')
   const shown = () => [...screen.getByRole('region', { name: 'This server' }).querySelectorAll('[data-slot="switch-project"]')].map((entry) => entry.getAttribute('data-project-id'))
 
   /** jsdom lays nothing out, and the keyboard moves by measured rects. */
@@ -300,13 +376,13 @@ describe('the reorder', () => {
     return handle
   }
 
-  it('moves a project from the keyboard and writes the whole order, with the project that is under Need you in its place', async () => {
+  it('moves a project from the keyboard and writes the whole order, with a project that is also under Need you', async () => {
     const onReorder = vi.fn()
     const handle = await lift(onReorder)
-    expect(handle.getAttribute('aria-label')).toBe('Reorder parcel-pilot, position 1 of 3')
+    expect(handle.getAttribute('aria-label')).toBe('Reorder parcel-pilot, position 1 of 4')
     await press(handle, 'ArrowDown')
     await press(handle, 'Space')
-    expect(shown()).toEqual(['alpha', 'x', 'gamma'])
+    expect(shown()).toEqual(['alpha', 'x', 'beta', 'gamma'])
     expect(onReorder.mock.calls).toEqual([[['alpha', 'x', 'beta', 'gamma']]])
   })
 
@@ -315,7 +391,7 @@ describe('the reorder', () => {
     const handle = await lift(onReorder)
     await press(handle, 'ArrowDown')
     await press(handle, 'Escape')
-    expect([panel() !== null, shown(), onReorder.mock.calls]).toEqual([true, ['x', 'alpha', 'gamma'], []])
+    expect([panel() !== null, shown(), onReorder.mock.calls]).toEqual([true, ['x', 'alpha', 'beta', 'gamma'], []])
     await press(handle, 'Escape')
     expect(panel()).toBeNull()
   })
@@ -325,7 +401,7 @@ describe('the reorder', () => {
     open()
     await waitFor(() => expect(grip('x')).not.toBeNull())
     expect(grip('lost')).toBeNull()
-    expect(grip('beta')).toBeNull()
+    expect(row('beta', 'switch-need-you').querySelector('[data-slot="switch-grip"]')).toBeNull()
     fireEvent.change(field(), { target: { value: 'server' } })
     expect(grip('x')).toBeNull()
     cleanup()

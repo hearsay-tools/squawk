@@ -2,7 +2,7 @@ import './task-flows.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
 import { GripVerticalIcon, XIcon } from '@/components/design-icons'
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 
 import { ApiError, createWorkflow } from '@/api/client'
 import { useQueryScope } from '@/api/project-scope-context'
@@ -47,6 +47,8 @@ export interface PlanReviewProps {
   plan: PendingPlan
   /** True while ▶ Start's POST is in flight: the plan cannot change until it ends. */
   starting: boolean
+  /** Why the plan cannot change or start now, while no start is in flight. */
+  lockedReason?: string | undefined
   /** Provider status has confirmed at least one backend can start the reviewed plan. */
   startAvailable: boolean
   startUnavailableReason?: string
@@ -62,7 +64,8 @@ export interface PlanReviewProps {
 export function PlanReview({
   plan,
   starting,
-  startAvailable,
+  lockedReason,
+  startAvailable: providerAvailable,
   startUnavailableReason,
   startUnavailableAction,
   onStepsChange,
@@ -75,6 +78,15 @@ export function PlanReview({
   const ownRef = useRef<HTMLElement>(null)
   const reviewRef = ref ?? ownRef
   const titleId = useId()
+  const locked = lockedReason !== undefined
+  const frozen = starting || locked
+  const startAvailable = providerAvailable && !locked
+  const guidance = lockedReason ?? startUnavailableReason
+  useLayoutEffect(() => {
+    // A disabled button drops the focus, and Escape would then not reach the review after the lock.
+    const review = reviewRef.current
+    if (locked && review?.contains(document.activeElement)) review.focus({ preventScroll: true })
+  }, [locked, reviewRef])
   useEffect(() => {
     reviewRef.current?.focus({ preventScroll: true })
     const main = reviewRef.current?.closest('[data-slot="main"], [data-slot="new-task-panel-body"]')
@@ -87,7 +99,7 @@ export function PlanReview({
   }
   const drop = (event: DragEvent, to: number) => {
     event.preventDefault()
-    if (dragIndex !== null && dragIndex !== to) onStepsChange(moveStep(plan.steps, dragIndex, to))
+    if (!frozen && dragIndex !== null && dragIndex !== to) onStepsChange(moveStep(plan.steps, dragIndex, to))
     endDrag()
   }
 
@@ -105,7 +117,7 @@ export function PlanReview({
         onKeyDown={(event) => {
           // The Save and Overwrite dialogs own Escape. They are in a portal, so React sends their
           // events here, but they are not inside this element.
-          if (starting || event.key !== 'Escape' || event.defaultPrevented ||
+          if (frozen || event.key !== 'Escape' || event.defaultPrevented ||
             !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           onDiscard()
@@ -120,7 +132,7 @@ export function PlanReview({
               type="button"
               onClick={onDiscard}
               aria-label="Discard the plan"
-              disabled={starting}
+              disabled={frozen}
               className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <XIcon aria-hidden="true" className="size-4" />
@@ -155,7 +167,7 @@ export function PlanReview({
                 key={step.id}
                 data-slot="plan-step"
                 data-step-id={step.id}
-                draggable={!starting}
+                draggable={!frozen}
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(event) => {
                   event.preventDefault()
@@ -211,7 +223,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-up"
                     aria-label={`Move step ${index + 1} up`}
-                    disabled={starting || index === 0}
+                    disabled={frozen || index === 0}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index - 1))}
                   >
@@ -223,7 +235,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-down"
                     aria-label={`Move step ${index + 1} down`}
-                    disabled={starting || index === plan.steps.length - 1}
+                    disabled={frozen || index === plan.steps.length - 1}
                     className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index + 1))}
                   >
@@ -235,7 +247,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-remove"
                     aria-label={`Remove step ${index + 1}`}
-                    disabled={starting}
+                    disabled={frozen}
                     className="text-muted-foreground hover:text-semantic-red"
                     onClick={() => onStepsChange(removeStep(plan.steps, index))}
                   >
@@ -247,23 +259,23 @@ export function PlanReview({
           )}
         </ol>
 
-        {!startAvailable && startUnavailableReason ? (
+        {!startAvailable && guidance ? (
           <p
             id="plan-start-guidance"
             className="flex flex-wrap items-center gap-1.5 border-t border-border px-5 pt-3 text-xs text-muted-foreground"
           >
-            <span>{startUnavailableReason}</span>
-            {startUnavailableAction}
+            <span role={locked ? 'status' : undefined}>{guidance}</span>
+            {locked ? null : startUnavailableAction}
           </p>
         ) : null}
         <div data-slot="plan-actions" className="flex flex-wrap items-center gap-3 px-6 pt-3 pb-6">
           <Button
             type="button"
             data-slot="plan-start"
-            disabled={empty || starting || !startAvailable}
-            title={!startAvailable ? startUnavailableReason : undefined}
+            disabled={empty || frozen || !startAvailable}
+            title={!startAvailable ? guidance : undefined}
             aria-describedby={
-              !startAvailable && startUnavailableReason ? 'plan-start-guidance' : undefined
+              !startAvailable && guidance ? 'plan-start-guidance' : undefined
             }
             onClick={onStart}
           >
@@ -271,7 +283,7 @@ export function PlanReview({
             {starting ? 'Starting…' : 'Start'}
           </Button>
           <SaveAsChain steps={plan.steps} disabled={empty} review={reviewRef} />
-          <Button type="button" variant="outline" disabled={starting} onClick={onDiscard}>
+          <Button type="button" variant="outline" disabled={frozen} onClick={onDiscard}>
             Discard
           </Button>
         </div>

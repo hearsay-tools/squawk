@@ -27,7 +27,7 @@ describe('The facts', () => {
       { key: 'stage', stage: stage.verify, time: 'Started 27m ago' }, { key: 'workers', text: '1 running' },
       { key: 'workspace', prs: [], changes: undefined }, { key: 'usage' },
     ])
-    expect(TASK_STAGES.map(item => item.label)).toEqual(['Plan', 'Build', 'Verify', 'Deliver'])
+    expect(TASK_STAGES.map(item => item.label)).toEqual(['Plan', 'Build', 'Verify', 'Land'])
   })
 
   it('Holding for checks', () => {

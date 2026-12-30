@@ -6,8 +6,8 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { CenteredState } from '@/components/centered-state'
 import { Count } from '@/components/data-primitives'
-import { LayersIcon, PlusIcon } from '@/components/design-icons'
-import { PageShellActionButton, PageShellHeader, PageShellSparseFooter, TablePage, pageShellDensity, stationPageHeading } from '@/components/page-shell'
+import { LayersIcon } from '@/components/design-icons'
+import { PageShellHeader, PageShellSparseFooter, TablePage, pageShellDensity, stationPageHeading } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
@@ -83,7 +83,7 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
   const [resources, setResources] = React.useState(false)
   const [settled, setSettled] = React.useState<readonly string[]>([])
   const shown = source.view === 'active' && source.load.state === 'ready' ? source.unread.shown.filter(row => !settled.includes(row.key)) : NO_RESULTS
-  const markAll = useMarkAllRead(shown, source.unread.all)
+  const markAll = useMarkAllRead(source.unread.stale ? NO_RESULTS : shown, source.unread.all)
   const props = { source, heading, markAll }
   return source.view === 'active' ? <Hangar {...props} setSettled={setSettled} /> :
     <Archive {...props} resources={resources} toggleResources={() => setResources(value => !value)} />
@@ -152,7 +152,7 @@ function ResultCount({ source: { count, fixed } }: { source: FinishedSource }) {
 
 function EmptyResults({ source }: { source: FinishedSource }) {
   const { empty } = source
-  if (source.unread.shown.length > 0) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results.'}</p>
+  if (source.unread.shown.length > 0 && !source.unread.stale) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results.'}</p>
   return empty ? <EmptyList source={source} empty={empty} /> : null
 }
 
@@ -228,24 +228,11 @@ function HangarViewLink({ source: { view, viewCounts, setView } }: { source: Fin
 function useFinishedHeader(source: FinishedSource) {
   const context = React.useContext(StationPageContext)
   const scope = useTaskHeaderScope(source.scope.label, source.scope.pending)
-  const { newTaskTo } = source
-  const heading = stationPageHeading(context, {
+  const header = stationPageHeading(context, {
     station: 'finished',
-    loadFailed: source.load.state === 'failed' || source.unread.unreadable.length > 0,
+    loadFailed: source.load.state === 'failed' || source.unread.unreadable.length > 0 || source.unread.stale === true,
     scope: scope.scope ?? false,
   })
-  const header = {
-    ...heading,
-    primaryAction:
-      newTaskTo === null ? undefined : (
-        <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-          <Link to={newTaskTo}>
-            <PlusIcon aria-hidden="true" />
-            New task
-          </Link>
-        </PageShellActionButton>
-      ),
-  }
   return { header, ready: scope.ready }
 }
 

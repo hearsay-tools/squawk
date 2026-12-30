@@ -147,8 +147,9 @@ it('links the complete empty workspace and project Needs you pages to Working in
 const queries = vi.hoisted(() => ({
   useHealth: () => ({ data: { capabilities: { activity: true } } }),
   useProjects: vi.fn(),
+  useProjectRun: () => ({ data: undefined, isFetching: false, dataUpdatedAt: 0 }),
   useRuns: vi.fn(),
-  useRunsIndex: vi.fn(),
+  useRunsIndex: vi.fn((): Record<string, unknown> => ({ data: undefined })),
   useWorkspaceConfig: vi.fn(),
 }))
 vi.mock('@/api/queries', () => queries)
@@ -566,9 +567,28 @@ describe('Tower scope', () => {
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })
 
+  it('explains the silent time under the scope only while a running task has one', () => {
+    const runs = [runningTask(1), waitingTask(2)]
+    const draw = () => <MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>
+    const heard = (lastOutputAt: string) => live(project({ projectId: 'one', tasks: runs.map(item =>
+      run({ runId: item.id, status: item.status, stage: 'build', lastOutputAt })) }))
+    const silent = () => document.querySelector('[data-slot="silent-legend"]')?.textContent
+    // The page keeps the clock of its first render: count from before it.
+    const start = Date.now()
+    heard(new Date(start).toISOString())
+    const view = render(draw())
+    expect(silent()).toBeUndefined()
+    // The holding task is as old and is not counted: the sample is the running one's.
+    heard(new Date(start - 12 * 60_000).toISOString())
+    view.rerender(draw())
+    expect(silent()).toBe('12mSilent for 10m or more')
+    expectInFlight(1, 1)
+  })
+
   it.each(['/p/one', ''])('opens all and only the members of a group under %s/working', prefix => {
-    const runs = Array.from({ length: 20 }, (_, i) => runningTask(i))
-    live(match(runs))
+    // More tasks than the Land ring can show apart.
+    const runs = Array.from({ length: 30 }, (_, i) => runningTask(i))
+    live(project({ projectId: 'one', tasks: runs.map(item => run({ runId: item.id, status: item.status, stage: 'deliver' })) }))
     render(<MemoryRouter initialEntries={[`${prefix}/needs-you`]}>
       <Location />
       <Routes>
@@ -576,7 +596,7 @@ describe('Tower scope', () => {
         <Route path={`${prefix}/working`} element={<p>List</p>} />
       </Routes>
     </MemoryRouter>)
-    expectInFlight(20, 0)
+    expectInFlight(30, 0)
     const buttons = screen.getAllByRole('button', { name: /tasks: Task/ })
     const members = (button: HTMLElement) => Array.from(button.getAttribute('aria-label')!.matchAll(/Task (\d+) ·/g), m => `one/run-${m[1]}`)
     expect(buttons.flatMap(members).sort()).toEqual(runs.map(r => `one/${r.id}`).sort())
@@ -585,6 +605,42 @@ describe('Tower scope', () => {
     const [path, search] = screen.getByRole('status').textContent!.split('?')
     expect(path).toBe(`${prefix}/working`)
     expect(new URLSearchParams(search).getAll('flight')).toEqual(keys)
+  })
+
+  describe('while the task list of a project is on its way', () => {
+    const waiting = { ...review, projectId: 'one' }
+    const index = (over: object = {}) => ({ data: { runs: [waiting], truncated: [], unread: [], ...over }, dataUpdatedAt: 20 })
+    const setup = (list: Record<string, unknown>, read: Record<string, unknown>) => {
+      queries.useRuns.mockReturnValue(list)
+      queries.useRunsIndex.mockReturnValue(read)
+      queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] } })
+      queries.useWorkspaceConfig.mockReturnValue({ data: undefined })
+      renderProjectRoute('one')
+    }
+
+    it('shows the decisions that the bar counts', () => {
+      setup({ data: undefined, isFetching: true, dataUpdatedAt: 0 }, index())
+      expect(screen.queryByText('Loading decisions…')).toBeNull()
+      expect(document.body.textContent).toContain('Ready for review')
+    })
+
+    it('adds a new decision to a saved list that is read again', () => {
+      setup({ data: [], isFetching: true, dataUpdatedAt: 10 }, index())
+      expect(document.body.textContent).toContain('Ready for review')
+    })
+
+    it('keeps a list that this visit has read, also while it is read again', () => {
+      setup({ data: [], isFetching: true, isFetchedAfterMount: true, dataUpdatedAt: 10 }, index())
+      expect(document.body.textContent).not.toContain('Ready for review')
+    })
+
+    it.each([
+      ['the index has no decision', { runs: [] }],
+      ['the index could not read the project', { unread: ['one'] }],
+    ])('keeps loading when %s', (_name, over) => {
+      setup({ data: undefined, isFetching: true, dataUpdatedAt: 0 }, index(over))
+      expect(screen.getByText('Loading decisions…')).toBeTruthy()
+    })
   })
 
   it('never renders the radar while loading or when runs, projects, or workspace config fails', () => {
@@ -617,8 +673,8 @@ describe('Tower scope', () => {
     expect(refetchProjects).toHaveBeenCalledOnce()
     expect(refetchConfig).toHaveBeenCalledOnce()
 
-    // Projects errored on project page
-    queries.useProjects.mockReturnValue({ data: undefined, isError: true, refetch: refetchProjects })
+    // Project list unavailable on project page: the shell has the notice and the Retry
+    queries.useProjects.mockReturnValue({ data: undefined, isError: true, isFetched: true, refetch: refetchProjects })
     queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, isError: false, refetch: refetchConfig })
     view.rerender(
       <MemoryRouter initialEntries={['/p/one/needs-you']}>
@@ -627,7 +683,8 @@ describe('Tower scope', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
     expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
 
     // Workspace config errored on workspace page

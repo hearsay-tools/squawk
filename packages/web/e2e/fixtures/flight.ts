@@ -1,5 +1,5 @@
 /** Anonymous all-30 sample. Only the group, whole seconds since output and stage index remain.
- * Stage: -1 none, then Plan through Deliver in contract order. */
+ * Stage: -1 none, then Plan through Land in contract order. */
 export const flightMix = [
   ['hold', 3016, 0], ['hold', 457, -1], ['run', 2, 3], ['run', 71, 1], ['hold', 111, 1],
   ['hold', 1669, 0], ['hold', 196, 1], ['run', 2, 1], ['run', 6, 1], ['run', 9, 0],
@@ -45,11 +45,16 @@ export const flightBoard = `
       live: { runId: run.id, status, lastOutputAt: ago(age), stage: ['plan', 'build', 'verify', 'deliver'][step], workers: [],
         outputs: [state === 'run' ? 'Checking the latest delivery records' : 'Sent the list for verification'] } }
   })
+  const uuid = i => '10000000-0000-4000-8000-' + String(i).padStart(12, '0')
+  let family = []
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, queryFn: async () => null } } })
   client.setQueryData(['workspace', 'runners'], RUNNERS_RESPONSE)
   setApiTransport(async url => {
     const run = flights.find(item => url.endsWith('/runs/' + item.run.id))?.run
-    if (run) return Response.json({ ...run, runner: 'claude', workflow: 'quick-task', tokensUsed: 0, steps: [] })
+    if (run) return Response.json({ ...run, runner: 'claude', workflow: 'quick-task', tokensUsed: 0, steps: [], delegation: { role: 'root', permissions: [], receipts: [] } })
+    if (url.endsWith('/relationships')) return Response.json({ workers: family.map(({ runId, status }) => ({ workerId: runId, parentRunId: uuid(99), status, settled: status === 'done',
+      workspace: { ownerRunId: runId, resourceId: runId, kind: 'owned-isolated', path: '/work/' + runId, branch: runId, baselineSha: 'a'.repeat(40) } })),
+      titles: family.map(({ runId, title }) => ({ id: runId, title })) })
     if (url.endsWith('/history')) return Response.json({ events: [], itemCount: 0, liveCursor: 'cursor', asOfSeq: 0, hasOlder: false })
     if (url.endsWith('/history-context')) return Response.json({ contextEvents: [], asOfSeq: 0 })
     return Response.json([])
@@ -62,7 +67,8 @@ export const flightBoard = `
     if (count === 3) {
       const live = rows.find(row => row.run.status === 'running').live
       live.outputs = titles.slice(0, 3).map(title => (title + ' for the next delivery. ').repeat(3))
-      live.workers = titles.slice(3).map((title, i) => ({ runId: 'worker-' + i, title, status: 'running' }))
+      live.workers = titles.slice(3).map((title, i) => ({ runId: uuid(i), title, status: i < 2 ? 'running' : 'done', rung: i < 2 ? 'running' : 'done' }))
+      family = live.workers
     }
     const source = { data: { counts: { inMotion: count }, decisions: [] }, unread: false, incomplete: false, otherHosts: null }
     root.render(<MemoryRouter><QueryClientProvider client={client}><StationPageContext.Provider value={source}>

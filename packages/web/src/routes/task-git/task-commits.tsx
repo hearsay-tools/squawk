@@ -7,8 +7,9 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from '@/lib/project-router'
 
 import { ApiError } from '@/api/client'
+import { useChangesReadError } from '@/api/changes-read-error'
 import { getRunCommit, getRunCommitFile } from '@/api/client-runs'
-import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
+import { queryKeys, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
@@ -23,7 +24,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { CommitList } from './commit-list'
-import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
+import { GitTabRun } from './git-tab-run'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
 /**
@@ -33,45 +34,42 @@ import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selec
  * A phone opens a named commit on a single-column page with a back link.
  */
 export function TaskCommitsRoute() {
-  const { id } = useParams<{ id: string }>()
-  const run = useRun(id)
-
-  if (run.isPending) return <GitTabLoading tab="changes" />
-  if (run.isError) return <GitTabLoadError tab="changes" error={run.error} />
-  return <CommitsView run={run.data} />
+  return <GitTabRun>{run => <CommitsView run={run} />}</GitTabRun>
 }
 
 function CommitsView({ run }: { run: ApiRun }) {
   const { sha } = useParams<{ sha: string }>()
-  const commits = useRunCommits(run.id, engineOwnsRun(run))
+  const read = useRunCommits(run.id, engineOwnsRun(run))
+  const error = useChangesReadError(queryKeys.runs.commits(run.id), read.error, read.data !== undefined)
+  const commits = error ? undefined : read.data?.commits
   const desktop = useIsDesktop()
   // Desktop keeps the list beside the commit the URL names, or beside the newest one. A phone
   // opens a named commit on a page of its own, and so does a desktop with no list to keep: a
   // merged task's log (`merge-base..HEAD`) can be empty or refused while its commits still resolve.
-  const selectedSha = sha ?? commits.data?.commits[0]?.sha
-  const ownPage = sha !== undefined && (!desktop || commits.isError || commits.data?.commits.length === 0)
+  const selectedSha = sha ?? commits?.[0]?.sha
+  const ownPage = sha !== undefined && (!desktop || error !== null || commits?.length === 0)
 
   return (
-    <ReadingPage route="task-commits" density={pageShellDensity(commits.data?.commits.length ?? 0)} flushPadding>
+    <ReadingPage route="task-commits" density={pageShellDensity(commits?.length ?? 0)} flushPadding>
       {ownPage ? (
         <CommitDiffView runId={run.id} sha={sha} />
-      ) : commits.isPending ? (
-        <p data-slot="commits-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
-          Loading commits…
-        </p>
-      ) : commits.isError ? (
+      ) : error ? (
         <CenteredState
           icon={<GitCommitHorizontalIcon size={16} />}
-          tone={commits.error instanceof ApiError && commits.error.status === 409 ? 'neutral' : 'danger'}
+          tone={error instanceof ApiError && error.status === 409 ? 'neutral' : 'danger'}
           heading="h2"
           title={
-            commits.error instanceof ApiError && commits.error.status === 409
+            error instanceof ApiError && error.status === 409
               ? 'No commits to show'
               : 'Could not load the commits'
           }
-          subtitle={commits.error.message}
+          subtitle={error.message}
         />
-      ) : commits.data.commits.length === 0 ? (
+      ) : !commits ? (
+        <p data-slot="commits-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
+          Loading commits…
+        </p>
+      ) : commits.length === 0 ? (
         <CenteredState
           icon={<GitCommitHorizontalIcon size={16} />}
           tone="neutral"
@@ -80,7 +78,7 @@ function CommitsView({ run }: { run: ApiRun }) {
           subtitle="This task hasn't committed anything on its branch. Autosave commits and any the agent makes appear here."
         />
       ) : (
-        <CommitsWorkspace run={run} commits={commits.data.commits} selectedSha={selectedSha} named={sha !== undefined} />
+        <CommitsWorkspace run={run} commits={commits} selectedSha={selectedSha} named={sha !== undefined} />
       )}
     </ReadingPage>
   )

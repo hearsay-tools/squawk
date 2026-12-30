@@ -1,7 +1,8 @@
 import { pruneThreads } from '@/lib/last-thread'
 import { ARCHIVED_WINDOW } from '@/lib/task-groups'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import {
+  hashKey,
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
@@ -68,9 +69,10 @@ import {
 /** The local "Open in…" targets (#open-in). Machine-level and stable, so it caches broadly;
  *  empty in hosted mode. */
 export function useOpenTargets() {
+  const projectId = useQueryScope()
   return useQuery({
-    queryKey: queryKeys.openTargets,
-    queryFn: ({ signal }) => getOpenTargets({ signal }),
+    queryKey: queryKeys.openTargets(projectId),
+    queryFn: ({ signal }) => getOpenTargets({ signal, projectId }),
     staleTime: 5 * 60_000,
   })
 }
@@ -157,10 +159,11 @@ export function useRunsIndex<T = RunsIndexResponse>(enabled = true, refetchInter
 /** Clean up one settled worker (#816). Settles either way by refetching its parent's
  *  relationships, so a freed slot or an incomplete cleanup shows without waiting for SSE. */
 export function useDestroyWorker(parentRunId: string) {
+  const projectId = useQueryScope()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ workerId, discardWork = false }: { workerId: string; discardWork?: boolean }) => destroyWorker(workerId, discardWork),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.relationships(parentRunId) }),
+    mutationFn: ({ workerId, discardWork = false }: { workerId: string; discardWork?: boolean }) => destroyWorker(projectId, workerId, discardWork),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.relationships(parentRunId, projectId) }),
   })
 }
 
@@ -188,7 +191,7 @@ export function useReportChanges(id: string, updatedAt: string) {
 }
 
 export function useCockpitTaskItems(id: string) {
-  const key = queryKeys.runs.cockpitItems(id)
+  const key = queryKeys.runs.cockpitItems(id, useQueryScope())
   const address = runAddress(id, { projectId: key[0], hostId: key[4] ?? undefined })
   return useQuery({
     queryKey: key,
@@ -322,16 +325,38 @@ export function useArtifacts(id: string, enabled = true) {
   return useQuery({ queryKey: [queryScope(), 'runs', 'artifacts', id], queryFn: ({ signal }) => getArtifacts(id, { signal }), enabled, retry: false, staleTime: 0, refetchOnWindowFocus: true })
 }
 
-/** A run's commit list (Commits tab). Polls while active so new commits appear as the agent
- *  works. A 409 from an unavailable backing directory is a real answer retries can't change. */
+/**
+ * Read `key` once more each time its open reader stops being live. The poll stops with the task, and
+ * its last answer can be from before the last commit. Only a read that starts after the page knows
+ * that the task ended has every commit, so a read that is still pending is cancelled first.
+ */
+function useReadOnEnd(key: readonly unknown[], live: boolean) {
+  const queryClient = useQueryClient()
+  const hash = hashKey(key)
+  const last = useRef({ hash, live })
+  useEffect(() => {
+    const ended = last.current.hash === hash && last.current.live && !live
+    last.current = { hash, live }
+    if (!ended) return
+    const query = { exact: true, queryKey: JSON.parse(hash) as unknown[] }
+    void queryClient.cancelQueries(query).then(() => queryClient.invalidateQueries(query))
+  }, [queryClient, hash, live])
+}
+
+/** A run's commit list (Commits tab). Read when the tab opens and when the task ends; polls while
+ *  active so new commits appear as the agent works. A 409 from an unavailable backing directory is
+ *  a real answer retries can't change. */
 export function useRunCommits(id: string | undefined, live = false) {
-  useLiveRead(id ? `/api/v1/p/${queryScope()}/runs/${encodeURIComponent(id)}/commits` : undefined, queryKeys.runs.commits(id ?? ''), liveRefetchInterval(live ? 5000 : false))
+  const queryKey = queryKeys.runs.commits(id ?? '')
+  useLiveRead(id ? `/api/v1/p/${queryScope()}/runs/${encodeURIComponent(id)}/commits` : undefined, queryKey, liveRefetchInterval(live ? 5000 : false))
+  useReadOnEnd(queryKey, live)
   return useQuery({
-    queryKey: queryKeys.runs.commits(id ?? ''),
+    queryKey,
     queryFn: ({ signal }) => getRunCommits(id as string, { signal }),
     enabled: Boolean(id),
     retry: false,
     refetchInterval: false,
+    staleTime: 0,
   })
 }
 
@@ -530,12 +555,13 @@ export function useDismissRunCard(runId: string, projectId?: string, hostId?: st
 }
 
 /** Perform one action of one wait row and refresh run detail, summaries, index, and Activity. */
-export function useWaitRowAction(runId: string, projectId?: string, hostId?: string) {
+export function useWaitRowAction(runId: string) {
+  const projectId = useQueryScope()
   return useCardMutation(
     runId,
     projectId,
-    hostId,
-    (request: { waitId: string; rowId: string; actionId: string }) => performWaitRowAction(runId, request, { projectId, hostId }),
+    undefined,
+    (request: { waitId: string; rowId: string; actionId: string }) => performWaitRowAction(runId, request, { projectId }),
     { invalidateOnErrorStatuses: [404, 409] },
   )
 }

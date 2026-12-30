@@ -45,7 +45,7 @@ function mount({ local = true, registry = true, runData = true, active = 'other'
   client.setQueryData(queryKeys.health, { bootProject: 'boot', repo: { name: 'Boot', root: '/boot', branch: 'boot-main' }, capabilities: { localHandoff: local } })
   if (registry) client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'boot', projects: [project, { ...project, id: 'boot', name: 'Boot Project', root: '/boot', branch: 'stale-branch' }] })
   if (runData) client.setQueryData(queryKeys.runs.list(), runs)
-  client.setQueryData(queryKeys.openTargets, { targets: [{ id: 'vscode', label: 'VS Code', icon: 'vscode' }, { id: 'folder', label: 'Finder', icon: 'folder' }, { id: 'cli:claude', label: 'Claude Code' }] })
+  client.setQueryData(queryKeys.openTargets(), { targets: [{ id: 'vscode', label: 'VS Code', icon: 'vscode' }, { id: 'folder', label: 'Finder', icon: 'folder' }, { id: 'cli:claude', label: 'Claude Code' }] })
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/${active}/`]}><ProjectScopeProvider projectId={active}><Name /><ProjectMenu projectId={active} /><Toaster /></ProjectScopeProvider></MemoryRouter></QueryClientProvider>)
   return client
 }

@@ -547,10 +547,10 @@ export async function deleteRun(id: string): Promise<DeleteRunResponse> {
 
 /** Hand the session off to a real terminal (spec 003), in the run's worktree when it still
  *  exists. On 409 the ApiError's `command` carries the manual `cd … && <resume>` to copy. */
-export async function openRunInCli(id: string): Promise<OpenInCliResponse> {
+export async function openRunInCli(id: string, projectId = queryScope()): Promise<OpenInCliResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].runs[':id']['open-in-cli'].$post({
-      param: { projectId: queryScope(), id: encodeURIComponent(id) },
+      param: { projectId, id: encodeURIComponent(id) },
     }),
     runPath(id, '/open-in-cli'),
   )
@@ -561,7 +561,7 @@ export async function openRunInCli(id: string): Promise<OpenInCliResponse> {
 export async function getOpenTargets(opts?: ReadOptions): Promise<OpenTargetsResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId']['open-targets'].$get(
-      { param: { projectId: queryScope() } },
+      { param: { projectId: opts?.projectId ?? queryScope() } },
       init(opts),
     ),
     '/open-targets',
@@ -585,10 +585,11 @@ export async function openProjectIn(target: string, projectId = queryScope()): P
 export async function openRunIn(
   id: string,
   target: string,
+  projectId = queryScope(),
 ): Promise<{ opened: boolean; path: string }> {
   return unwrap(
     await cez.api.v1.p[':projectId'].runs[':id']['open-in'].$post({
-      param: { projectId: queryScope(), id: encodeURIComponent(id) },
+      param: { projectId, id: encodeURIComponent(id) },
       json: { target },
     }),
     runPath(id, '/open-in'),

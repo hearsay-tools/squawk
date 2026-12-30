@@ -8,7 +8,7 @@ import { useLocation, useParams, useSearchParams } from 'react-router'
 import { Link, Redirect, useNavigate } from '@/lib/project-router'
 
 import { useProjectScope } from '@/api/project-scope-context'
-import { useConfig, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
+import { isProjectListUnavailable, useConfig, useProjects, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
@@ -63,6 +63,7 @@ import {
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
+  holdFiles,
   takeFiles,
   useFocusAfterRequest,
   useFormUse,
@@ -100,6 +101,30 @@ const COMPOSER_MODE = {
     sendAriaLabel: 'Plan task',
   },
 } as const
+
+const LIST_READING = 'Reading the project list. You can edit again if it fails.'
+
+/** `/p/default` shows its own draft while nobody names the start project. When the list arrives, the
+ *  address changes and the draft of that project shows. So during the read the user
+ *  can change nothing here, and what arrives late waits. */
+function useDefaultDraftLock(projectId: string | undefined): { reading: boolean; locked: boolean } {
+  // Never read a failed list again on mount: see `useComposerOptions`.
+  const projects = useProjects({ retryOnMount: false })
+  // With a list this page always leaves, so a start that waits must not go out just before that.
+  const reading = projectId === 'default'
+    && (projects.data !== undefined || (isProjectListUnavailable(projects) && projects.isFetching))
+  // The lock ends one render after the read. The late runner of a link comes in first: it decides
+  // which skills the other late answers are checked against.
+  const [wasReading, setWasReading] = useState(reading)
+  useEffect(() => setWasReading(reading), [reading])
+  return { reading, locked: reading || wasReading }
+}
+
+/** What can change a locked draft without a press in the editor. The menu of a picker is outside the
+ *  editor, so one that is open stays in use. A late answer (link, template) waits until the lock ends. */
+function draftWrites<Update extends (...change: never[]) => void>(locked: boolean, update: Update, sourcesReady: boolean) {
+  return { edit: locked ? () => {} : update, answersReady: sourcesReady && !locked }
+}
 
 /** Which project a form is for, and what its surface does with it. */
 interface NewTaskFormProps {
@@ -200,7 +225,10 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const registered = useRunners().data
   const [linkSearch] = useState(() => link.toString())
   const [deepLink] = useState(() => parseNewTaskParams(linkSearch, registered))
-  const linkedRunner = parseNewTaskParams(linkSearch, registered).runner
+  const { reading, locked } = useDefaultDraftLock(urlProjectId)
+  // A layout effect: its cleanup adds the files before a start that waits compares the form.
+  useLayoutEffect(() => locked ? holdFiles(contentKey) : undefined, [locked, contentKey])
+  const linkedRunner = parseNewTaskParams(linkSearch, unlessLocked(reading, registered, undefined)).runner
 
   const repo = useRepo()
   const uiState = useUiState()
@@ -230,6 +258,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
+  const { edit, answersReady } = draftWrites(locked, update, sourcesReady)
   const composer = useComposerOptions(urlProjectId, draft.planFirst, item)
   // The other host does not know the item, so its reference goes with the text.
   const movedText = taskText(item, draft.text)
@@ -265,14 +294,14 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     clearStarted,
   })
   useFocusAfterRequest(running)
-  useNewTaskDeepLink({ deepLink, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
+  useNewTaskDeepLink({ deepLink, sourcesReady: answersReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
   const { hold, holding, notice, changed, release } = useHeldStart({
     cancelledByLink: replacingOpenForm && previousHolding === true,
     form,
     surface,
     planFirst: draft.planFirst,
     sources,
-    accountPending: isAccountPending(draft, accounts),
+    accountPending: isStartWaiting(draft, accounts, locked),
     providersReady: engine.providersReady,
     unavailableReason: providerUnavailableReason(engine.providers),
     repo: repo.data,
@@ -280,10 +309,10 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     submit: () => composerRef.current?.submit(),
   })
   useLayoutEffect(() => onHolding?.(holding), [holding, onHolding])
-  const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, holding, edits, update })
+  const templates = usePromptTemplates({ uiState, source, sourcesReady: answersReady, draftText: draft.text, item, submissionPending, holding, edits, update })
 
   const { providers, providersReady } = engine
-  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice })
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice, locked })
   const { mode } = view
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
@@ -291,7 +320,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
 
   return (
     <div data-new-task-form={surface} {...onUse}>
-      <OptionReview {...composer.review} locked={running !== null} />
+      <OptionReview {...composer.review} locked={view.busy} />
       <NoAnswerYet running={running} />
       <div
         data-slot="new-task-layout"
@@ -306,14 +335,14 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           hold={hold}
           retainDraftUntilSuccess
           idleFeedback={runModeNote({ worktree: runMode.worktree, hasGit })}
-          pendingLabel={mode.pendingLabel}
+          pendingLabel={view.pendingLabel}
           failureHint={error?.unconfirmed ? `${CHECK_IN_FLIGHT} Your draft is kept.` : mode.failureHint}
           externalError={view.externalError}
           attachments={attachments}
           onAttachmentsValueChange={(next) => updateNewTaskContent(contentKey, { attachments: next })}
           onAttachmentRead={(file) => takeFiles({ key: contentKey, task }, [file])}
           clearOnSuccess={mode.clearOnSuccess}
-          pending={running !== null}
+          pending={view.busy}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError, release) }}
           value={draft.text}
           onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); clearError(); update({ text }) }}
@@ -335,7 +364,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               templates={templates}
               onInsertTemplate={(text) => composerRef.current?.insertAtCaret(text)}
               sources={sources}
-              onPickSource={(next) => update({ source: next })}
+              onPickSource={(next) => edit({ source: next })}
             />
           }
           agentOptions={
@@ -347,20 +376,20 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
                   targets={runOn.targets}
                   currentProject={runOn.currentProject}
                   disabled={view.submitting}
-                  onSelectHost={(host) => { release(); runOn.selectHost(host) }}
+                  onSelectHost={(host) => { if (locked) return; release(); runOn.selectHost(host) }}
                 />
               }
               engine={engine}
               accounts={accounts}
               draftEffort={draft.effort}
-              update={update}
+              update={edit}
             />
           }
           executionOptions={
             <ExecutionSettings
               engine={engine}
               draft={draft}
-              update={update}
+              update={edit}
               repo={repo.data}
               hasGit={hasGit}
               runMode={runMode}
@@ -368,6 +397,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               inheritedWakeLimit={inheritedWakeLimit}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
+              locked={locked}
               onPickBase={changed}
             />
           }
@@ -376,7 +406,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
               showConfigureProviders={!providersReady && !providers.isPending}
               planFirst={draft.planFirst}
               planning={running?.kind === 'plan'}
-              onModeChange={(planFirst) => update({ planFirst })}
+              onModeChange={(planFirst) => edit({ planFirst })}
             />
           }
         />
@@ -387,6 +417,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           ref={planRef}
           plan={plan}
           starting={running?.kind === 'start'}
+          lockedReason={view.lockedReason}
           startAvailable={providersReady && !composer.review.blocked}
           startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
           startUnavailableAction={
@@ -403,7 +434,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
         />
       ) : null}
       <RunOnLeaveBehindDialog
-        pending={runOn.pendingLeaveBehind}
+        pending={unlessLocked(locked, runOn.pendingLeaveBehind, null)}
         draftText={movedText}
         attachmentCount={attachments.length}
         draftSource={source}
@@ -411,7 +442,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
         onConfirm={runOn.confirmLeaveBehind}
       />
       <RunOnArrivalDialog
-        pending={pendingArrival}
+        pending={unlessLocked(locked, pendingArrival, null)}
         draftProjectId={draftProjectId}
         projects={composer.projectList}
         onCancel={cancelArrival}
@@ -478,7 +509,16 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst, lock
   )
 }
 
-function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error, notice }: {
+function unlessLocked<Value, Off>(locked: boolean, value: Value, off: Off): Value | Off {
+  return locked ? off : value
+}
+
+/** A start that waits for the accounts, or for the list that can change the project, does not go out. */
+function isStartWaiting(draft: Parameters<typeof isAccountPending>[0], accounts: Parameters<typeof isAccountPending>[1], locked: boolean): boolean {
+  return locked || isAccountPending(draft, accounts)
+}
+
+function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, error, notice, locked }: {
   running: NewTaskContent['running']
   planFirst: boolean
   submittingDraft: boolean
@@ -486,11 +526,18 @@ function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, m
   moveError: string | null
   error: NewTaskContent['error']
   notice: string | null
+  locked: boolean
 }) {
+  const submitting = running !== null || submittingDraft
+  const mode = planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
   return {
-    submitting: running !== null || submittingDraft,
+    submitting,
+    /** Nothing in the form can change. Only `submitting` says that a request for a task runs. */
+    busy: running !== null || locked,
+    pendingLabel: locked && !submitting ? LIST_READING : mode.pendingLabel,
+    lockedReason: locked ? LIST_READING : undefined,
     externalError: arrivalError ?? moveError ?? (error?.unconfirmed ? `${CHECK_IN_FLIGHT} (${error.message})` : error?.message ?? notice),
-    mode: planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start,
+    mode,
   }
 }
 

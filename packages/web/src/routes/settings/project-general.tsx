@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { useProjects, useWorkspaceConfig } from '@/api/queries'
+import { isProjectListUnavailable, useProjects, useWorkspaceConfig } from '@/api/queries'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
 import { useActiveProjectId } from '@/lib/project-router'
@@ -46,22 +46,18 @@ export function ProjectGeneral() {
   const config = useWorkspaceConfig()
   const parallelCue = useSavedCue()
 
+  // The shell's banner has the error and the Retry. Say here why the page is empty.
+  if (isProjectListUnavailable(projects)) {
+    return (
+      <p data-slot="project-general-unavailable" className="text-[13px] text-muted-foreground">
+        The project details show when the project list is available.
+      </p>
+    )
+  }
   if (projects.isPending) {
     return (
       <p data-slot="project-general-loading" className="text-[13px] text-soft-foreground">
         Loading project…
-      </p>
-    )
-  }
-  // An unreadable registry is SAID, not skipped. Defense in depth rather than a path a user
-  // reaches today: `ProjectScopeRoute` keeps a scoped URL on "Loading…" while the registry query
-  // is unresolved, so this branch only renders where the gate is not in front of it. It belongs
-  // here anyway — on desktop the section cards are `md:hidden` (the left nav already lists them),
-  // so a silent `null` would leave the whole pane blank with no hint that anything went wrong.
-  if (projects.isError) {
-    return (
-      <p data-slot="project-general-error" className="text-[13px] text-danger">
-        Could not read the project registry — {projects.error.message}
       </p>
     )
   }

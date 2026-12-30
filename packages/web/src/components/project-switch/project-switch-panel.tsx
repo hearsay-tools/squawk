@@ -1,5 +1,6 @@
 import { ExternalLinkIcon } from 'lucide-react'
 import * as React from 'react'
+import { useLocation } from 'react-router'
 
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
@@ -8,12 +9,12 @@ import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { ReorderableProjects, type ProjectSort } from '@/components/project-switch/reorderable-projects'
-import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow } from '@/components/project-switch/switch-row'
-import { DiamondGlyph } from '@/components/station-bar/station-glyph'
+import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow, type SwitchStation } from '@/components/project-switch/switch-row'
+import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { getActiveHostId } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { allProjectsKnown, filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchHost, type SwitchProject } from '@/lib/project-switch-model'
-import { scopedSignal } from '@/lib/signal-scope'
+import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchAllProjects, type SwitchHost, type SwitchList, type SwitchProject } from '@/lib/project-switch-model'
+import { stationOfPathname, type StationId } from '@/lib/station-model'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +23,9 @@ const MANAGE_HOSTS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs
 
 const HEADING_CLASS = 'flex min-h-8 items-center gap-2 px-2 text-xs font-medium text-soft-foreground'
 const FOOTER_CLASS = 'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:h-tap'
+
+/** The open server's row before the registry answers. */
+const LOADING_ALL_PROJECTS: Omit<SwitchAllProjects, 'current'> = { hostId: null, hostLabel: '', open: true, signal: undefined, known: false }
 
 export interface ProjectSwitchPanelProps {
   /** The shell's projects, signals and hosts. Null until the registry answers. */
@@ -47,12 +51,13 @@ export interface ProjectSwitchPanelProps {
  */
 export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwitchProject, onReorder, atHost, onClose, className }: ProjectSwitchPanelProps) {
   const now = useNow(30_000)
+  const here = stationOfPathname(useLocation().pathname)
   const panel = React.useRef<HTMLDivElement>(null)
   const [query, setQuery] = React.useState('')
   const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId() }), [nav, currentProjectId])
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
-  const allProjects = matchesQuery('All projects', query)
-  const lead = list && [...list.needYou, ...list.hosts.flatMap((host) => host.projects)][0]?.key
+  const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
+  const leadHost = lead ? undefined : leadAllProjects(list?.hosts ?? [])
 
   React.useEffect(() => {
     if (!atHost) return
@@ -64,9 +69,9 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
     return () => cancelAnimationFrame(frame)
   }, [atHost])
 
-  const renderRow = (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => (
+  const renderRow = (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => (
     <SwitchRow
-      key={row.key} row={row} showHost={showHost} lead={row.key === lead} target={projectTarget(row.project.id)}
+      key={row.key} row={row} station={station} here={here} lead={row === lead} target={projectTarget(row.project.id)}
       now={now} sort={sort} onSwitchProject={onSwitchProject} onClose={onClose}
     />
   )
@@ -84,24 +89,24 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-2">
         {list?.needYou.length ? (
           <Group heading={<><DiamondGlyph className="text-semantic-amber" />Need you</>} label="Need you" slot="switch-need-you">
-            {list.needYou.map((row) => renderRow(row, true))}
+            {list.needYou.map((row) => renderRow(row, 'needs-you'))}
+          </Group>
+        ) : null}
+        {list?.results.length ? (
+          <Group heading={<><ResultGlyphs rows={list.results} />Unread results</>} label="Unread results" slot="switch-results">
+            {list.results.map((row) => renderRow(row, 'finished'))}
           </Group>
         ) : null}
         {list?.hosts.map((host) => (
           <Group key={host.id ?? 'local'} hostId={host.id} heading={<HostHeading host={host} />} label={host.label} slot="switch-host">
             {host.open
               ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
-              : host.projects.map((row) => renderRow(row, false))}
+              : host.projects.map((row) => renderRow(row))}
             {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
+            {host.allProjects ? <AllProjectsRow row={host.allProjects} here={here} showHost={(all?.hosts.length ?? 0) > 1} lead={host === leadHost} onClose={onClose} /> : null}
           </Group>
         ))}
-        {!list ? <p className="px-2 py-6 text-center text-sm text-muted-foreground">Loading projects…</p> : null}
-        {allProjects ? (
-          <div className="border-t border-border pt-1">
-            <AllProjectsRow signal={scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined} known={nav !== null && allProjectsKnown(nav, currentProjectId)} current={currentProjectId === null} lead={!lead} onClose={onClose} />
-          </div>
-        ) : null}
-        {list && !allProjects && list.needYou.length + list.hosts.length === 0 ? <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : null}
+        {list ? <NoMatch list={list} /> : <LoadingProjects here={here} query={query} current={currentProjectId === null} onClose={onClose} />}
         {nav?.hostsData?.warning ? <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">{nav.hostsData.warning}</p> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
@@ -113,6 +118,37 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
         <span aria-hidden="true" className="ms-auto px-2 text-xs text-soft-foreground max-md:hidden">↑ ↓ move · Enter open</span>
       </div>
     </div>
+  )
+}
+
+/** The marks of the outcomes in the group, as its rows draw them. */
+function ResultGlyphs({ rows }: { rows: readonly SwitchProject[] }) {
+  return (
+    <span className="flex items-center gap-1">
+      {rows.some(({ signal }) => signal?.failedUnread) ? <CrossGlyph className="text-semantic-red" /> : null}
+      {rows.some(({ signal }) => signal?.finishedUnread) ? <CheckGlyph className="text-semantic-green" /> : null}
+    </span>
+  )
+}
+
+/** Enter opens All projects only when no project matches: that of the open server before another. */
+function leadAllProjects(hosts: readonly SwitchHost[]): SwitchHost | undefined {
+  const found = hosts.filter((host) => host.allProjects)
+  return found.find((host) => host.open) ?? found[0]
+}
+
+function NoMatch({ list }: { list: SwitchList }) {
+  if (list.hosts.length > 0) return null
+  return <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
+}
+
+/** Before the registry answers, the open server's All projects is the one place to go. */
+function LoadingProjects({ here, query, current, onClose }: { here: StationId | null; query: string; current: boolean; onClose: () => void }) {
+  return (
+    <>
+      <p className="px-2 py-6 text-center text-sm text-muted-foreground">Loading projects…</p>
+      {matchesQuery('All projects', query) ? <AllProjectsRow row={{ ...LOADING_ALL_PROJECTS, current }} here={here} showHost={false} lead onClose={onClose} /> : null}
+    </>
   )
 }
 
@@ -140,7 +176,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
   nav: MobileProjectNav | null
   searching: boolean
   onReorder: ((ids: readonly string[]) => void) | undefined
-  renderRow: (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => React.ReactNode
+  renderRow: (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => React.ReactNode
 }) {
   const rows = React.useRef<HTMLDivElement>(null)
   const registry = nav?.projects
@@ -157,7 +193,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
         projects={projects} onReorder={write} list={rows}
         renderProject={(project: ProjectListEntry, sort) => {
           const row = host.projects.find((entry) => entry.project.id === project.id)
-          return row ? renderRow(row, false, sort) : null
+          return row ? renderRow(row, undefined, sort) : null
         }}
       />
     </div>

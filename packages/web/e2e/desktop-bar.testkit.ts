@@ -9,6 +9,8 @@ export const SWITCH_PANEL = '[data-slot="project-switch-panel"]'
 export const GROUND_BUTTON = `${BAR} [data-slot="ground-button"]`
 export const GROUND_MENU = '[role="menu"]:has([data-slot="ground-group"])'
 export const BAR_NEW_TASK = `${BAR} [data-bar-item="new-task"]`
+/** The same button in the top bar of a list screen, below `md`. */
+export const PHONE_NEW_TASK = '[data-slot="mobile-top-bar"] [data-bar-item="new-task"]'
 export const BAR_SEARCH = `${BAR} [data-slot="bar-search"]`
 /** New task opens here, beside the page. */
 export const NEW_TASK_PANEL = '[data-slot="new-task-panel"]'
@@ -21,8 +23,10 @@ export const station = (id: StationId) => `${BAR} [data-slot="station"][data-sta
 export const currentStation = (id: StationId) => `${station(id)}[aria-current="page"]`
 /** A page of the Ground menu, by the flat path of its page. The row exists while the menu is open. */
 export const groundItem = (path: string) => `${GROUND_MENU} [data-slot="ground-group"] a[href$="${path}"]`
-/** A project of the open switch panel. `host` is `local` for This server. */
-export const switchRow = (projectId: string, host = 'local') => `${SWITCH_PANEL} [data-slot="switch-project"][data-project-id="${projectId}"][data-host-id="${host}"]`
+/** A project under its host in the open switch panel. `host` is `local` for This server. */
+export const switchRow = (projectId: string, host = 'local') => `${SWITCH_PANEL} [data-slot="switch-host"] [data-slot="switch-project"][data-project-id="${projectId}"][data-host-id="${host}"]`
+/** All projects of a server in the open switch panel. */
+export const switchAllProjects = (host = 'local') => `${SWITCH_PANEL} [data-slot="switch-all-projects"][data-host-id="${host}"]`
 export const listRow = (runId: string) => `${TASK_LIST} [data-slot="task-row"][data-run-id="${runId}"]`
 
 const exists = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`

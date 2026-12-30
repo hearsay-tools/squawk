@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { clickStartTask } from './control-ready'
-import { BAR_NEW_TASK, NEW_TASK_PANEL as panel, waitForBar } from './desktop-bar.testkit'
+import { BAR_NEW_TASK, NEW_TASK_PANEL as panel, PHONE_NEW_TASK, waitForBar } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { openItemPanel, openSourceMenu, PANEL_PROMPT as prompt, waitForPanel as waitForPanelOf, waitForPanelPrompt } from './new-task-panel.testkit'
 import { pathShown } from './route-shown'
@@ -164,7 +164,7 @@ it('Escape in an open menu of the form closes only the menu', () => {
 function openAtWidth(width: number) {
   browser.setViewport(width, 640)
   browser.goto(`${baseUrl}${project}/finished`)
-  browser.click(width < 768 ? '[data-slot="new-task-inline"]' : BAR_NEW_TASK)
+  browser.click(width < 768 ? PHONE_NEW_TASK : BAR_NEW_TASK)
   promptFocused()
 }
 
@@ -214,7 +214,7 @@ it('Start scrolls into view above an overlay keyboard on a phone', () => {
 it.each([[1024, 768], [390, 844]])('at %i px it is a dialog over a page that is out of use', (width, height) => {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${settings.replace('/settings', '/finished')}`)
-  browser.click(width === 390 ? '[data-slot="new-task-inline"]' : BAR_NEW_TASK)
+  browser.click(width === 390 ? PHONE_NEW_TASK : BAR_NEW_TASK)
   promptFocused()
   const shown = waitForSettledSample(browser, `(() => {
     const panel = document.querySelector('${panel}'), box = panel.getBoundingClientRect(), main = document.querySelector('[data-slot="main"]');

@@ -41,7 +41,7 @@ const entry = (id: string) => ({
   source: 'local' as const,
   status: 'ok' as const,
 })
-const REGISTRY: ProjectsResponse = { bootProject: 'boot', projectsDir: '/work', projects: [entry('boot'), entry('other'), entry('third')] }
+const REGISTRY: ProjectsResponse = { bootProject: 'boot', projectsDir: '/work', projects: [entry('boot'), { ...entry('other'), forge: 'github' }, entry('third')] }
 
 const NAV = { projects: REGISTRY.projects, signals: new Map() }
 
@@ -168,6 +168,37 @@ describe('switch + controller', () => {
   )
 })
 
+describe('a switch from a station', () => {
+  beforeEach(() => {
+    localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: { projectId: 'other', pathname: '/p/other/skills' } }))
+  })
+  const all = () => document.querySelector('[data-slot="switch-all-projects"] a')?.getAttribute('href')
+
+  it.each([
+    ['/p/boot/needs-you', '/p/other/needs-you', '/p/third/needs-you', '/needs-you'],
+    ['/p/boot/working?tag=x', '/p/other/working', '/p/third/working', '/working'],
+    ['/p/boot/finished', '/p/other/finished', '/p/third/finished', '/finished'],
+    ['/finished', '/p/other/finished', '/p/third/finished', '/finished'],
+    // third has no GitHub, and All projects has no Intake.
+    ['/p/boot/github', '/p/other/github', '/p/third/needs-you', '/needs-you'],
+    ['/p/boot/github/issues/4', '/p/other/github', '/p/third/needs-you', '/needs-you'],
+  ])('from %s opens %s, %s and %s', (from, other, third, allProjects) => {
+    mount(from)
+    expect([href('other'), href('third'), all()]).toEqual([other, third, allProjects])
+  })
+
+  it.each(['/p/boot/tasks/a', '/p/boot/skills', '/p/boot/new'])('from %s opens the last page of the project, and Tower of All projects', (from) => {
+    mount(from)
+    expect([href('other'), all()]).toEqual(['/p/other/skills', '/needs-you'])
+  })
+
+  it('keeps the station from the palette too', async () => {
+    mount('/p/boot/working')
+    fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
+    await waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/p/other/working'))
+  })
+})
+
 describe('switch intent', () => {
   type Deferred = { resolve: () => void; reject: (error: unknown) => void }
   const pending = new Map<string, Deferred>()
@@ -191,15 +222,15 @@ describe('switch intent', () => {
     )
   })
 
-  it.each(['switch', 'palette'])('opens the project list from All projects on a phone via the %s', async (control) => {
+  it.each(['switch', 'palette'])('opens the task list, not the task, on a phone via the %s', async (control) => {
     viewport(false)
-    mount('/working')
+    mount('/p/boot/skills')
     expect(href('other')).toBe('/p/other/needs-you')
     fireEvent.click(control === 'switch' ? link('other') : screen.getByRole('button', { name: 'palette other' }))
     await waitFor(() => expect(at()).toBe('/p/other/needs-you'))
     expect(pending.has('b')).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(at()).toBe('/working')
+    expect(at()).toBe('/p/boot/skills')
   })
 
   it('keeps the filtered GitHub list and ordinary pages on a phone', () => {
@@ -208,7 +239,7 @@ describe('switch intent', () => {
       other: { ...remember('other', '/p/other/github/prs/9/changes'), search: '?filter=open', hash: '#diff' },
       third: remember('third', '/p/third/working'),
     }))
-    mount('/working')
+    mount('/p/boot/skills')
     expect(href('other')).toBe('/p/other/github/prs?filter=open')
     expect(href('third')).toBe('/p/third/working')
   })

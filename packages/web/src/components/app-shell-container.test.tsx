@@ -492,6 +492,7 @@ describe('shell wiring', () => {
   it('shows a runtime authentication incident in the global banner slot', async () => {
     serve({
       '/api/v1/health': HEALTH,
+      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
       '/api/v1/providers/status': {
         providers: [
           { provider: 'claude', status: 'disconnected', enabled: true },
@@ -794,7 +795,7 @@ describe('project switch wiring', () => {
     const { client } = renderShell('/p/shop/')
 
     await openSwitch()
-    await waitFor(() => expect(switchRow('cezar').textContent).toContain('1 unread result'))
+    await waitFor(() => expect(switchRow('cezar').textContent).toContain('1 finished result unread'))
 
     act(() => {
       client.setQueryData(workspaceQueryKeys.runsIndex, railIndex([{ ...done, seenAt: '2026-07-21T14:00:00.000Z' }]))

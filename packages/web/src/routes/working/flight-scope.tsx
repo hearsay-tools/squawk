@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { stageName } from './flight-model'
-import { DIAL, type ScopeLayout, type ScopeMark, type ScopeTask } from './scope-geometry'
-import { captionBox, scale, workerPoints } from './scope-decorations'
+import type { ScopeLayout, ScopeMark, ScopeTask } from './scope-geometry'
+import { captionBox, silentTimes, workerPoints } from './scope-decorations'
 import './flight-scope.css'
 
 export interface DialTask extends ScopeTask {
@@ -11,6 +11,8 @@ export interface DialTask extends ScopeTask {
   /** Last output with age, or Starting. Absent for a hold with no known output. */
   output?: string | undefined
   wait?: string | undefined
+  /** Time since the last output of a running task that has been silent for long. */
+  silent?: string | undefined
   workers: number
 }
 
@@ -28,31 +30,19 @@ const details = (task: DialTask) => [
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,
 ].filter(Boolean).join(' · ')
 
-const face = 186
-
-function unstagedSector(arc: number) {
-  const angle = arc * Math.PI / 360
-  const x = face * Math.sin(angle)
-  const y = -face * Math.cos(angle)
-  return `M0 0 L${-x} ${y} A${face} ${face} 0 0 1 ${x} ${y} Z`
-}
-
-function DialFace({ wedges }: Pick<ScopeProps['layout'], 'wedges'>) {
-  const unstaged = wedges.find(w => !w.stage)
+function DialFace({ size, rings }: Pick<ScopeProps['layout'], 'size' | 'rings'>) {
+  const half = size / 2
+  // Draw from the outside in: each ring surface covers the one around it.
+  const staged = rings.filter(ring => ring.stage)
+  const unstaged = rings.find(ring => !ring.stage)
   return <div className="flight-face" aria-hidden="true">
-    <svg viewBox="-200 -200 400 400" fill="none">
-      <circle r={face} fill="var(--dial-surface)" />
-      {unstaged && <path className="flight-unstaged" d={unstagedSector(unstaged.arc)} />}
-      {wedges.map(({ stage, start }) => (
-        <line key={stage ?? 'none'} y2={-face} transform={`rotate(${start})`} />
-      ))}
-      {[DIAL.recent, DIAL.five, DIAL.fifteen].map(r => <circle key={r} r={r} />)}
-      <circle r={DIAL.holding} stroke="var(--muted-foreground)" strokeDasharray="3 6" />
+    <svg viewBox={`${-half} ${-half} ${size} ${size}`} fill="none">
+      {staged.map(({ stage, edge }) => <circle key={stage} data-ring={stage} r={edge} />)}
+      {unstaged && <circle className="flight-unstaged" r={unstaged.edge} />}
     </svg>
-    <div className="flight-sweep-track"><span className="flight-sweep" /></div>
-    {wedges.map(({ stage }) => <span key={stage ?? 'none'} data-stage={stage ?? 'none'}>{stageName(stage)}</span>)}
-    {scale.map(({ text, y }) => (
-      <span className="flight-scale" key={text} style={{ top: `${50 + y * 100 / DIAL.size}%` }}>{text}</span>
+    <div className="flight-sweep-track" style={{ inset: half - staged[0]!.edge }}><span className="flight-sweep" /></div>
+    {rings.map(({ stage, name, label }) => (
+      <span key={name} data-stage={stage ?? 'none'} style={{ insetBlockStart: half + label.y }}>{name}</span>
     ))}
   </div>
 }
@@ -98,7 +88,8 @@ function useDecorations(layout: ScopeProps['layout'], selectedKey: ScopeProps['s
     measure()
     void document.fonts?.ready.then(measure)
   }, [task?.title, Boolean(caption)])
-  return { caption, titleRef, workers: workerPoints(layout, caption) }
+  const times = silentTimes(layout, caption)
+  return { caption, titleRef, times, workers: workerPoints(layout, caption, times) }
 }
 
 function offset(x: number, y: number): CSSProperties {
@@ -127,7 +118,7 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
   const [pointer, setPointer] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const marks = readingOrder(layout.marks)
-  const { caption, titleRef, workers } = useDecorations(layout, selectedKey)
+  const { caption, titleRef, times, workers } = useDecorations(layout, selectedKey)
   const hover = marks.some(mark => contains(mark, pointer)) ? pointer : null
   const active = hover ?? focus
   const hint = marks.find(mark => contains(mark, active))
@@ -151,15 +142,13 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
   }, [active, dismissed])
 
   return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial" style={{ width: layout.size }}>
-    <DialFace wedges={layout.wedges} />
-    {caption?.line && <svg aria-hidden="true" className="flight-leader" width={layout.size} height={layout.size}>
-      <line {...caption.line} transform={`translate(${layout.size / 2} ${layout.size / 2})`} />
-    </svg>}
+    <DialFace size={layout.size} rings={layout.rings} />
     {marks.map(mark => {
       const { members } = mark
       // Keep the focused DOM button with its member, even when it joins or leaves a group.
       const key = focus !== null && contains(mark, focus) ? focus : members[0]!.key
       const selected = members.find(task => task.key === selectedKey)
+      const time = times.get(key)
       return <button
         type="button" className="flight-target" data-slot="flight-mark" key={key} style={position(mark)}
         data-state={markState(members)} data-highlighted={contains(mark, hoveredKey) || contains(mark, hover)}
@@ -174,9 +163,15 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
         onMouseLeave={() => setPointer(null)}
         onClick={() => { setDismissed(true); onActivate(members.map(task => task.key)) }}
       >
-        <span aria-hidden="true" className="flight-point" data-unstaged={!members[0]!.stage && members.length === 1}>
+        {selected && caption?.line && <svg aria-hidden="true" className="flight-leader">
+          <line {...caption.line} transform={`translate(${-mark.x} ${-mark.y})`} />
+        </svg>}
+        <span aria-hidden="true" className="flight-point">
           {members.length > 1 && members.length}
         </span>
+        {time && <span data-slot="silent-time" aria-hidden="true" style={{
+          ...offset(time.x - mark.x, time.y - mark.y), inlineSize: time.width,
+        }}>{members[0]!.silent}</span>}
         {workers.get(key)?.map(({ x, y }, i) => (
           <span key={i} data-slot="worker-point" aria-hidden="true" style={offset(x - mark.x, y - mark.y)} />
         ))}
