@@ -39,16 +39,16 @@ beforeAll(async () => {
     const decision = (key, days) => ({ key, title: 'Fix the flaky address validator test', kind: 'Permission', since: since(days), askedAt: since(days) });
     const waiting = [decision('a', 14), decision('b', 6), decision('c', 2)];
     const base = { project: { id: 'parcel-pilot', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working',
-      counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0 }, host: null, onTower: false };
+      counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0, finishedUnread: 0 }, host: null, onTower: false };
     const failed = { counts: { needsYou: 0, inMotion: 9, failedUnread: 1, finishedUnread: 3 } };
     const states = {
       decisions: base,
       calm: { ...base, counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 0 }, decisions: [], elsewhere: null },
-      failed: { ...base, ...failed, decisions: [], elsewhere: { needsYou: 0, failedUnread: 1 } },
-      full: { ...base, ...failed, elsewhere: { needsYou: 2, failedUnread: 1 }, host: { name: 'night-owl', health: 'offline' } },
-      long: { ...base, ...failed, project: { id: 'x', name: 'a-project-with-a-name-that-does-not-fit-anywhere' }, elsewhere: { needsYou: 12, failedUnread: 11 },
+      failed: { ...base, ...failed, decisions: [], elsewhere: { needsYou: 0, failedUnread: 1, finishedUnread: 0 } },
+      full: { ...base, ...failed, elsewhere: { needsYou: 2, failedUnread: 1, finishedUnread: 4 }, host: { name: 'night-owl', health: 'offline' } },
+      long: { ...base, ...failed, project: { id: 'x', name: 'a-project-with-a-name-that-does-not-fit-anywhere' }, elsewhere: { needsYou: 12, failedUnread: 11, finishedUnread: 14 },
         counts: { needsYou: 0, inMotion: 128, failedUnread: 42, finishedUnread: 3 }, host: { name: 'a-host-with-a-long-name', health: 'degraded' } },
-      workspace: { ...base, project: null, items: workspaceNavItems(undefined), place: 'ground', elsewhere: { needsYou: 2, failedUnread: 0 } },
+      workspace: { ...base, project: null, items: workspaceNavItems(undefined), place: 'ground', elsewhere: { needsYou: 2, failedUnread: 0, finishedUnread: 0 } },
     };
     const view = new URLSearchParams(location.search).get('view');
     function Fixture() {
@@ -146,7 +146,7 @@ describe('the width of the bar', () => {
     expect(measure()).toEqual({
       drop: '', height: 48, misplaced: [], cut: [], scrolls: false, search: 280,
       stations: ['Tower3· 14d', 'In flight9', 'Hangar1', 'Intake'],
-      labels: ['ppparcel-pilot21elsewhere', 'night-owl offline', 'New task', 'Ground'],
+      labels: ['ppparcel-pilot214elsewhere', 'night-owl offline', 'New task', 'Ground'],
     })
   })
 

@@ -202,8 +202,8 @@ describe('the project switch', () => {
   })
 
   it.each([
-    [PROJECT, { needsYou: 1, failedUnread: 0 }, '1 task in other projects needs you', ['diamond']],
-    [WORKSPACE, { needsYou: 2, failedUnread: 1 }, '2 tasks on other hosts need you, 1 failed result unread on other hosts', ['diamond', 'cross']],
+    [PROJECT, { needsYou: 1, failedUnread: 0, finishedUnread: 0 }, '1 task in other projects needs you', ['diamond']],
+    [WORKSPACE, { needsYou: 2, failedUnread: 1, finishedUnread: 3 }, '2 tasks on other hosts need you, 1 failed, 3 finished results unread on other hosts', ['diamond', 'cross', 'check']],
   ] as const)('gives the elsewhere counts with their marks: %#', (base, elsewhere, name, glyphs) => {
     show({ elsewhere }, base)
     const chip = screen.getByRole('button', { name })
@@ -235,7 +235,7 @@ describe('the host chip', () => {
 describe('the controls', () => {
   it('ask for their panel, close the panel that is open, and say which control asked', () => {
     const onOpenPanel = vi.fn()
-    const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0 }, host: { name: 'alpha', health: 'offline' } } as const
+    const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0, finishedUnread: 0 }, host: { name: 'alpha', health: 'offline' } } as const
     const bar = show(props)
     const controls = ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']
     const press = () => { for (const name of controls) fireEvent.click(slot(name)!) }

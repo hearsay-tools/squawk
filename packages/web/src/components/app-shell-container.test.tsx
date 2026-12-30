@@ -794,7 +794,7 @@ describe('project switch wiring', () => {
     const { client } = renderShell('/p/shop/')
 
     await openSwitch()
-    await waitFor(() => expect(switchRow('cezar').textContent).toContain('1 unread result'))
+    await waitFor(() => expect(switchRow('cezar').textContent).toContain('1 finished result unread'))
 
     act(() => {
       client.setQueryData(workspaceQueryKeys.runsIndex, railIndex([{ ...done, seenAt: '2026-07-21T14:00:00.000Z' }]))

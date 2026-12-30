@@ -68,7 +68,7 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
     })
     const counts = (local?: number, beta?: number) => {
       const current = { ...directory, hostsData: { ...directory.hostsData!, hostSignals: summary(local, beta) } }
-      expect(elsewhereSignal(current, null)).toEqual({ needsYou: 3, failedUnread: 0 })
+      expect(elsewhereSignal(current, null)).toEqual({ needsYou: 3, failedUnread: 0, finishedUnread: 0 })
       return otherHostCounts(current, true)?.inFlight
     }
     expect(counts(1, 2)).toBe(3)

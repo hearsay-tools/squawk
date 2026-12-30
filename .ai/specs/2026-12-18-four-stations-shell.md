@@ -82,7 +82,7 @@ One row, 48 px, at 768 px and wider. From the left:
 | Part | Shows | Source |
 | --- | --- | --- |
 | Project switch | Initials mark and project name. Opens the panel of §4. | `SidebarProjectHeader` data |
-| Elsewhere chip | Part of the project switch. The diamond and the number of tasks that need the user in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')`: `needsYou` and the unread failed count. On **All projects**: the same counts of the other hosts only |
+| Elsewhere chip | Part of the project switch. The diamond and the number of tasks that need the user in every other project and connected host, the cross and the count of their unread failed results, the check and the count of their unread finished results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when all are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')`: `needsYou` and the unread failed and finished counts. On **All projects**: the same counts of the other hosts only |
 | Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
 | Host chip | The state and name of a host that is offline or degraded (table below). Absent when no host is. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 | Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
@@ -118,7 +118,7 @@ Host chip states, from `lib/host-state.ts`:
 - Each station's tooltip gives its plain name and its key (§9). The bar draws no key hints.
 - The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header (§6).
 - In the workspace scope the project switch reads **All projects**. The elsewhere chip counts only other hosts, because the stations already count every project of the open one, and is absent when the other hosts need nothing. The stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
-- The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label; a host chip loses its name and keeps its state dot. Every station name and every count stays at 768 px.
+- The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label; a host chip loses its name and keeps its state dot, and the elsewhere chip loses its finished count beside another count. Every station name and every other count stays at 768 px.
 
 ### 2. The edge line
 
@@ -165,14 +165,16 @@ No other word is reserved. The first mockup set's `vocabulary` screen lists cand
 A panel under the project switch, 600 px wide, opened by a click or `P`. It takes over what the rail does.
 
 - A search field filters projects and hosts. It has focus when the panel opens.
-- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result. Projects with a task that needs the user are first, the longest wait first. Projects with only an unread failed result follow, the oldest failure first. A project whose host does not send the time is last in its part. A row in this group names its host in its second line.
-- The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
+- The first group is **Need you**: the other projects with a task that needs the user, the longest wait first. A row opens the project's Tower.
+- The second group is **Unread results**: the other projects with an unread failed or finished result. Projects with a failure are first, the oldest failure first. Its heading has the cross, the check or both, for the outcomes in the group. A row opens the project's Hangar.
+- A project can be in both groups. A row there has only the counts of its group, and names its host in its second line. A project whose host does not send the time is last in its part.
+- Every project follows, grouped by host, also one that a group above lists. "This server" is first, then saved hosts in their order. A host header shows its state.
 - **All projects** is the last row. It is the workspace scope and shows the summed counts.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
-- Choosing a project goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
-- Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** group has its own order and no drag.
+- Choosing a project under its host goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
+- Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** and **Unread results** groups have their own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the control that opened the panel: the project name, the counts chip or the host chip. When that control is gone, focus goes to the project name.
 
@@ -286,9 +288,9 @@ The bar and the project switch show three facts that the server does not send to
 
 - **The projects of a host that is not connected.** The server saves the last project list it read from each saved host. While the host is not connected, `GET /hosts/projects` sends that list with the host's state. The state tells the cockpit that the list is not live, that its counts are unknown and that they are not in the elsewhere chip. The saved list survives a restart of the server. When the user removes the host, its saved list goes too. A missing or unreadable saved list gives an empty list and no error.
 - **The start of every wait that needs the user.** Each task that needs the user carries the time its wait began, for a permission and a review too. The age in the Tower pill and the order of the **Need you** group (§4) use this time. The Needs you page uses it in place of the start or finish time of the task.
-- **Times in the host signals.** For each project, the host signals carry the start of the longest wait and the time of the oldest unread failed result. The order of the **Need you** group needs both for a project on another host.
+- **Times in the host signals.** For each project, the host signals carry the start of the longest wait and the time of the oldest unread failed result. The order of the **Need you** and **Unread results** groups needs them for a project on another host.
 
-The times are optional fields. A remote host that does not send them still shows its projects and counts, and its projects sort last in their part of the **Need you** group (§4).
+The times are optional fields. A remote host that does not send them still shows its projects and counts, and its projects sort last in their part of the group (§4).
 
 ## Plan
 
@@ -348,7 +350,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D16 | Functions that only the sidebar has | Each gets one home in the new shell (§8). `sidebarMark` keeps its public name, so plugins do not change. |
 | D17 | Escape and bare keys | Escape never loses text or unsaved settings, and always has a target: Tower when there is no earlier station (§5). Bare keys are off while a menu, panel or dialog is open, except on the page beside the new-task panel. `J` and `K` start in the thread's task list only, because slice 1 does not change the station pages (§9). |
 | D18 | Which hosts the bar names | Only a host that is offline or degraded (table in §1). During a retry, it keeps the chip of the state before the try; the first connection and a paused host have none. |
-| D19 | Counts of other projects | On **All projects** the elsewhere chip counts other hosts only, so no task is counted twice in the bar. In the **Need you** group a wait comes before a failure (§4). The phone chip on a pushed screen counts tasks, as the elsewhere chip does (§7). |
+| D19 | Counts of other projects | On **All projects** the elsewhere chip counts other hosts only, so no task is counted twice in the bar. Waits and unread results have a group each (§4). The phone chip on a pushed screen counts tasks, as the elsewhere chip does (§7). |
 | D20 | Where a section list goes | The width of the page decides, at about 900 px, not the width of the window (§5). The pickers of the phone serve narrow pages too. |
 | D21 | The reading column | At 1440 px with the task list open, the reading column keeps 820 px beside the facts. Beside an open decision the text keeps 692 px ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). |
 | D22 | Parts of slice 1 | Seven parts, the phone before the desktop and the removal last (Plan). Each stays small enough to review. The bar is not drawn in a dev build first: the unit tests cover it before it is mounted. |
@@ -405,7 +407,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | No forge | Three stations, no gap; `4` does nothing | Unchanged |
 | A plugin item with `mobile: 'tab'` | Not a station; it is in the Ground menu | Unchanged |
 | A Ground page | **Ground** is marked; no station is underlined | As on a station other than Tower |
-| The workspace scope; no other host needs the user or has an unread failed result | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
+| The workspace scope; no other host needs the user or has an unread result | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
 | The workspace scope; two tasks on another connected host need the user | **All projects**; the elsewhere chip shows 2; no Intake | The line reads the workspace count |
 | A host is offline or degraded | The host chip shows between the stations and the search field | Unchanged |
 | Every host is connected, on its first connection, or paused | No host chip | Unchanged |
@@ -440,9 +442,9 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 
 | Case | Result |
 | --- | --- |
-| Three other projects: A waits for 5 minutes, B waits for 20 minutes, C has only an unread failed result from yesterday | The **Need you** group shows B, A, C |
+| Three other projects: A waits for 5 minutes, B waits for 20 minutes, C has only an unread failed result from yesterday | **Need you** shows B, A; **Unread results** shows C |
 | Two other projects have only an unread failed result | The project with the older failure is first |
-| Two other projects wait; the host of one does not send the start of its wait | The project with a known start is first; the other follows, before any project with only a failed result |
+| Two other projects wait; the host of one does not send the start of its wait | The project with a known start is first; the other follows |
 | The Tools check finds no agent CLI, or not the default runner | The **Tools** row of the Ground menu has the warning dot |
 | Escape on a Ground page while a field has focus | The page stays |
 | Escape on a Ground page while settings are unsaved | The page and the unsaved values stay; one notice says why |

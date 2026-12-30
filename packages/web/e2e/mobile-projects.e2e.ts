@@ -21,7 +21,7 @@ const sessionId = `e2e-mobile-projects-${process.pid}`
 const BAR = '[data-slot="mobile-top-bar"]'
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
 const ELSEWHERE = `${BAR} [data-slot="elsewhere-chip"]`
-const ELSEWHERE_WORDS = '1 task in other projects needs you, 1 failed result unread in other projects'
+const ELSEWHERE_WORDS = '1 task in other projects needs you, 1 failed, 1 finished results unread in other projects'
 
 let browser: AgentBrowser
 let baseUrl: string
@@ -101,11 +101,11 @@ describe('mobile top bar and project switch', () => {
       })()`) as { small: string[]; misplaced: string[]; chip: string; name: string; overflow: number }
       expect(bar).toMatchObject({ small: [], misplaced: [], name: 'boot' })
       // The counts, without the word "elsewhere".
-      expect(bar.chip).toBe('1 1')
+      expect(bar.chip).toBe('1 1 1')
       expect(bar.overflow).toBeLessThanOrEqual(0)
 
       openSwitchSheet(browser)
-      const row = (id: string) => `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${id}"]`
+      const row = (id: string) => `${SWITCH_SHEET} [data-slot="switch-host"] [data-slot="switch-project"][data-project-id="${id}"]`
       const sheet = waitForSettledSample(browser, `(() => {
         const root = document.querySelector(${JSON.stringify(SWITCH_SHEET)})
         const links = [...root.querySelectorAll('[data-slot="switch-link"]')]
@@ -118,12 +118,12 @@ describe('mobile top bar and project switch', () => {
           footerBottom: footer[0].getBoundingClientRect().bottom, viewport: innerHeight,
         }
       })()`) as { order: string[]; current: number; footer: string[]; small: string[]; footerBottom: number; viewport: number }
-      expect(sheet).toMatchObject({ order: [OTHER.id, projectId, 'all'], current: 1, footer: ['Add project', 'Manage hosts'], small: [] })
+      expect(sheet).toMatchObject({ order: [OTHER.id, OTHER.id, projectId, OTHER.id, 'all'], current: 1, footer: ['Add project', 'Manage hosts'], small: [] })
       expect(sheet.footerBottom).toBeLessThanOrEqual(sheet.viewport)
 
       const counts = browser.evaluate(`[...document.querySelectorAll('${row(OTHER.id)} [data-slot="elsewhere-counts"] > span')].map((el) => el.textContent + ' ' + getComputedStyle(el).color)`) as string[]
-      expect(counts.map((count) => count.split(' ')[0])).toEqual(['1', '1'])
-      expect(new Set(counts).size).toBe(2)
+      expect(counts.map((count) => count.split(' ')[0])).toEqual(['1', '1', '1'])
+      expect(new Set(counts).size).toBe(3)
 
       // Text on the sheet's own surfaces, the muted second line of the selected row included (#711).
       for (const [target, state] of [
@@ -131,7 +131,8 @@ describe('mobile top bar and project switch', () => {
         [`${row(projectId)} span.font-semibold.truncate`, 'current project name'],
         [`${row(projectId)} span.text-soft-foreground`, 'current project state'],
         [`${row(OTHER.id)} [data-slot="elsewhere-counts"] > span:first-child`, 'needs you count'],
-        [`${row(OTHER.id)} [data-slot="elsewhere-counts"] > span:last-child`, 'failed count'],
+        [`${row(OTHER.id)} [data-slot="elsewhere-counts"] > span:nth-child(2)`, 'failed count'],
+        [`${row(OTHER.id)} [data-slot="elsewhere-counts"] > span:last-child`, 'finished count'],
       ] as const) {
         const sample = browser.evaluate(contrastSampleExpression(target)) as ContrastSample
         expect(sample.ratio, `${variant.id} ${state} ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(4.5)

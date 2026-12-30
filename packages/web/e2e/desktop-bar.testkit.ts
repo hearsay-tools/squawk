@@ -21,8 +21,8 @@ export const station = (id: StationId) => `${BAR} [data-slot="station"][data-sta
 export const currentStation = (id: StationId) => `${station(id)}[aria-current="page"]`
 /** A page of the Ground menu, by the flat path of its page. The row exists while the menu is open. */
 export const groundItem = (path: string) => `${GROUND_MENU} [data-slot="ground-group"] a[href$="${path}"]`
-/** A project of the open switch panel. `host` is `local` for This server. */
-export const switchRow = (projectId: string, host = 'local') => `${SWITCH_PANEL} [data-slot="switch-project"][data-project-id="${projectId}"][data-host-id="${host}"]`
+/** A project under its host in the open switch panel. `host` is `local` for This server. */
+export const switchRow = (projectId: string, host = 'local') => `${SWITCH_PANEL} [data-slot="switch-host"] [data-slot="switch-project"][data-project-id="${projectId}"][data-host-id="${host}"]`
 export const listRow = (runId: string) => `${TASK_LIST} [data-slot="task-row"][data-run-id="${runId}"]`
 
 const exists = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`

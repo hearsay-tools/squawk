@@ -8,8 +8,8 @@ import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { ReorderableProjects, type ProjectSort } from '@/components/project-switch/reorderable-projects'
-import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow } from '@/components/project-switch/switch-row'
-import { DiamondGlyph } from '@/components/station-bar/station-glyph'
+import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow, type SwitchStation } from '@/components/project-switch/switch-row'
+import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { getActiveHostId } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { allProjectsKnown, filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchHost, type SwitchProject } from '@/lib/project-switch-model'
@@ -52,7 +52,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
   const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId() }), [nav, currentProjectId])
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
   const allProjects = matchesQuery('All projects', query)
-  const lead = list && [...list.needYou, ...list.hosts.flatMap((host) => host.projects)][0]?.key
+  const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
 
   React.useEffect(() => {
     if (!atHost) return
@@ -64,9 +64,9 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
     return () => cancelAnimationFrame(frame)
   }, [atHost])
 
-  const renderRow = (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => (
+  const renderRow = (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => (
     <SwitchRow
-      key={row.key} row={row} showHost={showHost} lead={row.key === lead} target={projectTarget(row.project.id)}
+      key={row.key} row={row} station={station} lead={row === lead} target={projectTarget(row.project.id)}
       now={now} sort={sort} onSwitchProject={onSwitchProject} onClose={onClose}
     />
   )
@@ -84,14 +84,19 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-2">
         {list?.needYou.length ? (
           <Group heading={<><DiamondGlyph className="text-semantic-amber" />Need you</>} label="Need you" slot="switch-need-you">
-            {list.needYou.map((row) => renderRow(row, true))}
+            {list.needYou.map((row) => renderRow(row, 'needs-you'))}
+          </Group>
+        ) : null}
+        {list?.results.length ? (
+          <Group heading={<><ResultGlyphs rows={list.results} />Unread results</>} label="Unread results" slot="switch-results">
+            {list.results.map((row) => renderRow(row, 'finished'))}
           </Group>
         ) : null}
         {list?.hosts.map((host) => (
           <Group key={host.id ?? 'local'} hostId={host.id} heading={<HostHeading host={host} />} label={host.label} slot="switch-host">
             {host.open
               ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
-              : host.projects.map((row) => renderRow(row, false))}
+              : host.projects.map((row) => renderRow(row))}
             {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
           </Group>
         ))}
@@ -101,7 +106,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
             <AllProjectsRow signal={scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined} known={nav !== null && allProjectsKnown(nav, currentProjectId)} current={currentProjectId === null} lead={!lead} onClose={onClose} />
           </div>
         ) : null}
-        {list && !allProjects && list.needYou.length + list.hosts.length === 0 ? <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : null}
+        {list && !allProjects && !lead && list.hosts.length === 0 ? <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : null}
         {nav?.hostsData?.warning ? <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">{nav.hostsData.warning}</p> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
@@ -113,6 +118,16 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
         <span aria-hidden="true" className="ms-auto px-2 text-xs text-soft-foreground max-md:hidden">↑ ↓ move · Enter open</span>
       </div>
     </div>
+  )
+}
+
+/** The marks of the outcomes in the group, as its rows draw them. */
+function ResultGlyphs({ rows }: { rows: readonly SwitchProject[] }) {
+  return (
+    <span className="flex items-center gap-1">
+      {rows.some(({ signal }) => signal?.failedUnread) ? <CrossGlyph className="text-semantic-red" /> : null}
+      {rows.some(({ signal }) => signal?.finishedUnread) ? <CheckGlyph className="text-semantic-green" /> : null}
+    </span>
   )
 }
 
@@ -140,7 +155,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
   nav: MobileProjectNav | null
   searching: boolean
   onReorder: ((ids: readonly string[]) => void) | undefined
-  renderRow: (row: SwitchProject, showHost: boolean, sort?: ProjectSort) => React.ReactNode
+  renderRow: (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => React.ReactNode
 }) {
   const rows = React.useRef<HTMLDivElement>(null)
   const registry = nav?.projects
@@ -157,7 +172,7 @@ function OpenProjects({ host, nav, searching, onReorder, renderRow }: {
         projects={projects} onReorder={write} list={rows}
         renderProject={(project: ProjectListEntry, sort) => {
           const row = host.projects.find((entry) => entry.project.id === project.id)
-          return row ? renderRow(row, false, sort) : null
+          return row ? renderRow(row, undefined, sort) : null
         }}
       />
     </div>

@@ -27,7 +27,8 @@ export function StationGlyph({ id }: { id: StationId }) {
 }
 
 /**
- * What other projects need, as the diamond and the cross with their counts. A zero is not drawn.
+ * What other projects need, as the diamond, the cross and the check with their counts. A zero is not drawn.
+ * The bar's last drop hides the finished results beside a count that asks for the user.
  * Decorative: the control around it names the counts with `elsewhereWords`.
  */
 export function ElsewhereCounts({ signal, className }: { signal: ElsewhereSignal; className?: string | undefined }) {
@@ -35,6 +36,7 @@ export function ElsewhereCounts({ signal, className }: { signal: ElsewhereSignal
     <span aria-hidden="true" data-slot="elsewhere-counts" className={cn('inline-flex shrink-0 items-center gap-2 font-mono text-xs font-semibold tabular-nums', className)}>
       {signal.needsYou > 0 ? <span className="inline-flex items-center gap-1.5 text-semantic-amber"><DiamondGlyph />{signal.needsYou}</span> : null}
       {signal.failedUnread > 0 ? <span className="inline-flex items-center gap-1 text-semantic-red"><CrossGlyph />{signal.failedUnread}</span> : null}
+      {signal.finishedUnread > 0 ? <span className={cn('inline-flex items-center gap-1 text-semantic-green', signal.needsYou + signal.failedUnread > 0 && 'group-data-[drop~=host]/bar:hidden')}><CheckGlyph />{signal.finishedUnread}</span> : null}
     </span>
   )
 }
