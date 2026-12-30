@@ -66,7 +66,8 @@ try {
   process.kill(parent.pid, 'SIGSTOP');
   await until(() => stat(parent.pid)[0] === 'T', 'parent must stop before child exits');
   process.kill(member, 'SIGKILL');
-  await until(() => stat(member)[0] === 'Z', 'child must become a zombie');
+  // The leader reads Z while its other threads still exit; num_threads (field 20) says when they are gone.
+  await until(() => { const fields = stat(member); return fields[0] === 'Z' && Number(fields[17]) <= 1; }, 'child must become a zombie with no other thread');
   assert.equal(Number(stat(member)[2]), member, 'zombie must stay in its own group');
 
   for (let i = 0; i < 2; i++) {
