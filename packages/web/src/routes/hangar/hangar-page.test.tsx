@@ -510,6 +510,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
     // The page has not read the second failure yet. It came at the same time as the first.
     patch('bad', undefined, { error: 'Failed again', resultId: 'second' })
+    button(action).focus()
     fireEvent.click(button(action))
     const reason = await screen.findByText(/Migrate the table: The task has a newer result\./)
     expect(reason.closest('[role="alert"]')).toBeTruthy()
@@ -519,6 +520,8 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     // It never tries the newer result by itself. The user has to open that one.
     expect(posts()).toHaveLength(1)
     await waitFor(() => expect(row('bad')?.textContent).toContain('Failed again'))
+    // The pressed button is gone with the old result.
+    expect(focused()).toBe('hangar-focus')
     fireEvent.click(row('bad'))
     await waitFor(() => expect(button(action).matches(':disabled')).toBe(false))
     fireEvent.click(button(action))

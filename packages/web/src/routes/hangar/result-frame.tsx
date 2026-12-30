@@ -56,9 +56,11 @@ function ResultText({ row, run }: { row: Result; run: ApiRun | undefined }) {
   return run ? <p>No summary.</p> : null
 }
 
-function GoneResult({ note, error, unreadable, marked, hasNext, onNext, setDetailStale }: {
+function GoneResult({ note, error, acted, unreadable, marked, hasNext, onNext, setDetailStale }: {
   note: string
   error: string | undefined
+  /** The user acted on this result here, so the control that had the focus can be gone. */
+  acted: boolean
   unreadable: boolean
   marked: boolean
   hasNext: boolean
@@ -76,7 +78,11 @@ function GoneResult({ note, error, unreadable, marked, hasNext, onNext, setDetai
   React.useLayoutEffect(() => {
     if (nothingToSay) goOn()
   }, [nothingToSay])
-  return <div role="status" data-slot="result-gone" className="mt-3 flex flex-col items-start gap-2 text-sm">
+  const root = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    if (acted && document.activeElement === document.body) root.current?.closest<HTMLElement>('[data-slot="hangar-focus"]')?.focus({ preventScroll: true })
+  }, [acted])
+  return <div ref={root} role="status" data-slot="result-gone" className="mt-3 flex flex-col items-start gap-2 text-sm">
     <p>{unreadable ? 'The project of this result could not be read.' : 'This result is no longer unread.'}</p>
     {error ? <p role="alert" className="text-xs text-semantic-red">{error}</p> : null}
     {note ? <>
@@ -112,7 +118,7 @@ function useResultDetail({ address, runId, version }: Result, enabled: boolean) 
 const formHeight = (failed: boolean) => failed ? 'min-h-[90px] md:min-h-[62px]' : 'min-h-[68px] md:min-h-[62px]'
 
 function FrameBody(props: ResultFrameProps) {
-  const { row, onSettled, onChanged, showCost } = props
+  const { row, onSettled, showCost } = props
   const { address, runId, version, title } = row
   const busy = useDecisionBusy()
   const offline = hostIsOffline(row)
@@ -122,10 +128,15 @@ function FrameBody(props: ResultFrameProps) {
   React.useLayoutEffect(store.hold, [store.hold])
   const [refusal, setRefusal] = React.useState<string>()
   const { run, expired, failed, reload } = useResultDetail(row, !props.gone && !offline)
+  const [acted, setActed] = React.useState(false)
+  const onChanged = () => {
+    setActed(true)
+    return props.onChanged()
+  }
   const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged })
   if (props.gone || expired) {
     if (busy) return null
-    return <GoneResult note={store.draft.text} error={refusal} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
+    return <GoneResult note={store.draft.text} error={refusal} acted={acted} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
       onNext={onSettled} setDetailStale={props.setDetailStale} />
   }
   const sent = () => {

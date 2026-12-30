@@ -336,6 +336,9 @@ describe('request validation bounds (#429)', () => {
       { results, scope: 'pinned' }, { results, filter: 'direct' }]) {
       expect((await postJson(path, body)).status).toBe(400);
     }
+    const twice = [{ id: shown, expectedResult: 'id:older' }, named(shown)];
+    expect(await (await postJson(path, { results: twice })).json()).toMatchObject({ archived: 0, ids: [], receipts: {}, skipped: [{ id: shown }] });
+    expect(store.getRun(shown)).toMatchObject({ archived: false, pinned: true });
     const response = await postJson(path, { results });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ archived: 1, ids: [shown], pinnedIds: [shown], receipts: { [shown]: expect.any(String) }, skipped: [{ id: unread }, { id: 'not-in-project' }] });

@@ -46,6 +46,18 @@ function archiveFields(run: RunRecord, archived: boolean, now: string, receipt?:
   return stageArchiveFields(run, archived, now, receipt);
 }
 
+/** The result each listed task was seen with. `ambiguous` holds a task listed with two different
+ *  ones: neither says what the user saw, so nothing is written for it. */
+function namedResults(results: ArchiveFinishedRequest['results']): { expected: Map<string, string> | undefined; ambiguous: ReadonlySet<string> } {
+  const expected = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const { id, expectedResult } of results ?? []) {
+    if ((expected.get(id) ?? expectedResult) !== expectedResult) ambiguous.add(id);
+    else expected.set(id, expectedResult);
+  }
+  return { expected: results && expected, ambiguous };
+}
+
 /** What the topic asks of the store; no import of `store.ts` values. */
 export interface ArchiveState {
   /** The open database; null for an unavailable or closed store. */
@@ -433,11 +445,11 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     results?: ArchiveFinishedRequest['results'],
   ): ArchiveFinishedResponse {
     let archived = 0;
-    const expected = results && new Map(results.map(({ id, expectedResult }) => [id, expectedResult]));
+    const { expected, ambiguous } = namedResults(results);
     const matchRecord = predicate
       ? (run: RunRecord) => predicate({ id: run.id, status: run.status, archived: run.archived, automationId: automationIdOf(run) })
       : undefined;
-    const picked = this.sweepCandidates(scope, predicate, matchRecord, expected && [...expected.keys()]);
+    const picked = this.sweepCandidates(scope, predicate, matchRecord, expected && [...expected.keys()].filter((id) => !ambiguous.has(id)));
     // Another process's runs are not this store's to archive (#779, plan step 3): they stay out.
     // A sweepable run is never a worker (`isSweepable`), so each is its own family.
     const writable = this.state.claimFamilies(picked.map(([id]) => id));
@@ -459,7 +471,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       const receipt = this.state.peek(run.id)?.archiveReceipt?.id;
       if (receipt) receipts[run.id] = receipt;
     }
-    const skipped = [...expected ?? []].flatMap(([id, result]) => ids.includes(id) ? [] : [{ id, reason: this.skipReason(id, result) }]);
+    const skipped = [...expected ?? []].flatMap(([id, result]) => ids.includes(id) ? [] : [{ id, reason: ambiguous.has(id) ? 'The request names two results of this task.' : this.skipReason(id, result) }]);
     return { archived, ids, pinnedIds, receipts, skipped };
   }
 

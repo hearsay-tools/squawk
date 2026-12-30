@@ -1,6 +1,7 @@
 import { observedResult } from '@open-mercato/cezar-contract/run-predicates';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { makeStepState, RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -214,5 +215,32 @@ describe('an action applies only to the result that the user saw (hearsay-tools/
       { id: 'missing', reason: 'The task is not there any more.' },
     ]);
     expect(store.getRun(newer)?.archived).toBe(false);
+  });
+
+  it.each([['old', 'new'], ['new', 'old'], ['old', 'new', 'new']])('writes nothing for a task listed with two results (%s, %s, %s), and archives the others', (...order) => {
+    const store = open();
+    const task = create(store), worker = create(store), other = create(store);
+    store.updateRun(worker, {
+      supervisorRunId: task,
+      delegation: {
+        role: 'worker', parentRunId: task, permissions: [],
+        workspace: { ownerRunId: worker, resourceId: randomUUID(), kind: 'owned-isolated', path: dataDir, branch: 'b', baselineSha: 'a'.repeat(40) },
+      },
+    });
+    finish(store, worker);
+    const seen: Record<string, string> = { old: finish(store, task) };
+    seen.new = finish(store, task);
+    const expectedResult = finish(store, other);
+    store.readFlags.setPinned(task, true);
+    for (const id of [task, other]) store.readFlags.setRead(id);
+    const before = structuredClone([store.getRun(task), store.getRun(worker)]);
+
+    const answer = store.archive.archiveFinished(undefined, undefined, [
+      ...order.map((name) => ({ id: task, expectedResult: seen[name]! })), { id: other, expectedResult }, { id: other, expectedResult },
+    ]);
+
+    expect(answer).toMatchObject({ archived: 1, ids: [other], pinnedIds: [], skipped: [{ id: task, reason: 'The request names two results of this task.' }] });
+    expect(Object.keys(answer.receipts)).toEqual([other]);
+    expect([store.getRun(task), store.getRun(worker)]).toEqual(before);
   });
 });
