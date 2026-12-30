@@ -95,7 +95,7 @@ import {
   startedRunPath,
   type DraftTaskSource as TaskSource,
 } from './new-task-form'
-import type { NewTaskParams } from './new-task-params'
+import { parseNewTaskParams, type NewTaskParams } from './new-task-params'
 import { failureText, isUnconfirmed, runRequest } from './new-task-request'
 import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task-plan'
 
@@ -105,7 +105,6 @@ import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task
  * the form body shows the data flow from draft to submit in one place.
  */
 
-type Navigate = ReturnType<typeof useNavigate>
 /** `byUser` is false for a change that the page makes by itself. */
 type DraftUpdate = (patch: Partial<NewTaskDraft>, byUser?: boolean) => void
 type ProviderStatusQuery = ReturnType<typeof useProviderStatus>
@@ -283,6 +282,7 @@ export function useNewTaskDraft(
   urlProjectId: string | undefined,
   /** The request that is on its way for this draft, from this form or an earlier one. */
   { running, emptied }: NewTaskContent,
+  replacingOpenForm: boolean,
 ) {
   const { id: draftProjectId, item, contentKey } = form
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
@@ -308,9 +308,10 @@ export function useNewTaskDraft(
       runningOnMount.current = false
     } else if (deepLink.skill !== '') {
       // The text stays, and its files with it. The link hides behind no earlier plan.
-      updateNewTaskContent(contentKey, { plan: null, error: null })
+      const { error } = readNewTaskContent(contentKey)
+      updateNewTaskContent(contentKey, { plan: null, error: replacingOpenForm && error?.unconfirmed ? error : null })
     }
-  }, [contentKey, deepLink])
+  }, [contentKey, deepLink, replacingOpenForm])
 
   useEffect(() => {
     clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
@@ -746,39 +747,33 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
 
-/**
- * The `/new?skill=&ref=` prefill: a link with a ref fills in the composer and shows one toast
- * once the pickers' data has loaded. It never starts a task.
- */
-export function useNewTaskDeepLink(input: {
-  deepLink: NewTaskParams
-  search: URLSearchParams
-  listUnchecked?: boolean
-  sourcesReady: boolean
-  skillList: readonly RunnerSkill[]
-  edits: RefObject<UserEdits>
-  used: RefObject<boolean>
-  update: DraftUpdate
-}) {
-  const navigate = useNavigate()
-  const [pending, setPending] = useState(() => input.deepLink.ref !== '' || input.deepLink.skillPath !== undefined)
-  useDeepLinkUrlCleanup(input.search, navigate)
-  usePrefillNotice({ pending, setPending, deepLink: input.deepLink, sourcesReady: input.sourcesReady, listUnchecked: input.listUnchecked, skillList: input.skillList, edits: input.edits, used: input.used, update: input.update })
+async function copyEarlierText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast('Earlier text copied.')
+  } catch {
+    toast('Could not copy the earlier text.', { tone: 'danger' })
+  }
 }
 
-/**
- * The deep-link params are captured ONCE (the route's `useState`), because this cleans them out
- * of the URL, so a reload opens the saved draft instead of prefilling again. (The router's own
- * search, not window.location — MemoryRouter under test never touches the window.)
- */
-function useDeepLinkUrlCleanup(search: URLSearchParams, navigate: Navigate) {
-  const deepLinkUrlCleaned = useRef(false)
-  useEffect(() => {
-    if (deepLinkUrlCleaned.current) return
-    deepLinkUrlCleaned.current = true
-    if (search.toString() !== '') void navigate('/new', { replace: true })
-    // mount-only: search is intentionally the initial URL, captured before the replace
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+/** A new query opens the form as a direct link would, even for the same query twice.
+ * Keep that form through the redirect to the clean URL, including its pending skill lookup. */
+export function usePageFormKey(id: FormDraft['id'], entry: string, search: URLSearchParams) {
+  const [lastLink, setLastLink] = useState(entry)
+  const key = search.size > 0 ? entry : lastLink
+  useLayoutEffect(() => {
+    if (key === lastLink) return
+    setLastLink(key)
+    // Before the new form claims the draft in its passive effect. Only the notice keeps the old text.
+    const { ref } = parseNewTaskParams(search, undefined)
+    const earlier = readDraft(id).text
+    if (ref !== '' && earlier !== '' && earlier !== ref) {
+      toast('The link replaced your draft text.', {
+        action: { label: 'Copy earlier text', onAction: () => void copyEarlierText(earlier) },
+      })
+    }
+  }, [id, key, lastLink, search])
+  return { key, replacing: key !== lastLink }
 }
 
 /** Whether the user has used the form since it opened. The automatic focus of the prompt is no use. */
@@ -800,10 +795,8 @@ const isFocusOutside = () => document.activeElement !== document.body && !docume
  * unless the user changed the text or chose a skill first.
  * Without a ref, the warning leaves the saved draft untouched.
  */
-function usePrefillNotice(input: {
-  pending: boolean
-  setPending: (pending: boolean) => void
-  listUnchecked?: boolean | undefined
+export function useNewTaskDeepLink(input: {
+  listUnchecked?: boolean
   deepLink: NewTaskParams
   sourcesReady: boolean
   skillList: readonly RunnerSkill[]
@@ -811,10 +804,11 @@ function usePrefillNotice(input: {
   used: RefObject<boolean>
   update: DraftUpdate
 }) {
-  const { pending, sourcesReady, deepLink } = input
+  const { sourcesReady, deepLink } = input
+  const pending = useRef(deepLink.ref !== '' || deepLink.skillPath !== undefined)
   useEffect(() => {
-    if (!pending || !sourcesReady) return
-    input.setPending(false)
+    if (!pending.current || !sourcesReady) return
+    pending.current = false
     const unknown =
       !input.listUnchecked && deepLink.skill !== '' && !sourceExists({ source: 'skill', ref: deepLink.skill,
         ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) }, input.skillList, [])
@@ -829,7 +823,7 @@ function usePrefillNotice(input: {
         '[data-slot="composer"] button[aria-label="Start task"], [data-slot="composer"] button[aria-label="Plan task"]',
       )
       ?.focus()
-  }, [pending, sourcesReady]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [deepLink, input, sourcesReady])
 }
 
 /** The one sentence every "providers are not ready" surface on this route shows. */
@@ -1117,6 +1111,7 @@ const FORM_CHANGED = 'Not started, because the form changed. Check it and start 
  * `usePromptTemplates`, whose late template must not go with a start that nobody saw it in.
  */
 export function useHeldStart(input: {
+  cancelledByLink: boolean
   form: FormDraft & { contentKey: string }
   surface: 'page' | 'panel'
   planFirst: boolean
@@ -1135,7 +1130,7 @@ export function useHeldStart(input: {
   const panel = useNewTaskPanelNavigation()
   const [held, setHeld] = useState<{ sent: SentTask; shown: string; checkedOut: string | undefined } | null>(null)
   /** Why the last held start did not go out. It stays while the user types on, until the next press. */
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(input.cancelledByLink ? FORM_CHANGED : null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
   // The default base, when no base branch is saved. Its first answer changes nothing that the user chose; another checkout does.
