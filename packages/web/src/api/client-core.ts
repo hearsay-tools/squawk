@@ -271,6 +271,16 @@ function unscoped(url: string): string {
 /** The per-request options `hc` takes, from this module's `ReadOptions`. */
 export const init = (opts?: ReadOptions) => ({ init: { ...defined({ signal: opts?.signal }) } })
 
+// Changes needs the HTTP status before the gateway reads a cloned 409 body.
+// Keep the typed route and the normal URL, credentials and error handling.
+export function changesReadInit(signal: AbortSignal, onHeaders: (status: number) => void) {
+  return {
+    init: { signal },
+    fetch: (input: string | URL | Request, options?: RequestInit) =>
+      fetchOrThrow(withApiBase(String(input)), options, undefined, 'cockpit', onHeaders),
+  }
+}
+
 /** The body of an answer. One that breaks off keeps its status, so a caller still knows whether the
  *  server refused. */
 async function readBody(res: ClientResponse<unknown, number, ResponseFormat>, label: string, hostId: string | undefined): Promise<string> {
@@ -357,10 +367,14 @@ export async function fetchOrThrow(
   init?: RequestInit,
   hostId?: string | undefined,
   channel: ApiTransportChannel = 'cockpit',
+  onHeaders?: (status: number) => void,
 ): Promise<Response> {
   try {
     const response = await performTransportFetch(url, { ...init, credentials: 'include' }, channel)
-    await observeGateway(url, response)
+    if (onHeaders) {
+      onHeaders(response.status)
+      await observeGateway(url, response, init?.signal ?? undefined)
+    } else await observeGateway(url, response)
     if (response.ok && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
     return response
   } catch (cause) {

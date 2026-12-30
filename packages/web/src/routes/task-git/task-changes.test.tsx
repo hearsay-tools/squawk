@@ -1,9 +1,14 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryKey } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { getHostConnectionSnapshot, resetHostConnectionForTests } from '@/api/host-connection'
+import { setApiTransport } from '@/api/transport'
+import * as live from '@/api/live-coordinator'
+import { getRunChanges } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import type { ApiRun, ChangesPayload, HealthResponse, ProjectsResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
@@ -138,17 +143,31 @@ function stubFetch(overrides: Record<string, () => Response> = {}): SentRequest[
 }
 
 function renderChangesRoute(prefix = '') {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
+  const client = createQueryClient()
+  client.setQueryDefaults(queryKeys.runs.detail('r1'), { retry: false })
+  const route = () => (
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`${prefix}/tasks/r1/changes`]}>
         <Routes>
           <Route path={`${prefix}/tasks/:id/changes`} element={<TaskChangesRoute />} />
         </Routes>
         <Toaster />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+  const view = render(route())
+  return async (queryKey: QueryKey = queryKeys.runs.changes('r1')) => {
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    // Observe the settled read even before Query's batched notification reaches React.
+    view.rerender(route())
+  }
 }
+
+const notesFile = () => waitFor(() => {
+  const file = document.querySelector<HTMLButtonElement>('[data-slot="tree-file"][data-path="notes.md"]')
+  if (!file) throw new Error('notes.md is missing from the changes tree')
+  return file
+})
 
 const toolbarAction = (id: string) =>
   document.querySelector(`[data-slot="git-toolbar"] [data-action="${id}"]`) as HTMLButtonElement | null
@@ -747,6 +766,108 @@ describe('Changes tab action and file outcomes', () => {
     } else expect(screen.queryByRole('button', { name: 'Open in default app' })).toBeNull()
   })
 
+  it('keeps the open diff, scroll and keyboard focus through a failed refresh, then shows fresh changes', async () => {
+    let offline = false
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => {
+        if (offline) throw new TypeError('Failed to fetch')
+        return jsonResponse(CHANGES)
+      },
+    })
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    const tree = document.querySelector<HTMLElement>('[data-slot="changes-tree-pane"]')!
+    tree.scrollTop = 42
+    file.focus()
+    offline = true
+    await refresh()
+    expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2)
+    expect(document.activeElement).toBe(file)
+    expect(document.querySelector('[data-slot="changes-tree-pane"]')?.scrollTop).toBe(42)
+
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
+    await refresh(queryKeys.runs.all)
+    await screen.findByRole('heading', { name: 'No changes yet' })
+  })
+
+  it.each([
+    ['interrupted 200', () => {
+      const response = jsonResponse(CHANGES)
+      vi.spyOn(response, 'text').mockRejectedValue(new TypeError('connection closed'))
+      return response
+    }],
+    ['paused gateway', () => jsonResponse({ code: 'host-paused', error: 'paused' }, 409)],
+    ['host identity change', () => jsonResponse({ code: 'host-identity-changed', error: 'changed' }, 409)],
+  ] as const)('keeps the focused file during a refresh with %s', async (_, response) => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    file.focus()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': response })
+    await refresh()
+    expect(file.isConnected).toBe(true)
+    expect(document.activeElement).toBe(file)
+  })
+
+  it.each([
+    ['malformed 200', () => new Response('not JSON')],
+    ['forbidden', () => jsonResponse({ code: 'host-paused', error: 'forbidden' }, 403)],
+  ] as const)('does not mask a completed %s response with cached changes', async (_, response) => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    await notesFile()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': response })
+    await refresh()
+    await screen.findByRole('heading', { name: 'Could not load the changes' })
+  })
+
+  it('keeps the diff through a run outage but respects a deleted task until a successful read', async () => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    const file = await notesFile()
+    const key = queryKeys.runs.detail('r1')
+    const down = { 'GET /api/v1/runs/r1': () => jsonResponse({ error: 'Unavailable' }, 503) }
+    stubFetch(down)
+    await refresh(key)
+    expect(file.isConnected).toBe(true)
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse({ error: 'deleted' }, 404) })
+    await refresh(key)
+    await screen.findByText('Task not found')
+    stubFetch(down)
+    await refresh(key)
+    expect(screen.getByText('Task not found')).toBeTruthy()
+    stubFetch()
+    await refresh(key)
+    await notesFile()
+  })
+
+  it('keeps a refusal through an outage and permits a fresh diff on recovery', async () => {
+    stubFetch()
+    const refresh = renderChangesRoute()
+    await notesFile()
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+    })
+    await refresh()
+    await screen.findByRole('heading', { name: 'No changes to show' })
+    expect(document.querySelector('[data-slot="diff-file"]')).toBeNull()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => { throw new TypeError('Failed to fetch') } })
+    await refresh()
+    expect(screen.getByRole('heading', { name: 'No changes to show' })).toBeTruthy()
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    stubFetch()
+    await refresh()
+    await notesFile()
+    expect(toolbarAction('push')?.disabled).toBe(false)
+  })
+
+  it('reports an outage on the first changes read', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => { throw new TypeError('Failed to fetch') } })
+    renderChangesRoute()
+    await screen.findByRole('heading', { name: 'Could not load the changes' })
+  })
+
   it('distinguishes an unavailable changes service from a worktree refusal', async () => {
     stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Cannot read changes' }, 403) })
     renderChangesRoute()
@@ -987,6 +1108,266 @@ describe('ChangesPane', () => {
     view.unmount()
     expect(revealRef.current).toBeNull()
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  function captureChangesPolls() {
+    type Poll = NonNullable<live.LiveHandlers['value']>
+    const polls: Poll[] = []
+    const subscribe = vi.spyOn(live, 'subscribeLive').mockImplementation((demand, handlers) => {
+      if (demand.kind === 'read' && demand.path.endsWith('/r1/changes') && handlers.value) polls.push(handlers.value)
+      return Object.assign(() => {}, { rotateChanges: (poll: Poll) => { polls.push(poll) } })
+    })
+    return { subscribe, current: () => polls.at(-1)! }
+  }
+
+  function stalledChanges(status = 200) {
+    const response = jsonResponse(CHANGES, status)
+    let finish!: (body: string) => void
+    const body = new Promise<string>(resolve => { finish = resolve })
+    const text = vi.spyOn(response, 'text').mockReturnValue(body)
+    const clone = jsonResponse({}, status)
+    vi.spyOn(clone, 'text').mockReturnValue(body)
+    vi.spyOn(response, 'clone').mockReturnValue(clone)
+    return { response, finish, text }
+  }
+
+  it.each([false, true])('bounds a stalled Changes body and recovers only from a new poll (warm: %s)', async warm => {
+    const client = createQueryClient()
+    const queryKey = queryKeys.runs.changes('r1')
+    const { subscribe, current } = captureChangesPolls()
+    const { response, finish, text } = stalledChanges()
+    if (warm) client.setQueryData(queryKey, CHANGES)
+    const requests = stubFetch({ 'GET /api/v1/runs/r1/changes': () => response })
+    vi.useFakeTimers()
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(9999) })
+      expect(text).toHaveBeenCalledOnce()
+      const old = current()
+      const empty = { ...CHANGES, files: [] }
+      const file = document.querySelector<HTMLElement>('[data-slot="tree-file"]')
+      if (warm) { expect(file).toBeTruthy(); file!.focus() }
+      await act(async () => { old(empty) })
+      expect(client.getQueryState(queryKey)?.fetchStatus).toBe('fetching')
+      await act(async () => { await vi.advanceTimersByTimeAsync(2) })
+      expect(client.getQueryState(queryKey)).toMatchObject({ fetchStatus: 'idle', status: 'error' })
+      await act(async () => { old(empty) })
+      if (warm) expect(document.activeElement).toBe(file)
+      else expect(screen.getByText('Could not load the changes')).toBeTruthy()
+      await act(async () => { current()(CHANGES); await vi.advanceTimersByTimeAsync(1) })
+      expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2)
+      await act(async () => { finish(JSON.stringify(empty)); await vi.advanceTimersByTimeAsync(1) })
+      expect(client.getQueryData(queryKey)).toEqual(CHANGES)
+      expect(requests.filter(req => req.path.endsWith('/changes'))).toHaveLength(1)
+    } finally { vi.useRealTimers(); subscribe.mockRestore() }
+  })
+
+  it.each([403, 409, 502])('preserves HTTP %i on timeout and ignores late gateway state', async status => {
+    initHostContext({ pathname: '/h/remote-1' })
+    const { response, finish } = stalledChanges(status)
+    let stalled = true
+    const restore = setApiTransport(async () => stalled ? response : jsonResponse(CHANGES))
+    vi.useFakeTimers()
+    try {
+      const read = getRunChanges('r1').catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([read, 'pending'])).toMatchObject({ status })
+      stalled = false
+      await expect(getRunChanges('r1')).resolves.toEqual(CHANGES)
+      expect(vi.getTimerCount()).toBe(0)
+      finish(JSON.stringify({ code: 'host-paused', error: 'paused' }))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(getHostConnectionSnapshot().offline).toBe(false)
+    } finally {
+      vi.useRealTimers()
+      restore()
+      resetHostConnectionForTests()
+      resetHostContextForTests()
+    }
+  })
+
+  it('bounds missing headers and distinguishes caller cancellation even when transport ignores abort', async () => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const restore = setApiTransport((_url, init) => {
+      signals.push(init!.signal!)
+      return new Promise<Response>(() => {})
+    })
+    try {
+      const caller = new AbortController()
+      const read = () => getRunChanges('r1', { signal: caller.signal }).catch((error: unknown) => error)
+      const timeout = read()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([timeout, 'pending'])).toMatchObject({ status: 0 })
+      expect(signals[0]?.aborted).toBe(true)
+      expect(caller.signal.aborted).toBe(false)
+      const cancelled = read()
+      caller.abort(new Error('view closed'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await Promise.race([cancelled, 'pending'])).toBe(caller.signal.reason)
+      expect(signals[1]?.aborted).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+      await expect(read()).resolves.toBe(caller.signal.reason)
+      expect(signals).toHaveLength(2)
+    } finally { restore(); vi.useRealTimers() }
+  })
+
+  it('discards delayed Changes polls across denials, cancellation, recovery and query replacement', async () => {
+    const client = createQueryClient()
+    const key = queryKeys.runs.changes('r1')
+    const { subscribe, current } = captureChangesPolls()
+    const stale = { ...CHANGES, files: [] }
+    try {
+      stubFetch()
+      const view = render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await notesFile()
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'reclaimed' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+      })
+      const refresh = () => client.invalidateQueries({ queryKey: key })
+      const before = current()
+      await act(refresh)
+      await screen.findByText('reclaimed')
+      await act(async () => { before(stale) })
+      expect(screen.getByText('reclaimed')).toBeTruthy()
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const first = current()
+      await act(refresh)
+      await act(async () => { first(stale) })
+      expect(screen.getByText('reclaimed')).toBeTruthy()
+      const second = current()
+      await act(async () => { second(CHANGES) })
+      await notesFile()
+      stubFetch()
+      await act(refresh)
+      await act(async () => { second(stale) })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const pending = current()
+      await act(async () => {
+        const read = refresh()
+        pending(stale)
+        await client.cancelQueries({ queryKey: key })
+        await read
+        pending(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const paused = current()
+      const query = client.getQueryCache().find({ queryKey: key })!
+      await act(async () => {
+        query.setState({ fetchStatus: 'paused' })
+        paused(stale)
+        expect(query.state.fetchStatus).toBe('paused')
+        query.setState({ fetchStatus: 'idle' })
+        paused(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const removed = current()
+      await act(async () => {
+        client.removeQueries({ queryKey: key })
+        client.setQueryData(key, CHANGES)
+        removed(stale)
+      })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+      const last = current()
+      view.unmount()
+      await act(async () => { last(stale) })
+      expect(client.getQueryData(key)).toEqual(CHANGES)
+    } finally { subscribe.mockRestore() }
+  })
+
+  it('restores a refused active diff only after a successful full live read', async () => {
+    const client = createQueryClient()
+    const key = queryKeys.runs.changes('r1')
+    const { subscribe, current } = captureChangesPolls()
+    try {
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'temporary refusal' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+      })
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await screen.findByText('temporary refusal')
+      const poll = current()
+      await act(async () => { client.setQueryData(key, CHANGES) })
+      await act(async () => { poll(CHANGES, 'offline') })
+      await act(async () => { poll(undefined) })
+      await act(async () => { poll({ stat: CHANGES.stat }) })
+      expect(screen.getByText('temporary refusal')).toBeTruthy()
+      await act(async () => { poll(CHANGES) })
+      await notesFile()
+      expect(screen.queryByText('temporary refusal')).toBeNull()
+    } finally {
+      subscribe.mockRestore()
+    }
+  })
+
+  it('honors a refusal read while closed through a later outage and an offline reset until a fresh read', async () => {
+    const client = createQueryClient()
+    const queryKey = queryKeys.runs.changes('r1')
+    const read = () => client.fetchQuery({ queryKey, queryFn: () => getRunChanges('r1'), staleTime: 0, retry: false })
+    stubFetch()
+    await read()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'reclaimed' }, 409) })
+    await expect(read()).rejects.toMatchObject({ status: 409 })
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Offline' }, 503),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+    })
+    await expect(read()).rejects.toMatchObject({ status: 503 })
+    const pane = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ChangesView run={RUN} /></MemoryRouter>
+      </QueryClientProvider>
+    )
+    const view = render(pane())
+    await screen.findByRole('heading', { name: 'No changes to show' })
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    // Host disconnection clears the error without a successful response.
+    client.getQueryCache().find({ queryKey })?.setState({ status: 'success', error: null, fetchStatus: 'idle' })
+    view.rerender(pane())
+    expect(screen.getByText('reclaimed')).toBeTruthy()
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    stubFetch()
+    await act(async () => { await client.invalidateQueries({ queryKey }) })
+    await notesFile()
+    expect(toolbarAction('push')?.disabled).toBe(false)
+  })
+
+  it('does not carry a refusal to another task or revive the refused diff on remount', async () => {
+    const client = createQueryClient()
+    client.setQueryData(queryKeys.runs.changes('r1'), CHANGES)
+    client.setQueryData(queryKeys.runs.changes('r2'), CHANGES)
+    const pane = (id: string) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ChangesPane key={id} run={{ ...RUN, id }} /></MemoryRouter>
+      </QueryClientProvider>
+    )
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Access denied' }, 403) })
+    const view = render(pane('r1'))
+    await screen.findByText('Access denied')
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'Offline' }, 503),
+      'GET /api/v1/runs/r2/changes': () => jsonResponse({ error: 'Offline' }, 503),
+    })
+    view.rerender(pane('r2'))
+    await waitFor(() => expect(client.getQueryState(queryKeys.runs.changes('r2'))?.status).toBe('error'))
+    await notesFile()
+    view.rerender(pane('r1'))
+    await waitFor(() => expect(client.getQueryState(queryKeys.runs.changes('r1'))?.error?.message).toContain('Offline'))
+    view.rerender(pane('r1'))
+    expect(screen.getByText('Access denied')).toBeTruthy()
   })
 
   it('shows the 409 and empty states in the pane too', async () => {

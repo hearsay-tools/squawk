@@ -339,37 +339,54 @@ export function createLiveCoordinator() {
       }
       ++epoch; start()
     },
-    subscribe(input: LiveDemand, handlers: LiveHandlers) {
+    subscribe(input: LiveDemand, initial: LiveHandlers) {
       const demand = canonical(liveDemandSchema.parse(input))
-      const id = String(++nextId)
-      const entry: Subscription = {
-        id, demand, handlers, bootAlias: input.kind === 'run' && input.projectId === 'default', recovering: false, released: false,
-        awaitingAnswer: demand.kind === 'topic',
-        frame(frame) {
-          if (entry.released || entry.recovering || !active || restoration) return
-          if (isRunFrame(frame) && entry.demand.kind === 'run') {
-            if (frame.projectId !== entry.demand.projectId || frame.runId !== entry.demand.runId) return
-            if (frame.type === 'event' && frame.event.seq <= entry.demand.afterSeq) return
-            handlers.frame?.(frame)
-            if (frame.type === 'snapshot') post({ type: 'ack-snapshot', id })
-            else if (frame.type === 'event') {
-              entry.demand.afterSeq = frame.event.seq
-              post({ type: 'ack', id, seq: frame.event.seq })
-            }
-          } else if ('type' in frame && (frame.type === 'reset' || frame.type === 'error')) {
-            void recover(entry, frame.error)
-          } else handlers.frame?.(frame)
-        },
-        value: (value, error) => { if (!entry.released && active && !restoration) handlers.value?.(value, error) },
-        reset: (reason, signal) => recover(entry, reason, signal),
+      const createEntry = (handlers: LiveHandlers) => {
+        const id = String(++nextId)
+        const entry: Subscription = {
+          id, demand, handlers, bootAlias: input.kind === 'run' && input.projectId === 'default', recovering: false, released: false,
+          awaitingAnswer: demand.kind === 'topic',
+          frame(frame) {
+            if (entry.released || entry.recovering || !active || restoration) return
+            if (isRunFrame(frame) && entry.demand.kind === 'run') {
+              if (frame.projectId !== entry.demand.projectId || frame.runId !== entry.demand.runId) return
+              if (frame.type === 'event' && frame.event.seq <= entry.demand.afterSeq) return
+              handlers.frame?.(frame)
+              if (frame.type === 'snapshot') post({ type: 'ack-snapshot', id })
+              else if (frame.type === 'event') {
+                entry.demand.afterSeq = frame.event.seq
+                post({ type: 'ack', id, seq: frame.event.seq })
+              }
+            } else if ('type' in frame && (frame.type === 'reset' || frame.type === 'error')) {
+              void recover(entry, frame.error)
+            } else handlers.frame?.(frame)
+          },
+          value: (value, error) => { if (!entry.released && active && !restoration) handlers.value?.(value, error) },
+          reset: (reason, signal) => recover(entry, reason, signal),
+        }
+        subscriptions.set(id, entry)
+        return entry
       }
-      subscriptions.set(id, entry); ++epoch; watch(); start()
-      return () => {
-        if (entry.released) return
-        entry.released = true; entry.recovery?.abort(); subscriptions.delete(id); ++epoch
+      let current = createEntry(initial)
+      ++epoch; watch(); start()
+      const retire = () => {
+        current.released = true; current.recovery?.abort(); subscriptions.delete(current.id)
+      }
+      const release = () => {
+        if (current.released) return
+        retire(); ++epoch
         if (subscriptions.size) { sync(); return }
         stop(); unwatch()
       }
+      // A local Changes read fences just this consumer. Replace the object too:
+      // finite cycles hold it directly. Keep the path, timer and run epoch intact.
+      release.rotateChanges = (value: NonNullable<LiveHandlers['value']>) => {
+        if (disposed || current.released || demand.kind !== 'read' || !/^[^?]+\/changes(?:\?|$)/.test(demand.path)) return
+        retire()
+        current = createEntry({ ...initial, value })
+        sync()
+      }
+      return release
     },
     /** A user asked for fresh data (pull to refresh): refresh the live reads (a GitHub list, for
      *  one), then reopen a closed event stream, or else run the non-periodic reconcile. A reopened

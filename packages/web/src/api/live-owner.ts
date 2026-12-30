@@ -213,6 +213,17 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
       retryLane(kind, () => { lane.retry = setTimeout(() => { lane.retry = undefined; startLane(kind) }, 1_500) })
     })
   }
+  const readers = (path: string) => held('read').filter(({ entry }) => entry.demand.kind === 'read' && entry.demand.path === path)
+  // IDs are local to a port. Retain the start set across unrelated epoch changes,
+  // but never send a pre-refusal snapshot to a new or reconnected Changes reader.
+  const recipients = (path: string) => {
+    if (!/^[^?]+\/changes(?:\?|$)/.test(path)) return () => readers(path)
+    const started = readers(path)
+    return () => started.filter(({ doc, entry }) => {
+      const current = doc.entries.get(entry.id)
+      return documents.has(doc) && current && !current.paused && current.demand.kind === 'read' && current.demand.path === path
+    })
+  }
   const refreshRead = (path: string, job: ReadJob) => {
     clearTimeout(job.timer); job.timer = undefined
     const revision = ++job.revision
@@ -220,9 +231,10 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
     clearTimeout(job.deadline)
     const controller = job.controller
     const deadline = job.deadline = setTimeout(() => controller.abort(), 10_000)
+    const eligible = recipients(path)
     void deps.read(path, job.controller.signal).then(value => {
       if (reads.get(path) !== job || revision !== job.revision) return
-      for (const { doc, entry } of held('read')) if (entry.demand.kind === 'read' && entry.demand.path === path) {
+      for (const { doc, entry } of eligible()) {
         send(doc, { type: 'value', version: LIVE_PROTOCOL, epoch: doc.epoch, id: entry.id, ...value })
       }
     }).catch(failure).finally(() => {
