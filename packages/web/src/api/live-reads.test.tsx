@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
+import { createLiveOwner, type LivePort } from './live-owner'
 import { LIVE_PROTOCOL } from './live-protocol'
 import { configureLiveSession, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
 import { useLiveRead } from './live-reads'
@@ -157,9 +158,76 @@ it('drops a finite Commits poll that began before a new local read, then takes t
   expect(shown()).toContain('final')
 
   await flush(5_000)
-  expect(answers).toHaveLength(4)
-  answers[3]!(commits('next poll'))
+  answers[3]!(commits('dropped: one answer after a read may be older'))
+  await flush(5_000)
+  expect(answers).toHaveLength(5)
+  answers[4]!(commits('next poll'))
   await flush()
+  expect(shown()).toContain('next poll')
+})
+
+/** The real worker owner behind a page that can be busy: its answers then queue, as in a browser. */
+function realWorker() {
+  const server = { value: commits('before'), polls: 0 }
+  const owner = createLiveOwner({
+    stream: () => new Promise(() => {}),
+    topic: () => () => {},
+    read: async () => { server.polls += 1; return { value: server.value } },
+  })
+  const page = { busy: false, queue: [] as unknown[], deliver: (_: unknown) => {} }
+  const deliverQueue = () => { for (const data of page.queue.splice(0)) page.deliver(data) }
+  vi.stubGlobal('SharedWorker', class {
+    port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (data: unknown) => void; start(): void; close(): void }
+    constructor() {
+      const inside: LivePort = {
+        onmessage: null, onmessageerror: null, start() {}, close() {},
+        postMessage: (data) => { page.queue.push(data); if (!page.busy) queueMicrotask(deliverQueue) },
+      }
+      this.port = { onmessage: null, start() {}, close() {}, postMessage: data => inside.onmessage?.({ data }) }
+      page.deliver = data => this.port.onmessage?.({ data })
+      queueMicrotask(() => owner.attach(inside))
+    }
+    addEventListener() {}
+  })
+  onTestFinished(() => owner.dispose())
+  return { server, page, deliverQueue }
+}
+
+it.each(['during', 'after'])('drops every old answer that queued in a busy page, delivered %s the new local read', async (moment) => {
+  const { server, page, deliverQueue } = realWorker()
+  configureLiveSession({ bootProject: 'boot', apiBase: '' })
+  let release = () => {}
+  let hold = false
+  setApiTransport(async () => {
+    const answer = Response.json(server.value)
+    if (hold) await new Promise<void>(resolve => { release = resolve })
+    return answer
+  })
+  renderHook(() => useRunCommits('r1', true), { wrapper })
+  await flush()
+  await flush(10_000)
+  expect(server.polls).toBe(2)
+
+  page.busy = true
+  server.value = commits('old poll')
+  await flush(10_000)
+  expect(server.polls).toBe(4)
+  expect(page.queue.filter(message => (message as { type: string }).type === 'value')).toHaveLength(2)
+
+  server.value = commits('final')
+  hold = true
+  act(() => { void client.invalidateQueries({ queryKey: queryKeys.runs.commits('r1') }) })
+  await flush()
+  if (moment === 'after') { release(); await flush() }
+  page.busy = false
+  act(deliverQueue)
+  await flush()
+  release()
+  await flush()
+  expect(shown()).toContain('final')
+
+  server.value = commits('next poll')
+  await flush(10_000) // the first poll may be older, the second is not
   expect(shown()).toContain('next poll')
 })
 

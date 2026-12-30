@@ -40,11 +40,11 @@ const lastEpoch = (worker: Worker) => (worker.port.postMessage.mock.calls.at(-1)
 
 describe('document live demand', () => {
   const changes = { kind: 'read', path: '/api/v1/p/boot/runs/one/changes', intervalMs: 1000 } as const
-  it('retires only the Changes id, including across suspension and session replacement', async () => {
+  it.each(['changes', 'commits'])('retires only the %s id, including across suspension and session replacement', async (tab) => {
     coordinator.configure(local)
     const value = vi.fn()
     coordinator.subscribe({ kind: 'run', projectId: 'boot', runId: 'run', afterSeq: 0 }, {})
-    const release = coordinator.subscribe(changes, { value })
+    const release = coordinator.subscribe({ ...changes, path: `/api/v1/p/boot/runs/one/${tab}` }, { value })
     const worker = Worker.all[0]!
     const epoch = lastEpoch(worker)
     const old = worker.port.onmessage!
