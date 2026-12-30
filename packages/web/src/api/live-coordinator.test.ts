@@ -3,6 +3,8 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachQueryIdle } from '@/lib/cez-idle'
 import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { reportHostGatewayError, resetHostConnectionForTests } from './host-connection'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
 import { setApiTransport, type ApiTransport } from './transport'
 
@@ -490,6 +492,25 @@ describe('authoritative restoration barriers', () => {
       expect(recovery.settled).toBe(true)
       expect(waves.run).toHaveBeenCalledOnce()
       window.dispatchEvent(new Event('pageshow'))
+    })
+    it('sends nothing to a host that disconnects while it waits', async () => {
+      initHostContext({ pathname: '/h/remote/' })
+      try {
+        const mark = coordinator.restoreMark()
+        await online()
+        const recovery = recover(mark)
+        fetchMock.mockClear()
+        const workers = Worker.all.length
+        reportHostGatewayError('remote', 'host-paused')
+        await tick()
+        // The normal reconcile still runs, for the main server's own data. Paused queries keep the host out of it.
+        expect(waves.run).toHaveBeenCalledTimes(2)
+        waves.settle[1]!.done()
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(recovery.settled).toBe(true)
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(Worker.all).toHaveLength(workers)
+      } finally { resetHostContextForTests(); resetHostConnectionForTests() }
     })
     it('leaves a manual refresh alone: it reconciles right after a restore, and on a hidden page', async () => {
       await online()

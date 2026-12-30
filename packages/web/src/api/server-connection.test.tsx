@@ -318,6 +318,31 @@ it('keeps reads of a disconnected host paused although the main server answers',
   expect(read).toHaveBeenCalledOnce()
 })
 
+it('keeps reads of a host paused when it disconnects while the main server recovers', async () => {
+  initHostContext({ pathname: '/h/remote/' })
+  wire.health.mockRejectedValue(new TypeError('network'))
+  const { node, client, read, refresh, state } = page()
+  mount(undefined, client, node)
+  await advance(0)
+  await network('offline')
+  let finish!: () => void
+  const release = onLiveReconcile(() => new Promise<void>(resolve => { finish = resolve }))
+  wire.health.mockResolvedValue({ version: '1' })
+  await advance(3_000)
+  await act(async () => { reportHostGatewayError('remote', 'host-paused') })
+  read.mockClear()
+  finish()
+  await advance(0)
+  expect(warning()).toBeNull()
+  await refresh()
+  expect(state()).toContain('paused')
+  await advance(30_000)
+  expect(read).not.toHaveBeenCalled()
+  await act(async () => { reportHostConnected('remote'); await vi.advanceTimersByTimeAsync(0) })
+  expect(read).toHaveBeenCalledOnce()
+  release()
+})
+
 it.each(['repeated', 'new'] as const)('keeps sends right when a %s offline event arrives during recovery', async event => {
   wire.health.mockRejectedValue(new TypeError('network'))
   const { node, client, send, refresh, field, state } = page()
