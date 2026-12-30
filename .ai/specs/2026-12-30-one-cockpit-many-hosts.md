@@ -81,7 +81,7 @@ A small server mark and the host name, in muted text.
 | In flight | One list, no "On other hosts" group. Every row can be selected and has stage, last output and lock panel. The scope shows them all. A queued task names the queue: "2nd in the queue of build-box" |
 | Hangar | One list for the unread and one for the read results. The archive rules of [Hangar §4](2026-12-27-hangar-intake-new-task.md) stay |
 | Intake | Reads one copy: the first copy if its forge answers, else the next copy in the order of §1. Every write from the page goes to the same copy. The task badges look at the tasks of all copies, so an issue shows its task wherever it runs |
-| Project switch | No host sections. The groups that ask for the user stay first, then the projects, then one **All projects**. A row names its hosts in the second line. The order is that of This server; projects that are only on other hosts follow in the order of the hosts |
+| Project switch | No host sections. **Need you** and **Unread results** stay first, with their rules for order and for the page that a row opens. Every project follows, also one that a group lists, then one **All projects**. A joined project has one row in each part, with the counts of all its copies whose index is current; its place in a group comes from the copy with the oldest time. A row names its hosts in the second line. The order is that of This server; projects that are only on other hosts follow in the order of the hosts |
 | Elsewhere chip | Counts the other projects on all connected hosts. Absent on **All projects**, because nothing is elsewhere |
 | Command palette | Finds the tasks and projects of every host from every page |
 | Notifications | A task of another host notifies as a local one does |
@@ -157,7 +157,7 @@ Five parts, in this order. Each can ship alone.
 
 Before part a starts:
 
-- Read this spec again against `main`. hearsay-tools/squawk#6266 gave each server its own **All projects** row, and hearsay-tools/squawk#6274 (open on 2026-12-30) adds a group **Unread results** to the project switch. Part a keeps the groups and replaces the **All projects** rows of hearsay-tools/squawk#6266 with one.
+- Read this spec again against `main`. On 2026-12-30, hearsay-tools/squawk#6266 gave each server its own **All projects** row and hearsay-tools/squawk#6274 added the group **Unread results** to the project switch. Part a keeps the groups and replaces those **All projects** rows with one.
 - hearsay-tools/squawk#4642 (files with **Run on**) is solved by part d. Do not build it separately.
 
 With part a, amend nothing. With part b, amend ADR 0077 §1 and ADR 0029. With part c, amend ADR 0077 §1 and ADR 0027. Each part updates `docs/remote-access.md` and `docs/mobile.md` where they describe its pages.
@@ -274,7 +274,7 @@ No row needs a live session: agents' sessions are not part of an update of an id
 
 | Drawing | This spec |
 | --- | --- |
-| The project switch has no **Unread results** group | The groups follow `main` when part a starts |
+| The project switch has no **Unread results** group, and does not repeat a project of **Need you** in the list | Both as in shell spec §4 |
 | **Intake** is in the bar on All projects | It stays absent there (shell spec §1) |
 | The lock panel has **Hold**, and stages have fractions such as "3/5" | The panel and the stages of the In flight spec do not change |
 | Today counts merged pull requests | Finished tasks and cost, as in the Tower spec |
