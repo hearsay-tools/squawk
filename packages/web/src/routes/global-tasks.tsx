@@ -81,7 +81,9 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const unreadProjects = useUnreadProjects(data)
   const unreadable = data.index.data?.unread
   const origin = filters.origin ?? 'all'
-  const bulk = useArchiveRead(rows, data.queryDraft.trim() !== filters.query.trim())
+  const staleError = staleListError(data)
+  const stale = staleError !== undefined
+  const bulk = useArchiveRead(rows, stale || data.queryDraft.trim() !== filters.query.trim())
   const filtered = hasActiveFilters(filters)
   const newTaskProject = defaultNewTaskProject(projects.data)
   const moreMatches = React.useMemo(
@@ -89,7 +91,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     [remote.extraSearchHits],
   )
   const load = workspaceLoad(data)
-  const unexplained = moreMatches.length === 0 && (filtered || unreadProjects.length === 0)
+  const unexplained = moreMatches.length === 0 && (filtered || (unreadProjects.length === 0 && !stale))
 
   return {
     fixed: WORKSPACE_LIST,
@@ -102,6 +104,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
       shown: shownUnread,
       unreadable: unreadable ?? NO_PROJECTS,
       incomplete: remote.hostStatusEntries.some((host) => host.kind !== 'stale'),
+      stale,
     },
     view,
     setView: data.setView,
@@ -152,7 +155,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     sections,
     notices: (
       <>
-        <WorkspaceUnreadNotice unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
+        <WorkspaceUnreadNotice staleError={staleError} unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
         <HostIndexStatusStrip
           entries={remote.hostStatusEntries}
           excludedBulkHosts={excludedHosts(rows, shownUnread)}
@@ -187,9 +190,15 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
+/** Why the page shows an old list: both reads answered before, and the last try of one failed. */
+function staleListError({ index, projects }: WorkspaceData): string | undefined {
+  if (index.data === undefined || projects.data === undefined) return undefined
+  return (index.error ?? projects.error)?.message
+}
+
 function workspaceLoad(data: WorkspaceData): FinishedLoad {
   const error = data.index.error ?? data.projects.error
-  if (error) {
+  if (error && staleListError(data) === undefined) {
     return {
       state: 'page-failed',
       title: 'Tasks across projects did not load',

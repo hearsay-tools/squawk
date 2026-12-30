@@ -52,6 +52,7 @@ let eventSeq = 1
 /** Answers a write, or lets the cockpit do it. */
 let gate: ((url: string) => Response | Promise<Response> | undefined) | undefined
 let readList: (() => Response | Promise<Response>) | undefined
+let readProjects: (() => Response) | undefined
 
 const summary = (item: Task): RunSummary => toRunSummary(item)
 const find = (id: string, hostId?: string) => tasks.find(item => item.id === id && item.hostId === hostId)
@@ -96,7 +97,7 @@ function startCockpit(list: Task[]) {
       hosts: host ? [host] : [], runs: tasks.flatMap(item => item.hostId ? [{ ...summary(item), projectId: 'acme', hostId: item.hostId }] : []), eventSeq: ++eventSeq,
     })) },
     { path: /\/health$/, respond: () => jsonResponse(makeHealthResponse('acme')) },
-    { path: /\/api\/v1\/projects$/, respond: () => jsonResponse(makeProjectsResponse([ACME])) },
+    { path: /\/api\/v1\/projects$/, respond: () => readProjects?.() ?? jsonResponse(makeProjectsResponse([ACME])) },
     { path: /\/providers/, respond: () => jsonResponse({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] }) },
     { path: /\/runners$/, respond: () => jsonResponse({ runners: [] }) },
     { path: /./, respond: () => jsonResponse({ runs: [], nextCursor: null, truncated: [] }) },
@@ -122,6 +123,7 @@ afterEach(async () => {
   host = undefined
   gate = undefined
   readList = undefined
+  readProjects = undefined
   unreadProjects = []
   vi.unstubAllGlobals()
 })
@@ -854,6 +856,70 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(document.body.textContent).not.toContain('No unread results')
     expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
     expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
+  })
+})
+
+describe.each(['index', 'registry'])('All projects after a failed new read of the %s', (source) => {
+  const down = () => jsonResponse({ error: 'Down' }, 500)
+  const fail = () => { if (source === 'index') readList = down; else readProjects = down }
+  const recover = () => { readList = undefined; readProjects = undefined }
+  const notice = () => screen.findByText('The task list could not be read again, so it can be old: Down')
+  function openWorkspace() {
+    const page = open('workspace')
+    page.client.setDefaultOptions({ queries: { ...page.client.getDefaultOptions().queries, retry: false } })
+    return page
+  }
+
+  it.each(['unread', 'read elsewhere'])('keeps the typed note of a result that is %s, through a second failure and Retry', async (state) => {
+    startCockpit([...three(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
+    const page = openWorkspace()
+    fireEvent.change(await note(), { target: { value: 'Not sent yet' } })
+    const label = state === 'unread' ? 'Retry instruction (optional)' : 'Unsent note'
+    if (state !== 'unread') {
+      patch('bad', undefined, { seenAt: SEEN })
+      await page.refresh()
+    }
+    const field = await screen.findByLabelText(label)
+    expect(document.querySelector('[data-slot="mark-all-read"]')).not.toBeNull()
+    fail()
+    for (let read = 0; read < 2; read += 1) {
+      await page.refresh()
+      expect(await notice()).toBeTruthy()
+      expect(screen.getByLabelText(label)).toBe(field)
+      expect(field).toHaveProperty('value', 'Not sent yet')
+      expect(document.querySelector('[data-slot="mark-all-read"]')).toBeNull()
+      expect(document.querySelector('[data-slot="archive-read-results"]')).toBeNull()
+    }
+    recover()
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="workspace-unread-notice"]')!).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="workspace-unread-notice"]')).toBeNull())
+    expect(screen.getByLabelText(label)).toBe(field)
+    expect(field).toHaveProperty('value', 'Not sent yet')
+    expect(document.querySelector('[data-slot="mark-all-read"]')).not.toBeNull()
+  })
+
+  it('does not say that nothing is unread or read while the list is old', async () => {
+    startCockpit([])
+    const page = openWorkspace()
+    await screen.findByRole('region', { name: 'No unread results' })
+    expect(screen.getByText('No read results.')).toBeTruthy()
+    fail()
+    await page.refresh()
+    expect(await notice()).toBeTruthy()
+    expect(document.body.textContent).not.toContain('No unread results')
+    expect(screen.queryByRole('region', { name: 'No unread results' })).toBeNull()
+    expect(screen.queryByText('No read results.')).toBeNull()
+    expect(screen.getByText('Not all results could be read yet.')).toBeTruthy()
+  })
+
+  it('does not say that nothing is read beside an unread result of an old list', async () => {
+    startCockpit(three())
+    const page = openWorkspace()
+    expect(await screen.findByText('No read results.')).toBeTruthy()
+    fail()
+    await page.refresh()
+    expect(await notice()).toBeTruthy()
+    expect(screen.queryByText('No read results.')).toBeNull()
   })
 })
 
