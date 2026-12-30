@@ -48,7 +48,7 @@ export function TaskGithubItemRoute({ kind }: { kind: 'issue' | 'pr' }) {
 function ItemView({ run, kind }: { run: ApiRun; kind: 'issue' | 'pr' }) {
   const { n } = useParams<{ n: string }>()
   const number = Number(n)
-  const { repoBase, lookup } = useTaskRepoBase(run)
+  const { repoBase, name } = useTaskRepoBase(run)
   // `repoBase` decides which URL references count as own. Until the registry and health have
   // answered it is unknown, and judging "not linked" then would flash a refusal for a real tab.
   // Both hooks run on every render: an `||` would skip the second while the first is pending.
@@ -56,23 +56,23 @@ function ItemView({ run, kind }: { run: ApiRun; kind: 'issue' | 'pr' }) {
   const health = useHealth()
   const settling = projects.isPending || health.isPending
   const linked = taskItemTabs(run, repoBase).some((tab) => tab.kind === kind && tab.number === number)
-  // Until GitHub gives the current name, this number may be ours under a new address.
-  const undecided = !lookup.data && mayBeRenamedItem(run, { kind, number }, repoBase)
+  // Until GitHub confirms the current name, this number may be ours under a new address.
+  const undecided = !name.confirmed && mayBeRenamedItem(run, { kind, number }, repoBase)
   const item = useGithubItem(kind, number, linked)
 
   return (
     <ReadingPage route="task-github-item" density={linked ? 'full' : 'empty'} flushPadding>
       {linked ? (
         <ItemBody run={run} kind={kind} number={number} repoBase={repoBase} item={item} />
-      ) : undecided && lookup.isError ? (
+      ) : undecided && name.failure !== undefined ? (
         <ItemUnavailable
           run={run}
           kind={kind}
           number={number}
           repoBase={repoBase}
-          reason={lookup.error.message}
+          reason={name.failure}
           retryError={null}
-          retryButton={<Button variant="outline" onClick={() => void lookup.refetch()}>Retry</Button>}
+          retryButton={<Button variant="outline" disabled={name.retrying} onClick={name.retry}>Retry</Button>}
         />
       ) : settling || undecided ? (
         <TaskGithubItemLoading kind={kind} number={number} heading="h2" />

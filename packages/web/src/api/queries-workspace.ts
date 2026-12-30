@@ -521,18 +521,22 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
  * The repository of the project on screen, under every name a link of `run` can carry
  * (hearsay-tools/squawk#6127). GitHub is asked for the current name only when the task, or `url`,
  * names another repository on the remote's host. Until it answers, and when it cannot, only the
- * remote's own name matches.
+ * remote's own name and the last name GitHub gave match. That last name can be older than the
+ * rename, so a link that does not match is another repository's only when `name` is confirmed.
  */
 export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   const { base } = useProjectRepoAddress()
   const scope = useQueryScope()
   const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.githubRepoName(base ?? '', scope)
   const lookup = useQuery({
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
-    queryKey: queryKeys.githubRepoName(base ?? '', scope),
+    queryKey,
     queryFn: async ({ signal }) => {
-      const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope }, { signal })
+      const refresh = queryClient.getQueryState(queryKey)?.isInvalidated === true
+      const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope, refresh }, { signal })
       // Thrown, so a later failure keeps the name already known.
       if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
       return { repo, sync }
@@ -540,9 +544,19 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     retry: false,
     refetchInterval: githubPoll,
   })
-  const name = lookup.data?.repo
-  const repoBase = useMemo(() => withCurrentRepoName(base, name), [base, name])
-  return { repoBase, lookup }
+  const { repo, sync } = lookup.data ?? {}
+  const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
+  const cached = sync?.status === 'stale' || sync?.status === 'rate-limited'
+  const failure = lookup.error?.message ?? (cached ? sync.error ?? 'GitHub is unavailable.' : undefined)
+  return {
+    repoBase,
+    name: {
+      failure,
+      confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
+      retrying: lookup.isFetching,
+      retry: () => void queryClient.invalidateQueries({ queryKey, exact: true }),
+    },
+  }
 }
 
 /**

@@ -106,7 +106,7 @@ beforeEach(() => {
       if (path === '/api/v1/health') return json(HEALTH)
       if (path === '/api/v1/projects') return json(REGISTRY)
       if (/^\/api\/v1\/(?:p\/[^/]+\/)?runs\/r1$/.test(path)) return json(run)
-      if (path.endsWith('/github?limit=1') && list) return list(path)
+      if (path.includes('/github?limit=1') && list) return list(path)
       if (path.includes('/github/items/') && item) return item(path)
       if (path.includes('/github/checks') && checks) return checks(path)
       // Everything else stays pending: this file is about the item route, not the shell's data.
@@ -263,7 +263,7 @@ describe('TaskGithubItemRoute', () => {
     const NEW = 'https://github.com/hearsay-tools/squawk'
     const named = (repo: string) => json({ available: true, repo, issues: [], prs: [] })
     const links = (address: string) => ({ ...RUN, prNumber: undefined, issueNumber: undefined, pullRequestUrl: `${address}/pull/5`, referencedIssueUrl: `${address}/issues/7` })
-    const nameRequests = () => paths.filter((path) => path.endsWith('/github?limit=1'))
+    const nameRequests = () => paths.filter((path) => path.includes('/github?limit=1'))
     beforeEach(() => {
       run = links(NEW)
       item = (path) => json({ available: true, item: path.includes('/issue/') ? { ...PR_5, kind: 'issue', number: 7, url: `${NEW}/issues/7` } : PR_5 })
@@ -294,6 +294,40 @@ describe('TaskGithubItemRoute', () => {
       list = () => named('hearsay-tools/squawk')
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
       await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+    })
+
+    // The server can answer from a list it saved before the rename.
+    const saved = (sync: object) => json({ available: true, repo: 'hearsay-tools/cezarion', issues: [], prs: [], sync })
+
+    it('waits while the server refreshes a name saved before the rename', async () => {
+      let answers = 0
+      list = () => (answers++ === 0 ? saved({ status: 'refreshing', pollAfterMs: 50 }) : named('hearsay-tools/squawk'))
+      const refusals: boolean[] = []
+      const observer = new MutationObserver(() => refusals.push(document.body.textContent.includes('is not linked to this task')))
+      observer.observe(document.body, { childList: true, subtree: true })
+      renderAt('/p/other/tasks/r1/pr/5')
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      observer.disconnect()
+      expect(answers).toBe(2)
+      expect(refusals).not.toContain(true)
+    })
+
+    it.each(['stale', 'rate-limited'])('offers Retry when the refresh of a saved name ended %s', async (status) => {
+      let answers = 0
+      list = () => (answers++ === 0 ? saved({ status: 'refreshing', pollAfterMs: 50 }) : saved({ status, error: 'GitHub did not answer' }))
+      renderAt('/p/other/tasks/r1/pr/5')
+      expect(await screen.findByText('GitHub did not answer')).toBeTruthy()
+      expect(itemRequests()).toEqual([])
+      list = () => named('hearsay-tools/squawk')
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      expect(nameRequests().at(-1)).toContain('refresh=1')
+    })
+
+    it('refuses a link of another repository once the name is confirmed', async () => {
+      list = () => json({ available: true, repo: 'hearsay-tools/cezarion', issues: [], prs: [], sync: { status: 'fresh' } })
+      renderAt('/p/other/tasks/r1/pr/5')
+      expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
     })
 
     it('keeps the tab when a later read of the name fails', async () => {
