@@ -2662,6 +2662,29 @@ describe('relationships refresh (#659)', () => {
     await waitFor(() => expect([...reads].sort()).toEqual(['cockpit-items', 'relationships', 'task']))
   })
 
+  it('cancels the hanging reads of a task of another project when the recovery deadline passes', async () => {
+    vi.useFakeTimers()
+    const { source } = mount()
+    await act(async () => source.open())
+    client.setQueryData(['other', 'runs', 'detail', 'task'], runRecord('task'))
+    client.setQueryData(['other', 'runs', 'relationships', 'task'], { workers: [] })
+    client.setQueryData(['other', 'runs', 'cockpit-items', 'task'], { lines: [] })
+    const beside = ({ children }: { children: ReactNode }) => wrapper({ children: <BesideProjectScope projectId="other">{children}</BesideProjectScope> })
+    const signals: AbortSignal[] = []
+    setApiTransport((url, init) => url.includes('/p/other/')
+      ? new Promise((_resolve, reject) => {
+          signals.push(init!.signal!)
+          init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
+        })
+      : Promise.resolve(json({})))
+    renderHook(() => [useProjectRun('other', 'task'), useRunRelationships('task'), useCockpitTaskItems('task')], { wrapper: beside })
+    signals.length = 0
+    await act(async () => { void resyncLive(); await vi.advanceTimersByTimeAsync(5_000) })
+    expect(signals.map(signal => signal.aborted)).toEqual([false, false, false])
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true])
+  })
+
   it('tracks identical worker digests and deletions separately for each explicit project', async () => {
     vi.useFakeTimers()
     const { source } = mount()
