@@ -9,7 +9,7 @@ import { Link } from '@/lib/project-router'
 import { ApiError } from '@/api/client'
 import { useChangesReadError } from '@/api/changes-read-error'
 import { getRunCommit, getRunCommitFile } from '@/api/client-runs'
-import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
+import { queryKeys, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
@@ -24,7 +24,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { CommitList } from './commit-list'
-import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
+import { GitTabRun } from './git-tab-run'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
 /**
@@ -34,13 +34,7 @@ import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selec
  * A phone opens a named commit on a single-column page with a back link.
  */
 export function TaskCommitsRoute() {
-  const { id } = useParams<{ id: string }>()
-  const run = useRun(id)
-
-  const error = useChangesReadError(queryKeys.runs.detail(id ?? ''), run.error, run.data !== undefined)
-  if (error) return <GitTabLoadError tab="changes" error={error} />
-  if (!run.data) return <GitTabLoading tab="changes" />
-  return <CommitsView run={run.data} />
+  return <GitTabRun>{run => <CommitsView run={run} />}</GitTabRun>
 }
 
 function CommitsView({ run }: { run: ApiRun }) {
