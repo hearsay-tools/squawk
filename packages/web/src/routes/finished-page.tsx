@@ -112,7 +112,7 @@ function Hangar({ source, heading, markAll, setSettled }: ViewProps & { setSettl
         </div>
         <TaskListFocusBoundary layout={`read:${desktop}`} revision={rows} className="min-w-0">
           <section aria-label="Read results" data-slot="hangar-read" className="@container/read flex min-w-0 flex-col gap-3 @min-[1100px]/hangar:[padding-block-start:1rem]">
-            <div className="flex min-h-tap flex-wrap items-center gap-x-3 md:min-h-9">
+            <div className="flex min-h-tap flex-wrap items-center justify-end gap-x-3 md:min-h-9">
               <h2 className="me-auto text-base font-semibold">Read results</h2>
               <div className="order-last hidden md:block @min-[24rem]/read:order-none">
                 <TaskBulkActions surface="desktop" {...source.bulk} />
@@ -152,7 +152,7 @@ function ResultCount({ source: { count, fixed } }: { source: FinishedSource }) {
 
 function EmptyResults({ source }: { source: FinishedSource }) {
   const { empty } = source
-  if (source.unread.shown.length > 0) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results yet.'}</p>
+  if (source.unread.shown.length > 0) return <p className="px-1 text-sm text-muted-foreground">{empty?.kind === 'search-miss' ? 'No other result matches the search and the filters.' : 'No read results.'}</p>
   return empty ? <EmptyList source={source} empty={empty} /> : null
 }
 
@@ -220,7 +220,7 @@ function HangarViewLink({ source: { view, viewCounts, setView } }: { source: Fin
       event.preventDefault()
       setView(next)
     }}>
-    {next === 'archived' ? 'Archive' : 'Results'}
+    {next === 'archived' ? <span className="underline decoration-dotted underline-offset-4">Archive</span> : 'Results'}
     {viewCounts[next] !== 0 && <Count value={viewCounts[next]} />}
   </Link>
 }

@@ -339,7 +339,7 @@ function workspaceEmpty(
         title: 'Nothing archived yet',
         subtitle: 'Finished tasks you archive land here, from every project.',
       }
-    : { kind: 'no-tasks', title: 'No finished tasks yet', subtitle: 'Completed tasks across projects appear here.' }
+    : { kind: 'no-tasks', title: 'No read results.', subtitle: 'Completed tasks across projects appear here.' }
 }
 
 function hostsEmptyText(loading: boolean, offline: boolean): Pick<FinishedEmpty, 'title' | 'subtitle'> {

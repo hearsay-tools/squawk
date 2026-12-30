@@ -264,6 +264,14 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     )
   })
 
+  it('reports an empty read list when bulk archive leaves an unread result', async () => {
+    startCockpit([task('unread', 'Still unread', 11, { seenAt: undefined }), task('read', 'Reviewed', 10)])
+    open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 1' }))
+    expect(await screen.findByText('No read results.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Mark all read/ })).toBeTruthy()
+  })
+
   it('marks every task read, then archives every finished one', async () => {
     startCockpit(RUNS.map(run => run.id === 'new' ? { ...run, seenAt: undefined } : run))
     open()
@@ -275,6 +283,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     fireEvent.click(screen.getByRole('button', { name: 'Archive read results 3' }))
     await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/runs/new/read', '/runs/archive-finished']))
     await waitFor(() => expect(emptyKind()).toBe('no-tasks'))
+    expect(screen.getByRole('heading', { name: 'No read results.' })).toBeTruthy()
     expect(viewLink('archived').textContent).toContain('4')
   })
 
@@ -341,7 +350,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
   })
 
   it.each([
-    { at: '', kind: 'no-tasks', title: 'No finished tasks yet' },
+    { at: '', kind: 'no-tasks', title: 'No read results.' },
     { at: '?archived=1', kind: 'archive', title: 'Nothing archived yet' },
   ])('says "$title" when the view has no task', async ({ at, kind, title }) => {
     startCockpit([])
