@@ -256,7 +256,7 @@ In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as toda
 
 ### 10. Stages (for slice 4)
 
-In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deliver**. No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
+In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Land** (stored as `deliver`; [In flight](2026-12-28-in-flight-page.md) F5). No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
 
 **Source 1: derived from facts.** A pure function over what Squawk knows of the task, the same for every runner, with no prompt.
 
@@ -265,7 +265,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | Plan | It has its own worktree, no changed file and no pull request | `worktreePath`; `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
 | Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
 | Verify | At least one pull request it created has checks that are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state comes from the forge cache ([In flight](2026-12-28-in-flight-page.md) §2) |
-| Deliver | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same check state |
+| Land | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same check state |
 
 - The rows are read from the bottom: the last row that matches gives the stage. A pull request with no checks at all counts as passed.
 - A task can create several pull requests. One of them with checks not passed keeps the task in Verify. A merged pull request counts as passed. A pull request closed without a merge is left out.
@@ -279,7 +279,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 
 **The clock.** Both times are the times Squawk stores the value, on one clock. The changed-file fact is read at the end of a turn today, so a file changed before a report would get a later time than that report and hide it. Slice 4 closes this: when a report with a `stage` arrives, Squawk first reads the changed files again and records a change of the derived stage, and then stores the report. A change the agent made before its report is thus never recorded after it.
 
-**No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
+**No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the No stage ring on the scope. That state is correct, not an error.
 
 **The other two fields need no agent.** The time of the last output and the last output line come from the event stream the run already writes.
 
@@ -470,7 +470,7 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | The first file changes after that report | Build | Build, older | Build |
 | The agent reports `stage: verify`, no pull request yet | Build | Verify, newer | Verify |
 | The task creates a pull request; checks are pending | Verify | Verify, older | Verify |
-| Checks pass | Deliver | Verify, older | Deliver |
+| Checks pass | Land | Verify, older | Land |
 | Checks fail after they passed | Verify | Any older value | Verify |
 | The agent reports `stage: build` after a failed check, to fix it | Verify | Build, newer | Build |
 | The agent reports with no `stage` | Unchanged | The earlier declared stage stays, with its own time | The newer of the two, as before |
@@ -483,16 +483,16 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | A multi-step workflow moves between two steps with no `stage` | None, unchanged: nothing is recorded | None, or a value from an earlier report | The declared stage, else no stage |
 | The agent reports a stage in a step with no `stage` | None, older | A value, newer | The declared stage |
 | A task created two pull requests; one has passed checks, one has failed checks | Verify | Any | The newer of the two |
-| A task created two pull requests; one is merged, one has passed checks | Deliver | Any | The newer of the two |
+| A task created two pull requests; one is merged, one has passed checks | Land | Any | The newer of the two |
 | A task is holding or needs the user | Unchanged: a wait is a state, not a stage | Unchanged | The stage it had |
 | A task record written before slice 4 | From its facts; the time of the last change is unknown and counts as older than any report | None | The derived stage |
 | The agent changes a file, then reports `stage: verify` in the same turn | Build, recorded before the report is stored | Verify, newer | Verify |
 | The agent reports `stage: verify`, then reverts its only changed file | Plan, newer | Verify, older | Plan |
 | Checks go from pending to failed | Verify, unchanged: nothing is recorded | Build, from a report newer than the last recorded change | Build |
 | The status is `review` and the checks of every created pull request passed | Verify: the `review` status wins over passed checks | Any | The newer of the two |
-| The status leaves `review` and the checks of every created pull request passed | Deliver; the status change is recorded | Any older value | Deliver |
+| The status leaves `review` and the checks of every created pull request passed | Land; the status change is recorded | Any older value | Land |
 | The summary has not loaded the check state of a created pull request | Verify, by the table of §10 | Any | The newer of the two |
-| A created pull request has no checks at all | Deliver: nothing is pending | Any | The newer of the two |
+| A created pull request has no checks at all | Land: nothing is pending | Any | The newer of the two |
 
 ### Removed rule text
 

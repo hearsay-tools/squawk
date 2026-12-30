@@ -4,6 +4,7 @@ import { DecisionDiamond } from '@/components/decision-frame'
 import { defaultTabTitle, tabKindText } from '@/components/needs-you-card-selector'
 import type { useSupervisorCardStack } from '@/components/supervisor-card-stack'
 import type { DockTab } from '@/lib/card-dock-state'
+import { TASK_STAGES } from '@/lib/task-stages'
 import { THREAD_FACTS_ID } from './preview/thread-right'
 import type { FactRow } from './thread-facts'
 
@@ -78,8 +79,9 @@ export function ShortFacts({ rows, branch, onOpen }: {
   onOpen: (key: 'workers' | 'workspace') => void
 }) {
   const stage = rows.find(row => row.key === 'stage')
+  const stageLabel = TASK_STAGES.find(item => item.stage === stage?.stage)?.label
   const workers = rows.find(row => row.key === 'workers')
-  const task = [stage?.stage, workers && 'text' in workers && workers.text, stage?.time].filter(Boolean).join(' · ')
+  const task = [stageLabel, workers && 'text' in workers && workers.text, stage?.time].filter(Boolean).join(' · ')
   const label = 'w-[70px] shrink-0 font-mono text-xs font-semibold tracking-wide uppercase'
   return <div data-slot="decision-facts" className="text-muted-foreground">
     <DecisionRow slot="decision-task-row" onClick={() => onOpen('workers')}>

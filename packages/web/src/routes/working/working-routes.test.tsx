@@ -783,14 +783,26 @@ describe('In flight scope and group address', () => {
     expect(within(dial).getAllByRole('button')).toHaveLength(1)
   })
 
+  it('counts the tasks on the dial in the legend under it', async () => {
+    pageWidth(1400)
+    serve()
+    renderWorking('/working?flight=alpha/a1')
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    await within(dial).findByRole('button', { name: /Porting upstream SSE/ })
+    const legend = document.querySelector('[data-slot="flight-legend"]')!
+    expect([...legend.querySelectorAll('dt')].map(term => [term.textContent, term.nextElementSibling?.textContent]))
+      .toEqual([['Running', '1'], ['Holding', '0']])
+  })
+
   it('narrows the list to a group of live tasks and restores the other rows', async () => {
     pageWidth(1400)
-    const tasks = Array.from({ length: 6 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}` }))
+    // More tasks than the Land ring can show apart.
+    const tasks = Array.from({ length: 30 }, (_, n) => run({ runId: `t${n}`, title: `Title ${n}`, stage: 'deliver' }))
     const indexRuns = tasks.map(t => ({ ...INDEX_RUNS[0]!, id: t.runId, title: t.title, titleSummary: t.title }))
     serve({ indexRuns: [...indexRuns, INDEX_RUNS[1]], body: snapshot(project({ projectId: 'alpha', tasks })) })
     renderWorking()
     const [group] = await screen.findAllByRole('button', { name: /tasks: Title/ })
-    const members = group!.getAttribute('aria-label')!.match(/Title \d/g)!
+    const members = group!.getAttribute('aria-label')!.match(/Title \d+/g)!
     expect(screen.getByRole('link', { name: G1.title })).toBeTruthy()
     fireEvent.click(group!)
     await screen.findByRole('button', { name: /Show all tasks/ })

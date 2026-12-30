@@ -19,7 +19,7 @@ Visual target: `flight` and `flight-30` in [`docs/mockups/cockpit-concepts/fable
 ## Done when
 
 - **Outcome:** In flight shows each running and holding task as one row with title, stage, last output and the time since it. From a page width of 1,100 px the scope and the lock panel stand beside the list. A task that changes its first file moves from Plan to Build during its turn, not at its end.
-- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and finds the same task marked on the scope and shown in the lock panel, and the reverse. One E2E sends a message from the lock panel and checks which task received it. Another confirms Stop and checks which task stopped. One test drives a task through Plan, Build, Verify and Deliver. One test places 30 tasks of the measured mix and finds no overlap.
+- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and finds the same task marked on the scope and shown in the lock panel, and the reverse. One E2E sends a message from the lock panel and checks which task received it. Another confirms Stop and checks which task stopped. One test drives a task through Plan, Build, Verify and Land. One test places 30 tasks of the measured mix and finds no overlap.
 - **Failure:** A project that could not be read is named, and the page never says that nothing works. With no live data the list stays, and says that stages and last outputs are missing.
 
 ## Evidence
@@ -28,7 +28,7 @@ Measured on one project's store, 2026-12-14 to 2026-12-28, 1,748 tasks; code rea
 
 - **Load:** the median is 3 running and holding tasks at one time, 99% of moments have 15 or fewer, the highest is 23.
 - **Time since the last output of a running task:** 89% under one minute, 95% under two, 0.5% over fifteen. With the drawn scale these tasks share a ring 21 to 29 px from the centre, and half of the sets with 7 tasks have dots that overlap.
-- **With the scale of §3** two or more dots overlap in 14 of 3,039 real moments (0.5%). Of 40 joined sets with 30 tasks, none has an overlap. With 60 tasks the median is 12 dots.
+- **With the first scale of the scope** (time since the last output; replaced, see F1) two or more dots overlap in 14 of 3,039 real moments (0.5%). Of 40 joined sets with 30 tasks, none has an overlap. With 60 tasks the median is 12 dots.
 - **Changed files:** `diffStat` is refreshed only at the end of a turn (`recordTurnEndWork`, `packages/cezar/src/workflows/run/turn-bookkeeping.ts`). From the first change of a task to that moment the median is 176 s; 79% take more than 30 s.
 - **Check state:** no run field holds it. The forge cache has it, and asks GitHub again only while a page asks, when its answer is older than 20 s (`SWR_COOLDOWN_MS`, `packages/cezar/src/server/forge-cache-client.ts`). The combined status of a pull request (`referenceStatusSchema`) is not enough: a draft, a requested change or a missing review hides that the checks passed. The `checks` read of the forge has the check state alone.
 - **Workers in a shared workspace** have no worktree of their own, so they never get a `diffStat` (1,012 tasks). They are not rows of this page.
@@ -60,20 +60,23 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 
 - **The first changed file is pushed.** While the derived stage of a running task is Plan, whatever its report declares, Squawk checks for changed files after an edit or a command ends, at most once in ten seconds for a task. An edit or a command that ends inside these ten seconds gets its check when they are over, so none is lost. While one command runs for longer than a minute, the check repeats once a minute. Once a changed file is found, the check at the end of a turn is enough. So the cost stops as soon as the answer is known.
 - **The check state** comes from the `checks` read of the forge cache; merged and closed come from the status of the pull request. That read gives the same empty answer for a pull request with no checks and for one it could not find. So an empty answer means "no checks", which counts as passed, only when the status of the pull request is known. Else the check state is not known. The server keeps it current for the pull requests that a working task created, about once a minute, while somebody watches In flight, Tower or a [thread](2026-12-28-thread-page.md) that shows the stage. A PR wait of the task updates it at once. With nobody watching, nothing is asked, and the last known state stays. When a report with a `stage` arrives, Squawk reads the changed files again and uses the last known check state; it does not ask GitHub.
-- **A task with no worktree of its own has no stage from changed files.** It has no Plan and no Build from facts, only from its reports. Verify and Deliver still follow from the pull requests it created. A queued task that never started has no worktree yet, so it has no stage.
+- **A task with no worktree of its own has no stage from changed files.** It has no Plan and no Build from facts, only from its reports. Verify and Land still follow from the pull requests it created. A queued task that never started has no worktree yet, so it has no stage.
 
 `squawk_report` gets the optional `stage`. A workflow step gets the optional `stage`. The bundled workflow needs none, because it has one step.
 
 ### 3. The scope
 
-- **The angle is the stage.** Plan, Build, Verify and Deliver have a quarter each. When a task has no stage, a "No stage" wedge appears at the top and the quarters become 80 degrees.
-- **The distance is the time since the last output.** All running tasks with output in the last minute share one ring at a third of the radius. From one minute on, a task moves outward: 5 minutes and 15 minutes have a ring. After 15 minutes it stays on that ring. Holding tasks are on the dashed outer ring.
-- Use the server clock and the local rows that have live data after search and filters. Within a stage, space running tasks and holding tasks separately, in start order. Break ties by task address.
+- **The distance is the stage.** Four rings go from the edge to the centre: Plan, Build, Verify, Land. A task moves inward as its stage advances, and outward when its stage goes back. The name of each ring stands on it at the bottom, and Land stands at the centre. The surface gets stronger toward the centre.
+- **No stage:** when a task has no stage, a dashed ring outside Plan holds it, with the name "No stage". Without such a task the ring and its name are absent, and the other rings keep their size.
+- **Running is a solid dot and holding a hollow one**, on the same ring. A legend under the dial, on Tower and In flight, names both marks with their counts.
+- **Silent tasks:** a running task with no output for ten minutes or more shows that time in bold beside its dot, as in the list (§4). The legend explains it while the dial has such a task. If no side of the dot has room, the time stays in the hint only.
+- **The direction from the centre has no meaning.** It comes from the task address, so a task keeps its direction from Plan to Land. Tasks on one ring move aside only to keep a gap between them and from the name of the ring.
+- Use the local rows that have live data after search and filters. The order of the rows does not change the picture.
 - **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, or 44 px on a coarse pointer.
 - A dot names the task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Frame the selected dot or its group and show the selected task's title. Omit the title if less than 60 px fits. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
 - A group filters the list to its members. Keep one `flight=project/run` parameter per member through reload and filter changes. The chip counts members still in flight, not search matches. Wait for the list and live data before giving a number or reporting no matches. The chip clears the group even if no member remains. **Clear filters** clears the group and search together.
 - Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
-- With no live data the scope is not drawn. Tower keeps its two counts, Running and Holding.
+- With no live data the scope is not drawn. Tower keeps the legend with its two counts, Running and Holding.
 - With reduced motion nothing sweeps or slides.
 
 ### 4. The list
@@ -122,10 +125,10 @@ Other pages keep what they use: the times of `activity-format.ts`, `use-reduced-
 
 | The drawing | This spec | Why |
 | --- | --- | --- |
-| Distance grows evenly from the centre | One wider ring for the last minute | Nine of ten running tasks would share one spot |
+| Distance is the time since the last output, and the angle is the stage | Distance is the stage | Readers took the distance for the time left, and nine of ten running tasks shared one ring |
 | Strict order by quiet time | Tasks under one minute keep their order | Rows would change place every few seconds |
 | "Verify 3/4", "step 3 of 5" | "Verify" | Every real task has one step |
-| "One step" wedge | "No stage" | A one-step task has a stage from facts |
+| "One step" wedge | A "No stage" ring | A one-step task has a stage from facts |
 | **Hold** | Not shown | No such control exists |
 
 ## Plan
@@ -150,8 +153,8 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Own | Some | None | Running | `verify`, newer than the change | Verify |
 | Own | Some | One, checks pending | Holding | None | Verify |
 | Own | Some | One, check state not known | Holding | None | Verify |
-| Own | Some | One, all checks passed | Holding | None | Deliver |
-| Own | Some | One, its status known, no checks | Holding | None | Deliver |
+| Own | Some | One, all checks passed | Holding | None | Land |
+| Own | Some | One, its status known, no checks | Holding | None | Land |
 | None | Not known | None | Running | None | None |
 | None | Not known | None | Running | `build` | Build |
 | None | Not known | One, checks pending | Holding | None | Verify |
@@ -161,13 +164,13 @@ Parts b and c share no file and run at the same time: b changes the server and t
 
 | Task | Last output | Row | Scope |
 | --- | --- | --- | --- |
-| Running | 20 s ago | "now", after the quiet ones | The first ring |
-| Running | 12 min ago | "12m", bold, near the top | Between the 5 and 15 minute rings |
-| Running | 2 h ago | "2h", bold | The 15 minute ring |
-| Running, not started its first output | None | "now"; "Starting" as the line | The first ring |
-| Holding | Not known, for example a task from before the upgrade | What it waits for, with no time | The outer ring |
-| Queued | None | Holding, "queued" and its place in the queue, with no time | The outer ring |
-| Finished parent with a live worker | Any | Holding, waits for workers | The outer ring |
+| Running | 20 s ago | "now", after the quiet ones | A solid dot on the ring of its stage |
+| Running | 12 min ago | "12m", bold, near the top | A solid dot on the ring of its stage, with "12m" |
+| Running | 2 h ago | "2h", bold | A solid dot on the ring of its stage, with "2h" |
+| Running, not started its first output | None | "now"; "Starting" as the line | A solid dot on the ring of its stage |
+| Holding | Not known, for example a task from before the upgrade | What it waits for, with no time | A hollow dot on the ring of its stage |
+| Queued | None | Holding, "queued" and its place in the queue, with no time | A hollow dot, on the No stage ring if it never started |
+| Finished parent with a live worker | Any | Holding, waits for workers | A hollow dot on the ring of its stage |
 | Any, live data not available | Not known | Title and state only, in the order the tasks started | Not drawn; In flight says why, Tower keeps its counts |
 | Server connection lost | Not known | “Last known tasks in flight”. Keep the selection, group and draft with attachments. Show stored facts only and mark the lock “Last known”. A failed send keeps the draft. Stop still needs a fresh read. | Hide the scope, live details and group count until activity answers again. |
 
@@ -176,6 +179,9 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Paragraph | Disposition |
 | --- | --- |
 | "Activity view rules" in `packages/web/src/routes/activity/activity-flow-model.ts`: sections, cards, connectors, rail and feed | Replaced by §3 to §5 and §8. The Activity data and its topics stay. A hidden tab still releases the topic (`packages/web/src/api/activity-live.ts`). |
+| §3: "The angle is the stage", with a quarter for each stage and a "No stage" wedge | Replaced on 2026-12-30 by "The distance is the stage" and the No stage ring (F1). |
+| §3: "The distance is the time since the last output", with rings at 1, 5 and 15 minutes and holding tasks on the dashed outer ring | Replaced on 2026-12-30 by the stage rings, the hollow dot for holding and the silent time (F1). |
+| §3: the server clock, and running and holding tasks spaced separately in start order, with ties broken by task address | Replaced on 2026-12-30: running and holding tasks share the ring, and the direction comes from the task address. The dial places no task by time. The rule for local rows with live data stays. |
 | [Tower spec](2026-12-25-tower-page.md) §5: the scope has no stage names before slice 4 | Replaced by §3. |
 | Shell spec §3: Scope and Lock are words for later slices | Part d puts both in the table of words in use. "Scope" is the picture of the tasks in flight and "Lock" is the selected task; "map" and "details" would each fit other things on the page. |
 | Shell spec §9: `J` and `K` do nothing on In flight; `↑`, `↓` and `Enter` serve a list of choices or a menu | Extended by §6 to the rows of In flight. |
@@ -191,7 +197,8 @@ The owner approved these, and the table of differences from the drawing, on 2026
 
 | # | Decision | Choice |
 | --- | --- | --- |
-| F1 | The scale of the scope | One wider ring for the last minute, then outward to 15 minutes |
+| F1 | The scale of the scope | One ring for each stage, with Land at the centre. The owner chose it on 2026-12-30. It replaces the time since the last output, which said little and read as time left |
 | F2 | The order of the list | Quiet for a minute or more first, the quietest on top; the others keep their order |
 | F3 | Changed files | Checked during the turn, only until the first one is found |
 | F4 | The live view of today | Leaves completely, with "Just now", grouping, tokens and cost |
+| F5 | The name of the last stage | Land, not Deliver, on every page. It has the meaning of "Not landed" on the Git page: the merge. The stored value and the value in reports stay `deliver` (2026-12-30) |

@@ -53,7 +53,7 @@ In this order. A row without content is absent.
 
 | Row | Content | Opens |
 | --- | --- | --- |
-| Stage | Plan, Build, Verify, Deliver with the current one marked; the start time | Nothing |
+| Stage | Plan, Build, Verify, Land with the current one marked; the start time | Nothing |
 | Waits | What the task waits for, with the time left | The list of waits with their actions |
 | Workers | The count by state | The workers |
 | Subagents | The count by state | The subagents |
