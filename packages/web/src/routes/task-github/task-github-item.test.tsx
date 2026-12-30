@@ -1,6 +1,6 @@
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -117,6 +117,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  onlineManager.setOnline(true)
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -330,7 +331,7 @@ describe('TaskGithubItemRoute', () => {
       const client = renderAt('/p/other/tasks/r1/pr/5')
       fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
       await waitFor(() => expect(nameRequests()).toHaveLength(2))
-      await screen.findByRole('button', { name: 'Retry' })
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(false))
       // What a login change does, for each state of the name.
       const reread = async (count: number) => {
         void client.invalidateQueries({ queryKey: ['other', 'github'] })
@@ -343,6 +344,35 @@ describe('TaskGithubItemRoute', () => {
       await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
       await reread(5)
       expect(nameRequests().map((path) => path.includes('refresh=1'))).toEqual([false, true, false, false, false])
+    })
+
+    it('keeps a Retry that waits offline with the project it was pressed in', async () => {
+      const answers: Array<[path: string, answer: (response: Response) => void]> = []
+      list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
+      renderAt('/p/other/tasks/r1/pr/5')
+      await screen.findByRole('button', { name: 'Retry' })
+      list = (path) => new Promise((resolve) => { answers.push([path, resolve]) })
+      onlineManager.setOnline(false)
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+      await waitFor(() => expect(screen.getByTestId('location').dataset.pathname).toBe('/p/third/tasks/r1/pr/5'))
+      expect(answers).toEqual([])
+
+      onlineManager.setOnline(true)
+      // The client finishes a waiting mutation before it resumes the reads that waited.
+      await waitFor(() => expect(answers).toHaveLength(1))
+      expect(answers[0]![0]).toMatch(/\/p\/other\/.*refresh=1/)
+      answers[0]![1](named('hearsay-tools/squawk'))
+      await waitFor(() => expect(answers).toHaveLength(2))
+      expect(answers[1]![0]).toContain('/p/third/')
+      expect(answers[1]![0]).not.toContain('refresh=1')
+      answers[1]![1](named('hearsay-tools/cezarion'))
+      expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
+      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      expect(answers).toHaveLength(2)
     })
 
     it('refuses a link of another repository once the name is confirmed', async () => {

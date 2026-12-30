@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -517,6 +517,13 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
   return { base, registered, healthQuery, registry }
 }
 
+/** GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name already known. */
+async function readRepoName(scope: string, refresh: boolean, signal?: AbortSignal) {
+  const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope, refresh }, { signal })
+  if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
+  return { repo, sync }
+}
+
 /**
  * The repository of the project on screen, under every name a link of `run` can carry
  * (hearsay-tools/squawk#6127). GitHub is asked for the current name only when the task, or `url`,
@@ -528,23 +535,22 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   const { base } = useProjectRepoAddress()
   const scope = useQueryScope()
   const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
-  // Only the one read a person's Retry starts passes the server's cache and failure pause.
-  const retryPressed = useRef(false)
+  const queryClient = useQueryClient()
   const lookup = useQuery({
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
     queryKey: queryKeys.githubRepoName(base ?? '', scope),
-    queryFn: async ({ signal }) => {
-      const refresh = retryPressed.current
-      retryPressed.current = false
-      const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope, refresh }, { signal })
-      // Thrown, so a later failure keeps the name already known.
-      if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
-      return { repo, sync }
-    },
+    queryFn: ({ signal }) => readRepoName(scope, false, signal),
     retry: false,
     refetchInterval: githubPoll,
   })
+  // A person's Retry is a request of its own, the only one that passes the server's cache and failure
+  // pause. It carries its target, so one that waits offline cannot act for another project or read.
+  const retry = useMutation({
+    mutationFn: (target: { base: string; scope: string }) => readRepoName(target.scope, true),
+    onSuccess: (data, target) => queryClient.setQueryData(queryKeys.githubRepoName(target.base, target.scope), data),
+  })
+  const retrying = retry.isPending && retry.variables.scope === scope && retry.variables.base === base
   const { repo, sync } = lookup.data ?? {}
   const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
   const cached = sync?.status === 'stale' || sync?.status === 'rate-limited'
@@ -554,11 +560,8 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     name: {
       failure,
       confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
-      retrying: lookup.isFetching,
-      retry: () => {
-        retryPressed.current = true
-        void lookup.refetch()
-      },
+      retrying: retrying || lookup.isFetching,
+      retry: () => retry.mutate({ base: base ?? '', scope }),
     },
   }
 }
