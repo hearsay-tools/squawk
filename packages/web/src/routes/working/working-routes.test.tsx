@@ -561,19 +561,38 @@ describe('Workspace count lifecycle', () => {
     expectCounts(2)
   })
 
-  it('keeps parents of open workers in the last known list without showing cached live details', async () => {
-    const parent = { ...A1, status: RUN_STATUS.done, workers: [worker()] }
+  it('keeps a finished parent without live details when the first read after reconnect fails', async () => {
+    const parent = run({ ...A1, status: RUN_STATUS.done, rung: 'done', workers: [worker()], stage: 'verify', outputs: ['Checking types'] })
     const body = snapshot(project({ projectId: 'alpha', tasks: [parent] }))
     const client = createQueryClient()
-    client.setQueryData(activityQueryKey({ kind: 'workspace' }), body)
-    serve({ body, indexRuns: [{ ...INDEX_RUNS[0], status: parent.status }] })
-    renderWorking('/working', { client, offline: true })
+    const key = activityQueryKey({ kind: 'workspace' })
+    client.setQueryData(key, body)
+    markActivityLost(client)
+    serve({ status: 500, indexRuns: [{ ...INDEX_RUNS[0], status: parent.status }] })
+    const { setOffline } = renderWorking('/working', { client, offline: true })
     await screen.findByText(parent.title)
     expect(screen.getByText('Last known tasks in flight')).toBeTruthy()
     expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
+
+    setOffline(false)
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    const notice = await screen.findByText(/Live updates stopped/)
+    expect(screen.getByText(parent.title)).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
+    expect(screen.queryByText(/Checking types/)).toBeNull()
+
+    serve({ body })
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Verify')
+    expect(screen.getByText(/Checking types/)).toBeTruthy()
+    expect(screen.queryByText(/Live updates stopped/)).toBeNull()
+
+    serve({ body: snapshot(project({ projectId: 'alpha' })) })
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    await waitFor(() => expect(screen.queryByText(parent.title)).toBeNull())
   })
 
-  it('counts live parents through filters and partial reads; restores the index on a failed read and on exit', async () => {
+  it('counts parents through filters, partial and failed reads; restores the index on exit', async () => {
     const parent = { ...A1, runId: 'parent', title: 'Finished root', status: RUN_STATUS.done, workers: [worker()] }
     const body = snapshot(project({ projectId: 'alpha', tasks: [A1, parent] }), project({ projectId: 'gamma', tasks: [G1] }))
     serve({ body, indexRuns: [...INDEX_RUNS, { ...INDEX_RUNS[0], id: parent.runId, title: parent.title, status: parent.status }] })
@@ -597,9 +616,10 @@ describe('Workspace count lifecycle', () => {
     serve({ status: 500 })
     await act(async () => { await client.refetchQueries({ queryKey: key }) })
     await screen.findByText(/Live updates stopped/)
-    expectCounts(2)
+    expectCounts(3)
     act(() => { client.setQueryData(key, body) })
-    await waitFor(() => expectCounts(3))
+    await waitFor(() => expect(screen.queryByText(/Live updates stopped/)).toBeNull())
+    expectCounts(3)
     fireEvent.click(screen.getByText(A1.title))
     await screen.findByText('Task thread')
     expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('2')
