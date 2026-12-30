@@ -30,7 +30,7 @@ import { panelFacetCount, useQueryDraft } from './global-tasks-filter-bar'
 import { useRemoteHostsData } from './global-tasks-hosts'
 import { answeredOnce } from './task-list-parts'
 
-const RUNS_INDEX_POLL_MS = 15_000
+export const RUNS_INDEX_POLL_MS = 15_000
 
 /** Deduplicated reference-status lookup requests for visible workspace tasks. */
 export function buildGlobalReferenceRequests(visible: readonly GlobalTask[]): ReferenceStatusRequest[] {

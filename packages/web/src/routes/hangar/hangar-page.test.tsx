@@ -1,5 +1,5 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
-import type { ApiRun, HostRunsIndexState, RunSummary } from '@open-mercato/cezar-api-client'
+import type { ApiRun, HostRunsIndexState, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
+import { runsIndexSync } from '@/api/runs-index-sync'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
 import { StationPageContext } from '@/components/shell-contexts'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
@@ -881,6 +882,7 @@ describe.each(['index', 'registry'])('All projects after a failed new read of th
     }
     const field = await screen.findByLabelText(label)
     expect(document.querySelector('[data-slot="mark-all-read"]')).not.toBeNull()
+    runsIndexSync(page.client).ready('g1', 1)
     fail()
     for (let read = 0; read < 2; read += 1) {
       await page.refresh()
@@ -889,12 +891,51 @@ describe.each(['index', 'registry'])('All projects after a failed new read of th
       expect(field).toHaveProperty('value', 'Not sent yet')
       expect(document.querySelector('[data-slot="mark-all-read"]')).toBeNull()
       expect(document.querySelector('[data-slot="archive-read-results"]')).toBeNull()
+      // A usage tick, a task frame and an edit of a project write the cache. None is a read of the list.
+      const title = `Renamed ${read}`
+      act(() => {
+        const sync = runsIndexSync(page.client)
+        sync.usage('acme', { seen: { cpuPct: read + 1, rssBytes: 1, procCount: 1 } })
+        sync.flush()
+        sync.run('acme', { type: 'run-summary', seq: read + 2, relationships: '', summary: { ...summary(find('seen')!), title } })
+        sync.flush()
+        page.client.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, list => list && { ...list, projects: [...list.projects] })
+      })
+      expect(page.client.getQueryState(source === 'index' ? workspaceQueryKeys.runsIndex : workspaceQueryKeys.projects)?.error).toBeNull()
+      expect(await screen.findByText(title)).toBeTruthy()
+      expect(await notice()).toBeTruthy()
+      expect(screen.getByLabelText(label)).toBe(field)
+      expect(field).toHaveProperty('value', 'Not sent yet')
+      expect(document.querySelector('[data-slot="mark-all-read"], [data-slot="archive-read-results"]')).toBeNull()
     }
     recover()
     fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="workspace-unread-notice"]')!).getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(document.querySelector('[data-slot="workspace-unread-notice"]')).toBeNull())
     expect(screen.getByLabelText(label)).toBe(field)
     expect(field).toHaveProperty('value', 'Not sent yet')
+    expect(document.querySelector('[data-slot="mark-all-read"]')).not.toBeNull()
+  })
+
+  it('stays old when only the other list can be read again', async () => {
+    startCockpit(three())
+    const page = openWorkspace()
+    await note()
+    const retry = () => fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="workspace-unread-notice"]')!).getByRole('button', { name: 'Retry' }))
+    const other = source === 'index' ? workspaceQueryKeys.projects : workspaceQueryKeys.runsIndex
+    readList = readProjects = down
+    await page.refresh()
+    await waitFor(() => expect(page.client.getQueryState(other)?.status).toBe('error'))
+    expect(await notice()).toBeTruthy()
+    recover()
+    fail()
+    retry()
+    await waitFor(() => expect(page.client.getQueryState(other)).toMatchObject({ status: 'success', fetchStatus: 'idle' }))
+    await waitFor(() => expect(page.client.isFetching()).toBe(0))
+    expect(await notice()).toBeTruthy()
+    expect(document.querySelector('[data-slot="mark-all-read"]')).toBeNull()
+    recover()
+    retry()
+    await waitFor(() => expect(document.querySelector('[data-slot="workspace-unread-notice"]')).toBeNull())
     expect(document.querySelector('[data-slot="mark-all-read"]')).not.toBeNull()
   })
 

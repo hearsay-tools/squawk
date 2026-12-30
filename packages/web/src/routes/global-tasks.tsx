@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Link } from 'react-router'
 import type { CockpitTaskFilterItem, ProjectListEntry } from '@open-mercato/cezar-api-client'
 
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { HostBadge } from '@/components/host-state-pill'
 import {
   NO_FILTERS,
@@ -29,6 +30,7 @@ import { hostIsOffline, resultPlace, unreadResults } from './hangar/hangar-model
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
 import { useArchiveRead } from './hangar/archive-read'
+import { useFailedRead } from './hangar/use-failed-read'
 import {
   HostIndexStatusStrip,
   HostSearchMoreMatches,
@@ -40,7 +42,7 @@ import {
 } from './global-tasks-states'
 import { awaitingFirstAnswer } from './task-list-parts'
 import { useTaskRowActions } from './task-row-actions'
-import { buildGlobalReferenceRequests, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
+import { buildGlobalReferenceRequests, RUNS_INDEX_POLL_MS, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
 
 const WORKSPACE_LIST: FinishedFixed = {
   route: 'global-finished',
@@ -81,7 +83,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const unreadProjects = useUnreadProjects(data)
   const unreadable = data.index.data?.unread
   const origin = filters.origin ?? 'all'
-  const staleError = staleListError(data)
+  const staleError = useStaleListError(data)
   const stale = staleError !== undefined
   const bulk = useArchiveRead(rows, stale || data.queryDraft.trim() !== filters.query.trim())
   const filtered = hasActiveFilters(filters)
@@ -90,7 +92,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     () => remote.extraSearchHits.filter((hit) => isFinishedOrArchived(hit.run)),
     [remote.extraSearchHits],
   )
-  const load = workspaceLoad(data)
+  const load = workspaceLoad(data, staleError)
   const unexplained = moreMatches.length === 0 && (filtered || (unreadProjects.length === 0 && !stale))
 
   return {
@@ -190,15 +192,19 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
-/** Why the page shows an old list: both reads answered before, and the last try of one failed. */
-function staleListError({ index, projects }: WorkspaceData): string | undefined {
+const INDEX_POLL = { path: '/api/v1/workspace/runs-index', intervalMs: RUNS_INDEX_POLL_MS }
+
+/** Why the page shows an old list: both reads answered before, and the last one of either failed. */
+function useStaleListError({ index, projects }: WorkspaceData): string | undefined {
+  const indexFailure = useFailedRead(workspaceQueryKeys.runsIndex, INDEX_POLL)
+  const projectsFailure = useFailedRead(workspaceQueryKeys.projects)
   if (index.data === undefined || projects.data === undefined) return undefined
-  return (index.error ?? projects.error)?.message
+  return (indexFailure ?? projectsFailure)?.message
 }
 
-function workspaceLoad(data: WorkspaceData): FinishedLoad {
+function workspaceLoad(data: WorkspaceData, staleError: string | undefined): FinishedLoad {
   const error = data.index.error ?? data.projects.error
-  if (error && staleListError(data) === undefined) {
+  if (error && staleError === undefined) {
     return {
       state: 'page-failed',
       title: 'Tasks across projects did not load',
