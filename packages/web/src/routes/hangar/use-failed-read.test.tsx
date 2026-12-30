@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { subscribeLive } from '@/api/live-coordinator'
+import { RUNS_INDEX_POLL } from '../workspace-tasks-bootstrap'
 import { useFailedRead, type SharedPoll } from './use-failed-read'
 
 const poll = vi.hoisted(() => ({ on: true }))
@@ -16,7 +17,7 @@ vi.mock('@/api/live-coordinator', async importOriginal => ({
 const KEY = ['list']
 const POLL: SharedPoll = {
   path: '/api/v1/workspace/runs-index', intervalMs: 15_000,
-  isAnswer: value => typeof value === 'object' && value !== null && 'runs' in value,
+  isWritten: (answer, cached) => answer === cached,
 }
 let client: QueryClient
 let read: () => Promise<number>
@@ -59,24 +60,61 @@ it('keeps the failure over cache writes and a second failure, until a request su
   await waitFor(() => expect(result.current).toEqual({ data: 5, failure: undefined }))
 })
 
-const pollAnswers = () => vi.mocked(subscribeLive).mock.calls.at(-1)![1].value!
+/** Holds the next request until the test gives its answer. */
+function hold() {
+  let answer!: (value: number) => void
+  let fail!: (error: Error) => void
+  read = () => new Promise((resolve, reject) => { answer = resolve; fail = reject })
+  return { answer: (value: number) => answer(value), fail: () => fail(new Error('Down again')) }
+}
 
-it('listens to the shared poll only during a failure, and only a full answer clears it', async () => {
-  const { result } = open()
-  await waitFor(() => expect(result.current.data).toBe(1))
+const pollAnswers = () => vi.mocked(subscribeLive).mock.calls.at(-1)![1].value!
+async function openFailed() {
+  const page = open()
+  await waitFor(() => expect(page.result.current.data).toBe(1))
   expect(subscribeLive).not.toHaveBeenCalled()
   read = down
   await refetch()
   await waitFor(() => expect(subscribeLive).toHaveBeenCalledOnce())
-  await patch(2)
-  for (const [value, error] of [[{ error: 'Down' }, 'HTTP 500'], [undefined], [{ error: 'Down' }]] as const) {
-    await act(async () => { pollAnswers()(value, error) })
-    await patch(client.getQueryData<number>(KEY)! + 1)
-    await waitFor(() => expect(result.current.data).toBe(client.getQueryData(KEY)))
-    expect(result.current.failure).toBe('Down')
+  return page
+}
+
+it('listens to the shared poll only during a failure, and only a written answer clears it', async () => {
+  const { result } = await openFailed()
+  for (const [value, error] of [[2, 'HTTP 500'], [undefined], [9]] as const) {
+    await act(async () => { pollAnswers()(value, error); client.setQueryData(KEY, 2) })
+    await waitFor(() => expect(result.current).toEqual({ data: 2, failure: 'Down' }))
   }
-  act(() => pollAnswers()({ runs: [] }))
-  await waitFor(() => expect(result.current.failure).toBeUndefined())
+  await act(async () => { pollAnswers()(3); client.setQueryData(KEY, 3) })
+  await waitFor(() => expect(result.current).toEqual({ data: 3, failure: undefined }))
+})
+
+it('keeps a failure that is newer than the answer of the poll', async () => {
+  const { result } = await openFailed()
+  const next = hold()
+  act(() => { void client.refetchQueries({ queryKey: KEY }) })
+  // The request fails before the answer gets its turn to clear.
+  await act(async () => { pollAnswers()(1); next.fail() })
+  await waitFor(() => expect(result.current.failure).toBe('Down again'))
+  await patch(1)
+  await waitFor(() => expect(result.current.failure).toBe('Down again'))
+})
+
+it('keeps the failure when the page closes before the answer is written', async () => {
+  const { unmount } = await openFailed()
+  await patch(1)
+  act(() => { pollAnswers()(1); unmount() })
+  read = () => new Promise(() => {})
+  await patch(2)
+  expect(open().result.current).toEqual({ data: 2, failure: 'Down' })
+})
+
+it('takes an answer for the task index only when the index took it', () => {
+  const index = (eventSeq: number, generation = 'g1') => ({ runs: [], eventSeq, generation })
+  const { isWritten } = RUNS_INDEX_POLL
+  expect(isWritten(index(5), index(5))).toBe(true)
+  for (const other of [index(4), index(5, 'g0'), undefined, null, { error: 'Down' }]) expect(isWritten(other, index(5))).toBe(false)
+  expect(isWritten(index(5), undefined)).toBe(false)
 })
 
 it('does not listen where the reader of the poll is off', async () => {
@@ -101,14 +139,6 @@ it('still knows the failure when the page opens again after a cache write, and a
   expect(second.result.current).toEqual({ data: 2, failure: 'Down' })
   await waitFor(() => expect(second.result.current).toEqual({ data: 3, failure: undefined }))
 })
-
-/** Holds the next request until the test gives its answer. */
-function hold() {
-  let answer!: (value: number) => void
-  let fail!: (error: Error) => void
-  read = () => new Promise((resolve, reject) => { answer = resolve; fail = reject })
-  return { answer: (value: number) => answer(value), fail: () => fail(new Error('Down again')) }
-}
 
 it.each(['known', 'before the first look'])('keeps a failure %s while the page opens during the next request', async (when) => {
   // The shell keeps the query active while the page is closed.

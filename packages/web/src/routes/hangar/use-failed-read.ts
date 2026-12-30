@@ -10,7 +10,7 @@ import { liveRefetchInterval } from '@/lib/live-refetch'
  * | Event | Failure |
  * | --- | --- |
  * | a request of the query fails | kept, with the new reason |
- * | a request of the query succeeds, or its shared poll answers | cleared |
+ * | a request of the query succeeds, or its shared poll writes an answer | cleared |
  * | the cache is written, a request starts or is cancelled, the page closes | unchanged |
  * | the query leaves the cache | cleared, there is no list |
  */
@@ -71,7 +71,8 @@ function failedRead(client: QueryClient, hash: string): FailedRead {
 export interface SharedPoll {
   path: string
   intervalMs: number
-  isAnswer: (value: unknown) => boolean
+  /** The cache holds this answer. A late or broken one is not written. */
+  isWritten: (answer: unknown, cached: unknown) => boolean
 }
 
 /** Why the last full read of a cached list failed, or `null`. */
@@ -92,10 +93,17 @@ export function useFailedRead(queryKey: QueryKey, poll?: SharedPoll): Error | nu
     // The gate of the reader: where it does not poll, no answer reaches the cache.
     const intervalMs: number | false = liveRefetchInterval<number | false>(poll?.intervalMs ?? false)
     if (!failed || !poll || intervalMs === false) return
-    return subscribeLiveRead({ path: poll.path, intervalMs }, (value, error) => {
-      // The reader of the poll writes the cache after this call. Clear after that write.
-      if (error === undefined && poll.isAnswer(value)) notifyManager.schedule(read.clear)
+    let active = true
+    const release = subscribeLiveRead({ path: poll.path, intervalMs }, (answer, error) => {
+      if (error !== undefined) return
+      const answered = read.get()
+      // The reader of the poll writes the cache after this call, and not when the page is closed.
+      notifyManager.schedule(() => {
+        const cached = client.getQueryCache().get(hash)?.state.data
+        if (active && read.get() === answered && poll.isWritten(answer, cached)) read.clear()
+      })
     })
-  }, [failed, poll, read])
+    return () => { active = false; release() }
+  }, [client, hash, failed, poll, read])
   return failure
 }

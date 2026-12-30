@@ -30,7 +30,7 @@ import { hostIsOffline, resultPlace, unreadResults } from './hangar/hangar-model
 import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
 import { useArchiveRead } from './hangar/archive-read'
-import { useFailedRead, type SharedPoll } from './hangar/use-failed-read'
+import { useFailedRead } from './hangar/use-failed-read'
 import {
   HostIndexStatusStrip,
   HostSearchMoreMatches,
@@ -42,7 +42,7 @@ import {
 } from './global-tasks-states'
 import { awaitingFirstAnswer } from './task-list-parts'
 import { useTaskRowActions } from './task-row-actions'
-import { buildGlobalReferenceRequests, RUNS_INDEX_POLL_MS, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
+import { buildGlobalReferenceRequests, RUNS_INDEX_POLL, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
 
 const WORKSPACE_LIST: FinishedFixed = {
   route: 'global-finished',
@@ -192,15 +192,9 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
-const INDEX_POLL: SharedPoll = {
-  path: '/api/v1/workspace/runs-index',
-  intervalMs: RUNS_INDEX_POLL_MS,
-  isAnswer: (value) => typeof value === 'object' && value !== null && Array.isArray((value as { runs?: unknown }).runs),
-}
-
 /** Why the page shows an old list: both reads answered before, and the last one of either failed. */
 function useStaleListError({ index, projects }: WorkspaceData): string | undefined {
-  const indexFailure = useFailedRead(workspaceQueryKeys.runsIndex, INDEX_POLL)
+  const indexFailure = useFailedRead(workspaceQueryKeys.runsIndex, RUNS_INDEX_POLL)
   const projectsFailure = useFailedRead(workspaceQueryKeys.projects)
   if (index.data === undefined || projects.data === undefined) return undefined
   return (indexFailure ?? projectsFailure)?.message
