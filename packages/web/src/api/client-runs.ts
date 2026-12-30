@@ -78,6 +78,7 @@ import {
 } from '@open-mercato/cezar-api-client/contract/task-result'
 import {
   ApiError,
+  changesReadInit,
   cez,
   clientForHost,
   errorFor,
@@ -269,13 +270,31 @@ export async function getRunDiff(id: string, opts?: ReadOptions): Promise<string
 /** The run's structured working-directory-vs-base diff (R5): per-file status/±/patch + the
  *  aggregate stat. Worktree-off runs read the repo checkout they executed in. */
 export async function getRunChanges(id: string, opts?: ReadOptions): Promise<ChangesPayload> {
-  return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].changes.$get(
+  // Live delivery waits for this read to settle. Bound the whole operation,
+  // including gateway observation and body reads that ignore transport abort.
+  const deadline = new AbortController()
+  const signal = opts?.signal ? AbortSignal.any([opts.signal, deadline.signal]) : deadline.signal
+  signal.throwIfAborted()
+  let status = 0
+  const timer = setTimeout(() => {
+    const cause = new DOMException('Changes read timed out', 'TimeoutError')
+    deadline.abort(new ApiError(status, cause.message, { cause }))
+  }, 10_000)
+  let onAbort!: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    const read = cez.api.v1.p[':projectId'].runs[':id'].changes.$get(
       { param: { projectId: queryScope(), id: encodeURIComponent(id) } },
-      init(opts),
-    ),
-    runPath(id, '/changes'),
-  )
+      changesReadInit(signal, code => { status = code }),
+    ).then(response => unwrap(response, runPath(id, '/changes')))
+    return await Promise.race([read, aborted])
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', onAbort)
+  }
 }
 
 /** Read-only task result (`GET /runs/:id/result`), including the bounded diff snapshot when

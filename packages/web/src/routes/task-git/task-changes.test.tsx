@@ -4,6 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { getHostConnectionSnapshot, resetHostConnectionForTests } from '@/api/host-connection'
+import { setApiTransport } from '@/api/transport'
 import * as live from '@/api/live-coordinator'
 import { getRunChanges } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
@@ -1116,6 +1119,102 @@ describe('ChangesPane', () => {
     })
     return { subscribe, current: () => polls.at(-1)! }
   }
+
+  function stalledChanges(status = 200) {
+    const response = jsonResponse(CHANGES, status)
+    let finish!: (body: string) => void
+    const body = new Promise<string>(resolve => { finish = resolve })
+    const text = vi.spyOn(response, 'text').mockReturnValue(body)
+    const clone = jsonResponse({}, status)
+    vi.spyOn(clone, 'text').mockReturnValue(body)
+    vi.spyOn(response, 'clone').mockReturnValue(clone)
+    return { response, finish, text }
+  }
+
+  it.each([false, true])('bounds a stalled Changes body and recovers only from a new poll (warm: %s)', async warm => {
+    const client = createQueryClient()
+    const queryKey = queryKeys.runs.changes('r1')
+    const { subscribe, current } = captureChangesPolls()
+    const { response, finish, text } = stalledChanges()
+    if (warm) client.setQueryData(queryKey, CHANGES)
+    const requests = stubFetch({ 'GET /api/v1/runs/r1/changes': () => response })
+    vi.useFakeTimers()
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(9999) })
+      expect(text).toHaveBeenCalledOnce()
+      const old = current()
+      const empty = { ...CHANGES, files: [] }
+      const file = document.querySelector<HTMLElement>('[data-slot="tree-file"]')
+      if (warm) { expect(file).toBeTruthy(); file!.focus() }
+      await act(async () => { old(empty) })
+      expect(client.getQueryState(queryKey)?.fetchStatus).toBe('fetching')
+      await act(async () => { await vi.advanceTimersByTimeAsync(2) })
+      expect(client.getQueryState(queryKey)).toMatchObject({ fetchStatus: 'idle', status: 'error' })
+      await act(async () => { old(empty) })
+      if (warm) expect(document.activeElement).toBe(file)
+      else expect(screen.getByText('Could not load the changes')).toBeTruthy()
+      await act(async () => { current()(CHANGES); await vi.advanceTimersByTimeAsync(1) })
+      expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2)
+      await act(async () => { finish(JSON.stringify(empty)); await vi.advanceTimersByTimeAsync(1) })
+      expect(client.getQueryData(queryKey)).toEqual(CHANGES)
+      expect(requests.filter(req => req.path.endsWith('/changes'))).toHaveLength(1)
+    } finally { vi.useRealTimers(); subscribe.mockRestore() }
+  })
+
+  it.each([403, 409, 502])('preserves HTTP %i on timeout and ignores late gateway state', async status => {
+    initHostContext({ pathname: '/h/remote-1' })
+    const { response, finish } = stalledChanges(status)
+    let stalled = true
+    const restore = setApiTransport(async () => stalled ? response : jsonResponse(CHANGES))
+    vi.useFakeTimers()
+    try {
+      const read = getRunChanges('r1').catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([read, 'pending'])).toMatchObject({ status })
+      stalled = false
+      await expect(getRunChanges('r1')).resolves.toEqual(CHANGES)
+      expect(vi.getTimerCount()).toBe(0)
+      finish(JSON.stringify({ code: 'host-paused', error: 'paused' }))
+      await vi.advanceTimersByTimeAsync(1)
+      expect(getHostConnectionSnapshot().offline).toBe(false)
+    } finally {
+      vi.useRealTimers()
+      restore()
+      resetHostConnectionForTests()
+      resetHostContextForTests()
+    }
+  })
+
+  it('bounds missing headers and distinguishes caller cancellation even when transport ignores abort', async () => {
+    vi.useFakeTimers()
+    const signals: AbortSignal[] = []
+    const restore = setApiTransport((_url, init) => {
+      signals.push(init!.signal!)
+      return new Promise<Response>(() => {})
+    })
+    try {
+      const caller = new AbortController()
+      const read = () => getRunChanges('r1', { signal: caller.signal }).catch((error: unknown) => error)
+      const timeout = read()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([timeout, 'pending'])).toMatchObject({ status: 0 })
+      expect(signals[0]?.aborted).toBe(true)
+      expect(caller.signal.aborted).toBe(false)
+      const cancelled = read()
+      caller.abort(new Error('view closed'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await Promise.race([cancelled, 'pending'])).toBe(caller.signal.reason)
+      expect(signals[1]?.aborted).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+      await expect(read()).resolves.toBe(caller.signal.reason)
+      expect(signals).toHaveLength(2)
+    } finally { restore(); vi.useRealTimers() }
+  })
 
   it('discards delayed Changes polls across denials, cancellation, recovery and query replacement', async () => {
     const client = createQueryClient()
