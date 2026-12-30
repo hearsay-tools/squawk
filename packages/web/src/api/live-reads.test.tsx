@@ -14,7 +14,7 @@ import { configureLiveSession, liveTransport, onLiveReconcile, resetLiveSession,
 import { useLiveRead } from './live-reads'
 import { queryKeys, useRun, useRunCommits, workspaceQueryKeys } from './queries'
 import { createQueryClient } from './query-client'
-import { setApiTransport } from './transport'
+import { addApiTransportInterceptor, setApiTransport } from './transport'
 
 /** A worker that only answers what the test tells it to. It stands for any worker of this protocol,
  *  also one that an older open tab started: it sends every answer to the current reader. */
@@ -292,14 +292,22 @@ describe('an open Commits tab reads once more when its task ends', () => {
     configureLiveSession({ bootProject: 'boot', apiBase: '' })
     let status: string = RUN_STATUS.running
     let list = commits('before')
-    const reads = { detail: 0, commits: 0 }
-    setApiTransport(async (url) => {
+    // The channel tells a poll of the finite transport from a read of the tab itself.
+    const reads = { detail: 0, poll: 0, tab: 0 }
+    const heldPolls: (() => void)[] = []
+    onTestFinished(addApiTransportInterceptor(async ({ url, channel }) => {
       const { pathname } = new URL(url, 'http://cockpit')
-      if (pathname.endsWith('/runs/r1/commits')) { reads.commits += 1; return Response.json(list) }
+      if (pathname.endsWith('/runs/r1/commits')) {
+        reads[channel === 'live' ? 'poll' : 'tab'] += 1
+        const answer = Response.json(list)
+        // No poll answers after the end, so only the tab's own read can bring the final list.
+        if (channel === 'live' && status === RUN_STATUS.done) await new Promise<void>(resolve => { heldPolls.push(resolve) })
+        return answer
+      }
       if (!pathname.endsWith('/runs/r1')) return Response.json({ error: 'not in this test' }, { status: 404 })
       reads.detail += 1
       return Response.json({ id: 'r1', title: 'Task', task: 'Task', status, steps: [], createdAt: '2026-12-30T10:00:00.000Z', tokensUsed: 0, archived: false })
-    })
+    }))
     const usage = createUsageStore()
     const view = renderHook(() => {
       useGlobalEvents(usage)
@@ -313,18 +321,20 @@ describe('an open Commits tab reads once more when its task ends', () => {
     expect(view.result.current).toBe(true)
     expect(shown()).toContain('before')
 
-    list = commits('final')
     await flush(5_000)
-    expect(shown()).toContain('before') // the first poll is dropped
+    expect(reads.poll).toBeGreaterThan(0)
+    list = commits('final')
     status = RUN_STATUS.done
     const before = { ...reads }
     await flush(5_500)
     expect(reads.detail).toBeGreaterThan(before.detail)
     expect(view.result.current).toBe(false)
     expect(shown()).toContain('final')
-    const last = reads.commits
+    expect(reads.tab).toBe(before.tab + 1)
+    for (const answer of heldPolls.splice(0)) answer()
     await flush(30_000)
-    expect(reads.commits).toBe(last)
+    expect(heldPolls).toHaveLength(0) // no poll started after the end
+    expect(reads.tab).toBe(before.tab + 1)
   })
 
   it('replaces a first read that is still pending, and ignores its late answer', async () => {
