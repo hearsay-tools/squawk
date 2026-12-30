@@ -7,6 +7,7 @@ import { getQueueStatus, getWorkspaceResources } from './client'
 import { onLiveReconcile } from './live-coordinator'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
 import { workspaceQueryKeys } from './query-keys'
+import { useQueryScope } from './project-scope-context'
 import { runAddress } from './run-address'
 
 // Header and panel share a request. A resumed page or connection must not inherit a late answer.
@@ -70,7 +71,7 @@ export function useWorkspaceResources() {
 }
 
 export function useQueueReason(run: ApiRun) {
-  const address = runAddress(run.id, { hostId: getActiveHostId() ?? undefined })
+  const address = runAddress(run.id, { projectId: useQueryScope(), hostId: getActiveHostId() ?? undefined })
   const key = [address.projectId, 'runs', 'queue-reason', address.hostId, run.id, run.status]
   return useDiagnostic(key, ['queued', 'running', 'waiting'].includes(run.status), signal => getQueueStatus(address, { signal }))?.reason
 }

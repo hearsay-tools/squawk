@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it } from 'vitest'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { NOW, RUN_STATUS, iso, project, request, run, worker } from './activity.testkit'
 import { flightRows, projectFlights, type FlightRow } from './flight-model'
 import { FlightLock } from './flight-lock'
-import { resetActivityDisclosureForTests, useSectionDisclosure } from '@/routes/task-thread/run-activity-dock'
+import { resetActivityDisclosureForTests } from '@/routes/task-thread/run-activity-dock'
 import { useFlightSelection } from './use-flight-selection'
 
 const summary = toRunSummary(makeRunRecord({ id: 'one', title: 'Update map', status: RUN_STATUS.running,
@@ -50,22 +50,9 @@ it('counts a large family by state, tells a worker that needs a person apart and
   ]
   const requests = Array.from({ length: 5 }, (_, i) => request({ senderRunId: 'one', recipientRunId: 'two', text: `Question ${i}` }))
   render(draw([{ ...a, live: run({ workers }) }], false, { ...source, requests }))
-  expect(screen.getByRole('link', { name: /^Workers/ }).textContent).toBe('Workers1 needs you, 1 running, 1 waiting, 58 done')
+  expect(screen.getByText('Workers').parentElement?.textContent).toBe('Workers1 needs you, 1 running, 1 waiting, 58 done')
   expect(screen.getAllByRole('listitem').filter(item => item.textContent.includes('Question'))).toHaveLength(3)
   expect(screen.getByText(/\+2 more/)).toBeTruthy()
-})
-
-it('opens the Overview of the task in its own project with the chosen section unfolded', () => {
-  function Thread() {
-    const section = useSectionDisclosure('one', () => false)
-    return <p>{useLocation().pathname} {String(section('workers').open)} {String(section('usage').open)}</p>
-  }
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}><MemoryRouter initialEntries={['/working']}><Routes>
-    <Route path="/working" element={<Panel rows={[a]} uncertain={false} />} />
-    <Route path="*" element={<Thread />} />
-  </Routes></MemoryRouter></QueryClientProvider>)
-  fireEvent.click(screen.getByRole('link', { name: /^Workers/ }))
-  expect(screen.getByText('/p/p/tasks/one/overview true false')).toBeTruthy()
 })
 
 it.each(['pointer', 'focus'])('follows the first row until %s pins it, then distinguishes missing data from departure', action => {

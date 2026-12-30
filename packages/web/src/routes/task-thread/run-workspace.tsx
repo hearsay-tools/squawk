@@ -3,6 +3,7 @@ import { SquareTerminalIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { ApiError, openRunIn, openRunInCli } from '@/api/client'
+import { useQueryScope } from '@/api/project-scope-context'
 import { useOpenTargets, useProjectRepoBase, useProviderStatus, useReferenceProjectId } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -72,8 +73,9 @@ export function useRunReferenceRequests(run: ApiRun) {
 /** Resume the session in a real terminal (#open-in). The legacy 409 fallback (no terminal emulator)
  *  puts the server's manual command on the clipboard. */
 export function useResumeInTerminal(run: ApiRun) {
+  const projectId = useQueryScope()
   return useMutation({
-    mutationFn: () => openRunInCli(run.id),
+    mutationFn: () => openRunInCli(run.id, projectId),
     onError: (error: Error) => {
       if (error instanceof ApiError && error.command) {
         void copyToClipboard(error.command, 'No terminal found — command copied to clipboard.')
@@ -85,11 +87,12 @@ export function useResumeInTerminal(run: ApiRun) {
 }
 
 function useOpenInChoices(run: ApiRun, canResume: boolean) {
+  const projectId = useQueryScope()
   const targets = useOpenTargets()
   const providers = useProviderStatus()
   const registered = useRunners()
   const open = useMutation({
-    mutationFn: (target: string) => openRunIn(run.id, target),
+    mutationFn: (target: string) => openRunIn(run.id, target, projectId),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   // A terminal opens on the session's account when it resumes, else on the project's selection;
@@ -317,7 +320,7 @@ export function LinkedReferences({ run }: { run: ApiRun }) {
         // Shown only on a chip that IS conflicting — the chip decides that, being the thing that
         // knows — and mounted only while its panel is open. The same component the Tasks table
         // hands its chips, so both send the same prompt on the same seam.
-        conflictAction={<ResolveConflictsButton run={run} prNumber={reference.number} />}
+        conflictAction={<ResolveConflictsButton run={run} projectId={referenceProjectId} prNumber={reference.number} />}
       />,
     )
   }

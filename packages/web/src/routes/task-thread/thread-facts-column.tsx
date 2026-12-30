@@ -132,6 +132,12 @@ export function ThreadFactsColumn(props: ColumnProps) {
   )
 }
 
+/** The rows of the column for a panel that shows the stage itself. They start folded, and a choice made
+ *  here also holds beside the thread. */
+export function TaskFactRows(props: Omit<ColumnProps, 'decision'>) {
+  return <RunReferenceScope run={props.run}>{scope => <Rows {...props} {...scope} ownStage={false} />}</RunReferenceScope>
+}
+
 /** A single step and a workspace without its own branch have no row. Keep their tools in Agent. */
 function AgentExtras({ run, rows, workspace }: { run: ApiRun; rows: FactRow[]; workspace: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-2">
@@ -140,7 +146,7 @@ function AgentExtras({ run, rows, workspace }: { run: ApiRun; rows: FactRow[]; w
   </div>
 }
 
-function Rows({ decision, run, thread, currentThread, currentComplete, ...scope }: ColumnProps & RunReferenceFacts) {
+function Rows({ decision, run, thread, currentThread, currentComplete, ownStage = true, ...scope }: ColumnProps & RunReferenceFacts & { ownStage?: boolean }) {
   const activity = useSessionActivity(run, thread, currentThread, currentComplete, scope.prNumbers)
   const { rows, capacity } = useRows(run, activity, currentComplete)
   const disclosure = useSectionDisclosure(run.id, () => false)
@@ -174,7 +180,7 @@ function Rows({ decision, run, thread, currentThread, currentComplete, ...scope 
     <AgentExtras run={run} rows={rows} workspace={workspace} />
   </>
   return rows.map(row => {
-    if (row.key === 'stage') return <Stage key={row.key} stage={row.stage} time={row.time} />
+    if (row.key === 'stage') return ownStage ? <Stage key={row.key} stage={row.stage} time={row.time} /> : null
     const value = row.key === 'workspace' ? <Branch prs={row.prs} changes={row.changes} /> : row.key === 'usage' ? agent : row.text
     const details = row.key === 'usage' ? extras : row.key === 'workspace' ? conflicts : null
     return <ActivityFactContext.Provider key={row.key} value={{ label: labels[row.key], value, details }}>{sections[row.key]}</ActivityFactContext.Provider>

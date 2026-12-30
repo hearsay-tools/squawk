@@ -81,11 +81,6 @@ export function resetActivityDisclosureForTests(): void {
 
 export type SectionKey = 'status' | 'workflow' | 'subagents' | 'workers' | 'plan' | 'usage' | 'workspace'
 
-/** Unfold a section before its thread opens. */
-export function openSection(runId: string, key: SectionKey) {
-  openSections.set(`${runId}:${key}`, true)
-}
-
 /** One run's section choices: the popover and the Activity tab read and write the same memory, so
  *  a section folded in one stays folded in the other. `fallback` is what shows before a choice. */
 export function useSectionDisclosure(runId: string, fallback: (key: SectionKey) => boolean): (key: SectionKey) => SectionDisclosure {
