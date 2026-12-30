@@ -42,7 +42,7 @@ export function useServerConnection() {
     }
     const finish = (failed: boolean) => {
       pending = undefined
-      if (failed) reportMainServerAnswer(false)
+      reportMainServerAnswer(!failed)
       if (failed && !lost) markActivityLost(client)
       lost = failed
       setOffline(lost)

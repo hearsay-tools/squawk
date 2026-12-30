@@ -93,8 +93,9 @@ export function installHostOnlineManager(): void {
       syncOnlineManager()
     }
     const onBrowserOffline = () => {
+      // A repeated event is not a new loss: the last answer still holds.
+      if (browserOnline) mainServerAnswers = false
       browserOnline = false
-      mainServerAnswers = false
       syncOnlineManager()
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

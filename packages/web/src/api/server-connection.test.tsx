@@ -317,3 +317,50 @@ it('keeps reads of a disconnected host paused although the main server answers',
   await act(async () => { reportHostConnected('remote'); await vi.advanceTimersByTimeAsync(0) })
   expect(read).toHaveBeenCalledOnce()
 })
+
+it.each(['repeated', 'new'] as const)('keeps sends right when a %s offline event arrives during recovery', async event => {
+  wire.health.mockRejectedValue(new TypeError('network'))
+  const { node, client, send, refresh, field, state } = page()
+  mount(undefined, client, node)
+  await advance(0)
+  field().value = 'My draft'
+  await network('offline')
+  await refresh()
+  expect(state()).toBe('paused held')
+  let finish!: () => void
+  const reconciled = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const release = onLiveReconcile(reconciled)
+  // The server comes back while the browser stays offline, and its reconcile is slow.
+  wire.health.mockResolvedValue({ version: '1' })
+  await advance(3_000)
+  expect(reconciled).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledOnce()
+  expect(warning()).toBeTruthy()
+  if (event === 'new') {
+    // A real change drops the answer from before it, although that recovery still runs.
+    wire.health.mockRejectedValue(new TypeError('network'))
+    await network('online')
+    await network('offline')
+    expect(onlineManager.isOnline()).toBe(false)
+    finish()
+    await advance(0)
+    expect(warning()).toBeTruthy()
+    expect(onlineManager.isOnline()).toBe(false)
+  } else {
+    await network('offline')
+    await network('offline')
+    expect(onlineManager.isOnline()).toBe(true)
+    finish()
+    await advance(0)
+    expect(warning()).toBeNull()
+    for (let second = 0; second < 30; second += 15) {
+      await advance(15_000)
+      wire.source.dispatchEvent(new Event('ping'))
+    }
+    expect(onlineManager.isOnline()).toBe(true)
+  }
+  expect(reconciled).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledOnce()
+  expect(field().value).toBe('My draft')
+  release()
+})
