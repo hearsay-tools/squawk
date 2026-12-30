@@ -5,10 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { createLiveOwner, type LivePort } from './live-owner'
 import { LIVE_PROTOCOL } from './live-protocol'
+import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { configureLiveSession, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
+import { createUsageStore } from './events'
+import { useGlobalEvents } from './global-events'
+import { configureLiveSession, liveTransport, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
 import { useLiveRead } from './live-reads'
-import { queryKeys, useRunCommits, workspaceQueryKeys } from './queries'
+import { queryKeys, useRun, useRunCommits, workspaceQueryKeys } from './queries'
 import { createQueryClient } from './query-client'
 import { setApiTransport } from './transport'
 
@@ -250,8 +254,8 @@ it('leaves the other shared reads as they are: the first answer after a local re
 
 describe('an open Commits tab reads once more when its task ends', () => {
   /** A page whose task runs or not, over a server that counts reads and can hold or refuse them. */
-  function tab(sharedWorker: unknown = Worker) {
-    vi.stubGlobal('SharedWorker', sharedWorker)
+  function tab() {
+    vi.stubGlobal('SharedWorker', Worker)
     configureLiveSession({ bootProject: 'boot', apiBase: '' })
     const server = { value: commits('before'), refuse: false, hold: false, reads: [] as string[], release: () => {} }
     setApiTransport(async (url) => {
@@ -267,12 +271,12 @@ describe('an open Commits tab reads once more when its task ends', () => {
     return { server, open }
   }
 
-  it.each([['with', Worker], ['without', undefined]])('%s a shared worker, when the commit came after the last accepted poll', async (_, sharedWorker) => {
-    const { server, open } = tab(sharedWorker)
+  it('when the commit came after the last accepted poll', async () => {
+    const { server, open } = tab()
     const view = open()
     await flush()
     server.value = commits('final')
-    if (sharedWorker) await poll('final') // the first answer may be older, so it is dropped
+    await poll('final') // the first answer may be older, so it is dropped
     expect(shown()).toContain('before')
 
     view.rerender({ id: 'r1', live: false })
@@ -280,6 +284,47 @@ describe('an open Commits tab reads once more when its task ends', () => {
     expect(shown()).toContain('final')
     await flush(30_000)
     expect(server.reads).toHaveLength(2)
+  })
+
+  it('without a shared worker, when the periodic detail read says that the task ended', async () => {
+    vi.stubGlobal('SharedWorker', undefined)
+    expect(typeof SharedWorker).toBe('undefined')
+    configureLiveSession({ bootProject: 'boot', apiBase: '' })
+    let status: string = RUN_STATUS.running
+    let list = commits('before')
+    const reads = { detail: 0, commits: 0 }
+    setApiTransport(async (url) => {
+      const { pathname } = new URL(url, 'http://cockpit')
+      if (pathname.endsWith('/runs/r1/commits')) { reads.commits += 1; return Response.json(list) }
+      if (!pathname.endsWith('/runs/r1')) return Response.json({ error: 'not in this test' }, { status: 404 })
+      reads.detail += 1
+      return Response.json({ id: 'r1', title: 'Task', task: 'Task', status, steps: [], createdAt: '2026-12-30T10:00:00.000Z', tokensUsed: 0, archived: false })
+    })
+    const usage = createUsageStore()
+    const view = renderHook(() => {
+      useGlobalEvents(usage)
+      const run = useRun('r1').data
+      const live = run !== undefined && engineOwnsRun(run)
+      useRunCommits(run && 'r1', live)
+      return live
+    }, { wrapper })
+    await flush(1_000)
+    expect(liveTransport()).toBe('finite')
+    expect(view.result.current).toBe(true)
+    expect(shown()).toContain('before')
+
+    list = commits('final')
+    await flush(5_000)
+    expect(shown()).toContain('before') // the first poll is dropped
+    status = RUN_STATUS.done
+    const before = { ...reads }
+    await flush(5_500)
+    expect(reads.detail).toBeGreaterThan(before.detail)
+    expect(view.result.current).toBe(false)
+    expect(shown()).toContain('final')
+    const last = reads.commits
+    await flush(30_000)
+    expect(reads.commits).toBe(last)
   })
 
   it('replaces a first read that is still pending, and ignores its late answer', async () => {
