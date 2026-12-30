@@ -69,7 +69,7 @@ describe('project header actions', () => {
     // The unread failure is the Finished station's count and the current project's fact.
     browser.waitForFunction(`document.querySelector('${finished}[data-tone="red"]') !== null`)
     openSwitchPanel(browser)
-    browser.waitForFunction(`document.querySelector('${row}')?.textContent.includes('1 failed result unread')`)
+    browser.waitForFunction(`document.querySelector('${row}')?.textContent.includes('1 failed, 1 finished results unread')`)
     browser.click(trigger)
     browser.waitForFunction(`document.querySelector('[role="menu"]')?.textContent.includes('2 unread')`)
     browser.click('[role="menu"] [role="menuitem"]:first-child')
