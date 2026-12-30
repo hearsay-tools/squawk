@@ -15,6 +15,7 @@ import '../core/created-runners.testkit.ts';
 import type { ProcessWaitResult } from '@open-mercato/cezar-contract';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
+import { EOF_TERM_GRACE_MS } from '../core/runner-runtime.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { ProcessWaitSupervisor } from '../process-wait/supervisor.ts';
 import { waitTaskActorRuns } from '../server/task-actor-runs.ts';
@@ -289,7 +290,11 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
 
   it('fails the run at the third failed delivery of a timer, also when squawk_done delivered another result in its turn (hearsay-tools/squawk#188)', async () => {
     const { run, timer } = await processResultInTimerTurn({ waitDeliveryFailures: 2 });
+    // The held turn ignores EOF, so the session closes when its EOF grace expires.
+    const eofGrace = observationClock(delay => delay === EOF_TERM_GRACE_MS);
     session().end();
+    expect(eofGrace.pending).toBe(1);
+    eofGrace.fire(0);
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.failed);
     expect(waitById(run.id, timer.id)?.phase).toBe(WAIT_PHASE.resolved);
   });
