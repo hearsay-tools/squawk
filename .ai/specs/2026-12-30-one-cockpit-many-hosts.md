@@ -97,8 +97,8 @@ The time since an output or a wait is measured on the clock of the host that sen
 - The default is the host of the last start of this project in this browser, if that copy can take a task. Else the first copy that can. A copy can take a task when its host is connected and its folder is there. With no such copy, Start is off and the form gives the reason for each copy.
 - Text, files and settings stay on a change. Runner, account, model, skill, workflow and template come from the chosen host. When it does not have the current choice, the form uses the host's default and says so: "fix-bug is not on build-box". The earlier choice comes back when the user returns to the first host before the start.
 - Files stay in the browser until the start and then go only to the chosen host.
-- A project has one draft, not one for each copy. **The key of the draft is the `repoIdentity`** for a joined project, and the address of the copy for a single one. So the loss of the first copy, or a new first copy, does not change the draft.
-- When copies join, the rule for drafts under State restore applies once. When a project splits, the draft goes to the copy that **Run on** named in it, and the other copies start empty. When that copy is gone too, the first copy left gets it. Text that no project can show stays saved; it is never deleted by a change of the project list.
+- A project has one draft, not one for each copy. **The key of the draft is the `repoIdentity`**, for a joined project and for a single copy. So a copy that is added or removed, or a new first copy, changes no key. A copy without `repoIdentity`, or with two checkouts on one host (§1), uses its address, as today.
+- **A draft follows its repository.** The key changes only in three cases. (1) Upgrade: State restore has the rule. (2) A second checkout appears, so the repository no longer joins: the draft goes to the copy that **Run on** named in it, else to the first copy; the others start empty. When the second checkout goes away, the drafts of the copies join as in the upgrade. (3) The Git remote of a copy changes: the draft stays with the old repository while a copy of it is left, else it goes with the copy. Text that no project can show stays saved; it is never deleted by a change of the project list.
 - Files and a plan are in the memory of the page under the same key and move with the text.
 - A failed start never tries another host. After a lost connection the form says that the start could not be confirmed on that host, as today.
 - **Add project** asks for the host when more than one is connected.
@@ -133,9 +133,9 @@ The host becomes part of the project address. It is never taken from the page.
 - A row shows name, SSH alias, state in words, version, tasks in flight, projects, load when sampled, and the reason when the host is not connected.
 - Actions: **Pause**, **Start**, **Update**, **Try again**, **Rename**, **Remove**, and **Add a host** from the SSH config. Add, change and remove use today's routes. Pause, start and update get routes that call the functions of the CLI.
 - Every action needs `settingsAdmin`. Other users see names and states only, as `GET /hosts` answers today.
-- One action at a time for a host (see Lock and ownership). The state change arrives as today, so another browser sees it too.
+- **Start** and **Update** run one at a time for a host. **Pause** and **Remove** are never refused because of them (see Lock and ownership). The state change arrives as today, so another browser sees it too.
 - Update never replaces a server that Squawk did not start, as today.
-- **The check and the stop are one step on the host.** Today the CLI reads the active tasks and then sends a separate stop. An automation, a schedule, a worker or a CLI start on that host can begin a task between them. So the update sends the server of the host one request, **stop when idle**, and that server does all of it. It closes its admission: a new start is saved as queued and does not run. It counts the queued, running and waiting tasks that were there before. With none, it writes the pause record and ends. Else it opens admission again, runs what it queued, and answers with the number. No step waits for the caller. A task queued in this time runs after the start of the new version.
+- **The check and the stop are one step on the host.** Today the CLI reads the active tasks and then sends a separate stop. An automation, a schedule, a worker or a CLI start on that host can begin a task between them. So the update sends the server of the host one request, **stop when idle**, and that server does all of it. It closes its admission for everything that makes a task run: a new start, **Continue**, a worker, an automation, a schedule and an automatic retry. Each is saved as queued and does not run. It counts the queued, running and waiting tasks that were there before. With none, it writes the pause record and ends. Else it opens admission again, runs what it queued, and answers with the number. No step waits for the caller. A task queued in this time runs after the start of the new version.
 - **Update now** and `--now` do not use this step. They stop tasks, as today, and the confirmation names the number.
 - A host whose version does not have this step is not updated automatically. Its row offers **Update**, with today's check. So the first update after part e ships is by hand.
 - **A pause for an update is not a pause by the user.** The pause record of the host gets a reason, `user` or `update`. **Pause** always writes `user`, also over `update`. A check that finds `update` of its own server continues the update. A check never clears `user`. A record from before this change counts as `user`.
@@ -203,9 +203,10 @@ Both copies have the project id `parcel-pilot`.
 | Open `/` | The last page, with its host | That page. On an offline host, the page with its last known data |
 | Choose a joined project | The last page of the project, from the newest record of its copies | A task page keeps its host; a station opens at the first copy |
 | Return to a task of another host | Its message draft, by host and task | The draft of that task |
-| New task, drafts of both copies from before this change | The draft of the first copy | That draft. If it is empty, the other. If both have text, a notice offers the other one; neither is deleted |
+| New task, drafts by address from before this change, for one copy or for both | The draft of the first copy | That draft. If it is empty, the other. If both have text, a notice offers the other one; neither is deleted |
 | New task, the first copy is removed from its host | The draft, by `repoIdentity` | The draft. **Run on** goes to the default of §5 if it named that copy |
-| New task, a joined project splits | The draft, now by the address of the copy that **Run on** named | The draft on that copy only |
+| New task, a second checkout ends the join | The draft, now by the address of the copy that **Run on** named | The draft on that copy only |
+| New task, two copies become one because a copy or its host is removed | The draft, by the same `repoIdentity` | The same draft on the copy that is left |
 | New task, the draft of one issue or pull request | By the same project key and the number | As the draft of the project |
 | New task after a reload | Text and **Run on**; files are gone, as today | The host if connected, else the default of §5 and a line that says so |
 | Same task id on two hosts | Cannot happen in practice: a random UUID. The host is in the key anyway | – |
@@ -221,7 +222,10 @@ Both copies have the project id `parcel-pilot`.
 | The host has a newer version | No update. The row says to update this server |
 | A user without `settingsAdmin` calls a route | 409 with the reason, as the host routes answer today; no change |
 | An automation starts a task on the host during an automatic update | It is queued. It runs on the new version, or at once if the update does not go on |
-| The user pauses the host while an update runs | The host stays paused on the new version. The update does not start it |
+| The user selects **Pause** while an update runs | Accepted. It writes `user` on the host and stops its server. The update reads the record before its next step and ends. The host stays paused |
+| The user selects **Pause** while the new server starts | The same. A starting server that finds a pause record ends, as today |
+| The user removes the host while an update runs | Accepted. The update finds no saved host before its next step and ends. A host stopped by it stays stopped; if the user adds it again, the `update` record lets it start |
+| The user removes an offline host | Removed at once. Nothing on the host is read or changed, as today |
 
 ### Crash consistency: an update of a host
 
@@ -242,11 +246,13 @@ No row needs a live session: agents' sessions are not part of an update of an id
 
 | Path | Locks or claims taken, in order | Owner check and its result for a missing or unreadable record |
 | --- | --- | --- |
-| Pause, start, update or remove from the cockpit | 1. The action slot of the host, in the memory of the main server. 2. The transaction on `host-server.db` of the host | The slot has no owner on disk; after a restart it is free. A second action gets 409 with the name of the first |
-| The automatic update | The same two, in the same order. It does not wait for the slot; it tries again at the next check | The start claim must name this server. No claim and no `update` record: a normal start. Claim of another server: no action |
-| The CLI on the main host, at the same time | Only 2 | The transaction decides, as today. The slot does not protect against the CLI |
-| Stop when idle | The admission of the server on the host, then 2 | Only for the starter in the claim. Unreadable `host-server.db`: refused, admission opens, the row shows the reason |
-| A start on the host while admission is closed | None; the task is queued | – |
+| Start or update from the cockpit | 1. The action slot of the host, in the memory of the main server. 2. The transaction on `host-server.db` of the host | The slot has no owner on disk; after a restart it is free. A second start or update gets 409 with the name of the first |
+| Pause from the cockpit | Only the transaction on `host-server.db` | Writes `user` for this server, with or without a claim. Host not reachable or database unreadable: refused with the reason |
+| Remove from the cockpit | Only the transaction on the saved hosts of the main server | No check on the host. An unreadable list of saved hosts: refused, as today |
+| The automatic update | The same two as **Start**, in the same order. It does not wait for the slot; it tries again at the next check | The start claim must name this server. No claim and no `update` record: a normal start. Claim of another server: no action |
+| The CLI on the main host, at the same time | Only the transaction on `host-server.db` | The transaction decides, as today. The slot does not protect against the CLI |
+| Stop when idle | The admission of the server on the host, then the transaction on `host-server.db` | Only for the starter in the claim. Unreadable `host-server.db`: refused, admission opens, the row shows the reason |
+| A start or **Continue** on the host while admission is closed | None; the task is queued | – |
 
 ## Removed rule text
 
