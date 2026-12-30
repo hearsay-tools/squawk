@@ -92,6 +92,62 @@ function openView(browser: AgentBrowser, path: string, titleSelector: string, ma
   return { browser, sample, documentStart: initial.documentStart }
 }
 
+it('stays live offline while the server answers, and shows the last known state only when it does not', () => {
+  const views = [
+    openView(thread, `tasks/${threadId}`, '[data-slot="run-title-row"] h1', '[data-slot="run-activity-status-label"]'),
+    openView(flight, `working?flight=${project}/${flightId}`, `[data-slot="flight-row"][data-run-id="${flightId}"] [data-slot="flight-title"]`, '[data-route="working"]'),
+  ]
+  const row = `[data-slot="flight-row"][data-run-id="${flightId}"]`
+  const fields = ['[data-slot="column-panel"] [data-field-id="q_0"] textarea', '[data-slot="flight-lock"] textarea']
+  const draft = 'Keep this draft through the tunnel'
+  flight.click(`${row} [data-slot="flight-stage"]`)
+  views.forEach(({ browser }, index) => browser.fill(fields[index]!, draft))
+  const stages = ['true', `!!document.querySelector('${row} [data-slot="flight-stage"]') && !!document.querySelector('[data-slot="flight-dial"]')`]
+  const sampleOf = (index: number) => `(() => ({
+    ...${views[index]!.sample},
+    draft: document.querySelector('${fields[index]!}')?.value,
+    live: ${stages[index]!},
+    heading: document.querySelector('[data-route="working"]')?.innerText.includes('Last known tasks in flight') ?? null,
+    healthReads: performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/api/v1/health').length,
+  }))()`
+  interface Sample extends ViewState { draft: string; live: boolean; heading: boolean | null; healthReads: number }
+
+  // The network goes away but this server still answers: only the browser's own report changes.
+  const report = (online: boolean) => `(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => ${online} })
+    window.dispatchEvent(new Event('${online ? 'online' : 'offline'}'))
+    return true
+  })()`
+  views.forEach(({ browser, documentStart }, index) => {
+    const before = (browser.evaluate(sampleOf(index)) as Sample).healthReads
+    browser.evaluate(report(false))
+    const local = browser.waitForStable<Sample>(sampleOf(index), {
+      // Longer than the 5 s deadline of the health read.
+      holdMs: 6_000,
+      timeoutMs: 20_000,
+      matcher: state => !state.online && state.healthReads > before && state.banner === null && state.live,
+    })
+    expect(local).toMatchObject({ documentStart, marker: null, draft })
+    browser.evaluate(`delete navigator.onLine; window.dispatchEvent(new Event('online')); true`)
+  })
+
+  try {
+    views.forEach(({ browser, documentStart }, index) => {
+      browser.setOffline(true)
+      const lost = browser.waitForValue<Sample>(sampleOf(index), state =>
+        state.banner?.includes('Your browser is offline.') === true && state.marker?.includes('Last known') === true)
+      expect(lost).toMatchObject({ documentStart, online: false, draft })
+    })
+    expect(flight.evaluate(sampleOf(1))).toMatchObject({ heading: true, live: false })
+  } finally {
+    for (const { browser } of views) browser.setOffline(false)
+  }
+  views.forEach(({ browser, documentStart }, index) => {
+    const back = browser.waitForValue<Sample>(sampleOf(index), state => state.banner === null && state.marker === null && state.live)
+    expect(back).toMatchObject({ documentStart, online: true, draft })
+  })
+}, 180_000)
+
 it('keeps the column draft through a failed send and marks Session and In flight until both reconnect without reloading', async () => {
   const views = [
     openView(thread, `tasks/${threadId}`, '[data-slot="run-title-row"] h1', '[data-slot="run-activity-status-label"]'),

@@ -9,7 +9,7 @@ import { makePrWait, makeWorkerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato
 import { taskStageSchema } from '@open-mercato/cezar-api-client/contract/run-status'
 import { PLAN_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import type { ApiRun, PlanEntry } from '@open-mercato/cezar-api-client'
-import { reportHostConnected, reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
+import { reportHostConnected, reportHostGatewayError, reportMainServerAnswer, resetHostConnectionForTests } from '@/api/host-connection'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
@@ -160,6 +160,20 @@ describe('Task facts beside the conversation', () => {
     live.read.mockReturnValue({ ...answer, dataUpdatedAt: 2, isError: true })
     update()
     expect(document.querySelector('[aria-label="Task stages"]')).toBeNull()
+  })
+
+  it('shows the stage again when the server answers an offline browser', () => {
+    live.available.mockReturnValue('available')
+    const answer = { data, isFetchedAfterMount: true, dataUpdatedAt: 1 }
+    live.read.mockReturnValue(answer)
+    const update = show()
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    expect(currentStage()).toBeNull()
+    act(() => reportMainServerAnswer(true))
+    expect(live.read).toHaveBeenLastCalledWith({ kind: 'project', projectId: 'cezarion' }, true)
+    live.read.mockReturnValue({ ...answer, dataUpdatedAt: 2 })
+    update()
+    expect(currentStage()?.textContent).toContain('Build')
   })
 
   it('reserves the stage bar only while the first answer is pending', () => {
