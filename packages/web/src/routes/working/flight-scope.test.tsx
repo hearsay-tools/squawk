@@ -198,3 +198,14 @@ it('shows the silent time of a running task from ten minutes, never of a holding
   expect(times.map(time => [time.closest('button')!.getAttribute('aria-label')!.split(' · ')[0], time.textContent]))
     .toEqual([['Task ten', '10m']])
 })
+
+it('draws the line to a moved title inside the button, so both move with the dot', () => {
+  const beside = layout([run])
+  const mark = beside.marks[0]!
+  Object.assign(mark, { x: 0, y: -60 })
+  for (const x of [-25, 25]) beside.marks.push({ ...mark, x, members: [{ ...wait, key: `${x}` }] })
+  render(<FlightScope layout={beside} selectedKey="a" onActivate={vi.fn()} />)
+  const selected = screen.getByRole('button', { current: true })
+  expect(document.querySelectorAll('.flight-leader line')).toHaveLength(1)
+  expect(selected.querySelector('.flight-leader line')?.getAttribute('transform')).toMatch(/^translate\(-?0 60\)$/)
+})

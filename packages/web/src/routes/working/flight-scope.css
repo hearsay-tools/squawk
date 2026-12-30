@@ -165,10 +165,14 @@
   mask-composite: intersect;
 }
 
+/* The origin is the centre of the mark, so the line moves with it. */
 .flight-leader {
   position: absolute;
-  inset: 0;
-  pointer-events: none;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: visible;
   stroke: var(--foreground);
   stroke-width: 1px;
 }

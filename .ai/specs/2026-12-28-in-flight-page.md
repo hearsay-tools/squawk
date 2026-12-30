@@ -179,6 +179,9 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Paragraph | Disposition |
 | --- | --- |
 | "Activity view rules" in `packages/web/src/routes/activity/activity-flow-model.ts`: sections, cards, connectors, rail and feed | Replaced by §3 to §5 and §8. The Activity data and its topics stay. A hidden tab still releases the topic (`packages/web/src/api/activity-live.ts`). |
+| §3: "The angle is the stage", with a quarter for each stage and a "No stage" wedge | Replaced on 2026-12-30 by "The distance is the stage" and the No stage ring (F1). |
+| §3: "The distance is the time since the last output", with rings at 1, 5 and 15 minutes and holding tasks on the dashed outer ring | Replaced on 2026-12-30 by the stage rings, the hollow dot for holding and the silent time (F1). |
+| §3: the server clock, and running and holding tasks spaced separately in start order, with ties broken by task address | Replaced on 2026-12-30: running and holding tasks share the ring, and the direction comes from the task address. The dial places no task by time. The rule for local rows with live data stays. |
 | [Tower spec](2026-12-25-tower-page.md) §5: the scope has no stage names before slice 4 | Replaced by §3. |
 | Shell spec §3: Scope and Lock are words for later slices | Part d puts both in the table of words in use. "Scope" is the picture of the tasks in flight and "Lock" is the selected task; "map" and "details" would each fit other things on the page. |
 | Shell spec §9: `J` and `K` do nothing on In flight; `↑`, `↓` and `Enter` serve a list of choices or a menu | Extended by §6 to the rows of In flight. |
