@@ -284,6 +284,8 @@ describe('TaskGithubItemRoute', () => {
     })
 
     it('says GitHub is unavailable when the name cannot be read, and Retry opens the item', async () => {
+      // Another host has a pull request with the same number, and it comes first.
+      run = { ...links(NEW), pullRequestUrl: 'https://git.example.com/a/b/pull/5', referencedPullRequestUrl: `${NEW}/pull/5` }
       list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
       renderAt('/p/other/tasks/r1/pr/5')
       expect(await screen.findByText('gh auth token expired')).toBeTruthy()

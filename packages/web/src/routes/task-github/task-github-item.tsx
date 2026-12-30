@@ -16,7 +16,7 @@ import { ReadingPage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { isFinishedOrArchived } from '@/lib/task-groups'
 import type { RepoBase } from '@/lib/github-repo-base'
-import { mayBeRenamedItem, taskItemTabs, taskReferences } from '@/lib/tasks-table'
+import { mayBeRenamedItem, taskItemTabs, taskItemUrl } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
 import { GitTabLoadError } from '../task-git/git-tab-loading'
@@ -164,9 +164,7 @@ function ItemUnavailable({
   retryButton: ReactNode
 }) {
   const KindIcon = kind === 'pr' ? GitPullRequestIcon : CircleDotIcon
-  const url = taskReferences(run, repoBase).find((reference) => {
-    return (reference.kind === 'PR') === (kind === 'pr') && reference.number === number
-  })?.url
+  const url = taskItemUrl(run, { kind, number }, repoBase)
   return (
     <CenteredState
       icon={<KindIcon size={16} />}

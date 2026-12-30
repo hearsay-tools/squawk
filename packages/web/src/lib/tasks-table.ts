@@ -415,11 +415,22 @@ export function taskItemTabs(run: TaskReferenceInput, repoBase: RepoBase | undef
   return tabs
 }
 
+const referencesTo = (run: TaskReferenceInput, { kind, number }: TaskItemTab, repoBase: RepoBase | undefined): TaskReference[] =>
+  taskReferences(run, repoBase).filter((reference) => (reference.kind === 'PR') === (kind === 'pr') && reference.number === number)
+
 /** Whether a link of the task may be this item of our repository under a name we do not know. */
 export function mayBeRenamedItem(run: TaskReferenceInput, item: TaskItemTab, repoBase: RepoBase | undefined): boolean {
-  return taskReferences(run, repoBase).some((reference) =>
-    (reference.kind === 'PR') === (item.kind === 'pr') && reference.number === item.number
-    && mayNameRenamedRepo(reference.url, remoteRepoBase(repoBase)))
+  return referencesTo(run, item, repoBase).some(({ url }) => mayNameRenamedRepo(url, remoteRepoBase(repoBase)))
+}
+
+/** The GitHub address of an item tab. Other repositories can have the same number, so it is the
+ *  project's own link, else the only one a renamed repository can explain. */
+export function taskItemUrl(run: TaskReferenceInput, item: TaskItemTab, repoBase: RepoBase | undefined): string | undefined {
+  const references = referencesTo(run, item, repoBase)
+  const own = references.find((reference) => reference.url && isOwnRepoReference(reference, repoBase))
+  if (own) return own.url
+  const candidates = references.filter(({ url }) => mayNameRenamedRepo(url, remoteRepoBase(repoBase)))
+  return candidates.length === 1 ? candidates[0]?.url : undefined
 }
 
 /** The task item tab a reference opens; undefined for a reference outside the project's repo. */
