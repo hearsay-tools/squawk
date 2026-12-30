@@ -42,6 +42,7 @@ const scoped = (path: string) => `/p/${bootProject}${path}`
 const tabs = '[data-slot="run-tabs"]'
 const activeTab = `${tabs} a[aria-current="page"]`
 const prChip = '[data-slot="run-activity-dock"] [data-slot="pr-chip"]'
+const issueChip = '[data-slot="run-activity-dock"] [data-slot="issue-chip"]'
 
 
 beforeAll(async () => {
@@ -256,9 +257,13 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     browser.screenshot(join(evidence, `${id}-pr-${width}-${theme}.png`), { viewport: true })
     if (width < 1000) return
     browser.goto(`${baseUrl}${task}`)
-    openSessionActivityRow(browser, 'usage')
-    browser.waitForFunction(`document.querySelector('${prChip}')?.getAttribute('href') === '${task}/pr/${PR}'`)
+    // The task's own pull request gives the column a Branch row, which holds both links.
+    openSessionActivityRow(browser, 'workspace')
+    browser.waitForFunction(`document.querySelector('${prChip}')?.getAttribute('href') === '${task}/pr/${PR}'
+      && document.querySelector('${issueChip}')?.getAttribute('href') === '${task}/issue/${ISSUE}'`)
     browser.screenshot(join(evidence, `${id}-session-${width}-${theme}.png`), { viewport: true })
+    browser.click(issueChip)
+    browser.waitForFunction(`location.pathname === '${task}/issue/${ISSUE}' && document.querySelector('${activeTab}')?.textContent.includes('#${ISSUE}')`)
   })
 
   it('gives no tab to the same path on another host', () => {
