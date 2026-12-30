@@ -67,6 +67,11 @@ import type { RunMemory } from './run-memory.ts';
 
 export { terminalScratchDisposition };
 
+const NO_OPEN_SESSION = 'no open session';
+
+/** Settled for good: unlike `review`, these leave no Finish to accept. */
+const hasEnded = (status: RunRecord['status'] | undefined): boolean => status === 'done' || status === 'failed' || status === 'cancelled';
+
 export function sessionCloseKeepsWaiting(
   input: { readonly cancelled: boolean; readonly incomplete: boolean; readonly idleClosed: boolean | undefined },
   workflowAsk: () => boolean,
@@ -176,6 +181,9 @@ export class RunFinish {
       ...(family ? completionWorkerIds(this.context.store.queries, parent, family) : []),
       ...supervised.map(run => run.id),
     ])];
+    // A legacy snapshot is read by its reference in the family record. Without one there is nothing
+    // to read, and each lookup would decode the whole family record again.
+    const legacyResultIds = new Set(family?.delegation.results?.map(entry => entry.workerId));
     return parentReadiness(parent, family, workerIds.map(workerId => {
       const run = this.context.store.getRun(workerId) ?? supervisedById.get(workerId);
       const terminated = run ? isTaskExecutionEnded(run, this.context.store, id => this.facade.isActive(id)) : false;
@@ -184,7 +192,7 @@ export class RunFinish {
         run,
         terminated,
         result: !run && family ? this.context.store.taskResults.read(workerId, { scope: 'deleted', parentId: family.id })?.result : undefined,
-        legacyResult: run && family ? this.context.store.taskResults.read(workerId, { scope: 'legacy', parentId: family.id })?.result : undefined,
+        legacyResult: run && family && legacyResultIds.has(workerId) ? this.context.store.taskResults.read(workerId, { scope: 'legacy', parentId: family.id })?.result : undefined,
       };
     }));
   }
@@ -267,11 +275,16 @@ export class RunFinish {
       return { action: isFamilyRecord(run) ? 'root' : 'waiting' };
     }
     if (run?.status === 'review' && !this.facade.isActive(runId)) return { action: 'review' };
-    return { reason: 'no open session' };
+    return { reason: NO_OPEN_SESSION };
   }
 
+  /** The verdict every task read carries. Each cold worker is decoded once. */
   finishBlockedReason(runId: string): string | undefined {
-    const decision = this.finishDecision(runId);
+    // An ended task has nothing to finish, whatever its workers say. Its family is not held in
+    // memory, and decoding it can take half a second, so the answer comes before the worker reads.
+    // An explicit `finish` still reads them: it refuses too, and logs which workers are open.
+    if (hasEnded(this.context.store.getRun(runId)?.status) && !this.facade.isActive(runId)) return NO_OPEN_SESSION;
+    const decision = this.context.store.queries.withReadCache(() => this.finishDecision(runId));
     return 'reason' in decision ? decision.reason : undefined;
   }
 

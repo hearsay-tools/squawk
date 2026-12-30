@@ -2,7 +2,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apiRunSchema } from '@open-mercato/cezar-contract/runs';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { RunRecord } from '../runs/store.ts';
@@ -109,6 +109,31 @@ describe('authoritative finishability (#449)', () => {
       else expect(verdict).toEqual(expect.any(String));
       expect((await apiRequest(app(), `/api/v1/runs/${run.id}/finish`, { method: 'POST' })).status).toBe(status === 'review' ? 200 : 409);
     });
+
+  it.each(['done', 'failed', 'cancelled'] as const)('answers for a %s root without reading its workers', async status => {
+    const p = await parent();
+    await until(() => store.getRun(p.id)?.status === 'waiting');
+    const w = await worker(p.id);
+    expect(manager.finishBlockedReason(p.id)).toContain(w.id);
+    manager.cancel(p.id);
+    await until(() => !manager.isActive(p.id));
+    setRunStatus(store, p.id, status);
+    const workers = vi.spyOn(store.queries, 'listWorkersOf');
+    expect((await detail(p.id)).finishBlocked).toBe('no open session');
+    expect(workers).not.toHaveBeenCalled();
+    // An explicit Finish is refused as well, and its log still names the open worker.
+    expect(manager.finish(p.id)).toBe(false);
+    expect(store.eventLog.readEvents(p.id)).toContainEqual(expect.objectContaining({ type: 'note', tone: 'warning', message: expect.stringContaining(w.id) }));
+  });
+
+  it('looks up no legacy result for a worker that the family record has none for', async () => {
+    const p = await parent();
+    await until(() => store.getRun(p.id)?.status === 'waiting');
+    const w = await worker(p.id);
+    const read = vi.spyOn(store.taskResults, 'read');
+    expect(manager.finishBlockedReason(p.id)).toContain(w.id);
+    expect(read).not.toHaveBeenCalledWith(w.id, expect.objectContaining({ scope: 'legacy' }));
+  });
 
   it('allows an inactive final-step root and POST finishes it', async () => {
     const p = store.createRun({ title: 'parent', task: 'task', workflow: 'quick-task', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
