@@ -107,12 +107,17 @@ const LIST_READING = 'Reading the project list. You can edit again if it fails.'
 /** `/p/default` shows its own draft while nobody names the start project. When the list arrives, the
  *  address changes and the draft of that project shows. So during the read the user
  *  can change nothing here, and what arrives late waits. */
-function useDefaultDraftLocked(projectId: string | undefined): boolean {
+function useDefaultDraftLock(projectId: string | undefined): { reading: boolean; locked: boolean } {
   // Never read a failed list again on mount: see `useComposerOptions`.
   const projects = useProjects({ retryOnMount: false })
-  if (projectId !== 'default') return false
   // With a list this page always leaves, so a start that waits must not go out just before that.
-  return projects.data !== undefined || (isProjectListUnavailable(projects) && projects.isFetching)
+  const reading = projectId === 'default'
+    && (projects.data !== undefined || (isProjectListUnavailable(projects) && projects.isFetching))
+  // The lock ends one render after the read. The late runner of a link comes in first: it decides
+  // which skills the other late answers are checked against.
+  const [wasReading, setWasReading] = useState(reading)
+  useEffect(() => setWasReading(reading), [reading])
+  return { reading, locked: reading || wasReading }
 }
 
 /** What can change a locked draft without a press in the editor. The menu of a picker is outside the
@@ -220,11 +225,10 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const registered = useRunners().data
   const [linkSearch] = useState(() => link.toString())
   const [deepLink] = useState(() => parseNewTaskParams(linkSearch, registered))
-  const locked = useDefaultDraftLocked(urlProjectId)
+  const { reading, locked } = useDefaultDraftLock(urlProjectId)
   // A layout effect: its cleanup adds the files before a start that waits compares the form.
   useLayoutEffect(() => locked ? holdFiles(contentKey) : undefined, [locked, contentKey])
-  // The runner of the link is a late answer too.
-  const linkedRunner = parseNewTaskParams(linkSearch, unlessLocked(locked, registered, undefined)).runner
+  const linkedRunner = parseNewTaskParams(linkSearch, unlessLocked(reading, registered, undefined)).runner
 
   const repo = useRepo()
   const uiState = useUiState()

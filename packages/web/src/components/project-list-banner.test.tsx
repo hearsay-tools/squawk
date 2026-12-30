@@ -14,7 +14,7 @@ import { AppRoutes, matchProjectRoute } from '@/routes'
 import { newTaskContentKey, readNewTaskContent, resetNewTaskContent, updateNewTaskContent } from '@/lib/new-task-content'
 import { Toaster } from '@/components/ui/toaster'
 import { holdFiles, takeFiles } from '@/routes/new-task-controller'
-import { PLAN, PROVIDERS_CONNECTED, REPO, SKILLS, WORKFLOWS } from '@/routes/new-task.testkit'
+import { PLAN, PROVIDERS_CONNECTED, PROVIDERS_MULTI, REPO, SKILLS, WORKFLOWS } from '@/routes/new-task.testkit'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { deliverQueries } from '@/test/deliver-queries'
@@ -262,10 +262,10 @@ const posts = () => api.requests.filter(({ method }) => method === 'POST').map((
 
 type Answer = () => Response | Promise<Response>
 /** `/new` with a runner that can start, while the list failed and nobody names the start project. */
-async function openForm(project = 'default', { search = '', ...answers }: { search?: string; workflows?: Answer; uiState?: Answer; runners?: Answer } = {}) {
+async function openForm(project = 'default', { search = '', providers = PROVIDERS_CONNECTED, ...answers }: { search?: string; providers?: typeof PROVIDERS_CONNECTED; workflows?: Answer; uiState?: Answer; runners?: Answer } = {}) {
   api.prepend(
     { path: RUNNERS_PATH, respond: answers.runners ?? (() => jsonResponse(RUNNERS_RESPONSE)) },
-    { path: '/api/v1/providers/status', respond: () => jsonResponse(PROVIDERS_CONNECTED) },
+    { path: '/api/v1/providers/status', respond: () => jsonResponse(providers) },
     { path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse({ error: 'none' }, 404) },
     { path: /\/runner-skills\?/, respond: () => jsonResponse({ runner: 'claude', skills: SKILLS, problems: [], source: 'live' }) },
     { path: /\/ui-state$/, respond: answers.uiState ?? (() => jsonResponse({})) },
@@ -425,11 +425,31 @@ it('takes the runner of a link only after the lock', async () => {
   fireEvent.click(button())
   await waitFor(() => expect(button().textContent).toBe('Retrying…'))
   await act(async () => runners.resolve(jsonResponse(RUNNERS_RESPONSE)))
-  await waitFor(() => expect(promptField().readOnly).toBe(true))
+  // The list of runners has arrived: the field is off no more, only locked.
+  await waitFor(() => expect(promptField().disabled).toBe(false))
+  expect(promptField().readOnly).toBe(true)
   expect(readDraft('default').runner).not.toBe('codex')
 
   await answer(refused())
   await waitFor(() => expect(readDraft('default').runner).toBe('codex'))
+})
+
+it('looks for the skill of a link in the list of its late runner, not in that of the runner before', async () => {
+  const runners = later<Response>()
+  await openForm('default', { search: '?runner=codex&skill=codex-only&ref=Review', runners: () => runners.promise, providers: PROVIDERS_MULTI })
+  api.prepend({ path: /\/runner-skills\?.*runner=codex/, respond: () => jsonResponse({ runner: 'codex', skills: [{ ...SKILLS[0]!, id: 'codex-only', name: 'codex-only' }], problems: [], source: 'live' }) })
+  const answer = holdList()
+  fireEvent.click(button())
+  await act(async () => runners.resolve(jsonResponse(RUNNERS_RESPONSE)))
+  await waitFor(() => expect(promptField().disabled).toBe(false))
+  await waitFor(() => expect(api.requests.some(({ url }) => /runner-skills\?.*runner=claude/.test(url))).toBe(true))
+  await act(() => vi.dynamicImportSettled())
+
+  await answer(refused())
+  await waitFor(() => expect(api.requests.some(({ url }) => /runner-skills\?.*runner=codex/.test(url))).toBe(true))
+  await unlocked()
+  await act(() => vi.dynamicImportSettled())
+  expect(readDraft('default')).toMatchObject({ text: 'Review', runner: 'codex', source: { source: 'skill', ref: 'codex-only' } })
 })
 
 it.each(['fails', 'opens the start project'])('adds a file once to its own draft when the read of the list %s', async end => {
@@ -493,6 +513,27 @@ it('releases held files once, in order, when the last holder lets go', () => {
   third()
   takeFiles(owner, file('d.txt'))
   expect(files()).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt'])
+})
+
+it.each([
+  { end: 'the list names no start project', registry: { ...REGISTRY, bootProject: null } },
+  { end: 'the list is empty', registry: { ...REGISTRY, projects: [], bootProject: null } },
+])('leaves the form, sends no waiting start and keeps a file when $end', async ({ registry }) => {
+  const workflows = later<Response>()
+  await openForm('default', { workflows: () => workflows.promise })
+  fireEvent.change(promptField(), { target: { value: 'Start me' } })
+  const ready = attach('late.txt')
+  fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+  await screen.findByText(/^Your task starts when the form has loaded/)
+  const answer = await retryAndLock()
+  await act(async () => workflows.resolve(jsonResponse(WORKFLOWS)))
+  await ready()
+  await answer(jsonResponse(registry))
+  await waitFor(() => expect(screen.queryByLabelText('Describe a task for the agent')).toBeNull())
+  await act(() => vi.dynamicImportSettled())
+  expect(posts()).toEqual([])
+  expect(files()).toEqual(['late.txt'])
+  expect(readDraft('default').text).toBe('Start me')
 })
 
 it.each([
