@@ -282,6 +282,7 @@ export function useNewTaskDraft(
   urlProjectId: string | undefined,
   /** The request that is on its way for this draft, from this form or an earlier one. */
   { running, emptied }: NewTaskContent,
+  replacingOpenForm: boolean,
 ) {
   const { id: draftProjectId, item, contentKey } = form
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
@@ -307,9 +308,10 @@ export function useNewTaskDraft(
       runningOnMount.current = false
     } else if (deepLink.skill !== '') {
       // The text stays, and its files with it. The link hides behind no earlier plan.
-      updateNewTaskContent(contentKey, { plan: null, error: null })
+      const { error } = readNewTaskContent(contentKey)
+      updateNewTaskContent(contentKey, { plan: null, error: replacingOpenForm && error?.unconfirmed ? error : null })
     }
-  }, [contentKey, deepLink])
+  }, [contentKey, deepLink, replacingOpenForm])
 
   useEffect(() => {
     clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
@@ -771,7 +773,7 @@ export function usePageFormKey(id: FormDraft['id'], entry: string, search: URLSe
       })
     }
   }, [id, key, lastLink, search])
-  return key
+  return { key, replacing: key !== lastLink }
 }
 
 /** Whether the user has used the form since it opened. The automatic focus of the prompt is no use. */
@@ -1109,6 +1111,7 @@ const FORM_CHANGED = 'Not started, because the form changed. Check it and start 
  * `usePromptTemplates`, whose late template must not go with a start that nobody saw it in.
  */
 export function useHeldStart(input: {
+  cancelledByLink: boolean
   form: FormDraft & { contentKey: string }
   surface: 'page' | 'panel'
   planFirst: boolean
@@ -1127,7 +1130,7 @@ export function useHeldStart(input: {
   const panel = useNewTaskPanelNavigation()
   const [held, setHeld] = useState<{ sent: SentTask; shown: string; checkedOut: string | undefined } | null>(null)
   /** Why the last held start did not go out. It stays while the user types on, until the next press. */
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(input.cancelledByLink ? FORM_CHANGED : null)
   const ready = sourcesReady && !input.accountPending
   const shown = JSON.stringify(input.shown)
   // The default base, when no base branch is saved. Its first answer changes nothing that the user chose; another checkout does.

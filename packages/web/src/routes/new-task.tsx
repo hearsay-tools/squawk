@@ -110,6 +110,9 @@ interface NewTaskFormProps {
   item: NewTaskItem | null
   /** The query of `/new?skill=&ref=`. It prefills the composer; it never starts a task. */
   link: URLSearchParams
+  replacing?: boolean
+  previousHolding?: boolean
+  onHolding?: (holding: boolean) => void
   onPickProject: (projectId: string) => void
 }
 
@@ -121,7 +124,8 @@ export function NewTaskRoute() {
   const form = useFormDraft(projectId)
   const { plan } = useNewTaskContent(form.contentKey)
   const { key, pathname } = useLocation()
-  const formKey = usePageFormKey(form.id, key, search)
+  const [holding, setHolding] = useState(false)
+  const { key: formKey, replacing } = usePageFormKey(form.id, key, search)
   return (
     <FormPage
       route="new"
@@ -133,6 +137,9 @@ export function NewTaskRoute() {
       {search.size > 0 && <Redirect to={pathname} replace />}
       <NewTaskForm
         key={formKey}
+        replacing={replacing}
+        previousHolding={holding}
+        onHolding={setHolding}
         surface="page"
         projectId={projectId}
         item={null}
@@ -172,7 +179,8 @@ function useFormFocus(contentKey: string) {
  * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx, and
  * what outlives the form in lib/new-task-content.ts.
  */
-function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProject }: NewTaskFormProps) {
+function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProject, replacing, previousHolding, onHolding }: NewTaskFormProps) {
+  const [replacingOpenForm] = useState(replacing === true)
   const agentOptionsRef = useRef<HTMLDivElement>(null)
 
   // The form's project (multi-project spec, step 3.4):
@@ -215,7 +223,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     clearArrivalError,
     confirmArrival,
     cancelArrival,
-  } = useNewTaskDraft(form, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey))
+  } = useNewTaskDraft(form, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey), replacingOpenForm)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = isFormDraftKept(form)
   const engine = useEngineSelection(draft, config)
@@ -259,6 +267,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
   const { hold, holding, notice, changed, release } = useHeldStart({
+    cancelledByLink: replacingOpenForm && previousHolding === true,
     form,
     surface,
     planFirst: draft.planFirst,
@@ -270,6 +279,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, shownAccount(draft, engine, accounts), runMode, shownAccess(draft, taskAccess, inheritedWakeLimit), ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
     submit: () => composerRef.current?.submit(),
   })
+  useLayoutEffect(() => onHolding?.(holding), [holding, onHolding])
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, item, submissionPending, holding, edits, update })
 
   const { providers, providersReady } = engine

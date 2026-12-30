@@ -3,7 +3,8 @@ import { expect, it, vi } from 'vitest'
 
 import { readDraft } from '@/routes/new-task-draft'
 import { deferredJson, location, PLAN, planToggle, requests, serve, sourcePill, textarea } from '@/routes/new-task.testkit'
-import { attached, fill, go, newTaskButton, open, PROJECTS, ready, reviewPlan, setUpPanel, start, started, type } from './new-task-panel.testkit'
+import { CHANGED, hold, isWaiting, land, settle } from './new-task-panel-answers.testkit'
+import { attached, fill, go, newTaskButton, open, PROJECTS, ready, reviewPlan, setUpPanel, start, started, starts, type } from './new-task-panel.testkit'
 
 setUpPanel()
 
@@ -106,4 +107,31 @@ it.each([true, false])('offers the exact earlier text only on request (copy succ
   expect(writeText).toHaveBeenCalledExactlyOnceWith(earlier)
   expect(readDraft('acme').text).toBe('Edited again')
   expect(textarea().value).toBe('Edited again')
+})
+
+it('keeps the warning about a possible duplicate start when a skill link keeps the text', async () => {
+  serve({ scoped: true, projects: PROJECTS, createRun: { error: 'Gateway timeout' }, createRunStatus: 504 })
+  await open(page)
+  await ready()
+  type('Check the build')
+  start()
+  const warning = /Check In flight before you start again/
+  await screen.findByText(warning)
+  await follow('skill=deploy')
+  expect(textarea().value).toBe('Check the build')
+  expect(screen.getByText(warning)).toBeTruthy()
+})
+
+it('explains why a start waiting for workflows did not go out after a text link', async () => {
+  const release = hold('workflows')
+  await open(page)
+  await ready()
+  type('First')
+  start()
+  expect(isWaiting()).toBe(true)
+  await follow('ref=Second')
+  await land(release)
+  await settle()
+  expect(starts()).toHaveLength(0)
+  expect(screen.getByText(CHANGED)).toBeTruthy()
 })
