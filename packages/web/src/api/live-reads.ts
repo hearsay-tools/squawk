@@ -41,7 +41,7 @@ function subscribeRunTab(client: QueryClient, key: QueryKey, input: { path: stri
       client.setQueryData(key, value)
       // Live writes bypass QueryCache.onSettled. A synchronous cache listener
       // may itself have replaced the query or started another local fetch.
-      if (isChanges && token === generation && query === idleQuery()) settleChangesRead(null, query)
+      if (token === generation && query === idleQuery()) settleChangesRead(null, query)
     }
   }
   const release = subscribeLiveRead(input, receiver(generation))

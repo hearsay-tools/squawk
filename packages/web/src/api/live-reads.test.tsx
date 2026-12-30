@@ -8,6 +8,7 @@ import { LIVE_PROTOCOL } from './live-protocol'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { useChangesReadError } from './changes-read-error'
 import { createUsageStore } from './events'
 import { useGlobalEvents } from './global-events'
 import { configureLiveSession, liveTransport, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
@@ -137,6 +138,31 @@ it('a poll that starts after a failed local read restores the list', async () =>
   expect(view.result.current.isError).toBe(true)
   await poll('recovered')
   expect(view.result.current.isError).toBe(false)
+  expect(shown()).toContain('recovered')
+})
+
+it('a refusal stays until an accepted poll: a poll that may be older does not clear it', async () => {
+  vi.stubGlobal('SharedWorker', Worker)
+  configureLiveSession({ bootProject: 'boot', apiBase: '' })
+  let refuse = false
+  setApiTransport(async () => refuse ? Response.json({ error: 'reclaimed' }, { status: 409 }) : Response.json(commits('first read')))
+  const key = queryKeys.runs.commits('r1')
+  const view = renderHook(() => {
+    const read = useRunCommits('r1', true)
+    return useChangesReadError(key, read.error, read.data !== undefined)?.message
+  }, { wrapper })
+  await flush()
+  expect(view.result.current).toBeUndefined()
+
+  refuse = true
+  await act(async () => { await client.invalidateQueries({ queryKey: key }) })
+  await flush()
+  expect(view.result.current).toBe('reclaimed')
+  await poll('late')
+  expect(view.result.current).toBe('reclaimed')
+  expect(shown()).toContain('first read')
+  await poll('recovered')
+  expect(view.result.current).toBeUndefined()
   expect(shown()).toContain('recovered')
 })
 

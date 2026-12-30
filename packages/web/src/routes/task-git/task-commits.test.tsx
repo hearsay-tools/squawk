@@ -1,9 +1,10 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ChangesPayload, RunCommitsResponse } from '@open-mercato/cezar-api-client'
 
@@ -77,8 +78,9 @@ function renderCommits(run: ApiRun, commits: RunCommitsResponse, entry = '/tasks
     if (path === '/api/v1/run-summaries') return json([])
     return json({})
   }))
+  const client = createQueryClient()
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/tasks/:id/commits" element={<TaskCommitsRoute />} />
@@ -87,7 +89,78 @@ function renderCommits(run: ApiRun, commits: RunCommitsResponse, entry = '/tasks
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
+
+describe('a new read that fails after the tab showed its list', () => {
+  const LIST = '/api/v1/runs/r1/commits'
+  const DETAIL = '/api/v1/runs/r1'
+  const answer = (status: number, error: string) => () => new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } })
+  const OUTAGES = [
+    ['a server error', answer(500, 'broken')],
+    ['no answer', () => { throw new TypeError('Failed to fetch') }],
+  ] as const
+  const list = () => screen.queryByRole('heading', { name: '2 commits in this task' })
+
+  async function open(entry?: string) {
+    const overrides: Record<string, () => Response> = {}
+    const client = renderCommits(RUN, COMMITS, entry, overrides)
+    await waitFor(() => expect(list()).toBeTruthy())
+    /** Read `key` again until its query settles with `status`, then let the page render it. */
+    const read = async (key: readonly unknown[], status: 'error' | 'success') => {
+      await act(async () => { await client.invalidateQueries({ queryKey: key, exact: true }) })
+      await waitFor(() => expect(client.getQueryState(key)).toMatchObject({ status, fetchStatus: 'idle' }), { timeout: 4_000 })
+      await act(async () => {})
+    }
+    return { overrides, read }
+  }
+
+  it.each(OUTAGES)('keeps the list after %s', async (_, outage) => {
+    const { overrides, read } = await open()
+    overrides[LIST] = outage
+    await read(queryKeys.runs.commits('r1'), 'error')
+    expect(list()).toBeTruthy()
+    expect(screen.queryByText('Could not load the commits')).toBeNull()
+  })
+
+  it('keeps the list beside a named commit', async () => {
+    const { overrides, read } = await open(`/tasks/r1/commits/${'b'.repeat(40)}`)
+    overrides[LIST] = answer(500, 'broken')
+    await read(queryKeys.runs.commits('r1'), 'error')
+    expect(list()).toBeTruthy()
+    expect(document.querySelector('[data-slot="commit-back"]')).toBeNull()
+  })
+
+  it('keeps the tab when the task detail cannot be read again', async () => {
+    const { overrides, read } = await open()
+    overrides[DETAIL] = answer(500, 'broken')
+    await read(queryKeys.runs.detail('r1'), 'error')
+    expect(list()).toBeTruthy()
+  })
+
+  it('shows a refusal, keeps it through an outage, and shows the list after a good read', async () => {
+    const { overrides, read } = await open()
+    overrides[LIST] = answer(409, 'worktree reclaimed')
+    await read(queryKeys.runs.commits('r1'), 'error')
+    expect(screen.getByText('worktree reclaimed')).toBeTruthy()
+    overrides[LIST] = answer(500, 'broken')
+    await read(queryKeys.runs.commits('r1'), 'error')
+    expect(screen.getByText('worktree reclaimed')).toBeTruthy()
+    expect(list()).toBeNull()
+    delete overrides[LIST]
+    await read(queryKeys.runs.commits('r1'), 'success')
+    expect(list()).toBeTruthy()
+  })
+
+  it.each([
+    [500, 'Could not load the commits'],
+    [409, 'No commits to show'],
+  ])('still says so when the first read answers %i', async (status, title) => {
+    renderCommits(RUN, COMMITS, undefined, { [LIST]: answer(status, 'the reason') })
+    await waitFor(() => expect(screen.getByRole('heading', { name: title })).toBeTruthy())
+    expect(screen.getByText('the reason')).toBeTruthy()
+  })
+})
 
 describe('the Commits tab route', () => {
   it('lists the task commits, auto-selects the first commit with its diff and stats, and lists changed files', async () => {
