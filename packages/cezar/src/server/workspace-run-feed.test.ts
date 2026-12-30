@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,6 +112,25 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     const payload = workspaceRunSummaryEventSchema.parse(JSON.parse(frame!.data));
     expect(payload).toEqual({ project: 'boot', seq: 1, run: { ...toRunSummary(run), usage: SAMPLE }, relationships: relationshipsDigest(run) });
     expect(frame!.data).not.toContain('"task"');
+  });
+
+  it('sends a worker with its root, its archive flag and its deletion: what the open workers of the index need', () => {
+    const h = harness();
+    const { frames } = h.open('summary');
+    const [id, parentRunId, resourceId] = [randomUUID(), randomUUID(), randomUUID()];
+    const delegation: NonNullable<RunRecord['delegation']> = {
+      role: 'worker', parentRunId, permissions: [],
+      workspace: { ownerRunId: id, resourceId, kind: 'owned-isolated', path: `/managed/${id}`, branch: `cez/${id}`, baselineSha: '0'.repeat(40) },
+    };
+    h.boot.put(record(id, { delegation, status: RUN_STATUS.review }));
+    h.boot.put(record(id, { delegation, status: RUN_STATUS.review, archived: true }));
+    h.boot.remove(id);
+    const sent = frames.slice(0, 2).map((frame) => workspaceRunSummaryEventSchema.parse(JSON.parse(frame.data)).run);
+    expect(sent).toMatchObject([
+      { id, status: RUN_STATUS.review, archived: false, delegation: { role: 'worker', parentRunId } },
+      { id, archived: true, delegation: { role: 'worker', parentRunId } },
+    ]);
+    expect(frames.map((frame) => frame.event)).toEqual(['run-summary', 'run-summary', 'run-deleted']);
   });
 
   it('builds each frame once per mode and keeps the legacy frames unchanged', () => {

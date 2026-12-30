@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUNS_DB_FILE, RunDatabase } from './run-database.ts';
 import { ARCHIVED_WINDOW, RunStore } from './store.ts';
 import type { RunQueries } from './ports.ts';
-import { seedRuns } from './run-store.testkit.ts';
+import { seedRuns, setRunStatus } from './run-store.testkit.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
 
 // Runs are deleted or reclaimed here; no feature's slot is part of what these cases check.
@@ -156,6 +156,24 @@ describe('store.queries.listRunSummaries({ archivedWindow })', () => {
     expect(ids(reopened.queries.listRunSummaries({ archivedWindow: 200, roots: true }).runs)).toEqual([parent, 'active']);
     // The cockpit's own list keeps them: a parent's workers are rows there.
     expect(ids(reopened.queries.listRunSummaries({ archivedWindow: 200 }).runs)).toEqual([heldWorker, parent, 'w-active', 'active']);
+  });
+
+  it('names the open workers of each root, held ones by their record', () => {
+    const [parent, held, review, archived] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    seedRuns(dataDir, [
+      root(parent, 1, { archived: false }),
+      root('idle', 2, { archived: false }),
+      worker(held, parent, 3, { status: RUN_STATUS.running, finishedAt: undefined, archived: false }),
+      worker(review, 'idle', 5, { archived: false, status: RUN_STATUS.review }),
+      worker(archived, 'idle', 5, { archived: false, status: RUN_STATUS.review }),
+      worker('w-done', 'idle', 6, { archived: false }),
+    ]);
+    const store = open();
+    expect(store.queries.heldIds()).toContain(held);
+    expect(store.queries.listOpenWorkers()).toEqual({ [parent]: [held], idle: [review, archived].sort() });
+    store.archive.setArchived(archived, true);
+    setRunStatus(store, held, RUN_STATUS.done);
+    expect(store.queries.listOpenWorkers()).toEqual({ idle: [review] });
   });
 
   it('still lists every run without the option', () => {

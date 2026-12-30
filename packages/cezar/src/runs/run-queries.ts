@@ -23,6 +23,7 @@ import type { RunDatabase, RunRow } from './run-database.ts';
 import type { RunPinHolder } from './run-pins.ts';
 import { ISSUE_URL_RE } from './run-references.ts';
 import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
+import { openWorkerLinks, openWorkersByRoot } from './open-workers.ts';
 import { listPeerTaskSummaries, parseStoredSummary, type PeerTaskPageOptions } from './run-summary-page.ts';
 import { conversationOf, isFamilyRecord } from './task-rights.ts';
 import type { RunRecord } from './store.ts';
@@ -212,6 +213,15 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     let archived = 0;
     const kept = runs.filter((run) => !run.archived || ++archived <= archivedWindow);
     return { runs: kept, truncated: archived > archivedWindow };
+  }
+
+  /** The open workers of each root (`RunsIndexResponse.openWorkers`), held runs by their record.
+   *  Null while they cannot be read: unknown, never none. */
+  listOpenWorkers(): Record<string, string[]> | null {
+    const { db } = this;
+    if (!db) return null;
+    const stored = db.listOpenWorkers().filter(({ id }) => !this.deleted.has(id) && !this.held.has(id) && !this.unreadable.has(id));
+    return openWorkersByRoot([...stored, ...openWorkerLinks(this.held.values())]);
   }
 
   /**

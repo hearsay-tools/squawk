@@ -58,6 +58,13 @@ describe('workspace summary events (hearsay-tools/cezarion#2730)', () => {
     expect(workspaceUsageEventSchema.parse({ project: 'shop', usage: {} })).toEqual({ project: 'shop', usage: {} })
   })
 
+  it('takes an index with and without open workers, and keeps a project of an older server unknown', () => {
+    const body = { runs: [], referenceStatuses: {}, perProjectLimit: 200, truncated: [], generation: 'g', eventSeq: 0 }
+    expect(runsIndexResponseSchema.parse(body)).not.toHaveProperty('openWorkers')
+    const openWorkers = { shop: { parent: ['worker'] }, blog: {} }
+    expect(runsIndexResponseSchema.parse({ ...body, openWorkers }).openWorkers).toEqual(openWorkers)
+  })
+
   it('requires the index to say which generation and frame it includes', () => {
     const body = { runs: [], referenceStatuses: {}, perProjectLimit: 200, truncated: [], unread: ['a'] }
     expect(runsIndexResponseSchema.safeParse(body).success).toBe(false)

@@ -175,7 +175,7 @@ describe('workspace runs index API', () => {
   it('answers an empty index for an empty registry — never a 404', async () => {
     const body = await getIndex();
     expect(body).toEqual({
-      runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0,
+      runs: [], perProjectLimit: 200, truncated: [], unread: [], openWorkers: {}, referenceStatuses: {}, generation: expect.any(String), eventSeq: 0,
       projectsDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
   });
@@ -494,6 +494,54 @@ describe('workspace runs index API', () => {
     // (a list lights the parent row) and a root wait's worker ids and reported ids (the counted
     // label). Paths, permissions, receipts and outcome details still never leave.
     expect(JSON.stringify(body)).not.toMatch(/receipts|workspace|permissions|managed|observedAt|deadline/);
+  });
+
+  describe('open workers (hearsay-tools/squawk#5868)', () => {
+    const parentId = '10000000-0000-4000-8000-000000000001';
+    const workerId = '10000000-0000-4000-8000-000000000002';
+    const family = (status: string) => [
+      storedRun({ id: parentId, title: 'Parent' }),
+      storedRun({ id: workerId, title: 'Worker', status, delegation: { role: 'worker', permissions: [], parentRunId: parentId, workspace: { kind: 'owned-isolated', ownerRunId: workerId, resourceId: workerId, path: '/managed/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) } } }),
+    ];
+    const openStore = (status: string) => {
+      store.close();
+      seedColdProject(repoRoot, family(status));
+      store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
+    };
+
+    it.each([RUN_STATUS.running, RUN_STATUS.queued, RUN_STATUS.waiting, RUN_STATUS.review])('names a %s worker of a finished task, loaded or not, with no worker row', async (status) => {
+      const boot = await registerProject(repoRoot, undefined, testHome());
+      const other = await registerProject(otherRoot, undefined, testHome());
+      openStore(status);
+      seedColdProject(otherRoot, family(status));
+      const body = await getIndex();
+      expect(body.openWorkers).toEqual({ [boot.id]: { [parentId]: [workerId] }, [other.id]: { [parentId]: [workerId] } });
+      expect(body.runs.map((run) => run.id)).toEqual([parentId, parentId]);
+      expect(runsIndexResponseSchema.parse(body)).toEqual(body);
+    });
+
+    it('says none for a read project, and nothing for one it could not read', async () => {
+      const boot = await registerProject(repoRoot, undefined, testHome());
+      const other = await registerProject(otherRoot, undefined, testHome());
+      mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true });
+      writeFileSync(join(otherRoot, '.ai/squawk/runs.json'), '{ not json', 'utf8');
+      openStore(RUN_STATUS.done);
+      const body = await getIndex();
+      expect(body.unread).toEqual([other.id]);
+      expect(body.openWorkers).toEqual({ [boot.id]: {} });
+    });
+
+    it('keeps the rows of an open project when only its open workers cannot be read', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+      await registerProject(repoRoot, undefined, testHome());
+      openStore(RUN_STATUS.review);
+      vi.spyOn(store.queries, 'listOpenWorkers').mockImplementation(() => { throw new Error('database is locked'); });
+      const body = await getIndex();
+      expect(body.runs.map((run) => run.id)).toEqual([parentId]);
+      expect(body.unread).toEqual([]);
+      expect(body.openWorkers).toEqual({});
+    });
   });
 
   it('carries pending human attention for hot and cold parked roots without opening the cold project', async () => {

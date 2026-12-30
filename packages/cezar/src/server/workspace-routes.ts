@@ -310,6 +310,16 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     }
   };
 
+  /** A failure costs only this fact: the project keeps its rows, and has no `openWorkers` key. */
+  const readOpenWorkers = (projectId: string, store: RunStore): Record<string, string[]> | undefined => {
+    try {
+      return store.queries.listOpenWorkers() ?? undefined;
+    } catch (error) {
+      console.warn(`[hsq] open workers of project ${projectId} could not be read for the workspace run index: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  };
+
   return new Hono()
     .get('/workspace/finished-since', queryZodValidator(finishedSinceQuerySchema), async (c) => {
       const { since, projectId } = c.req.valid('query');
@@ -320,14 +330,16 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     .get('/workspace/runs-index', etag({ weak: true, generateDigest: (bytes) => crypto.subtle.digest('SHA-256', bytes) }), async (c) => {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
+      const openWorkers: Array<[string, Record<string, string[]>]> = [];
       const referenceStatuses: RunsIndexResponse['referenceStatuses'] = {};
       const { sources, unread, projects } = await projectRunSources();
       const eventSeq = workspaceRunFeed.seq();
       for (const { project, store: owned, dataDir, handle } of sources) {
         const window = readProjectRuns(project.id, () => owned
-          ? owned.queries.listRunSummaries({ archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true })
+          ? { ...owned.queries.listRunSummaries({ archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true }), openWorkers: readOpenWorkers(project.id, owned) }
           : readRunIndexFromDisk(dataDir, { handle, archivedWindow: RUNS_INDEX_PER_PROJECT, roots: true }));
         if (window.unreadable) unread.push(project.id);
+        else if (window.openWorkers) openWorkers.push([project.id, window.openWorkers]);
         if (window.truncated) truncated.push(project.id);
         const recent = withLiveUsageList(window.runs, { id: project.id, root: project.root, dataDir });
         const mentioned: number[] = [];
@@ -357,6 +369,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         perProjectLimit: RUNS_INDEX_PER_PROJECT,
         truncated,
         unread,
+        openWorkers: Object.fromEntries(openWorkers),
         referenceStatuses,
         generation: serverGeneration,
         eventSeq,

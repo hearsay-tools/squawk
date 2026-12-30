@@ -12,6 +12,8 @@ import { conversationRoots } from './conversation-members.ts';
 import type { RunIndexRow, RunIndexTable } from './run-index-rows.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { readPeerSummaryPage, toSummaryRow, type PeerSummaryPageQuery } from './run-database-peer-page.ts';
+import { isOpenWorkerStatus } from '@open-mercato/cezar-contract/run-predicates';
+import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
 import { accessSync, closeSync, constants, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -326,6 +328,7 @@ const ROW_COLUMNS = 'seq, id, created_at, finished_at, status, archived, live, p
 const NEWEST_FIRST = 'ORDER BY created_at DESC, seq';
 /** The columns a list row reads, without the record. */
 const SUMMARY_SELECT = 'SELECT seq, id, created_at, revision, summary FROM runs';
+const OPEN_WORKER_STATUSES = JSON.stringify(runStatusSchema.options.filter(isOpenWorkerStatus));
 /** An archived run that is not an owned worker: what the run lists' archived window counts (#864). */
 const ARCHIVED_ROOT = 'archived = 1 AND parent_run_id IS NULL';
 
@@ -361,6 +364,8 @@ export class RunDatabase {
       listByParent: `SELECT ${ROW_COLUMNS} FROM runs WHERE parent_run_id = ? ${NEWEST_FIRST}`,
       listWorkerIds: 'SELECT id FROM runs WHERE parent_run_id IS NOT NULL',
       listIdsByParent: 'SELECT id FROM runs WHERE parent_run_id = ?',
+      listOpenWorkers: `SELECT id, parent_run_id FROM runs WHERE parent_run_id IS NOT NULL AND archived = 0
+        AND status IN (SELECT value FROM json_each(?)) ORDER BY id`,
       listParentLinks: 'SELECT id, parent_run_id FROM runs WHERE parent_run_id IS NOT NULL',
       findByClientRequestId: `SELECT ${ROW_COLUMNS} FROM runs WHERE client_request_id = ? LIMIT 1`,
       listWithWorktree: `SELECT ${ROW_COLUMNS} FROM runs WHERE worktree_path IS NOT NULL ORDER BY coalesce(finished_at, created_at) DESC, created_at DESC, seq`,
@@ -596,6 +601,11 @@ export class RunDatabase {
   /** The ids of one parent's workers, in no particular order, without reading their records. */
   listIdsByParent(parentId: string): string[] {
     return this.run(() => this.statements.listIdsByParent.all(parentId)).map((row) => row.id as string);
+  }
+
+  /** The id and root of each unarchived worker at an open status (`isOpenWorkerStatus`), by id. */
+  listOpenWorkers(): Array<{ id: string; parentId: string }> {
+    return this.run(() => this.statements.listOpenWorkers.all(OPEN_WORKER_STATUSES)).map((row) => ({ id: row.id as string, parentId: row.parent_run_id as string }));
   }
 
   /** Every worker's id and parent in one read: `listIdsByParent` for all parents at once. */

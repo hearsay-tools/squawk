@@ -7,6 +7,7 @@ import { runSummarySchema, toRunSummary, type RunSummary } from '@open-mercato/c
 import { RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY, RunDatabase, type RunSummaryRow } from './run-database.ts';
 import { LEGACY_INDEX_FILE } from './legacy-index.ts';
 import { upgradeLegacyNotify } from './legacy-run-rows.ts';
+import { openWorkerLinks, openWorkersByRoot } from './open-workers.ts';
 import { decodeRunRecord, parseRunRecords, type RunRecord } from './run-decode.ts';
 import type { RepoHandle } from './store.ts';
 import { LOAD_REPAIR_SQL, repoScopeStamp } from './store-open.ts';
@@ -20,6 +21,8 @@ export interface ColdRunIndex {
   truncated: boolean;
   /** True when reading the cold store or a fallback source failed. */
   unreadable?: boolean;
+  /** The open workers of each root, with `roots`. Absent when they could not be read. */
+  openWorkers?: Record<string, string[]> | undefined;
 }
 
 /** How many archived root runs the run lists carry per project (#864): `GET /run-summaries?archived=recent`
@@ -51,7 +54,17 @@ export function readRunIndexFromDisk(
     return readCold(
       dataDir,
       EMPTY,
-      (db) => readDatabase(db, dataDir, options),
+      (db) => {
+        const window = readDatabase(db, dataDir, options);
+        if (!options.roots) return window;
+        try {
+          return { ...window, openWorkers: openWorkersByRoot(db.listOpenWorkers()) };
+        } catch {
+          // The rows are good. Only `failed`: the answer is not cached, so the next read asks again.
+          failed();
+          return window;
+        }
+      },
       () => readLegacyIndex(dataDir, options, onFailed),
       onFailed,
     );
@@ -224,7 +237,8 @@ function readLegacyIndex(dataDir: string, { handle, archivedWindow, roots }: { h
     // Reconciling never moves `createdAt` or `archived`, so the window is cut before projecting.
     const newest = listed.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const { runs: kept, truncated } = applyWindow(newest, archivedWindow);
-    return { runs: kept.map((run) => coldSummary(run, handle)), truncated };
+    const openWorkers = roots ? { openWorkers: openWorkersByRoot(openWorkerLinks(records)) } : {};
+    return { runs: kept.map((run) => coldSummary(run, handle)), truncated, ...openWorkers };
   } catch {
     failed?.();
     // Corrupt or unreadable index. A project that cannot be read contributes nothing to the
