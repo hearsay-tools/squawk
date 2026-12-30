@@ -1,6 +1,8 @@
 // @vitest-environment jsdom -- uses document, window
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
+import { useCheckoutProgress } from '@/components/use-checkout-progress'
 import { attachQueryIdle } from '@/lib/cez-idle'
 import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
@@ -493,24 +495,33 @@ describe('authoritative restoration barriers', () => {
       expect(waves.run).toHaveBeenCalledOnce()
       window.dispatchEvent(new Event('pageshow'))
     })
-    it('sends nothing to a host that disconnects while it waits', async () => {
-      initHostContext({ pathname: '/h/remote/' })
-      try {
+    describe('on a remote host', () => {
+      const disconnect = () => reportHostGatewayError('remote', 'host-paused')
+      beforeEach(() => { initHostContext({ pathname: '/h/remote/' }) })
+      afterEach(() => { resetHostContextForTests(); resetHostConnectionForTests() })
+
+      it('sends nothing to the host when it disconnects during the wait, also from a clone that is pending', async () => {
+        const clone = renderHook(() => useCheckoutProgress('clone-', true))
         const mark = coordinator.restoreMark()
         await online()
+        // The listener reads the host itself, with no query that a disconnect could pause.
+        const remote = () => fetchMock.mock.calls.filter(([url]) => url.includes('/hosts/remote/'))
+        expect(remote()).toHaveLength(1)
         const recovery = recover(mark)
-        fetchMock.mockClear()
         const workers = Worker.all.length
-        reportHostGatewayError('remote', 'host-paused')
-        await tick()
-        // The normal reconcile still runs, for the main server's own data. Paused queries keep the host out of it.
-        expect(waves.run).toHaveBeenCalledTimes(2)
-        waves.settle[1]!.done()
+        disconnect()
         await vi.advanceTimersByTimeAsync(30_000)
         expect(recovery.settled).toBe(true)
-        expect(fetchMock).not.toHaveBeenCalled()
+        expect(waves.run).toHaveBeenCalledOnce()
+        expect(remote()).toHaveLength(1)
         expect(Worker.all).toHaveLength(workers)
-      } finally { resetHostContextForTests(); resetHostConnectionForTests() }
+        clone.unmount()
+      })
+      it('still reconciles the main server when the host was away before', async () => {
+        disconnect()
+        recover(coordinator.restoreMark()); await tick()
+        expect(waves.run).toHaveBeenCalledOnce()
+      })
     })
     it('leaves a manual refresh alone: it reconciles right after a restore, and on a hidden page', async () => {
       await online()

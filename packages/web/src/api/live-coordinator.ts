@@ -422,10 +422,14 @@ export function createLiveCoordinator() {
     /** The server is back after a loss at `mark`. The browser's `online` event or a returning tab may
      *  already restore this document: wait for that wave instead of starting a second one. */
     async recover(mark: number, signal: AbortSignal): Promise<void> {
+      const wasOffline = hostOffline()
       let bound: ReturnType<typeof setTimeout> | undefined
       const late = new Promise<boolean>(resolve => { bound = setTimeout(() => resolve(false), 10_000) })
       const joined = await Promise.race([joinRestore(mark), late]).finally(() => clearTimeout(bound))
       if (signal.aborted || !pageIsActive()) return
+      // The remote host went away during the wait. Its disconnect ends a running reconcile, and some
+      // listeners read the host directly, so none may start now. The host's return refreshes the host's own data.
+      if (hostOffline() && !wasOffline) return
       if (joined) reopen()
       else await resync()
     },
