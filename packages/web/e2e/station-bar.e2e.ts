@@ -29,6 +29,10 @@ beforeAll(async () => {
     import { createQueryClient } from '../../src/api/query-client';
     import { StationBar } from '../../src/components/station-bar/station-bar';
     import { visibleNavItems, workspaceNavItems } from '../../src/components/nav-items';
+    import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+      DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuPortal, DropdownMenuSubContent }
+      from '../../src/components/ui/dropdown-menu'
+    import { Popover, PopoverAnchor, PopoverContent } from '../../src/components/ui/popover'
     import '../../src/styles/index.css';
     // Days: a shown age cannot change while a test runs.
     const since = days => new Date(Date.now() - days * 86_400_000).toISOString();
@@ -50,6 +54,29 @@ beforeAll(async () => {
     function Fixture() {
       const [state, setState] = useState(states[view]);
       const [openPanel, onOpenPanel] = useState(null);
+      const [clicked, setClicked] = useState(false);
+      // Exercise the shared defaults, not any per-panel overrides. Hold exits at
+      // their first frame so driver latency cannot outlast a fade.
+      if (view === 'menus') return <MemoryRouter>
+        <style>{'[data-state="closed"] { animation-play-state: paused !important }'}</style>
+        <StationBar {...base} openPanel={openPanel} onOpenPanel={onOpenPanel}
+          wrapGround={button => <DropdownMenu>
+            <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent><DropdownMenuItem>Option</DropdownMenuItem></DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+            </DropdownMenuContent>
+          </DropdownMenu>}
+          wrapSwitch={anchor => <Popover open={openPanel === 'projects'} onOpenChange={open => !open && onOpenPanel(null)}>
+            <PopoverAnchor asChild>{anchor}</PopoverAnchor>
+            <PopoverContent align="start">Projects</PopoverContent>
+          </Popover>} />
+        <button data-slot="target" style={{width: '100%', height: 240}} onClick={() => setClicked(true)}>{clicked ? 'Clicked' : 'Target'}</button>
+      </MemoryRouter>;
       window.arrive = () => flushSync(() => setState(current => ({ ...current, decisions: [...current.decisions, decision('new-' + current.decisions.length, 0)] })));
       return <MemoryRouter initialEntries={['/p/parcel-pilot/working']}><div className="flex h-dvh flex-col bg-background">
         <StationBar {...state} openPanel={openPanel} onOpenPanel={onOpenPanel} />
@@ -73,7 +100,8 @@ function open(view: string, width: number, theme = 'dark') {
   browser.setViewport(width, 900)
   browser.goto(`${url}?view=${view}`)
   browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-  browser.waitForFunction(`document.querySelector('[data-slot="field"]') !== null`)
+  const ready = view === 'menus' ? 'target' : 'field'
+  browser.waitForFunction(`document.querySelector('[data-slot="${ready}"]') !== null`)
 }
 
 interface BarSample {
@@ -200,4 +228,30 @@ describe('an arrival', () => {
       })
     })
   })
+})
+
+it.each(['dropdown-menu', 'popover'])('delivers the click under a %s just dismissed with Escape', kind => {
+  open('menus', 1440)
+  browser.click(kind === 'popover' ? '[data-slot="project-switch-button"]' : '[data-slot="ground-button"]')
+  const point = waitForSettledSample<{ x: number; y: number }>(browser, `(() => {
+    const panel = document.querySelector('[data-slot="${kind}-content"][data-state="open"]')
+    if (!panel) return null
+    const box = panel.getBoundingClientRect()
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  })()`)
+  browser.press('Escape')
+  // A selector click would wait for the covering panel to disappear.
+  browser.tapAt(point.x, point.y)
+  expect(waitForSettledSample(browser, `document.querySelector('[data-slot="target"]').textContent`)).toBe('Clicked')
+})
+
+it('releases the submenu while the parent menu stays open', () => {
+  open('menus', 1440)
+  browser.click('[data-slot="ground-button"]')
+  browser.press('ArrowDown')
+  browser.press('ArrowRight')
+  browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-sub-content"][data-state="open"]') !== null`)
+  browser.press('ArrowLeft')
+  browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-sub-trigger"][data-state="closed"]') !== null`)
+  expect(browser.count('[role="menu"]')).toBe(1)
 })

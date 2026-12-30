@@ -29,7 +29,7 @@ export function ProjectSwitchPopover({ anchor, openPanel, onOpenPanel, opener, .
         align="start"
         sideOffset={14}
         collisionPadding={8}
-        className="flex max-h-(--radix-popover-content-available-height) w-[600px] flex-col overflow-hidden p-0 data-[state=closed]:animate-none!"
+        className="flex max-h-(--radix-popover-content-available-height) w-[600px] flex-col overflow-hidden p-0"
         onInteractOutside={(event) => {
           if (event.target instanceof Element && event.target.closest(OPENERS)) event.preventDefault()
         }}
