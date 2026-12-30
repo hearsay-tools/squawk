@@ -48,6 +48,7 @@ Code read at `35b03a7f1`. Observed on 2026-12-30 with three real servers with mo
 - Copies with the same `repoIdentity` on different hosts are one project.
 - A copy without `repoIdentity` is a project alone.
 - When one host has two copies with the same identity, no copy with that identity is joined. Each is its own row and names its host. A guess here could mix two checkouts that the user keeps apart on purpose.
+- `repoIdentity` leaves out an SSH or Git port, so two Git servers on one host name with the same repository path look like one. **Run on** has this limit today. The project rows still name the host of each copy, and an action always goes to the copy it names.
 - A copy whose folder is missing stays part of the project but cannot take a new task.
 - The saved project list of an offline host counts for the join, so a project does not split when a host goes offline.
 - The **first copy** gives the project its name, its place in the list and its address: the copy on This server, else the copy on the first host in the saved order. The state of a host does not change which copy is first.
@@ -71,12 +72,12 @@ A small server mark and the host name, in muted text.
 
 ### 4. Stations and the bar
 
-**One rule for every total:** a total counts the tasks of connected hosts only. When rows of another host are on the page, the line under the heading gives their number and names the host: "3 more on build-box, not confirmed". When a host has no loaded rows, the line says "night-owl is offline, so its tasks are not counted".
+**One rule for every total:** a total counts only the tasks of hosts whose index is current: the host is connected, its index is loaded and the index is not `stale`. This is `known` in `getSignalsSnapshot` (`runs-index.ts`). A connected host can have a stale index, when the reader of its index ended. In this spec, "not confirmed" means every host with rows that are not current. When rows of another host are on the page, the line under the heading gives their number and names the host: "3 more on build-box, not confirmed". When a host has no loaded rows, the line says "night-owl is offline, so its tasks are not counted".
 
 | Part | Change |
 | --- | --- |
-| Tower | Lists the decisions of all copies in scope, the longest wait first, as today. The open decision reads, answers and drafts on the host of its task. Decisions of an offline host come last, cannot be answered and are not in the count |
-| Tower, Today | Sums the answers of all connected hosts. No line while one of them has not answered, as today for a project |
+| Tower | Lists the decisions of all copies in scope in one order: required ones first, then the longest wait. Decisions of one task stay together. The open decision reads, answers and drafts on the host of its task. Decisions of an offline host come last, cannot be answered and are not in the count. Decisions of a stale index keep their place and can be answered, but are not in the count |
+| Tower, Today | Sums the answers of all connected hosts. It is a read of its own, so a stale index does not stop it. No line while one of them has not answered, as today for a project |
 | In flight | One list, no "On other hosts" group. Every row can be selected and has stage, last output and lock panel. The scope shows them all. A queued task names the queue: "2nd in the queue of build-box" |
 | Hangar | One list for the unread and one for the read results. The archive rules of [Hangar §4](2026-12-27-hangar-intake-new-task.md) stay |
 | Intake | Reads one copy: the first copy if its forge answers, else the next copy in the order of §1. Every write from the page goes to the same copy. The task badges look at the tasks of all copies, so an issue shows its task wherever it runs |
@@ -87,16 +88,18 @@ A small server mark and the host name, in muted text.
 
 Reorder by drag stays for projects that have a copy on This server, because the order is stored in its project list.
 
-Times of two hosts are compared as the hosts sent them. A host with a wrong clock can sort wrong; Squawk does not correct it.
+The time since an output or a wait is measured on the clock of the host that sent it. The start times of two hosts are compared as the hosts sent them. A host with a wrong clock can sort wrong; Squawk does not correct it.
 
 ### 5. New task
 
 - **Run on** shows when the project has two or more copies. It is a setting of the form, as Model is. A change loads nothing and moves nothing.
 - The menu lists each copy with its number of tasks in flight, and its CPU load when that host samples it. Hosts without the project follow: "does not have parcel-pilot", with **Add it there**, which opens **Add project** for that host. Offline hosts come last and cannot be chosen.
-- The default is the host of the last start of this project in this browser, if it is connected. Else the first copy on a connected host.
+- The default is the host of the last start of this project in this browser, if that copy can take a task. Else the first copy that can. A copy can take a task when its host is connected and its folder is there. With no such copy, Start is off and the form gives the reason for each copy.
 - Text, files and settings stay on a change. Runner, account, model, skill, workflow and template come from the chosen host. When it does not have the current choice, the form uses the host's default and says so: "fix-bug is not on build-box". The earlier choice comes back when the user returns to the first host before the start.
 - Files stay in the browser until the start and then go only to the chosen host.
-- A project has one draft, not one for each copy.
+- A project has one draft, not one for each copy. **The key of the draft is the `repoIdentity`** for a joined project, and the address of the copy for a single one. So the loss of the first copy, or a new first copy, does not change the draft.
+- When copies join, the rule for drafts under State restore applies once. When a project splits, the draft goes to the copy that **Run on** named in it, and the other copies start empty. When that copy is gone too, the first copy left gets it. Text that no project can show stays saved; it is never deleted by a change of the project list.
+- Files and a plan are in the memory of the page under the same key and move with the text.
 - A failed start never tries another host. After a lost connection the form says that the start could not be confirmed on that host, as today.
 - **Add project** asks for the host when more than one is connected.
 
@@ -106,8 +109,9 @@ The host becomes part of the project address. It is never taken from the page.
 
 - `ProjectAddress` becomes `{ hostId: string | null, projectId: string }`. `hostId` is required; `null` is This server. So the compiler finds a call that forgets the host.
 - The active scope holds this pair and keeps one writer, the project scope provider. `queryScope()` splits in two: one function gives the first segment of a cache key, which differs for each host, and one gives the project id of a request. For This server the key segment does not change.
-- The typed client takes its base from the scope at the time of the request, as today. Reads on a page of one copy need no other change.
-- **A write takes its address when the user acts**, not when the request is sent. Today a page load separates two hosts. After this change a late request could meet the scope of the next page. A lint rule refuses a write that reads the active scope.
+- **A read takes its address together with its cache key.** Today the client reads the API base when it sends the request (`withApiBase`, `client-core.ts`), and a page load separates two hosts. Without that load, a retry or a refetch of the first host's query could go to the second host and fill the first host's cache. So the query function gets the address that made its key, and passes it to the client for the first request, each retry and each refetch.
+- **A write takes its address when the user acts**, not when the request is sent.
+- The global API base goes away. A client without an address reaches the main server only. A lint rule refuses a read or a write that takes the active scope inside its query or mutation function.
 - Workspace reads split into two lists. The main server owns hosts, appearance, notifications and the project order. Each host owns its health, capabilities, accounts, limits and plugins, and their cache keys include the host.
 - **One router for all hosts.** A small wrapper around `Router` derives the basename from the current address at each render, so links inside one host stay as they are written today. A link to another host uses one link component that takes an address. Both change the page without a load.
 - One offline host stops only its own reads. The browser-wide online state follows the browser and the main server. When the host is back, its reads run again.
@@ -129,9 +133,13 @@ The host becomes part of the project address. It is never taken from the page.
 - A row shows name, SSH alias, state in words, version, tasks in flight, projects, load when sampled, and the reason when the host is not connected.
 - Actions: **Pause**, **Start**, **Update**, **Try again**, **Rename**, **Remove**, and **Add a host** from the SSH config. Add, change and remove use today's routes. Pause, start and update get routes that call the functions of the CLI.
 - Every action needs `settingsAdmin`. Other users see names and states only, as `GET /hosts` answers today.
-- One action at a time for a host. The main server holds this in memory. A second one is refused while the first runs; after a restart nothing is held. The state change arrives as today, so another browser sees it too.
+- One action at a time for a host (see Lock and ownership). The state change arrives as today, so another browser sees it too.
 - Update never replaces a server that Squawk did not start, as today.
-- **Update the other hosts when this server updates** is one setting, on by default. When a host has an older version, was started by this server and has no task in flight, the main server updates it at its regular check. It never installs an older version. A host with tasks waits; the row says "waits for 2 tasks" and offers **Update now**.
+- **The check and the stop are one step on the host.** Today the CLI reads the active tasks and then sends a separate stop. An automation, a schedule, a worker or a CLI start on that host can begin a task between them. So the update sends the server of the host one request, **stop when idle**, and that server does all of it. It closes its admission: a new start is saved as queued and does not run. It counts the queued, running and waiting tasks that were there before. With none, it writes the pause record and ends. Else it opens admission again, runs what it queued, and answers with the number. No step waits for the caller. A task queued in this time runs after the start of the new version.
+- **Update now** and `--now` do not use this step. They stop tasks, as today, and the confirmation names the number.
+- A host whose version does not have this step is not updated automatically. Its row offers **Update**, with today's check. So the first update after part e ships is by hand.
+- **A pause for an update is not a pause by the user.** The pause record of the host gets a reason, `user` or `update`. **Pause** always writes `user`, also over `update`. A check that finds `update` of its own server continues the update. A check never clears `user`. A record from before this change counts as `user`.
+- **Update the other hosts when this server updates** is one setting, on by default. When a host has an older version, was started by this server and is not paused by the user, the main server asks it to stop when idle at its regular check, and updates it when it stopped. It never installs an older version. A host with tasks, holding ones too, waits; the row says "waits for 2 tasks" and offers **Update now**.
 - While a host waits for its update it is cut off (ADR 0077 §3), and after the restart of the main server its rows are not loaded. The page and the stations say this. This spec does not solve it.
 - Settings that differ for each host (runners and accounts, plugins, limits, projects) have the same **Host** picker as §2. Appearance and notifications have none.
 
@@ -160,7 +168,8 @@ With part a, amend nothing. With part b, amend ADR 0077 §1 and ADR 0029. With p
 
 | Host | Rows | In the totals | Actions on its tasks |
 | --- | --- | --- | --- |
-| Connected | Live | Yes | On |
+| Connected, index current | Live | Yes | On |
+| Connected, index stale (its reader ended; Squawk reads it again) | The last rows, with "not confirmed" | No, until the next full read | On; the host answers, and it refuses an action that no longer fits |
 | First connection, no rows yet | None; "Loading tasks of build-box" | No | – |
 | Trying again after a loss | The last rows, dimmed, with the time they were true | No | Off, with the reason |
 | Offline, rows loaded before | The same | No | Off, with the reason |
@@ -177,6 +186,7 @@ Both copies have the project id `parcel-pilot`.
 | Case | Result |
 | --- | --- |
 | Open a task of build-box, then the same project on This server; the first read answers late | It fills the cache of build-box only |
+| The same, but the first read fails and runs again after the change of page | The retry goes to build-box, with the address of its key |
 | Click Stop on a build-box task and leave the page at once | The stop goes to build-box |
 | A task address with the id of a task on the other copy | "Task not found" on the named host, with a link to the task when the index has it. No redirect |
 | Change **Run on** while a start is on its way | The form is locked until the start ends, as today |
@@ -194,6 +204,9 @@ Both copies have the project id `parcel-pilot`.
 | Choose a joined project | The last page of the project, from the newest record of its copies | A task page keeps its host; a station opens at the first copy |
 | Return to a task of another host | Its message draft, by host and task | The draft of that task |
 | New task, drafts of both copies from before this change | The draft of the first copy | That draft. If it is empty, the other. If both have text, a notice offers the other one; neither is deleted |
+| New task, the first copy is removed from its host | The draft, by `repoIdentity` | The draft. **Run on** goes to the default of §5 if it named that copy |
+| New task, a joined project splits | The draft, now by the address of the copy that **Run on** named | The draft on that copy only |
+| New task, the draft of one issue or pull request | By the same project key and the number | As the draft of the project |
 | New task after a reload | Text and **Run on**; files are gone, as today | The host if connected, else the default of §5 and a line that says so |
 | Same task id on two hosts | Cannot happen in practice: a random UUID. The host is in the key anyway | – |
 
@@ -202,11 +215,38 @@ Both copies have the project id `parcel-pilot`.
 | Case | Result |
 | --- | --- |
 | Update while tasks work | Refused with their number, as the CLI does; **Update now** needs a second confirmation |
-| The main server stops during an update | Nothing is stored. The next check reads the state of the host and starts again |
+| The main server stops during an update | See Crash consistency |
 | The SSH connection drops during an update | The host shows the reason; the next check tries again |
 | Two main servers manage one host | Only the one that started it updates it |
 | The host has a newer version | No update. The row says to update this server |
-| A user without `settingsAdmin` calls a route | 403, no change |
+| A user without `settingsAdmin` calls a route | 409 with the reason, as the host routes answer today; no change |
+| An automation starts a task on the host during an automatic update | It is queued. It runs on the new version, or at once if the update does not go on |
+| The user pauses the host while an update runs | The host stays paused on the new version. The update does not start it |
+
+### Crash consistency: an update of a host
+
+The writes are on the host. The main server stores nothing about an update, so each check starts from the state of the host.
+
+| Transition | Persisted writes in order | Interruption boundary | State left on disk | Recovery trigger and step | Recovered state |
+| --- | --- | --- | --- | --- | --- |
+| Install the new runtime | Temporary folder; rename to its version | Before the rename | A temporary folder; the old server works | Next check installs again (ADR 0077 §3) | Old server, then the update goes on |
+| Stop when idle | Tasks queued by the closed admission, each a normal run record | Admission closed, no stop yet | Queued tasks; the old server works | The server goes on by itself: it ends or opens admission. If it crashed, its next start runs the queue | No task is lost |
+| Stop | The server writes the pause record with reason `update`; then it ends and its start claim is dead | Record written, server still works | `update` and a live claim | The server ends by itself. If it hangs, the next check signals it, as the stop of today does; admission is closed, so no task runs | Stopped |
+| Stop | The same | Server ended, record still there | `update` and no live claim | Next check, or **Start**: clears `update` and starts the new version | Connected |
+| Start | Record deleted; then the new server writes its claim | Record deleted, no server | No record, no claim | Next check: the normal start of ADR 0077 | Connected |
+| Any of these, interrupted again | – | Any | One of the rows above | The same step again. Each is safe to repeat | Connected, or paused when the user paused it |
+
+No row needs a live session: agents' sessions are not part of an update of an idle host. When the main server never comes back, the host stays stopped until a user runs `hsq host start` or another start on that host.
+
+### Lock and ownership
+
+| Path | Locks or claims taken, in order | Owner check and its result for a missing or unreadable record |
+| --- | --- | --- |
+| Pause, start, update or remove from the cockpit | 1. The action slot of the host, in the memory of the main server. 2. The transaction on `host-server.db` of the host | The slot has no owner on disk; after a restart it is free. A second action gets 409 with the name of the first |
+| The automatic update | The same two, in the same order. It does not wait for the slot; it tries again at the next check | The start claim must name this server. No claim and no `update` record: a normal start. Claim of another server: no action |
+| The CLI on the main host, at the same time | Only 2 | The transaction decides, as today. The slot does not protect against the CLI |
+| Stop when idle | The admission of the server on the host, then 2 | Only for the starter in the claim. Unreadable `host-server.db`: refused, admission opens, the row shows the reason |
+| A start on the host while admission is closed | None; the task is queued | – |
 
 ## Removed rule text
 
@@ -215,6 +255,8 @@ Both copies have the project id `parcel-pilot`.
 | ADR 0077 §1: at startup the cockpit reads `/h/<hostId>` and sets the API base and the basename; switching hosts is a full page load | Dropped because of §6 with part b |
 | ADR 0077 §1: topic and preview WebSockets stay off under a host prefix, live updates use finite HTTP | The WebSocket half stays. The rest is dropped because of §7 with part c |
 | ADR 0077 §1: **Run on** moves only draft text across the host switch with a one-shot handoff | Dropped because of §5 with part d |
+| ADR 0077, Consequences: managed hosts stay in `version-mismatch` until `hsq host update <id>` | Dropped because of §8 with part e, for hosts that this server started. The command stays |
+| ADR 0077 §4: a pause record has no reason | Moved to §8 with part e |
 | ADR 0029: the active scope is a project | Moved to §6 and extended to host and project |
 | [Shell spec](2026-12-18-four-stations-shell.md) §1 and D19: on **All projects** the elsewhere chip counts other hosts | Dropped because of §4: the stations count them |
 | Shell spec §4: projects grouped by host; one **All projects** for each server; another host is a full page load | Dropped because of §4 and §6 |
@@ -222,13 +264,22 @@ Both copies have the project id `parcel-pilot`.
 | [In flight](2026-12-28-in-flight-page.md), Out of scope, §4 and §6: tasks of other hosts come last, have no stage and cannot be selected | Dropped because of §4 |
 | [Hangar](2026-12-27-hangar-intake-new-task.md) §4: results of other hosts come under "On other hosts" | Dropped because of §4 |
 | Hangar spec, New task: **Run on** opens the full page of that host | Dropped because of §5 |
-| [Tower](2026-12-25-tower-page.md): In flight and Hangar say how many more tasks are on other hosts | Dropped because of the rule for totals in §4 |
+| In flight §3: the scope uses the local rows with the server clock | Dropped because of §4. Each row uses the clock of its own host for its times |
+| In flight §5 to §7: with no selection the panel shows the first row of this host, a move key starts at the first local row, and there is no panel without a local task | Dropped because of §4. The first row of the list counts, on any host whose index is current |
+| [Tower](2026-12-25-tower-page.md) §2: on All projects the order is project by project | Dropped because of §4: one order over all projects. Required decisions still come first, and decisions of one task stay together |
+| Tower §5: Today reads the selected host | Dropped because of §4: it sums the connected hosts |
+| Tower spec: In flight and Hangar say how many more tasks are on other hosts | Dropped because of the rule for totals in §4 |
 
 ## Differences from the drawing
 
 | Drawing | This spec |
 | --- | --- |
 | The project switch has no **Unread results** group | The groups follow `main` when part a starts |
+| **Intake** is in the bar on All projects | It stays absent there (shell spec §1) |
+| The lock panel has **Hold**, and stages have fractions such as "3/5" | The panel and the stages of the In flight spec do not change |
+| Today counts merged pull requests | Finished tasks and cost, as in the Tower spec |
+| Hosts says that the default of **Run on** is stored on this server | It is stored in the browser (§5) |
+| Hosts shows **Retry** | **Try again** |
 | Phone screens are not drawn | The phone uses the same lists. Part a draws the tag on a phone row first |
 
 ## Decisions
