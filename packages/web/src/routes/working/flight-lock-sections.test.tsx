@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); resetActivityDisclosureForTests() })
 
 /** The page stands in `alpha`. The lock shows a task of `beta`, as on All projects. */
-function show() {
+function show(relationshipsStatus = 200) {
   const requests: string[] = []
   let answerFamily!: () => void
   const relationships = new Promise<Response>(resolve => { answerFamily = () => resolve(Response.json(family)) })
@@ -51,7 +51,7 @@ function show() {
     if (url.endsWith(`/runs/${taskId}`)) return Response.json(task)
     if (url.endsWith('/history')) return Response.json({ events: [], itemCount: 0, liveCursor: 'tail', asOfSeq: 0, hasOlder: false })
     if (url.endsWith('/history-context')) return Response.json({ contextEvents: [], asOfSeq: 0 })
-    if (url.endsWith('/relationships')) return relationships.then(answer => answer.clone())
+    if (url.endsWith('/relationships')) return relationships.then(answer => relationshipsStatus === 200 ? answer.clone() : Response.json({}, { status: relationshipsStatus }))
     if (url.endsWith('/cockpit-items')) return Response.json({ lines: [], tabs: [], actions: [] })
     if (url.endsWith('/open-targets')) return Response.json({ targets: [{ id: 'editor', label: 'Editor', icon: 'vscode' }] })
     return Response.json(init?.method === 'POST' ? {} : [])
@@ -101,4 +101,18 @@ it('sends each action of a section to the project of the task, not of the page',
     `POST /api/v1/p/beta/runs/${workerId}/worker-destroy`,
   ]))
   expect(requests.filter(request => request.includes('/p/alpha/'))).toEqual([])
+})
+
+it('keeps the rows and stops asking when the workers cannot be read', async () => {
+  const { requests, answerFamily } = show(500)
+  const reads = () => requests.filter(request => request.endsWith('/relationships')).length
+  answerFamily()
+  const workers = await section('Workers')
+  // The rows ask once more as they mount.
+  await waitFor(() => expect(reads()).toBe(2))
+  // bound: a loop would ask many times in this window.
+  await new Promise(resolve => setTimeout(resolve, 200))
+  expect(reads()).toBe(2)
+  expect(workers.isConnected).toBe(true)
+  expect(workers.textContent).toBe('Workers1 unavailable')
 })

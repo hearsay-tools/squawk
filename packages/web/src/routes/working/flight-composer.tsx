@@ -34,10 +34,11 @@ function LoadedTask({ facts, ...props }: LoadedProps & { facts: DrawFacts }) {
   const active = run.status === 'running'
   const thread = reduceThreadOnce(history.visibleEvents, active)
   const current = reduceThreadOnce(history.currentEvents, active)
-  // The list already counts the workers. Keep its rows until the family can say the same.
+  // The list already counts the workers. Keep its rows until the first answer about
+  // the family, also a failed one: the rows read again as they mount, and must stay through that read.
   const family = useRunRelationships(run.id, { enabled: listsWorkers(run) })
   return <>
-    {facts(family.isLoading ? undefined : {
+    {facts(family.isLoading && !family.isFetchedAfterMount ? undefined : {
       run, rows: <TaskFactRows run={run} thread={thread} currentThread={current} currentComplete={history.currentComplete} />,
     })}
     <MessageField {...props} history={history} thread={thread} current={current} />
