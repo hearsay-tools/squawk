@@ -63,6 +63,7 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
     `(() => {
       const shell = document.querySelector('[data-slot="page-shell"]')
       if (shell?.matches('[data-route="finished"], [data-route="global-finished"]') && !shell.querySelector('[data-slot="hangar-view-link"]')) return null
+      if (shell?.matches('[data-route="skills"]') && !shell.querySelector('[data-slot="skills-refresh"]')) return null
       const title = shell ? shell.querySelector('[data-slot="page-shell-header-title"], h1') : null
       const painted = (el) => {
         if (!el || !el.checkVisibility({ contentVisibilityAuto: true })) return false
