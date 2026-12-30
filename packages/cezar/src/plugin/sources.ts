@@ -1,6 +1,7 @@
 import { execFile, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
@@ -209,10 +210,14 @@ export async function stagePluginSource(request: PluginSourceRequest, stage: str
   }
 }
 
-/** Git settings on every git call: no hook, no submodule, no fsmonitor program, no ext transport. */
+/**
+ * Git settings on every git call: no hook, no submodule, no fsmonitor program, no ext transport, and
+ * no automatic maintenance, which git detaches: it would still change `.git/` after the call ends.
+ */
 function safeGitSettings(): Array<readonly [string, string]> {
   return [['core.hooksPath', process.platform === 'win32' ? 'NUL' : '/dev/null'], ['submodule.recurse', 'false'],
-    ['core.fsmonitor', 'false'], ['protocol.ext.allow', 'never'], ['advice.detachedHead', 'false']];
+    ['core.fsmonitor', 'false'], ['protocol.ext.allow', 'never'], ['advice.detachedHead', 'false'],
+    ['gc.auto', '0'], ['maintenance.auto', 'false']];
 }
 
 function safeGitConfig(): string[] {
@@ -252,7 +257,8 @@ async function stageGit(url: string, ref: string | undefined, root: string, { ru
   await local('-C', root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
   const commit = (await local('-C', root, 'rev-parse', 'HEAD')).stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new PluginSourceError(`git resolved ${url} to "${commit}", which is not a commit`);
-  rmSync(join(root, '.git'), { recursive: true, force: true });
+  // Not rmSync: when another process deletes an entry first, it stops, reports success and leaves the rest.
+  await rm(join(root, '.git'), { recursive: true, force: true });
   return ref === undefined ? { kind: 'git', url, commit } : { kind: 'git', url, ref, commit };
 }
 

@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -456,6 +456,62 @@ describe('stagePluginSource: prebuilt git', () => {
     expect(staged.source).toEqual({ ...request, commit: fixture[commitKey] });
     expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
     expect(readFileSync(join(staged.root, 'index.mjs'), 'utf8')).toBe(`export default () => ${body};`);
+  });
+
+  it('starts no automatic git maintenance, which would outlive the command, also when the user turns it on', async () => {
+    const fixture = repository();
+    const trace = join(dir, 'git-trace');
+    writeFileSync(join(dir, 'maintained-gitconfig'), '[maintenance]\n\tauto = true\n[gc]\n\tauto = 1\n');
+    const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'maintained-gitconfig'), GIT_TRACE: trace });
+    await stagePluginSource({ kind: 'git', url: fixture.url, ref: 'main' }, newStage(), { run: runCommand, env });
+    const traced = readFileSync(trace, 'utf8');
+    expect(traced).toMatch(/built-in: git fetch/);
+    expect(traced).not.toMatch(/git (?:maintenance|gc)\b/);
+  });
+
+  /**
+   * Another process deletes entries of `.git/` while Squawk removes it. The staging runs in its own
+   * process, so the test can stop it inside the removal, delete every entry it still has to visit,
+   * and let it go on.
+   */
+  it.skipIf(process.platform === 'win32')('removes all of .git/ while another process deletes entries in it', async () => {
+    const stage = newStage();
+    const objects = join(stage, 'package', '.git', 'objects');
+    // The stand-in for git makes the tree. The removal follows its last answer.
+    const program = `
+      import { mkdirSync, writeFileSync, writeSync } from 'node:fs';
+      import { stagePluginSource } from ${JSON.stringify(new URL('./sources.ts', import.meta.url).href)};
+      const [stage, objects] = process.argv.slice(1);
+      const run = async (_command, args) => {
+        if (args.includes('init')) {
+          mkdirSync(objects, { recursive: true });
+          for (let i = 0; i < 5000; i += 1) writeFileSync(objects + '/' + i, '');
+        }
+        if (!args.includes('rev-parse')) return { stdout: '' };
+        writeSync(1, 'ready');
+        await new Promise(resolve => process.stdin.once('data', resolve));
+        process.stdin.destroy();
+        return { stdout: 'a'.repeat(40) };
+      };
+      await stagePluginSource({ kind: 'git', url: 'https://example.invalid/org/repo.git' }, stage, { run, env: process.env });
+    `;
+    const staging = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', program, stage, objects], { stdio: ['pipe', 'pipe', 'inherit'] });
+    onTestFinished(() => { staging.kill('SIGKILL'); });
+    const closed = once(staging, 'close');
+    const ready = once(staging.stdout, 'data').then(([data]) => String(data));
+    expect(await Promise.race([ready, closed])).toBe('ready');
+    // The first removed entry changes this time.
+    utimesSync(objects, 1, 1);
+    const removalStarted = () => { try { return statSync(objects).mtimeMs !== 1000; } catch { return true; } };
+    staging.stdin.write('go');
+    // bound: hang guard only, for a staging that never removes the folder.
+    const deadline = performance.now() + 20_000;
+    while (!removalStarted() && performance.now() < deadline);
+    staging.kill('SIGSTOP');
+    for (const name of existsSync(objects) ? readdirSync(objects) : []) rmSync(join(objects, name), { force: true });
+    staging.kill('SIGCONT');
+    expect(await closed).toEqual([0, null]);
+    expect(listing(join(stage, 'package'))).toEqual([]);
   });
 
   /** Hooks that write a marker, named by a user config file, `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. */
