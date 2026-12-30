@@ -264,9 +264,6 @@ export class RunFinish {
   /** The read-only verdict and explicit Finish share this decision. Operational failures
    * (for example a failed durable write) are still handled at execution time. */
   private finishDecision(runId: string): { action: 'session' | 'root' | 'waiting' | 'review' } | { reason: string; warn?: boolean } {
-    // An ended task has nothing to finish, whatever its workers say. Its family is not held in
-    // memory, and decoding it can take half a second, so the answer comes before the worker reads.
-    if (hasEnded(this.context.store.getRun(runId)?.status) && !this.facade.isActive(runId)) return { reason: NO_OPEN_SESSION };
     const blocked = this.delegationFinishBlockedReason(runId);
     if (blocked) return { reason: blocked, warn: true };
     if (this.facade.active.get(runId)?.liveSession.sessionLive) return { action: 'session' };
@@ -283,6 +280,10 @@ export class RunFinish {
 
   /** The verdict every task read carries. Each cold worker is decoded once. */
   finishBlockedReason(runId: string): string | undefined {
+    // An ended task has nothing to finish, whatever its workers say. Its family is not held in
+    // memory, and decoding it can take half a second, so the answer comes before the worker reads.
+    // An explicit `finish` still reads them: it refuses too, and logs which workers are open.
+    if (hasEnded(this.context.store.getRun(runId)?.status) && !this.facade.isActive(runId)) return NO_OPEN_SESSION;
     const decision = this.context.store.queries.withReadCache(() => this.finishDecision(runId));
     return 'reason' in decision ? decision.reason : undefined;
   }

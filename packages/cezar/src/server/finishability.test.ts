@@ -120,8 +120,10 @@ describe('authoritative finishability (#449)', () => {
     setRunStatus(store, p.id, status);
     const workers = vi.spyOn(store.queries, 'listWorkersOf');
     expect((await detail(p.id)).finishBlocked).toBe('no open session');
-    expect(manager.finish(p.id)).toBe(false);
     expect(workers).not.toHaveBeenCalled();
+    // An explicit Finish is refused as well, and its log still names the open worker.
+    expect(manager.finish(p.id)).toBe(false);
+    expect(store.eventLog.readEvents(p.id)).toContainEqual(expect.objectContaining({ type: 'note', tone: 'warning', message: expect.stringContaining(w.id) }));
   });
 
   it('looks up no legacy result for a worker that the family record has none for', async () => {
