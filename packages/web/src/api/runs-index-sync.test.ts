@@ -539,6 +539,35 @@ describe('runs index sync: open workers (hearsay-tools/squawk#5868)', () => {
     expect(open()).toEqual({ a: { 'a-root': ['w1'] }, b: {} })
   })
 
+  it('a cancelled read confirms nothing: a late settlement still counts after a failed read', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    // The query was cancelled after its answer was merged, so this one never enters the cache.
+    sync.merge(owned({ a: {} }, { eventSeq: 20 }))
+    settle('a', 'w1')
+    store(owned({}, { eventSeq: 30 }))
+    sync.flush()
+    expect(open()).toEqual({ a: {} })
+  })
+
+  it('a cancelled failed read moves no confirmation of the cached index', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }, { eventSeq: 20 }))
+    sync.merge(owned({}, { eventSeq: 30 }))
+    // The cached index already has this frame.
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] } })
+  })
+
+  it('keeps the place of the last confirmation over several failed reads', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    for (const eventSeq of [20, 30]) store(owned({}, { eventSeq }))
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: {} })
+    store(owned({ a: { 'a-root': ['w2'] } }, { eventSeq: 40 }))
+    expect(cached()).not.toHaveProperty('retainedOwners')
+  })
+
   it('a refused older snapshot changes neither the workers nor the fence of its project', () => {
     store(owned({ a: { 'a-root': ['w1'] } }, { eventSeq: 30 }))
     store(owned({ a: {} }, { eventSeq: 20 }))

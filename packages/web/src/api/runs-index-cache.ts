@@ -573,50 +573,49 @@ export function applyOpenWorkers(held: OpenWorkersByProject, change: IndexChange
   return changed ? { ...held, [change.project]: Object.fromEntries(next) } : held
 }
 
-/** Where a project's open workers were last confirmed: the snapshot that had its key. */
-export type OwnershipFloors = Map<string, { generation: string; seq: number }>
+/**
+ * The index as the cache holds it. `retainedOwners` names the projects whose open workers come from an
+ * earlier snapshot, and places that snapshot in the stream. The snapshot of the index confirmed every
+ * other project. The facts are in one object: a cancelled read that never enters the cache moves neither.
+ */
+export interface CachedRunsIndex extends RunsIndexResponse {
+  retainedOwners?: Record<string, { generation: string; seq: number }> | undefined
+}
+
+/** The snapshot that confirmed the open workers of `project`. */
+function confirmedAt({ retainedOwners = {}, generation, eventSeq }: CachedRunsIndex, project: string): { generation: string; seq: number } {
+  return Object.hasOwn(retainedOwners, project) ? retainedOwners[project]! : { generation, seq: eventSeq }
+}
 
 /**
- * Apply frames of one generation to the open workers. The index's `eventSeq` alone does not fence them: a
+ * Apply frames of the index's generation to its open workers. `eventSeq` alone does not fence them: a
  * snapshot that could not read a project moves `eventSeq`, and leaves that project's frames out.
  */
-export function applyOwnershipFrames(
-  held: OpenWorkersByProject | undefined,
-  changes: readonly IndexChange[],
-  { generation, eventSeq }: Pick<RunsIndexResponse, 'generation' | 'eventSeq'>,
-  floors: OwnershipFloors,
-): OpenWorkersByProject | undefined {
-  if (!held) return held
-  return changes.reduce((next, change) => {
-    const floor = floors.get(change.project)
-    // A cancelled read can confirm more than the cache holds: `eventSeq` bounds the floor.
-    const included = floor?.generation === generation && change.seq <= Math.min(floor.seq, eventSeq)
-    return included ? next : applyOpenWorkers(next, change)
-  }, held)
-}
-
-/** Record which projects `snapshot` confirms. Only for a snapshot that enters the cache. */
-export function confirmOwnership(floors: OwnershipFloors, { openWorkers = {}, generation, eventSeq: seq }: RunsIndexResponse): void {
-  for (const project of Object.keys(openWorkers)) floors.set(project, { generation, seq })
+export function applyOwnershipFrames(index: CachedRunsIndex, changes: readonly IndexChange[]): OpenWorkersByProject | undefined {
+  if (!index.openWorkers) return undefined
+  return changes.reduce((held, change) => {
+    const confirmed = confirmedAt(index, change.project)
+    const included = confirmed.generation === index.generation && change.seq <= confirmed.seq
+    return included ? held : applyOpenWorkers(held, change)
+  }, index.openWorkers)
 }
 
 /**
- * The snapshot's open workers with the last confirmed ones for each project it could not read, and
- * the held frames on top. Call it before the merge, which drops the frames the snapshot covers. An
+ * The snapshot with the last confirmed open workers of each project it could not read, and the
+ * recorded frames on top. Call it before the merge, which drops the frames the snapshot covers. An
  * older server sends none at all, and none are then kept.
  */
-export function mergeOwnership(
-  overlay: IndexOverlay<IndexChange>,
-  previous: RunsIndexResponse | undefined,
-  snapshot: RunsIndexResponse,
-  floors: OwnershipFloors,
-): OpenWorkersByProject | undefined {
-  if (!snapshot.openWorkers) return undefined
-  const { generation } = snapshot
-  const next = new Map(floors)
-  confirmOwnership(next, snapshot)
+export function retainOwnership(overlay: IndexOverlay<IndexChange>, previous: CachedRunsIndex | undefined, snapshot: RunsIndexResponse): CachedRunsIndex {
+  const { openWorkers, generation } = snapshot
+  if (!openWorkers) return snapshot
+  const retained = previous ? Object.entries(previous.openWorkers ?? {}).filter(([project]) => !Object.hasOwn(openWorkers, project)) : []
+  const index: CachedRunsIndex = retained.length === 0 ? snapshot : {
+    ...snapshot,
+    openWorkers: Object.fromEntries([...retained, ...Object.entries(openWorkers)]),
+    retainedOwners: Object.fromEntries(retained.map(([project]) => [project, confirmedAt(previous!, project)])),
+  }
   const frames = [...overlay.changes.values()].filter((entry) => entry.generation === generation).sort((a, b) => a.seq - b.seq)
-  return applyOwnershipFrames({ ...previous?.openWorkers, ...snapshot.openWorkers }, frames, snapshot, next)
+  return { ...index, openWorkers: applyOwnershipFrames(index, frames) }
 }
 
 /** A removed project leaves the index whole: its rows, its read and truncation flags, its open workers and its statuses. */
@@ -864,18 +863,20 @@ function reuseUnchangedRuns<R extends RunIndexEntry>(
 
 /** Preserve unchanged row and metadata references across local index HTTP polls. */
 export function reuseSnapshotIdentity(
-  previous: RunsIndexResponse | undefined,
-  incoming: RunsIndexResponse,
-): RunsIndexResponse {
+  previous: CachedRunsIndex | undefined,
+  incoming: CachedRunsIndex,
+): CachedRunsIndex {
   if (!previous || previous.generation !== incoming.generation) return incoming
   const runs = reuseUnchangedRuns(previous.runs, incoming.runs, localRowScope)
   const referenceStatuses = replaceEqualDeep(previous.referenceStatuses, incoming.referenceStatuses)
   const truncated = replaceEqualDeep(previous.truncated, incoming.truncated)
   const unread = replaceEqualDeep(previous.unread, incoming.unread)
   const openWorkers = replaceEqualDeep(previous.openWorkers, incoming.openWorkers)
+  const retainedOwners = replaceEqualDeep(previous.retainedOwners, incoming.retainedOwners)
   if (
     runs === previous.runs
     && openWorkers === previous.openWorkers
+    && retainedOwners === previous.retainedOwners
     && referenceStatuses === previous.referenceStatuses
     && truncated === previous.truncated
     && unread === previous.unread

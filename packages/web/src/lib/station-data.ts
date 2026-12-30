@@ -5,7 +5,8 @@ import { projectSignal, runSignalCategory, type ProjectSignal } from '@/lib/proj
 import { towerDecisions, type TowerDecision } from '@/lib/station-model'
 import { isWorkingRoot, workingRoots } from '@/lib/working-run'
 
-type OwnsOpenWorker<Run> = (run: Run) => boolean
+/** Undefined when it is not known. */
+type OwnsOpenWorker<Run> = (run: Run) => boolean | undefined
 
 /** The open-worker fact of the workspace index for one of its rows. Ids are unique only in one
  *  project. Undefined when the index does not know it: the read failed, or the server is older. */
@@ -13,24 +14,37 @@ export function indexOwnsWorker(openWorkers: RunsIndexResponse['openWorkers'], {
   return openWorkers && Object.hasOwn(openWorkers, projectId) ? Object.hasOwn(openWorkers[projectId]!, id) : undefined
 }
 
-/** `ownsWorker` for the rows of an index. Unknown counts as none. */
+/** `ownsWorker` for the rows of an index. */
 export const indexOwnership = ({ openWorkers }: RunsIndexResponse): OwnsOpenWorker<RunIndexEntry> =>
-  (run) => indexOwnsWorker(openWorkers, run) ?? false
+  (run) => indexOwnsWorker(openWorkers, run)
 
-/** A list holds its workers. The rows of the workspace index need `ownsWorker`. */
+/** A list holds its workers. The rows of the workspace index need `ownsWorker`; unknown counts as none. */
 function working<Run extends RunSummary>(runs: readonly Run[], ownsWorker: OwnsOpenWorker<Run> | undefined): RunSummary[] {
   return ownsWorker ? runs.filter((run) => isWorkingRoot(run, ownsWorker(run))) : workingRoots(runs)
 }
 
-/** How many tasks are Working only because a worker is open. A `ProjectSignal` leaves them out. */
-const workerParents = (roots: readonly RunSummary[]): number => roots.filter((run) => !isWorkingRoot(run)).length
+/** Is the task Working only if a worker is open? */
+const restsOnWorker = (run: RunSummary): boolean => !isWorkingRoot(run) && isWorkingRoot(run, true)
 
-/** `workerParents` of every project in the workspace index that has one. */
-export function workerParentsByProject(index: RunsIndexResponse): Map<string, number> {
-  const parents = new Map<string, number>()
+/** How many tasks are Working only because a worker is open. A `ProjectSignal` leaves them out.
+ *  Undefined when that is not known for one of the tasks. */
+function workerParents<Run extends RunSummary>(runs: readonly Run[], ownsWorker: OwnsOpenWorker<Run> | undefined): number | undefined {
+  if (!ownsWorker) return working(runs, undefined).filter((run) => !isWorkingRoot(run)).length
+  const owners = runs.filter(restsOnWorker).map(ownsWorker)
+  return owners.includes(undefined) ? undefined : owners.filter(Boolean).length
+}
+
+/** `workerParents` of every project in the workspace index that has one, null for not known. An older
+ *  server knows it for no project: the map is then empty, and the counts stay without them. */
+export function workerParentsByProject(index: RunsIndexResponse): Map<string, number | null> {
+  const parents = new Map<string, number | null>()
+  if (!index.openWorkers) return parents
   const ownsWorker = indexOwnership(index)
   for (const run of index.runs) {
-    if (!isWorkingRoot(run) && isWorkingRoot(run, ownsWorker(run))) parents.set(run.projectId, (parents.get(run.projectId) ?? 0) + 1)
+    if (!restsOnWorker(run)) continue
+    const owns = ownsWorker(run)
+    if (owns === undefined) parents.set(run.projectId, null)
+    else if (owns) parents.set(run.projectId, (parents.get(run.projectId) ?? 0) + 1)
   }
   return parents
 }
@@ -46,7 +60,8 @@ export interface StationData {
   counts: ProjectSignal
   /** The same tasks in the unit of the project switch, for the row of the open project. */
   signal: ProjectSignal
-  /** What the switch row of the open project adds to the working tasks of `signal`. */
+  /** What the switch row of the open project adds to the working tasks of `signal`. Undefined when the
+   *  source does not know it. */
   workerParents?: number | undefined
   decisions: readonly TowerDecision[]
   /** The tasks that need the user: the unit of the project switch, where Tower counts decisions. */
@@ -57,7 +72,7 @@ export function stationData<Run extends RunSummary>(runs: readonly Run[], ownsWo
   return {
     counts: navCounts(runs, ownsWorker),
     signal: projectSignal(runs),
-    workerParents: workerParents(working(runs, ownsWorker)),
+    workerParents: workerParents(runs, ownsWorker),
     decisions: towerDecisions(runs),
     waitingTaskIds: runs.filter((run) => runSignalCategory(run) === 'needsYou').map((run) => run.id),
   }
@@ -96,14 +111,19 @@ function withUnread(signal: ProjectSignal, { failedUnread, finishedUnread, faile
 /**
  * One state from the two sources of a project. Decisions come from the index. Unread results come
  * from the project's own list: Hangar shows them from that list, and the index follows it later.
- * In flight comes from the list too: the page of the project draws that list.
+ * In flight comes from the list too: the page of the project draws that list. The switch row takes its
+ * working tasks from the index, which places its open workers in the stream; a list has no such place.
+ * Where the index does not know them, the row takes both of its working counts from the list, so that no
+ * task is in both.
  */
 export function mergeStationData(index: StationData | undefined, list: StationData | undefined): StationData | undefined {
   if (!index || !list) return index ?? list
+  const row = index.workerParents === undefined ? list : index
   return {
     ...index,
+    workerParents: row.workerParents,
     counts: { ...withUnread(index.counts, list.counts), inMotion: list.counts.inMotion },
-    signal: withUnread(index.signal, list.signal),
+    signal: { ...withUnread(index.signal, list.signal), inMotion: row.signal.inMotion },
   }
 }
 
@@ -115,7 +135,7 @@ export function withOpenSignal<Nav extends MobileProjectNav>(nav: Nav, projectId
   return {
     ...nav,
     signals: new Map(nav.signals).set(projectId, data.signal),
-    workerParents: new Map(nav.workerParents).set(projectId, data.workerParents ?? 0),
+    ...(data.workerParents === undefined ? {} : { workerParents: new Map(nav.workerParents).set(projectId, data.workerParents) }),
     unread: others?.filter((id) => id !== projectId),
   }
 }

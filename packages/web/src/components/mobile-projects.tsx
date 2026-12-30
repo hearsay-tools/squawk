@@ -16,9 +16,9 @@ export type MobileProjectNav = {
   projects: readonly ProjectListEntry[]
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
-  /** Finished tasks with an open worker, by project. Only the rows of the project switch add them to
-   *  the working tasks: no attention count does. */
-  workerParents?: ReadonlyMap<string, number> | undefined
+  /** Finished tasks with an open worker, by project; null when the server could not tell. Only the rows
+   *  of the project switch add them to the working tasks: no attention count does. */
+  workerParents?: ReadonlyMap<string, number | null> | undefined
   /** The projects whose tasks the server could not read: their counts are unknown, not zero. */
   unread?: readonly string[] | undefined
   /** Saved remote hosts from the main server, when any exist. */

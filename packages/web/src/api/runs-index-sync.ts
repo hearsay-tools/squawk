@@ -15,17 +15,16 @@ import {
   applyHostsIndexBatch,
   applyIndexBatch,
   applyOwnershipFrames,
-  confirmOwnership,
   createIndexOverlay,
   dropIndexProject,
   mergeHostIndexSlice,
   mergeHostsIndexSnapshot,
   mergeIndexSnapshot,
-  mergeOwnership,
   overlayDetach,
   overlayDropProject,
   overlayReady,
   overlayRecord,
+  retainOwnership,
   pruneOverlay,
   reuseHostsSnapshotIdentity,
   reuseSnapshotIdentity,
@@ -33,7 +32,6 @@ import {
   type HostProjectKnown,
   type IndexChange,
   type IndexOverlay,
-  type OwnershipFloors,
 } from './runs-index-cache'
 
 /**
@@ -314,7 +312,6 @@ function invalidateIndexQuery(queryClient: QueryClient, queryKey: readonly unkno
 export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
   let onSnapshot: ((index: RunsIndexResponse) => void) | undefined
   const overlay: IndexOverlay<IndexChange> = createIndexOverlay()
-  const ownershipFloors: OwnershipFloors = new Map()
   let queue: QueuedPatch[] = []
   const removed = new Set<string>()
   let unknownAsked = false
@@ -347,7 +344,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     const applicable = current.filter((patch) => patch.type === 'usage' || patch.change.seq > data.eventSeq)
     const { index, reconcile: needsReconcile } = applyIndexBatch(data, applicable, registry)
     const frames = current.flatMap((patch) => patch.type === 'change' ? [patch.change] : [])
-    const openWorkers = applyOwnershipFrames(data.openWorkers, frames, data, ownershipFloors)
+    const openWorkers = applyOwnershipFrames(data, frames)
     const next = openWorkers && openWorkers !== data.openWorkers ? { ...index, openWorkers } : index
     if (next !== data) write(next)
     if (needsReconcile) void reconciler.reconcile({ hold: true })
@@ -393,7 +390,6 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     dropProject(project) {
       removed.add(project)
       overlayDropProject(overlay, project)
-      ownershipFloors.delete(project)
       queue = queue.filter((patch) => (patch.type === 'change' ? patch.change.project : patch.project) !== project)
       const data = cached()
       if (!data) return
@@ -410,16 +406,12 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     merge(snapshot, readAt) {
       const current = cached()
       const registry = registryOf(queryClient)
-      const openWorkers = mergeOwnership(overlay, current, snapshot, ownershipFloors)
-      const result = mergeIndexSnapshot(overlay, openWorkers ? { ...snapshot, openWorkers } : snapshot, registry)
+      const result = mergeIndexSnapshot(overlay, retainOwnership(overlay, current, snapshot), registry)
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
       const newer = newerCached(current, snapshot, overlay.stream)
-      if (!newer) {
-        confirmOwnership(ownershipFloors, snapshot)
-        pruneIndexThreads(result.index, registry, readAt)
-      }
+      if (!newer) pruneIndexThreads(result.index, registry, readAt)
       const next = newer ?? reuseSnapshotIdentity(current, result.index)
       // A late answer may return the optimistic cache object. It proves nothing about it.
       if (!newer) onSnapshot?.(next)

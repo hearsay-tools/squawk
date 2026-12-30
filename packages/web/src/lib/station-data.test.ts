@@ -49,10 +49,18 @@ describe('the open workers of the workspace index', () => {
     expect(workerParentsByProject(index)).toEqual(new Map([['a', 1]]))
   })
 
-  it('has none from an older server', () => {
+  it('has no count of them from an older server', () => {
     const { openWorkers: _, ...older } = index
-    expect(stationData(older.runs, indexOwnership(older)).counts.inMotion).toBe(1)
+    const data = stationData(older.runs, indexOwnership(older))
+    expect([data.counts.inMotion, data.workerParents]).toEqual([1, undefined])
     expect(workerParentsByProject(older).size).toBe(0)
+  })
+
+  it('does not know them for a project without a key, and needs none for tasks that work anyway', () => {
+    const gap = { ...index, openWorkers: { b: {} } }
+    expect(workerParentsByProject(gap)).toEqual(new Map([['a', null]]))
+    const [live] = index.runs.filter((entry) => entry.id === 'live')
+    expect(workerParentsByProject({ ...gap, runs: [live!] }).size).toBe(0)
   })
 
   it('tells confirmed none from unknown', () => {
@@ -86,6 +94,40 @@ describe('mergeStationData', () => {
     for (const signal of [merged?.counts, merged?.signal]) {
       expect(signal).toStrictEqual({ needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 })
     }
+  })
+
+  describe('the switch row of the open project', () => {
+    const parent = done('parent', { seenAt: AT })
+    const worker = run('w', { status: RUN_STATUS.review, delegation: { role: 'worker', parentRunId: 'parent' } as RunRecord['delegation'] })
+    const list = stationData([parent, worker])
+    const staleList = stationData([parent])
+    const from = (owns: boolean | undefined, rows = [parent]) => stationData(rows, () => owns)
+    const row = (index: ReturnType<typeof stationData>, project: ReturnType<typeof stationData> | undefined) => {
+      const nav = withOpenSignal(switchNav({ projects: [makeProject('a')], signals: {} }), 'a', mergeStationData(index, project))
+      return (nav.signals?.get('a')?.inMotion ?? 0) + (nav.workerParents?.get('a') ?? 0)
+    }
+
+    it('takes the worker from the list when the index does not know it', () => {
+      expect(row(from(undefined), list)).toBe(1)
+      expect(mergeStationData(from(undefined), list)?.counts.inMotion).toBe(1)
+    })
+
+    it('takes the index when it knows, also when it says none, over an older list', () => {
+      expect(row(from(false), list)).toBe(0)
+      expect(row(from(true), staleList)).toBe(1)
+      // The bar agrees with the page of the project, which draws the list.
+      expect(mergeStationData(from(true), staleList)?.counts.inMotion).toBe(0)
+    })
+
+    it('counts a task once when the index still has it running', () => {
+      const other = done('other', { seenAt: AT })
+      expect(row(from(undefined, [run('parent'), other]), stationData([parent, worker, other]))).toBe(1)
+    })
+
+    it('stays unknown without a list', () => {
+      const nav = { ...switchNav({ projects: [makeProject('a')], signals: {} }), workerParents: new Map([['a', null]]) }
+      expect(withOpenSignal(nav, 'a', from(undefined)).workerParents?.get('a')).toBeNull()
+    })
   })
 
   it('has the one source that answered', () => {

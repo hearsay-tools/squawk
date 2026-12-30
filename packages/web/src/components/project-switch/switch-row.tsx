@@ -41,18 +41,19 @@ const linkProps = (lead: boolean, current: boolean) => ({
 
 /** What a row draws: the mark, the name, a muted second line, and either the counts that ask for
  *  the user or one muted fact. The fact names the unit of the counts, so then it leads the line. */
-function RowBody({ mark, name, details, signal, known, now, end }: {
+function RowBody({ mark, name, details, signal, known, workingUnknown, now, end }: {
   mark: ReactNode
   name: string
   details: readonly ReactNode[]
   signal: ProjectSignal | undefined
   known: boolean
+  workingUnknown: boolean | undefined
   now: number
   end?: ReactNode
 }) {
   const need = projectNeed({ signal, known })
-  const fact = projectFact({ signal, known })
-  const aside = projectAside({ signal, known })
+  const fact = projectFact({ signal, known, workingUnknown })
+  const aside = projectAside({ signal, known, workingUnknown })
   const line = [need ? fact : null, ...details].filter(Boolean)
   const age = need?.needsYou ? shortAge(signal?.needsYouSince, now) : ''
   return (
@@ -99,7 +100,7 @@ export function SwitchRow({ row, station, here, lead, target, now, sort, onSwitc
   const link = current ? { ...base, className: cn(base.className, 'touch:pe-2') } : base
   const body = (
     <RowBody
-      mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
+      mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={now}
       end={station ? <StationHint station={station} lead={lead} /> : null}
       details={[station ? row.hostLabel : null, project.branch ? <span data-slot="switch-branch" className="font-mono">{project.branch}</span> : null, current ? 'you are here' : null]}
     />
@@ -154,7 +155,7 @@ export function AllProjectsRow({ row, here, showHost, lead, onClose }: {
   const link = { ...linkProps(lead, current), onClick: closeOn(onClose) }
   const body = (
     <RowBody
-      mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={row.signal} known={row.known} now={0}
+      mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={0}
       details={[showHost ? row.hostLabel : null, current ? 'you are here' : null]}
     />
   )

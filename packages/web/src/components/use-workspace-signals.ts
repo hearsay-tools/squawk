@@ -19,7 +19,7 @@ export type WorkspaceSignals = {
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
   /** `MobileProjectNav.workerParents`. */
-  workerParents?: ReadonlyMap<string, number> | undefined
+  workerParents?: ReadonlyMap<string, number | null> | undefined
   /** The projects the server could not read for the index: their counts are unknown, not zero. */
   unread?: readonly string[] | undefined
   /**
@@ -70,7 +70,7 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
   }, [])
   const signals = useRunsIndex(true, undefined, selectSignals).data ?? null
   const selectWorkerParents = React.useMemo(() => {
-    let previous: Map<string, number> | undefined
+    let previous: Map<string, number | null> | undefined
     return (index: RunsIndexResponse) => {
       const next = workerParentsByProject(index)
       if (previous?.size !== next.size || [...next].some(([id, count]) => previous?.get(id) !== count)) previous = next

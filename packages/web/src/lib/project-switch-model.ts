@@ -26,6 +26,9 @@ export interface SwitchProject {
   signal: ProjectSignal | undefined
   /** False while the counts are unknown: they have not loaded, or the host is not connected. */
   known: boolean
+  /** True while the server could not tell which finished tasks own an open worker. The counts of `signal`
+   *  are right, but the working tasks can be more. */
+  workingUnknown?: boolean | undefined
   current: boolean
 }
 
@@ -36,6 +39,9 @@ export interface SwitchAllProjects {
   open: boolean
   signal: ProjectSignal | undefined
   known: boolean
+  /** True while the server could not tell which finished tasks own an open worker. The counts of `signal`
+   *  are right, but the working tasks can be more. */
+  workingUnknown?: boolean | undefined
   current: boolean
 }
 
@@ -70,7 +76,7 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
 }): SwitchList {
   const openRows = (hostId: string | null, hostLabel: string): SwitchProject[] => nav.projects.map((project) => ({
     ...rowOf(hostId, hostLabel, project), open: true, current: project.id === currentProjectId,
-    signal: withWorkerParents(nav.signals?.get(project.id), nav.workerParents?.get(project.id)), known: nav.signals !== null && !nav.unread?.includes(project.id),
+    ...withWorkerParents(nav.signals?.get(project.id), [nav.workerParents?.get(project.id)]), known: nav.signals !== null && !nav.unread?.includes(project.id),
   }))
   const servers = serversOf(nav.hostsData, activeHostId).map(({ projects, ...server }) => ({
     ...server, open: server.id === activeHostId, answered: projects !== null,
@@ -88,14 +94,23 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
 }
 
 /** A row counts a finished task with an open worker as working, as In flight does. */
-function withWorkerParents(signal: ProjectSignal | undefined, parents = 0): ProjectSignal | undefined {
-  return parents === 0 ? signal : { ...sumSignals([]), ...signal, inMotion: (signal?.inMotion ?? 0) + parents }
+function withWorkerParents(signal: ProjectSignal | undefined, parents: Iterable<number | null | undefined>): Pick<SwitchProject, 'signal' | 'workingUnknown'> {
+  const counts = [...parents]
+  const sum = counts.reduce<number>((total, count) => total + (count ?? 0), 0)
+  return {
+    signal: sum === 0 ? signal : { ...sumSignals([]), ...signal, inMotion: (signal?.inMotion ?? 0) + sum },
+    workingUnknown: counts.includes(null),
+  }
 }
 
 function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'open'>, rows: readonly SwitchProject[], nav: MobileProjectNav, currentProjectId: string | null): SwitchAllProjects | null {
   const row = { hostId: id, hostLabel: label, open }
-  const parents = [...nav.workerParents?.values() ?? []].reduce((sum, count) => sum + count, 0)
-  if (open) return { ...row, signal: withWorkerParents(scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, parents), known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+  if (open) {
+    const sum = withWorkerParents(scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, nav.workerParents?.values() ?? [])
+    // One gap leaves a sum known, as in `allProjectsKnown`. It must not say that nothing works.
+    const workingUnknown = sum.workingUnknown && !sum.signal?.inMotion
+    return { ...row, ...sum, workingUnknown, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+  }
   if (rows.length === 0) return null
   return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }
 }
@@ -173,17 +188,18 @@ export function projectNeed({ signal, known }: Pick<SwitchProject, 'signal' | 'k
 }
 
 /** The one state fact of a row, in words that name the unit. */
-export function projectFact({ signal, known }: Pick<SwitchProject, 'signal' | 'known'>): string {
+export function projectFact({ signal, known, workingUnknown }: Pick<SwitchProject, 'signal' | 'known' | 'workingUnknown'>): string {
   if (!known) return 'counts unknown'
   const { needsYou = 0, failedUnread = 0, inMotion = 0, finishedUnread = 0 } = signal ?? {}
   if (needsYou > 0) return needsYou === 1 ? '1 task needs you' : `${needsYou} tasks need you`
   if (failedUnread > 0) return unreadWords({ failedUnread, finishedUnread })
+  if (workingUnknown) return finishedUnread > 0 ? unreadWords({ failedUnread, finishedUnread }) : 'counts unknown'
   if (inMotion > 0) return `${inMotion} working`
   return finishedUnread > 0 ? unreadWords({ failedUnread, finishedUnread }) : 'idle'
 }
 
 /** The unread results of a row in words, when its state fact does not say them. Else null. */
-export function projectAside(row: Pick<SwitchProject, 'signal' | 'known'>): string | null {
+export function projectAside(row: Pick<SwitchProject, 'signal' | 'known' | 'workingUnknown'>): string | null {
   const need = projectNeed(row)
   if (!need || need.failedUnread + need.finishedUnread === 0) return null
   const results = unreadWords(need)
