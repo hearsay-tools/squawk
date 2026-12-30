@@ -517,35 +517,39 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
   return { base, registered, healthQuery, registry }
 }
 
-/** GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name already known. */
-async function readRepoName(scope: string, refresh: boolean, signal?: AbortSignal) {
-  const { available, repo, reason, sync } = await getGithub({ limit: 1, projectId: scope, refresh }, { signal })
-  if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
-  return { repo, sync }
-}
-type RepoName = Awaited<ReturnType<typeof readRepoName>>
+/** Longer than the server gives one GitHub command (30 s at most), so its own reason normally comes first. */
+const REPO_NAME_TIMEOUT_MS = 45_000
 
-/** Longer than the server gives one GitHub command (30 s), so its own reason normally comes first. */
-const REPO_NAME_RETRY_TIMEOUT_MS = 45_000
-
-/** A person's Retry. It ends in every case: at once while offline, else within the timeout. */
-async function retryRepoName(scope: string): Promise<RepoName> {
-  if (!onlineManager.isOnline()) throw new Error('Offline.')
+/**
+ * GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name
+ * already known. Every started read ends: a page that waits for the name has no other way out.
+ */
+async function readRepoName(scope: string, opts: { refresh: boolean; signal?: AbortSignal }) {
   const deadline = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Raced, because the abort alone does not end a read that ignores it.
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const cause = new DOMException('The repository name read timed out', 'TimeoutError')
-      deadline.abort(cause)
-      reject(cause)
-    }, REPO_NAME_RETRY_TIMEOUT_MS)
+  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline.signal]) : deadline.signal
+  signal.throwIfAborted()
+  const timer = setTimeout(() => deadline.abort(new DOMException('GitHub did not give the repository name in time.', 'TimeoutError')), REPO_NAME_TIMEOUT_MS)
+  // Raced, because an abort alone does not end a transport that ignores it.
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
   try {
-    return await Promise.race([readRepoName(scope, true, deadline.signal), expired])
+    const { available, repo, reason, sync } = await Promise.race([
+      getGithub({ limit: 1, projectId: scope, refresh: opts.refresh }, { signal }),
+      aborted,
+    ])
+    if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
+    return { repo, sync }
   } finally {
     clearTimeout(timer)
   }
+}
+type RepoName = Awaited<ReturnType<typeof readRepoName>>
+
+/** A person's Retry. Offline it fails at once, and nothing is sent later. */
+async function retryRepoName(scope: string): Promise<RepoName> {
+  if (!onlineManager.isOnline()) throw new Error('Offline.')
+  return readRepoName(scope, { refresh: true })
 }
 
 /** The name from the newer list. While a Retry runs, the server answers other reads from the list it saved before. */
@@ -570,7 +574,7 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
     queryKey: queryKeys.githubRepoName(base ?? '', scope),
-    queryFn: ({ signal }) => readRepoName(scope, false, signal),
+    queryFn: ({ signal }) => readRepoName(scope, { refresh: false, signal }),
     retry: false,
     refetchInterval: githubPoll,
     // Runs for every write to this key, so also for the answer of a Retry.
@@ -594,7 +598,8 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     name: {
       failure,
       confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
-      retrying: retrying || lookup.isFetching,
+      // Not while another read runs: that one may hang, and the newer list wins anyway.
+      retrying,
       retry: () => retry.mutate({ base: base ?? '', scope }),
     },
   }

@@ -462,6 +462,72 @@ describe('TaskGithubItemRoute', () => {
         }
       })
 
+      describe('and a read that hangs', () => {
+        beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] }) })
+        afterEach(() => {
+          vi.restoreAllMocks()
+          vi.useRealTimers()
+        })
+        const nameKey = ['other', 'github', 'repo-name']
+        const forced = () => requests.filter(({ path }) => path.includes('refresh=1'))
+
+        it('is usable after its own timeout while an ordinary read still runs', async () => {
+          list = () => at('hearsay-tools/cezarion', { status: 'stale', syncedAt: OLD_LIST, error: 'GitHub did not answer' })
+          const client = renderAt('/p/other/tasks/r1/pr/5')
+          await screen.findByText('GitHub did not answer')
+          requests = []
+          list = (path) => new Promise((answer) => { requests.push({ path, answer }) })
+          fireEvent.click(retryButton())
+          await waitFor(() => expect(forced()).toHaveLength(1))
+          await vi.advanceTimersByTimeAsync(20_000)
+          void client.invalidateQueries({ queryKey: nameKey })
+          await waitFor(() => expect(requestOf('other', false)).toBeDefined())
+          await vi.advanceTimersByTimeAsync(26_000)
+          expect(client.isMutating()).toBe(0)
+          expect(client.isFetching({ queryKey: nameKey })).toBe(1)
+          await waitFor(() => expect(retryButton().disabled).toBe(false))
+          fireEvent.click(retryButton())
+          await waitFor(() => expect(forced()).toHaveLength(2))
+          forced()[1]!.answer(at('hearsay-tools/squawk', { status: 'fresh', syncedAt: NEW_LIST }))
+          await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+
+          await vi.advanceTimersByTimeAsync(45_000)
+          expect(client.isFetching({ queryKey: nameKey })).toBe(0)
+          expect(client.getQueryCache().find({ queryKey: nameKey, exact: false })?.state.status).toBe('error')
+          expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull()
+          expect((await tabRow()).getByRole('link', { name: 'Pull request #5' })).toBeTruthy()
+        })
+
+        it('ends with the page that asked, and leaves no timeout behind', async () => {
+          requests = []
+          list = (path) => new Promise((answer) => { requests.push({ path, answer }) })
+          const cleared = vi.spyOn(globalThis, 'clearTimeout')
+          const started = vi.spyOn(globalThis, 'setTimeout')
+          const client = renderAt('/p/other/tasks/r1/pr/5')
+          await waitFor(() => expect(requestOf('other', false)).toBeDefined())
+          expect(started.mock.calls.map(([, ms]) => ms)).toContain(45_000)
+          const timer = started.mock.results[started.mock.calls.findIndex(([, ms]) => ms === 45_000)]!.value
+          fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+          await waitFor(() => expect(cleared).toHaveBeenCalledWith(timer))
+          await vi.advanceTimersByTimeAsync(45_000)
+          expect(client.getQueryCache().find({ queryKey: nameKey, exact: false })?.state).toMatchObject({ fetchStatus: 'idle', error: null })
+        })
+
+        it('is offered when the first read of the name hangs', async () => {
+          requests = []
+          list = (path) => new Promise((answer) => { requests.push({ path, answer }) })
+          renderAt('/p/other/tasks/r1/pr/5')
+          await waitFor(() => expect(requestOf('other', false)).toBeDefined())
+          await waitFor(() => expect(inRoute('[data-slot="task-github-loading"]')).not.toBeNull())
+          await vi.advanceTimersByTimeAsync(45_000)
+          expect(await screen.findByText('GitHub did not give the repository name in time.')).toBeTruthy()
+          fireEvent.click(retryButton())
+          await waitFor(() => expect(forced()).toHaveLength(1))
+          forced()[0]!.answer(named('hearsay-tools/squawk'))
+          await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        })
+      })
+
       it('stays with the project it was pressed in', async () => {
         await renderUnavailable()
         fireEvent.click(retryButton())
