@@ -4,7 +4,7 @@ import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cez
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
-import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { useQueryClient, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
@@ -165,12 +165,12 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   const exactMainKeys = isHostPrefixed() || periodic
     ? []
     : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]
-  // Taken now: the page can open that project before the abort.
-  const besideTask = queryClient.getQueryCache().findAll({ predicate: query => isBesideTaskQueryKey(query.queryKey) })
+  // By read and not by key: the page can open that project, or start its own read, before the abort.
+  let besideReads: { query: Query; read: Promise<unknown> | undefined }[] = []
   const cancel = () => {
     for (const key of keys) void queryClient.cancelQueries({ queryKey: key })
     for (const key of exactMainKeys) void queryClient.cancelQueries({ queryKey: key, exact: true })
-    for (const query of besideTask) void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
+    for (const { query, read } of besideReads) if (query.promise === read) void query.cancel({ revert: true })
   }
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
@@ -184,14 +184,17 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
         void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
       }
     }
+    const beside = queryClient.invalidateQueries({ predicate: query => isBesideTaskQueryKey(query.queryKey) })
+    besideReads = queryClient.getQueryCache().findAll({ fetchStatus: 'fetching', predicate: query => isBesideTaskQueryKey(query.queryKey) })
+      .map(query => ({ query, read: query.promise }))
     return [
+      beside,
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all,
         ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived', 'cockpit-items', 'artifacts'].includes(String(query.queryKey[2])) } : {}),
       }),
       // Sidebar groups keep per-project list caches. `queryKeys.runs.all` is scope-led, so a
       // reconnect would otherwise leave an expanded non-active group's patched list stale (#129).
       queryClient.invalidateQueries({ predicate: query => isRunListQueryKey(query.queryKey) }),
-      queryClient.invalidateQueries({ predicate: query => isBesideTaskQueryKey(query.queryKey) }),
       // Events happened while we were disconnected, and the index is cross-project — nothing else
       // here covers it. A fenced reconciliation: frames heard during the read stay on top of it.
       runsIndexSync(queryClient).reconcile(),

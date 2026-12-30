@@ -2669,6 +2669,7 @@ describe('relationships refresh (#659)', () => {
     client.setQueryData(['other', 'runs', 'detail', 'task'], runRecord('task'))
     client.setQueryData(['other', 'runs', 'relationships', 'task'], { workers: [] })
     client.setQueryData(['other', 'runs', 'cockpit-items', 'task'], { lines: [] })
+    client.setQueryData(['other', 'runs', 'detail', 'selected-later'], runRecord('selected-later'))
     const beside = ({ children }: { children: ReactNode }) => wrapper({ children: <BesideProjectScope projectId="other">{children}</BesideProjectScope> })
     const signals: AbortSignal[] = []
     setApiTransport((url, init) => url.includes('/p/other/')
@@ -2681,9 +2682,11 @@ describe('relationships refresh (#659)', () => {
     signals.length = 0
     await act(async () => { void resyncLive(); await vi.advanceTimersByTimeAsync(5_000) })
     expect(signals.map(signal => signal.aborted)).toEqual([false, false, false])
+    renderHook(() => useProjectRun('other', 'selected-later', true, { staleTime: 0, refetchOnMount: 'always' }), { wrapper: beside })
     if (opened) setApiScope('other')
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
-    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true])
+    // The last read is not one of the recovery: the user selected its task in the meantime.
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, false])
   })
 
   it('tracks identical worker digests and deletions separately for each explicit project', async () => {
