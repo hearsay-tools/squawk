@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { settleLiveChanges } from './changes-read-error'
 import { subscribeLive } from './live-coordinator'
 import { allowedLiveRead } from './live-protocol'
 
@@ -34,7 +35,8 @@ export function useLiveRead(
       // A stale document-local request must not overwrite the owner's newer snapshot.
       void client.cancelQueries({ queryKey: stableKey, exact: true }).then(() => {
         if (!active) return
-        client.setQueryData(stableKey, merge ? merge(value, client) : value)
+        const written = client.setQueryData(stableKey, merge ? merge(value, client) : value)
+        if (!merge) settleLiveChanges(client, stableKey, written)
       })
     })
     return () => { active = false; release() }

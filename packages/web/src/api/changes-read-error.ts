@@ -1,4 +1,5 @@
-import { hashKey, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
+import { hashKey, useQueryClient, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { changesPayloadSchema } from '@open-mercato/cezar-api-client/contract/repo'
 import { useSyncExternalStore } from 'react'
 import { ApiError } from './client'
 import { isHostGatewayOfflineError } from './host-connection'
@@ -28,6 +29,16 @@ export function settleChangesRead(error: Error | null, query: Read) {
     refusals.set(query, error)
   } else return
   for (const notify of listeners.get(query) ?? []) notify()
+}
+
+// Live polls write directly to the cache, bypassing QueryCache.onSettled.
+// A partial patch or a synthetic cache update must not lift a refusal.
+export function settleLiveChanges(client: QueryClient, key: QueryKey, written: unknown) {
+  if (key.length !== 4 || key[1] !== 'runs' || key[2] !== 'changes' || written === undefined) return
+  const query = client.getQueryCache().get(hashKey(key))
+  if (query && refusals.has(query) && changesPayloadSchema.safeParse(written).success) {
+    settleChangesRead(null, query)
+  }
 }
 
 export function useChangesReadError(key: QueryKey, error: Error | null, hasData: boolean) {

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import * as live from '@/api/live-coordinator'
 import { getRunChanges } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
@@ -1104,6 +1105,36 @@ describe('ChangesPane', () => {
     view.unmount()
     expect(revealRef.current).toBeNull()
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  it('restores a refused active diff only after a successful full live read', async () => {
+    const client = createQueryClient()
+    const key = queryKeys.runs.changes('r1')
+    const subscribe = vi.spyOn(live, 'subscribeLive').mockReturnValue(() => {})
+    try {
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'temporary refusal' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse({ error: 'missing' }, 404),
+      })
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter><ChangesView run={{ ...RUN, status: RUN_STATUS.running }} /></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await screen.findByText('temporary refusal')
+      const poll = subscribe.mock.calls.find(([demand]) => demand.kind === 'read' && demand.path.endsWith('/r1/changes'))?.[1].value
+      if (!poll) throw new Error('No active Changes subscription')
+      await act(async () => { client.setQueryData(key, CHANGES) })
+      await act(async () => { poll(CHANGES, 'offline') })
+      await act(async () => { poll(undefined) })
+      await act(async () => { poll({ stat: CHANGES.stat }) })
+      expect(screen.getByText('temporary refusal')).toBeTruthy()
+      await act(async () => { poll(CHANGES) })
+      await notesFile()
+      expect(screen.queryByText('temporary refusal')).toBeNull()
+    } finally {
+      subscribe.mockRestore()
+    }
   })
 
   it('honors a refusal read while closed through a later outage and an offline reset until a fresh read', async () => {
