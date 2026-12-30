@@ -8,7 +8,7 @@ import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -64,10 +64,11 @@ function pipeSession() {
   spawnHook.override = () => child;
   const v1: AgentEvent[] = [];
   const ui: UiEvent[] = [];
+  const thinking = vi.fn();
   const session = new ClaudeCliRunner({ bin: 'unused-pipe-fixture' }).startSession(
     { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'opening', cwd: '/tmp', timeoutMs: 0, sessionId: 'native-turn' },
     event => v1.push(event),
-    { onUiEvent: event => ui.push(event) },
+    { onUiEvent: event => ui.push(event), onThinkingProgress: thinking },
   );
   /** Write frames, then wait until the runner has mapped a passive hook probe written after them. */
   let probes = 0;
@@ -80,7 +81,7 @@ function pipeSession() {
   };
   const starts = () => ui.filter(event => event.type === 'turn.started').map(event => (event as { turnId: string }).turnId);
   const finish = async () => { session.interrupt(); close(); await session.result; };
-  return { session, v1, ui, written, frames, starts, finish, close };
+  return { child, session, v1, ui, thinking, written, frames, starts, finish, close };
 }
 
 const init = { type: 'system', subtype: 'init', session_id: 'native-turn', model: 'claude-test' };
@@ -243,6 +244,36 @@ describe('Claude streaming turn announcement', () => {
   });
 });
 
+
+describe('Claude hidden thinking (hearsay-tools/squawk#6148)', () => {
+  const recorded = (name: string) => readFileSync(fileURLToPath(new URL(`./__fixtures__/${name}.ndjson`, import.meta.url)), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>);
+
+  it('signals each empty chunk of a recorded stream and shows no thinking', async () => {
+    const f = pipeSession();
+    try {
+      await f.frames(...recorded('partial-thinking'));
+      const empty = recorded('partial-thinking').filter(frame => JSON.stringify(frame).includes('"type":"thinking_delta","thinking":""'));
+      expect(empty.length).toBeGreaterThan(1);
+      expect(f.thinking.mock.calls).toEqual(empty.map(() => []));
+      expect(f.ui.some(event => 'item' in event && event.item.kind === 'reasoning')).toBe(false);
+    } finally { await f.finish(); }
+  });
+
+  it('signals nothing for a stream without hidden thinking, or after a stop', async () => {
+    const f = pipeSession();
+    try {
+      await f.frames(...recorded('partial-text'));
+      const frames = recorded('partial-thinking');
+      const first = frames.findIndex(frame => JSON.stringify(frame).includes('thinking_delta'));
+      await f.frames(...frames.slice(0, first));
+      f.child.kill = () => true; // The child still writes after the signal.
+      f.session.interrupt();
+      await f.frames(...frames.slice(first));
+      expect(f.thinking).not.toHaveBeenCalled();
+    } finally { f.close(); await f.session.result; }
+  });
+});
 
 describe('Claude partial-message completion on stdout close', () => {
   it.each(['stop', 'eof'])('saves completed text and thinking snapshots after %s without a result', async mode => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { UiToolItem } from '../../core/ui-events.ts';
 import { readPersistedRuns, setRunStatus } from '../../runs/run-store.testkit.ts';
 import type { RunLifecycle } from '../../runs/lifecycle.ts';
 import { RunStore } from '../../runs/store.ts';
+import { createClaudeUiState, mapClaudeMessage } from '../../runners/claude/claude-ui-mapper.ts';
 import { makeUiSink } from '../../workflows/run/session-events.ts';
 import { recordCutOffWork } from '../../workflows/run/cut-off-work.ts';
 import { buildActivitySnapshot } from './read-model.ts';
@@ -84,6 +85,122 @@ describe('tool activity from a real run store', () => {
     expect(shown(tracked)).toMatchObject({ lastOutputAt: call.ts, outputs: ['Search', ...lines] });
     expect(store.getRun(RUN)?.lastOutput).toBeUndefined();
     expect(changed).not.toHaveBeenCalled();
+  });
+
+  describe('hidden thinking (hearsay-tools/squawk#6148)', () => {
+    const at = (ms: number) => new Date(NOW + ms).toISOString();
+    /** Both clocks are the test's: the wall clock and the monotonic one behind the rate limit. */
+    const clocks = () => { vi.useFakeTimers({ toFake: ['Date', 'performance'] }); vi.setSystemTime(NOW); };
+
+    it('moves the time of a task with no output by a recorded stream, and adds nothing else', () => {
+      clocks();
+      const tracked = fixedTracker();
+      tracked.attach(store);
+      const live = vi.fn();
+      const wrote = vi.fn();
+      tracked.onChange(live);
+      store.lifecycle.subscribe({ 'run.event': wrote, 'run.updated': wrote });
+      const seq = store.eventLog.appendEvent(OTHER, { type: 'note' }).seq;
+      const seqOfRun = store.eventLog.emitEphemeral(RUN, { type: 'note' }).seq;
+      wrote.mockClear();
+      const history = store.eventLog.readEvents(RUN);
+      const write = vi.spyOn(store, 'updateRun');
+
+      let state = createClaudeUiState();
+      let signals = 0;
+      const recorded = readFileSync(new URL('../../runners/claude/__fixtures__/partial-thinking.ndjson', import.meta.url), 'utf8');
+      const thinking = recorded.trim().split('\n').map(line => JSON.parse(line) as { type: string }).filter(frame => frame.type === 'stream_event');
+      for (const frame of thinking) {
+        const mapped = mapClaudeMessage(frame, state);
+        state = mapped.state;
+        if (mapped.thinking) { signals++; store.progress.note(RUN); }
+      }
+      expect(signals).toBeGreaterThan(1);
+      expect(live).toHaveBeenCalledTimes(1);
+      expect(shown(tracked).lastOutputAt).toBe(at(0));
+      expect(shown(tracked).outputs).toBeUndefined();
+      expect(shown(tracked, OTHER).lastOutputAt).toBeUndefined();
+      expect(wrote).not.toHaveBeenCalled();
+      store.eventLog.emitEphemeral(RUN, { type: 'turn.completed' });
+      expect(write).not.toHaveBeenCalled();
+      expect(store.eventLog.readEvents(RUN)).toEqual(history);
+      expect(store.eventLog.emitEphemeral(RUN, { type: 'note' }).seq).toBe(seqOfRun + 2); // Only the turn end counted.
+      expect(store.eventLog.appendEvent(OTHER, { type: 'note' }).seq).toBe(seq + 1);
+    });
+
+    it('leaves each checkpoint to the ordinary output around it', () => {
+      clocks();
+      const tracked = fixedTracker();
+      tracked.attach(store);
+      const log = store.eventLog;
+      const saved = () => readPersistedRuns(dataDir).find(row => row.id === RUN)?.lastOutput;
+      store.progress.note(RUN);
+      vi.advanceTimersByTime(1_000);
+      log.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Hello') });
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      expect(shown(tracked)).toMatchObject({ lastOutputAt: at(6_000), outputs: ['Hello'] });
+      log.appendEvent(RUN, { type: 'turn.completed' });
+      expect(saved()).toEqual({ at: at(1_000), lines: ['Hello'] });
+      expect(shown(tracked).lastOutputAt).toBe(at(6_000));
+      // A turn of hidden thinking alone saves nothing; the next output saves its own time.
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      log.appendEvent(RUN, { type: 'turn.completed' });
+      expect(saved()).toEqual({ at: at(1_000), lines: ['Hello'] });
+      vi.advanceTimersByTime(1_000);
+      log.appendEvent(RUN, { type: 'item.completed', item: tool('t') });
+      log.appendEvent(RUN, { type: 'turn.completed' });
+      expect(saved()).toEqual({ at: at(12_000), lines: ['Ran t', 'Hello'] });
+    });
+
+    it('never moves the time back when the wall clock does, and still takes ordinary output', () => {
+      clocks();
+      const tracked = fixedTracker();
+      tracked.attach(store);
+      store.eventLog.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Hello') });
+      vi.advanceTimersByTime(10_000);
+      store.progress.note(RUN);
+      vi.setSystemTime(NOW + 2_000);
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      expect(shown(tracked).lastOutputAt).toBe(at(10_000));
+      store.eventLog.appendEvent(RUN, { type: 'item.completed', item: message('next', 'Later') });
+      expect(shown(tracked)).toMatchObject({ lastOutputAt: at(10_000), outputs: ['Later', 'Hello'] });
+      vi.setSystemTime(NOW + 60_000);
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      expect(shown(tracked).lastOutputAt).toBe(at(65_000));
+    });
+
+    it('is gone after a restart and starts nothing for a stopped, foreign or detached run', () => {
+      clocks();
+      const tracked = fixedTracker();
+      const detach = tracked.attach(store);
+      store.eventLog.appendEvent(RUN, { type: 'item.completed', item: message('m', 'Hello') });
+      store.eventLog.appendEvent(RUN, { type: 'turn.completed' });
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      const reader = RunStore.open(dataDir);
+      try {
+        const local = fixedTracker();
+        local.attach(reader);
+        reader.progress.note(RUN);
+        expect(local.output(RUN)).toBeUndefined();
+      } finally { reader.close(); }
+      store.move(OTHER, 'cancel', {});
+      store.progress.note(OTHER);
+      expect(tracked.output(OTHER)).toBeUndefined();
+      detach();
+      vi.advanceTimersByTime(5_000);
+      store.progress.note(RUN);
+      expect(tracked.output(RUN)).toBeUndefined();
+      store.close();
+      store = RunStore.open(dataDir, { keepLive: true });
+      const next = fixedTracker();
+      next.attach(store);
+      expect(shown(next)).toMatchObject({ lastOutputAt: at(0), outputs: ['Hello'] });
+    });
   });
 
   it('times deltas by their open agent item, never by field, before start or after completion', () => {

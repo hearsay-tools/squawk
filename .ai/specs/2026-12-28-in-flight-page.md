@@ -46,11 +46,11 @@ Three fields join each root task and worker of the live Activity snapshot, not t
 
 | Field | Content |
 | --- | --- |
-| `lastOutputAt` | The time of the last message, reasoning or tool event of the agent, its native subagents included |
+| `lastOutputAt` | The time of the last message, reasoning or tool event of the agent, its native subagents included. While Claude thinks and hides the text, the time moves too, at most once in five seconds for a task (hearsay-tools/squawk#6148) |
 | `outputs` | The last three outputs, newest first. Each is one line: the tool title, or the first line of the message, at most 160 characters. Reasoning moves the time only. The text is redacted before it is cut, as tool titles are today |
 | `stage` | `plan`, `build`, `verify` or `deliver`; absent when there is none |
 
-- The tracker keeps the last output while the task is running or holding, and no longer drops it after a minute. At the end of a turn the record stores the time and the lines, so a restart loses only those of the turn that ran. After a restart the stored values show until the next output.
+- The tracker keeps the last output while the task is running or holding, and no longer drops it after a minute. At the end of a turn the record stores the time and the lines, so a restart loses only those of the turn that ran. After a restart the stored values show until the next output. Hidden thinking is live only: it adds no line, no saved event and no write, and the stored time stays that of the last output.
 - A quiet task sends no event. The browser counts the time up itself.
 - Output events are joined with the other changes of the topic, as tool events are today. They add no second stream.
 

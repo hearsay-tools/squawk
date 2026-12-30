@@ -672,6 +672,13 @@ export class InputDelivery {
         if (openingAccepted && event.type === 'turn.started') this.recordOpeningAccepted(runId, state);
         onUi(runId, state, sink, event, session());
       },
+      onThinkingProgress: () => {
+        // A frame can still arrive after a stop, or after another session took over.
+        const emitting = session();
+        if (this.context.disposed() || state.liveSession.cancelled || this.facade.active.get(runId) !== state ||
+          (emitting && state.liveSession.session !== emitting)) return;
+        this.context.store.progress.note(runId);
+      },
       onAgentInputReady: () => this.handleAgentInputReady(runId, state, session()),
       onAgentInputConsumed: (ids: readonly string[]) => this.handleAgentInputConsumed(runId, state, session(), ids),
       onPidChange: (pid: number) => {

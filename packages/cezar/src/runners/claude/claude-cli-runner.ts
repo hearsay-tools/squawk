@@ -118,6 +118,7 @@ export class ClaudeCliRunner implements AgentRunner {
         if (opts.onUiEvent) {
           for (const event of mapped.events) opts.onUiEvent(event);
         }
+        if (mapped.thinking && !terminatedBySquawk) opts.onThinkingProgress?.();
       } catch {
         // v2 mapping is best-effort; v1 consumers stay unaffected.
       }

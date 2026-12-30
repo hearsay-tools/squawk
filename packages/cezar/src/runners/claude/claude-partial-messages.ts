@@ -67,13 +67,18 @@ function deltaText(delta: unknown, kind: StreamBlock['kind']): string | undefine
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Claude hides its thinking: the chunk has no text. A reconciled block already has its complete frame. */
+function hiddenThinking(delta: unknown, block: StreamBlock): boolean {
+  return block.kind === 'thinking' && !block.reconciled && record(delta) && delta.type === 'thinking_delta' && delta.thinking === '';
+}
+
 function updateBlock(event: Record<string, unknown>, state: ClaudeUiMapperState): ClaudeUiMapping {
   const index = event.index as number;
   const block = state.streamBlocks.get(index);
   if (!block || block.completed) return { events: [], state };
   if (event.type === 'content_block_stop') return stopBlock(index, block, state);
   const text = deltaText(event.delta, block.kind);
-  if (text === undefined) return { events: [], state };
+  if (text === undefined) return hiddenThinking(event.delta, block) ? { events: [], state, thinking: true } : { events: [], state };
   const chunks = { text, previous: block.chunks };
   // Keep whitespace until the first visible thinking chunk, without minting a blank item.
   const started = !block.item && text.trim() !== '';

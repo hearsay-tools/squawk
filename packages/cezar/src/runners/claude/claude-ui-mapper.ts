@@ -80,6 +80,8 @@ export interface ClaudeUiMapperState extends ForkedCommandState, ClaudePartialSt
 export interface ClaudeUiMapping {
   events: UiEvent[];
   state: ClaudeUiMapperState;
+  /** An open thinking block made progress without text (hearsay-tools/squawk#6148). */
+  thinking?: true;
 }
 
 export function createClaudeUiState(opts: { fallbackSessionId?: string | undefined } = {}): ClaudeUiMapperState {
@@ -127,7 +129,7 @@ export function mapClaudeMessage(msg: unknown, state: ClaudeUiMapperState): Clau
   const fork = adoptForkedCommand(msg, state);
   if (!fork) return mapWireMessage(msg, state);
   const mapped = mapWireMessage(fork.msg, fork.state);
-  return { events: [...fork.events, ...mapped.events], state: mapped.state };
+  return { ...mapped, events: [...fork.events, ...mapped.events] };
 }
 
 function mapWireMessage(msg: Record<string, unknown>, state: ClaudeUiMapperState): ClaudeUiMapping {
