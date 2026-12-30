@@ -10,6 +10,7 @@ import { useProjectRun } from '@/api/queries'
 import { cardViewFor, resolveCardFields, StandaloneAskView } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
+import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
 import { useDecisionDraft } from '@/lib/decision-drafts'
@@ -26,6 +27,8 @@ export interface CardDecisionProps {
   projectId: string
   runId: string
   cardId: string | undefined
+  /** `updatedAt` of the card as the list row shows it. A saved copy of another version is not shown. */
+  rowUpdatedAt?: string | undefined
   onResolved: () => void
   onStale: () => void
 }
@@ -62,6 +65,15 @@ function ReadError({ retry }: { retry: () => void }) {
   return <span role="alert">Could not read this item. <Button type="button" size="sm" variant="outline" onClick={retry}>Retry</Button></span>
 }
 
+/** May the cached task stand in while it is read again? The live row must show the same version of the
+ *  card, so what is on screen is what a submit names. The one-click button always waits. */
+function showsSavedCopy(run: ApiRun, { runId, cardId, rowUpdatedAt, quick }: RowProps) {
+  if (quick || run.id !== runId || run.archived || run.delegation?.role === 'worker') return false
+  if (cardId === undefined) return true
+  const card = run.cards?.find(item => item.id === cardId)
+  return card !== undefined && isOpenCardPhase(card.phase) && card.updatedAt === rowUpdatedAt
+}
+
 function DecisionRow(props: RowProps) {
   const { projectId, runId, cardId, onResolved, onStale } = props
   const query = useProjectRun(projectId, runId, true, { staleTime: 0, refetchOnMount: 'always' })
@@ -79,9 +91,12 @@ function DecisionRow(props: RowProps) {
   if (query.error instanceof ApiError && query.error.status === 404) return <Stale onStale={onStale} />
   if (query.isError) return props.quick ? null : <ReadError retry={() => void query.refetch()} />
   const run = query.data
-  if (!run || !query.isFetchedAfterMount) return props.quick ? null : <span role="status">Loading…</span>
+  // A saved copy shows at once, but only a read of this visit may say that the item is gone.
+  const synced = query.isFetchedAfterMount
+  const waiting = props.quick ? null : <DecisionSkeleton label="Loading…" />
+  if (!run || (!synced && !showsSavedCopy(run, props))) return waiting
   if (run.id !== runId || run.archived || run.delegation?.role === 'worker') return <Stale onStale={onStale} />
-  if (cardId === undefined) return <StandaloneDecision {...props} run={run} onResolved={settle} />
+  if (cardId === undefined) return <StandaloneDecision {...props} run={run} synced={synced} onResolved={settle} />
   const card = run.cards?.find(item => item.id === cardId && isOpenCardPhase(item.phase))
   if (!card) return <Stale onStale={onStale} />
   const item = { ...props, run, card, onResolved: settle, onStale: stale }
@@ -202,20 +217,24 @@ function standaloneAsk(events: RunEvent[]): ThreadAsk | undefined {
   return { kind: 'ask', ...ask, questions: ask.questions as UiAskQuestion[], resolved: false, ...(ts ? { ts } : {}) }
 }
 
-function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisionProps & { run: ApiRun }) {
+function StandaloneDecision({ run, synced, projectId, onResolved, onStale }: CardDecisionProps & { run: ApiRun; synced: boolean }) {
   const sequences = run.waits?.flatMap(wait => wait.kind === 'human' && questionWaits({ waits: [wait] }) ? [wait.askSeq] : [])
   const history = useQuery({
     queryKey: [projectId, 'runs', 'standalone-ask', run.id, sequences],
-    queryFn: ({ signal }) => getRunHistoryContext(run.id, { projectId, signal }),
-    staleTime: 0, gcTime: 0, refetchOnMount: 'always',
+    // Keep the question only: a saved history can be large. `null` says that none is open.
+    queryFn: async ({ signal }) => standaloneAsk((await getRunHistoryContext(run.id, { projectId, signal })).contextEvents as RunEvent[]) ?? null,
+    staleTime: 0, refetchOnMount: 'always',
   })
-  if (!sequences?.length && !isLiveStatus(run.status)) return <Stale onStale={onStale} />
+  const loading = <DecisionSkeleton label="Loading question…" />
+  const gone = synced && history.isFetchedAfterMount ? <Stale onStale={onStale} /> : loading
+  if (!sequences?.length && !isLiveStatus(run.status)) return synced ? <Stale onStale={onStale} /> : loading
   if (history.isError) return <ReadError retry={() => void history.refetch()} />
-  if (!history.data || !history.isFetchedAfterMount) return <span role="status">Loading question…</span>
-  const ask = standaloneAsk(history.data.contextEvents as RunEvent[])
+  // The text of a question never changes, so a saved one shows while the task still waits for its number.
+  const ask = history.data ?? undefined
+  if (!history.isFetchedAfterMount && !(ask && sequences?.includes(ask.askSeq))) return loading
   const host = { ask, inlineDecision: true }
   const tab = buildDockModel(run, host).tabs.find(item => item.kind === 'standalone-ask')
-  if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
+  if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return gone
   return <DecisionWrite title={runTitle(run)} identity={[projectId, run.id, 'question', tab.ask.id]}>
     <StandaloneBody run={run} projectId={projectId} tab={tab} onResolved={onResolved} />
   </DecisionWrite>

@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
-import type { RunSummary } from '@open-mercato/cezar-api-client'
+import type { RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
+import { indexRuns } from '@/lib/station-data'
 import { usePageWidth } from '@/lib/use-page-width'
 import { duplicateTitles, TowerDuplicates } from './tower-titles'
 import { TowerSide } from './tower-side'
@@ -21,16 +22,35 @@ interface PageProps {
   refresh: () => void
 }
 
+type Read<T> = Pick<ReturnType<typeof useRuns>, 'isFetching' | 'dataUpdatedAt'> & { data: T | undefined }
+
+/**
+ * The tasks of Tower. The bar counts decisions from the workspace index, which is live for every
+ * project, so while the project's own list is on its way the page shows the index: a decision that
+ * the bar counts is then on the page too. A saved list keeps its other tasks, such as workers.
+ */
+function towerRuns(projectId: string, list: Read<RunSummary[]>, index: Read<RunsIndexResponse>): RunSummary[] | undefined {
+  if (list.data && (!list.isFetching || index.dataUpdatedAt <= list.dataUpdatedAt)) return list.data
+  const live = index.data && indexRuns(index.data, projectId)
+  if (!live) return list.data
+  // Without decisions there is nothing to show early, and only the list may say that Tower is clear.
+  if (!list.data) return needsYouGroups(live).length > 0 ? live : undefined
+  const ids = new Set(live.map(run => run.id))
+  return [...live, ...list.data.filter(run => !ids.has(run.id))]
+}
+
 export function ProjectNeedsYouRoute() {
   const { projectId } = useParams()
   const runs = useRuns()
+  const index = useRunsIndex()
   const registry = useProjects()
   const config = useWorkspaceConfig()
   const refresh = () => { void runs.refetch(); void registry.refetch(); void config.refetch() }
   if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
-  if (!projectId || !runs.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
+  const known = projectId ? towerRuns(projectId, runs, index) : undefined
+  if (!projectId || !known || !registry.data || (!config.data && needsYouGroups(known).length === 0)) return <StationTableLoading route="needs-you" />
   const project = registry.data.projects.find(item => item.id === projectId)
-  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} refresh={refresh} />
+  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: known }]} refresh={refresh} />
 }
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {

@@ -147,8 +147,9 @@ it('links the complete empty workspace and project Needs you pages to Working in
 const queries = vi.hoisted(() => ({
   useHealth: () => ({ data: { capabilities: { activity: true } } }),
   useProjects: vi.fn(),
+  useProjectRun: () => ({ data: undefined, isFetching: false, dataUpdatedAt: 0 }),
   useRuns: vi.fn(),
-  useRunsIndex: vi.fn(),
+  useRunsIndex: vi.fn((): Record<string, unknown> => ({ data: undefined })),
   useWorkspaceConfig: vi.fn(),
 }))
 vi.mock('@/api/queries', () => queries)
@@ -585,6 +586,37 @@ describe('Tower scope', () => {
     const [path, search] = screen.getByRole('status').textContent!.split('?')
     expect(path).toBe(`${prefix}/working`)
     expect(new URLSearchParams(search).getAll('flight')).toEqual(keys)
+  })
+
+  describe('while the task list of a project is on its way', () => {
+    const waiting = { ...review, projectId: 'one' }
+    const index = (over: object = {}) => ({ data: { runs: [waiting], truncated: [], unread: [], ...over }, dataUpdatedAt: 20 })
+    const setup = (list: Record<string, unknown>, read: Record<string, unknown>) => {
+      queries.useRuns.mockReturnValue(list)
+      queries.useRunsIndex.mockReturnValue(read)
+      queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] } })
+      queries.useWorkspaceConfig.mockReturnValue({ data: undefined })
+      renderProjectRoute('one')
+    }
+
+    it('shows the decisions that the bar counts', () => {
+      setup({ data: undefined, isFetching: true, dataUpdatedAt: 0 }, index())
+      expect(screen.queryByText('Loading decisions…')).toBeNull()
+      expect(document.body.textContent).toContain('Ready for review')
+    })
+
+    it('adds a new decision to a saved list that is read again', () => {
+      setup({ data: [], isFetching: true, dataUpdatedAt: 10 }, index())
+      expect(document.body.textContent).toContain('Ready for review')
+    })
+
+    it.each([
+      ['the index has no decision', { runs: [] }],
+      ['the index could not read the project', { unread: ['one'] }],
+    ])('keeps loading when %s', (_name, over) => {
+      setup({ data: undefined, isFetching: true, dataUpdatedAt: 0 }, index(over))
+      expect(screen.getByText('Loading decisions…')).toBeTruthy()
+    })
   })
 
   it('never renders the radar while loading or when runs, projects, or workspace config fails', () => {

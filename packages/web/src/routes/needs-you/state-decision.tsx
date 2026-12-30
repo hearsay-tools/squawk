@@ -8,6 +8,7 @@ import { queryKeys, useProjectRun } from '@/api/queries'
 import { runAddress } from '@/api/run-address'
 import { dropFinishVerdict } from '@/api/run-detail-refresh'
 import { ArchiveIcon } from '@/components/design-icons'
+import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
@@ -133,6 +134,11 @@ function StaleDetail({ setDetailStale, dismiss }: DetailNotice) {
   return <div role="status">This no longer needs you <Button size="sm" variant="outline" onClick={dismiss}>Dismiss</Button></div>
 }
 
+/** A saved copy shows its text at once, but Finish and Accept wait for the verdict of a new read. */
+function withoutFinishVerdict({ finishBlocked: _saved, ...run }: ApiRun): ApiRun {
+  return run
+}
+
 export function StateDecision({ projectId, runId, row, version, onResolved, setDetailStale, dismiss }: DetailNotice & {
   projectId: string
   runId: string
@@ -150,11 +156,13 @@ export function StateDecision({ projectId, runId, row, version, onResolved, setD
   if (detail.isError) {
     return <div role="alert">Could not load task details. <Button variant="outline" onClick={() => void detail.refetch()}>Retry</Button></div>
   }
-  const run = detail.data
-  if (!run || !detail.isFetchedAfterMount) return <p role="status">Loading task details…</p>
+  const loading = <DecisionSkeleton label="Loading task details…" />
+  if (!detail.data) return loading
+  const synced = detail.isFetchedAfterMount
+  const run = synced ? detail.data : withoutFinishVerdict(detail.data)
   const summary = toRunSummary(run)
   const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
-  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
+  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return !synced ? loading : <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
   return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, row.kind, version]}>
     {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
       : row.kind === 'failed' ? <Failure projectId={projectId} title={row.title} run={run} version={version} onResolved={onResolved} />
