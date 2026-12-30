@@ -55,7 +55,7 @@ it('counts a large family by state, tells a worker that needs a person apart and
   expect(screen.getByText(/\+2 more/)).toBeTruthy()
 })
 
-it('opens the thread of the project of the task with the chosen section unfolded', () => {
+it('opens the Overview of the task in its own project with the chosen section unfolded', () => {
   function Thread() {
     const section = useSectionDisclosure('one', () => false)
     return <p>{useLocation().pathname} {String(section('workers').open)} {String(section('usage').open)}</p>
@@ -65,7 +65,7 @@ it('opens the thread of the project of the task with the chosen section unfolded
     <Route path="*" element={<Thread />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   fireEvent.click(screen.getByRole('link', { name: /^Workers/ }))
-  expect(screen.getByText('/p/p/tasks/one true false')).toBeTruthy()
+  expect(screen.getByText('/p/p/tasks/one/overview true false')).toBeTruthy()
 })
 
 it.each(['pointer', 'focus'])('follows the first row until %s pins it, then distinguishes missing data from departure', action => {

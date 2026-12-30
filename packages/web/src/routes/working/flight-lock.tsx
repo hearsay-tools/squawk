@@ -22,15 +22,16 @@ import { waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
 import './flight-lock.css'
 
-/** A row with `opens` leads to that section of the thread. The sections act on the project of the
- *  page, so they do not unfold here, where the page can show another project or all of them. */
+/** A row with `opens` leads to that section of the Overview tab, which shows it at every width. The
+ *  sections act on the project of the page, so they do not unfold here, where the page can show
+ *  another project or all of them. */
 function Fact({ row, label, opens, title, children }: {
   row: FlightRow; label: string; opens?: SectionKey; title?: string | undefined; children: ReactNode
 }) {
   const className = 'flex min-h-tap w-full min-w-0 items-center gap-1.5 border-t border-border py-2.5'
   const head = <FactHead label={label} value={children} />
   if (!opens) return <div className={className}><span aria-hidden className="size-3.5 shrink-0" />{head}</div>
-  return <Link to={scopeTo(row.projectId, `/tasks/${encodeURIComponent(row.run.id)}`)} title={title} onClick={() => openSection(row.run.id, opens)}
+  return <Link to={scopeTo(row.projectId, `/tasks/${encodeURIComponent(row.run.id)}/overview`)} title={title} onClick={() => openSection(row.run.id, opens)}
     className={`${className} hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`}>
     <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground [:hover>&]:text-foreground" />
     {head}
