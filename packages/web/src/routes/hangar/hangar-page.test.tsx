@@ -846,6 +846,29 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     expect(posts()).toHaveLength(1)
   })
 
+  it.each([
+    ['J', () => press('j'), 1],
+    ['another row', () => fireEvent.click(row('new')), 1],
+    ['Next', () => fireEvent.click(button('Next')), 0],
+  ] as const)('ends the text of a refused Retry only by Next when the newer result is on the page, not by %s', async (_way, goOn, notices) => {
+    startCockpit(three())
+    const page = open(name)
+    fireEvent.change(await note(), { target: { value: 'Keep this' } })
+    const answer = hold(/\/bad\//)
+    await waitFor(() => expect(button('Retry').matches(':disabled')).toBe(false))
+    fireEvent.click(button('Retry'))
+    patch('bad', undefined, { error: 'Failed again', resultId: 'second' })
+    await answer(jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409))
+    await page.refresh()
+    expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe('Keep this')
+    expect(document.querySelector('[data-slot="refused-note"]')).toBeNull()
+    goOn()
+    await waitFor(() => expect(document.querySelector('[data-slot="result-gone"]')).toBeNull())
+    expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(notices)
+    expect(screen.queryAllByDisplayValue('Keep this')).toHaveLength(notices)
+    expect(hasUnsentInput()).toBe(notices > 0)
+  })
+
   it('opens the thread and a new task in the project of the task', async () => {
     startCockpit([failed(), task('seen', 'Seen before', 8, { seenAt: SEEN })])
     open(name)

@@ -131,20 +131,20 @@ function FrameBody(props: ResultFrameProps) {
     setActed(true)
     return props.onChanged()
   }
-  // The frame of a gone result shows the refusal and keeps the text itself. The notice is for a user
-  // who goes on before that, for example with J.
+  // The frame of a gone result shows the refusal and the text itself. Its Next or Close ends both.
+  // The notice is for a user who leaves the frame in another way, for example with J.
   const refusal = useRefusal({
     identity: row.identity, place: placeOf([row.hostLabel, row.projectName ?? address.projectId, row.run.squawkCode]), store, onlyText: true,
   })
-  const isGone = props.gone || expired
-  React.useLayoutEffect(() => {
-    if (isGone) refusal.shown()
-  })
   const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged, onStale: refusal.refused })
-  if (isGone) {
+  const goOn = () => {
+    refusal.shown()
+    onSettled()
+  }
+  if (props.gone || expired) {
     if (busy) return null
     return <GoneResult note={store.draft.text} error={reason} acted={acted} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
-      onNext={onSettled} setDetailStale={props.setDetailStale} />
+      onNext={goOn} setDetailStale={props.setDetailStale} />
   }
   const sent = () => {
     store.clear()

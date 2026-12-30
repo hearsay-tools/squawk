@@ -38,7 +38,7 @@ interface Refusal {
  * One owner for the text of a refused action. While its form is on the screen, the form has the
  * text and the user can change it. A refusal reads the task again, and that read takes the form
  * away: its row leaves, is stale, or belongs to a newer result. Then the notice has the text as it
- * was last, until the user dismisses it. `shown` ends that when another place shows the refusal.
+ * was last, until the user dismisses it. `shown` ends that when the user went on from a form that showed the refusal.
  */
 export function useRefusal({ identity, place, store: { draft: { text }, hold }, onlyText = false }: Refusal) {
   const notices = useStore()
