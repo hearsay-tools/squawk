@@ -11,7 +11,7 @@ import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import { projectSignal, type ProjectSignal } from '@/lib/project-signal'
 import {
   arrivedDecision, barPlace, dropsThatFit, edgeLineShows, elsewhereSignal, elsewhereWords, isStation, isTowerPage, newestDecision,
-  oldestDecisionSince, stationOfTask, stationsOf, towerDecisions, type BarDrop, type StationInput, type TowerDecision,
+  oldestDecisionSince, stationOfPathname, stationOfTask, stationPathIn, stationsOf, towerDecisions, type BarDrop, type StationInput, type TowerDecision,
 } from '@/lib/station-model'
 import { makeHostProjectsEntry, makeHostRunSummary, makeProject } from '@/test/multi-host.testkit'
 
@@ -264,5 +264,38 @@ describe('the drop order', () => {
     })
     expect(drops).toEqual(['search', 'detail'])
     expect(measured).toEqual([[], ['search'], ['search', 'detail']])
+  })
+})
+
+describe('the station that a project switch keeps', () => {
+  it.each([
+    ['/needs-you', 'needs-you'],
+    ['/working', 'working'],
+    ['/p/x/working', 'working'],
+    ['/p/x/working/', 'working'],
+    ['/p/x/Finished', 'finished'],
+    ['/p/x/github', 'github'],
+    ['/p/x/github/prs', 'github'],
+    ['/p/x/github/issues/4', 'github'],
+    ['/p/x/tasks/working', null],
+    ['/p/working/skills', null],
+    ['/p/x/new', null],
+    ['/p/x/settings', null],
+    ['/p/x/working-hours', null],
+    ['/p/x/working/hours', null],
+    ['/', null],
+  ])('reads %s as %s', (pathname, station) => {
+    expect(stationOfPathname(pathname)).toBe(station)
+  })
+
+  it.each([
+    ['working', null, '/working'],
+    ['github', null, '/needs-you'],
+    ['finished', {}, '/finished'],
+    ['github', { forge: 'github' }, '/github'],
+    ['github', { forge: 'gitlab' }, '/needs-you'],
+    ['github', {}, '/needs-you'],
+  ] as const)('opens %s in the scope %o at %s', (station, project, path) => {
+    expect(stationPathIn(station, project)).toBe(path)
   })
 })

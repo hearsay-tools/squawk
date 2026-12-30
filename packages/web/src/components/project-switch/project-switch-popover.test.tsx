@@ -57,13 +57,13 @@ function Path() {
   return <><p data-slot="path">{useLocation().pathname}</p><button data-slot="back" onClick={() => void navigate(-1)} /></>
 }
 
-function show(props: Props = {}, { localHandoff = true } = {}) {
+function show(props: Props = {}, { localHandoff = true, at = props.project === false ? '/needs-you' : '/p/x/working' } = {}) {
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, { bootProject: 'x', repo: { name: 'x', root: '/work/x', branch: 'main' }, capabilities: { localHandoff } })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'x', projects: OPEN })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[props.project === false ? '/needs-you' : '/p/x/working']}><Bar {...props} /><Path /></MemoryRouter>
+      <MemoryRouter initialEntries={[at]}><Bar {...props} /><Path /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -128,6 +128,19 @@ describe('the list', () => {
     expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('All projects')])
   })
 
+  it.each([
+    ['/p/x/working', '/h/h1/p/far/working', '/h/h1/working'],
+    ['/p/x/github', '/h/h1/p/far/needs-you', '/h/h1/needs-you'],
+    ['/p/x/skills', '/h/h1/p/far/', '/h/h1/needs-you'],
+  ])('from %s opens %s and %s on another host', (at, project, allProjects) => {
+    show({}, { at })
+    open()
+    const lab = screen.getByRole('region', { name: 'Lab' })
+    expect([...lab.querySelectorAll('[data-slot="switch-link"]')].map((entry) => entry.getAttribute('href'))).toEqual([project, allProjects])
+    // A group above the hosts names its own station.
+    expect(link('far', 'switch-results').getAttribute('href')).toBe('/h/h1/p/far/finished')
+  })
+
   it('names the server of each All projects, with the counts of that server alone', () => {
     show({ project: false })
     open()
@@ -148,7 +161,7 @@ describe('the list', () => {
     show({ nav: null })
     open()
     expect(screen.getByText('Loading projects…')).toBeTruthy()
-    expect(allRows().map((entry) => entry.getAttribute('href'))).toEqual(['/needs-you'])
+    expect(allRows().map((entry) => entry.getAttribute('href'))).toEqual(['/working'])
     fireEvent.change(field(), { target: { value: 'gam' } })
     key('Enter')
     expect([allRows(), path()]).toEqual([[], '/p/x/working'])
@@ -201,7 +214,7 @@ describe('the search and the keys', () => {
     open()
     fireEvent.change(field(), { target: { value: 'all pro' } })
     key('Enter')
-    expect([path(), panel()]).toEqual(['/needs-you', null])
+    expect([path(), panel()]).toEqual(['/working', null])
   })
 
   it('prefers All projects of the open server to that of This server', () => {
@@ -271,7 +284,7 @@ describe('a choice', () => {
   it('links the stations of a project on another host', () => {
     show({ nav: switchNav({ projects: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')], remote: { h1: { far: signalOf({ ...waits(5), failedUnread: 1 }) } } }) })
     open()
-    expect(['switch-need-you', 'switch-results', 'switch-host'].map((group) => link('far', group).getAttribute('href'))).toEqual(['/h/h1/p/far/needs-you', '/h/h1/p/far/finished', '/h/h1/p/far/'])
+    expect(['switch-need-you', 'switch-results', 'switch-host'].map((group) => link('far', group).getAttribute('href'))).toEqual(['/h/h1/p/far/needs-you', '/h/h1/p/far/finished', '/h/h1/p/far/working'])
   })
 
   it('checks a page that must be verified first, instead of following the link', () => {
@@ -293,7 +306,7 @@ describe('a choice', () => {
     show()
     open()
     const far = link('far', 'switch-host')
-    expect(far.getAttribute('href')).toBe('/h/h1/p/far/')
+    expect(far.getAttribute('href')).toBe('/h/h1/p/far/working')
     let routed: boolean | undefined
     // A router link has prevented the click before the window hears it.
     window.addEventListener('click', (event) => { routed = event.defaultPrevented; event.preventDefault() }, { once: true })

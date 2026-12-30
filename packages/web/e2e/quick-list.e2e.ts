@@ -14,7 +14,7 @@ import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServ
 import { Home } from '../../cezar/src/home/home.ts'
 import { installWatchers, WATCHED } from './component-places-plugin.testkit'
 import { pathShown } from './route-shown'
-import { listRow, TASK_LIST } from './desktop-bar.testkit'
+import { listRow, PHONE_NEW_TASK, TASK_LIST } from './desktop-bar.testkit'
 import {
   applyContrastQaVariant,
   contrastQaVariants,
@@ -567,16 +567,16 @@ describe('tasks table overview', () => {
     expect(renamed?.titleSummary).toBe('Bump zod to v4 — second attempt')
   })
 
-  it('reflows to cards with the header New task button at 360×640, with no horizontal overflow', () => {
+  it('reflows to cards with New task in the top bar at 360×640, with no horizontal overflow', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}${scoped('/finished?archived=1')}`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="task-card"]').length > 0`)
 
     expect(browser.count('[data-slot="task-card"]')).toBe(3)
-    // Nothing floats over the list: New task sits on the page header's title row, a full 44px
+    // Nothing floats over the list: New task sits in the top bar, a full 44px
     // target inside the phone's width.
     expect(browser.count('[data-slot="mobile-new-task"]')).toBe(0)
-    const newTask = '[data-route="finished"] [data-slot="page-header"] [data-slot="new-task-inline"]'
+    const newTask = PHONE_NEW_TASK
     expect(waitForSettledSample(browser, `(() => {
       const link = document.querySelector('${newTask}')
       if (!link || !link.checkVisibility()) return null

@@ -9,12 +9,12 @@ import { AgentBrowser, HOVER_POINTER_ARGS } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type ContrastSample } from './contrast'
 import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown, urlShown } from './route-shown'
-import { BAR, BAR_SWITCH, SWITCH_PANEL, openSwitchPanel, switchRow, waitForBar } from './desktop-bar.testkit'
+import { BAR, BAR_SWITCH, SWITCH_PANEL, openSwitchPanel, switchAllProjects, switchRow, waitForBar } from './desktop-bar.testkit'
 /**
  * The project switch of the desktop bar (hearsay-tools/squawk#5571), end to end: a needs-you run in
  * a project you are NOT standing in puts that project under Need you, its unread results put it under
- * Unread results, those rows open Tower and Hangar, the row under its host opens the project's last
- * page, and the bar is a desktop-only part.
+ * Unread results, those rows open Tower and Hangar, the row under its host keeps the station or opens
+ * the project's last page, and the bar is a desktop-only part.
  *
  * The other project is a throwaway git repo registered next to the boot project, with a
  * `.ai/squawk/runs.json` seeded before the server ever opens it. `GET /workspace/runs-index` reads
@@ -143,6 +143,18 @@ describe('project switch', () => {
     assertProject()
     browser.goto(baseUrl + `/p/${OTHER.id}/`)
     assertProject()
+  })
+
+  it('keeps the station from In flight and Hangar, not the last page of the project', () => {
+    browser.evaluate(`localStorage.setItem('cez-project-locations', JSON.stringify({ ${JSON.stringify(OTHER.id)}: { projectId: ${JSON.stringify(OTHER.id)}, pathname: '/p/${OTHER.id}/workflows' } }))`)
+    for (const station of ['working', 'finished']) {
+      browser.goto(baseUrl + `/p/${bootProject}/${station}`)
+      switchTo(OTHER.id)
+      pathShown(browser, `/p/${OTHER.id}/${station}`)
+      openSwitchPanel(browser)
+      browser.click(`${switchAllProjects()} a`)
+      pathShown(browser, `/${station}`)
+    }
   })
 
   it('returns to each project\'s last page when switching, and keeps it across a reload (#728)', () => {

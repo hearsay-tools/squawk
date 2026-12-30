@@ -63,6 +63,7 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
     `(() => {
       const shell = document.querySelector('[data-slot="page-shell"]')
       if (shell?.matches('[data-route="finished"], [data-route="global-finished"]') && !shell.querySelector('[data-slot="hangar-view-link"]')) return null
+      if (shell?.matches('[data-route="skills"]') && !shell.querySelector('[data-slot="skills-refresh"]')) return null
       const title = shell ? shell.querySelector('[data-slot="page-shell-header-title"], h1') : null
       const painted = (el) => {
         if (!el || !el.checkVisibility({ contentVisibilityAuto: true })) return false
@@ -138,10 +139,11 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} desktop overflow`).toBe(false)
         if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
-        if (entry.path === '/finished') {
+        // New task is in the top bar, so the Hangar header has no button.
+        if (entry.path === '/finished') expect(sample.headerButtons, entry.name).toEqual([])
+        if (entry.path === '/skills') {
           expect(sample.headerRight).toBeTypeOf('number')
           expect(sample.actionsRight, entry.name).toBe(sample.headerRight)
-          if (entry.scoped) expect(sample.primaryAction?.right, entry.name).toBe(Math.round(sample.headerRight!))
         }
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} header button "${button.label}" height`).toBe(36)

@@ -18,7 +18,6 @@ export interface StationPageHeadingOptions {
   status?: ReactNode
   primaryAction?: ReactNode
   secondaryActions?: ReactNode
-  fullWidthActionsOnMobile?: boolean
 }
 
 /** Build the common heading used by all station pages from the shell's bar counts. */

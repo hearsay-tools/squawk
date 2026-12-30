@@ -12,7 +12,7 @@ import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { projectAside, projectFact, projectNeed, type SwitchAllProjects, type SwitchProject } from '@/lib/project-switch-model'
 import { scopeTo } from '@/lib/project-router'
-import { STATION_NAMES, type StationId } from '@/lib/station-model'
+import { STATION_NAMES, stationPathIn, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
 
 /** The station that a row of a group above the hosts opens. */
@@ -79,10 +79,12 @@ function RowBody({ mark, name, details, signal, known, now, end }: {
 }
 
 /** One project. Its link is a route change on the open server and a page load on another host. */
-export function SwitchRow({ row, station, lead, target, now, sort, onSwitchProject, onClose }: {
+export function SwitchRow({ row, station, here, lead, target, now, sort, onSwitchProject, onClose }: {
   row: SwitchProject
   /** The row is in the group of this station, not under its host: it opens the station and names the host. */
   station?: SwitchStation | undefined
+  /** The station of the open page: a row under its host opens the same one. `target` knows it. */
+  here: StationId | null
   lead: boolean
   target: ProjectSwitchTarget
   now: number
@@ -116,7 +118,7 @@ export function SwitchRow({ row, station, lead, target, now, sort, onSwitchProje
       {row.open ? (
         <RouterLink {...link} to={to.href} onClick={(event) => followProject(event, project.id, to, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
       ) : (
-        <a {...link} href={hostProjectHref(row.hostId, project.id) + (station ?? '')} onClick={closeOn(onClose)}>{body}</a>
+        <a {...link} href={hostProjectHref(row.hostId, project.id) + (station ?? (here ? stationPathIn(here, project).slice(1) : ''))} onClick={closeOn(onClose)}>{body}</a>
       )}
       {current ? <ProjectMenu projectId={project.id} triggerClassName="me-6 size-7 touch:me-12 touch:size-tap" /> : null}
       {sort ? <ProjectGrip slot="switch-grip" name={project.name} sort={sort} /> : null}
@@ -137,15 +139,18 @@ function StationHint({ station, lead }: { station: SwitchStation; lead: boolean 
 
 const closeOn = (onClose: () => void) => (event: MouseEvent) => { if (isPlainClick(event)) onClose() }
 
-/** Every project of one server. As with a project, another server is a page load. */
-export function AllProjectsRow({ row, showHost, lead, onClose }: {
+/** Every project of one server. As with a project, another server is a page load. It keeps the
+ *  station of the open page. */
+export function AllProjectsRow({ row, here, showHost, lead, onClose }: {
   row: SwitchAllProjects
+  here: StationId | null
   /** Name the server in the second line: the list has the same row for another server. */
   showHost: boolean
   lead: boolean
   onClose: () => void
 }) {
   const { hostId, current } = row
+  const to = here ? stationPathIn(here, null) : '/needs-you'
   const link = { ...linkProps(lead, current), onClick: closeOn(onClose) }
   const body = (
     <RowBody
@@ -156,8 +161,8 @@ export function AllProjectsRow({ row, showHost, lead, onClose }: {
   return (
     <div data-slot="switch-all-projects" data-host-id={hostId ?? 'local'} className={cn('flex rounded-md', current && CURRENT_CLASS)}>
       {row.open
-        ? <RouterLink {...link} to="/needs-you">{body}</RouterLink>
-        : <a {...link} href={hostId === null ? '/needs-you' : hostPrefixedHref(hostId, '/needs-you')}>{body}</a>}
+        ? <RouterLink {...link} to={to}>{body}</RouterLink>
+        : <a {...link} href={hostId === null ? to : hostPrefixedHref(hostId, to)}>{body}</a>}
     </div>
   )
 }

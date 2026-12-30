@@ -114,19 +114,21 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
   it('shows hosts in the project switch, runs a remote task through the gateway without touching main routes or sockets, handles offline/reconnect, and renders unknown hosts', async () => {
     // 1. Open main server root, open the switch, confirm "This server" + "Remote Lab" and cross-host <a>.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
+    pathShown(browser, `/p/${mainProjectId}/needs-you`)
     openSwitchPanel(browser)
     browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="local"]')?.textContent?.includes('This server')`)
     browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="remote-b"]')?.textContent?.includes('Remote Lab')`)
 
     const remoteLink = `${switchRow(remoteProjectId, 'remote-b')} [data-slot="switch-link"]`
     const remoteHref = browser.waitForValue(`document.querySelector('${remoteLink}')?.getAttribute('href')`)
-    expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/`)
+    // The link keeps the station of the open page: Tower.
+    expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/needs-you`)
 
     const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/hosts/signals', '/api/v1/workspace/ui-state', '/api/v1/health'])
 
     let remoteRunId = ''
     await withHostNetworkTrace(browser, async (net) => {
-      // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
+      // 2. Follow the cross-host link (full page load into Tower of the remote project).
       browser.click(remoteLink)
       pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`))
       waitForBar(browser)
