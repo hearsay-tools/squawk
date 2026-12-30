@@ -654,8 +654,8 @@ describe('Tower scope', () => {
     expect(refetchProjects).toHaveBeenCalledOnce()
     expect(refetchConfig).toHaveBeenCalledOnce()
 
-    // Projects errored on project page
-    queries.useProjects.mockReturnValue({ data: undefined, isError: true, refetch: refetchProjects })
+    // Project list unavailable on project page: the shell has the notice and the Retry
+    queries.useProjects.mockReturnValue({ data: undefined, isError: true, isFetched: true, refetch: refetchProjects })
     queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, isError: false, refetch: refetchConfig })
     view.rerender(
       <MemoryRouter initialEntries={['/p/one/needs-you']}>
@@ -664,7 +664,8 @@ describe('Tower scope', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
     expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
 
     // Workspace config errored on workspace page

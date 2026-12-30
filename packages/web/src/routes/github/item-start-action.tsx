@@ -53,7 +53,7 @@ export function useStartTask({ kind, number, title, url }: NewTaskItem): () => v
   }
 }
 
-const START_UNAVAILABLE = 'Waits for the tasks of this project. If the read fails, use Retry reading tasks.'
+const START_UNAVAILABLE = 'Waits for the tasks of this project. If a read fails, use Retry or Retry reading tasks.'
 
 /** Start task, or the button that waits for the list of tasks. */
 export function StartTaskButton({ item, task, place, quiet = false }: { item: NewTaskItem; task: ItemTaskState; place: 'header' | 'row'; quiet?: boolean }) {
@@ -98,7 +98,7 @@ export function TaskReadNotice({ tasks }: { tasks: GithubTasks }) {
   if (!tasks.retry) return null
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      {tasks.addressUnknown ? 'Could not read the project address.' : 'Could not read the tasks of this project.'}
+      {tasks.retriesAddress ? 'Could not read the project address.' : 'Could not read the tasks of this project.'}
       <Button variant="outline" size="sm" disabled={tasks.retrying} onClick={tasks.retry}>Retry reading tasks</Button>
     </div>
   )

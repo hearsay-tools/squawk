@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import type { RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
+import { isProjectListUnavailable } from '@/api/queries-workspace'
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
@@ -19,6 +20,8 @@ interface PageProps {
   projects: Project[]
   workspace?: boolean
   unread?: string[]
+  /** The shell's banner says so and offers Retry. Without the list, Tower does not say that it is clear. */
+  projectListUnavailable?: boolean
   refresh: () => void
 }
 
@@ -46,12 +49,18 @@ export function ProjectNeedsYouRoute() {
   const index = useRunsIndex()
   const registry = useProjects()
   const config = useWorkspaceConfig()
-  const refresh = () => { void runs.refetch(); void registry.refetch(); void config.refetch() }
-  if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
+  const projectListUnavailable = isProjectListUnavailable(registry)
+  const refresh = () => {
+    void runs.refetch()
+    if (!projectListUnavailable) void registry.refetch()
+    void config.refetch()
+  }
+  if (runs.isError || config.isError) return <ReadError refresh={refresh} />
   const known = projectId ? towerRuns(projectId, runs, index) : undefined
-  if (!projectId || !known || !registry.data || (!config.data && needsYouGroups(known).length === 0)) return <StationTableLoading route="needs-you" />
-  const project = registry.data.projects.find(item => item.id === projectId)
-  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: known }]} refresh={refresh} />
+  if (!projectId || !known || (!registry.data && !projectListUnavailable) || (!config.data && needsYouGroups(known).length === 0)) return <StationTableLoading route="needs-you" />
+  const project = registry.data?.projects.find(item => item.id === projectId)
+  return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: known }]}
+    projectListUnavailable={projectListUnavailable} refresh={refresh} />
 }
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
@@ -77,10 +86,10 @@ function decisions({ id, name, runs }: Project): Decision[] {
   }))
 }
 
-export function NeedsYouPage({ projects, workspace = false, unread = [], refresh }: PageProps) {
+export function NeedsYouPage({ projects, workspace = false, unread = [], projectListUnavailable = false, refresh }: PageProps) {
   const page = usePageWidth()
   const items = projects.flatMap(decisions)
-  const complete = unread.length === 0
+  const complete = unread.length === 0 && !projectListUnavailable
   const header = useStationPageHeading({
     station: 'needs-you',
     loadFailed: !complete,
@@ -93,7 +102,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], refresh
       header={header}
     >
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
-        {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
+        {unread.length > 0 ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <TowerDuplicates.Provider value={duplicateTitles(projects)}>
           <DecisionQueue items={items} workspace={workspace} refresh={refresh}
             projects={projects} wide={page.width >= 1100} complete={complete} />
@@ -133,7 +142,7 @@ export function WorkspaceNeedsYouRoute() {
   const index = useRunsIndex()
   const config = useWorkspaceConfig()
   const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch() }
-  if (index.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
+  if (index.isError || (registry.isError && !registry.data) || config.isError) return <ReadError refresh={refresh} />
   if (!index.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
   const byProject = new Map<string, RunSummary[]>()

@@ -1,0 +1,205 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import type { ProjectListEntry, ProjectsResponse } from '@open-mercato/cezar-api-client'
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { createQueryClient } from '@/api/query-client'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { AppShellContainer } from '@/components/app-shell-container'
+import { ThemeProvider } from '@/components/theme-provider'
+import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
+import { AppRoutes, matchProjectRoute } from '@/routes'
+import { resetDraft } from '@/routes/new-task-draft'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
+import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { bundledNavigation } from '@/test/navigation.testkit'
+import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
+
+const project = (id: string): ProjectListEntry => ({
+  id, name: id, root: `/home/me/${id}`, addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok',
+  forge: 'github', repoUrl: `https://github.com/acme/${id}`,
+})
+const REGISTRY: ProjectsResponse = { projects: [project('boot'), project('shop')], bootProject: 'boot', projectsDir: '~/projects' }
+const HEALTH = {
+  navigation: bundledNavigation(), cockpitScreens: [], version: '0.0.0-test', repoRoot: '/home/me/boot', repo: null,
+  checks: [], defaultRunner: 'claude', forge: null, projects: [], bootProject: 'boot',
+  capabilities: { ...BUNDLED_FEATURE_CAPABILITIES, localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false },
+}
+const GITHUB = { available: true, repo: 'acme/shop', syncedAt: '2026-07-21T13:00:00.000Z', issues: [], prs: [], labelColors: {} }
+
+let api: InstalledApiRoutes
+/** The answer of `GET /api/v1/projects`. Each test sets it. */
+const list = vi.fn<() => Response | Promise<Response>>()
+const refused = (status = 403) => jsonResponse({ error: 'Unavailable' }, status)
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 6, 21, 14) })
+  resetDraft()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+  list.mockReset().mockImplementation(() => refused())
+  api = installApiRoutes([
+    { path: '/api/v1/projects', respond: () => list() },
+    { path: '/api/v1/workspace/config', respond: () => jsonResponse(WORKSPACE_CONFIG) },
+    { path: /^\/api\/v1\/p\/[^/]+\/run-summaries/, respond: () => jsonResponse([]) },
+    { path: /^\/api\/v1\/p\/[^/]+\/github\?/, respond: () => jsonResponse(GITHUB) },
+  ], { unmatched: pendingResponse })
+})
+
+afterEach(() => {
+  cleanup()
+  api.restore()
+  vi.useRealTimers()
+  setApiScope(null)
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+function Probe() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  return <><output data-testid="path">{pathname}</output><button onClick={() => navigate('/p/boot/working')}>Go to boot</button></>
+}
+
+function open(entry: string, { registry, health = HEALTH }: { registry?: ProjectsResponse; health?: typeof HEALTH | null } = {}) {
+  const client = createQueryClient()
+  if (health) client.setQueryData(queryKeys.health, health)
+  if (registry) client.setQueryData(workspaceQueryKeys.projects, registry)
+  render(
+    <QueryClientProvider client={client}>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+            <AppShellContainer><AppRoutes /></AppShellContainer>
+            <Probe />
+          </ProjectRouteMatcherContext.Provider>
+        </MemoryRouter>
+      </ThemeProvider>
+    </QueryClientProvider>,
+  )
+  return client
+}
+
+const banner = () => document.querySelector<HTMLElement>('[data-slot="project-list-banner"]')
+const button = () => banner()!.querySelector('button')!
+const path = () => screen.getByTestId('path').textContent
+/** The phone bar names every station the project has. */
+const intake = () => document.querySelector('a[href="/p/shop/github"]')
+
+it.each([
+  'needs-you', 'working', 'finished', 'new', 'git', 'github', 'github/prs/7', 'skills', 'workflows',
+  'tasks/abc', 'tasks/abc/changes', 'settings', 'settings/worktrees',
+])('says once on /p/shop/%s that the list is unavailable, with one Retry and one read', async page => {
+  open(`/p/shop/${page}`)
+  await waitFor(() => expect(banner()).not.toBeNull())
+  await act(() => vi.dynamicImportSettled())
+  expect(banner()!.textContent).toContain('Could not read the project list.')
+  expect(screen.getAllByRole('button', { name: /^Retry/ })).toEqual([button()])
+  expect(list).toHaveBeenCalledTimes(1)
+})
+
+it('reads the list once for each Retry, keeps the page, and restores GitHub after a success', async () => {
+  open('/p/shop/new')
+  await waitFor(() => expect(banner()).not.toBeNull())
+  const text = () => screen.getByLabelText<HTMLTextAreaElement>('Describe a task for the agent')
+  const field = text()
+  fireEvent.change(field, { target: { value: 'Keep this text' } })
+  expect(intake()).toBeNull()
+
+  // A 5xx is not repeated behind the user's back: the notice returns after one request.
+  list.mockImplementation(() => refused(500))
+  fireEvent.click(button())
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(button().textContent).toBe('Retry'))
+  expect(list).toHaveBeenCalledTimes(2)
+
+  let answer!: (response: Response) => void
+  list.mockImplementation(() => new Promise<Response>(resolve => { answer = resolve }))
+  fireEvent.click(button())
+  await waitFor(() => expect(button().textContent).toBe('Retrying…'))
+  expect(button().disabled).toBe(true)
+  fireEvent.click(button())
+  expect(text()).toBe(field)
+
+  await act(async () => answer(jsonResponse(REGISTRY)))
+  await waitFor(() => expect(banner()).toBeNull())
+  expect(intake()).not.toBeNull()
+  expect(text()).toBe(field)
+  expect(field.value).toBe('Keep this text')
+  expect(list).toHaveBeenCalledTimes(3)
+})
+
+it('counts the tasks of the repository in the GitHub filters after Retry, without another notice', async () => {
+  const issue = 'https://github.com/acme/shop/issues/12'
+  api.prepend(
+    { path: /^\/api\/v1\/p\/shop\/run-summaries/, respond: () => jsonResponse([makeHostRunSummary('linked', { referencedIssueUrl: issue })]) },
+    { path: /^\/api\/v1\/p\/shop\/github\?/, respond: () => jsonResponse({ ...GITHUB, issues: [
+      { kind: 'issue', number: 12, title: 'Fix it', author: 'ann', createdAt: GITHUB.syncedAt, labels: [], body: '', url: issue, comments: 0 },
+    ] }) },
+  )
+  open('/p/shop/github')
+  await waitFor(() => expect(banner()).not.toBeNull())
+  const count = () => document.querySelector('[data-gh-filter="has-task"] [data-slot="gh-filter-count"]')?.textContent
+  await waitFor(() => expect(count()).toBe('0'))
+  expect(screen.queryByText('Could not read the project address.')).toBeNull()
+
+  list.mockImplementation(() => jsonResponse(REGISTRY))
+  fireEvent.click(button())
+  await waitFor(() => expect(count()).toBe('1'))
+  expect(intake()).not.toBeNull()
+})
+
+it('keeps the notice and reads nothing when the user opens another project', async () => {
+  open('/p/shop/finished')
+  await waitFor(() => expect(banner()).not.toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'Go to boot' }))
+  await waitFor(() => expect(document.querySelector('[data-route="working"]')).not.toBeNull())
+  expect(banner()).not.toBeNull()
+  expect(list).toHaveBeenCalledTimes(1)
+
+  list.mockImplementation(() => jsonResponse(REGISTRY))
+  fireEvent.click(button())
+  await waitFor(() => expect(banner()).toBeNull())
+  expect(path()).toBe('/p/boot/working')
+  expect(list).toHaveBeenCalledTimes(2)
+})
+
+it.each(['default', 'boot'])('keeps Tower open on /p/%s/ and does not call it clear until Retry succeeds', async id => {
+  open(`/p/${id}/`, { health: null })
+  await waitFor(() => expect(banner()).not.toBeNull())
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Tower is not complete'))
+  expect(screen.queryByText('Could not load decisions.')).toBeNull()
+  expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
+  expect(list).toHaveBeenCalledTimes(1)
+
+  list.mockImplementation(() => jsonResponse(REGISTRY))
+  fireEvent.click(button())
+  await screen.findByRole('region', { name: 'No remaining decisions' })
+  expect(path()).toBe('/p/boot/needs-you')
+  expect(list).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the navigation and Tower of a known list when a later read fails', async () => {
+  const client = open('/p/shop/needs-you', { registry: REGISTRY })
+  await screen.findByRole('region', { name: 'No remaining decisions' })
+  await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.projects }))
+  expect(client.getQueryState(workspaceQueryKeys.projects)?.status).toBe('error')
+  expect(banner()).toBeNull()
+  expect(intake()).not.toBeNull()
+  expect(screen.getByRole('region', { name: 'No remaining decisions' })).toBeTruthy()
+})
+
+it('does not take an empty list or the first read for a failure', async () => {
+  let answer!: (response: Response) => void
+  list.mockImplementation(() => new Promise<Response>(resolve => { answer = resolve }))
+  open('/p/shop/working')
+  await waitFor(() => expect(list).toHaveBeenCalled())
+  expect(document.querySelector('[data-route="scope-resolving"]')).not.toBeNull()
+  expect(banner()).toBeNull()
+  await act(async () => answer(jsonResponse({ ...REGISTRY, projects: [] })))
+  await waitFor(() => expect(document.querySelector('[data-route="unknown-project"]')).not.toBeNull())
+  expect(banner()).toBeNull()
+})

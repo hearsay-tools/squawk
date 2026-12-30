@@ -8,7 +8,9 @@ import { ParallelCountSelect } from './parallel-count-select'
 
 import { putWorkspaceConfig } from '@/api/client'
 import {
+  isProjectListUnavailable,
   useProjects,
+  useRetryProjects,
   useUpdateProject,
   useWorkspaceConfig,
   workspaceQueryKeys,
@@ -86,15 +88,17 @@ function shortDate(iso: string): string {
 export function ProjectsSection() {
   const config = useWorkspaceConfig()
   const projects = useProjects()
+  const retry = useRetryProjects()
+  const listUnavailable = isProjectListUnavailable(projects)
 
-  if (config.isPending || projects.isPending) {
+  if (config.isPending || (projects.isPending && !listUnavailable)) {
     return (
       <p data-slot="projects-loading" className="p-4 text-[13px] text-soft-foreground md:p-6">
         Loading projects…
       </p>
     )
   }
-  if (config.isError || projects.isError) {
+  if (config.isError || !projects.data) {
     return (
       <CenteredState
         icon={<FoldersIcon />}
@@ -102,6 +106,9 @@ export function ProjectsSection() {
         title="Project settings did not load"
         subtitle={(config.error ?? projects.error)?.message}
         heading="h2"
+        actions={listUnavailable
+          ? <Button variant="outline" disabled={projects.isFetching} onClick={retry}>{projects.isFetching ? 'Retrying…' : 'Retry'}</Button>
+          : undefined}
       />
     )
   }

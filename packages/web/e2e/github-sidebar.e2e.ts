@@ -703,6 +703,32 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(facts).toEqual({ listVisible: true, fullWidth: true, overflow: false })
   }, 90_000)
 
+  it('restores Intake and the filters with one Retry after the project list failed, without a reload', () => {
+    withSession('project-list', DESKTOP, (target) => {
+      const retry = '[data-slot="project-list-banner"] button'
+      const listRoute = '**/api/v1/projects'
+      const readsJs = `performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname === '/api/v1/projects').length`
+      const reads = () => target.waitForStable<number>(`window.__cezIdle ? ${readsJs} : null`, { holdMs: 1_000 })
+      route(target)
+      target.abortRoute(listRoute)
+      target.goto(`${base}${scoped('/github?filter=has-task')}`)
+      target.waitForFunction(`document.querySelector('${retry}')?.disabled === false`)
+      expect(target.count(station('github'))).toBe(0)
+      const failed = reads()
+      target.evaluate(`window.__sameDocument = true`)
+
+      target.click(retry)
+      expect(target.waitForStable<number>(`document.querySelector('${retry}')?.disabled === false ? ${readsJs} : null`, { holdMs: 1_000, matcher: (count) => count > failed })).toBe(failed + 1)
+      target.unroute(listRoute)
+      target.click(retry)
+      target.waitForFunction(`document.querySelector('${retry}') === null && document.querySelector('${station('github')}') !== null`)
+      expect(target.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
+      expect(target.waitForValue(rowNumbersJs, sameJson([101, 103]))).toEqual([101, 103])
+      expect(reads()).toBe(failed + 2)
+      expect(target.evaluate(`window.__sameDocument`)).toBe(true)
+    })
+  }, 90_000)
+
   it('leaves the other phone views on their own screens', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/finished')}`)

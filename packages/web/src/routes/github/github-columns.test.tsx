@@ -360,7 +360,7 @@ it('offers one retry when the registry has no project entry and health has no ad
   expect(sent.filter(r => r.path.endsWith('/projects'))).toHaveLength(1)
 })
 
-it('reports a failed project list until the pending health read supplies the address', async () => {
+it('leaves a failed project list to the shell and waits for the address from health', async () => {
   let reply!: (response: Response) => void
   const pending = new Promise<Response>(resolve => { reply = resolve })
   stubFetch({ 'GET /api/v1/health': () => pending })
@@ -372,8 +372,10 @@ it('reports a failed project list until the pending health read supplies the add
   })
   const notice = () => screen.queryByText('Could not read the project address.')
   const start = () => rowLink(142).parentElement!.querySelector<HTMLButtonElement>('[data-action="gh-row-start"]')!
-  await waitFor(() => expect(notice()).not.toBeNull())
-  expect(screen.getByRole('button', { name: 'Retry reading tasks' })).toBeTruthy()
+  await waitFor(() => expect(rowLink(142)).toBeTruthy())
+  expect(client.getQueryState(workspaceQueryKeys.projects)?.status).toBe('error')
+  expect(notice()).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Retry reading tasks' })).toBeNull()
   expect(start().disabled).toBe(true)
   reply(jsonResponse(health(['claude'])))
   await waitFor(() => expect(start().disabled).toBe(false))
