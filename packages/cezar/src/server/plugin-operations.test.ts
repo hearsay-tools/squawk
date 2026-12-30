@@ -1,8 +1,7 @@
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
-import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -10,14 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginOperationSchema, pluginsInstalledResponseSchema, type PluginOperation, type PluginOperationRequest } from '@open-mercato/cezar-contract/plugin-management';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
-import { squawkInvocation } from '../home/squawk-command.ts';
 import { storeRoot } from '../home/store.testkit.ts';
 import { RegistryFixture } from '../plugin-marketplace/discovery/registry-fixture.testkit.ts';
-import { runPluginCommand } from '../plugin-marketplace/manage/child-process.ts';
+import type { runPluginCommand } from '../plugin-marketplace/manage/child-process.ts';
 import { PluginManagement, type PluginManagementOptions } from '../plugin-marketplace/manage/management.ts';
 import { NpmRegistry } from '../plugin-marketplace/manage/npm-registry.testkit.ts';
 import { OfficialProof } from '../plugin-marketplace/manage/official-proof.ts';
-import { git, gitEnv, gitRepository, gitServer, installFixtures, manifestOf, packFolder, work, writePlugin, type PluginFiles } from '../plugin/installer.testkit.ts';
+import { git, gitEnv, gitRepository, gitServer, installFixtures, manifestOf, packFolder, terminal, work, writePlugin, type PluginFiles } from '../plugin/installer.testkit.ts';
 import { PLUGIN_FAILURE_TEXT } from '../plugin/loader.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -25,7 +23,11 @@ import { serverAppLifecycle } from './plugin-server-hooks.ts';
 import { createApp } from './server.ts';
 import { startServer } from './start-server.ts';
 
-/** The management routes with the real `hsq plugins` command, npm and git, against registries on loopback. */
+/**
+ * The plugin management with the real installer, npm and git, against registries on loopback. A start of
+ * `hsq` from source costs more than the operation, so only a case about the process starts it: the routes
+ * with the command, the environment of a task and a server stop. The other cases run the command in this process.
+ */
 
 sealTestRunners(claudeRunner);
 installFixtures();
@@ -80,76 +82,111 @@ async function completed(app: App, id: string): Promise<PluginOperation> {
     return operation!;
   }, { timeout: 60_000, interval: 50 });
 }
-async function review(app: App, body: PluginOperationRequest) {
-  const operation = await run(app, body);
+// bound: a hang guard for starts of the real command and for npm and git, one after another.
+const COMMANDS_MS = 180_000;
+
+/** The `hsq plugins` command in this process, with its real arguments, output, exit code and environment. */
+const inProcess: typeof runPluginCommand = async ([command, ...argv]) => {
+  expect(command).toBe('plugins');
+  const { runPluginsCommand } = await import('../plugin/cli.ts');
+  const io = terminal();
+  const code = await runPluginsCommand(argv, process.env, console, { home: () => home, context: { io } });
+  return { kind: 'exited', code, stdout: io.lines.out.join('\n') };
+};
+
+/** A manager without a server and without a start of `hsq`. */
+function manager(options: Partial<PluginManagementOptions> = {}) {
+  const view = { hostDetails: false };
+  const management = new PluginManagement({ home, loadReport: () => ({ folders: [], loaded: [], failed: [] }), failureText: PLUGIN_FAILURE_TEXT, run: inProcess, ...options });
+  const run = async (request: PluginOperationRequest): Promise<PluginOperation> => {
+    expect(management.start(request, view).ok).toBe(true);
+    // bound: a hang guard for npm or git.
+    await vi.waitFor(() => { expect(management.current(view)!.state).not.toBe('running'); }, { timeout: 60_000 });
+    return pluginOperationSchema.parse(management.current(view));
+  };
+  return { run, review: async (request: PluginOperationRequest) => reviewOf(await run(request)), installed: () => pluginsInstalledResponseSchema.parse(management.installed(view)).plugins };
+}
+
+function reviewOf(operation: PluginOperation) {
   if (operation.state !== 'succeeded' || operation.result.kind !== 'review') throw new Error(JSON.stringify(operation));
   return operation.result.review;
 }
-// bound: a hang guard for several starts of the real command, one after another.
-const COMMANDS_MS = 180_000;
+
+it('the routes review and install a plugin with the real command, whose work runs in its own process while the server answers', { timeout: COMMANDS_MS }, async () => {
+  const app = createApp({ home, version: '0.20.0' });
+  publish('1.0.0');
+  const { digest } = reviewOf(await run(app, { action: 'review-install', source: NAME, name: 'my-notes' }));
+  expect(await installed(app)).toEqual([]);
+  // The review already downloaded this archive. Force the install to fetch it again.
+  vi.stubEnv('npm_config_cache', join(work, 'install-cache'));
+  registry.holdArchives = true;
+  try {
+    const { id } = await start(app, { action: 'install', source: NAME, name: 'my-notes', expectDigest: digest });
+    // bound: wait for the real installer to reach the held download.
+    await vi.waitFor(() => expect(registry.downloads).toBeGreaterThan(0), { timeout: 60_000 });
+    expect(await current(app)).toMatchObject({ id, state: 'running' });
+    // The installer's synchronous work can never hold up a timer of the server: another process does it.
+    if (process.platform === 'linux') expect([...operationGroup().values()]).toContainEqual(expect.stringContaining(' plugins install '));
+    registry.releaseArchives();
+    expect(await completed(app, id)).toMatchObject({ state: 'succeeded', result: { kind: 'installed', id: 'my-notes', version: '1.0.0', digest } });
+    expect(await installed(app)).toMatchObject([{ id: 'my-notes', packageName: NAME, version: '1.0.0', state: 'pending-install' }]);
+  } finally {
+    registry.releaseArchives();
+    await serverAppLifecycle(app)?.onServerStop();
+  }
+});
 
 describe('a plugin from npm', () => {
   it('is reviewed, installed, updated and removed with only the reviewed files', { timeout: COMMANDS_MS }, async () => {
-    const app = createApp({ home, version: '0.20.0' });
+    const { run, review, installed } = manager();
     publish('1.0.0');
-    const first = await review(app, { action: 'review-install', source: NAME, name: 'my-notes' });
+    const first = await review({ action: 'review-install', source: NAME, name: 'my-notes' });
     expect(first).toMatchObject({
       id: 'my-notes', packageName: NAME, version: '1.0.0', squawkEngine: '*', tier: 'third-party', officialProof: null, previous: null, unchanged: false,
       source: { kind: 'npm', spec: NAME, packageName: NAME, integrity: registry.integrity(NAME, '1.0.0') },
     });
-    expect(await installed(app)).toEqual([]);
+    expect(installed()).toEqual([]);
 
     // The registry has another version after the review.
     publish('1.1.0', { files: { 'new.txt': 'new' } });
     const install = { action: 'install', source: NAME, name: 'my-notes', expectDigest: first.digest } as const;
-    expect(await run(app, install)).toMatchObject({ state: 'failed', error: { code: 'digest-mismatch', text: 'The package changed after your review. Review it again.' } });
+    expect(await run(install)).toMatchObject({ state: 'failed', error: { code: 'digest-mismatch', text: 'The package changed after your review. Review it again.' } });
     expect(manifestOf(home)).toEqual({});
-    expect(await run(app, { ...install, source: `${NAME}@1.0.0` })).toMatchObject({ state: 'succeeded', result: { kind: 'installed', id: 'my-notes', version: '1.0.0', digest: first.digest } });
-    expect(await installed(app)).toMatchObject([{ id: 'my-notes', packageName: NAME, version: '1.0.0', loadedVersion: null, state: 'pending-install', tier: 'third-party', actions: ['update', 'remove'] }]);
-    expect(await run(app, { ...install, source: `${NAME}@1.0.0` })).toMatchObject({ state: 'failed', error: { code: 'id-taken' } });
+    expect(await run({ ...install, source: `${NAME}@1.0.0` })).toMatchObject({ state: 'succeeded', result: { kind: 'installed', id: 'my-notes', version: '1.0.0', digest: first.digest } });
+    expect(installed()).toMatchObject([{ id: 'my-notes', packageName: NAME, version: '1.0.0', loadedVersion: null, state: 'pending-install', tier: 'third-party', actions: ['update', 'remove'] }]);
+    expect(await run({ ...install, source: `${NAME}@1.0.0` })).toMatchObject({ state: 'failed', error: { code: 'id-taken' } });
 
-    const same = await review(app, { action: 'review-update', id: 'my-notes' });
+    const same = await review({ action: 'review-update', id: 'my-notes' });
     expect(same).toMatchObject({ version: '1.0.0', previous: { version: '1.0.0', digest: first.digest }, unchanged: true });
-    expect(await run(app, { action: 'update', id: 'my-notes', expectDigest: same.digest })).toMatchObject({ state: 'succeeded', result: { kind: 'unchanged', version: '1.0.0' } });
+    expect(await run({ action: 'update', id: 'my-notes', expectDigest: same.digest })).toMatchObject({ state: 'succeeded', result: { kind: 'unchanged', version: '1.0.0' } });
 
-    expect(await run(app, { action: 'remove', id: 'my-notes' })).toMatchObject({ state: 'succeeded', result: { kind: 'removed', id: 'my-notes' } });
-    expect(await installed(app)).toEqual([]);
-    expect(await run(app, { action: 'update', id: 'my-notes', expectDigest: same.digest })).toMatchObject({ state: 'failed', error: { code: 'not-installed' } });
+    expect(await run({ action: 'remove', id: 'my-notes' })).toMatchObject({ state: 'succeeded', result: { kind: 'removed', id: 'my-notes' } });
+    expect(installed()).toEqual([]);
+    expect(await run({ action: 'update', id: 'my-notes', expectDigest: same.digest })).toMatchObject({ state: 'failed', error: { code: 'not-installed' } });
   });
 
   it('is updated to a new version', { timeout: COMMANDS_MS }, async () => {
-    const app = createApp({ home, version: '0.20.0' });
+    const { run, review, installed } = manager();
     publish('1.0.0');
-    const { digest } = await review(app, { action: 'review-install', source: NAME, name: 'notes' });
-    await run(app, { action: 'install', source: NAME, name: 'notes', expectDigest: digest });
+    const { digest } = await review({ action: 'review-install', source: NAME, name: 'notes' });
+    await run({ action: 'install', source: NAME, name: 'notes', expectDigest: digest });
     publish('1.1.0');
-    const next = await review(app, { action: 'review-update', id: 'notes' });
+    const next = await review({ action: 'review-update', id: 'notes' });
     expect(next).toMatchObject({ version: '1.1.0', previous: { version: '1.0.0', digest }, unchanged: false });
-    expect(await run(app, { action: 'update', id: 'notes', expectDigest: digest })).toMatchObject({ state: 'failed', error: { code: 'digest-mismatch' } });
-    expect(await run(app, { action: 'update', id: 'notes', expectDigest: next.digest })).toMatchObject({ state: 'succeeded', result: { kind: 'updated', previousVersion: '1.0.0', version: '1.1.0', digest: next.digest } });
-    expect(await installed(app)).toMatchObject([{ id: 'notes', version: '1.1.0' }]);
+    expect(await run({ action: 'update', id: 'notes', expectDigest: digest })).toMatchObject({ state: 'failed', error: { code: 'digest-mismatch' } });
+    expect(await run({ action: 'update', id: 'notes', expectDigest: next.digest })).toMatchObject({ state: 'succeeded', result: { kind: 'updated', previousVersion: '1.0.0', version: '1.1.0', digest: next.digest } });
+    expect(installed()).toMatchObject([{ id: 'notes', version: '1.1.0' }]);
   });
 });
 
 it('a cockpit that a task started reviews a plugin and cannot install it', { timeout: COMMANDS_MS }, async () => {
-  const app = createApp({ home, version: '0.20.0' });
   publish('1.0.0');
   vi.stubEnv('HSQ_TASK_ID', 'task-42');
-  const { digest } = await review(app, { action: 'review-install', source: NAME, name: 'notes' });
-  expect(await run(app, { action: 'install', source: NAME, name: 'notes', expectDigest: digest })).toMatchObject({ state: 'failed', error: { code: 'task-context' } });
+  const { digest } = await manager().review({ action: 'review-install', source: NAME, name: 'notes' });
+  // The real command: it must get the task ID from the environment of the server.
+  expect(await run(createApp({ home, version: '0.20.0' }), { action: 'install', source: NAME, name: 'notes', expectDigest: digest })).toMatchObject({ state: 'failed', error: { code: 'task-context' } });
+  expect(manifestOf(home)).toEqual({});
 });
-
-/** Run one operation on a manager without a server. */
-async function manage(options: Partial<PluginManagementOptions>, ...requests: PluginOperationRequest[]) {
-  const view = { hostDetails: false };
-  const management = new PluginManagement({ home, loadReport: () => ({ folders: [], loaded: [], failed: [] }), failureText: PLUGIN_FAILURE_TEXT, ...options });
-  for (const request of requests) {
-    expect(management.start(request, view).ok).toBe(true);
-    // bound: a hang guard for one start of the command from source.
-    await vi.waitFor(() => { expect(management.current(view)!.state).not.toBe('running'); }, { timeout: 60_000 });
-  }
-  return { operation: management.current(view)!, installed: management.installed(view).plugins };
-}
 
 describe('a repository of ours on GitHub', () => {
   let github: RegistryFixture;
@@ -176,27 +213,21 @@ describe('a repository of ours on GitHub', () => {
     ['', 'official', null], ['#main', 'official', null], ['#v1', 'official', null], ['#refs/pull/1/head', 'third-party', 'failed'],
   ])('at "%s" is %s in the review and in the installed list', { timeout: COMMANDS_MS }, async (ref, tier, officialProof) => {
     const source = `https://github.com/hearsay-tools/notes${ref}`;
-    const proof = new OfficialProof({ endpoints: github.endpoints });
-    const { operation } = await manage({ proof }, { action: 'review-install', source });
-    if (operation.state !== 'succeeded' || operation.result.kind !== 'review') throw new Error(JSON.stringify(operation));
-    expect(operation.result.review).toMatchObject({ tier, officialProof, source: { kind: 'git', url: 'https://github.com/hearsay-tools/notes', ref: ref.slice(1) || null } });
-    const { installed: plugins } = await manage({ proof }, { action: 'install', source, expectDigest: operation.result.review.digest });
-    expect(plugins).toMatchObject([{ id: 'notes', state: 'pending-install', tier, actions: ['update', 'remove'] }]);
+    const { run, review, installed } = manager({ proof: new OfficialProof({ endpoints: github.endpoints }) });
+    const reviewed = await review({ action: 'review-install', source });
+    expect(reviewed).toMatchObject({ tier, officialProof, source: { kind: 'git', url: 'https://github.com/hearsay-tools/notes', ref: ref.slice(1) || null } });
+    await run({ action: 'install', source, expectDigest: reviewed.digest });
+    expect(installed()).toMatchObject([{ id: 'notes', state: 'pending-install', tier, actions: ['update', 'remove'] }]);
   });
 });
 
 it('a change with unreadable output is failed, and the installed list shows what it did', { timeout: COMMANDS_MS }, async () => {
   publish('1.0.0');
-  const reviewed = await manage({}, { action: 'review-install', source: NAME, name: 'notes' });
-  if (reviewed.operation.state !== 'succeeded' || reviewed.operation.result.kind !== 'review') throw new Error(JSON.stringify(reviewed.operation));
-  // The real command, and then more than 1 MiB.
-  const loud = `const [file, ...args] = ${JSON.stringify(squawkInvocation())};
-    process.exitCode = require('node:child_process').spawnSync(file, [...args, ...process.argv.slice(1)], { stdio: 'inherit' }).status;
-    process.stdout.write(' '.repeat(2 * 1024 * 1024));`;
-  const run: typeof runPluginCommand = (args, timeoutMs, stop) => runPluginCommand(args, timeoutMs, stop, { invocation: [process.execPath, '-e', loud] });
-  const { operation, installed: plugins } = await manage({ run }, { action: 'install', source: NAME, name: 'notes', expectDigest: reviewed.operation.result.review.digest });
-  expect(operation).toMatchObject({ state: 'failed', error: { code: 'failed' } });
-  expect(plugins).toMatchObject([{ id: 'notes', version: '1.0.0', state: 'pending-install' }]);
+  const { digest } = await manager().review({ action: 'review-install', source: NAME, name: 'notes' });
+  // The command changes the plugins, and then its output is over the limit.
+  const { run, installed } = manager({ run: async (...args) => { await inProcess(...args); return { kind: 'too-large' }; } });
+  expect(await run({ action: 'install', source: NAME, name: 'notes', expectDigest: digest })).toMatchObject({ state: 'failed', error: { code: 'failed' } });
+  expect(installed()).toMatchObject([{ id: 'notes', version: '1.0.0', state: 'pending-install' }]);
 });
 
 /** The live processes of the group that the running operation leads, by command line. */
@@ -249,31 +280,4 @@ describe.runIf(process.platform === 'linux')('a server stop', () => {
       if (server.listening) await server.shutdownForRestart();
     }
   });
-});
-
-it('a large install never holds up a timer of the server', { timeout: COMMANDS_MS }, async () => {
-  const app = createApp({ home, version: '0.20.0' });
-  const folder = writePlugin(join(work, 'package'), { name: NAME, engines: '*' });
-  for (let part = 0; part < 20; part += 1) {
-    mkdirSync(join(folder, `part-${part}`));
-    for (let file = 0; file < 400; file += 1) writeFileSync(join(folder, `part-${part}`, `${file}.bin`), randomBytes(4 * 1024));
-  }
-  registry.publish(NAME, '1.0.0', packFolder(folder, join(work, 'large.tgz')));
-  const { digest } = await review(app, { action: 'review-install', source: NAME, name: 'notes' });
-  // The review already downloaded this archive. Force the install to fetch it again.
-  vi.stubEnv('npm_config_cache', join(work, 'install-cache'));
-  registry.holdArchives = true;
-  try {
-    const { id } = await start(app, { action: 'install', source: NAME, name: 'notes', expectDigest: digest });
-    // bound: wait for the real installer to reach the held download.
-    await vi.waitFor(() => expect(registry.downloads).toBeGreaterThan(0), { timeout: 60_000 });
-    // The timer must see this install running before the registry sends the remaining bytes.
-    const tick = new Promise<PluginOperation | null>(resolve => setTimeout(() => resolve(current(app)), 0));
-    expect(await tick).toMatchObject({ id, state: 'running' });
-    registry.releaseArchives();
-    expect(await completed(app, id)).toMatchObject({ state: 'succeeded', result: { kind: 'installed', digest } });
-  } finally {
-    registry.releaseArchives();
-    await serverAppLifecycle(app)?.onServerStop();
-  }
 });
