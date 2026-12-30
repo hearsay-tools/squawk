@@ -1,10 +1,11 @@
 import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { createLiveOwner, type LivePort } from './live-owner'
 import { LIVE_PROTOCOL } from './live-protocol'
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { configureLiveSession, onLiveReconcile, resetLiveSession, resyncLive } from './live-coordinator'
 import { useLiveRead } from './live-reads'
 import { queryKeys, useRunCommits, workspaceQueryKeys } from './queries'
@@ -77,7 +78,7 @@ it.each(['pending', 'complete'])('a reader that mounts, or mounts again, during 
     expect(shown()).not.toContain('late')
     view.unmount()
   }
-  // Mounted again without a local read of its own: the cached read is still newer than that poll.
+  // Opened again: the cached list is still newer than a poll that answers during the new read.
   renderHook(() => useRunCommits('r1', true), { wrapper })
   await flush()
   await poll('late')
@@ -114,8 +115,9 @@ it('keeps the newest read when a refresh follows a restore at once and an older 
   view.unmount()
   renderHook(() => useRunCommits('r1', true), { wrapper })
   await flush()
+  expect(reads).toBe(4) // opening the tab reads
   await poll('late')
-  expect(shown()).toContain(newest)
+  expect(shown()).toContain('read 4')
   await poll('next poll')
   expect(shown()).toContain('next poll')
 })
@@ -244,4 +246,134 @@ it('leaves the other shared reads as they are: the first answer after a local re
   act(() => Worker.last.answer('/runs-index', 'poll'))
   await flush()
   expect(client.getQueryData(key)).toBe('poll')
+})
+
+describe('an open Commits tab reads once more when its task ends', () => {
+  /** A page whose task runs or not, over a server that counts reads and can hold or refuse them. */
+  function tab(sharedWorker: unknown = Worker) {
+    vi.stubGlobal('SharedWorker', sharedWorker)
+    configureLiveSession({ bootProject: 'boot', apiBase: '' })
+    const server = { value: commits('before'), refuse: false, hold: false, reads: [] as string[], release: () => {} }
+    setApiTransport(async (url) => {
+      if (!url.endsWith('/commits')) return Response.json({})
+      server.reads.push(url)
+      const answer = server.refuse ? Response.json({ error: 'busy' }, { status: 409 }) : Response.json(server.value)
+      if (server.hold) await new Promise<void>(resolve => { server.release = resolve })
+      return answer
+    })
+    const open = (id = 'r1', live = true) => renderHook(
+      (props: { id: string; live: boolean }) => useRunCommits(props.id, props.live), { wrapper, initialProps: { id, live } },
+    )
+    return { server, open }
+  }
+
+  it.each([['with', Worker], ['without', undefined]])('%s a shared worker, when the commit came after the last accepted poll', async (_, sharedWorker) => {
+    const { server, open } = tab(sharedWorker)
+    const view = open()
+    await flush()
+    server.value = commits('final')
+    if (sharedWorker) await poll('final') // the first answer may be older, so it is dropped
+    expect(shown()).toContain('before')
+
+    view.rerender({ id: 'r1', live: false })
+    await flush()
+    expect(shown()).toContain('final')
+    await flush(30_000)
+    expect(server.reads).toHaveLength(2)
+  })
+
+  it('replaces a first read that is still pending, and ignores its late answer', async () => {
+    const { server, open } = tab()
+    server.hold = true
+    const view = open()
+    await flush()
+    const late = server.release
+    server.value = commits('final')
+    server.hold = false
+    view.rerender({ id: 'r1', live: false })
+    await flush()
+    late()
+    await flush()
+    expect(shown()).toContain('final')
+    expect(server.reads).toHaveLength(2)
+  })
+
+  it('reads again after a failed first read', async () => {
+    const { server, open } = tab()
+    server.refuse = true
+    const view = open()
+    await flush()
+    expect(view.result.current.isError).toBe(true)
+    server.refuse = false
+    server.value = commits('final')
+    view.rerender({ id: 'r1', live: false })
+    await flush()
+    expect(view.result.current.isError).toBe(false)
+    expect(shown()).toContain('final')
+  })
+
+  it.each(['during', 'after'])('ignores a shared poll that answers %s the last read', async (moment) => {
+    const { server, open } = tab()
+    const view = open()
+    await flush()
+    await poll('dropped')
+    server.value = commits('final')
+    server.hold = true
+    view.rerender({ id: 'r1', live: false })
+    await flush()
+    if (moment === 'after') { server.release(); await flush() }
+    await poll('late')
+    server.release()
+    await flush()
+    expect(shown()).toContain('final')
+  })
+
+  it('reads once for each end: not for later updates of an ended task, again when a continued task ends', async () => {
+    const { server, open } = tab()
+    const view = open()
+    await flush()
+    for (let update = 0; update < 3; update++) { view.rerender({ id: 'r1', live: false }); await flush() }
+    expect(server.reads).toHaveLength(2)
+    view.rerender({ id: 'r1', live: true })
+    await flush()
+    expect(server.reads).toHaveLength(2)
+    server.value = commits('second final')
+    view.rerender({ id: 'r1', live: false })
+    await flush()
+    expect(server.reads).toHaveLength(3)
+    expect(shown()).toContain('second final')
+  })
+
+  it('a closed tab asks for nothing, and reads when it opens again', async () => {
+    const { server, open } = tab()
+    const view = open()
+    await flush()
+    view.unmount()
+    server.value = commits('final')
+    await flush(30_000)
+    expect(server.reads).toHaveLength(1)
+    open('r1', false)
+    await flush()
+    expect(shown()).toContain('final')
+    expect(server.reads).toHaveLength(2)
+  })
+
+  it('a switch from a running task to an ended one, or to another project, is not an end', async () => {
+    const { server, open } = tab()
+    onTestFinished(() => setApiScope(null))
+    const view = open()
+    await flush()
+    view.rerender({ id: 'r2', live: false })
+    await flush()
+    expect(server.reads).toHaveLength(2)
+    view.rerender({ id: 'r2', live: true })
+    await flush()
+    setApiScope('other')
+    view.rerender({ id: 'r2', live: false })
+    await flush()
+    expect(server.reads).toHaveLength(3)
+    expect(server.reads.map(url => new URL(url, 'http://cockpit').pathname.replace(/^.*?\/(?=p\/|runs\/)/, ''))).toEqual([
+      'runs/r1/commits', 'runs/r2/commits', 'p/other/runs/r2/commits',
+    ])
+  })
 })

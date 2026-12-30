@@ -173,9 +173,10 @@ describe('a change between the first read and the first attachment (hearsay-tool
 /** The Commits and Changes tabs poll only while the task detail says that the task runs. */
 describe('a task that finishes between the first read and the first attachment (hearsay-tools/squawk#6030)', () => {
   type Poll = (value: unknown, error?: string) => void
+  /** `total`: the first read, the one at the attachment and, for Commits, the one at the task's end. */
   const TABS = [
-    { tab: 'commits', Tab: TaskCommitsRoute },
-    { tab: 'changes', Tab: TaskChangesRoute },
+    { tab: 'commits', Tab: TaskCommitsRoute, total: 3 },
+    { tab: 'changes', Tab: TaskChangesRoute, total: 2 },
   ] as const
 
   function open({ tab, Tab }: (typeof TABS)[number]) {
@@ -229,7 +230,7 @@ describe('a task that finishes between the first read and the first attachment (
   const old = commitsAndChanges('before')
 
   it.each(TABS.flatMap(row => ['complete', 'pending'].map(state => ({ ...row, state }))))(
-    '$tab: shows the final state after one more read when the first read is $state', async ({ state, ...row }) => {
+    '$tab: shows the final state when the first read is $state', async ({ state, ...row }) => {
       const page = open(row)
       if (state === 'pending') page.hold(row.tab)
       page.view()
@@ -245,7 +246,7 @@ describe('a task that finishes between the first read and the first attachment (
       await waitFor(() => expect(page.cached()).toContain('after'))
       await waitFor(() => expect(page.polling()).toBe(0)) // the detail says finished: nothing reads later
       for (let beat = 0; beat < 3; beat++) await emit('ping')
-      expect(page.reads()).toBe(2)
+      expect(page.reads()).toBe(row.total)
     })
 
   it.each(TABS.flatMap(row => ['during', 'after'].map(moment => ({ ...row, moment }))))(
@@ -267,7 +268,7 @@ describe('a task that finishes between the first read and the first attachment (
       await page.release('detail')
       await waitFor(() => expect(page.polling()).toBe(0))
       expect(page.cached()).toContain('after')
-      expect(page.reads()).toBe(2)
+      expect(page.reads()).toBe(row.total)
     })
 
   it.each(TABS)('$tab: a task that still runs takes the polls that start after the new read', async (row) => {
