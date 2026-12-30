@@ -5,7 +5,7 @@ import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/qu
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
-import { decisionSince } from '@/lib/decision-drafts'
+import { decisionKey, decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { RefusedNotes } from '@/lib/refused-notes'
 import { indexRuns } from '@/lib/station-data'
@@ -72,7 +72,7 @@ function decisions({ id, name, runs }: Project): Decision[] {
   return needsYouGroups(runs).flatMap(group => group.rows.map(row => {
     const since = decisionSince(group.run, row)
     return {
-      key: JSON.stringify([id, group.run.id, row.id, row.card ? null : since]),
+      key: JSON.stringify([id, group.run.id, row.id, decisionKey(group.run, row)]),
       projectId: id, projectName: name, group, row, since,
     }
   }))

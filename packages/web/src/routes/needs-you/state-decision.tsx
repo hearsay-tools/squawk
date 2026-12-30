@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
@@ -16,7 +16,7 @@ import { toast } from '@/components/ui/toaster'
 import { needsYouGroups, type NeedsYouRow } from '@/lib/needs-you-model'
 import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
 import { useDecisionDraft } from '@/lib/decision-drafts'
-import { placeOf, useRefuseNote } from '@/lib/refused-notes'
+import { placeOf, useRefusal } from '@/lib/refused-notes'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
 import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
@@ -40,11 +40,11 @@ function Reply({
 }) {
   const mutate = useDecisionMutation()
   const delivery = useDecisionDelivery(run, projectId)
-  const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
+  const store = useDecisionDraft(projectId, run.id, 'reply', version)
+  const { draft, update, clear } = store
+  const refusal = useRefusal({ identity: [projectId, run.id, 'reply', version], place: placeOf([projectName, run.squawkCode]), store })
   const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
   const text = draft.text
-  const refuse = useRefuseNote()
-  const form = useRef<HTMLDivElement>(null)
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -52,10 +52,10 @@ function Reply({
     if (error === undefined) {
       clear()
       onResolved()
-    } else if (delivery.isStaleRefusal?.()) refuse({ identity: [projectId, run.id, 'reply', version], place: placeOf([projectName, run.squawkCode]), reason: error, text }, form.current)
+    } else if (delivery.isStaleRefusal?.()) refusal.refused(error)
   }
   return (
-    <div ref={form} data-slot="quick-reply" className="flex flex-col gap-3">
+    <div data-slot="quick-reply" className="flex flex-col gap-3">
       <Textarea
         aria-label="Reply to task"
         placeholder="Write your reply…"
@@ -106,10 +106,7 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
   const queryClient = useQueryClient()
   const mutate = useDecisionMutation()
   const store = useDecisionDraft(projectId, run.id, 'failed', version)
-  const refuse = useRefuseNote()
-  const form = useRef<HTMLDivElement>(null)
-  const refused = (reason: string) => refuse(
-    { identity: [projectId, run.id, 'failed', version], place: placeOf([projectName, run.squawkCode]), reason, text: store.draft.text }, form.current)
+  const refusal = useRefusal({ identity: [projectId, run.id, 'failed', version], place: placeOf([projectName, run.squawkCode]), store })
   const done = (words: string) => {
     store.clear()
     toast(words)
@@ -119,7 +116,7 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
     mutationFn: (expectedResult: string) => namingStaleTask(runTitle(run), archiveRun(runAddress(run.id, { projectId }), true, { expectedResult })),
     onError: error => {
       if (!isStaleResult(error)) return
-      refused(formatApiError(error))
+      refusal.refused(formatApiError(error))
       void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
     },
     onSuccess: () => {
@@ -127,13 +124,13 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
     },
   })
-  return <div ref={form} data-slot="failed-triage" className="flex flex-col gap-3">
+  return <div data-slot="failed-triage" className="flex flex-col gap-3">
     {run.error && run.error !== title ? <div className="rounded-lg border border-danger/40 bg-card-2 p-3.5">
       <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
       <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{run.error}</pre>
     </div> : null}
     <ContinueForm run={run} address={{ projectId }} draft={store} action="Retry task" onSent={() => done('Task resumed.')}
-      onRefused={(reason, stale) => { if (stale) refused(reason) }}>
+      onRefused={(reason, stale) => { if (stale) refusal.refused(reason) }}>
       <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, observedResult(run))}>
         <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
       </Button>

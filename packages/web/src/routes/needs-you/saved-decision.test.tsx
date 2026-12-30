@@ -12,6 +12,7 @@ import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-fact
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
 import { SyncMark } from '@/components/sync-mark'
+import { stateVersion } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse } from '@/test/fetch-routes'
@@ -132,7 +133,7 @@ describe('a saved review', () => {
   const review = (finishedAt: string) => task({ status: RUN_STATUS.review, finishedAt })
   const decision = (run: ApiRun, setDetailStale = vi.fn()) => {
     const row = needsYouGroups([toRunSummary(run)])[0]!.rows.find(item => item.kind === 'review')!
-    return <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={run.finishedAt!} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+    return <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={stateVersion(toRunSummary(run), 'review')} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
   }
 
   it('shows at once when it is the review of the row', () => {

@@ -130,6 +130,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 afterEach(async () => {
+  for (const dismiss of document.querySelectorAll('[data-slot="refused-note"] button')) fireEvent.click(dismiss)
   cleanup()
   // Drafts outlive a page. Confirm the empty list with a missing task on detail.
   api.prepend({ method: 'GET', path: /\/runs\/[^/]+$/, respond: () => jsonResponse({ error: 'not found' }, 404) })
@@ -841,7 +842,7 @@ describe.each(['project', 'workspace'] as const)('the unread results of the %s',
     press('j')
     expect(openId()).toBe('new')
     expect((await screen.findByLabelText<HTMLTextAreaElement>('Unsent note')).value).toBe(' Keep this ')
-    expect(document.querySelector('[data-slot="refused-note-place"]')?.textContent).toContain('Acme')
+    expect(document.querySelector('[data-slot="refused-note-place"]')?.textContent).toMatch(/^acme/i)
     expect(posts()).toHaveLength(1)
   })
 

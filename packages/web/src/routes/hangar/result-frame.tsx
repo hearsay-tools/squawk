@@ -12,7 +12,7 @@ import { toast } from '@/components/ui/toaster'
 import { useBareKeys } from '@/lib/bare-keys'
 import { useDecisionDraft } from '@/lib/decision-drafts'
 import { DecisionWrite, useDecisionBusy } from '@/lib/decision-write'
-import { placeOf, useRefuseNote } from '@/lib/refused-notes'
+import { placeOf, useRefusal } from '@/lib/refused-notes'
 import { cn } from '@/lib/utils'
 import { useUnsentDraft } from '@/lib/version-reload'
 import { Markdown } from '@/routes/task-thread/markdown'
@@ -124,47 +124,26 @@ function FrameBody(props: ResultFrameProps) {
   const busy = useDecisionBusy()
   const offline = hostIsOffline(row)
   const store = useDecisionDraft(address.projectId, runId, 'result', version, address.hostId)
-  // The note stays in the store for as long as this frame shows it, also when a read says that the
-  // result is no longer unread.
-  React.useLayoutEffect(store.hold, [store.hold])
-  const [refusal, setRefusal] = React.useState<string>()
+  const [reason, setReason] = React.useState<string>()
   const { run, expired, failed, reload } = useResultDetail(row, !props.gone && !offline)
   const [acted, setActed] = React.useState(false)
   const onChanged = () => {
     setActed(true)
     return props.onChanged()
   }
-  const refuse = useRefuseNote()
-  const keep = (reason: string, text: string) => {
-    if (text.trim() !== '') refuse({ identity: row.identity, place: placeOf([row.hostLabel, row.projectName ?? address.projectId, row.run.squawkCode]), reason, text }, null)
-  }
-  const stands = React.useRef(false)
-  // A refusal that this frame has not shown as gone yet.
-  const unsettled = React.useRef<string>(undefined)
+  // The frame of a gone result shows the refusal and keeps the text itself. The notice is for a user
+  // who goes on before that, for example with J.
+  const refusal = useRefusal({
+    identity: row.identity, place: placeOf([row.hostLabel, row.projectName ?? address.projectId, row.run.squawkCode]), store, onlyText: true,
+  })
   const isGone = props.gone || expired
   React.useLayoutEffect(() => {
-    if (isGone) unsettled.current = undefined
+    if (isGone) refusal.shown()
   })
-  const leave = React.useEffectEvent(() => {
-    if (unsettled.current !== undefined) keep(unsettled.current, store.draft.text)
-  })
-  React.useLayoutEffect(() => {
-    stands.current = true
-    return () => {
-      stands.current = false
-      leave()
-    }
-  }, [])
-  // The frame of a gone result keeps the text itself. When the user goes on before that frame
-  // shows, for example with J, the notice keeps it.
-  const onStale = (reason: string) => {
-    if (stands.current) unsettled.current = reason
-    else keep(reason, store.draft.text)
-  }
-  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged, onStale })
+  const writes = useResultWrites({ row, holdNote: store.hold, takeNote: store.take, onAccepted: onSettled, onChanged, onStale: refusal.refused })
   if (isGone) {
     if (busy) return null
-    return <GoneResult note={store.draft.text} error={refusal} acted={acted} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
+    return <GoneResult note={store.draft.text} error={reason} acted={acted} unreadable={props.unreadable} marked={props.marked} hasNext={props.hasNext}
       onNext={onSettled} setDetailStale={props.setDetailStale} />
   }
   const sent = () => {
@@ -174,9 +153,9 @@ function FrameBody(props: ResultFrameProps) {
     void onChanged()
   }
   // The task can be past this result, so the list is read again, as after the other actions.
-  const refused = (reason: string, stale: boolean) => {
-    setRefusal(reason)
-    if (stale) onStale(reason)
+  const refused = (answer: string, stale: boolean) => {
+    setReason(answer)
+    if (stale) refusal.refused(answer)
     void onChanged()
   }
   return <>
@@ -185,7 +164,7 @@ function FrameBody(props: ResultFrameProps) {
     <div className={cn('mt-3', !offline && formHeight(row.run.status === 'failed'))}>
       {offline ? <p className="mb-2 text-xs text-muted-foreground">{row.hostLabel ?? 'The host of this task'} is offline. You can act on this result when it is connected.</p> : null}
       {run ? <ContinueForm run={run} address={address} draft={store} action={row.run.status === 'failed' ? 'Retry' : 'Send'} offline={offline}
-        onText={() => setRefusal(undefined)} onSend={store.hold} onSent={sent} onRefused={refused} />
+        onText={() => setReason(undefined)} onSend={store.hold} onSent={sent} onRefused={refused} />
         : failed ? <p role="alert" className="flex flex-wrap items-center gap-2 text-xs">Could not load task details. <Button size="sm" variant="outline" onClick={reload}>Reload details</Button></p>
         : offline ? null : <p role="status" className="text-xs text-muted-foreground">Loading task details…</p>}
     </div>
