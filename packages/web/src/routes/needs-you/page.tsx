@@ -64,6 +64,8 @@ export function ProjectNeedsYouRoute() {
 }
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
+  // Every project was read: the page is incomplete for a reason that the shell shows.
+  if (unread?.length === 0) return null
   return <div role="alert" className="flex max-w-[var(--measure)] flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
     <span>{unread ? `Could not read ${unread.length} ${unread.length === 1 ? 'project' : 'projects'}: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
     <Button variant="outline" onClick={refresh}>Retry</Button>
@@ -102,7 +104,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
       header={header}
     >
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
-        {unread.length > 0 ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
+        {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <TowerDuplicates.Provider value={duplicateTitles(projects)}>
           <DecisionQueue items={items} workspace={workspace} refresh={refresh}
             projects={projects} wide={page.width >= 1100} complete={complete} />

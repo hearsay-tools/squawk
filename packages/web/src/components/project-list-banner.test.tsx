@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -44,7 +44,7 @@ beforeEach(() => {
   api = installApiRoutes([
     { path: '/api/v1/projects', respond: () => list() },
     { path: '/api/v1/workspace/config', respond: () => jsonResponse(WORKSPACE_CONFIG) },
-    { path: /^\/api\/v1\/p\/[^/]+\/run-summaries/, respond: () => jsonResponse([]) },
+    { path: /^\/api\/v1(\/p\/[^/]+)?\/run-summaries/, respond: () => jsonResponse([]) },
     { path: /^\/api\/v1\/p\/[^/]+\/github\?/, respond: () => jsonResponse(GITHUB) },
   ], { unmatched: pendingResponse })
 })
@@ -150,6 +150,22 @@ it('counts the tasks of the repository in the GitHub filters after Retry, withou
   fireEvent.click(button())
   await waitFor(() => expect(count()).toBe('1'))
   expect(intake()).not.toBeNull()
+})
+
+it.each([
+  ['needs-you', '/api/v1/workspace/config', 'Could not load decisions.', 'Retry'],
+  ['github', /^\/api\/v1\/p\/shop\/run-summaries/, 'Could not read the tasks of this project.', 'Retry reading tasks'],
+] as const)('keeps the other read error on /p/shop/%s, with its own Retry that does not read the list', async (page, failing, text, name) => {
+  const other = vi.fn(() => refused())
+  api.prepend({ path: failing, respond: other })
+  open(`/p/shop/${page}`)
+  const notice = (await screen.findByText(text)).parentElement!
+  expect(banner()!.contains(notice)).toBe(false)
+  const reads = other.mock.calls.length
+  fireEvent.click(within(notice).getByRole('button', { name }))
+  await waitFor(() => expect(other).toHaveBeenCalledTimes(reads + 1))
+  expect(list).toHaveBeenCalledTimes(1)
+  expect(button().textContent).toBe('Retry')
 })
 
 it('keeps the notice and reads nothing when the user opens another project', async () => {
