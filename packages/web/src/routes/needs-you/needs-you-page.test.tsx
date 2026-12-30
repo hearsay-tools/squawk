@@ -568,8 +568,9 @@ describe('Tower scope', () => {
   })
 
   it.each(['/p/one', ''])('opens all and only the members of a group under %s/working', prefix => {
-    const runs = Array.from({ length: 20 }, (_, i) => runningTask(i))
-    live(match(runs))
+    // More tasks than the Land ring can show apart.
+    const runs = Array.from({ length: 30 }, (_, i) => runningTask(i))
+    live(project({ projectId: 'one', tasks: runs.map(item => run({ runId: item.id, status: item.status, stage: 'deliver' })) }))
     render(<MemoryRouter initialEntries={[`${prefix}/needs-you`]}>
       <Location />
       <Routes>
@@ -577,7 +578,7 @@ describe('Tower scope', () => {
         <Route path={`${prefix}/working`} element={<p>List</p>} />
       </Routes>
     </MemoryRouter>)
-    expectInFlight(20, 0)
+    expectInFlight(30, 0)
     const buttons = screen.getAllByRole('button', { name: /tasks: Task/ })
     const members = (button: HTMLElement) => Array.from(button.getAttribute('aria-label')!.matchAll(/Task (\d+) ·/g), m => `one/run-${m[1]}`)
     expect(buttons.flatMap(members).sort()).toEqual(runs.map(r => `one/${r.id}`).sort())
