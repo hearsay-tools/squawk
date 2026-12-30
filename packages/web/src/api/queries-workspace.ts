@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
@@ -523,6 +523,36 @@ async function readRepoName(scope: string, refresh: boolean, signal?: AbortSigna
   if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
   return { repo, sync }
 }
+type RepoName = Awaited<ReturnType<typeof readRepoName>>
+
+/** Longer than the server gives one GitHub command (30 s), so its own reason normally comes first. */
+const REPO_NAME_RETRY_TIMEOUT_MS = 45_000
+
+/** A person's Retry. It ends in every case: at once while offline, else within the timeout. */
+async function retryRepoName(scope: string): Promise<RepoName> {
+  if (!onlineManager.isOnline()) throw new Error('Offline.')
+  const deadline = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Raced, because the abort alone does not end a read that ignores it.
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const cause = new DOMException('The repository name read timed out', 'TimeoutError')
+      deadline.abort(cause)
+      reject(cause)
+    }, REPO_NAME_RETRY_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([readRepoName(scope, true, deadline.signal), expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The name from the newer list. While a Retry runs, the server answers other reads from the list it saved before. */
+function newerRepoName(held: RepoName | undefined, next: RepoName): RepoName {
+  // A missing or invalid time is NaN, which is never older.
+  return Date.parse(next.sync?.syncedAt ?? '') < Date.parse(held?.sync?.syncedAt ?? '') ? held! : next
+}
 
 /**
  * The repository of the project on screen, under every name a link of `run` can carry
@@ -543,11 +573,15 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     queryFn: ({ signal }) => readRepoName(scope, false, signal),
     retry: false,
     refetchInterval: githubPoll,
+    // Runs for every write to this key, so also for the answer of a Retry.
+    structuralSharing: (held, next) => newerRepoName(held as RepoName | undefined, next as RepoName),
   })
   // A person's Retry is a request of its own, the only one that passes the server's cache and failure
-  // pause. It carries its target, so one that waits offline cannot act for another project or read.
+  // pause. It carries its target, so it cannot act for another project or read.
   const retry = useMutation({
-    mutationFn: (target: { base: string; scope: string }) => readRepoName(target.scope, true),
+    // Never paused: on reconnect, reads that waited resume only after every paused mutation ends.
+    networkMode: 'always',
+    mutationFn: (target: { base: string; scope: string }) => retryRepoName(target.scope),
     onSuccess: (data, target) => queryClient.setQueryData(queryKeys.githubRepoName(target.base, target.scope), data),
   })
   const retrying = retry.isPending && retry.variables.scope === scope && retry.variables.base === base

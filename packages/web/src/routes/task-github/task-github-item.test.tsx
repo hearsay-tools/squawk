@@ -1,10 +1,12 @@
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { BesideProjectScope } from '@/api/project-scope-context'
+import { useTaskRepoBase } from '@/api/queries-workspace'
 import { createQueryClient } from '@/api/query-client'
 import type { GithubItem, ProjectsResponse, RunRecord } from '@open-mercato/cezar-api-client'
 import { AppearanceProvider } from '@/components/appearance-provider'
@@ -346,33 +348,135 @@ describe('TaskGithubItemRoute', () => {
       expect(nameRequests().map((path) => path.includes('refresh=1'))).toEqual([false, true, false, false, false])
     })
 
-    it('keeps a Retry that waits offline with the project it was pressed in', async () => {
-      const answers: Array<[path: string, answer: (response: Response) => void]> = []
-      list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
-      renderAt('/p/other/tasks/r1/pr/5')
-      await screen.findByRole('button', { name: 'Retry' })
-      list = (path) => new Promise((resolve) => { answers.push([path, resolve]) })
-      onlineManager.setOnline(false)
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-      await waitFor(() => expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(true))
-      fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
-      await waitFor(() => expect(screen.getByTestId('location').dataset.pathname).toBe('/p/third/tasks/r1/pr/5'))
-      expect(answers).toEqual([])
+    describe('Retry', () => {
+      // Only their order matters.
+      const [OLD_LIST, NEW_LIST] = [1, 2].map((ms) => new Date(ms).toISOString())
+      const at = (repo: string, sync: object) => json({ available: true, repo, issues: [], prs: [], sync })
+      const retryButton = () => screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement
+      let requests: Array<{ path: string; answer: (response: Response) => void }>
+      const requestOf = (project: string, forced: boolean) =>
+        requests.find(({ path }) => path.includes(`/p/${project}/`) && path.includes('refresh=1') === forced)
+      /** The name cannot be read at first; every request after that waits for the test. */
+      const renderUnavailable = async () => {
+        requests = []
+        list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
+        const client = renderAt('/p/other/tasks/r1/pr/5')
+        await screen.findByText('gh auth token expired')
+        list = (path) => new Promise((answer) => { requests.push({ path, answer }) })
+        return client
+      }
+      function SecondObserver() {
+        const { repoBase } = useTaskRepoBase(run as RunRecord)
+        return <output data-testid="second">{JSON.stringify(repoBase)}</output>
+      }
 
-      onlineManager.setOnline(true)
-      // The client finishes a waiting mutation before it resumes the reads that waited.
-      await waitFor(() => expect(answers).toHaveLength(1))
-      expect(answers[0]![0]).toMatch(/\/p\/other\/.*refresh=1/)
-      answers[0]![1](named('hearsay-tools/squawk'))
-      await waitFor(() => expect(answers).toHaveLength(2))
-      expect(answers[1]![0]).toContain('/p/third/')
-      expect(answers[1]![0]).not.toContain('refresh=1')
-      answers[1]![1](named('hearsay-tools/cezarion'))
-      expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+      it.each([
+        ['an older list still refreshing', { status: 'refreshing', syncedAt: OLD_LIST, pollAfterMs: 60_000 }],
+        ['an older list marked stale', { status: 'stale', syncedAt: OLD_LIST, error: 'GitHub did not answer' }],
+        ['an older list marked fresh', { status: 'fresh', syncedAt: OLD_LIST }],
+      ])('keeps the tab it opened when a read of a second observer brings %s later', async (_case, late) => {
+        const client = await renderUnavailable()
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(requestOf('other', true)).toBeDefined())
+        // Both start a normal read while Retry runs: the second observer, then a login change.
+        render(
+          <QueryClientProvider client={client}>
+            <BesideProjectScope projectId="other"><SecondObserver /></BesideProjectScope>
+          </QueryClientProvider>,
+        )
+        void client.invalidateQueries({ queryKey: ['other', 'github'] })
+        await waitFor(() => expect(requestOf('other', false)).toBeDefined())
 
-      fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
-      await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
-      expect(answers).toHaveLength(2)
+        requestOf('other', true)!.answer(at('hearsay-tools/squawk', { status: 'fresh', syncedAt: NEW_LIST }))
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        const lost: string[] = []
+        const observer = new MutationObserver(() => {
+          if (inRoute('[data-slot="gh-detail-inner"]') === null) lost.push(document.body.textContent)
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+        for (const { path, answer } of requests) if (!path.includes('refresh=1')) answer(at('hearsay-tools/cezarion', late))
+        await waitFor(() => expect(client.isFetching({ queryKey: ['other', 'github', 'repo-name'] })).toBe(0))
+        observer.disconnect()
+
+        expect(lost).toEqual([])
+        expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull()
+        expect((await tabRow()).getByRole('link', { name: 'Pull request #5' })).toBeTruthy()
+        expect(screen.getByTestId('second').textContent).toContain('hearsay-tools/squawk')
+      })
+
+      it.each([
+        ['the same time', { status: 'fresh', syncedAt: NEW_LIST }],
+        ['no time', { status: 'fresh' }],
+      ])('is replaced by a later answer with %s', async (_case, sync) => {
+        const client = await renderUnavailable()
+        list = () => at('hearsay-tools/squawk', { status: 'fresh', syncedAt: NEW_LIST })
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        list = () => at('hearsay-tools/cezarion', sync)
+        void client.invalidateQueries({ queryKey: ['other', 'github', 'repo-name'] })
+        expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+      })
+
+      it('fails at once offline, sends nothing later and does not hold back other reads', async () => {
+        const client = await renderUnavailable()
+        onlineManager.setOnline(false)
+        const other = vi.fn(async () => 'read')
+        const unrelated = new QueryObserver(client, { queryKey: ['unrelated'], queryFn: other })
+        const unsubscribe = unrelated.subscribe(() => {})
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(client.getMutationCache().getAll().at(-1)?.state.status).toBe('error'))
+        await waitFor(() => expect(retryButton().disabled).toBe(false))
+        expect(screen.getByText('gh auth token expired')).toBeTruthy()
+        expect(requests).toEqual([])
+        expect(other).not.toHaveBeenCalled()
+
+        onlineManager.setOnline(true)
+        await waitFor(() => expect(unrelated.getCurrentResult().data).toBe('read'))
+        unsubscribe()
+        expect(requestOf('other', true)).toBeUndefined()
+        await waitFor(() => expect(retryButton().disabled).toBe(false))
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(requestOf('other', true)).toBeDefined())
+      })
+
+      it('ends a read that hangs, without holding back other reads after a reconnect', async () => {
+        const client = await renderUnavailable()
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          fireEvent.click(retryButton())
+          await waitFor(() => expect(requestOf('other', true)).toBeDefined())
+          expect(retryButton().disabled).toBe(true)
+          onlineManager.setOnline(false)
+          const unrelated = new QueryObserver(client, { queryKey: ['unrelated'], queryFn: async () => 'read' })
+          const unsubscribe = unrelated.subscribe(() => {})
+          onlineManager.setOnline(true)
+          await waitFor(() => expect(unrelated.getCurrentResult().data).toBe('read'))
+          unsubscribe()
+          expect(client.isMutating()).toBe(1)
+
+          await vi.advanceTimersByTimeAsync(45_000)
+          expect(client.isMutating()).toBe(0)
+          await waitFor(() => expect(retryButton().disabled).toBe(false))
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('stays with the project it was pressed in', async () => {
+        await renderUnavailable()
+        fireEvent.click(retryButton())
+        await waitFor(() => expect(requestOf('other', true)).toBeDefined())
+        fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+        await waitFor(() => expect(requestOf('third', false)).toBeDefined())
+        expect(requestOf('third', true)).toBeUndefined()
+        requestOf('other', true)!.answer(named('hearsay-tools/squawk'))
+        requestOf('third', false)!.answer(named('hearsay-tools/cezarion'))
+        expect(await screen.findByText('#5 is not linked to this task')).toBeTruthy()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        expect(requests.filter(({ path }) => path.includes('refresh=1'))).toHaveLength(1)
+      })
     })
 
     it('refuses a link of another repository once the name is confirmed', async () => {
