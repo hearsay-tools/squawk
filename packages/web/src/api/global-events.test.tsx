@@ -304,11 +304,11 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   it('reads again when the event arrives during the first read', async () => {
     const { source, reads, answer, showsBranch } = mountProject()
     attach(source)
-    await waitFor(() => expect(reads).toHaveLength(1))
+    await waitFor(() => expect(reads).toHaveLength(2)) // the page load and the first attachment
     source.emit('project-updated', JSON.stringify({ id: 'web' }))
-    await waitFor(() => expect(reads).toHaveLength(2))
-    await answer(0, waiting)
-    await showsBranch()
+    await waitFor(() => expect(reads).toHaveLength(3))
+    await answer(1, waiting)
+    await showsBranch(2)
   })
 
   it.each(['before', 'after'])('reads again when the event was sent to nobody, and the first read lands %s the stream attaches', async (order) => {
@@ -319,12 +319,20 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
     await showsBranch()
   })
 
-  it('reads the registry once when its first answer is complete', async () => {
+  it('reads a complete registry once more at the first attachment, and no more after a reconnect than the reconnect itself', async () => {
     const { source, reads, text, answer } = mountProject()
-    attach(source)
     await answer(0, arrived)
-    await waitFor(() => expect(text('detail')).toBe('feature/late'))
-    expect(reads).toHaveLength(1)
+    attach(source)
+    await waitFor(() => expect(reads).toHaveLength(2))
+    await answer(1, arrived)
+    expect(text('detail')).toBe('feature/late')
+    source.drop()
+    attach(source)
+    await waitFor(() => expect(reads).toHaveLength(3))
+    await answer(2, arrived)
+    source.emit('ping', '')
+    await act(async () => {})
+    expect(reads).toHaveLength(3)
   })
 })
 
