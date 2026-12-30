@@ -470,11 +470,10 @@ describe('stagePluginSource: prebuilt git', () => {
   });
 
   /**
-   * Another process deletes entries of `.git/` while Squawk removes it. The staging runs in its own
-   * process, so the test can stop it inside the removal, delete every entry it still has to visit,
-   * and let it go on.
+   * Stage in a child process, stop it inside the removal of `.git/`, delete every entry it still has
+   * to visit, and let it go on. Returns how many entries that deleted, and what the package holds.
    */
-  it.skipIf(process.platform === 'win32')('removes all of .git/ while another process deletes entries in it', async () => {
+  async function stageWithConcurrentDeletion() {
     const stage = newStage();
     const objects = join(stage, 'package', '.git', 'objects');
     // The stand-in for git makes the tree. The removal follows its last answer.
@@ -508,10 +507,18 @@ describe('stagePluginSource: prebuilt git', () => {
     const deadline = performance.now() + 20_000;
     while (!removalStarted() && performance.now() < deadline);
     staging.kill('SIGSTOP');
-    for (const name of existsSync(objects) ? readdirSync(objects) : []) rmSync(join(objects, name), { force: true });
+    const remaining = existsSync(objects) ? readdirSync(objects) : [];
+    for (const name of remaining) rmSync(join(objects, name), { force: true });
     staging.kill('SIGCONT');
     expect(await closed).toEqual([0, null]);
-    expect(listing(join(stage, 'package'))).toEqual([]);
+    return { deleted: remaining.length, left: listing(join(stage, 'package')) };
+  }
+
+  it.skipIf(process.platform === 'win32')('removes all of .git/ while another process deletes entries in it', async () => {
+    let staged = await stageWithConcurrentDeletion();
+    // A removal that ended before the child was stopped had no concurrent deletion, so it proves nothing.
+    while (staged.deleted === 0) staged = await stageWithConcurrentDeletion();
+    expect(staged.left).toEqual([]);
   });
 
   /** Hooks that write a marker, named by a user config file, `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. */
