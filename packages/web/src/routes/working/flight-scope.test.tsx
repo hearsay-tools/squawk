@@ -77,12 +77,11 @@ it('reveals details on hover or focus without selecting, and activates only the 
   expect(onActivate).toHaveBeenCalledExactlyOnceWith(['a'])
 })
 
-it('frames the selected member’s group, names every member and activates in row order', () => {
+it('names every member of a group and activates in row order', () => {
   const onActivate = vi.fn()
-  render(<FlightScope layout={joined([...group, wait])} onActivate={onActivate} selectedKey="g2" />)
-  const badge = screen.getByRole('button', { current: true })
-  expect(badge.textContent).toContain('5')
-  expect(screen.getByText('Route 2')).toBeTruthy()
+  render(<FlightScope layout={joined([...group, wait])} onActivate={onActivate} />)
+  const badge = screen.getByRole('button', { name: /5 tasks/ })
+  expect(badge.textContent).toBe('5')
   for (const member of group) expect(badge.getAttribute('aria-label')).toContain(member.title)
   expect(screen.getAllByRole('button')[0]).toBe(badge)
   fireEvent.click(badge)
@@ -153,19 +152,6 @@ it('clears the row highlight when the dial unmounts and does not invent an outpu
   expect(onHover).toHaveBeenLastCalledWith(null)
 })
 
-it('keeps the selected title with its key when a stage and the Tab order change', () => {
-  const draw = (tasks: DialTask[]) => <FlightScope layout={layout(tasks)} onActivate={vi.fn()} selectedKey="a" />
-  const view = render(draw([run, wait]))
-  const selected = screen.getByRole('button', { current: true })
-  expect(screen.getAllByRole('button')[1]).toBe(selected)
-  view.rerender(draw([wait, { ...run, order: 0, stage: 'verify' }]))
-  expect(screen.getAllByRole('button')[0]).toBe(selected)
-  expect(screen.getByRole('button', { current: true, name: /Update map.*Verify/ })).toBe(selected)
-  expect(selected.textContent).toBe('Update map')
-  view.rerender(draw([wait]))
-  expect(screen.queryByRole('button', { current: true })).toBeNull()
-})
-
 it('lists the first five group members in row order and counts the rest without worker decorations', () => {
   const more = [0, 1].map(i => ({ ...group[0]!, key: `extra${i}`, order: i + 5, title: `Extra ${i}` }))
   render(<FlightScope layout={joined([...more, ...group])} onActivate={vi.fn()} />)
@@ -191,23 +177,6 @@ it('omits worker points when all sides are occupied but keeps the count in the h
   expect(screen.getByRole('tooltip').textContent).toContain('2 workers')
 })
 
-it('keeps the selection frame but drops the caption below 60 px, then restores it when space returns', () => {
-  const crowded = layout([run])
-  const mark = crowded.marks[0]!
-  for (const x of [-35, 35]) {
-    for (const y of [-35, -5, 25, 55, 85]) {
-      const neighbour = { ...wait, key: `${x}/${y}` }
-      crowded.marks.push({ ...mark, x, y, members: [neighbour] })
-    }
-  }
-  Object.assign(mark, { x: 0, y: 50 })
-  const view = render(<FlightScope layout={crowded} selectedKey="a" onActivate={vi.fn()} />)
-  const selected = screen.getByRole('button', { current: true, name: /Update map/ })
-  expect(selected.querySelector('.flight-caption')).toBeNull()
-  view.rerender(<FlightScope layout={layout([run])} selectedKey="a" onActivate={vi.fn()} />)
-  expect(selected.textContent).toBe('Update map')
-})
-
 it('shows the silent time of a running task from ten minutes, never of a holding one', () => {
   const quiet = (id: string, minutes: number, status: 'running' | 'waiting' = 'running') => {
     const summary = toRunSummary(makeRunRecord({ id, title: `Task ${id}`, status }))
@@ -221,15 +190,4 @@ it('shows the silent time of a running task from ten minutes, never of a holding
   const times = [...document.querySelectorAll('[data-slot="silent-time"]')]
   expect(times.map(time => [time.closest('button')!.getAttribute('aria-label')!.split(' · ')[0], time.textContent]))
     .toEqual([['Task ten', '10m']])
-})
-
-it('draws the line to a moved title inside the button, so both move with the dot', () => {
-  const beside = layout([run])
-  const mark = beside.marks[0]!
-  Object.assign(mark, { x: 0, y: -60 })
-  for (const x of [-25, 25]) beside.marks.push({ ...mark, x, members: [{ ...wait, key: `${x}` }] })
-  render(<FlightScope layout={beside} selectedKey="a" onActivate={vi.fn()} />)
-  const selected = screen.getByRole('button', { current: true })
-  expect(document.querySelectorAll('.flight-leader line')).toHaveLength(1)
-  expect(selected.querySelector('.flight-leader line')?.getAttribute('transform')).toMatch(/^translate\(-?0 60\)$/)
 })

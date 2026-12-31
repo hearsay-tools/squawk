@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEffect } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it } from 'vitest'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -24,6 +25,8 @@ const [a, b] = flightRows(projectFlights('p', [summary, { ...summary, id: 'two',
 
 function Panel({ rows, uncertain, from = source }: { rows: FlightRow[]; uncertain: boolean; from?: typeof source }) {
   const selection = useFlightSelection(rows, rows, true)
+  // A click in the list opens the lock.
+  useEffect(() => { selection.select?.(rows[0]!) }, [])
   const other = project({ projectId: 'other', requests: [{ ...ask, text: 'Wrong project' }] })
   return <FlightLock now={NOW} projects={[other, from]} selection={selection} uncertain={uncertain} />
 }
@@ -55,15 +58,10 @@ it('counts a large family by state, tells a worker that needs a person apart and
   expect(screen.getByText(/\+2 more/)).toBeTruthy()
 })
 
-it.each(['pointer', 'focus'])('follows the first row until %s pins it, then distinguishes missing data from departure', action => {
-  const view = render(draw([]))
-  expect(screen.queryByRole('region')).toBeNull()
+it('keeps its task through a new order, and tells missing data from departure until it is closed', () => {
+  const view = render(draw([a, b]))
   view.rerender(draw([b, a]))
-  expect(screen.getByRole('heading', { name: 'Print labels' })).toBeTruthy()
-  view.rerender(draw([a, b]))
-  if (action === 'pointer') fireEvent.pointerDown(screen.getByText('Update map'))
-  else fireEvent.focus(screen.getByRole('link', { name: 'Open thread' }))
-  view.rerender(draw([b, a]))
+  expect(screen.getByRole('heading', { name: 'Update map' })).toBeTruthy()
   expect(screen.getByText('Third')).toBeTruthy()
   view.rerender(draw([], true))
   expect(screen.getByRole('status').textContent).toContain('Could not confirm')
@@ -72,6 +70,8 @@ it.each(['pointer', 'focus'])('follows the first row until %s pins it, then dist
   expect(screen.getByText('Update map')).toBeTruthy()
   expect(screen.queryByText('Third')).toBeNull()
   expect(screen.getByRole('link', { name: 'Open thread' }).getAttribute('href')).toBe('/p/p/tasks/one')
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('region')).toBeNull()
 })
 
 it('shows time alone for reasoning, Starting before output, and a short wait without output for a queue', () => {

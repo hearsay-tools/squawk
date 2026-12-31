@@ -138,7 +138,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   return <>
     {grouped && <GroupChip group={group} count={count} />}
     <div className={wide ? 'flex min-h-0 flex-1 gap-6' : 'flex items-start gap-6'}>
-      <div className={wide ? 'min-w-0 flex-1 overflow-y-auto' : 'min-w-0 flex-1'}>
+      <div ref={selection.list} tabIndex={-1} onKeyDown={selection.onKeyDown} className={`min-w-0 flex-1 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring ${wide ? 'overflow-y-auto' : ''}`}>
         {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
         {!rows.length && showEmpty &&
           <Empty {...props} filtered={grouped || props.filtered} />}
@@ -149,16 +149,19 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   </>
 }
 
+/** The selected task takes the place of the dial until the user closes it. */
 function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
   const { group, data: { snapshot, dial } } = props
   const navigate = useNavigate()
-  if (!dial && !selection.pin && !selection.current) return null
-  const uncertain = Boolean(selection.pin && !projectKnown(props, selection.pin.projectId))
+  if (selection.pin) return <aside className="flight-side" aria-label="Lock">
+    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+  </aside>
+  if (!dial) return null
   const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
-  const layout = dial ? flightLayout(rows, needsYou.map(row => flightRow(row, now)), now, 400) : undefined
-  const plotted = layout?.marks.flatMap(mark => mark.members) ?? []
+  const layout = flightLayout(rows, needsYou.map(row => flightRow(row, now)), now, 400)
+  const plotted = layout.marks.flatMap(mark => mark.members)
   const others = plotted.filter(task => !task.needsYou)
   const holding = others.filter(task => task.holding).length
   function activate(keys: string[]) {
@@ -168,12 +171,8 @@ function FlightSide({ props, rows, now, selection }: {
     else if (keys.length > 1) group.show(keys)
     else selection.activate(keys)
   }
-  return <aside className="flight-side" aria-label="Scope and lock">
-    {layout && <>
-      <FlightScope layout={layout} selectedKey={selection.selectedKey}
-        hoveredKey={selection.hover} onHover={selection.setHover} onActivate={activate} />
-      <FlightLegend slot="flight-legend" needsYou={plotted.length - others.length} running={others.length - holding} holding={holding} tasks={plotted} />
-    </>}
-    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={uncertain} />
+  return <aside className="flight-side" aria-label="Scope">
+    <FlightScope layout={layout} hoveredKey={selection.hover} onHover={selection.setHover} onActivate={activate} />
+    <FlightLegend slot="flight-legend" needsYou={plotted.length - others.length} running={others.length - holding} holding={holding} tasks={plotted} />
   </aside>
 }

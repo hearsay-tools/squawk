@@ -18,8 +18,8 @@ Visual target: `flight` and `flight-30` in [`docs/mockups/cockpit-concepts/fable
 
 ## Done when
 
-- **Outcome:** In flight shows each running and holding task as one row with title, stage, last output and the time since it. From a page width of 1,100 px the scope and the lock panel stand beside the list. A task that changes its first file moves from Plan to Build during its turn, not at its end.
-- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and finds the same task marked on the scope and shown in the lock panel, and the reverse. One E2E sends a message from the lock panel and checks which task received it. Another confirms Stop and checks which task stopped. One test drives a task through Plan, Build, Verify and Land. One test places 30 tasks of the measured mix and finds no overlap.
+- **Outcome:** In flight shows each running and holding task as one row with title, stage, last output and the time since it. From a page width of 1,100 px the scope stands beside the list, and the lock panel takes its place while a task is selected. A task that changes its first file moves from Plan to Build during its turn, not at its end.
+- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: 9 tasks; 30 tasks; no task. One E2E selects a row and a dot, finds each task in the lock panel in place of the scope, and closes the panel with Escape. One E2E sends a message from the lock panel and checks which task received it. Another confirms Stop and checks which task stopped. One test drives a task through Plan, Build, Verify and Land. One test places 30 tasks of the measured mix and finds no overlap.
 - **Failure:** A project that could not be read is named, and the page never says that nothing works. With no live data the list stays, and says that stages and last outputs are missing.
 
 ## Evidence
@@ -69,13 +69,13 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 - **The distance is the stage.** Four rings go from the edge to the centre: Plan, Build, Verify, Land. A task moves inward as its stage advances, and outward when its stage goes back. The name of each ring stands on it at the bottom, and Land stands at the centre. The surface gets stronger toward the centre.
 - **No stage:** when a task has no stage, a dashed ring outside Plan holds it, with the name "No stage". Without such a task the ring and its name are absent, and the other rings keep their size.
 - **Running is a solid dot and holding a hollow one**, on the same ring. A legend under the dial, on Tower and In flight, names both marks with their counts.
-- **A task that needs the user is an amber diamond** on the ring of its stage, on Tower and In flight. It is on the scope also when it is not in flight; the list and the heading do not change. While there is a diamond, the other marks are at 35% opacity, except the selected one and one with hover or focus. The legend starts with "Needs you" and its count. A task in flight that also needs the user is one diamond and counts only there. A diamond shows no silent time and no worker points. Search, filters and a group narrow the diamonds too. Tasks of other hosts have none.
+- **A task that needs the user is an amber diamond** on the ring of its stage, on Tower and In flight. It is on the scope also when it is not in flight; the list and the heading do not change. While there is a diamond, the other marks are at 35% opacity, except one with hover or focus. The legend starts with "Needs you" and its count. A task in flight that also needs the user is one diamond and counts only there. A diamond shows no silent time and no worker points. Search, filters and a group narrow the diamonds too. Tasks of other hosts have none.
 - **A click on a diamond opens the thread.** A diamond that joins with other marks becomes one larger diamond. Its number counts only the tasks that need the user, and its hint lists the tasks as in other groups. A click opens its first task that needs the user.
 - **Silent tasks:** a running task with no output for ten minutes or more shows that time in bold beside its dot, as in the list (§4). The legend explains it while the dial has such a task. If no side of the dot has room, the time stays in the hint only.
 - **The direction from the centre has no meaning.** It comes from the task address, so a task keeps its direction from Plan to Land. Tasks on one ring move aside only to keep a gap between them and from the name of the ring.
 - Use the local rows that have live data after search and filters. The order of the rows does not change the picture.
 - **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Diamonds are 14 px and 28 px from corner to corner. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, 28 px for a numbered diamond, or 44 px on a coarse pointer.
-- A dot names the code, task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Frame the selected dot or its group and show the selected task's title. Omit the title if less than 60 px fits. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
+- A dot names the code, task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
 - A group filters the list to its members. Keep one `flight=project/run` parameter per member through reload and filter changes. The chip counts members still in flight, not search matches. Wait for the list and live data before giving a number or reporting no matches. The chip clears the group even if no member remains. **Clear filters** clears the group and search together.
 - Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group without a diamond opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
 - With no live data the scope is not drawn. Tower keeps the legend with its counts.
@@ -96,28 +96,28 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 
 ### 5. The lock
 
-- The panel under the scope shows the selected task: title, state and code; the stage bar with the start time; its last three outputs; rows of facts; a message field; **Open thread** and **Stop**.
+- The panel shows the selected task in place of the scope, so it needs no scroll past the scope: title, state and code; the stage bar with the start time; its last three outputs; rows of facts; a message field; **Open thread** and **Stop**.
 - The stage bar and the rows look as in the [thread](2026-12-28-thread-page.md): Waits, Workers with the count by state, Requests, Branch with its pull request, and Agent. A row without content is absent. A folded panel never lists single workers, and the unfolded list scrolls. It shows the first three open requests, at most two lines each, then how many more there are.
 - Until the record arrives the rows are lines without a chevron, from the data of the list. Then they are the rows of the thread, Subagents, Plan and Workflow included, and each unfolds in the panel. They start folded, and a section unfolded here is also unfolded beside the thread. The links and actions in a section use the project of the task, also on **All projects**.
-- Keep the scope and panel in view as the list scrolls. Scroll inside the column when it is taller than the available space. Showing a task here does not mark it read.
+- **Close** or `Escape` closes the panel. The scope returns, and the focus goes to the row of the task, or to the list when a filter hides that row. `Escape` works from the message field too, because the draft stays. It does not close the panel from another field, when it closes a menu or a dialog, or while a dictation runs.
+- Keep the scope or the panel in view as the list scrolls. Scroll inside the column when it is taller than the available space. Showing a task here does not mark it read.
 - Read the task after the selection rests. Until a matching record arrives, show the facts and **Open thread** without the field or **Stop**. If the read fails or returns another task, offer **Retry**. A change of state can reach the list and the record in either order. Keep the field and focus, use the last confirmed record as the thread does, and read again if the two still differ after a second.
 - Use the thread's rules to send, answer, finish or continue, including for a queued task. Each action uses the project and run of the displayed task, even on **All projects**.
 - Show **Stop** when the thread shows it. Ask first and keep the title and task address from when the question opened. A change of order, title or group never changes the target. Close the question if the selection changes, the task ends or the record cannot be read. Before writing, read the same task again and check that it can still stop. **Stop** in the thread remains immediate.
-- With no selection the first row of this host is shown. The first use of the panel, such as a click in the message field, selects that task. So a new order never changes the task under the user's hands. A selection stays when the order changes. When its task leaves the page, the panel says so and offers **Open thread**, until the user selects another row. A search or a filter that hides the selected row does not end the selection: the panel keeps the task.
-- With no task of this host on the page and no selection there is no panel. When the last task of the page was selected, the panel stays and says that the task left, as above.
+- With no selection there is no panel and the scope is shown. A selection stays when the order changes. When its task leaves the page, the panel says so and offers **Open thread**, until the user closes it or selects another row. A search or a filter that hides the selected row does not end the selection: the panel keeps the task.
 - The panel and thread share one draft per run ID, attachments included. Keep it when selection changes, the page narrows or the task leaves. Capture the address, text and attachments before sending. On success clear only the draft sent, never a later edit or another task's draft. On failure keep it.
 
 ### 6. Selection and keys
 
-- A click on a row or its dot selects it and reveals the row. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
+- A click on a row or its dot (not a diamond, §3) selects it, reveals the row and moves the focus to it. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
 - `↑` `↓` and `J` `K` select the next and the previous row; `Enter` opens the thread. They stop at either end and skip the tasks of other hosts, which `Tab` reaches (§4).
-- With no selection, or when the selected task has left, any move key starts at the first visible local row. If filters hide a selection, move from its place in the full order to the next or previous visible local row.
+- With no selection a move key goes on from the row with the focus. With no such row, or when the selected task has left, it starts at the first visible local row. If filters hide a selection, move from its place in the full order to the next or previous visible local row.
 - The arrow keys and `Enter` work while the focus is in the list. On a button or a link, `Enter` does what that control does.
 - Bare keys follow shell spec §9. Text in the message field is kept, so it does not stop `J` and `K`.
 
 ### 7. Below 1,100 px and on a phone
 
-The width of the page decides, not that of the window. The list stands alone, with no scope and no lock. A click anywhere on a row opens its thread. Narrowing the page clears selection. Widening it again shows the first local task without selecting it. On a narrow page the keys of §6 move the focus between the rows, and `Enter` opens the thread.
+The width of the page decides, not that of the window. The list stands alone, with no scope and no lock. A click anywhere on a row opens its thread. Narrowing the page clears selection. Widening it again shows the scope. On a narrow page the keys of §6 move the focus between the rows, and `Enter` opens the thread.
 
 ### 8. What leaves the page
 
@@ -187,6 +187,12 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | §3: "The distance is the time since the last output", with rings at 1, 5 and 15 minutes and holding tasks on the dashed outer ring | Replaced on 2026-12-30 by the stage rings, the hollow dot for holding and the silent time (F1). |
 | §3: the server clock, and running and holding tasks spaced separately in start order, with ties broken by task address | Replaced on 2026-12-30: running and holding tasks share the ring, and the direction comes from the task address. The dial places no task by time. The rule for local rows with live data stays. |
 | §5: the panel shows the stage as text, its workers with their state, and all open requests to and from it | Replaced on 2026-12-30 by the stage bar and the rows of facts that unfold in the panel. A folded panel shows the count of workers and the first three open requests. |
+| §3: the frame and the title of the selected task on the scope | Dropped on 2026-12-31: the scope is not drawn while a task is selected (F6). |
+| §5: the panel stands under the scope, and shows the first row with no selection | Replaced on 2026-12-31: the selected task takes the place of the scope, and closing it brings the scope back (F6). |
+| §5: there is no panel without a task of this host and a selection | Dropped on 2026-12-31: there is no panel without a selection (F6). |
+| §6: with no selection any move key starts at the first visible local row | Replaced on 2026-12-31: it goes on from the row with the focus, if there is one (F6). |
+| §7: widening the page shows the first local task without selecting it | Replaced on 2026-12-31: widening shows the scope (F6). |
+| Shell spec §3 and Plan: the lock is the panel under the scope | Changed there on 2026-12-31: it is in place of the scope (F6). |
 | [Tower spec](2026-12-25-tower-page.md) §5: the scope has no stage names before slice 4 | Replaced by §3. |
 | Shell spec §3: Scope and Lock are words for later slices | Part d puts both in the table of words in use. "Scope" is the picture of the tasks in flight and "Lock" is the selected task; "map" and "details" would each fit other things on the page. |
 | Shell spec §9: `J` and `K` do nothing on In flight; `↑`, `↓` and `Enter` serve a list of choices or a menu | Extended by §6 to the rows of In flight. |
@@ -208,3 +214,4 @@ The owner approved these, and the table of differences from the drawing, on 2026
 | F3 | Changed files | Checked during the turn, only until the first one is found |
 | F4 | The live view of today | Leaves completely, with "Just now", grouping, tokens and cost |
 | F5 | The name of the last stage | Land, not Deliver, on every page. It has the meaning of "Not landed" on the Git page: the merge. The stored value and the value in reports stay `deliver` (2026-12-30) |
+| F6 | The scope and the lock | One at a time in the same place. The owner chose it on 2026-12-31: on a laptop the scope pushed the task down, and nobody needs both at once |

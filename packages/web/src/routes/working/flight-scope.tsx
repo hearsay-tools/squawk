@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useState, type CSSProperties } from 'react'
 import { CodedTitle } from '@/components/squawk-code'
 import { stageName } from './flight-model'
 import type { ScopeLayout, ScopeMark, ScopeTask } from './scope-geometry'
-import { captionBox, silentTimes, workerPoints } from './scope-decorations'
+import { silentTimes, workerPoints } from './scope-decorations'
 import './flight-scope.css'
 
 export interface DialTask extends ScopeTask {
@@ -21,7 +21,6 @@ export interface DialTask extends ScopeTask {
 type Mark = ScopeMark<DialTask>
 interface ScopeProps {
   layout: ScopeLayout<DialTask>
-  selectedKey?: string | null
   hoveredKey?: string | null
   onHover?: (key: string | null) => void
   onActivate: (keys: string[]) => void
@@ -85,27 +84,6 @@ function position(mark: Mark): CSSProperties {
 
 const contains = (mark: Mark, key: string | null | undefined) => mark.members.some(task => task.key === key)
 
-function useDecorations(layout: ScopeProps['layout'], selectedKey: ScopeProps['selectedKey']) {
-  const mark = layout.marks.find(m => contains(m, selectedKey))
-  const task = mark?.members.find(t => t.key === selectedKey)
-  const titleRef = useRef<HTMLSpanElement>(null)
-  const [width, setWidth] = useState(Infinity)
-  const box = mark && captionBox(layout, mark, Math.max(60, width))
-  const caption = box && box.width >= 60 ? box : undefined
-  useLayoutEffect(() => {
-    const title = titleRef.current
-    if (!title) return
-    // The inline text keeps its natural width even if the outer span clips it.
-    const measure = () => {
-      if (titleRef.current === title) setWidth(Math.ceil(title.getBoundingClientRect().width) + 12)
-    }
-    measure()
-    void document.fonts?.ready.then(measure)
-  }, [task?.title, Boolean(caption)])
-  const times = silentTimes(layout, caption)
-  return { caption, titleRef, times, workers: workerPoints(layout, caption, times) }
-}
-
 function offset(x: number, y: number): CSSProperties {
   return { insetInlineStart: `calc(50% + ${x}px)`, insetBlockStart: `calc(50% + ${y}px)` }
 }
@@ -130,12 +108,13 @@ function Hint({ mark, member }: { mark: Mark; member: DialTask }) {
   </div>
 }
 
-export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActivate }: ScopeProps) {
+export function FlightScope({ layout, hoveredKey, onHover, onActivate }: ScopeProps) {
   const [focus, setFocus] = useState<string | null>(null)
   const [pointer, setPointer] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const marks = readingOrder(layout.marks)
-  const { caption, titleRef, times, workers } = useDecorations(layout, selectedKey)
+  const times = silentTimes(layout)
+  const workers = workerPoints(layout, times)
   const hover = marks.some(mark => contains(mark, pointer)) ? pointer : null
   const active = hover ?? focus
   const hint = marks.find(mark => contains(mark, active))
@@ -165,12 +144,11 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
       const { members } = mark
       // Keep the focused DOM button with its member, even when it joins or leaves a group.
       const key = focus !== null && contains(mark, focus) ? focus : members[0]!.key
-      const selected = members.find(task => task.key === selectedKey)
       const time = times.get(key)
       return <button
         type="button" className="flight-target" data-slot="flight-mark" key={key} style={position(mark)}
         data-state={markState(members)} data-highlighted={contains(mark, hoveredKey) || contains(mark, hover)}
-        aria-current={selected ? 'true' : undefined} aria-label={markLabel(members)}
+        aria-label={markLabel(members)}
         onFocus={() => {
           setFocus(key)
           setDismissed(false)
@@ -181,9 +159,6 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
         onMouseLeave={() => setPointer(null)}
         onClick={() => { setDismissed(true); onActivate(members.map(task => task.key)) }}
       >
-        {selected && caption?.line && <svg aria-hidden="true" className="flight-leader">
-          <line {...caption.line} transform={`translate(${-mark.x} ${-mark.y})`} />
-        </svg>}
         <span aria-hidden="true" className="flight-point">
           {members.length > 1 && badgeCount(members)}
         </span>
@@ -193,9 +168,6 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
         {workers.get(key)?.map(({ x, y }, i) => (
           <span key={i} data-slot="worker-point" aria-hidden="true" style={offset(x - mark.x, y - mark.y)} />
         ))}
-        {selected && caption && <span className="flight-caption" style={{
-          ...offset(caption.x - mark.x, caption.y - mark.y), inlineSize: caption.width,
-        }}><span ref={titleRef}>{selected.title}</span></span>}
       </button>
     })}
     {!dismissed && hint && member && <Hint mark={hint} member={member} />}

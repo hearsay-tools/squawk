@@ -223,7 +223,7 @@ function photograph(label: string, measure: () => void) {
 }
 
 function checkComposerInView() {
-  const side = '[aria-label="Scope and lock"]'
+  const side = '.flight-side'
   settleVisual(browser, side)
   browser.evaluate(`document.querySelector('${side}').scrollTop = document.querySelector('${side}').scrollHeight`)
   expect(waitForSettledSample(browser, `(() => {
@@ -321,8 +321,10 @@ describe('In flight', () => {
       expect(browser.evaluate(`document.querySelector('${parent} a').getAttribute('href')`)).toBe(`/p/${project}/tasks/${parentId}`)
       browser.click(`${parent} [data-slot="flight-stage"]`)
       if (width >= 1100) {
-        browser.waitForFunction(`document.querySelector('[data-slot="flight-mark"][aria-current="true"]')?.getAttribute('aria-label').includes('Parser coordinator')`)
-        expect(browser.text('[data-slot="flight-lock"]')).toContain('Parser coordinator')
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"]')?.textContent.includes('Parser coordinator')`)
+        expect(browser.count('[data-slot="flight-dial"]')).toBe(0)
+        browser.press('Escape')
+        browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"]') === null && document.querySelector('[data-slot="flight-dial"]') !== null`)
         browser.click('[data-slot="flight-mark"][aria-label*="Coordinate Spec"]')
         browser.waitForFunction(`document.querySelector('${row(timerId)}[aria-current="true"]') !== null`)
         expect(browser.text('[data-slot="flight-lock"]')).toContain('Coordinate Spec')
@@ -377,7 +379,7 @@ describe('In flight', () => {
           browser.evaluate(`window.draw(${size})`)
           browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === ${size}
             && Boolean(document.querySelector('[data-slot="flight-dial"]')) === ${width === 1440}
-            && Boolean(document.querySelector('[data-slot="flight-lock"] textarea')) === ${width === 1440 && size > 0}`)
+            && Boolean(document.querySelector('[data-slot="flight-lock"]')) === false`)
           if (size === 0) settleVisual(browser, '[data-slot="flight-empty"]')
           photograph(`flight-${size}-${width}`, () => {
             if (size > 0) checkLayout()
@@ -388,8 +390,9 @@ describe('In flight', () => {
       }
       browser.setViewport(1440, 800)
       browser.evaluate('window.draw(3)')
-      browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 3
-        && document.querySelector('[data-slot="flight-lock"] textarea')
+      browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-row"]').length === 3`)
+      browser.click('[data-slot="flight-row"]:has([aria-label="Running"]) [data-slot="flight-stage"]')
+      browser.waitForFunction(`document.querySelector('[data-slot="flight-lock"] textarea')
         && document.querySelector('[data-slot="flight-lock"]').textContent.includes('2 running, 4 done')`)
       photograph('flight-tall-lock', checkComposerInView)
 
@@ -398,7 +401,7 @@ describe('In flight', () => {
         && document.querySelector('[data-slot="flight-lock"] textarea') !== null`)
       settleVisual(browser, list)
       expect(browser.evaluate(`(() => {
-        const side = document.querySelector('[aria-label="Scope and lock"]');
+        const side = document.querySelector('.flight-side');
         const top = side.getBoundingClientRect().top;
         const last = [...document.querySelectorAll('[data-slot="flight-row"]')].at(-1);
         last.scrollIntoView({ block: 'end' });

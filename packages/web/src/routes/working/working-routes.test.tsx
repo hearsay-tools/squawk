@@ -700,7 +700,7 @@ describe('In flight scope and group address', () => {
       expect(screen.getByText('State')).toBeTruthy()
       expect(screen.queryByText('No matching tasks')).toBeNull()
       expect(lock.textContent).not.toMatch(/Requests|Last output|Workers|current stage/)
-      expect(document.querySelector('[data-slot="flight-stage"], [data-slot="flight-dial"]')).toBeNull()
+      expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
       expect(document.querySelector('[data-flight-key="alpha/a1"][aria-current="true"]')).toBeTruthy()
     }
     expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
@@ -708,6 +708,9 @@ describe('In flight scope and group address', () => {
     await screen.findByText('1 task of a group')
     expect(within(lock).getByText('Requests')).toBeTruthy()
     expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
+    expect(document.querySelector('[data-slot="flight-dial"]')).toBeNull()
+    fireEvent.click(within(lock).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Lock' })).toBeNull()
     expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
   })
 
