@@ -232,6 +232,23 @@ function checkComposerInView() {
 }
 
 describe('In flight', () => {
+  it('stops only the task named in the lock question', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(cmdLongId)} [data-slot="flight-stage"]`)
+    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
+    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
+    browser.click(stop)
+    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
+    expect(browser.text('[role="alertdialog"]')).toContain('375: coordinating TS fix for remote batch sizing')
+    await waitForStatus(base, cmdLongId, ['waiting'])
+    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
+    await waitForStatus(base, cmdLongId, ['cancelled'])
+    browser.waitForFunction(`!document.querySelector('${row(cmdLongId)}') && ${readyParent}`)
+    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
+  })
+
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/working`)
@@ -334,23 +351,6 @@ describe('In flight', () => {
     expect(await history.json()).toMatchObject({
       events: expect.arrayContaining([expect.objectContaining({ type: 'user-message', text: message })]),
     })
-  })
-
-  it('stops only the task named in the lock question', async () => {
-    browser.setViewport(1440, 900)
-    browser.goto(`${base}/p/${project}/working`)
-    browser.waitForFunction(readyParent)
-    browser.click(`${row(cmdLongId)} [data-slot="flight-stage"]`)
-    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
-    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
-    browser.click(stop)
-    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
-    expect(browser.text('[role="alertdialog"]')).toContain('375: coordinating TS fix for remote batch sizing')
-    await waitForStatus(base, cmdLongId, ['waiting'])
-    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
-    await waitForStatus(base, cmdLongId, ['cancelled'])
-    browser.waitForFunction(`!document.querySelector('${row(cmdLongId)}') && ${readyParent}`)
-    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
   })
 
   it('fits the measured 30-task mix with long project names in one line in both themes', async () => {
