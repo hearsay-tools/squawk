@@ -337,9 +337,11 @@ it('balances wide Tower gutters and gives the decision more room than the radar'
       && card.width > 2 * side.width && side.left > card.right;
   })()`)).toBe(true)
   // The tasks that need the user stand out from the running one.
-  const opacities = (state: string) => browser.evaluate(`[...document.querySelectorAll('[data-slot="flight-mark"][data-state="${state}"]')].map(el => getComputedStyle(el).opacity)`)
-  expect(opacities('needs-you')).toEqual(['1', '1', '1'])
-  expect(opacities('running')).toEqual(['0.35'])
+  const marks = browser.waitForValue<string[][]>(
+    `[...document.querySelectorAll('[data-slot="flight-mark"]')].map(el => [el.dataset.state, getComputedStyle(el).opacity])`,
+    value => value.length === 4,
+  )
+  expect(marks).toEqual([['needs-you', '1'], ['needs-you', '1'], ['needs-you', '1'], ['running', '0.35']])
 })
 
 async function openRadar(scope: 'project' | 'workspace', options: RadarFixtureOptions, width = 1440, height = 1000) {

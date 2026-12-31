@@ -146,6 +146,11 @@ function ScopedWorking() {
   )
 }
 
+function TaskThread() {
+  const { projectId, id } = useParams()
+  return <div>Task thread {projectId}/{id}</div>
+}
+
 function renderWorking(
   pathname = '/working',
   { health = BUNDLED_FEATURE_CAPABILITIES as 'pending' | object, client = createQueryClient(), zeroCount = false, shell = false, offline = false } = {},
@@ -155,7 +160,7 @@ function renderWorking(
     <Routes>
       <Route path="/working" element={<WorkspaceWorkingRoute />} />
       <Route path="/p/:projectId/working" element={<ScopedWorking />} />
-      <Route path="/p/:projectId/tasks/:id" element={<div>Task thread</div>} />
+      <Route path="/p/:projectId/tasks/:id" element={<TaskThread />} />
     </Routes>
   )
   const tree = (lost: boolean) => <ServerOfflineContext.Provider value={lost}>
@@ -630,7 +635,7 @@ describe('Workspace count lifecycle', () => {
     await waitFor(() => expect(screen.queryByText(/Live updates stopped/)).toBeNull())
     expectCounts(3)
     fireEvent.click(screen.getByText(A1.title))
-    await screen.findByText('Task thread')
+    await screen.findByText(/^Task thread/)
     expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('2')
   })
 })
@@ -810,7 +815,7 @@ describe('In flight scope and group address', () => {
     fireEvent.change(input, { target: { value: 'flaky' } })
     await waitFor(() => expect(mark()).not.toBeNull())
     fireEvent.click(mark()!)
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull())
+    expect(await screen.findByText('Task thread alpha/a2')).toBeTruthy()
   })
 
   it('narrows the list to a group of live tasks and restores the other rows', async () => {
