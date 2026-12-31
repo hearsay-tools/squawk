@@ -11,7 +11,7 @@ import type { RunClaimsTopic } from './run-claims-topic.ts';
 import type { RunDatabase, RunRow } from './run-database.ts';
 import type { PersistenceState, RunPersistenceTopic } from './run-persistence.ts';
 import type { RunPinHolder } from './run-pins.ts';
-import { rescopeRun } from './run-references.ts';
+import { REPOSITORY_NOT_READ, rescopeRun } from './run-references.ts';
 import { familyRootOf, isLiveRecord } from './run-row.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
@@ -43,6 +43,8 @@ export class RunColdReadsTopic {
   /** Rows whose `data` this store tried to decode and could not: left in the database untouched,
    *  and left out of the list rows from then on, as the cold reader leaves them out (run-index.ts). */
   readonly unreadable = new Set<string>();
+  /** Runs whose link was hidden from a reader because the project's remote was not read yet. */
+  readonly undecided = new Set<string>();
   constructor(private readonly state: ColdReadsState) {}
   private get db(): RunDatabase | null { return this.state.db(); }
   private get keepLive(): boolean { return this.state.keepLive(); }
@@ -133,7 +135,7 @@ export class RunColdReadsTopic {
       skipIssueAttributionHeal: this.db?.getMeta(`issue-attribution:${row.id}`) === rev,
     });
     loaded?.(run);
-    rescopeRun(run, this.referenceScope);
+    if (rescopeRun(run, this.referenceScope) && this.referenceScope === REPOSITORY_NOT_READ) this.undecided.add(run.id);
     return run;
   }
 

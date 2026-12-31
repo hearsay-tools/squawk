@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setRunStatus } from './run-store.testkit.ts';
+import { readPersistedRuns, readRevision, readStoredSummary, setRunStatus } from './run-store.testkit.ts';
+import { REPOSITORY_NOT_READ } from './run-references.ts';
 import { readRunIndexFromDisk } from './run-index.ts';
 import { RunStore, type RepoHandle, type RunRecord } from './store.ts';
 
@@ -186,5 +187,129 @@ describe('the task of an issue while a link is hidden (hearsay-tools/squawk#6283
       expect(taskOf(reopened)).toBeUndefined();
       expect(taskOf(reopened, 'acme/old')).toBeUndefined();
     });
+  });
+});
+
+describe('a link while the remote is not read (hearsay-tools/squawk#6283)', () => {
+  const both = `${pull('acme/new')} ${issue('acme/new')}`;
+  const NOT_READ = 'not read';
+  const known = { 'the remote name': REMOTE_ONLY, 'a confirmed name': OLD_ONLY } as const;
+  /** Open the store as a server does, and stop at `scope`. */
+  const boot = (scope: RepoHandle | null | typeof NOT_READ) => {
+    const store = start();
+    store.repoScope.expectRepoHandle();
+    if (scope !== NOT_READ) store.repoScope.setRepoHandle(scope, 1);
+    return store;
+  };
+  const published = (store: RunStore) => {
+    const seen: unknown[] = [];
+    store.lifecycle.subscribe({ 'run.updated': ({ run }) => { seen.push(links(run)); } });
+    return seen;
+  };
+  const stored = (id: string) => ({
+    record: readPersistedRuns(dir).find((run) => run.id === id).pendingReferences, row: JSON.parse(readStoredSummary(dir, id)!).pendingReferences,
+  });
+  const HIDDEN = { pr: { url: pull('acme/new') }, issue: { url: issue('acme/new'), seeded: true } };
+  const UNDECIDED = { pr: { ...HIDDEN.pr, unread: true }, issue: { ...HIDDEN.issue, unread: true } };
+  /** A `cold` record is settled before the answer, so nobody holds it when the answer comes. */
+  const save = (store: RunStore, id: string, kind: string) => { if (kind === 'cold') settle(store, id); else store.persistence.flush(); };
+
+  describe.each(['held', 'cold'])('%s record', (kind) => {
+    it.each(Object.entries(known))('keeps the decision of %s on disk, so a project without a repository does not show it', (_name, handle) => {
+      const id = report(boot(NOT_READ), both);
+      save(open[0]!, id, kind);
+      expect(stored(id)).toEqual({ record: UNDECIDED, row: UNDECIDED });
+      const store = boot(NOT_READ);
+      const seen = published(store);
+      store.repoScope.setRepoHandle(handle, 1);
+      expect(stored(id)).toEqual({ record: HIDDEN, row: HIDDEN });
+      expect(seen).toEqual([]);
+      const revision = () => readRevision(dir, id);
+      const decided = revision();
+      const later = boot(null);
+      expect(links(listed(later, id))).toEqual(NONE);
+      expect(links(later.getRun(id))).toEqual(NONE);
+      expect(links(boot(handle).getRun(id))).toEqual(NONE);
+      if (kind === 'cold') expect(revision()).toBe(decided);
+      expect(links(boot(RENAMED).getRun(id))).toEqual(linksOf('acme/new'));
+    });
+
+    it.each<[string, RepoHandle | null, string]>([
+      ['its own name', RENAMED, 'acme/new'], ['its remote name', REMOTE_ONLY, 'acme/old'], ['no repository', null, 'acme/any'],
+    ])('hides a saved link and shows it once the project proves %s, with one event and no write', (_name, handle, repo) => {
+      const id = report(boot(handle), `${pull(repo)} ${issue(repo)}`);
+      save(open[0]!, id, kind);
+      boot(handle).persistence.flush();
+      const revision = readRevision(dir, id);
+      const store = boot(NOT_READ);
+      const seen = published(store);
+      expect(links(store.getRun(id))).toEqual(NONE);
+      expect(links(listed(store, id))).toEqual(NONE);
+      expect(store.queries.searchRunSummaries('issues/7', 5).runs).toEqual([]);
+      store.repoScope.setRepoHandle(handle, 1);
+      expect(links(store.getRun(id))).toEqual(linksOf(repo));
+      expect(links(listed(store, id))).toEqual(linksOf(repo));
+      expect(seen).toEqual([linksOf(repo)]);
+      store.persistence.flush();
+      expect(readRevision(dir, id)).toBe(revision);
+    });
+
+    it('keeps a saved link that the known names do not prove hidden, without an event', () => {
+      const id = report(boot(null), both);
+      save(open[0]!, id, kind);
+      const store = boot(NOT_READ);
+      expect(links(listed(store, id))).toEqual(NONE);
+      const seen = published(store);
+      store.repoScope.setRepoHandle(REMOTE_ONLY, 1);
+      expect(seen).toEqual([]);
+      expect(stored(id)).toEqual({ record: HIDDEN, row: HIDDEN });
+    });
+
+    it('keeps every saved link through a start that never reads the remote', () => {
+      const id = report(boot(RENAMED), both);
+      save(open[0]!, id, kind);
+      for (let restart = 0; restart < 2; restart++) expect(links(boot(NOT_READ).getRun(id))).toEqual(NONE);
+      open[0]!.persistence.flush();
+      expect(links(boot(RENAMED).getRun(id))).toEqual(linksOf('acme/new'));
+    });
+  });
+
+  it('hides an edited record too, and shows it again after a stop', () => {
+    const id = report(boot(null), both);
+    settle(open[0]!, id);
+    const store = boot(NOT_READ);
+    store.updateRun(id, { title: 'renamed' });
+    store.persistence.flush();
+    expect(stored(id)).toEqual({ record: UNDECIDED, row: UNDECIDED });
+    expect(links(boot(null).getRun(id))).toEqual(linksOf('acme/new'));
+  });
+
+  it('keeps what the prompt names and what the agent declared', () => {
+    const store = boot(NOT_READ);
+    const id = report(store, 'x', `fix ${issue('up/lib')}`);
+    const declared = report(store, pull('acme/new', 12));
+    store.eventLog.applyMarkerRefs(declared, { pr: 12 });
+    expect(links(store.getRun(id)).issue).toBe(issue('up/lib'));
+    expect(store.getRun(declared)?.pullRequests).toEqual([expect.objectContaining({ number: 12, source: 'declared' })]);
+    expect(store.getRun(declared)?.referencedPullRequestUrl).toBeUndefined();
+  });
+
+  it('answers the task of an issue by the name its caller read', () => {
+    const id = report(boot(RENAMED), issue('acme/new'));
+    settle(open[0]!, id);
+    const store = boot(NOT_READ);
+    expect(store.queries.findNonArchivedRunByIssue('acme/new', 7)).toBe(id);
+    expect(store.queries.findNonArchivedRunByIssue('acme/other', 7)).toBeUndefined();
+  });
+
+  it('hides saved links from a reader of another project until its remote is read', () => {
+    const id = report(start(null), both);
+    settle(open[0]!, id);
+    open.splice(0)[0]!.close();
+    const row = (handle: RepoHandle | null) => links(readRunIndexFromDisk(dir, { handle }).runs.find((run) => run.id === id));
+    expect(row(REPOSITORY_NOT_READ)).toEqual(NONE);
+    expect(row(REMOTE_ONLY)).toEqual(NONE);
+    expect(row(RENAMED)).toEqual(linksOf('acme/new'));
+    expect(row(null)).toEqual(linksOf('acme/new'));
   });
 });

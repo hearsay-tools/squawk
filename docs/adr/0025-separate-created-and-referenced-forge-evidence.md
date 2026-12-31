@@ -15,8 +15,9 @@ foreign candidates cannot turn an ambiguous set into a new claim.
 Repository discovery stays off the boot path. Once known, it can correct old conclusions from
 retained evidence. A project's names are its configured remote and the name the forge confirms for
 it. Until the forge confirms one, a winner on the same host under another name stays private in the
-record, without a chip or a number, and shows once a name proves it. A project whose Git server has
-no forge support has no known repository, and its winners show. These rules describe attribution, not proof that a GitHub object exists.
+record, without a chip or a number, and shows once a name proves it. Until the remote is read, every
+discovered winner is undecided and hidden the same way. A project whose Git server has no forge
+support has no known repository: its winners show, except one a known repository hid before. These rules describe attribution, not proof that a GitHub object exists.
 
 Implementation: [run-references.ts](../../packages/cezar/src/runs/run-references.ts), [task-refs.ts](../../packages/cezar/src/runs/task-refs.ts), [store.ts](../../packages/cezar/src/runs/store.ts).
 

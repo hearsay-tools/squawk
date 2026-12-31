@@ -264,14 +264,17 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       registryFailed = true;
     }
     const bootId = await resolveBootProject(projects);
-    coldRepoHandles.retainRoots(new Set(projects
+    const coldRoots = projects
       .filter((project) => project.status !== 'missing' && (bootId === null || project.id !== bootId) && !contexts.peek(project.id))
-      .map((project) => project.root)));
+      .map((project) => project.root);
+    coldRepoHandles.retainRoots(new Set(coldRoots));
     const unread: string[] = [];
     const sources: Array<{
       project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
     }> = [];
-    for (const project of await loadPreparedProjects(projects)) {
+    const prepared = await loadPreparedProjects(projects);
+    await coldRepoHandles.readRemotes(coldRoots);
+    for (const project of prepared) {
       if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) {
         unread.push(project.id);
         continue;

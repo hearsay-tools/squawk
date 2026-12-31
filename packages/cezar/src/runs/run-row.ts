@@ -1,7 +1,6 @@
 import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 
-import { pendingUrlsOf } from './run-references.ts';
 import { encodeStoredRunRecord } from './task-wait-codec.ts';
 import type { RunRowInput } from './run-database.ts';
 // Type-only: the store imports this module, so a value import back would be a cycle.
@@ -113,10 +112,9 @@ export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encod
 }
 
 /** The list row, and the pending links that find this row again once a name proves one
- *  (`pendingReferenceUrls`): every parse of a summary drops them. */
+ *  (`storedPendingReferences`): every parse of a summary drops them. */
 function storedSummary(run: RunRecord): string {
-  const pending = pendingUrlsOf(run);
-  return JSON.stringify({ ...toRunSummary(run), ...(pending.length > 0 ? { pendingReferences: pending } : {}) });
+  return JSON.stringify({ ...toRunSummary(run), pendingReferences: run.pendingReferences });
 }
 
 /** The branch a run owns: its own, else the one an owned worker was planned with, else the task

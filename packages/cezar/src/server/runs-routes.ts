@@ -306,8 +306,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .patch('/runs/:id', jsonZodValidator(patchRunSchema), async (c) => {
       const { store, manager } = c.get('project');
       const id = c.req.param('id');
-      const run = store.getRun(id);
-      if (!run) return c.json({ error: 'not found' }, 404);
+      if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
       const parsed = { data: c.req.valid('json') };
       if (parsed.data.wakeLimit !== undefined && store.getRun(id)?.delegation?.role === 'worker') {
         return c.json({ error: 'a worker keeps the default wake-up limit' }, 400);
@@ -335,7 +334,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       }
       const { title: _title, task: _task, ...options } = parsed.data;
       if (Object.values(options).some(value => value !== undefined)) store.updateRun(id, options);
-      return c.json(publicRun(store.getRun(id) ?? run));
+      const run = store.getRun(id);
+      return run ? c.json(publicRun(run)) : c.json({ error: 'not found' }, 404);
     })
 
     .post('/runs/:id/cancel', (c) => {

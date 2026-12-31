@@ -5,12 +5,15 @@ import type { RepoHandle } from '../runs/store.ts';
 const MAX_ACTIVE = 4;
 const LOOKUP_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_MS = 60_000;
+const REMOTE_WAIT_MS = 1_000;
 
 type Entry = {
   /** Undefined until the remote is read; null when no forge can confirm the project's name. */
   handle?: RepoHandle | null;
   retryAt: number;
   pending: boolean;
+  /** Ends when the remote was read, or could not be. */
+  remoteRead: Promise<void>;
   controller?: AbortController | undefined;
 };
 
@@ -38,8 +41,10 @@ export class ColdRepoHandles {
   get(root: string): RepoHandle | null {
     let entry = this.entries.get(root);
     if (!entry) {
-      entry = { retryAt: 0, pending: false };
-      this.entries.set(root, entry);
+      const created: Entry = { retryAt: 0, pending: false, remoteRead: Promise.resolve() };
+      created.remoteRead = this.readRemote(root, created);
+      this.entries.set(root, created);
+      entry = created;
     }
     if ((!entry.handle || entry.handle.unconfirmed) && !entry.pending && Date.now() >= entry.retryAt) {
       entry.pending = true;
@@ -47,6 +52,25 @@ export class ColdRepoHandles {
       this.drain();
     }
     return entry.handle === undefined ? REPOSITORY_NOT_READ : entry.handle;
+  }
+
+  /** Wait until the remotes of `roots` are read, a local Git read, but at most a second. */
+  async readRemotes(roots: readonly string[]): Promise<void> {
+    for (const root of roots) this.get(root);
+    if (!roots.some((root) => this.entries.get(root)?.handle === undefined)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, REMOTE_WAIT_MS); });
+    await Promise.race([Promise.all(roots.map((root) => this.entries.get(root)?.remoteRead)), late]);
+    clearTimeout(timer);
+  }
+
+  private async readRemote(root: string, entry: Entry): Promise<void> {
+    try {
+      const projectForge = await this.projectForge(root);
+      if (entry.handle === undefined) entry.handle = projectForge?.client.resolveRepository ? configuredRepoHandle(projectForge) : null;
+    } catch {
+      // The lookup retries.
+    }
   }
 
   private drain(): void {

@@ -285,9 +285,9 @@ export class RunStore {
       retention: this.retention, decodeRunRow, peek: (id) => this.rows.peek(id), isAnchor: (id, run) => this.rows.isAnchor(id, run),
       evictSettled: () => this.rows.evictSettled(),
     });
-    this.queries = new RunQueriesTopic({ dataDir, db: () => this.db, held: this.held, pins: this.pins, deleted: this.deleted, unreadable: this.rows.unreadable,
+    this.queries = new RunQueriesTopic({ dataDir, db: () => this.db, referenceScope: () => this.repoScope.referenceScope, held: this.held, pins: this.pins, deleted: this.deleted, unreadable: this.rows.unreadable,
       base: this.base, coldReads: this.rows.coldReads, rows: this.rows, getRun: (id) => this.getRun(id) });
-    this.repoScope = new RunRepoScopeTopic({ dataDir, db: () => this.db, held: this.held, dirty: this.dirty, deleted: this.deleted, claims: this.claims, persistence: this.persistence, rows: this.rows });
+    this.repoScope = new RunRepoScopeTopic({ dataDir, db: () => this.db, held: this.held, dirty: this.dirty, deleted: this.deleted, claims: this.claims, persistence: this.persistence, rows: this.rows, published: this.published });
   }
   /**
    * Open the project's run store. See `reconcileLoadedRun` for what `keepLive` (#367) decides

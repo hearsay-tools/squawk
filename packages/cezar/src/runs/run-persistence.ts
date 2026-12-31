@@ -220,10 +220,15 @@ export class RunPersistenceTopic implements RunPersistence {
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void {
     const history = stageChange(run, before, this.repoHandle, this.state.latestStagePr);
     if (history) run.stageHistory = history;
-    this.dirty.add(run.id);
-    this.scheduleSave();
+    this.save(run);
     publishRunWrite(this.published, run, before, undefined, exit);
     this.archive.maybeEnqueueHistoryCompress(run);
+  }
+
+  /** Save a change no reader can see. */
+  save(run: RunRecord): void {
+    this.dirty.add(run.id);
+    this.scheduleSave();
   }
 
   /** The held record is gone; the next save or commit deletes its row, fenced by `family`'s claim
