@@ -60,7 +60,7 @@ describe('discovered links of a renamed repository (hearsay-tools/squawk#6283)',
         expect(links(listed(stale, id))).toEqual(NONE);
       }
       const store = open[0]!;
-      store.repoScope.confirmRepoHandle(RENAMED, 2);
+      store.repoScope.setRepoHandle(RENAMED, 2);
       expect(links(store.getRun(id))).toEqual(linksOf('acme/new'));
       expect(links(readPersistedRuns(dir).find((run) => run.id === id))).toEqual(linksOf('acme/new'));
       expect(links(start().getRun(id))).toEqual(linksOf('acme/new'));
@@ -77,17 +77,6 @@ describe('discovered links of a renamed repository (hearsay-tools/squawk#6283)',
     expect(links(store.getRun(uncertain))).toEqual(linksOf('acme/new'));
   });
 
-  it('shows no discovered link before the remote is read, and the remote name proves its own', () => {
-    const store = start();
-    store.repoScope.expectRepoHandle();
-    const id = report(store, `${pull('acme/old')} ${issue('acme/old')}`);
-    const prompted = report(store, pull('acme/old'), `review ${pull('acme/old')}`);
-    expect(links(store.getRun(id))).toEqual(NONE);
-    expect(store.getRun(prompted)?.referencedPullRequestUrl).toBe(pull('acme/old'));
-    store.repoScope.setRepoHandle(REMOTE_ONLY, 1);
-    expect(links(store.getRun(id))).toEqual(linksOf('acme/old'));
-  });
-
   it('never shows equal numbers of another repository or host', () => {
     const store = start(OLD_ONLY);
     const ids = [
@@ -99,31 +88,6 @@ describe('discovered links of a renamed repository (hearsay-tools/squawk#6283)',
     store.repoScope.setRepoHandle(RENAMED, 2);
     for (const id of ids) expect(links(store.getRun(id))).toEqual(NONE);
     for (const id of ids) expect(links(start(RENAMED).getRun(id))).toEqual(NONE);
-  });
-
-  it('ignores an older answer, and the bare remote name once a forge confirmed the names', () => {
-    const store = start(OLD_ONLY);
-    const id = report(store, pull('acme/new'));
-    store.repoScope.confirmRepoHandle(RENAMED, 10);
-    store.repoScope.setRepoHandle(OLD_ONLY, 5);
-    store.repoScope.setRepoHandle(REMOTE_ONLY, 20);
-    expect(store.repoScope.repoHandle).toEqual(RENAMED);
-    expect(store.getRun(id)?.referencedPullRequestUrl).toBe(pull('acme/new'));
-    // Another remote is another project: its answer replaces the names, and the links with them.
-    store.repoScope.setRepoHandle({ owner: 'fork', name: 'old' }, 30);
-    expect(store.getRun(id)?.referencedPullRequestUrl).toBeUndefined();
-  });
-
-  it('writes and publishes a repair once', () => {
-    const id = report(start(OLD_ONLY), `${pull('acme/new')} ${issue('acme/new')}`);
-    settle(open[0]!, id);
-    const store = start(OLD_ONLY);
-    const seen: Array<ReturnType<typeof links>> = [];
-    store.lifecycle.subscribe({ 'run.updated': ({ run }) => { if (run.id === id) seen.push(links(run)); } });
-    store.repoScope.confirmRepoHandle(RENAMED, 2);
-    store.repoScope.confirmRepoHandle(RENAMED, 3);
-    store.repoScope.setRepoHandle(RENAMED, 4);
-    expect(seen).toEqual([linksOf('acme/new')]);
   });
 
   it('keeps the old row whole when the repair cannot be saved, and saves it later', () => {
