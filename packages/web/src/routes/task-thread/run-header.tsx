@@ -53,6 +53,7 @@ import {
 import { toast } from '@/components/ui/toaster'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
+import type { RepoBase } from '@/lib/github-repo-base'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -337,7 +338,7 @@ function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: s
 /** The linked items that fold into "+N", and the labeled multi-tab plugin groups that stay pinned. */
 function useHeaderItemTabs(
   run: ApiRun,
-  repoBase: string | undefined,
+  repoBase: RepoBase | undefined,
   tabGroups: readonly CockpitTaskTabGroup[] | undefined,
 ): { itemTabs: ItemTab[]; groupedTabs: CockpitTaskTabGroup[] } {
   return useMemo(() => {

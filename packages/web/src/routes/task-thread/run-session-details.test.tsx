@@ -303,6 +303,35 @@ describe('Workspace — tracker chips', () => {
     expect(workspace.querySelector('[data-slot="pr-chip"]')?.getAttribute('target')).toBeNull()
   })
 
+  it('opens the item tab of a renamed repository from both addresses, and links other hosts out', async () => {
+    stubFetch({
+      '/api/v1/health': () => jsonResponse(makeHealthResponse('boot-id')),
+      '/api/v1/projects': () => jsonResponse({
+        projects: [{ id: 'boot-id', name: 'cezar', root: '/home/me/cezar', repoUrl: 'https://github.com/acme/old' }],
+      }),
+      '/api/v1/github?limit=1': () => jsonResponse({ available: true, repo: 'acme/new', issues: [], prs: [] }),
+    })
+    const id = freshId()
+    renderCard(run('done', {
+      id,
+      branch: 'cez/r1',
+      pullRequestUrl: 'https://github.com/acme/new/pull/801',
+      referencedPullRequestUrl: 'https://github.com/acme/old/pull/5',
+      pullRequests: [{ number: 9, source: 'declared', url: 'https://git.example.com/acme/new/pull/9' }],
+      referencedIssueUrl: 'https://github.com/acme/new/issues/692',
+    }))
+    const workspace = openRow('workspace')
+    await waitFor(() => {
+      const hrefs = [...workspace.querySelectorAll('[data-slot="pr-chip"], [data-slot="issue-chip"]')].map((chip) => chip.getAttribute('href'))
+      expect(hrefs).toEqual([
+        `/p/boot-id/tasks/${id}/pr/801`,
+        `/p/boot-id/tasks/${id}/pr/5`,
+        'https://git.example.com/acme/new/pull/9',
+        `/p/boot-id/tasks/${id}/issue/692`,
+      ])
+    })
+  })
+
   // #847: a forge whose PR URLs are not `…/pull/N` still gets its link beside a number-only chip.
   it('keeps a non-numeric PR link beside a chip known only by number', () => {
     stubFetch({ '/api/v1/health': () => jsonResponse(makeHealthResponse(null)) })

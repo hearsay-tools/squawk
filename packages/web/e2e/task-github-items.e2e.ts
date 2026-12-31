@@ -7,7 +7,7 @@ import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factorie
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { seedRuns } from './seed-runs'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
@@ -32,6 +32,8 @@ const sessionId = `e2e-task-github-items-${process.pid}`
 let browser: AgentBrowser
 let server: ChildProcess
 let dataRoot: string
+let renamedRoot: string
+let renamedProject: string
 let baseUrl: string
 let bootProject: string
 
@@ -40,18 +42,22 @@ const scoped = (path: string) => `/p/${bootProject}${path}`
 const tabs = '[data-slot="run-tabs"]'
 const activeTab = `${tabs} a[aria-current="page"]`
 const prChip = '[data-slot="run-activity-dock"] [data-slot="pr-chip"]'
+const issueChip = '[data-slot="run-activity-dock"] [data-slot="issue-chip"]'
 
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-items-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', dataRoot, ...args])
-  git('init', '-q', '-b', 'main')
-  git('config', 'user.email', 'e2e@cezar.test')
-  git('config', 'user.name', 'cezar e2e')
-  writeFileSync(join(dataRoot, 'README.md'), '# task item tabs e2e fixture repo\n', 'utf8')
-  git('add', '.')
-  git('commit', '-qm', 'init')
-  git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
+  const repository = (dir: string, origin: string) => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args])
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.email', 'e2e@cezar.test')
+    git('config', 'user.name', 'cezar e2e')
+    writeFileSync(join(dir, 'README.md'), '# task item tabs e2e fixture repo\n', 'utf8')
+    git('add', '.')
+    git('commit', '-qm', 'init')
+    git('remote', 'add', 'origin', origin)
+  }
+  repository(dataRoot, 'git@github.com:mock/repo.git')
 
   const seeded: RunRecord = ({
     id: runId,
@@ -70,19 +76,37 @@ beforeAll(async () => {
   mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
   seedRuns(dataRoot, [seeded])
 
+  // The mock answers as mock/repo, so this remote has the name from before a rename.
+  renamedRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-items-renamed-'))
+  repository(renamedRoot, 'git@github.com:mock/old-name.git')
+  const linked = (id: string, address: string): RunRecord => ({
+    ...seeded, id, prNumber: undefined, issueNumber: undefined,
+    pullRequestUrl: `${address}/pull/${PR}`, referencedIssueUrl: `${address}/issues/${ISSUE}`,
+  })
+  seedRuns(renamedRoot, [
+    linked('new-address', 'https://github.com/mock/repo'),
+    linked('old-address', 'https://github.com/mock/old-name'),
+    linked('other-host', 'https://git.example.com/mock/repo'),
+  ])
+
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot),
     stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
   bootProject = await bootProjectId(baseUrl)
+  const registered = await fetch(`${baseUrl}/api/v1/projects`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root: renamedRoot }),
+  })
+  if (!registered.ok) throw new Error(`register: ${registered.status} ${await registered.text()}`)
+  renamedProject = ((await registered.json()) as { project: { id: string } }).project.id
   browser = AgentBrowser.open(sessionId)
 }, 120_000)
 
 afterAll(async () => {
   browser?.close()
   await stopFixtureServer(server)
-  if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
+  for (const dir of [dataRoot, renamedRoot]) if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
 /** Opens the task, clicks the Session activity card's PR chip (hearsay-tools/cezarion#1333) and
@@ -209,6 +233,49 @@ describe('task GitHub item tabs against the dry-run mock', () => {
     )
     expect(body).toContain('Repro: log in, hit reload')
     expect(browser.text(activeTab)).toContain(`#${ISSUE}`)
+  })
+
+  // hearsay-tools/squawk#6127
+  it.each([
+    { id: 'new-address', width: 1440, height: 900, theme: 'light' },
+    { id: 'new-address', width: 390, height: 844, theme: 'dark' },
+    { id: 'old-address', width: 1440, height: 900, theme: 'dark' },
+  ])('opens both items of a renamed repository from the $id at $width in $theme', ({ id, width, height, theme }) => {
+    const task = `/p/${renamedProject}/tasks/${id}`
+    const evidence = resolve(import.meta.dirname, '../../../.ai/qa/issue-6127')
+    mkdirSync(evidence, { recursive: true })
+    const setTheme = () => browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
+    browser.setViewport(width, height)
+    // A direct visit: no other page has asked GitHub for the name.
+    browser.goto(`${baseUrl}${task}/issue/${ISSUE}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="gh-body"]')?.textContent.includes('Repro: log in, hit reload')`)
+    setTheme()
+    expect(browser.text(activeTab)).toContain(`#${ISSUE}`)
+    settleVisual(browser, '[data-slot="gh-body"]', { theme, idle: true })
+    browser.screenshot(join(evidence, `${id}-issue-${width}-${theme}.png`), { viewport: true })
+    browser.click(`${tabs} a[href$="${task}/pr/${PR}"]`)
+    browser.waitForFunction(`location.pathname === '${task}/pr/${PR}' && document.querySelector('[data-slot="gh-merge-box"]') !== null`)
+    expect(browser.text(activeTab)).toContain(`#${PR}`)
+    settleVisual(browser, '[data-slot="gh-merge-box"]', { theme, idle: true })
+    browser.screenshot(join(evidence, `${id}-pr-${width}-${theme}.png`), { viewport: true })
+    if (width < 1000) return
+    browser.goto(`${baseUrl}${task}`)
+    // The task's own pull request gives the column a Branch row, which holds both links.
+    openSessionActivityRow(browser, 'workspace')
+    browser.waitForFunction(`document.querySelector('${prChip}')?.getAttribute('href') === '${task}/pr/${PR}'
+      && document.querySelector('${issueChip}')?.getAttribute('href') === '${task}/issue/${ISSUE}'`)
+    setTheme()
+    settleVisual(browser, issueChip, { theme, idle: true })
+    browser.screenshot(join(evidence, `${id}-session-${width}-${theme}.png`), { viewport: true })
+    browser.click(issueChip)
+    browser.waitForFunction(`location.pathname === '${task}/issue/${ISSUE}' && document.querySelector('${activeTab}')?.textContent.includes('#${ISSUE}')`)
+  })
+
+  it('gives no tab to the same path on another host', () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${baseUrl}/p/${renamedProject}/tasks/other-host/pr/${PR}`)
+    browser.waitForFunction(`document.body.textContent.includes('#${PR} is not linked to this task')`)
+    expect(browser.evaluate(`document.querySelectorAll('${tabs} a[href*="/pr/"], ${tabs} a[href*="/issue/"]').length`)).toBe(0)
   })
 
   it('offers the same keyboard-accessible New task panel for the issue at 360×640 in light and dark themes', () => {

@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { onlineManager, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
@@ -17,13 +17,15 @@ import type {
   UpdateProjectInput,
 } from '@open-mercato/cezar-api-client'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { githubRepoBase } from '@/lib/github-repo-base'
+import { githubRepoBase, withCurrentRepoName } from '@/lib/github-repo-base'
+import { mayNameRenamedRepo, taskReferences, type TaskReferenceInput } from '@/lib/tasks-table'
 import { projectForgeInfo } from '@/lib/git-actions'
 import { normalizeTagsForDisplay } from '@/lib/project-tags'
 import { applyProviderStatusRow, mergeProviderStatusResponse, providerStatusFor } from '@/lib/provider-status'
+import { githubPoll } from './github-sync'
 import { invalidateRunnerModels } from './model-catalog'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
-import { useProjectScope } from './project-scope-context'
+import { useProjectScope, useQueryScope } from './project-scope-context'
 import { subscribeTopic } from './ws'
 import { queryKeys, workspaceQueryKeys } from './query-keys'
 import {
@@ -34,6 +36,7 @@ import {
   createProject,
   getAgentAccountStatus,
   getAgentProfiles,
+  getGithub,
   getGithubOwners,
   getHealth,
   getProjects,
@@ -531,6 +534,114 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
   const isBootProject = health?.bootProject !== null && (projectId === null || projectId === health?.bootProject)
   const base = registered?.repoUrl || (isBootProject ? githubRepoBase(health?.repo?.remote) : undefined)
   return { base, registered, healthQuery, registry }
+}
+
+/** Longer than the server gives one GitHub command (30 s at most), so its own reason normally comes first. */
+const REPO_NAME_TIMEOUT_MS = 45_000
+
+/** The age is the query client's `staleTime`. */
+const OLD_REPO_NAME = 'GitHub gave the repository name more than 5 minutes ago.'
+
+/**
+ * GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name
+ * already known. Every started read ends: a page that waits for the name has no other way out.
+ */
+async function readRepoName(scope: string, opts: { refresh: boolean; signal?: AbortSignal }) {
+  const deadline = new AbortController()
+  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline.signal]) : deadline.signal
+  signal.throwIfAborted()
+  const timer = setTimeout(() => deadline.abort(new DOMException('GitHub did not give the repository name in time.', 'TimeoutError')), REPO_NAME_TIMEOUT_MS)
+  // Raced, because an abort alone does not end a transport that ignores it.
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+  try {
+    const { available, repo, reason, sync } = await Promise.race([
+      getGithub({ limit: 1, projectId: scope, refresh: opts.refresh }, { signal }),
+      aborted,
+    ])
+    if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
+    return { repo, sync }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+type RepoName = Awaited<ReturnType<typeof readRepoName>>
+
+/** A person's Retry. Offline it fails at once, and nothing is sent later. */
+async function retryRepoName(scope: string): Promise<RepoName> {
+  if (!onlineManager.isOnline()) throw new Error('Offline.')
+  return readRepoName(scope, { refresh: true })
+}
+
+/** The name from the newer list. While a Retry runs, the server answers other reads from the list it saved before. */
+function newerRepoName(held: RepoName | undefined, next: RepoName): RepoName {
+  // A missing or invalid time is NaN, which is never older.
+  return Date.parse(next.sync?.syncedAt ?? '') < Date.parse(held?.sync?.syncedAt ?? '') ? held! : next
+}
+
+/** What a read says about the name it gave: whether it still holds, or why a person has to ask again. */
+function repoNameState(lookup: UseQueryResult<RepoName>): { failure?: string | undefined; confirmed: boolean } {
+  if (lookup.error) return { failure: lookup.error.message, confirmed: false }
+  if (!lookup.data) return { confirmed: false }
+  const { status, error } = lookup.data.sync ?? {}
+  if (status === 'stale' || status === 'rate-limited') return { failure: error ?? 'GitHub is unavailable.', confirmed: false }
+  // The query's own timer renders the page again when the answer gets old. It sends nothing.
+  if (lookup.isStale) return { failure: lookup.isFetching ? undefined : OLD_REPO_NAME, confirmed: false }
+  return { confirmed: status !== 'refreshing' }
+}
+
+/**
+ * The repository of the project on screen, under every name a link of `run` can carry
+ * (hearsay-tools/squawk#6127). GitHub is asked for the current name only when the task, or `url`,
+ * names another repository on the remote's host. Until it answers, and when it cannot, only the
+ * remote's own name and the last name GitHub gave match. That last name can be older than the
+ * rename, so a link that does not match is another repository's only when `name` is confirmed:
+ * by a read that did not fail, and only while its answer is not stale.
+ */
+export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
+  const { base } = useProjectRepoAddress()
+  const scope = useQueryScope()
+  const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
+  const queryClient = useQueryClient()
+  const lookup = useQuery({
+    enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
+    // The remote is part of the key: an answer for a previous project or remote never lands here.
+    queryKey: queryKeys.githubRepoName(base ?? '', scope),
+    queryFn: ({ signal }) => readRepoName(scope, { refresh: false, signal }),
+    retry: false,
+    refetchInterval: githubPoll,
+    // Runs for every write to this key, so also for the answer of a Retry.
+    structuralSharing: (held, next) => newerRepoName(held as RepoName | undefined, next as RepoName),
+  })
+  const [failedRetry, setFailedRetry] = useState<{ base: string; scope: string; message: string; endedAt: number }>()
+  // A person's Retry is a request of its own, the only one that passes the server's cache and failure
+  // pause. It carries its target, so it cannot act for another project or read.
+  const retry = useMutation({
+    // Never paused: on reconnect, reads that waited resume only after every paused mutation ends.
+    networkMode: 'always',
+    mutationFn: (target: { base: string; scope: string }) => retryRepoName(target.scope),
+    onSuccess: (data, target) => queryClient.setQueryData(queryKeys.githubRepoName(target.base, target.scope), data),
+    onError: (error, target) => setFailedRetry({ ...target, message: error.message, endedAt: Date.now() }),
+  })
+  const onScreen = (target?: { base: string; scope: string }) => target?.scope === scope && target.base === base
+  const retrying = retry.isPending && onScreen(retry.variables)
+  const repo = lookup.data?.repo
+  const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
+  const { failure, confirmed } = repoNameState(lookup)
+  const retryEndedLast = failedRetry !== undefined && onScreen(failedRetry)
+    && failedRetry.endedAt > Math.max(lookup.dataUpdatedAt, lookup.errorUpdatedAt)
+  return {
+    repoBase,
+    name: {
+      // The reason of the attempt that ended last. A failed Retry changes only this text.
+      failure: failure !== undefined && retryEndedLast ? failedRetry.message : failure,
+      confirmed,
+      // Not while another read runs: that one may hang, and the newer list wins anyway.
+      retrying,
+      retry: () => retry.mutate({ base: base ?? '', scope }),
+    },
+  }
 }
 
 /**

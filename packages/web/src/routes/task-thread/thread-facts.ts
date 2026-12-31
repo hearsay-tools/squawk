@@ -5,6 +5,7 @@ import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-stat
 import { worktreeRemoved } from './preview/preview-state'
 import { span } from '../activity/activity-format'
 import { shortAge, withAgo } from '@/lib/format'
+import type { RepoBase } from '@/lib/github-repo-base'
 import { prNumber, taskReferences, type TaskReference } from '@/lib/tasks-table'
 
 /** A failed task can still have a stage. The topic only includes direct workers. */
@@ -43,7 +44,7 @@ export function preferredPullRequest<T extends Pr>(prs: readonly T[]): T | undef
   return prs.reduce<T | undefined>((best, pr) => !best || priority(pr) >= priority(best) ? pr : best, undefined)
 }
 
-function branchFact(run: ApiRun, repoBase: string | undefined): FactRow | undefined {
+function branchFact(run: ApiRun, repoBase: RepoBase | undefined): FactRow | undefined {
   // taskReferences keeps the first copy. Preserve creation order even if the scalar names
   // the latest creation rather than the first one, and keep scalar-only records readable.
   const pullRequests = run.pullRequests?.filter(pr => pr.source === 'created') ?? []
@@ -69,7 +70,7 @@ interface FactInput {
   status: string
   stagePending?: boolean
   stage: TaskStage | undefined
-  repoBase?: string | undefined
+  repoBase?: RepoBase | undefined
   waitDetails?: boolean
   workers?: string | undefined
   subagents?: string | undefined

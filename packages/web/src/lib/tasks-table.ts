@@ -3,6 +3,7 @@ import type { ArchiveFinishedScope, ProcessUsage, RunRecord, RunSummary, RunStat
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { matchesRunSearch } from '@open-mercato/cezar-api-client/contract/run-search'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
+import { remoteRepoBase, type RepoBase } from '@/lib/github-repo-base'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 
 /**
@@ -157,7 +158,7 @@ function prUrls(run: TaskReferenceInput): string[] {
  * `repoBase` is the repository of the project on screen (`useProjectRepoBase()`) and is the only
  * authority a *synthesized* link may be built on. Callers without it get today's behavior:
  * a discovered URL or nothing. */
-export function taskIssueUrl(run: TaskReferenceInput, repoBase?: string): string | undefined {
+export function taskIssueUrl(run: TaskReferenceInput, repoBase?: RepoBase): string | undefined {
   if (run.referencedIssueUrl) return run.referencedIssueUrl
   // #526: an issue-subject run (om-prepare-issue) knows its issue number from the HSQ:ISSUE
   // marker even when no full `…/issues/N` link was ever scanned into referencedIssueUrl.
@@ -167,7 +168,7 @@ export function taskIssueUrl(run: TaskReferenceInput, repoBase?: string): string
   // wrong-link defect #526 exists to kill, just pointing at an issue instead of a PR.
   const number = run.issueNumber ?? run.markerRefs?.issue
   if (!number || !repoBase) return undefined
-  return `${repoBase}/issues/${number}`
+  return `${remoteRepoBase(repoBase)}/issues/${number}`
 }
 
 /**
@@ -271,7 +272,8 @@ const taskReferencesCache = new WeakMap<
   { repoBase: string | undefined; projectId: string | undefined; refs: TaskReference[] }
 >()
 
-export function taskReferences(run: TaskReferenceInput, repoBase?: string, projectId = run.projectId): TaskReference[] {
+export function taskReferences(run: TaskReferenceInput, base?: RepoBase, projectId = run.projectId): TaskReference[] {
+  const repoBase = remoteRepoBase(base)
   const cached = taskReferencesCache.get(run)
   if (cached && cached.repoBase === repoBase && cached.projectId === projectId) return cached.refs
   const refs = computeTaskReferences(run, repoBase, projectId)
@@ -350,13 +352,24 @@ export type TaskItemTab = { kind: 'issue' | 'pr'; number: number }
  * Whether a reference names the PROJECT's own repository, so the cockpit can show it in place
  * (#692). A number-only reference is own by construction — `taskReferences` synthesizes links from
  * `repoBase` alone. A URL is own when its host and `owner/repo` equal `repoBase`'s, compared
- * case-insensitively; with no `repoBase`, no URL can be proven own.
+ * case-insensitively, under the remote's name or the current one; with no `repoBase`, no URL can
+ * be proven own.
  */
-export function isOwnRepoReference(reference: TaskReference, repoBase: string | undefined): boolean {
-  if (!reference.url) return true
+export function isOwnRepoReference({ url }: TaskReference, repoBase: RepoBase | undefined): boolean {
+  if (!url) return true
   if (!repoBase) return false
-  const own = repoIdentity(repoBase)
-  return own !== undefined && repoIdentity(reference.url) === own
+  return (typeof repoBase === 'string' ? [repoBase] : repoBase).some((base) => {
+    const own = repoIdentity(base)
+    return own !== undefined && repoIdentity(url) === own
+  })
+}
+
+/** Another `owner/repo` on the remote's own host: a different repository, or this one after a
+ *  rename. Only GitHub's current name can tell. */
+export function mayNameRenamedRepo(url: string | undefined, remote: string | undefined): boolean {
+  const own = remote && repoIdentity(remote)
+  const other = url && repoIdentity(url)
+  return !!own && !!other && own !== other && own.split('/')[0] === other.split('/')[0]
 }
 
 const ownRepoReferencesCache = new WeakMap<
@@ -391,7 +404,7 @@ function repoIdentity(url: string): string | undefined {
 }
 
 /** The task page's item tabs: every own-repo reference, in `taskReferences` order (#692). */
-export function taskItemTabs(run: TaskReferenceInput, repoBase: string | undefined): TaskItemTab[] {
+export function taskItemTabs(run: TaskReferenceInput, repoBase: RepoBase | undefined): TaskItemTab[] {
   const tabs: TaskItemTab[] = []
   for (const reference of taskReferences(run, repoBase)) {
     if (!isOwnRepoReference(reference, repoBase)) continue
@@ -402,12 +415,30 @@ export function taskItemTabs(run: TaskReferenceInput, repoBase: string | undefin
   return tabs
 }
 
+const referencesTo = (run: TaskReferenceInput, { kind, number }: TaskItemTab, repoBase: RepoBase | undefined): TaskReference[] =>
+  taskReferences(run, repoBase).filter((reference) => (reference.kind === 'PR') === (kind === 'pr') && reference.number === number)
+
+/** Whether a link of the task may be this item of our repository under a name we do not know. */
+export function mayBeRenamedItem(run: TaskReferenceInput, item: TaskItemTab, repoBase: RepoBase | undefined): boolean {
+  return referencesTo(run, item, repoBase).some(({ url }) => mayNameRenamedRepo(url, remoteRepoBase(repoBase)))
+}
+
+/** The GitHub address of an item tab. Other repositories can have the same number, so it is the
+ *  project's own link, else the only one a renamed repository can explain. */
+export function taskItemUrl(run: TaskReferenceInput, item: TaskItemTab, repoBase: RepoBase | undefined): string | undefined {
+  const references = referencesTo(run, item, repoBase)
+  const own = references.find((reference) => reference.url && isOwnRepoReference(reference, repoBase))
+  if (own) return own.url
+  const candidates = references.filter(({ url }) => mayNameRenamedRepo(url, remoteRepoBase(repoBase)))
+  return candidates.length === 1 ? candidates[0]?.url : undefined
+}
+
 /** The task item tab a reference opens; undefined for a reference outside the project's repo. */
 export function taskItemPath(
   projectId: string,
   runId: string,
   reference: TaskReference,
-  repoBase: string | undefined,
+  repoBase: RepoBase | undefined,
 ): string | undefined {
   if (!isOwnRepoReference(reference, repoBase)) return undefined
   return `/p/${projectId}/tasks/${runId}/${reference.kind === 'PR' ? 'pr' : 'issue'}/${reference.number}`

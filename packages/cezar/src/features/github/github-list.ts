@@ -2,8 +2,8 @@ import { ForgeRateLimitedError, z, type ForgeListOptions } from '@hearsay-tools/
 import { GITHUB_SEARCH_MAX, type GithubSearchData } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { ghRepository, githubContext, projectRepository, type GithubContext, type GithubProject } from './github-cli.ts';
-import { forgettingNameOnMiss, resolveContextRepoHandle } from './github-repo-handle.ts';
+import { ghRepository, githubContext, parseOwnerName, projectRepository, type GithubContext, type GithubProject } from './github-cli.ts';
+import { forgettingNameOnMiss, repoHandleAfterRead, resolveContextRepoHandle } from './github-repo-handle.ts';
 import { fetchViewerLogin } from './github-filters.ts';
 import {
   assertInteractiveGithubGateReady,
@@ -33,6 +33,7 @@ const LIST_NODE_FIELDS = 'number title author { __typename login } createdAt url
 const listQuery = (side: ListSide): string => `
 query ($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner
     ${side}(first: $first, after: $after, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
       totalCount
       pageInfo { hasNextPage endCursor }
@@ -67,19 +68,24 @@ const ghListConnectionSchema = z.object({
   nodes: z.array(ghListNodeSchema.nullable()),
 });
 
-function parseListConnection(out: string, side: ListSide): z.infer<typeof ghListConnectionSchema> {
+function parseListConnection(out: string, side: ListSide) {
   const parsed = JSON.parse(out) as { data?: { repository?: Record<string, unknown> | null }; errors?: Array<{ message?: string }> };
   const message = parsed.errors?.map((e) => e.message).filter(Boolean).join(' ');
   if (message) throw new Error(message);
   if (!parsed.data?.repository) throw new Error('GitHub did not resolve this repository');
-  return ghListConnectionSchema.parse(parsed.data.repository[side]);
+  const { nameWithOwner } = parsed.data.repository;
+  return {
+    ...ghListConnectionSchema.parse(parsed.data.repository[side]),
+    name: typeof nameWithOwner === 'string' ? parseOwnerName(nameWithOwner) : null,
+  };
 }
 
 /**
  * One side of the open list: up to `limit` rows from `cursor`, in requests of at most
  * `GH_GRAPHQL_PAGE_MAX`. `nextCursor` is where the rows stop, or `null` once the side is
  * exhausted. `done` asks for `first: 0`, which still answers `totalCount`, so an exhausted side
- * keeps a fresh total without ever restarting from its first page.
+ * keeps a fresh total without ever restarting from its first page. `names` has the repository's name
+ * from each response.
  */
 export async function fetchListConnection(
   run: GraphqlRunner,
@@ -89,25 +95,27 @@ export async function fetchListConnection(
   limit: number,
   cursor?: string,
   done = false,
-): Promise<{ totalCount: number; nodes: ListNode[]; nextCursor: string | null }> {
+): Promise<{ totalCount: number; nodes: ListNode[]; nextCursor: string | null; names: ReturnType<typeof parseOwnerName>[] }> {
   const query = listQuery(side);
   if (done) {
     const page = parseListConnection(await run(query, { owner, name, first: 0 }), side);
-    return { totalCount: page.totalCount, nodes: [], nextCursor: null };
+    return { totalCount: page.totalCount, nodes: [], nextCursor: null, names: [page.name] };
   }
   const nodes: ListNode[] = [];
+  const names: ReturnType<typeof parseOwnerName>[] = [];
   let after = cursor;
   for (;;) {
     const first = Math.min(GH_GRAPHQL_PAGE_MAX, limit - nodes.length);
     const page = parseListConnection(await run(query, { owner, name, first, ...(after ? { after } : {}) }), side);
     const rows = page.nodes.filter((node): node is ListNode => node !== null);
     nodes.push(...rows);
+    names.push(page.name);
     const next = page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? null : null;
     // An empty page that claims more would loop forever; read it as the end of the side.
-    if (next === null || rows.length === 0) return { totalCount: page.totalCount, nodes, nextCursor: null };
+    if (next === null || rows.length === 0) return { totalCount: page.totalCount, nodes, nextCursor: null, names };
     if (next === after) throw new Error('GitHub list cursor did not advance');
     // A short page with more behind it still ends this request: the cursor resumes it exactly.
-    if (nodes.length >= limit || rows.length < first) return { totalCount: page.totalCount, nodes, nextCursor: next };
+    if (nodes.length >= limit || rows.length < first) return { totalCount: page.totalCount, nodes, nextCursor: next, names };
     after = next;
   }
 }
@@ -187,7 +195,7 @@ function flattenGithubPr(pr: ListNode, context: GithubContext, recordColor: (lab
 }
 
 function githubListData(input: {
-  repo: string;
+  repo: string | undefined;
   issues: GithubItem[];
   prs: GithubItem[];
   labelColors: Record<string, string>;
@@ -199,7 +207,7 @@ function githubListData(input: {
 }): GithubData {
   return {
     available: true,
-    repo: input.repo,
+    ...(input.repo ? { repo: input.repo } : {}),
     syncedAt: new Date().toISOString(),
     issues: input.issues,
     prs: input.prs,
@@ -237,8 +245,9 @@ async function loadGithubPage(
   const recordColor = (label: { name: string; color: string }) => recordLabelColor(labelColors, label);
   const issues = issuesPage.nodes.map((issue) => flattenGithubIssue(issue, context, recordColor));
   const prs = prsPage.nodes.map((pr) => flattenGithubPr(pr, context, recordColor));
+  const current = repoHandleAfterRead(context, ownerName, [...issuesPage.names, ...prsPage.names]);
   return githubListData({
-    repo: `${ownerName.owner}/${ownerName.name}`,
+    repo: current ? `${current.owner}/${current.name}` : undefined,
     issues,
     prs,
     labelColors,

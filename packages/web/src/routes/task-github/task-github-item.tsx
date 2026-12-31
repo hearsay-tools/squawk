@@ -8,14 +8,15 @@ import type { ReactNode } from 'react'
 import { Link } from '@/lib/project-router'
 
 import { getGithubItem } from '@/api/client'
-import { queryKeys, useGithubChecks, useGithubItem, useHealth, useProjectRepoBase, useProjects, useRun } from '@/api/queries'
+import { queryKeys, useGithubChecks, useGithubItem, useHealth, useProjects, useRun, useTaskRepoBase } from '@/api/queries'
 import type { ApiRun, GithubItem } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { GithubItemDetail } from '@/components/github-item-detail'
 import { ReadingPage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { isFinishedOrArchived } from '@/lib/task-groups'
-import { taskItemTabs, taskReferences } from '@/lib/tasks-table'
+import type { RepoBase } from '@/lib/github-repo-base'
+import { mayBeRenamedItem, taskItemTabs, taskItemUrl } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
 import { GitTabLoadError } from '../task-git/git-tab-loading'
@@ -47,7 +48,7 @@ export function TaskGithubItemRoute({ kind }: { kind: 'issue' | 'pr' }) {
 function ItemView({ run, kind }: { run: ApiRun; kind: 'issue' | 'pr' }) {
   const { n } = useParams<{ n: string }>()
   const number = Number(n)
-  const repoBase = useProjectRepoBase()
+  const { repoBase, name } = useTaskRepoBase(run)
   // `repoBase` decides which URL references count as own. Until the registry and health have
   // answered it is unknown, and judging "not linked" then would flash a refusal for a real tab.
   // Both hooks run on every render: an `||` would skip the second while the first is pending.
@@ -55,13 +56,25 @@ function ItemView({ run, kind }: { run: ApiRun; kind: 'issue' | 'pr' }) {
   const health = useHealth()
   const settling = projects.isPending || health.isPending
   const linked = taskItemTabs(run, repoBase).some((tab) => tab.kind === kind && tab.number === number)
+  // Until GitHub confirms the current name, this number may be ours under a new address.
+  const undecided = !name.confirmed && mayBeRenamedItem(run, { kind, number }, repoBase)
   const item = useGithubItem(kind, number, linked)
 
   return (
     <ReadingPage route="task-github-item" density={linked ? 'full' : 'empty'} flushPadding>
       {linked ? (
         <ItemBody run={run} kind={kind} number={number} repoBase={repoBase} item={item} />
-      ) : settling ? (
+      ) : undecided && name.failure !== undefined ? (
+        <ItemUnavailable
+          run={run}
+          kind={kind}
+          number={number}
+          repoBase={repoBase}
+          reason={name.failure}
+          retryError={null}
+          retryButton={<Button variant="outline" disabled={name.retrying} onClick={name.retry}>Retry</Button>}
+        />
+      ) : settling || undecided ? (
         <TaskGithubItemLoading kind={kind} number={number} heading="h2" />
       ) : (
         <CenteredState
@@ -145,15 +158,13 @@ function ItemUnavailable({
   run: ApiRun
   kind: 'issue' | 'pr'
   number: number
-  repoBase: string | undefined
+  repoBase: RepoBase | undefined
   reason: string
   retryError: Error | null
   retryButton: ReactNode
 }) {
   const KindIcon = kind === 'pr' ? GitPullRequestIcon : CircleDotIcon
-  const url = taskReferences(run, repoBase).find((reference) => {
-    return (reference.kind === 'PR') === (kind === 'pr') && reference.number === number
-  })?.url
+  const url = taskItemUrl(run, { kind, number }, repoBase)
   return (
     <CenteredState
       icon={<KindIcon size={16} />}
@@ -179,7 +190,7 @@ function ItemUnavailable({
   )
 }
 
-function ItemNotFound({ label, repoBase }: { label: string; repoBase: string | undefined }) {
+function ItemNotFound({ label, repoBase }: { label: string; repoBase: RepoBase | undefined }) {
   return (
     <CenteredState
       icon={<SearchXIcon />}
@@ -199,7 +210,7 @@ function ItemLoaded({
   checks,
 }: {
   run: ApiRun
-  repo: string | undefined
+  repo: RepoBase | undefined
   item: GithubItem
   labelColors: Record<string, string> | undefined
   checks: GithubItem['checks']
@@ -232,7 +243,7 @@ function ItemBody({
   run: ApiRun
   kind: 'issue' | 'pr'
   number: number
-  repoBase: string | undefined
+  repoBase: RepoBase | undefined
   item: ReturnType<typeof useGithubItem>
 }) {
   const queryClient = useQueryClient()
@@ -301,11 +312,11 @@ function ItemBody({
   )
 }
 
-/** `owner/repo` of the project's repository. */
-function repoPath(repoBase: string | undefined): string | undefined {
+/** `owner/repo` of the project's repository, as GitHub names it now. */
+function repoPath(repoBase: RepoBase | undefined): string | undefined {
   if (!repoBase) return undefined
   try {
-    return new URL(repoBase).pathname.split('/').filter(Boolean).slice(0, 2).join('/') || undefined
+    return new URL(typeof repoBase === 'object' ? repoBase[0] : repoBase).pathname.split('/').filter(Boolean).slice(0, 2).join('/') || undefined
   } catch {
     return undefined
   }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { ApiError, openRunIn, openRunInCli } from '@/api/client'
 import { useQueryScope } from '@/api/project-scope-context'
-import { useOpenTargets, useProjectRepoBase, useProviderStatus, useReferenceProjectId } from '@/api/queries'
+import { useOpenTargets, useTaskRepoBase, useProviderStatus, useReferenceProjectId } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CopyIcon, XIcon } from '@/components/design-icons'
@@ -53,7 +53,7 @@ export async function copyToClipboard(text: string, doneMessage: string): Promis
  *  the header (tab glyphs) and the activity card (chips, conflict roll-up) mount one; the app
  *  root's registry unions them, so the second costs no request. */
 export function useRunReferenceRequests(run: ApiRun) {
-  const repoBase = useProjectRepoBase()
+  const { repoBase } = useTaskRepoBase(run)
   const referenceProjectId = useReferenceProjectId()
   const references = useMemo(() => taskReferences(run, repoBase), [run, repoBase])
   const requests = useMemo(
@@ -288,7 +288,7 @@ export function BranchCopy({ branch }: { branch: string }) {
 export function LinkedReferences({ run }: { run: ApiRun }) {
   // #526: the issue chip may be synthesized from the HSQ:ISSUE marker, and the only repository
   // such a link may name is the one on screen — never the transcript's.
-  const repoBase = useProjectRepoBase()
+  const { repoBase } = useTaskRepoBase(run)
   const referenceProjectId = useReferenceProjectId()
   const itemPath = (reference: TaskReference) =>
     referenceProjectId === undefined ? undefined : taskItemPath(referenceProjectId, run.id, reference, repoBase)

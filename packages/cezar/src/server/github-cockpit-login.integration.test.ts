@@ -101,8 +101,8 @@ function answerReads(folder: string, name: string, seen: { count: number; checks
   reply('/pulls/42/reviews', []);
   reply('/pulls/42/files', [{ filename: 'a.ts', status: 'modified', additions: 1, deletions: 0, patch: '@@ -1 +1 @@\n-a\n+b' }]);
   reply('repo view', `acme/${name}\n`);
-  reply('issues(first', repository({ issues: { ...page, nodes: [node] } }));
-  reply('pullRequests(first', repository({ pullRequests: { ...page, nodes: [node] } }));
+  reply('issues(first', repository({ nameWithOwner: `acme/${name}`, issues: { ...page, nodes: [node] } }));
+  reply('pullRequests(first', repository({ nameWithOwner: `acme/${name}`, pullRequests: { ...page, nodes: [node] } }));
   reply('viewer { login }', { data: { viewer: { login: name } } });
   reply('comments { totalCount }', repository({ n42: { comments: { totalCount: seen.count } } }));
   reply('p0: pullRequest(number: 42)', repository({ p0: { commits: { nodes: [{ commit: { statusCheckRollup: { state: seen.checks } } }] } } }));
@@ -213,7 +213,7 @@ it('gives an App one name, as the viewer and as the author of its pull requests'
   answerReads(f.configDir, 'acme-bot', { count: 0, checks: 'SUCCESS', state: 'OPEN', head: 'a'.repeat(40) });
   f.reply('viewer { login }', { data: { viewer: { login: BOT.login } } });
   const row = { number: 42, title: 'Work', createdAt: CREATED_AT, url: 'https://github.com/acme/acme-bot/pull/42', body: '', additions: 1, deletions: 0 };
-  f.reply('pullRequests(first', { data: { repository: { pullRequests: {
+  f.reply('pullRequests(first', { data: { repository: { nameWithOwner: 'acme/acme-bot', pullRequests: {
     totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ ...row, author: { __typename: 'Bot', login: 'acme-bot' }, labels: { nodes: [] } }],
   } } } });
   f.reply('pr view 42 ', { ...row, author: { login: 'app/acme-bot' }, labels: [], state: 'OPEN' });

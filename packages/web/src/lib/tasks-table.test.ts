@@ -19,6 +19,7 @@ import {
   taskIssueUrl,
   taskItemPath,
   taskItemTabs,
+  taskItemUrl,
   taskReferences,
   usageCells,
   workflowLabel,
@@ -678,6 +679,39 @@ describe('taskItemTabs', () => {
     const reference = { kind: 'PR' as const, number: 5, url: 'https://github.com/Hearsay-Tools/Cezarion/pull/5' }
     expect(isOwnRepoReference(reference, BASE)).toBe(true)
     expect(taskItemTabs(run({ pullRequestUrl: reference.url }), BASE)).toEqual([prTab(5)])
+  })
+
+  // hearsay-tools/squawk#6127: the remote still has the old name of a renamed repository.
+  const RENAMED = ['https://github.com/hearsay-tools/squawk', BASE] as const
+  it.each([
+    ['new address, name unknown', 'https://github.com/hearsay-tools/squawk', BASE, false],
+    ['new address, name known', 'https://github.com/hearsay-tools/squawk', RENAMED, true],
+    ['old address, name unknown', BASE, BASE, true],
+    ['old address, name known', BASE, RENAMED, true],
+    ['another repository on the host', 'https://github.com/other/repo', RENAMED, false],
+    ['the new path on another host', 'https://git.example.com/hearsay-tools/squawk', RENAMED, false],
+    ['the old path on another host', 'https://git.example.com/hearsay-tools/cezarion', RENAMED, false],
+  ] as const)('matches issues and PRs after a rename: %s', (_case, address, repoBase, own) => {
+    const task = run({ pullRequestUrl: `${address}/pull/5`, referencedIssueUrl: `${address}/issues/7` })
+    expect(taskItemTabs(task, repoBase)).toEqual(own ? [prTab(5), { kind: 'issue', number: 7 }] : [])
+    expect(taskItemPath('p1', 'r1', { kind: 'PR', number: 5, url: `${address}/pull/5` }, repoBase)).toBe(own ? '/p/p1/tasks/r1/pr/5' : undefined)
+    expect(taskItemPath('p1', 'r1', { kind: 'Issue', number: 7, url: `${address}/issues/7` }, repoBase)).toBe(own ? '/p/p1/tasks/r1/issue/7' : undefined)
+  })
+
+  it.each([
+    ['own link after another host', ['https://git.example.com/a/b', BASE], BASE, `${BASE}/pull/5`],
+    ['own link after another repository on the host', ['https://github.com/other/repo', BASE], BASE, `${BASE}/pull/5`],
+    ['current name after another repository on the host', ['https://github.com/other/repo', RENAMED[0]], RENAMED, `${RENAMED[0]}/pull/5`],
+    ['possible new name after another host', ['https://git.example.com/a/b', RENAMED[0]], BASE, `${RENAMED[0]}/pull/5`],
+    ['two possible new names', ['https://github.com/other/repo', RENAMED[0]], BASE, undefined],
+    ['only another host', ['https://git.example.com/a/b'], BASE, undefined],
+  ] as const)('links an item to its own address when repositories share the number: %s', (_case, addresses, repoBase, url) => {
+    const task = run({ pullRequests: addresses.map((address) => ({ number: 5, source: 'declared', url: `${address}/pull/5` })) })
+    expect(taskItemUrl(task, prTab(5), repoBase)).toBe(url)
+  })
+
+  it('builds the link of a bare number on the remote, also after a rename', () => {
+    expect(taskReferences(run({ prNumber: 5, issueNumber: 7 }), RENAMED).map((reference) => reference.url)).toEqual([`${BASE}/pull/5`, `${BASE}/issues/7`])
   })
 
   it('includes an uncorroborated HSQ:PR declaration', () => {

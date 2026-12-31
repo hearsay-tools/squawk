@@ -3,6 +3,7 @@ import type * as React from 'react'
 import { Link as RouterLink } from 'react-router'
 import type { ReferenceStatus } from '@open-mercato/cezar-api-client'
 
+import type { RepoBase } from '@/lib/github-repo-base'
 import { isOwnRepoReference } from '@/lib/tasks-table'
 import { useReferenceScope, useReferenceStatus } from '@/components/reference-status'
 import type { ReferenceStatusEntry } from '@/api/queries'
@@ -61,7 +62,7 @@ function isLocalReferenceStatus(
   kind: ChipKind,
   number: number | undefined,
   url: string | undefined,
-  repoBase: string | undefined,
+  repoBase: RepoBase | undefined,
 ): boolean {
   return !url || (repoBase !== undefined && isOwnRepoReference({ kind, number: number ?? 0, url }, repoBase))
 }
@@ -257,7 +258,7 @@ export function ReferenceChip({
   projectId?: string | undefined
   /** Remote host owner when rendered on the root All tasks page. */
   hostId?: string | undefined
-  repoBase?: string | undefined
+  repoBase?: RepoBase | undefined
   /** An in-app destination (#692): the chip becomes a router link opening in the same tab instead
    *  of an external GitHub link. Set only for a reference in the project's own repository. */
   to?: string | undefined

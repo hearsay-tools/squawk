@@ -93,6 +93,8 @@ export const queryKeys = {
     return [queryScope(), 'worktrees'] as const
   },
   github: (params: { limit?: number | undefined } = {}) => [queryScope(), 'github', params.limit ?? null] as const,
+  /** The current owner/name GitHub gives the repository at `base`, the project's remote. */
+  githubRepoName: (base: string, scope = queryScope()) => [scope, 'github', 'repo-name', base] as const,
   /** The paged list (hearsay-tools/cezarion#1183): one infinite query per page size. */
   githubPages: (pageSize: number) => [queryScope(), 'github', 'pages', pageSize] as const,
   /** Page 1 as the live read last saw it; reconciled into `githubPages`, never rendered. */

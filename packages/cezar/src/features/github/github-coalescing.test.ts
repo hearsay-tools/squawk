@@ -32,7 +32,7 @@ function listReply(call: Call): string {
   const query = call.args.find(a => a.startsWith('query=')) ?? '';
   const side = query.includes('pullRequests(first') ? 'pullRequests' : query.includes('issues(first') ? 'issues' : null;
   return side
-    ? JSON.stringify({ data: { repository: { [side]: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } })
+    ? JSON.stringify({ data: { repository: { nameWithOwner: 'owner/repo', [side]: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } })
     : '{"data":{}}';
 }
 const callWaiters = new Set<() => void>();

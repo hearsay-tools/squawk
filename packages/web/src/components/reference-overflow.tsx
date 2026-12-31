@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import type { RepoBase } from '@/lib/github-repo-base'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ResolveConflictsForRun } from '@/components/reference-conflict-action'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -12,7 +13,7 @@ function referenceDestination(
   projectId: string | undefined,
   runId: string,
   reference: TaskReference,
-  repoBase: string | undefined,
+  repoBase: RepoBase | undefined,
   hostId: string | undefined,
 ): { to: string | undefined; fullPage: boolean } {
   if (projectId === undefined) return { to: undefined, fullPage: false }
@@ -40,7 +41,7 @@ export function ReferenceOverflow({
   projectId?: string | undefined
   hostId?: string | undefined
   runId: string
-  repoBase?: string | undefined
+  repoBase?: RepoBase | undefined
 }) {
   const [open, setOpen] = React.useState(false)
   // How it was opened decides whether focus moves into the list. A CLICK should hand the keyboard
@@ -156,7 +157,7 @@ function renderReferenceChip({
   reference, taskTitle, projectId, hostId, runId, repoBase, plain, inert = false, className,
 }: {
   reference: TaskReference; taskTitle: string; projectId?: string | undefined; hostId?: string | undefined;
-  runId: string; repoBase?: string | undefined; plain: boolean; inert?: boolean; className: string;
+  runId: string; repoBase?: RepoBase | undefined; plain: boolean; inert?: boolean; className: string;
 }) {
   const dest = referenceDestination(projectId, runId, reference, repoBase, hostId)
   return (
@@ -267,7 +268,7 @@ export function ReferenceList({ references, maxVisible, taskTitle, projectId, ho
   plain = false, inertInline = false, fitContainer = false, overflowContainer,
 }: {
   references: readonly TaskReference[]; maxVisible: number; taskTitle: string; projectId?: string | undefined;
-  hostId?: string | undefined; runId: string; repoBase?: string | undefined; plain?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
+  hostId?: string | undefined; runId: string; repoBase?: RepoBase | undefined; plain?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
 }) {
   const container = React.useRef<HTMLSpanElement>(null)
   const [visibleCount, setVisibleCount] = React.useState(maxVisible)

@@ -102,6 +102,28 @@ function forgetHandleOf({ key }: GithubContext): void {
   for (const name of canonicalNames.keys()) if (name.startsWith(`${key}\n`)) canonicalNames.delete(name);
 }
 
+const sameName = (a: NonNullable<RepoHandle>, b: NonNullable<RepoHandle>): boolean => a.owner === b.owner && a.name === b.name;
+
+/**
+ * The repository's name after a read that asked for `asked`. `answered` is the name in each response.
+ * GitHub answers an old name with the renamed repository, so such a read is the only sign of a rename
+ * (hearsay-tools/squawk#6127). An answer with `asked` can predate a rename that another read found
+ * meanwhile. `null` when the responses do not settle the name.
+ */
+export function repoHandleAfterRead(context: GithubContext, asked: NonNullable<RepoHandle>, answered: readonly RepoHandle[]): RepoHandle {
+  const names = answered.filter(name => name !== null);
+  if (names.length === 0 || names.length < answered.length) return null;
+  const known = repoHandleCache.get(context.key);
+  const renamed = names.find(name => !sameName(name, asked));
+  if (!renamed) return known ?? null;
+  const newer = known && !sameName(known, asked) ? [...names, known] : names;
+  const settled = newer.every(name => sameName(name, asked) || sameName(name, renamed));
+  // Without a memo the name was dropped during this read, and the next lookup asks GitHub.
+  if (known) forgetHandleOf(context);
+  if (known && settled) repoHandleCache.set(context.key, renamed);
+  return settled ? renamed : null;
+}
+
 const REPOSITORY_NAME_MISS_RE = /HTTP 404|HTTP 422|Not Found|Validation Failed|Could not resolve to a Repository/i;
 const PERMANENT_REPO_FAILURE_RE = /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known GitHub host/i;
 
