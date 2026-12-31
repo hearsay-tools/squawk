@@ -35,6 +35,7 @@ const waiterId = randomUUID()
 const timerId = randomUUID()
 const cmdLongId = randomUUID()
 const cmdShortId = randomUUID()
+const stopTargetId = randomUUID()
 const titles = {
   sender: 'Schema migration',
   recipient: 'API contract review',
@@ -125,11 +126,14 @@ beforeAll(async () => {
         wait: parked({ workerIds: [], requestIds: [familyRequest.id] }),
       },
     }),
-    // Three holds with different deadlines (timer + two command waits).
     record(timerId, 'Coordinate Spec 018', {
       report: { headline: 'The candidate waits for CI', ...reportFacts },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fiveMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
+    }),
+    record(stopTargetId, 'Review release build results', {
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+        deadline: hourAhead, timeoutSeconds: 3600, pid: process.pid, note: 'Read the release build log' }],
     }),
     record(cmdLongId, '375: coordinating TS fix for remote batch sizing', {
       waits: [{ id: randomUUID(), kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ninetyMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
@@ -232,6 +236,24 @@ function checkComposerInView() {
 }
 
 describe('In flight', () => {
+  it('stops only the task named in the lock question', async () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/working`)
+    browser.waitForFunction(readyParent)
+    browser.click(`${row(stopTargetId)} [data-slot="flight-stage"]`)
+    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
+    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
+    browser.click(stop)
+    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
+    expect(browser.text('[role="alertdialog"]')).toContain('Review release build results')
+    await waitForStatus(base, stopTargetId, ['waiting'])
+    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
+    await waitForStatus(base, stopTargetId, ['cancelled'])
+    browser.waitForFunction(`!document.querySelector('${row(stopTargetId)}') && ${readyParent}`)
+    expect(browser.text(`${row(cmdLongId)} [data-slot=flight-last]`)).toBe('command')
+    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
+  })
+
   it('lists only working roots and their waits, removes a cancelled task live and opens from calm Tower', async () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/working`)
@@ -334,23 +356,6 @@ describe('In flight', () => {
     expect(await history.json()).toMatchObject({
       events: expect.arrayContaining([expect.objectContaining({ type: 'user-message', text: message })]),
     })
-  })
-
-  it('stops only the task named in the lock question', async () => {
-    browser.setViewport(1440, 900)
-    browser.goto(`${base}/p/${project}/working`)
-    browser.waitForFunction(readyParent)
-    browser.click(`${row(cmdLongId)} [data-slot="flight-stage"]`)
-    const stop = '[data-slot="flight-lock"] [aria-label="Stop"]'
-    browser.waitForFunction(`document.querySelector('${stop}')?.disabled === false`)
-    browser.click(stop)
-    browser.waitForFunction(`document.querySelector('[role="alertdialog"]') !== null`)
-    expect(browser.text('[role="alertdialog"]')).toContain('375: coordinating TS fix for remote batch sizing')
-    await waitForStatus(base, cmdLongId, ['waiting'])
-    browser.click('[role="alertdialog"] [data-slot="alert-dialog-action"]')
-    await waitForStatus(base, cmdLongId, ['cancelled'])
-    browser.waitForFunction(`!document.querySelector('${row(cmdLongId)}') && ${readyParent}`)
-    expect(browser.text('[data-slot="flight-lock"]')).toContain('has left In flight')
   })
 
   it('fits the measured 30-task mix with long project names in one line in both themes', async () => {
