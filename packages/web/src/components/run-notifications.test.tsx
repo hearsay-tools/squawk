@@ -7,6 +7,7 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
+import { installApiRoutes, pendingResponse } from '@/test/fetch-routes'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
@@ -400,7 +401,7 @@ describe('a click on the notification', () => {
       constructor() { shown.push(this) }
     }
     vi.stubGlobal('Notification', ClickableNotification)
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
+    installApiRoutes([], { unmatched: pendingResponse })
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
     hideTab()
     const at = { href: '', type: '' }
