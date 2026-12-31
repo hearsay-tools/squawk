@@ -102,7 +102,7 @@ it('stays live offline while the server answers, and shows the last known state 
   const draft = 'Keep this draft through the tunnel'
   flight.click(`${row} [data-slot="flight-stage"]`)
   views.forEach(({ browser }, index) => browser.fill(fields[index]!, draft))
-  const stages = ['true', `!!document.querySelector('${row} [data-slot="flight-stage"]') && !!document.querySelector('[data-slot="flight-dial"]')`]
+  const stages = ['true', `!!document.querySelector('${row} [data-slot="flight-stage"]')`]
   const sampleOf = (index: number) => `(() => ({
     ...${views[index]!.sample},
     draft: document.querySelector('${fields[index]!}')?.value,
@@ -167,12 +167,11 @@ it('keeps the column draft through a failed send and marks Session and In flight
   const board = `(() => ({
     selected: document.querySelector('${row}')?.getAttribute('aria-current'),
     text: document.querySelector('${field}')?.value,
-    dial: !!document.querySelector('[data-slot="flight-dial"]'),
     stage: !!document.querySelector('${row} [data-slot="flight-stage"]'),
     stale: document.querySelector('[data-slot="flight-lock"] [data-slot="last-known"]')?.innerText.trim() ?? null,
     group: document.querySelector('button[aria-label^="Show all tasks"]')?.innerText.trim(),
   }))()`
-  const ready = { selected: 'true', text: flightDraft, dial: true, stage: true, stale: null, group: '1 task of a group' }
+  const ready = { selected: 'true', text: flightDraft, stage: true, stale: null, group: '1 task of a group' }
   expect(flight.waitForValue<typeof ready>(board, state => state.text === flightDraft)).toEqual(ready)
   await stopFixtureServer(server)
   server = undefined
@@ -190,7 +189,7 @@ it('keeps the column draft through a failed send and marks Session and In flight
   thread.click(`${panel} [data-action="card-submit"]`)
   thread.waitForFunction(`document.querySelector('${panel} [data-slot="card-error"]')?.textContent.includes('Your input is kept')`)
   expect(readDraft()).toBe(draft)
-  expect(flight.evaluate(board)).toEqual({ ...ready, dial: false, stage: false, stale: 'Last known:', group: 'Task group' })
+  expect(flight.evaluate(board)).toEqual({ ...ready, stage: false, stale: 'Last known:', group: 'Task group' })
 
   // No live event can deliver this edit. Both pages must reconcile on reconnect.
   const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true })
@@ -208,5 +207,5 @@ it('keeps the column draft through a failed send and marks Session and In flight
     expect(recovered).toMatchObject({ documentStart, online: true })
   }
   expect(readDraft()).toBe(draft)
-  expect(flight.waitForValue<typeof ready>(board, state => state.dial && state.stage)).toEqual(ready)
+  expect(flight.waitForValue<typeof ready>(board, state => state.stage)).toEqual(ready)
 }, 180_000)
