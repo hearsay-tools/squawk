@@ -567,6 +567,31 @@ describe('Tower scope', () => {
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })
 
+  it('marks the tasks that need the user, counts each task once and opens one', () => {
+    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1400, 900))
+    const runs = [
+      runningTask(1),
+      waitingTask(2),
+      waitingTask(3, { title: 'Reply to me', waitingOn: { kind: WAIT_KIND.human, shown: true } }),
+      // In flight, with an optional card.
+      runningTask(4, { title: 'Merge me', openCards: [{ id: 'merge', kind: 'merge_pr', title: 'Merge it', blocking: false, authority: 'operator', notify: 'while-open', phase: cardOpenPhaseSchema.enum.open, createdAt: '2026-12-17T10:00:00.000Z' }] }),
+    ]
+    live(match(runs))
+    render(<MemoryRouter initialEntries={['/p/one/needs-you']}>
+      <Location />
+      <Routes>
+        <Route path="/p/:projectId/needs-you" element={<NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />} />
+        <Route path="/p/:projectId/tasks/:id" element={<p>Thread</p>} />
+      </Routes>
+    </MemoryRouter>)
+    expect(document.querySelector('[data-slot="tower-scope-legend"] dl')!.textContent).toBe('Needs you2Running1Holding1')
+    const dial = screen.getByRole('group', { name: 'Tasks in flight' })
+    expect(dial.querySelectorAll('[data-state="needs-you"]')).toHaveLength(2)
+    expect(dial.querySelectorAll('[data-slot="flight-mark"]')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: /^Reply to me · Build · Needs you/ }))
+    expect(screen.getByText('/p/one/tasks/run-3')).toBeTruthy()
+  })
+
   it('explains the silent time under the scope only while a running task has one', () => {
     const runs = [runningTask(1), waitingTask(2)]
     const draw = () => <MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>

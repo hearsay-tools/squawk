@@ -5,6 +5,7 @@ import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-
 
 import { TASK_STAGES } from '@/lib/task-stages'
 import { compactDuration } from '@/lib/format'
+import { needsYouGroups } from '@/lib/needs-you-model'
 import { projectFilterValue, type GlobalTask } from '@/lib/global-tasks'
 import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
 import { runStatusPresentation } from '@/lib/status-semantics'
@@ -38,6 +39,17 @@ export function projectFlights(projectId: string, runs: readonly RunSummary[], p
   return workingRoots(runs).map(run => ({
     key: `${projectId}/${run.id}`, projectId, run, live: live.get(run.id), position: positions.get(run.id),
   }))
+}
+
+/** The tasks that need the user, in the order of Tower. The scope marks them, also those that are not in flight. */
+export function needsYouFlights(tasks: readonly { projectId: string; run: RunSummary }[], projects: readonly ActivityProject[] = []): Flight[] {
+  const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
+  // Two projects can hold the same run ID, so the summary itself is the key.
+  const owners = new Map(tasks.map(task => [task.run, task.projectId]))
+  return needsYouGroups(tasks.map(task => task.run)).map(({ run }) => {
+    const projectId = owners.get(run)!
+    return { key: `${projectId}/${run.id}`, projectId, run, live: live.get(projectId)?.get(run.id), position: undefined }
+  })
 }
 
 const scope = (task: GlobalTask) => projectFilterValue(task.run.projectId, task.hostId)
@@ -116,7 +128,7 @@ function outputAge({ live, run }: Flight, now: number) {
   }
 }
 
-function flightRow(flight: Flight, now: number) {
+export function flightRow(flight: Flight, now: number) {
   const { run, live, global } = flight
   const start = Date.parse(run.startedAt ?? run.createdAt)
   const running = run.status === 'running'

@@ -8,6 +8,7 @@ import { HostIndexStatusStrip, HostSearchMoreMatches, defaultNewTaskProject } fr
 import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import { flightGroup } from './flight-group'
+import { needsYouFlights } from './flight-model'
 import { FlightPage } from './flight-page'
 import { useFlightData } from './use-flight-data'
 
@@ -33,7 +34,9 @@ function workspaceRows({ filters, indexRuns, registry, remote, taskFilters }: Wo
   const visible = all.filter(row => matches.has(row.global))
   const facet = tasksExcludingFacet(roots, filters, 'active', 'origin')
   const totals = originCounts(facet.map(task => task.run), 'active', taskFilters)
-  return { all, visible, roots, filtered, totals }
+  const local = filterGlobalTasks(tasks.filter(task => !task.hostId), filters, 'active')
+  const needsYou = needsYouFlights(local.map(({ run }) => ({ projectId: run.projectId, run })), data.snapshot?.projects)
+  return { all, visible, needsYou, roots, filtered, totals }
 }
 
 export function WorkspaceWorkingRoute() {
@@ -60,7 +63,7 @@ export function WorkspaceWorkingRoute() {
   const origin = filters.origin ?? 'all'
   return (
     <FlightPage group={group} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
-      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
+      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} needsYou={rows.needsYou} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>

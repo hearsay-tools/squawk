@@ -1,6 +1,6 @@
 import { compactDuration } from '@/lib/format'
 import { toGlobalTasks } from '@/lib/global-tasks'
-import { flightRows, projectFlights, type Flight } from '../working/flight-model'
+import { flightRow, flightRows, needsYouFlights, projectFlights, type Flight } from '../working/flight-model'
 import { useFlightData, useWorkspaceCount } from '../working/use-flight-data'
 import { useServerNow } from '../working/use-server-now'
 import type { Project } from './calm'
@@ -43,7 +43,8 @@ export function useFlight(projects: Project[], workspace: boolean) {
     : project ? projectFlights(project.id, project.runs, live?.find(item => item.projectId === project.id)) : []
   // TowerSide mounts only after the workspace list was read.
   useWorkspaceCount(workspace && data.hasMembership ? all.length : undefined)
-  const now = useServerNow(data.snapshot?.generatedAt, data.activity.dataUpdatedAt, all, countdownTick)
+  const waiting = needsYouFlights(projects.flatMap(p => p.runs.map(run => ({ projectId: p.id, run }))), live)
+  const now = useServerNow(data.snapshot?.generatedAt, data.activity.dataUpdatedAt, [...all, ...waiting], countdownTick)
   const rows = flightRows(all, now)
   const holding = rows.filter(row => row.group === 'Holding')
   const [first] = holding.sort((a, b) => deadline(a, now) - deadline(b, now)
@@ -51,5 +52,9 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const at = first ? deadline(first, now) : Infinity
   // Tower qualifies duplicate titles by identity. The workspace join copied the summaries.
   const next = first && projects.find(p => p.id === first.projectId)?.runs.find(run => run.id === first.run.id)
-  return { rows, now, dial: data.dial, offline: data.offline, running: rows.length - holding.length, holding: holding.length, next, at }
+  // The legend counts a task that is in flight and needs the user once.
+  const waitingKeys = new Set(waiting.map(row => row.key))
+  const heldOnly = holding.filter(row => !waitingKeys.has(row.key)).length
+  const running = rows.filter(row => !waitingKeys.has(row.key)).length - heldOnly
+  return { rows, needsYou: waiting.map(row => flightRow(row, now)), now, dial: data.dial, offline: data.offline, running, holding: heldOnly, next, at }
 }

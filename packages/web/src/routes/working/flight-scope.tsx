@@ -25,8 +25,13 @@ interface ScopeProps {
   onActivate: (keys: string[]) => void
 }
 
+function states({ needsYou, holding, wait }: DialTask) {
+  if (needsYou) return ['Needs you']
+  return holding ? ['Holding', wait] : ['Running']
+}
+
 const details = (task: DialTask) => [
-  stageName(task.stage), task.holding ? 'Holding' : 'Running', task.wait, task.output,
+  stageName(task.stage), ...states(task), task.output,
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,
 ].filter(Boolean).join(' · ')
 
@@ -57,10 +62,17 @@ function markLabel(members: DialTask[]) {
   return members.length > 1 ? `${members.length} tasks: ${names.join('; ')}` : names[0]!
 }
 
-function markState([first, ...others]: DialTask[]) {
+const needsYou = (members: DialTask[]) => members.some(task => task.needsYou)
+
+function markState(members: DialTask[]) {
+  if (needsYou(members)) return 'needs-you'
+  const [first, ...others] = members
   if (others.some(task => task.holding !== first!.holding || task.stage !== first!.stage)) return 'mixed'
   return first!.holding ? 'holding' : 'running'
 }
+
+/** An amber number is a count of tasks that need the user, never of the others joined with them. */
+const badgeCount = (members: DialTask[]) => members.filter(task => task.needsYou).length || members.length
 
 function position(mark: Mark): CSSProperties {
   return {
@@ -141,7 +153,8 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
     return () => document.removeEventListener('keydown', dismiss)
   }, [active, dismissed])
 
-  return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial" style={{ width: layout.size }}>
+  return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial"
+    data-needs-you={marks.some(mark => needsYou(mark.members))} style={{ width: layout.size }}>
     <DialFace size={layout.size} rings={layout.rings} />
     {marks.map(mark => {
       const { members } = mark
@@ -167,7 +180,7 @@ export function FlightScope({ layout, selectedKey, hoveredKey, onHover, onActiva
           <line {...caption.line} transform={`translate(${-mark.x} ${-mark.y})`} />
         </svg>}
         <span aria-hidden="true" className="flight-point">
-          {members.length > 1 && members.length}
+          {members.length > 1 && badgeCount(members)}
         </span>
         {time && <span data-slot="silent-time" aria-hidden="true" style={{
           ...offset(time.x - mark.x, time.y - mark.y), inlineSize: time.width,

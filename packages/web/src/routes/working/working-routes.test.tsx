@@ -794,6 +794,25 @@ describe('In flight scope and group address', () => {
       .toEqual([['Running', '1'], ['Holding', '0']])
   })
 
+  it.each(['/p/alpha/working', '/working'])('marks a task that needs the user on the scope only, follows search and opens it: %s', async entry => {
+    pageWidth(1400)
+    const ask = summaryOf({ id: 'a2', title: 'Fixing flaky shard', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'a2', createdAt: iso(-60_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never)
+    serve({ projectRuns: [INDEX_RUNS[0], ask], indexRuns: [...INDEX_RUNS, { ...ask, projectId: 'alpha' }] })
+    renderWorking(entry)
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    const mark = () => within(dial).queryByRole('button', { name: /^Fixing flaky shard .*Needs you/ })
+    await waitFor(() => expect(mark()).not.toBeNull())
+    expect(document.querySelector('[data-slot="flight-legend"] dl')!.textContent).toMatch(/^Needs you1Running\d/)
+    expect(document.querySelector('[data-flight-key="alpha/a2"]')).toBeNull()
+    const input = screen.getByLabelText(/^Search working tasks/)
+    fireEvent.change(input, { target: { value: 'upstream' } })
+    await waitFor(() => expect(mark()).toBeNull())
+    fireEvent.change(input, { target: { value: 'flaky' } })
+    await waitFor(() => expect(mark()).not.toBeNull())
+    fireEvent.click(mark()!)
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull())
+  })
+
   it('narrows the list to a group of live tasks and restores the other rows', async () => {
     pageWidth(1400)
     // More tasks than the Land ring can show apart.

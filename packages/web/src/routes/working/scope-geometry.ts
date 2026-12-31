@@ -7,6 +7,8 @@ export interface ScopeTask {
   key: string
   stage: TaskStage | undefined
   holding: boolean
+  /** Drawn as a diamond, in flight or not. */
+  needsYou: boolean
 }
 
 interface Point { x: number; y: number }
@@ -52,6 +54,8 @@ const RINGS: Record<TaskStage, { edge: number; radius: number }> = {
 const UNSTAGED = { edge: 170, radius: 170 }
 const DOT = 5
 const BADGE = 11
+/** Half of the diagonal of a diamond, alone and with a number. */
+const DIAMOND = { dot: 7, badge: 14 }
 /** The wanted gap between two dots of one ring, along the ring. */
 const GAP = 28
 /** 12px mono capitals with their letter spacing. */
@@ -103,7 +107,7 @@ function placeRing<T extends ScopeTask>(tasks: T[], { radius, label }: ScopeRing
   return dots.map(({ task, at }) => {
     const x = -radius * Math.sin(at * DEGREE)
     const y = radius * Math.cos(at * DEGREE)
-    return { x, y, radius: DOT, anchors: [{ x, y, radius, task }] }
+    return { x, y, radius: task.needsYou ? DIAMOND.dot : DOT, anchors: [{ x, y, radius, task }] }
   })
 }
 
@@ -114,16 +118,17 @@ function join<T extends ScopeTask>(anchors: Anchor<T>[]): Cluster<T> {
   const first = anchors[0]!
   const x = anchors.reduce((sum, p) => sum + p.x, 0) / anchors.length
   const y = anchors.reduce((sum, p) => sum + p.y, 0) / anchors.length
+  const radius = anchors.some(({ task }) => task.needsYou) ? DIAMOND.badge : BADGE
   const length = Math.hypot(x, y)
   // A badge for a whole ring has no mean direction.
   if (length > 1e-6 && anchors.every(({ task }) => task.stage === first.task.stage)) {
     const scale = first.radius / length
-    return { x: x * scale, y: y * scale, radius: BADGE, anchors }
+    return { x: x * scale, y: y * scale, radius, anchors }
   }
   // A mixed badge belongs on a real position, not between two rings.
   const centre = { x, y }
   const closest = anchors.reduce((a, b) => distance(a, centre) <= distance(b, centre) ? a : b)
-  return { x: closest.x, y: closest.y, radius: BADGE, anchors }
+  return { x: closest.x, y: closest.y, radius, anchors }
 }
 
 function collisions<T>(marks: Cluster<T>[]) {
@@ -168,7 +173,7 @@ function withTargets<T>(mark: Cluster<T>, marks: Cluster<T>[]): ScopeMark<T> {
     limit = Math.min(limit, d / 2, d - other.radius)
   }
   const coarseHit = Math.max(radius, Math.min(22, limit))
-  return { x, y, radius, members: anchors.map(a => a.task), hit: Math.min(12, coarseHit), coarseHit }
+  return { x, y, radius, members: anchors.map(a => a.task), hit: Math.max(radius, Math.min(12, coarseHit)), coarseHit }
 }
 
 /** Centres are offsets from the dial centre, in CSS pixels. Keys must be unique. */
