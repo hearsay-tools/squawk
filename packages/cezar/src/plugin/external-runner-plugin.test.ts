@@ -88,7 +88,7 @@ async function bootInProcess() {
   const warnings: string[] = [];
   const write = vi.spyOn(process.stderr, 'write').mockImplementation(chunk => { warnings.push(String(chunk)); return true; });
   try {
-    await bootRuntime({ pluginsDir: home.plugins });
+    await bootRuntime({ pluginsDir: home.plugins, bundledFeaturesDir: join(home.root, 'empty-features') });
   } finally {
     write.mockRestore();
   }

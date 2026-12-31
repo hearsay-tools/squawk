@@ -58,7 +58,7 @@ it('opens migrated accounts for remote-settings status in a cold process', () =>
     import { mkdirSync, readFileSync } from 'node:fs';
     import { Home } from './packages/cezar/src/home/home.ts';
     import { prepareOperatorHome } from './packages/cezar/src/home/entry.ts';
-    import { installPluginResolveHook } from './packages/cezar/src/plugin/resolve-hook.ts';
+    import { bootRuntime } from './packages/cezar/src/boot.ts';
     import { runSubcommand } from './packages/cezar/src/subcommands.ts';
     const legacy = Home.sandbox(${JSON.stringify(root)} + '/legacy', { layout: 'legacy' });
     const target = Home.sandbox(${JSON.stringify(root)} + '/target');
@@ -68,18 +68,7 @@ it('opens migrated accounts for remote-settings status in a cold process', () =>
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
     const { migrateLegacyHome } = await import('./packages/cezar/src/home-migration.ts');
     migrateLegacyHome(legacy, target);
-    // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
-    installPluginResolveHook();
-    await import('./packages/cezar/src/features/automations/boot.testkit.ts');
-    await import('./packages/cezar/src/features/preview/boot.testkit.ts');
-    await import('./packages/cezar/src/features/conversations/boot.testkit.ts');
-    await import('./packages/cezar/src/features/github/boot.testkit.ts');
-    await import('./packages/cezar/src/features/pull-requests/boot.testkit.ts');
-    await import('./packages/cezar/src/features/hosts/cli-command.testkit.ts');
-    await import('./packages/cezar/src/features/jobs/jobs.testkit.ts');
-    await import('./packages/cezar/src/features/mcp/cli-command.testkit.ts');
-    await import('./packages/cezar/src/features/workers/boot.testkit.ts');
-    await import('./packages/cezar/src/cli-boot.testkit.ts');
+    await bootRuntime({ bundledFeaturesDir: join(target.root, 'empty-features') });
     const env = { HSQ_URL: 'http://127.0.0.1:1' };
     assert.equal(await runSubcommand(['remote-settings', 'status'], env,
       () => prepareOperatorHome(target, 'remote-settings', env, { legacy })), 0);
@@ -121,6 +110,7 @@ it.each(['--help', '-h'])('boots runtime for %s and lists a host command without
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('  hsq hello');
+    expect(result.stdout).toContain('hsq job start <name> -- <cmd>');
     expect(result.stderr).toBe('');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
