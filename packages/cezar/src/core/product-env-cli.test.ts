@@ -1,3 +1,4 @@
+import '../core-boot.testkit.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const dispatch = vi.hoisted(() => ({

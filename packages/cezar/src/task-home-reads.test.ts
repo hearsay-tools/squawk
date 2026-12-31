@@ -1,18 +1,9 @@
-import './features/automations/boot.testkit.ts';
-import './features/preview/boot.testkit.ts';
-import './features/conversations/boot.testkit.ts';
-import './features/github/boot.testkit.ts';
-import './features/pull-requests/boot.testkit.ts';
-import './features/hosts/cli-command.testkit.ts';
-import './features/jobs/jobs.testkit.ts';
-import './features/mcp/cli-command.testkit.ts';
-import './features/workers/boot.testkit.ts';
-import './cli-boot.testkit.ts';
+import { bootRuntime } from './boot.ts';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { runSubcommand } from './subcommands.ts';
 import { artifactDirectory } from './task-files/artifact-kind.ts';
 
@@ -34,6 +25,8 @@ vi.mock('node:fs', async importOriginal => {
     typeof value === 'function' && /^(read|open|access|stat|lstat|realpath|exists|createReadStream)/.test(key)
       ? new Proxy(value, { apply(target, receiver, args) { reads.observe(args[0]); return Reflect.apply(target, receiver, args); } }) : value]));
 });
+beforeAll(async () => { await bootRuntime(); });
+
 afterEach(() => { reads.home = ''; reads.paths = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it.each([

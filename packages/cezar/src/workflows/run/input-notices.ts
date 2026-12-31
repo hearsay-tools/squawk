@@ -1,5 +1,5 @@
 import type { AgentRunSpec, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
-import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommitsMade } from '../../autosave-commit.ts';
+import { AUTOSAVE_GREP_ARGS, isAutosaveSubject, autosaveCommitsMade } from '../../autosave-commit.ts';
 import { gitSync } from '../../git-command.ts';
 import { isSafeGitRef } from '../../git-refs.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -52,10 +52,10 @@ export function autosaveNotice(repoRoot: string, run: RunRecord): { sha: string;
   const branch = workspace.branch ?? run.branch;
   const base = workspace.baselineSha ?? run.baseBranch;
   if (branch === undefined || base === undefined || !isSafeGitRef(base)) return undefined;
-  const log = read(repoRoot, ['log', '--format=%H %h %s', '--basic-regexp', `--grep=^${AUTOSAVE_SUBJECT_PREFIX}`, `${base}..refs/heads/${branch}`, '--']);
+  const log = read(repoRoot, ['log', '--format=%H %h %s', ...AUTOSAVE_GREP_ARGS, `${base}..refs/heads/${branch}`, '--']);
   const commits = (log ?? '').split('\n').flatMap(row => {
     const [sha, short, ...subject] = row.split(' ');
-    return sha && short && subject.join(' ').startsWith(AUTOSAVE_SUBJECT_PREFIX) ? [{ sha, short }] : [];
+    return sha && short && isAutosaveSubject(subject.join(' ')) ? [{ sha, short }] : [];
   });
   const newest = commits[0];
   if (!newest || newest.sha === run.autosaveNoticeSha) return undefined;

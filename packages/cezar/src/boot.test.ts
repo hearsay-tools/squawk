@@ -153,9 +153,10 @@ it('keeps every registry unsealed when the hook rejects, then boots on retry', a
   vi.resetModules();
   const boot = await import('./boot.ts');
   const runners = await import('./core/runner-registry.ts');
-  await expect(boot.bootRuntime({ beforeSeal: () => { throw new Error('hook failed'); } })).rejects.toThrow('hook failed');
+  const bundledFeaturesDir = join(srcRoot, 'absent-features');
+  await expect(boot.bootRuntime({ bundledFeaturesDir, beforeSeal: () => { throw new Error('hook failed'); } })).rejects.toThrow('hook failed');
   expect(runners.runnersSealed()).toBe(false);
-  await boot.bootRuntime();
+  await boot.bootRuntime({ bundledFeaturesDir });
   expect(runners.runnersSealed()).toBe(true);
 });
 
@@ -219,7 +220,11 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
       expect(cli.cliCommandsSealed()).toBe(false);
     } });
     expect(order).toEqual(['hook', 'runners', 'features', 'plugins', 'beforeSeal']);
-    expect(cli.cliCommand('extra')?.name).toBe('extra');
+    expect(cli.registeredCliCommands().map(command => command.name)).toEqual([
+      'serve', 'run', 'init', 'projects', 'backup', 'discover', 'task', 'artifact', 'plugins',
+      'server-install', 'server-deploy', 'server-uninstall', 'remote-settings',
+      'automation', 'message', 'host', 'host-server', 'job', 'mcp', 'worker', 'extra',
+    ]);
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);

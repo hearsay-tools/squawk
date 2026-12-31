@@ -386,9 +386,7 @@ register only core parts. The automations-only testkits (`built-in-capabilities`
 `built-in-server-hooks`, `built-in-http-routes`, `workflows/automation-tools-parity`) moved into
 `features/automations/`. A test that needs a feature imports that feature's testkit
 (`features/jobs/jobs.testkit.ts`, `features/mcp/cli-command.testkit.ts`,
-`features/automations/*.testkit.ts`) before the shared testkit that seals the registry. A test
-that boots the runtime imports `features/automations/boot.testkit.ts`, the jobs testkit and the
-MCP testkit. `task-cli/cockpit.testkit.ts` takes its boot project state from the test, and
+`features/automations/*.testkit.ts`) before the shared testkit that seals the registry. At that step, runtime tests also had to pre-register features before sealing. `task-cli/cockpit.testkit.ts` takes its boot project state from the test, and
 `cez/bundled-feature-import` has no baseline. Squeal rule-5 selection counts
 (`squeal status <path> --json`, all `complete: true`; each count includes 101 browser spec files):
 
@@ -406,6 +404,42 @@ from disk. A feature file that no testkit imports shows that floor: `features/jo
 145, `features/automations/coordinator.ts` 142, `features/mcp/tools.ts` 132. No shared testkit
 imported `features/automations/index.ts` before this change, so its count did not drop. A lower
 count needs fewer tests that boot the full runtime.
+
+Follow-up hearsay-tools/squawk#4515 separates command boot from feature discovery. The
+`core-boot.testkit.ts` fixture returns no feature folders. Dispatch still decides whether to
+load runners and seal the registries. A test of the shipped command list lets `bootRuntime()`
+register the features before it seals the table.
+
+Runtime boot inventory (`packages/cezar/src/`, omit `.test.ts`):
+
+| Suites | What the boot checks |
+| --- | --- |
+| `cli-dispatch`, `home/fresh-entry`, `project-migration/recovery`, `server/project-migration-fence`, `index-run-slots` | No bundled feature needed for dispatch, home preparation, migration or process services. Only the worker rows register the worker command to check its runtime predicate. The fence suite tests automation, preview and activity separately. |
+| `server-install/cli`, `home/runtime-cli`, `core/product-env-cli`, `index-project-paths` | No features for install records and refusals, Home setup, unknown commands or project initialization. The first three use the CLI entry point. The last calls the init wrapper. |
+| `core/cli-registry`, `plugin/external-runner-plugin` | Custom command and host runner respectively. No feature discovery for the in-process boot. |
+| `index-runners` | No features for account migration. Help still loads the shipped jobs command alongside a host command. |
+| `home/entry-points`, `task-home-reads` | Real message, worker and automation commands, plus job in the first suite. Both use full boot. |
+| `boot`, `cli-dispatch-plugins`, `plugin/loader` | Shipped registrations, commands and plugin report. Full boot alongside cold, empty and fixture cases. |
+| `server/card-changed`, `server/cockpit-items`, `server/cockpit-task-tabs`, `server/plugin-http-routes`, `plugin/external-execution-plugin` | Pull-request cards, automation and other cockpit contributions, Reports tabs, automation routes and preview execution respectively. |
+| `features/{hosts,mcp}/absent-*-feature`, `workflows/absent-reports-and-webhooks`, `workflows/core-launch-autosave` | Presence and absence of hosts, MCP, Reports/webhooks and activity/preview respectively. Other absence suites already select empty or fixture folders. |
+
+Squeal `0.2.0-beta.262`, `squeal status <path> --json`, `.selection.complete: true` for
+all three paths. Each checkout started with a fresh store and the same 2,648 test files.
+Run the five suites in the first row together with `squeal status --wait 120000 <tests>`,
+then count `.selection.testFiles`. All five passed on both commits. None of the five remains
+in any selection. Jobs and MCP also lose two static testkit imports from the home suites.
+
+| File | After hearsay-tools/squawk#4514 | Base `c34efcff1` | Change `6fcb21c1e` | Change vs base |
+| --- | ---: | ---: | ---: | ---: |
+| `features/jobs/index.ts` | 150 | 98 | 91 | −7 |
+| `features/mcp/index.ts` | 146 | 95 | 88 | −7 |
+| `features/automations/index.ts` | 146 | 99 | 94 | −5 |
+
+Only compare the last two measurements to attribute the reduction. They include 65, 65 and
+71 browser files respectively, not the earlier 101. Recorded reads depend on what ran together:
+adding `index-runners`, `home/entry-points` and `task-home-reads` to the same batch gave
+99, 96 and 102 on **both** commits. The shared store with prior runtime reads reported 417,
+417 and 423 on the change. These are selection counts, not a full-suite timing result.
 
 The fourth epic (hearsay-tools/squawk#4559, filed on 2026-11-30) moves webhooks and the reports
 index. A measurement at `9f01865f4` found no core file that imports either one: 9 production

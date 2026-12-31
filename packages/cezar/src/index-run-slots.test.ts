@@ -1,19 +1,10 @@
-import './cli-boot.testkit.ts';
+import './core-boot.testkit.ts';
 import { expect, it, vi } from 'vitest';
 
-/** A fresh module graph with the shipped command table. The runtime boot loads every bundled
- *  feature, so their parts must be in the tables `cli-boot.testkit.ts` seals. */
-async function freshCliBoot(): Promise<void> {
+async function freshCliBoot(command?: string): Promise<void> {
   vi.resetModules();
-  await import('./features/automations/boot.testkit.ts');
-  await import('./features/preview/boot.testkit.ts');
-  await import('./features/conversations/boot.testkit.ts');
-  await import('./features/github/boot.testkit.ts');
-  await import('./features/pull-requests/boot.testkit.ts');
-  await import('./features/hosts/cli-command.testkit.ts');
-  await import('./features/jobs/jobs.testkit.ts');
-  await import('./features/mcp/cli-command.testkit.ts');
-  await import('./features/workers/boot.testkit.ts');
+  // Exercise the real worker runtime predicate, not its handler or any other feature.
+  if (command === 'worker') await import('./features/workers/boot.testkit.ts');
   await import('./cli-boot.testkit.ts');
 }
 
@@ -28,7 +19,7 @@ const commands: Array<[string, string[]]> = [
   ['backup', ['--at', '2026-11-20T12:00:00Z', 'restore', 'agent-accounts.json']],
 ];
 it.each(commands)('%s %j initializes process services before its handler', async (command, args) => {
-  await freshCliBoot();
+  await freshCliBoot(command);
   const slots = await import('./runs/removal-slots.ts');
   const runners = await import('./core/runner-registry.ts');
   const { BUILT_IN_RUNNER_IDS } = await import('./core/built-in-runner-ids.testkit.ts');
@@ -66,6 +57,7 @@ it.each(commands)('%s %j initializes process services before its handler', async
     });
   }
   expect(calls).toEqual([command]);
+  expect((await import('./core/cli-registry.ts')).hasCliCommand('job')).toBe(false);
 });
 
 it.each([

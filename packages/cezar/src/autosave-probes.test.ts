@@ -48,7 +48,7 @@ describe('autosave batched probes', () => {
     expect(calls.filter(call => call.includes('config '))).toHaveLength(1);
     expect(calls.filter(call => call.includes('for-each-ref '))).toHaveLength(1);
     expect(calls.filter(call => call.includes('rev-parse --verify -q MERGE_HEAD'))).toHaveLength(2);
-    expect(calls.at(-2)).toContain('update-ref -m cezar autosave (turn end)');
+    expect(calls.at(-2)).toContain('update-ref -m squawk autosave (turn end)');
   });
 
   it('uses the last configured identity and keeps newlines inside values', async () => {

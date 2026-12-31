@@ -108,7 +108,7 @@ describe('periodic autosave gate (#471)', () => {
     expect([...work.pending.values()]).not.toContain('saveWorktree');
     const saved = await head();
     expect(saved).not.toBe(before);
-    expect((await run('git', ['log', '-1', '--format=%s'], { cwd: worktreePath })).stdout.trim()).toBe('cezar autosave (periodic)');
+    expect((await run('git', ['log', '-1', '--format=%s'], { cwd: worktreePath })).stdout.trim()).toBe('squawk autosave (periodic)');
     clearAutosaveTimer(state);
     writeFileSync(join(worktreePath, 'gate.txt'), 'after clear');
     vi.advanceTimersByTime(AUTOSAVE_INTERVAL_MS);
@@ -136,7 +136,7 @@ describe('periodic autosave gate (#471)', () => {
       writeFileSync(join(worktreePath, 'work.txt'), `progress ${reason}\n`);
       expect(await autosaveCommit(worktreePath, reason)).toBe('committed');
       const { stdout } = await run('git', ['log', '-1', '--format=%s'], { cwd: worktreePath });
-      expect(stdout.trim()).toBe(`cezar autosave (${reason})`);
+      expect(stdout.trim()).toBe(`squawk autosave (${reason})`);
     }
   });
 });
