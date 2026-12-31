@@ -214,7 +214,7 @@ export const UserBubble = memo(function UserBubble({
             disabled={busy}
             className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-sm bg-action px-2 text-xs font-semibold text-action-foreground hover:brightness-[0.96] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
-            {busy ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : 'Save'}
+            {busy ? <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" /> : 'Save'}
           </button>
         </span>
         {actionError ? <p role="alert" className="mt-1.5 text-xs text-danger">{actionError}</p> : null}
@@ -496,7 +496,7 @@ export const ReasoningItem = memo(function ReasoningItem({ text, ts }: { text: s
  * Live "the agent is working" affordance for an active session. A running run
  * streams in bursts with quiet gaps between turns (thinking, tool setup), and
  * with nothing on screen the user cannot tell whether more output is coming.
- * This spinner + shimmering label sits at the tail of the thread for exactly
+ * This spinner + label sits at the tail of the thread for exactly
  * the `running` window, so the session never looks stalled when it is not.
  */
 export function WorkingIndicator() {
@@ -505,8 +505,9 @@ export function WorkingIndicator() {
       data-slot="working-indicator"
       className="flex items-center gap-2 py-1 text-[13px] text-soft-foreground"
     >
-      <LoaderCircleIcon role="status" aria-label="Working" className="size-3.5 shrink-0 animate-spin" />
-      <span className="shimmer font-medium">Working…</span>
+      <LoaderCircleIcon role="status" aria-label="Working" className="size-3.5 shrink-0 motion-safe:animate-spin" />
+      {/* Still text: animated text repaints every frame, which drains the battery in Safari. */}
+      <span className="font-medium">Working…</span>
     </div>
   )
 }
@@ -688,7 +689,7 @@ function ToolCardBadges({ item, busy }: { item: UiToolItem; busy: boolean }) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
       {busy ? (
-        <LoaderCircleIcon role="status" aria-label="Running" className="size-3.5 animate-spin text-soft-foreground" />
+        <LoaderCircleIcon role="status" aria-label="Running" className="size-3.5 motion-safe:animate-spin text-soft-foreground" />
       ) : null}
       {item.status === 'failed' ? <span className="text-xs text-muted-foreground">failed</span> : null}
       {item.status === 'declined' ? <span className="text-xs text-soft-foreground">declined</span> : null}
@@ -763,7 +764,6 @@ function ToolCardHeading({
       <span
         className={cn(
           'shrink-0 font-semibold',
-          busy && 'shimmer',
           item.status === 'declined' && 'text-muted-foreground',
         )}
       >

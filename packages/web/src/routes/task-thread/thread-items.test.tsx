@@ -257,6 +257,11 @@ describe('ToolCard — states', () => {
     const item = goldenItem(bashAndScreenshot, 'toolu_mock_1', 'running')
     render(<ToolCard item={item} />)
     expect(card().getAttribute('data-status')).toBe('running')
+    // Animated text repaints every frame in Safari and drains the battery: only the spinner moves.
+    expect(card().querySelector('.shimmer')).toBeNull()
+    const spinner = screen.getByRole('status', { name: 'Running' }).getAttribute('class')?.split(' ')
+    expect(spinner).toContain('motion-safe:animate-spin')
+    expect(spinner).not.toContain('animate-spin')
     const button = trigger(/Ran.*git status --short/)
     expect((button as HTMLButtonElement).disabled).toBe(false)
     expect(screen.getByRole('status', { name: 'Running' })).toBeTruthy()

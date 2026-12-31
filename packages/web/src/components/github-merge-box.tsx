@@ -192,7 +192,7 @@ function GithubMergeBoxBody({
             disabled={refreshPending}
             onClick={onRefresh}
           >
-            <RefreshCwIcon size={16} aria-hidden="true" className={cn('size-3.5', refreshPending && 'animate-spin')} />
+            <RefreshCwIcon size={16} aria-hidden="true" className={cn('size-3.5', refreshPending && 'motion-safe:animate-spin')} />
             Refresh
           </Button>
         </div>
