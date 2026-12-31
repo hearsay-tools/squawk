@@ -3,7 +3,7 @@ import { DecisionFrame } from '@/components/decision-frame'
 import { Button } from '@/components/ui/button'
 import type { NeedsYouGroup, NeedsYouRow } from '@/lib/needs-you-model'
 import { cardKindLabel } from '@/lib/supervisor-cards'
-import { useTowerTitle } from './tower-titles'
+import { runTitle } from '@/lib/task-groups'
 import { ClosedDecision } from './closed-decision'
 import { CardDecision } from './card-decision'
 import type { useSelection } from './use-selection'
@@ -38,7 +38,6 @@ function ExpandedBody({ item, cardProps, selection }: {
 }
 
 function DecisionRow({ item, selection, refresh, workspace }: Controls & { item: Decision; workspace: boolean }) {
-  const runTitle = useTowerTitle()
   const { projectId, group, row } = item
   const active = selection.open?.key === item.key
   // A permission row can represent a new request without ever leaving the summary.
@@ -53,7 +52,7 @@ function DecisionRow({ item, selection, refresh, workspace }: Controls & { item:
       {active ? (
       <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={item.since}
         runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.visible.length}
-        tower={{ projectId, focus: selection.focus !== undefined, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
+        tower={{ projectId, code: group.run.squawkCode, focus: selection.focus !== undefined, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
         {row.kind === 'review_threads' ? <p className="text-sm text-muted-foreground">{row.card?.preview}</p> : null}
         <ExpandedBody selection={selection} item={item} cardProps={cardProps} />
       </DecisionFrame>

@@ -39,7 +39,7 @@ export const flightBoard = `
     const status = state === 'run' ? 'running' : 'waiting'
     const projectId = i % 2 ? 'parcel' : 'warehouse'
     const title = titles[i] ?? 'Batch ' + i + ': validate warehouse manifests and shipment tracking numbers'
-    const run = { id: String(i), projectId, title, titleSummary: title, task: title, archived: false,
+    const run = { id: String(i), squawkCode: String(1000 + i * 37), projectId, title, titleSummary: title, task: title, archived: false,
       status, createdAt: ago(50000 - i), startedAt: ago(50000 - i), waitingOn: state === 'run' ? undefined : { kind: 'workers', count: 2 } }
     return { key: projectId + '/' + i, projectId, run, global: { run, projectName: i % 2 ? 'Parcel' : 'An exceptionally long name for a project' },
       live: { runId: run.id, status, lastOutputAt: ago(age), stage: ['plan', 'build', 'verify', 'deliver'][step], workers: [],

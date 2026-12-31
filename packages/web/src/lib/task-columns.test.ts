@@ -11,8 +11,9 @@ import {
 } from './task-columns'
 
 describe('TASK_COLUMNS', () => {
-  it('keeps a stable order with Status and Task fixed first', () => {
+  it('keeps a stable order with Squawk, Status and Task fixed first', () => {
     expect(TASK_COLUMNS.map((column) => column.id)).toEqual([
+      'squawk',
       'status',
       'task',
       'runner',
@@ -27,7 +28,7 @@ describe('TASK_COLUMNS', () => {
       'memory',
       'started',
     ])
-    expect(TASK_COLUMNS.slice(0, 2).map((column) => column.canFold)).toEqual([false, false])
+    expect(TASK_COLUMNS.slice(0, 3).map((column) => column.canFold)).toEqual([false, false, false])
   })
 
   it('gives Task the widest column', () => {
@@ -42,6 +43,7 @@ describe('TASK_COLUMNS', () => {
     expect(
       Object.fromEntries(TASK_COLUMNS.map((column) => [column.id, isColumnExpanded(column.id, normalized)])),
     ).toEqual({
+      squawk: true,
       status: true,
       task: true,
       runner: false,
@@ -87,6 +89,7 @@ describe('TASK_COLUMNS', () => {
 
   it('removes capability-hidden metrics without changing the saved registry', () => {
     expect(taskColumnsForCapabilities({ tokens: false, cost: true }).map((column) => column.id)).toEqual([
+      'squawk',
       'status',
       'task',
       'workflow',
@@ -106,6 +109,7 @@ describe('right-edge column widths', () => {
   // Header labels are 12px uppercase with 0.04em tracking, about 8.2px a letter: a track narrower
   // than its label lets the right-aligned label spill into its left neighbour (USAGESTARTED).
   it.each([
+    ['squawk', 'SQUAWK'],
     ['usage', 'USAGE'],
     ['started', 'STARTED'],
   ] as const)('keeps the %s track wider than its %s label', (id, label) => {

@@ -29,6 +29,10 @@
   max-inline-size: none;
   padding-inline: 6px;
 }
+/* The first column starts where its header starts. */
+.task-resource-row > [data-column-id="squawk"][role="cell"] {
+  padding-inline-start: 16px;
+}
 /* Resource titles get two full lines; rename and pin use a separate compact line. */
 .task-resource-row > [data-column-id="task"][role="cell"] {
   flex-direction: column;
@@ -120,7 +124,7 @@
 }
 
 @media (hover: none) {
-  [data-task-table="true"] [data-task-row="true"] > [role="cell"]:first-child {
+  [data-task-table="true"] [data-task-row="true"] > [role="cell"]:is([data-column-id="squawk"], [data-column-id="task"]) {
     padding-block: 13px 7px;
   }
 }

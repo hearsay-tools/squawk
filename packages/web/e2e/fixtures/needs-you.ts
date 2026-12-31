@@ -24,7 +24,7 @@ const permission = {
 
 function task(id: string, title: string, minutes: number, extra: Partial<ApiRun>): ApiRun {
   return {
-    ...makeRunRecord({ id, title, titleSummary: title, task: title, createdAt: ago(minutes), runner: 'claude',
+    ...makeRunRecord({ id, squawkCode: String(7000 + minutes * 11), title, titleSummary: title, task: title, createdAt: ago(minutes), runner: 'claude',
       status: RUN_STATUS.waiting, currentStepId: 'task', steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent,
         status: STEP_STATUS.running, iterations: 1, tokensUsed: 1320, sessionId: `session-${id}` }] }),
     finishBlocked: null, ...extra,

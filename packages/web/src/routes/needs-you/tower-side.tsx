@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
-import { useTowerTitle } from './tower-titles'
+import { CodedTitle } from '@/components/squawk-code'
+import { runTitle } from '@/lib/task-groups'
 import type { Project } from './calm'
 import { TimeLeft, useFlight } from './flight'
 import { Today } from './today'
@@ -8,7 +9,6 @@ import { TowerScope } from './tower-scope'
 export function TowerSide({ projects, workspace, calm }: {
   projects: Project[]; workspace: boolean; calm: ReactElement | null
 }) {
-  const runTitle = useTowerTitle()
   const flight = useFlight(projects, workspace)
   const { next, at } = flight
   return <aside data-slot="tower-side" aria-label="Tasks in flight" className="tower-side">
@@ -17,7 +17,7 @@ export function TowerSide({ projects, workspace, calm }: {
     <TowerScope flight={flight} workingTo="../working" showLink={calm !== null} />
     {calm}
     <dl className="tower-facts">
-      {next && Number.isFinite(at) ? <TimeLeft now={flight.now} at={at} title={runTitle(next)} /> : null}
+      {next && Number.isFinite(at) ? <TimeLeft now={flight.now} at={at} title={<CodedTitle code={next.squawkCode} title={runTitle(next)} tone="running" />} /> : null}
       <Today projects={projects} workspace={workspace} />
     </dl>
   </aside>

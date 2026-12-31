@@ -32,13 +32,13 @@ it('sizes the grid to contain every column and lets the task track receive spare
   expect(folded.minInlineSize).toBeLessThanOrEqual(expanded.minInlineSize)
 })
 
-it('fits resource columns beside desktop navigation at 1440px and reserves room for status pills', () => {
+it('fits resource columns in the full-width page at 1440px and reserves room for status pills', () => {
   const columns = taskColumnsForCapabilities({ tokens: true, cost: true })
   const grid = taskResourceGrid(columns, {})
-  // 1440px viewport less 324px navigation and project rail, 72px page gutters, and 2px table border.
-  expect(grid.minInlineSize).toBeLessThanOrEqual(1042)
+  // 1440px viewport less 72px page gutters and 2px table border. No sidebar stands beside a list.
+  expect(grid.minInlineSize).toBeLessThanOrEqual(1366)
   expect(columns.find((column) => column.id === 'status')?.width).toBe('180px')
-  expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1042)
+  expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1366)
 })
 
 it('reserves expanded header labels, chevrons and padding without exceeding the resource budget', () => {
@@ -49,7 +49,7 @@ it('reserves expanded header labels, chevrons and padding without exceeding the 
   // Memory uses the compact Mem label: 33px + the same 40px of controls and padding.
   expect(widths.memory).toBeGreaterThanOrEqual(76)
   for (const branch of [false, true]) {
-    expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1042)
+    expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1366)
   }
 })
 

@@ -686,6 +686,7 @@ describe('the tasks table under worst-case row content', () => {
     } satisfies Partial<RunRecord>),
     ({
       id: 'worst-table-wrapping',
+      squawkCode: '6712',
       title: WRAPPING,
       workflow: 'workflow-name-that-is-deliberately-too-long-for-its-column',
       task: 'review the shared prefix',

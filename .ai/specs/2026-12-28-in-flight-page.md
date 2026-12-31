@@ -73,7 +73,7 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 - **The direction from the centre has no meaning.** It comes from the task address, so a task keeps its direction from Plan to Land. Tasks on one ring move aside only to keep a gap between them and from the name of the ring.
 - Use the local rows that have live data after search and filters. The order of the rows does not change the picture.
 - **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, or 44 px on a coarse pointer.
-- A dot names the task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Frame the selected dot or its group and show the selected task's title. Omit the title if less than 60 px fits. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
+- A dot names the code, task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Frame the selected dot or its group and show the selected task's title. Omit the title if less than 60 px fits. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
 - A group filters the list to its members. Keep one `flight=project/run` parameter per member through reload and filter changes. The chip counts members still in flight, not search matches. Wait for the list and live data before giving a number or reporting no matches. The chip clears the group even if no member remains. **Clear filters** clears the group and search together.
 - Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
 - With no live data the scope is not drawn. Tower keeps the legend with its two counts, Running and Holding.
@@ -82,7 +82,7 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 ### 4. The list
 
 - Two groups: **Running** and **Holding**. A queued task, and a finished parent with a live worker, are in Holding.
-- A row has the state glyph, title and stage bar with its name. The bar is the same width for “No stage”. The code is in the lock panel.
+- A row has the state glyph, the code in a **Squawk** column, the title and the stage bar with its name. The bar is the same width for “No stage”. Below a list width of 640 px the column goes away and the code starts the second line. A row that is one line in a wide list gets a second line there, with the code and the project.
 - The final column stays in the same place in both densities. **Last output** gives the time since a running task's last output. **Waits for** gives a holding task's wait, including a queued task’s place or the number of open workers of a finished parent. Use a short label for a long wait and the full text in the title attribute. Without live data and on other hosts, show **State** with the full words instead.
 - Up to 12 tasks, a second line shows the last output. For a holding task, show its time beside that output. Without a known output, omit both for a holding task. On All projects the project comes first on this line and stays even without an output.
 - **Order:** running tasks with no output for a minute or more are first, the quietest on top. The others follow in the order they started, and their time is "now". So rows do not jump with each output. Holding tasks: the one that waits longest first. When the start of the wait is not known, the finish time counts for a finished parent, the creation time for a queued task, and else the time of the last output.
@@ -193,6 +193,7 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Shell spec §10: a report with a `stage` first reads all facts again | Changed there with this spec: it reads the changed files again and uses the last known check state (§2). |
 | Shell spec, Plan: slice 4 starts with a `stage` on every step of every bundled workflow | Changed there with this spec: only a bundled workflow with more than one step needs it (§2). |
 | Shell spec D13: In flight lists the quietest task first | Changed there with this spec: tasks under one minute keep their order (§4). |
+| This spec before hearsay-tools/squawk#6301, §4: "The code is in the lock panel." | Dropped because each row now has the code (§4). The lock panel keeps it as a chip. |
 
 ## Decisions
 

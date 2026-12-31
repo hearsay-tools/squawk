@@ -4,9 +4,10 @@
 
 .flight-grid {
   display: grid;
-  grid-template-columns: 7px minmax(0, 1fr) 7.5rem 9.5rem;
+  grid-template-columns: 7px 3.75rem minmax(0, 1fr) 7.5rem 9.5rem;
   align-items: center;
-  gap: 12px;
+  align-content: center;
+  column-gap: 12px;
   padding-inline: 8px;
   min-block-size: 32px;
 }
@@ -15,8 +16,15 @@
   min-block-size: 56px;
 }
 
-.flight-grid > [data-slot="flight-last"] { grid-column: 4; }
-.flight-grid:not(:has([data-slot="flight-stage"])) > [data-slot="flight-last"] { grid-column: 3 / -1; }
+/* A detail stands under the name. Every other cell stands beside both. */
+.flight-grid > * { grid-row: 1 / span 2; }
+.flight-grid > .flight-code { grid-column: 2; }
+.flight-grid > .flight-name { grid-column: 3; }
+.flight-grid:has(> [data-slot="flight-detail"]) > .flight-name { grid-row: 1; }
+.flight-grid > [data-slot="flight-detail"] { grid-area: 2 / 3; min-inline-size: 0; }
+.flight-grid > [data-slot="flight-stage"] { grid-column: 4; }
+.flight-grid > [data-slot="flight-last"] { grid-column: 5; }
+.flight-grid:not(:has([data-slot="flight-stage"])) > [data-slot="flight-last"] { grid-column: 4 / -1; }
 
 [data-slot="flight-project"] { inline-size: clamp(4.5rem, 14cqi, 9rem); }
 
@@ -37,10 +45,32 @@
   li.flight-grid { min-block-size: 44px; }
 }
 
+/* No room for a Squawk column: the code starts the second line and the title keeps its width.
+   A dense row has its project on that line too. */
+@container flight (width < 640px) {
+  .flight-grid {
+    column-gap: 8px;
+    grid-template-columns: 7px auto minmax(0, 1fr) 7.5rem 9.5rem;
+  }
+
+  div.flight-grid > .flight-code { display: none; }
+  .flight-grid > .flight-name { grid-column: 2 / span 2; }
+  li.flight-grid > .flight-name { grid-row: 1; }
+  li.flight-grid > .flight-code { grid-row: 2; }
+  li.flight-grid:has([data-slot="flight-detail"], [data-slot="flight-project"]) > .flight-code::after { content: ' ·'; color: var(--muted-foreground); }
+
+
+  /* The project follows the title in one flex box, so it wraps under it and leaves room for the code. */
+  li.flight-grid:has([data-slot="flight-project"]) > .flight-code { grid-row: 1 / span 2; align-self: end; }
+  li.flight-grid > .flight-name:has([data-slot="flight-project"]) { grid-row: 1 / span 2; flex-wrap: wrap; row-gap: 0; }
+  .flight-name > [data-slot="flight-title"] { flex: 1 1 0; }
+  .flight-name > [data-slot="flight-project"] { order: 1; inline-size: 100%; padding-inline-start: 3.25rem; }
+}
+
 @container flight (width < 520px) {
   .flight-grid {
-    gap: 6px;
-    grid-template-columns: 7px minmax(0, 1fr) 3.75rem 5.25rem;
+    column-gap: 6px;
+    grid-template-columns: 7px auto minmax(0, 1fr) 3.75rem 5.25rem;
     padding-inline: 2px;
   }
 
