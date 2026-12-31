@@ -13,10 +13,10 @@ afterEach(cleanup)
 
 const run: DialTask = {
   key: 'a', title: 'Update map', stage: 'plan',
-  holding: false, output: 'Read routes · now', workers: 2, order: 2,
+  holding: false, needsYou: false, output: 'Read routes · now', workers: 2, order: 2,
 }
 const wait: DialTask = {
-  key: 'b', title: 'Print labels', stage: undefined, holding: true,
+  key: 'b', title: 'Print labels', stage: undefined, holding: true, needsYou: false,
   wait: 'Waiting for 3 workers', output: 'Sent labels · 12m', workers: 3, order: 1,
 }
 const layout = (tasks: DialTask[]) => scopeGeometry(tasks, 304)
@@ -118,6 +118,30 @@ it('uses a neutral numbered badge when a group spans stages or states', () => {
   expect(badge.textContent).toBe('2')
 })
 
+it('marks a task that needs the user, alone or in a group, and steps the others back only then', () => {
+  const decision = { ...run, key: 'c', title: 'Choose a region', code: '0814', order: 0, needsYou: true }
+  const dial = () => screen.getByRole('group', { name: 'Tasks in flight' }).getAttribute('data-needs-you')
+  const view = render(<FlightScope layout={layout([run, wait])} onActivate={vi.fn()} />)
+  expect(dial()).toBe('false')
+  view.rerender(<FlightScope layout={layout([run, wait, decision])} onActivate={vi.fn()} />)
+  expect(dial()).toBe('true')
+  const mark = screen.getByRole('button', { name: '0814 Choose a region · Plan · Needs you · Read routes · now · 2 workers' })
+  expect(mark.getAttribute('data-state')).toBe('needs-you')
+  fireEvent.mouseEnter(mark)
+  expect(screen.getByRole('tooltip').querySelector('[data-slot="squawk-code"]')?.getAttribute('data-tone')).toBe('pending')
+  fireEvent.mouseLeave(mark)
+  // Its glow takes the place of the worker points.
+  expect(mark.querySelector('[data-slot="worker-point"]')).toBeNull()
+  expect(screen.getByRole('button', { name: /Update map/ }).getAttribute('data-state')).toBe('running')
+
+  const mixed = layout([run])
+  mixed.marks[0]!.members = [run, decision]
+  view.rerender(<FlightScope layout={mixed} onActivate={vi.fn()} />)
+  const badge = screen.getByRole('button', { name: /^2 tasks: 0814 Choose a region.*Update map/ })
+  expect(badge.getAttribute('data-state')).toBe('needs-you')
+  expect(badge.textContent).toBe('1')
+})
+
 it('clears the row highlight when the dial unmounts and does not invent an output for a queue', () => {
   const onHover = vi.fn()
   const queued = { ...wait, lastOutputAt: undefined, output: undefined, workers: 0, wait: 'Queued · 1' }
@@ -192,7 +216,7 @@ it('shows the silent time of a running task from ten minutes, never of a holding
     return { key: `p/${id}`, run: summary, projectId: 'p', position: undefined, live }
   }
   const rows = flightRows([quiet('ten', 10), quiet('nine', 9.9), quiet('held', 60, 'waiting')], NOW)
-  const layout = flightLayout(rows, NOW, 400)
+  const layout = flightLayout(rows, [], NOW, 400)
   render(<FlightScope layout={layout} onActivate={vi.fn()} />)
   const times = [...document.querySelectorAll('[data-slot="silent-time"]')]
   expect(times.map(time => [time.closest('button')!.getAttribute('aria-label')!.split(' · ')[0], time.textContent]))

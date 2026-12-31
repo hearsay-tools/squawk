@@ -6,7 +6,7 @@ import { scopeGeometry, type ScopeLayout, type ScopeMark, type ScopeTask } from 
 
 const stages = taskStageSchema.options
 const task = (index: number, patch: Partial<ScopeTask> = {}): ScopeTask => ({
-  key: `p/${index}`, stage: stages[0], holding: false, ...patch,
+  key: `p/${index}`, stage: stages[0], holding: false, needsYou: false, ...patch,
 })
 
 // Anonymous all-30 measurement: running and holding tasks by stage, No stage last.
@@ -30,6 +30,7 @@ function samples() {
     Array.from({ length: draw(101) }, (_, n) => task(n, {
       stage: i % 7 === 0 ? undefined : stages[draw(5)],
       holding: i % 5 !== 0 && draw(3) === 0,
+      needsYou: i % 4 === 0 && draw(4) === 0,
     })),
   )]
 }
@@ -64,7 +65,11 @@ describe.each([400, 304])('scope at %i px', size => {
   })
 
   it('rejoins overlapping dots and badges until no visible shapes overlap', () => {
-    expect(firstOverlap(layouts, m => m.members.length === 1 ? 5 : 11)).toBeUndefined()
+    expect(firstOverlap(layouts, m => {
+      const single = m.members.length === 1
+      if (m.members.some(task => task.needsYou)) return single ? 7 : 14
+      return single ? 5 : 11
+    })).toBeUndefined()
   })
 
   it.each(['hit', 'coarseHit'] as const)('keeps %s circles disjoint and at least as large as their marks', field => {

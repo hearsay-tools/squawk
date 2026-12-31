@@ -53,3 +53,10 @@
   background: var(--background);
   border: 1.5px solid var(--status-running);
 }
+
+.flight-legend [data-state='needs-you'] .flight-legend-point {
+  border-radius: 1px;
+  rotate: 45deg;
+  background: var(--pending);
+  box-shadow: 0 0 0 1px var(--color-semantic-amber);
+}
