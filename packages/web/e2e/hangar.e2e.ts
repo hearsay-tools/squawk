@@ -297,6 +297,7 @@ it('returns keyboard focus to the pinned row, then its neighbour after Mark unre
   const next = `${readRow}[data-run-id="${STOPPED}"] a`
   const choose = (item: string) => {
     browser.evaluate(`document.querySelector('${menu}').focus()`)
+    browser.waitForFunction(`document.activeElement.matches('${menu}[aria-disabled="false"]')`)
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
     browser.press('Home')
