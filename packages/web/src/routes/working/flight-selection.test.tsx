@@ -26,7 +26,7 @@ function Board({ ordered, rows, wide }: { ordered: FlightRow[]; rows: FlightRow[
   const selection = useFlightSelection(ordered, rows, wide)
   return <>
     <input aria-label="Search" />
-    <FlightList rows={rows} total={ordered.length} selection={selection} />
+    <div ref={selection.list} tabIndex={-1} data-testid="rows"><FlightList rows={rows} total={ordered.length} selection={selection} /></div>
     {wide && !selection.pin && <FlightScope layout={flightLayout(rows, [], NOW, 400)}
       hoveredKey={selection.hover} onHover={selection.setHover} onActivate={selection.activate} />}
     <output>{selection.current?.key}</output>
@@ -88,6 +88,17 @@ it.each(['row', 'dot'])('opens a task from its %s, and Escape gives the dial bac
   expect(document.activeElement).toBe(element(b))
   press('j')
   expect(selected()).toBe(element(c))
+})
+
+it('gives the focus to the list when a filter hides the row of the closed task', () => {
+  const view = render(draw())
+  fireEvent.click(element(b))
+  view.rerender(draw(all, [a, c]))
+  press('Escape')
+  expect(screen.getByRole('group', { name: 'Tasks in flight' })).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByTestId('rows'))
+  press('j')
+  expect(selected()).toBe(element(a))
 })
 
 it('links hover both ways without selecting and ignores typing, overlays and Enter outside a row', () => {

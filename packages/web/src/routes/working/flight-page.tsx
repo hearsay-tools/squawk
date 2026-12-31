@@ -138,7 +138,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   return <>
     {grouped && <GroupChip group={group} count={count} />}
     <div className={wide ? 'flex min-h-0 flex-1 gap-6' : 'flex items-start gap-6'}>
-      <div className={wide ? 'min-w-0 flex-1 overflow-y-auto' : 'min-w-0 flex-1'}>
+      <div ref={selection.list} tabIndex={-1} className={`min-w-0 flex-1 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring ${wide ? 'overflow-y-auto' : ''}`}>
         {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
         {!rows.length && showEmpty &&
           <Empty {...props} filtered={grouped || props.filtered} />}

@@ -16,6 +16,7 @@ function adjacent(all: FlightRow[], visible: FlightRow[], from: string | undefin
 }
 
 export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide: boolean) {
+  /** Holds the rows or the empty page, so it is there to take the focus when a row is not. */
   const list = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<FlightRow>()
   const [hover, setHover] = useState<string | null>(null)
@@ -27,7 +28,8 @@ export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide
   function focusRow(row: FlightRow) {
     const elements = list.current?.querySelectorAll<HTMLElement>('[data-flight-key]') ?? []
     const element = Array.from(elements).find(el => el.dataset.flightKey === row.key)
-    element?.focus({ preventScroll: true })
+    const target = element ?? list.current
+    target?.focus({ preventScroll: true })
     element?.scrollIntoView?.({ block: 'nearest' })
   }
 

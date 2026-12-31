@@ -297,11 +297,15 @@ it('keeps the chosen engine through a change in status', async () => {
   expect(await screen.findByRole('button', { name: /Agent settings: Codex/ })).toBeTruthy()
 })
 
-it('reads only the resting task after 30 quick moves', async () => {
+it.each(['keys', 'order'])('reads only the resting task after 30 quick changes of %s', async mode => {
   const { draw, reads, posts } = mount()
-  const rows = [...Array.from({ length: 29 }, (_, i) => row('alpha', record(`skip-${i}`))), a]
-  render(draw(rows))
-  for (const _row of rows) fireEvent.keyDown(document.body, { key: 'j' })
+  const others = Array.from({ length: 29 }, (_, i) => row('alpha', record(`skip-${i}`)))
+  const rows = mode === 'keys' ? [...others, a] : [a, ...others]
+  const view = render(draw(rows))
+  for (const i of rows.keys()) {
+    if (mode === 'keys') fireEvent.keyDown(document.body, { key: 'j' })
+    else view.rerender(draw([...rows.slice(i), ...rows.slice(0, i)]))
+  }
   await field()
   expect(reads.filter(url => url.includes('/runs/')).sort()).toEqual([path, `${path}/cockpit-items`, `${path}/history`, `${path}/history-context`, `${path}/queue-reason`])
   expect(posts).toEqual([])
