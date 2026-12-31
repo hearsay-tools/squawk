@@ -1,6 +1,4 @@
 import { SquawkCode } from '@/components/squawk-code'
-import { deriveAttention } from '@/lib/attention'
-import { runStatusPresentation } from '@/lib/status-semantics'
 import * as React from 'react'
 import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon } from 'lucide-react'
 import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-router'
@@ -91,7 +89,7 @@ export function resolveVisibleColumns(
   })
 }
 
-const MIN_TASK_COLUMN_WIDTH_PX = 240
+const MIN_TASK_COLUMN_WIDTH_PX = 205
 const TABLE_COLUMN_GAP_PX = 10
 const TABLE_HORIZONTAL_PADDING_PX = 32
 
@@ -211,7 +209,6 @@ export function EditableRunTitle({
   compact?: boolean
 }) {
   const editor = useTaskTitleEditor(run)
-  const { tone } = runStatusPresentation(run, deriveAttention(run))
   if (editor.editing) {
     return (
       <div className="flex flex-wrap items-center gap-2" data-slot="table-title-editor">
@@ -235,7 +232,6 @@ export function EditableRunTitle({
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', compact || lines === 1 ? 'h-[18px]' : 'min-h-[18px]')}>
       {isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <SquawkCode code={run.squawkCode} tone={tone} />
       <TaskRowLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
       </TaskRowLink>
@@ -296,7 +292,6 @@ function StaticTaskTitle({ model, scoped, onQuickArchive, onTogglePin, clamp }: 
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <SquawkCode code={model.run.squawkCode} tone={model.status.tone} />
       <TaskRowLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskRowLink>
@@ -346,8 +341,9 @@ function RowStatusPills({ model }: { model: TaskRowModel }) {
   )
 }
 
-function RowMetaLine({ model, showProject, showRowLabelsOnMeta, singleLine = false, trailing, className }: {
+function RowMetaLine({ model, showCode = false, showProject, showRowLabelsOnMeta, singleLine = false, trailing, className }: {
   model: TaskRowModel
+  showCode?: boolean
   showProject: boolean
   showRowLabelsOnMeta: boolean
   singleLine?: boolean
@@ -367,6 +363,7 @@ function RowMetaLine({ model, showProject, showRowLabelsOnMeta, singleLine = fal
   } : undefined
   return (
     <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap', className)}>
+      {showCode ? <SquawkCode code={model.run.squawkCode} tone={model.status.tone} /> : null}
       <RowStatusPills model={model} />
       {model.openCardCount > 0 ? <TaskCardBadge count={model.openCardCount} leadTitle={model.firstOpenCardTitle} /> : null}
       {model.hostStale ? <HostStalePill /> : null}
@@ -519,6 +516,12 @@ function TableCell({
 }) {
   const { model, now, scoped, showProject, allowRename, compact, onTogglePin } = ctx
   switch (column.id) {
+    case 'squawk':
+      return (
+        <div role="cell" data-column-id="squawk" className={cn('self-start leading-[18px]', compact ? 'py-1.5' : 'py-2.5')}>
+          {model.run.squawkCode ? <SquawkCode code={model.run.squawkCode} tone={model.status.tone} className="whitespace-normal wrap-anywhere" /> : <span className="text-xs text-soft-foreground">—</span>}
+        </div>
+      )
     case 'task':
       return (
         <div role="cell" data-column-id="task" className={cn('min-w-0 pr-1', compact ? 'py-1.5' : 'py-2.5')}>
@@ -740,6 +743,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       <RowMetaLine
         model={model}
         showProject={showProject}
+        showCode
         showRowLabelsOnMeta
         className="mt-0"
         trailing={

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { CodedTitle } from '@/components/squawk-code'
 import { stageName } from './flight-model'
 import type { ScopeLayout, ScopeMark, ScopeTask } from './scope-geometry'
 import { captionBox, silentTimes, workerPoints } from './scope-decorations'
@@ -8,6 +9,7 @@ export interface DialTask extends ScopeTask {
   /** Reading order, independent of geometry. */
   order: number
   title: string
+  code?: string | undefined
   /** Last output with age, or Starting. Absent for a hold with no known output. */
   output?: string | undefined
   wait?: string | undefined
@@ -53,7 +55,7 @@ function readingOrder(marks: Mark[]) {
 }
 
 function markLabel(members: DialTask[]) {
-  const names = members.map(task => `${task.title} · ${details(task)}`)
+  const names = members.map(task => `${[task.code, task.title].filter(Boolean).join(' ')} · ${details(task)}`)
   return members.length > 1 ? `${members.length} tasks: ${names.join('; ')}` : names[0]!
 }
 
@@ -99,7 +101,7 @@ function offset(x: number, y: number): CSSProperties {
 function GroupHint({ members }: Pick<Mark, 'members'>) {
   return <>
     <strong>{members.length} tasks</strong>
-    <ol>{members.slice(0, 5).map(task => <li key={task.key}>{task.title}</li>)}</ol>
+    <ol>{members.slice(0, 5).map(task => <li key={task.key}><CodedTitle code={task.code} title={task.title} tone="running" /></li>)}</ol>
     {members.length > 5 && <div>and {members.length - 5} more</div>}
   </>
 }
@@ -107,7 +109,7 @@ function GroupHint({ members }: Pick<Mark, 'members'>) {
 function Hint({ mark, member }: { mark: Mark; member: DialTask }) {
   return <div role="tooltip" className="flight-hint" style={position(mark)} data-above={mark.y > 0}>
     {mark.members.length > 1 ? <GroupHint members={mark.members} /> : <>
-      <strong>{member.title}</strong>
+      <strong><CodedTitle code={member.code} title={member.title} tone="running" /></strong>
       <div>{details(member)}</div>
     </>}
   </div>

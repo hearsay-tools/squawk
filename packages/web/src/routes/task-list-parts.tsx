@@ -198,7 +198,7 @@ export function TaskColumnsPopover({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72">
         <h2 className="mb-2 text-base font-medium">Visible columns</h2>
-        <p className="mb-4 text-xs text-muted-foreground">Task · Always visible</p>
+        <p className="mb-4 text-xs text-muted-foreground">Squawk, Task · Always visible</p>
         <div className="grid grid-cols-2 gap-3">
           {columns
             .filter((column) => column.canFold)

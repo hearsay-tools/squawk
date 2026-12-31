@@ -7,6 +7,7 @@ import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { freezeSweepAt45 } from './fixtures/flight'
 import { withFiniteLive } from './finite-live'
+import { codePlace } from './code-place'
 import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 
@@ -237,6 +238,7 @@ it.each([360, 390, 768, 1440])('keeps the complete review kind and project name 
   })()`, undefined, target)
   expect(sample.names).toEqual(['Europe', 'Asia'].map(region => `Billing exports and international subscriptions — ${region}`))
   expect(sample.label).toBe('Review threads')
+  expect(codePlace(browser, target, '[data-slot="needs-you-headline"]')).toBe(width < 768 ? 'below' : 'before')
   expect(Math.max(...sample.overflow)).toBeLessThanOrEqual(1)
 })
 

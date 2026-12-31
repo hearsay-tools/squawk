@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { BanIcon, CheckIcon, XIcon } from 'lucide-react'
+import { CodedLines } from '@/components/coded-lines'
 import { DiffStat, RelativeTime } from '@/components/data-primitives'
 import { PinIcon } from '@/components/design-icons'
 import { useReferenceScope, useReferenceStatus } from '@/components/reference-status'
-import { SquawkCode } from '@/components/squawk-code'
 import { REFERENCE_CONFLICT, referenceStatusPresentation } from '@/lib/reference-status'
 import type { TaskReference } from '@/lib/tasks-table'
 import { formatCost, isOwnRepoReference } from '@/lib/tasks-table'
@@ -52,7 +52,6 @@ const pullRequestFact = (row: TaskRowModel) => {
   return reference && <PullRequestFact row={row} reference={reference} />
 }
 
-const codeFact = (row: TaskRowModel) => row.run.squawkCode && <SquawkCode code={row.run.squawkCode} tone="neutral" />
 const offlineFact = (row: TaskRowModel) => hostIsOffline(row) && 'host is offline'
 
 /** The second line of a closed row. */
@@ -60,7 +59,7 @@ function RowFacts({ row, showCost }: { row: TaskRowModel; showCost: boolean }) {
   const text = row.run.status === 'failed' ? row.run.error?.trim().split('\n', 1)[0] : undefined
   return <Facts data-slot="result-facts" items={[
     flexible(row.projectName), flexible(row.hostLabel), offlineFact(row), pullRequestFact(row), flexible(text || row.run.reportHeadline),
-    showCost && formatCost(row.run.costUsd), codeFact(row),
+    showCost && formatCost(row.run.costUsd),
   ]} />
 }
 
@@ -69,15 +68,14 @@ export function ResultLine({ row, showCost, now, read = false }: { row: TaskRowM
   const { status, finishedAt } = row.run
   return <>
     <ResultGlyph failed={status === 'failed'} cancelled={status === 'cancelled'} className="self-start [margin-block-start:3px]" />
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex min-w-0 items-baseline gap-2">
+    <CodedLines code={row.run.squawkCode} tone={status === 'failed' ? 'danger' : status === 'cancelled' ? 'neutral' : 'success'} className="gap-y-0.5"
+      title={<span className="flex min-w-0 items-baseline gap-2">
         <span data-slot="result-title" className={cn('line-clamp-2 min-w-0 flex-1 text-sm leading-5 wrap-anywhere', !read && 'font-semibold')}>
           {read && row.pinned && <PinIcon role="img" aria-label="Pinned" className="me-1 inline size-3 text-accent-text" />}{row.title}
         </span>
         {finishedAt && <RelativeTime iso={finishedAt} now={now} ago className="shrink-0 text-xs text-muted-foreground" />}
-      </span>
-      <RowFacts row={row} showCost={showCost} />
-    </span>
+      </span>}
+      facts={<RowFacts row={row} showCost={showCost} />} />
   </>
 }
 
@@ -86,6 +84,6 @@ export function FrameFacts({ row, showCost }: { row: TaskRowModel; showCost: boo
   const { diffStat } = row
   return <Facts data-slot="result-details" className="mt-3" items={[
     row.projectName, row.hostLabel, diffStat && <DiffStat stat={diffStat} />,
-    pullRequestFact(row), row.runnerModel, row.branch, showCost && formatCost(row.run.costUsd), codeFact(row),
+    pullRequestFact(row), row.runnerModel, row.branch, showCost && formatCost(row.run.costUsd),
   ]} />
 }

@@ -11,6 +11,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import recordJson from './fixtures/thread-run.record.json'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pollFor, pollJson, waitForStatus } from './poll'
+import { codePlace } from './code-place'
 import { recordedRun, seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 2
@@ -36,7 +37,7 @@ const ERROR = 'Verify failed: npm test exited with code 1\n  invoices/totals.tes
 const minutes = (count: number) => new Date(Date.now() - count * 60_000).toISOString()
 const base = { ...recordedRun(recordJson), pullRequestUrl: undefined, titleSummary: undefined, branch: undefined }
 function result(id: string, title: string, age: number, extra: Partial<RunRecord> = {}): Partial<RunRecord> & { id: string } {
-  return { ...base, id, title, task: title, worktreePath: undefined, steps: [base.steps[0]!], createdAt: minutes(age + 40), finishedAt: minutes(age), ...extra }
+  return { ...base, id, squawkCode: `08${id.slice(-2)}`, title, task: title, worktreePath: undefined, steps: [base.steps[0]!], createdAt: minutes(age + 40), finishedAt: minutes(age), ...extra }
 }
 const report = (headline: string, state: string): RunRecord['report'] =>
   ({ headline, state, updatedAt: minutes(20), fingerprint: { pullRequests: [], workers: [] } })
@@ -136,6 +137,7 @@ function pictures(name: string) {
       browser.waitForFunction(`document.querySelector('${column}') !== null && document.querySelector('${column} [role="status"]') === null`)
       settleVisual(browser, column)
       expectNoOverflow()
+      expect(codePlace(browser, row, '[data-slot="result-title"]')).toBe(width === 390 ? 'below' : 'before')
       browser.screenshot(join(artifacts, `${name}-${width}-${theme}.png`))
     }
   }

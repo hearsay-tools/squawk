@@ -40,7 +40,7 @@ Read on `main` at `ec614cf37`.
 
 ### 1. One row for a result
 
-A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code ends the line. Lines changed, runner, model and branch show in the open frame, not on the row. The headline or error shortens before the pull request, cost or code. On a phone the facts can wrap between items.
+A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code stands before the title, or at the start of the second line on a phone. Lines changed, runner, model and branch show in the open frame, not on the row. The headline or error shortens before the pull request or cost. On a phone the facts can wrap between items.
 
 ### 2. Hangar: unread results
 

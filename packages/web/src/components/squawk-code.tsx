@@ -13,7 +13,7 @@ async function copyCode(code: string) {
 }
 
 /**
- * Keep the code separate from editable titles. Only a heading owns a copy action.
+ * Keep the code separate from editable titles. Only a heading and an open `panel` own a copy action.
  *
  * `tone` is the form for a row that also shows the task's status indicator: digits without a
  * chip, in the tone's small-text ink (`SEMANTIC_TEXT_CLASS`), so the code and the indicator read
@@ -24,9 +24,10 @@ async function copyCode(code: string) {
  * indicator. A worker's code breaks after its parent's part, so neither line is wider than a
  * four-digit code.
  */
-export function SquawkCode({ code, heading, mention, tone, stacked, className }: {
+export function SquawkCode({ code, heading, panel, mention, tone, stacked, className }: {
   code: string | undefined
   heading?: boolean
+  panel?: boolean
   mention?: boolean
   tone?: StatusDotTone | undefined
   stacked?: boolean
@@ -40,7 +41,7 @@ export function SquawkCode({ code, heading, mention, tone, stacked, className }:
     </span>
   )
   const base = 'shrink-0 font-mono font-medium tracking-[0.035em] whitespace-nowrap text-accent-text tabular-nums'
-  if (!heading) return (
+  if (!heading && !panel) return (
     <span
       data-slot="squawk-code"
       className={cn(
@@ -61,9 +62,11 @@ export function SquawkCode({ code, heading, mention, tone, stacked, className }:
       title={`Copy @${code}`}
       aria-label={`Copy @${code}`}
       onClick={() => void copyCode(code)}
-      className={cn(base, 'group/code inline-flex cursor-pointer items-center justify-center rounded-md text-[17px] leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-tap touch:min-w-tap max-md:min-h-tap max-md:min-w-tap max-md:text-[13px]')}
+      className={cn(base, 'group/code inline-flex cursor-pointer items-center justify-center rounded-md leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-tap touch:min-w-tap',
+        // The negative margin keeps the touch target from making the line of a panel taller.
+        panel ? 'text-[13px] touch:-my-2.5' : 'text-[17px] max-md:min-h-tap max-md:min-w-tap max-md:text-[13px]', className)}
     >
-      <span className="rounded-md bg-accent-text/10 px-2 py-1 inset-ring inset-ring-accent-text/25 group-active/code:bg-accent-text/20 max-md:max-w-[26vw] max-md:px-1 max-md:whitespace-normal max-md:wrap-anywhere">
+      <span className={cn('rounded-md bg-accent-text/10 inset-ring inset-ring-accent-text/25 group-active/code:bg-accent-text/20 max-md:max-w-[26vw] max-md:whitespace-normal max-md:wrap-anywhere', panel ? 'px-1.5 py-0.5' : 'px-2 py-1 max-md:px-1')}>
         {code}
       </span>
     </button>

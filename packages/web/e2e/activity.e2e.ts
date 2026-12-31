@@ -15,6 +15,7 @@ import { openSwitchPanel, switchAllProjects, switchRow } from './desktop-bar.tes
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
+import { codePlace } from './code-place'
 import { flightBoard, freezeSweepAt45 } from './fixtures/flight'
 // fixture-server starts: 1
 
@@ -380,6 +381,7 @@ describe('In flight', () => {
           if (size === 0) settleVisual(browser, '[data-slot="flight-empty"]')
           photograph(`flight-${size}-${width}`, () => {
             if (size > 0) checkLayout()
+            if (size > 0) expect(codePlace(browser, '[data-slot="flight-row"]', '[data-slot="flight-title"]')).toBe(width === 390 ? 'below' : 'before')
             if (size === 30) expect(browser.evaluate(`new Set([...document.querySelectorAll('[data-slot="flight-title"]')].map(el => el.getBoundingClientRect().left)).size`)).toBe(1)
           })
         }

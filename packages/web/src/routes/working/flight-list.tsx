@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Link } from 'react-router'
 import { openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
+import { SquawkCode } from '@/components/squawk-code'
 import { StatusDot } from '@/components/status-dot'
 import { hostTaskHref } from '@/lib/host-context'
 import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
@@ -107,13 +108,12 @@ function Row({ row, dense, selection }: Interactive & { row: FlightRow; dense: b
     <li data-slot="flight-row" data-run-id={row.run.id} {...rowEvents(row, selection)}
       className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
       <StatusDot role="img" aria-label={state} tone="running" shape={row.run.status === 'running' ? 'filled' : 'ring'} />
-      <div className="min-w-0">
-        <div className="flex items-baseline gap-2 text-sm">
-          {dense && project && <span data-slot="flight-project" className="shrink-0 truncate font-mono text-xs text-muted-foreground" title={project}>{project}</span>}
-          <Title row={row} />
-        </div>
-        {!dense && <Detail row={row} project={project} />}
+      <SquawkCode code={row.run.squawkCode} tone="running" className="flight-code" />
+      <div className="flight-name flex min-w-0 items-baseline gap-2 text-sm">
+        {dense && project && <span data-slot="flight-project" className="shrink-0 truncate font-mono text-xs text-muted-foreground" title={project}>{project}</span>}
+        <Title row={row} />
       </div>
+      {!dense && <Detail row={row} project={project} />}
       {live && !remote && <Stage stage={live.stage} holding={row.group === 'Holding'} />}
       <Last row={row} />
     </li>
@@ -127,12 +127,11 @@ function Group({ rows, group, dense, selection }: Interactive & { rows: FlightRo
   return (
     <section data-slot="flight-group">
       <div className="flight-grid border-b border-border font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        <h2 className="col-span-2 flex min-w-0 items-center gap-2 text-foreground">
-          {group !== 'On other hosts' && <StatusDot aria-hidden="true" tone="running" shape={group === 'Running' ? 'filled' : 'ring'} />}
-          <span className="truncate">{group} · {rows.length}</span>
-        </h2>
-        {hasLive && <span aria-hidden="true">Stage</span>}
-        <span className="col-start-4 whitespace-nowrap text-right" aria-hidden="true">{!hasLive ? 'State' : waits ? 'Waits for' : <><span className="flight-last-prefix">Last </span>output</>}</span>
+        {group !== 'On other hosts' && <StatusDot aria-hidden="true" tone="running" shape={group === 'Running' ? 'filled' : 'ring'} />}
+        <span className="flight-code" aria-hidden="true">Squawk</span>
+        <h2 className="flight-name truncate text-foreground">{group} · {rows.length}</h2>
+        {hasLive && <span className="col-start-4" aria-hidden="true">Stage</span>}
+        <span className="col-start-5 whitespace-nowrap text-right" aria-hidden="true">{!hasLive ? 'State' : waits ? 'Waits for' : <><span className="flight-last-prefix">Last </span>output</>}</span>
       </div>
       <ul>{rows.map(row => <Row selection={selection} key={row.key} row={row} dense={dense} />)}</ul>
     </section>

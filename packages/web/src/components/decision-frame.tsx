@@ -2,6 +2,7 @@ import './decision-frame.css'
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useProjectScope } from '@/api/project-scope-context'
+import { CodedHeading } from '@/components/coded-lines'
 import { RelativeTime } from '@/components/data-primitives'
 import { ArrowUpRightIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
@@ -20,7 +21,7 @@ export interface DecisionFrameProps {
   position: number
   count: number
   fold?: (() => void) | undefined
-  tower?: { projectId: string; focus: boolean | undefined; failed: boolean; project?: string | undefined } | undefined
+  tower?: { projectId: string; code: string | undefined; focus: boolean | undefined; failed: boolean; project?: string | undefined } | undefined
 }
 
 export function DecisionTime({ since, failed, compactRow }: { since: string | undefined; failed: boolean; compactRow?: boolean }) {
@@ -70,7 +71,7 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
 function FrameHeader({ runId, failed, fold, tower, kind, since, blocking, position, count, task, title }: DecisionFrameProps & { failed: boolean }) {
   return (
     <header data-slot="action-header" className={cn('flex min-w-0 flex-col gap-2 wrap-anywhere', fold && 'px-4')}>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <CodedHeading code={tower?.code} className="gap-y-2" top={<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-baseline gap-2">
           <DecisionDiamond failed={failed} />
           {tower?.project ? <span>{tower.project}</span> : null}
@@ -81,11 +82,8 @@ function FrameHeader({ runId, failed, fold, tower, kind, since, blocking, positi
         {tower ? <SyncMark projectId={tower.projectId} runId={runId} /> : null}
         {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
         {fold ? <Button type="button" data-action="decision-fold" size="sm" variant="ghost" className={position > 0 && count > 1 ? undefined : 'ms-auto'} onClick={() => fold()}>Fold</Button> : null}
-      </div>
-      {fold ? null : <>
-        <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>
-        {title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}
-      </>}
+      </div>} title={fold ? null : <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>} />
+      {!fold && title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}
     </header>
   )
 }

@@ -183,7 +183,7 @@ describe('TaskTable', () => {
       />,
     )
     const headers = [...container.querySelectorAll('[role="columnheader"]')].map((el) => el.textContent)
-    expect(headers).toEqual(['Task', 'Runner', 'Workflow', 'Branch', 'Changes', 'Started'])
+    expect(headers).toEqual(['Squawk', 'Task', 'Runner', 'Workflow', 'Branch', 'Changes', 'Started'])
     expect(screen.getByText('feat/unified-task-table')).toBeTruthy()
     // An unchecked Usage column hides the row's Usage control; it does not move into the Task cell.
     expect(screen.queryByRole('button', { name: 'Usage and telemetry for Unify task lists' })).toBeNull()

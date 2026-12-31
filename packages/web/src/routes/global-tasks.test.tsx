@@ -1619,7 +1619,7 @@ it('associates summary cells with their headers in DOM order', async () => {
   const row = table.querySelector('[data-run-id="i1"]')!
   const cells = [...row.querySelectorAll(':scope > [role="cell"]')].map((cell) => cell.getAttribute('data-column-id'))
   expect(headers.map((header, index) => [header, cells[index]])).toEqual([
-    ['Task', 'task'], ['Workflow', 'workflow'], ['Changes', 'diff'],
+    ['Squawk', 'squawk'], ['Task', 'task'], ['Workflow', 'workflow'], ['Changes', 'diff'],
     ['Reference', 'reference'], ['Usage', 'usage'], ['Started', 'started'],
   ])
 })

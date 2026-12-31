@@ -11,7 +11,6 @@ import { needsYouGroups } from '@/lib/needs-you-model'
 import { RefusedNotes } from '@/lib/refused-notes'
 import { indexRuns } from '@/lib/station-data'
 import { usePageWidth } from '@/lib/use-page-width'
-import { duplicateTitles, TowerDuplicates } from './tower-titles'
 import { TowerSide } from './tower-side'
 import { BackToTask, type Project } from './calm'
 import { DecisionList, type Decision } from './decision-list'
@@ -107,10 +106,8 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <RefusedNotes />
-        <TowerDuplicates.Provider value={duplicateTitles(projects)}>
-          <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-            projects={projects} wide={page.width >= 1100} complete={complete} />
-        </TowerDuplicates.Provider>
+        <DecisionQueue items={items} workspace={workspace} refresh={refresh}
+          projects={projects} wide={page.width >= 1100} complete={complete} />
       </div>
     </TablePage></div>
   )

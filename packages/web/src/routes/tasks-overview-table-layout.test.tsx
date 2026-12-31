@@ -203,6 +203,7 @@ describe('TasksOverview — the table', () => {
       runs: [
         run({
           id: 'full',
+          squawkCode: '6712',
           title: 'Structured changes endpoint',
           workflow: 'feat',
           branch: 'cez/8f31ab02',
@@ -219,8 +220,9 @@ describe('TasksOverview — the table', () => {
       ],
     })
 
-    // Status | Task | Workflow | Branch | ± | PR | IN/OUT | Cost | CPU | Mem | Started
+    // Squawk | Status | Task | Workflow | Branch | ± | PR | IN/OUT | Cost | CPU | Mem | Started
     expect(cellsOf('full')).toEqual([
+      '6712',
       'Done',
       'Structured changes endpoint',
       'feat',
@@ -236,7 +238,7 @@ describe('TasksOverview — the table', () => {
     // No branch, no PR, no diff recorded, no cost yet — dashes, not zeros (a pre-R2 record has
     // no diffStat, and `+0 −0` would claim a measurement that never happened). Started falls
     // back to createdAt.
-    expect(cellsOf('bare')).toEqual(['Failed', 'Bare minimum', 'default', '—', '—', '—', '— / —', '—', '—', '—', '26m'])
+    expect(cellsOf('bare')).toEqual(['—', 'Failed', 'Bare minimum', 'default', '—', '—', '—', '— / —', '—', '—', '—', '26m'])
     const diff = tableRow('full')?.querySelector('[data-slot="diff-stat"]')
     expect(diff?.getAttribute('title')).toBe('+128 −14 across 6 files')
     // Nothing was narrowed here, so nothing claims it was (#751).
@@ -270,15 +272,16 @@ describe('TasksOverview — the table', () => {
       showTokens: false,
       showCost: false,
       runs: [
-        run({ id: 'hidden', title: 'Hidden metrics', tokensUsed: 184_700, costUsd: 0.31 }),
+        run({ id: 'hidden', squawkCode: '0814', title: 'Hidden metrics', tokensUsed: 184_700, costUsd: 0.31 }),
       ],
     })
 
     const headers = [...document.querySelector('[data-slot="tasks-table"]')!.querySelectorAll('[role=columnheader]')].map(
       (cell) => cell.textContent,
     )
-    expect(headers).toEqual(['Status', 'Task', 'Workflow', 'Branch', '±', 'Ref', 'CPU', 'Mem', 'Started'])
+    expect(headers).toEqual(['Squawk', 'Status', 'Task', 'Workflow', 'Branch', '±', 'Ref', 'CPU', 'Mem', 'Started'])
     expect(cellsOf('hidden')).toEqual([
+      '0814',
       'Done',
       'Hidden metrics',
       'default',
@@ -1007,14 +1010,14 @@ describe('design frame 4 task summary', () => {
   it('shows the Reference column only while a listed task has a reference', () => {
     const headers = (table: Element) => [...table.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)
     const { unmount } = renderArchive({ runs: [run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
-    expect(headers(document.querySelector('[data-slot="tasks-summary"]')!)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
+    expect(headers(document.querySelector('[data-slot="tasks-summary"]')!)).toEqual(['Squawk', 'Task', 'Workflow', 'Changes', 'Usage', 'Started'])
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).disabled).toBe(true)
     unmount()
     renderArchive({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554 }), run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
     const table = document.querySelector('[data-slot="tasks-summary"]')!
-    expect(headers(table)).toEqual(['Task', 'Workflow', 'Changes', 'Reference', 'Usage', 'Started'])
+    expect(headers(table)).toEqual(['Squawk', 'Task', 'Workflow', 'Changes', 'Reference', 'Usage', 'Started'])
     expect(table.querySelector('[data-slot="task-table-head"]')!.classList.contains('sr-only')).toBe(false)
   })
 
@@ -1028,7 +1031,7 @@ describe('design frame 4 task summary', () => {
   it('starts with the unified summary columns and reveals live resource facts via the explicit Usage trigger', () => {
     renderArchive({ runs: [run({ id: 'summary', title: 'Review layout', inputTokens: 123, outputTokens: 45, costUsd: 0.2, peakRssBytes: 1024 ** 3 })], expandedColumns: {} }, false)
     const summary = document.querySelector('[data-slot="tasks-summary"]') as HTMLElement
-    expect([...summary.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
+    expect([...summary.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)).toEqual(['Squawk', 'Task', 'Workflow', 'Changes', 'Usage', 'Started'])
     expect(document.querySelector('[data-slot="tasks-table"]')).toBeNull()
     expect(document.querySelector('[data-slot="tasks-resource-note"]')).toBeNull()
     const toggle = within(summary).getByRole('button', { name: 'Usage and telemetry for Review layout' })
@@ -1171,5 +1174,5 @@ it('gives each unified summary row a correct table index without inserting sub-r
   expect(table.getAttribute('aria-rowcount')).toBe('3')
   const rows = [...table.querySelectorAll('[role="row"]')]
   expect(rows.map((row) => row.getAttribute('aria-rowindex'))).toEqual(['1', '2', '3'])
-  expect(rows[1]!.querySelectorAll('[role="cell"]')).toHaveLength(5)
+  expect(rows[1]!.querySelectorAll('[role="cell"]')).toHaveLength(6)
 })
