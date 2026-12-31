@@ -124,7 +124,7 @@
 }
 
 @media (hover: none) {
-  [data-task-table="true"] [data-task-row="true"] > [role="cell"]:first-child {
+  [data-task-table="true"] [data-task-row="true"] > [role="cell"]:is([data-column-id="squawk"], [data-column-id="task"]) {
     padding-block: 13px 7px;
   }
 }

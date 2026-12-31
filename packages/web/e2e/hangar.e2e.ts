@@ -128,7 +128,7 @@ function expectNoOverflow() {
   expect(waitForSettledSample(browser, `document.documentElement.scrollWidth - document.documentElement.clientWidth`)).toBe(0)
 }
 
-function pictures(name: string) {
+function pictures(name: string, rows = true) {
   for (const theme of ['light', 'dark'] as const) {
     browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
     for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]] as const) {
@@ -137,7 +137,7 @@ function pictures(name: string) {
       browser.waitForFunction(`document.querySelector('${column}') !== null && document.querySelector('${column} [role="status"]') === null`)
       settleVisual(browser, column)
       expectNoOverflow()
-      expect(codePlace(browser, row, '[data-slot="result-title"]')).toBe(width === 390 ? 'below' : 'before')
+      if (rows) expect(codePlace(browser, row, '[data-slot="result-title"]')).toBe(width === 390 ? 'below' : 'before')
       browser.screenshot(join(artifacts, `${name}-${width}-${theme}.png`))
     }
   }
@@ -267,7 +267,7 @@ it('says that nothing is unread after the last action', async () => {
   browser.waitForFunction(`window.emptyPanelTitles.has('No unread results')`)
   expect(browser.evaluate(`[...window.emptyPanelTitles]`)).toEqual(['No unread results'])
   expect(await seen(EXPORT)).toBeDefined()
-  pictures('none-unread')
+  pictures('none-unread', false)
 }, 90_000)
 
 it('archives only matching read results and restores them with Undo after leaving Hangar', async () => {

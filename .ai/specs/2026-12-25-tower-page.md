@@ -198,6 +198,8 @@ Parts a and b run in parallel. `main` is usable after each part. Parts c and d c
 | Needs you spec §4 "Filters" | Dropped because of §8. |
 | Needs you spec §4 "Empty state" and D9 "Clear skies" | Dropped because of §6 and the naming rule of the shell spec. |
 | Needs you spec D6: failed tasks on the page, not counted | Dropped because of §7. |
+| This spec before hearsay-tools/squawk#6301, §2: the squawk code ends the second line, or starts the title when another task has the same title. | Moved to rule 5 of the [shell spec](2026-12-18-four-stations-shell.md). |
+| This spec before hearsay-tools/squawk#6301, §2: "Use the short task ID when a legacy task has no code." | Dropped because a task without a code shows none on every page. |
 
 ## Decisions
 

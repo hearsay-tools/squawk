@@ -204,6 +204,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Shell spec §9, D17 and the case row "A bare key while a menu, panel or dialog is open": bare keys do nothing while a panel is open | Replaced by §7 for the new-task panel, while the focus is on the page beside it. The rule stays for every other menu, panel and dialog. |
 | [Cockpit redesign spec](2026-07-14-cockpit-ui-redesign.md), GitHub: "Hand to agent" has separate pickers for a workflow and for skills | Replaced by §8 and S7: one skill or one workflow. |
 | Shell spec, Plan row 3: "automations as sources" | Replaced by the link of §6. |
+| This spec before hearsay-tools/squawk#6301, §1: "The code ends the line." | Moved to rule 5 of the [shell spec](2026-12-18-four-stations-shell.md). |
 
 ## Decisions
 

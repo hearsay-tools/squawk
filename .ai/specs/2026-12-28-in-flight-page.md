@@ -193,6 +193,7 @@ Parts b and c share no file and run at the same time: b changes the server and t
 | Shell spec §10: a report with a `stage` first reads all facts again | Changed there with this spec: it reads the changed files again and uses the last known check state (§2). |
 | Shell spec, Plan: slice 4 starts with a `stage` on every step of every bundled workflow | Changed there with this spec: only a bundled workflow with more than one step needs it (§2). |
 | Shell spec D13: In flight lists the quietest task first | Changed there with this spec: tasks under one minute keep their order (§4). |
+| This spec before hearsay-tools/squawk#6301, §4: "The code is in the lock panel." | Dropped because each row now has the code (§4). The lock panel keeps it as a chip. |
 
 ## Decisions
 
