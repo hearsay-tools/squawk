@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { cpSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { parsePid, readPid, requirePid, writePidSource } from '../../src/pid-file.testkit.ts';
 import { ignoreTermSource } from '../../src/stubborn-child.testkit.ts';
@@ -100,6 +100,7 @@ function makeFixture(withSetsid: boolean): { root: string; path: string } {
   mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
   copyFileSync(join(repoRoot, 'packages/cezar/src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
   copyFileSync(join(repoRoot, 'packages/cezar/src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
+  copyFileSync(join(repoRoot, 'packages/cezar/src/core/os-win-job.ts'), join(root, 'packages/cezar/src/core/os-win-job.ts'));
   // The descriptor's servedDataDir comes from projectPaths, imported from source.
   mkdirSync(join(root, 'packages/cezar/src/home'), { recursive: true });
   for (const file of ['project-paths.ts', 'legacy-runs.ts', 'home/identity.ts']) {
@@ -116,7 +117,13 @@ function makeFixture(withSetsid: boolean): { root: string; path: string } {
   cpSync(join(repoRoot, 'packages/web/e2e/fixtures/catalogs'), join(root, 'packages/web/e2e/fixtures/catalogs'), { recursive: true });
   // The real postbuild bundles the contract; here it only records its arguments.
   mkdirSync(join(root, 'packages/cezar/scripts'), { recursive: true });
-  for (const file of ['mock-skill-fixtures.mjs', 'mock-skill-list-data.mjs', 'mock-skill-data.mjs']) {
+  for (const file of [
+    'mock-skill-fixtures.mjs',
+    'mock-skill-list-data.mjs',
+    'mock-skill-data.mjs',
+    'windows-worker-job.ps1',
+    'windows-worker-job.cs',
+  ]) {
     copyFileSync(join(repoRoot, 'packages/cezar/scripts', file), join(root, 'packages/cezar/scripts', file));
   }
   cpSync(join(repoRoot, 'packages/cezar/scripts/mock-skill-data'), join(root, 'packages/cezar/scripts/mock-skill-data'), { recursive: true });
@@ -1487,4 +1494,61 @@ require('node:fs').writeFileSync('.ai/app-git-ident', require('node:child_proces
   launchedPids.add(next.app.pid);
   assert.notEqual(next.app.pid, first.app.pid);
   assert.equal(existsSync(join(home, 'live')), false);
+});
+
+type OsWinJobModule = typeof import('../../src/core/os-win-job.ts');
+
+/** Resolves the Windows job helper paths from the disposable checkout's own `os-win-job.ts`
+ *  module (never by matching source text) and verifies both production helpers are present. */
+async function assertWindowsJobHelpers(root: string): Promise<{ scriptPath: string; sourcePath: string }> {
+  const modulePath = join(root, 'packages/cezar/src/core/os-win-job.ts');
+  const { jobCommand } = await import(pathToFileURL(modulePath).href) as OsWinJobModule;
+  const [, args] = jobCommand('Local\\fixture-check', process.execPath, []);
+  const runIndex = args.indexOf('run');
+  const argvFile = runIndex !== -1 ? args[runIndex + 2] : undefined;
+  try {
+    const fileFlag = args.indexOf('-File');
+    assert.ok(fileFlag !== -1 && fileFlag + 1 < args.length, `os-win-job did not pass a -File helper path: ${args.join(' ')}`);
+    const scriptPath = resolve(args[fileFlag + 1]!);
+    const sourcePath = join(dirname(scriptPath), 'windows-worker-job.cs');
+    const checkoutRoot = realpathSync(root);
+    for (const [label, actualPath, productionRelPath] of [
+      ['PowerShell helper', scriptPath, 'packages/cezar/scripts/windows-worker-job.ps1'],
+      ['C# helper', sourcePath, 'packages/cezar/scripts/windows-worker-job.cs'],
+    ] as const) {
+      assert.equal(existsSync(actualPath) && statSync(actualPath).isFile(), true, `disposable checkout is missing ${label} at ${actualPath}`);
+      const resolvedActual = realpathSync(actualPath);
+      const rel = relative(checkoutRoot, resolvedActual);
+      assert.ok(rel !== '' && !rel.startsWith('..') && !isAbsolute(rel),
+        `${label} escaped the disposable checkout: ${resolvedActual}`);
+      assert.deepEqual(readFileSync(resolvedActual), readFileSync(join(repoRoot, productionRelPath)),
+        `${label} at ${actualPath} does not match ${productionRelPath}`);
+    }
+    return { scriptPath, sourcePath };
+  } finally {
+    if (argvFile && basename(argvFile).startsWith('squawk-worker-argv-')) rmSync(argvFile, { force: true });
+  }
+}
+
+test('disposable launcher checkout includes both Windows job helpers where os-win-job expects them', async () => {
+  const fixture = makeFixture(false);
+  const { scriptPath, sourcePath } = await assertWindowsJobHelpers(fixture.root);
+
+  for (const [label, helperPath] of [
+    ['PowerShell helper', scriptPath],
+    ['C# helper', sourcePath],
+  ] as const) {
+    const saved = readFileSync(helperPath);
+    rmSync(helperPath);
+    try {
+      await assert.rejects(
+        () => assertWindowsJobHelpers(fixture.root),
+        new RegExp(`missing ${label}`),
+      );
+    } finally {
+      writeFileSync(helperPath, saved);
+    }
+  }
+
+  await assertWindowsJobHelpers(fixture.root);
 });
