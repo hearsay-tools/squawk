@@ -827,6 +827,11 @@ export function useThreadScroll(
         loadOlder()
       }
     }
+    const virtualRowAt = (top: number) => {
+      const handle = virtualizerRef.current
+      return handle ? rowKeysRef.current[handle.findItemIndex(top)] : undefined
+    }
+    let topRow: string | undefined
     const onScroll = () => {
       const wasStuck = stuckRef.current
       const previousScrollTop = previousScrollTopRef.current
@@ -842,6 +847,7 @@ export function useThreadScroll(
       }
       handleHistoryScroll(scrolledUp)
       previousScrollTopRef.current = scroller.scrollTop
+      topRow = virtualRowAt(scroller.scrollTop)
       const near = isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX)
       // No re-pinning while a restore is in flight: the clamped position rides the (still
       // growing) bottom on its way to the cached offset, and near-bottom moments there are
@@ -875,7 +881,15 @@ export function useThreadScroll(
     // arrival-only behavior there, which is exactly what component tests exercise.
     let observer: ResizeObserver | undefined
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(onLayoutResize)
+      observer = new ResizeObserver(() => {
+        if (!stuckRef.current && pendingRestoreRef.current === null && topRow !== undefined) {
+          // Keep the reader's row across a rounded virtualizer jump of less than one device pixel.
+          const top = scroller.scrollTop
+          const next = top + 1 / window.devicePixelRatio
+          if (virtualRowAt(top) !== topRow && virtualRowAt(next) === topRow) writeOffset(next)
+        }
+        onLayoutResize()
+      })
       observer.observe(content)
       const route = content.closest<HTMLElement>('[data-route="task-thread"]')
       // The jump row changes dock height when a programmatic scroll reveals it.
@@ -898,7 +912,7 @@ export function useThreadScroll(
       scroller.removeEventListener('keydown', onKey)
       observer?.disconnect()
     }
-  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, clearAnchorSettle, ownsMeasurementRestore, bumpFocus, emitReaderScroll, onLayoutResize])
+  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, clearAnchorSettle, ownsMeasurementRestore, bumpFocus, emitReaderScroll, onLayoutResize, writeOffset])
 
   // The task layout renders the run header above this route, and it can mount after the rows.
   // Its height takes room from the transcript, so a late header row must keep the tail in view.

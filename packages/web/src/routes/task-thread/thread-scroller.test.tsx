@@ -42,7 +42,7 @@ const rows = (count: number): ThreadRow[] =>
 
 /** The part of virtua's handle the hook reads: where each row starts. */
 const virtualHandle = (itemOffset: (index: number) => number): VirtualizerHandle =>
-  ({ getItemOffset: itemOffset, scrollOffset: 0 }) as never
+  ({ getItemOffset: itemOffset, findItemIndex: () => 0, scrollOffset: 0 }) as never
 
 /** The mode is the caller's (threadRenderMode is pinned in thread-scroll.test.ts) — these
  *  tests pin what each mode RENDERS: the flat path keeps every row in the DOM; the virtua
@@ -1444,6 +1444,42 @@ describe('useThreadScroll — jump to latest', () => {
     scroller.scrollTop = 80
     return { scroller, scrollTo, hook }
   }
+
+  it('keeps the assistant row at the top when reflow exposes a fraction of the preceding message', () => {
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const { scroller, hook } = attachScroller({ rowKeys: ['user', 'assistant'] })
+    const content = scroller.firstElementChild!
+    let boundary = 275
+    const findItemIndex = (top: number) => top < boundary ? 0 : 1
+    hook.result.current.virtualizerRef.current = { ...virtualHandle(index => index * boundary), findItemIndex }
+    fireEvent.wheel(scroller, { deltaY: -120 })
+    scroller.scrollTop = boundary
+    fireEvent.scroll(scroller)
+
+    // The column narrows before virtua measures the taller row.
+    Object.defineProperty(content, 'clientWidth', { value: 612, configurable: true })
+    act(() => resize([], {} as ResizeObserver))
+    expect(scroller.scrollTop).toBe(275)
+
+    // The row grows by 22.390625 CSS px; the browser applies a 22 px scroll.
+    boundary = 297.390625
+    scroller.scrollTop = 297
+    act(() => resize([], {} as ResizeObserver))
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(boundary)
+    expect(scroller.scrollTop - boundary).toBeLessThan(1)
+
+    // A reader who scrolls back onto the preceding row owns that position.
+    scroller.scrollTop = 297
+    fireEvent.scroll(scroller)
+    Object.defineProperty(content, 'clientWidth', { value: 620 })
+    act(() => resize([], {} as ResizeObserver))
+    expect(scroller.scrollTop).toBe(297)
+  })
 
   it('pins the viewport through the programmatic offset path, not native smooth scroll', async () => {
     const { scroller, scrollTo, hook } = attachScroller()
