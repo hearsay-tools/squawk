@@ -7,42 +7,36 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import yaml from 'yaml';
 import { RELEASE_MANIFEST_DIRS } from '../packages/cezar/src/release/manifests.ts';
-import { LIMITS, pack, readPlugins, run } from './plugin-checks.mjs';
+import { LIMITS, pack, run } from './plugin-checks.mjs';
+import { listedPlugins, readPlugins } from './plugin-list.mjs';
 
 const template = { name: 'template', repository: 'hearsay-tools/squawk-plugin-template', commit: 'a'.repeat(40) };
 const other = { name: 'other', repository: 'hearsay-tools/squawk-plugin-other', commit: 'b'.repeat(40) };
 const COMPAT = 'exec -- hsq plugins compat --squawk /squawk.tgz';
 
-test('the list names full commits of our own repositories', () => {
-  assert.deepEqual(readPlugins(JSON.stringify([template, other])), [template, other]);
-  assert.throws(() => readPlugins('[]'), /names no plugin/);
-  for (const [field, values] of Object.entries({
-    commit: ['a'.repeat(7), 'main', 'A'.repeat(40), `${'a'.repeat(40)}\n`, undefined],
-    repository: ['someone/squawk-plugin', 'hearsay-tools/../x', 'https://github.com/hearsay-tools/x', undefined],
-    name: ['../x', '', undefined],
-  })) for (const value of values) {
-    assert.throws(() => readPlugins(JSON.stringify([template, { ...other, [field]: value }])), new RegExp(`${field} of entry 2 must be`), `${field} ${value}`);
-  }
-});
-
 /** Runs the check with fakes. `fail` maps the start of a call to how often it fails. */
-async function check({ plugins = [template], fail = {}, error = { status: 1 } } = {}) {
-  const calls = [], left = { ...fail };
+async function check({ plugins = [template], manifest = { devDependencies: { '@playwright/test': '1.0.0' } }, fail = {}, error = { status: 1 } } = {}) {
+  const calls = [], limits = [], left = { ...fail };
   let root;
   const act = (folder, call, timeout) => {
     root = dirname(folder);
     calls.push(call);
+    limits.push(timeout / 60_000);
     assert.ok(timeout > 0, 'runNpm stops at once without a limit');
     const key = Object.keys(left).find(start => call.startsWith(start) && left[start] > 0);
     if (key) { left[key] -= 1; throw Object.assign(new Error(`Command failed: ${call}`), error); }
   };
   const outcome = await run(plugins, '/squawk.tgz', {
     log: () => {},
-    fetch: (folder, { commit }, timeout) => act(folder, `fetch ${commit}`, timeout),
+    fetch: (folder, { commit }, timeout) => {
+      act(folder, `fetch ${commit}`, timeout);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'package.json'), JSON.stringify(manifest));
+    },
     npm: async (folder, args, { timeout }) => act(folder, args.join(' '), timeout),
   }).then(passed => ({ passed }), failure => ({ failure: failure.message }));
   assert.equal(existsSync(root), false, 'the work folder is gone');
-  return { calls, ...outcome };
+  return { calls, limits, ...outcome };
 }
 
 const DOWNLOADS = [
@@ -55,6 +49,13 @@ test('a plugin is built, tested, type checked and package checked with the given
   const { calls, passed } = await check();
   assert.deepEqual(calls, [...DOWNLOADS, ...CHECKS]);
   assert.match(passed[0], /^The plugin "template" \(hearsay-tools\/squawk-plugin-template@a{9}\) passed in \d+ s\.$/);
+});
+
+test('a plugin without Playwright gets no browser, and one with large files its own time for the download', async () => {
+  const { calls, limits } = await check({ manifest: { devDependencies: { vitest: '1.0.0' } }, plugins: [{ ...template, fetchMinutes: 2 }] });
+  assert.deepEqual(calls, [...DOWNLOADS.slice(0, 3), ...CHECKS]);
+  assert.deepEqual(limits.slice(0, 2), [2, LIMITS.install]);
+  assert.ok((await check({ manifest: { devDependencies: { playwright: '1.0.0' } } })).calls.includes(DOWNLOADS[3]));
 });
 
 for (const [index, call] of DOWNLOADS.entries()) {
@@ -148,7 +149,15 @@ test('the CI job tests the package that build-and-package built, also when only 
   const at = command => build.findIndex(step => step.run === command);
   assert.ok(at('npm run build') >= 0 && at('npm run build') < at('node scripts/plugin-checks.mjs --pack "$RUNNER_TEMP/plugin-check"'));
   for (const step of [upload, download]) assert.equal(step.with.path, '${{ runner.temp }}/plugin-check');
-  assert.equal(job.steps.at(-1).run, 'node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check"');
+  assert.equal(job.steps.at(-1).run, 'node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check" --plugin "$PLUGIN"');
+  assert.deepEqual(job.steps.at(-1).env, { PLUGIN: '${{ matrix.plugin }}' });
+});
+
+test('each plugin of the list has its own CI job, from the list of the commit that was built', () => {
+  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { plugin: '${{ fromJSON(needs.build-and-package.outputs.plugins) }}' } });
+  const { outputs, steps } = jobs['build-and-package'];
+  assert.equal(outputs.plugins, '${{ steps.plugins.outputs.names }}');
+  assert.match(steps.find(step => step.id === 'plugins').run, /^names="\$\(node scripts\/plugin-list\.mjs\)"\necho "names=\$names" >> "\$GITHUB_OUTPUT"\n$/);
 });
 
 test('the CI job runs for each change that runs the full tests, a release bump included', () => {
@@ -163,9 +172,10 @@ test('the CI job runs for each change that runs the full tests, a release bump i
 
 test('the limits of the script end before the limit of the CI job', () => {
   const { fetch, install, squawk, browser, ...checks } = LIMITS;
-  const perPlugin = 2 * (fetch + install + squawk + browser) + Object.values(checks).reduce((sum, limit) => sum + limit, 0);
-  const plugins = readPlugins(readFileSync(join(import.meta.dirname, '../.github/plugin-checks.json'), 'utf8'));
-  assert.ok(plugins.length * perPlugin + 5 <= job['timeout-minutes'], `${plugins.length} plugins, ${perPlugin} min for each, and 5 min for the setup`);
+  for (const { name, fetchMinutes = fetch } of listedPlugins()) {
+    const minutes = 2 * (fetchMinutes + install + squawk + browser) + Object.values(checks).reduce((sum, limit) => sum + limit, 0);
+    assert.ok(minutes + 5 <= job['timeout-minutes'], `${name} needs ${minutes} min, and 5 min for the setup`);
+  }
 });
 
 test('the build and plugin job budgets together fit inside the merge queue timeout', () => {

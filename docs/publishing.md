@@ -104,7 +104,8 @@ One dispatch takes one **candidate commit** through every stage
    verified the head, so the release runs the full suite
    ([`full-suite.yml`](../.github/workflows/full-suite.yml), the merge-group jobs of
    `ci.yml`) on it first. The version comes from that commit's manifest. The plan
-   then checks the [gates](#release-gates).
+   then checks the [gates](#release-gates). Last, it checks that each
+   [released plugin](#the-plugins) accepts the new version.
 2. **Build.** A job without `id-token: write` and without the `production`
    environment installs and builds the package from the candidate commit. It uploads
    the build outputs with a manifest of
@@ -126,8 +127,8 @@ One dispatch takes one **candidate commit** through every stage
    Windows paths (hearsay-tools/squawk#3493), so it holds no project to keep.
    It runs on Linux, macOS and Windows, on the `engines.node` floor and the current
    LTS. The browser specs run shuffled on the candidate's source commit: the published
-   bundle has no e2e mode. The newest released Webhooks plugin runs its own tests on the
-   candidate ([The Webhooks plugin](#the-webhooks-plugin)).
+   bundle has no e2e mode. The newest release of each plugin runs its own tests on the
+   candidate ([The plugins](#the-plugins)).
 5. **Promote.** The gates are checked again, so a blocker opened during the
    candidate tests stops the release. Then `scripts/release.mjs` publishes the stable
    version of the same build under the planned stable tag (`latest`, or `latest-x.y` for
@@ -183,44 +184,58 @@ commit with the same source tooling.
 A rerun of a failed publishing job reuses the build's artifact and digest. A new
 dispatch builds again.
 
-### The Webhooks plugin
+### The plugins
 
-The plugin and Squawk release apart, so a Squawk change can break the plugin that users have
-([ADR 0088](adr/0088-unbundle-webhooks.md)). The `plugin` job of the candidate tests finds
-the break before the release. It runs
-[`scripts/release-plugin-compat.mjs`](../scripts/release-plugin-compat.mjs) on Linux for each
-release candidate and nightly, with `contents: read` and no secret:
+The plugins and Squawk release apart, so a Squawk change can break a plugin that users have
+([ADR 0088](adr/0088-unbundle-webhooks.md)). [`.github/plugin-checks.json`](../.github/plugin-checks.json)
+is the one list of the plugins that CI tests. [Pull requests](sdlc/ci.md#plugin-check) test the pinned `commit`
+of each entry. Nightlies and releases test the newest release of each entry that names where users get it:
+
+| Field | Meaning |
+|---|---|
+| `package` | Users install the npm package. Its release is `latest`, and its source is the tag `v<version>` |
+| `branch` | Users install from Git. The newest commit of the branch is the release |
+| neither | The plugin has no release. Only pull requests test it |
+| `unstable` | The plugin uses unstable entries, which can change in each version. A rollback does not test it |
+
+**The range check.** The plan of a release reads `engines.squawk` of each newest release with Squawk's own range
+rules, and stops when one refuses the new version. This takes seconds and nothing is on npm yet. `X.Y.Z-rc.N` is
+published again as `X.Y.Z`, so a plugin must accept both. A nightly is checked as itself only, in its tests. A
+rollback skips this check.
+
+**The tests.** The candidate tests have one `plugin` job for each plugin. It runs
+[`scripts/release-plugin-compat.mjs`](../scripts/release-plugin-compat.mjs) on Linux for each release candidate and
+nightly, with `contents: read` and no secret:
 
 1. It installs the candidate from npm. A candidate with its own Webhooks
-   (`dist/features/webhooks`, or `dist/webhooks` in 0.19.0 and older) refuses the plugin, and
+   (`dist/features/webhooks`, or `dist/webhooks` in 0.19.0 and older) refuses the Webhooks plugin, and
    its users do not need it. The job then passes, and the step summary says that no plugin
    test ran. Only a [rollback](#rolling-back) to such a commit gives this result.
-2. It reads the `latest` version of `@hearsay-tools/squawk-plugin-webhooks` and checks its
-   `engines.squawk` with Squawk's own range rules. `X.Y.Z-rc.N` is published again as `X.Y.Z`,
-   so the plugin must accept both. A nightly is checked as itself only.
-3. It downloads the tag `v<version>` of the
-   [plugin repository](https://github.com/hearsay-tools/squawk-plugin-webhooks) and runs the
-   server, screen and browser tests of that tag, with the candidate and the npm package of the
-   plugin.
+2. It finds the newest release and checks its range again, because the plugin can change after the plan.
+3. It downloads the source of that release and runs `hsq plugins compat` with the candidate, and with the npm
+   package of the plugin if it has one. A plugin that has Playwright in its dependencies gets a browser.
 
-   The browser tests of the plugin start the cockpit with the test tools of the candidate. A
+   The browser tests of the Webhooks plugin start the cockpit with the test tools of the candidate. A
    candidate without `hsq plugins compat` (0.20.0 and older) does not have them. For such a
-   candidate the job runs only the server and screen tests, and the step summary says that no
-   browser test ran. A failed test still stops the release. A plugin that has no script
-   `test:modules` (1.0.2 and older) has its own test tools, so all its tests run.
+   candidate the job runs only the server and screen tests (`test:modules`), and the step summary says that no
+   browser test ran. A failed test still stops the release.
 
-   A maintenance branch runs its own copy of this script. A `release/*` branch without the test
-   tools also needs this rule in its copy.
+A maintenance branch has its own copy of the list and the script. When the newest release of a plugin no longer
+accepts the older Squawk line, remove `package` or `branch` from that entry on the `release/*` branch: its users
+keep the plugin version that they have.
 
 A failure stops the release, and its message says what to do:
 
 | Failure | Do |
 |---|---|
-| The plugin refuses the candidate or its stable version | Release a plugin version whose `engines.squawk` accepts both, then run the job again |
+| A plugin refuses the candidate or its stable version | Release a plugin version whose `engines.squawk` accepts both, then run the job again |
 | A plugin test fails | Undo the Squawk change that broke the plugin, or make it a planned break |
 | npm, GitHub or the browser download did not answer | Run the job again |
 
-**A planned break** of an entry that the plugin uses has this order:
+**The range of our plugins** ends at `<1.0.0`, so a new Squawk version needs no new plugin version. The tests above
+find a break, not the range. hearsay-tools/squawk#6318 decides if the range stays the contract.
+
+**A planned break** of an entry that a plugin uses has this order:
 
 1. Release a plugin version that works with the old and the new Squawk.
 2. Merge the Squawk change.
@@ -234,9 +249,10 @@ In the other order each nightly and each release candidate fails until step 1 is
 | The last stable version was published 24 hours ago or more (npm `time`) | refused within 24 hours | not checked |
 | No open issue carries `release-blocker` | refused | refused, except the blocker the Release workflow filed for the `latest` version it replaces, and blockers named in `ignore_blockers` |
 | The newest finished Nightly run that tested a published package passed (its `Release candidate result` job) | refused | not checked: a failed rehearsal files a blocker, and the blocker rule decides |
+| The newest release of each [plugin](#the-plugins) accepts the version | refused | not checked |
 
 The plan checks every gate; the promotion checks the blocker and rehearsal gates
-again. A retry after a failed candidate is not a second stable release, so the
+again, and the candidate tests check the plugins again. A retry after a failed candidate is not a second stable release, so the
 24-hour rule does not refuse it. It takes the same stable version with the next
 `rc` number, once its blocker is closed.
 
@@ -549,7 +565,8 @@ prereleases are inert).
 | `.github/scripts/release-plan.cjs` | the candidate commit, the versions and dist-tags, and the release gates (unit-tested) |
 | `.github/scripts/release-blocker.cjs` | the `release-blocker` issue of a failed candidate, promotion or rehearsal |
 | `scripts/release-smoke.mjs` | install a published version from the registry, boot it, load the cockpit, upgrade from `latest` |
-| `scripts/release-plugin-compat.mjs` | run the tests of the newest released Webhooks plugin on a published version |
+| `scripts/release-plugin-compat.mjs` | check that each released plugin accepts a version, and run the tests of the newest release of one plugin on a published version |
+| `scripts/plugin-list.mjs` | read `.github/plugin-checks.json` and print the plugins that a job tests |
 | `full-suite.yml` | the merge-group verification of `ci.yml` as a reusable workflow, for a `release/*` head and the rehearsal |
 | `release-candidate-tests.yml` | the tests of a published candidate or nightly |
 | `scripts/release-snapshot.mjs` | snapshot orchestrator: stamps manifests, `npm publish --tag <channel> --provenance` with `NPM_TOKEN`, emits result JSON (`--dry-run` supported; e2e-tested) |

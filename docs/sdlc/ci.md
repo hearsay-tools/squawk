@@ -659,10 +659,10 @@ unit changes.
 
 ### Plugin check
 
-The job **Plugins with this Squawk** (`plugin-check`) builds and tests plugins from other repositories with the
-Squawk of the pull request. So a change that breaks a plugin fails before it merges. `Build and package` packs
+The jobs **Plugins with this Squawk** (`plugin-check`, one for each plugin) build and test plugins from other repositories
+with the Squawk of the pull request. So a change that breaks a plugin fails before it merges. `Build and package` packs
 the Squawk that it built together with the list [`.github/plugin-checks.json`](../../.github/plugin-checks.json), and
-this job downloads both. For each plugin [`scripts/plugin-checks.mjs`](../../scripts/plugin-checks.mjs) gets the pinned commit,
+each job downloads both. For its plugin [`scripts/plugin-checks.mjs`](../../scripts/plugin-checks.mjs) gets the pinned commit,
 installs its tools and runs `hsq plugins compat`, `npm run typecheck` and `npm run check:package` with that Squawk.
 
 - **When.** With the Vitest shards, and also for a release bump, because a new version can leave the
@@ -676,8 +676,10 @@ installs its tools and runs `hsq plugins compat`, `npm run typecheck` and `npm r
 Each entry names a `repository` of hearsay-tools and a full `commit`. The job runs that code with
 `contents: read` and no secret. Name a commit of a branch or a merged pull request of that repository: GitHub also
 serves the commits of a fork by SHA. A plugin needs the scripts `build`, `test:built`, `typecheck` and
-`check:package`. Pin the [ACP plugin](https://github.com/hearsay-tools/squawk-plugin-acp) to the commit used for its latest release.
-Budget 11 minutes per plugin plus five minutes for setup. Keep the build and plugin job limits together
+`check:package`. Pin a released plugin to the commit of its latest release. A new release does not need a new pin at
+once: nightlies and releases find the newest release themselves ([The plugins](../publishing.md#the-plugins), also
+for the other fields of an entry). A plugin with large files in Git sets `fetchMinutes`, the limit of one download.
+Budget 11 minutes for a plugin, more with `fetchMinutes`, plus five minutes for setup. Keep the build and plugin job limits together
 below the 45-minute merge queue timeout. The queue clock also includes scheduling and other jobs.
 The template pin can be older than the plugin: the daily run of the
 [plugin template](https://github.com/hearsay-tools/squawk-plugin-template) tests its newest commit.
