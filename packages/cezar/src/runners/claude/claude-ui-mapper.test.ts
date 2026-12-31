@@ -1005,6 +1005,59 @@ describe('Claude partial messages', () => {
     expect(blank.events).toEqual([]);
   });
 
+  describe('hidden thinking (hearsay-tools/squawk#6148)', () => {
+    const open = [partial(start), partial(block('thinking'))];
+    const empty = delta('', 'thinking_delta');
+    const stop = partial({ type: 'content_block_stop', index: 0 });
+    const signal = (before: unknown[], frame: unknown) => {
+      const { state } = fold(before);
+      return { state, mapped: mapClaudeMessage(frame, state) };
+    };
+
+    it.each([
+      ['a thinking block', open],
+      ['a thinking block that showed text', [...open, partial(delta('seen', 'thinking_delta'))]],
+      ['the thinking block of the next message', [...open, partial({ type: 'message_start', message: { id: 'next' } }), partial(block('thinking'))]],
+    ])('signals an empty chunk of %s, with no event and the same state', (_name, before) => {
+      const { state, mapped } = signal(before, partial(empty));
+      expect(mapped).toEqual({ events: [], state, thinking: true });
+      expect(mapped.state).toBe(state);
+    });
+
+    it.each<[string, unknown[], unknown]>([
+      ['no message', [], partial(empty)],
+      ['no block', [partial(start)], partial(empty)],
+      ['a block of another index', open, partial(delta('', 'thinking_delta', 1))],
+      ['a text block', [partial(start), partial(block())], partial(empty)],
+      ['an unknown block', [partial(start), partial(block('redacted_thinking'))], partial(empty)],
+      ['a block with no message start', [partial(block('thinking'))], partial(empty)],
+      ['a block left open by a stopped message', [...open, partial({ type: 'message_stop' })], partial(empty)],
+      ['a block opened after its message stopped', [partial(start), partial({ type: 'message_stop' }), partial(block('thinking'))], partial(empty)],
+      ['a nested frame', open, partial(empty, 'tool-child')],
+      ['a stopped block', [...open, stop], partial(empty)],
+      ['a block whose complete frame came', [...open, { type: 'assistant', message: { id: 'stream-message', content: [{ type: 'thinking', thinking: '' }] } }], partial(empty)],
+      ['a block of the message before', [...open, partial({ type: 'message_start', message: { id: 'next' } })], partial(empty)],
+      ['a block of the turn before', [...open, result], partial(empty)],
+      ['a chunk with no thinking', open, partial({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta' } })],
+      ['a chunk whose thinking is no text', open, partial({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: null } })],
+      ['a chunk with no delta', open, partial({ type: 'content_block_delta', index: 0 })],
+      ['an index that is no number', open, partial({ ...empty, index: '0' })],
+      ['a signature', open, partial({ type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'x', thinking: '' } })],
+      ['an empty text chunk', [partial(start), partial(block())], partial(delta(''))],
+      ['visible thinking', open, partial(delta('seen', 'thinking_delta'))],
+      ['blank thinking', open, partial(delta(' ', 'thinking_delta'))],
+      ['a block stop', open, stop],
+    ])('sends no signal for %s', (_name, before, frame) => {
+      expect(signal(before, frame).mapped).not.toHaveProperty('thinking');
+    });
+  });
+
+  it('still shows visible text around a missing message start and a message stop', () => {
+    const text = (frames: unknown[]) => fold(frames).events.filter(e => e.type === 'item.delta').map(e => e.delta);
+    expect(text([partial(block()), partial(delta('no start'))])).toEqual(['no start']);
+    expect(text([partial(start), partial(block()), partial({ type: 'message_stop' }), partial(delta('late'))])).toEqual(['late']);
+  });
+
   it('completes stale blocks before starting a new API message', () => {
     const { events } = fold([partial(start), partial(block()), partial(delta('hello')), partial({ type: 'message_start', message: { id: 'next' } }), partial(block()), result]);
     expect(events.filter(e => e.type === 'item.completed')).toHaveLength(2);

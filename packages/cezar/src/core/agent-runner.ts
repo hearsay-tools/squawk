@@ -216,6 +216,9 @@ export interface SessionOptions {
    *  ALONGSIDE the v1 `AgentEvent`s (additive — v1 keeps flowing unchanged).
    *  RunManager consumption lands in R2 step 2.1. */
   onUiEvent?: (event: UiEvent) => void;
+  /** The model thinks and the backend hides the text. A time signal with no content: it adds no
+   *  event, and the host limits its rate. */
+  onThinkingProgress?: () => void;
   /** Readiness hint only, not an acknowledgement or a turn completion. The
    * caller rechecks session identity, ask state and queue before retrying. */
   onAgentInputReady?: (() => void) | undefined;

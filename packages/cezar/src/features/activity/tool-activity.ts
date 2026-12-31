@@ -3,7 +3,7 @@ import { ACTIVITY_RATE_SECONDS, ACTIVITY_TOOL_TITLE_MAX } from '@hearsay-tools/s
 import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import type { ToolStatus, UiEvent, UiToolItem } from '../../core/ui-events.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
-import type { RunAccess, RunLifecycleSource, RunLookup, RunWrites } from '../../runs/ports.ts';
+import type { RunAccess, RunLifecycleSource, RunLookup, RunProgressSource, RunWrites } from '../../runs/ports.ts';
 import { RunOutput } from './output.ts';
 import type { ToolActivitySource } from './read-model.ts';
 import { clampText } from '../../core/clamp-text.ts';
@@ -15,7 +15,7 @@ export const TOOL_ACTIVITY_COMPLETED_IDS = 64;
 export const TOOL_ACTIVITY_IDLE_MS = 60_000;
 
 /** A read-only feed can track live activity. A served store also checkpoints its own runs. */
-export type ToolActivityStore = RunLookup & { readonly lifecycle: RunLifecycleSource } & (
+export type ToolActivityStore = RunLookup & { readonly lifecycle: RunLifecycleSource; readonly progress?: RunProgressSource } & (
   { updateRun?: never } | { readonly claims: Pick<RunAccess, 'runOwnership'>; updateRun: RunWrites['updateRun'] }
 );
 
@@ -93,17 +93,17 @@ export class ToolActivityTracker implements ToolActivitySource {
     const tool = toolEvent(event);
     const before = this.runs.get(runId)?.latest?.tool;
     if (tool) this.apply(owner, runId, tool.type, tool.item);
-    if (this.trackOutput(owner, runId, event) || this.runs.get(runId)?.latest?.tool !== before) this.changed();
+    if (this.trackOutput(owner, runId, output => output.observe(event)) || this.runs.get(runId)?.latest?.tool !== before) this.changed();
   }
 
-  private trackOutput(owner: FeedOwner, runId: string, event: RunEvent): boolean {
+  private trackOutput(owner: FeedOwner, runId: string, apply: (output: RunOutput) => boolean): boolean {
     const current = this.outputs.get(runId);
-    if (current) return current.output.observe(event);
+    if (current) return apply(current.output);
     const run = owner.store.getRun(runId);
     if (!run || !isLiveStatus(run.status)) return false;
     if (owner.store.updateRun && owner.store.claims.runOwnership(runId) === 'foreign') return false;
     const output = new RunOutput(run.lastOutput);
-    if (!output.observe(event)) return false;
+    if (!apply(output)) return false;
     this.outputs.set(runId, { owner, output });
     return true;
   }
@@ -212,6 +212,7 @@ export class ToolActivityTracker implements ToolActivitySource {
       if (!attached) return;
       attached = false;
       unsubscribe();
+      stopProgress?.();
       for (const [runId, entry] of this.outputs) if (entry.owner === owner) this.outputs.delete(runId);
       for (const [runId, run] of this.runs) if (run.owner === owner) this.runs.delete(runId);
     };
@@ -221,6 +222,9 @@ export class ToolActivityTracker implements ToolActivitySource {
       'run.deleted': ({ runId }) => { if (attached) this.drop(runId); },
       'run.event': ({ runId, event, synthetic }) => { if (attached && !synthetic) this.record(owner, runId, event); },
       'store.closed': detach,
+    });
+    const stopProgress = store.progress?.subscribe((runId, at) => {
+      if (this.trackOutput(owner, runId, output => output.progress(at))) this.changed();
     });
     return detach;
   }

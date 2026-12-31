@@ -7,6 +7,7 @@ import { registeredWaitRecord, registeredReceiptRecord } from './wait-registrati
 import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepUpdate, stepTotals, redactPatch, type RecordPatch } from './record-write-rules.ts';
 import { StagePullRequests } from './stage-pull-requests.ts';
 import { StageFiles } from './stage-files.ts';
+import { RunProgress } from './run-progress.ts';
 import { RunLifecycle, snapshotRun, type RunLifecycleHandlers, type RunLifecycleSource } from './lifecycle.ts';
 import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
 import { randomUUID } from 'node:crypto';
@@ -128,6 +129,8 @@ export class RunStore {
   /** The typed lifecycle events the store publishes after each write (lifecycle.ts). */
   private readonly published = new RunLifecycle();
   readonly lifecycle: RunLifecycleSource = this.published;
+  /** Live only: an agent works without output. */
+  readonly progress = new RunProgress();
   readonly stageFiles = new StageFiles(this);
   readonly stagePrs = new StagePullRequests(this);
   /** Unsubscribe handles of the process-wide listeners (lifecycle-registry.ts) or of `open()`'s own, attached before any write can publish. */

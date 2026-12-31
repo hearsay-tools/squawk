@@ -25,6 +25,8 @@ function itemOutput(item: unknown) {
 export class RunOutput {
   private dirty = false;
   private at: string;
+  /** The last work without output. Live only: a checkpoint keeps the time of the last output. */
+  private progressAt = '';
   private lines: Line[];
   /** Only open agent items admit deltas. A field does not identify the kind of item:
    *  Claude streams reasoning on the text field. Retain tool titles for untitled completions. */
@@ -35,12 +37,21 @@ export class RunOutput {
     this.lines = saved?.lines.map(text => ({ text })) ?? [];
   }
 
-  read(): Output { return { at: this.at, lines: this.lines.map(line => line.text) }; }
+  read(): Output { return { ...this.saved(), at: this.progressAt > this.at ? this.progressAt : this.at }; }
+
+  private saved(): Output { return { at: this.at, lines: this.lines.map(line => line.text) }; }
+
+  /** Move the time only, and never back. */
+  progress(at: string): boolean {
+    if (at <= this.read().at) return false;
+    this.progressAt = at;
+    return true;
+  }
 
   takeCheckpoint(): Output | undefined {
     if (!this.dirty) return;
     this.dirty = false;
-    return this.read();
+    return this.saved();
   }
 
   superseded(saved: Output | undefined): boolean {

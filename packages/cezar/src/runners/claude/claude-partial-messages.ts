@@ -12,6 +12,8 @@ interface StreamBlock {
 }
 export interface ClaudePartialState {
   readonly streamMessageId: string | undefined;
+  /** Between a message's start and its stop. */
+  readonly streamOpen: boolean;
   readonly streamBlocks: ReadonlyMap<number, StreamBlock>;
   readonly stoppedStreamBlocks: ReadonlyMap<number, StreamBlock>;
 }
@@ -37,7 +39,7 @@ export function completeClaudeStreams(state: ClaudeUiMapperState): UiEvent[] {
 export function closeClaudeStreams(state: ClaudeUiMapperState): ClaudeUiMapping {
   return {
     events: completeClaudeStreams(state),
-    state: { ...state, streamMessageId: undefined, streamBlocks: new Map(), stoppedStreamBlocks: new Map() },
+    state: { ...state, streamMessageId: undefined, streamOpen: false, streamBlocks: new Map(), stoppedStreamBlocks: new Map() },
   };
 }
 
@@ -67,13 +69,18 @@ function deltaText(delta: unknown, kind: StreamBlock['kind']): string | undefine
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Claude hides its thinking: the chunk has no text. A reconciled block already has its complete frame. */
+function hiddenThinking(delta: unknown, block: StreamBlock): boolean {
+  return block.kind === 'thinking' && !block.reconciled && record(delta) && delta.type === 'thinking_delta' && delta.thinking === '';
+}
+
 function updateBlock(event: Record<string, unknown>, state: ClaudeUiMapperState): ClaudeUiMapping {
   const index = event.index as number;
   const block = state.streamBlocks.get(index);
   if (!block || block.completed) return { events: [], state };
   if (event.type === 'content_block_stop') return stopBlock(index, block, state);
   const text = deltaText(event.delta, block.kind);
-  if (text === undefined) return { events: [], state };
+  if (text === undefined) return state.streamOpen && hiddenThinking(event.delta, block) ? { events: [], state, thinking: true } : { events: [], state };
   const chunks = { text, previous: block.chunks };
   // Keep whitespace until the first visible thinking chunk, without minting a blank item.
   const started = !block.item && text.trim() !== '';
@@ -101,8 +108,9 @@ export function mapClaudePartial(msg: Record<string, unknown>, state: ClaudeUiMa
   if (!record(event)) return { events: [], state };
   if (event.type === 'message_start') {
     if (!record(event.message) || typeof event.message.id !== 'string') return { events: [], state };
-    return { events: completeClaudeStreams(state), state: { ...state, streamMessageId: event.message.id, streamBlocks: new Map(), stoppedStreamBlocks: new Map() } };
+    return { events: completeClaudeStreams(state), state: { ...state, streamMessageId: event.message.id, streamOpen: true, streamBlocks: new Map(), stoppedStreamBlocks: new Map() } };
   }
+  if (event.type === 'message_stop') return { events: [], state: { ...state, streamOpen: false } };
   if (!Number.isInteger(event.index) || (event.index as number) < 0) return { events: [], state };
   if (event.type === 'content_block_start') return startBlock(event, state);
   if (event.type === 'content_block_delta' || event.type === 'content_block_stop') return updateBlock(event, state);
