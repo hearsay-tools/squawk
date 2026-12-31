@@ -79,6 +79,7 @@ describe('project database projection', () => {
       expect(readIds(db.listByParent(rootId))).toEqual([workerId]);
       expect(db.listIdsByParent(rootId)).toEqual([workerId]);
       expect(db.listWorkerIds()).toEqual([workerId]);
+      expect(db.listOpenWorkers()).toEqual([]);
       expect(db.findByClientRequestId(workerId)?.id).toBe(workerId);
       expect(readIds(db.listWithWorktree())).toEqual(ids);
       expect(readIds(db.listBranchOwners())).toEqual(ids);

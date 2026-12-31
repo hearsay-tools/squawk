@@ -56,6 +56,7 @@ export interface RunQueries {
   listAllRunsForLegacyRoute(): RunRecord[];
   listPeerTaskSummaries(options: PeerTaskPageOptions): { runs: RunSummary[]; nextOffset?: number };
   listRunSummaries(options?: { archivedWindow?: number | undefined; roots?: boolean }): { runs: RunSummary[]; truncated: boolean };
+  listOpenWorkers(): Record<string, string[]> | null;
   listArchivedRuns(options: {
     before?: string;
     limit: number;

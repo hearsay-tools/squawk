@@ -31,6 +31,40 @@ describe('projects that the server could not read', () => {
   })
 })
 
+describe('finished tasks with an open worker', () => {
+  const nav = {
+    ...switchNav({
+      projects: [A, B], signals: { a: signalOf({ inMotion: 1 }) },
+      hosts: [makeHostProjectsEntry('h1', 'connected', [A], 'Lab')], remote: { h1: { a: signalOf({ inMotion: 1 }) } },
+    }),
+    workerParents: new Map([['a', 1], ['b', 2]]),
+  }
+
+  it('work in the rows of this server and in its All projects, never in the rows of another host', () => {
+    const [local, lab] = switchList(nav, ROOT).hosts
+    expect(local?.projects.map(({ signal }) => signal?.inMotion)).toEqual([2, 2])
+    expect(local?.allProjects?.signal?.inMotion).toBe(4)
+    expect([lab?.projects[0]?.signal?.inMotion, lab?.allProjects?.signal?.inMotion]).toEqual([1, 1])
+  })
+
+  it('are unknown, never idle, where the server could not tell, and hide no attention', () => {
+    const facts = (signals: Record<string, ReturnType<typeof signalOf>>, workerParents = new Map<string, number | null>([['a', null]])) => {
+      const [host] = switchList({ ...switchNav({ projects: [A, B], signals }), workerParents }, ROOT).hosts
+      return [...host!.projects, host!.allProjects!].map(projectFact)
+    }
+    expect(facts({})).toEqual(['counts unknown', 'idle', 'counts unknown'])
+    expect(facts({ a: signalOf({ inMotion: 1 }) })).toEqual(['counts unknown', 'idle', '1 working'])
+    expect(facts({ a: waits(5) })).toEqual(['1 task needs you', 'idle', '1 task needs you'])
+    expect(facts({ a: signalOf({ finishedUnread: 1 }) })[0]).toBe('1 finished result unread')
+    // An older server says nothing of any project.
+    expect(facts({}, new Map())).toEqual(['idle', 'idle', 'idle'])
+  })
+
+  it('do not ask for the user', () => {
+    expect(needYou(switchList(nav, ROOT))).toEqual([])
+  })
+})
+
 describe('the Need you group', () => {
   it('lists the longest wait first, and no project with only an unread result', () => {
     expect(needYou(switchList(switchNav({ projects: [A, B, C], signals: { a: waits(5), b: waits(20), c: failed(DAY) } }), ROOT))).toEqual(['B', 'A'])

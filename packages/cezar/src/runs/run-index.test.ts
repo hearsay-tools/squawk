@@ -466,6 +466,37 @@ describe('cold reads of runs.db', () => {
   store.close();
  });
 
+describe('cold open workers', () => {
+  const parent = uuidOf('parent');
+  const reviewId = randomUUID();
+  const family = () => [
+    record({ id: parent }),
+    ...[{ id: reviewId, status: RUN_STATUS.review }, { id: randomUUID(), status: RUN_STATUS.done }].map((worker) => {
+      const delegation = workerOf('parent');
+      return record({ ...worker, delegation: { ...delegation, workspace: { ...delegation.workspace, ownerRunId: worker.id } } });
+    }),
+  ];
+
+  it.each(Object.entries(sources))('names the open workers of a root, and no worker row (%s)', (_, source) => {
+    source.put(family());
+    const index = readRunIndexFromDisk(dir, { archivedWindow: 200, roots: true });
+    expect(index.runs.map((run) => run.id)).toEqual([parent]);
+    expect(index.openWorkers).toEqual({ [parent]: [reviewId] });
+    expect(readRunIndexFromDisk(dir, { archivedWindow: 200 })).not.toHaveProperty('openWorkers');
+  });
+
+  it('keeps the rows when only the open workers cannot be read, and asks again on the next read', () => {
+    seedRuns(dir, family());
+    vi.spyOn(RunDatabase.prototype, 'listOpenWorkers').mockImplementationOnce(() => { throw new Error('busy'); });
+    const read = () => readRunIndexFromDisk(dir, { archivedWindow: 200, roots: true });
+    const failed = read();
+    expect(failed.runs.map((run) => run.id)).toEqual([parent]);
+    expect(failed.openWorkers).toBeUndefined();
+    expect(failed.unreadable).toBeFalsy();
+    expect(read().openWorkers).toEqual({ [parent]: [reviewId] });
+  });
+});
+
 describe('cold index cache', () => {
   it('reuses an unchanged index without opening SQLite and isolates nested caller changes', () => {
     seedRuns(dir, [record({ markerRefs: { issue: 43 } })]);

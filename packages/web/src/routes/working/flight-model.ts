@@ -1,4 +1,4 @@
-import type { RunSummary } from '@open-mercato/cezar-api-client'
+import type { RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import type { ActivityProject, ActivityRun, ActivityWait } from '@open-mercato/cezar-api-client/contract/activity'
 import { formatPrWatchSnapshotFacts } from '@open-mercato/cezar-api-client/contract/ci-wait'
 import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -7,6 +7,7 @@ import { TASK_STAGES } from '@/lib/task-stages'
 import { compactDuration } from '@/lib/format'
 import { projectFilterValue, type GlobalTask } from '@/lib/global-tasks'
 import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
+import { indexOwnsWorker } from '@/lib/station-data'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { queuePositions } from '@/lib/task-groups'
 import { isWorkingRoot, workingRoots } from '@/lib/working-run'
@@ -60,15 +61,17 @@ function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<str
   return new Map(Array.from(queues, ([id, group]) => [id, queuePositions(group)]))
 }
 
-/** Host indexes omit workers. Only an actual open child can add its parent to the index count. */
+/** The index omits workers, and says in `openWorkers` which local tasks own an open one. It is live, so
+ *  it wins over an Activity answer. Activity decides only where the index does not know. */
 export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = [],
-  { membershipOnly = false } = {}): (Flight & { global: GlobalTask })[] {
+  { membershipOnly = false, openWorkers }: { membershipOnly?: boolean; openWorkers?: RunsIndexResponse['openWorkers'] } = {}): (Flight & { global: GlobalTask })[] {
   const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
   const positions = membershipOnly ? undefined : workspaceQueues(tasks, live)
   return tasks.flatMap(global => {
     const { run } = global
     const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
-    if (!isWorkingRoot(run, task?.workers.some(worker => isOpenWorkerStatus(worker.status)))) return []
+    const owns = global.hostId ? false : indexOwnsWorker(openWorkers, run) ?? task?.workers.some(worker => isOpenWorkerStatus(worker.status))
+    if (!isWorkingRoot(run, owns)) return []
     const id = scope(global)
     return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: membershipOnly ? undefined : task, position: positions?.get(id)?.get(run.id) }]
   })

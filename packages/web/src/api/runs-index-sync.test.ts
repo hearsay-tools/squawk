@@ -56,7 +56,7 @@ function observe(answer: () => RunsIndexResponse | Promise<RunsIndexResponse>) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 3) })
   frames = []
   seq = 10
   vi.stubGlobal('requestAnimationFrame', vi.fn((callback: () => void) => { frames.push(callback); return frames.length }))
@@ -463,6 +463,138 @@ describe('runs index sync: fence matrix', () => {
     expectNoA(sync.merge(withoutA()) && sync.merge(withA()))
     sync.restoreProject('a')
     expect(sync.merge(withA()).runs.map((entry) => entry.id)).toEqual(['a2', 'b1'])
+  })
+})
+
+describe('runs index sync: open workers (hearsay-tools/squawk#5868)', () => {
+  const owned = (openWorkers: RunsIndexResponse['openWorkers'], over: Partial<RunsIndexResponse> = {}) => snapshot(SEED().runs, { openWorkers, ...over })
+  const store = (index: RunsIndexResponse) => client.setQueryData(RUNS_INDEX_QUERY_KEY, sync.merge(index))
+  const workerFrame = (project: string, id: string, over: Partial<RunSummary> = {}, root = `${project}-root`) =>
+    runFrame(project, summary(id, '2026-01-03', { delegation: { role: 'worker', parentRunId: root }, ...over }))
+  const settle = (project: string, id: string) => workerFrame(project, id, { status: RUN_STATUS.done })
+  const open = () => cached()?.openWorkers
+
+  it('the last worker that settles closes its root, with no read and no change to the rows', () => {
+    store(owned({ a: { 'a-root': ['w1', 'w2'] }, b: { 'b-root': ['w1'] } }))
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { runs } = cached()!
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w2'] }, b: { 'b-root': ['w1'] } })
+    settle('a', 'w2')
+    sync.flush()
+    expect(open()).toEqual({ a: {}, b: { 'b-root': ['w1'] } })
+    expect(cached()?.runs).toBe(runs)
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it('an older snapshot does not open a root again', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    settle('a', 'w1')
+    sync.flush()
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    expect(open()).toEqual({ a: {} })
+  })
+
+  it('a project that could not be read keeps its last confirmed workers, and takes the frames the read left out', () => {
+    store(owned({ a: { 'a-root': ['w1', 'w2'] }, b: {} }))
+    settle('a', 'w1')
+    store(owned({ b: {} }, { eventSeq: 20, unread: ['a'] }))
+    expect(open()).toEqual({ a: { 'a-root': ['w2'] }, b: {} })
+    // This frame is older than the failed read, and arrives after it.
+    settle('a', 'w2')
+    sync.flush()
+    expect(open()).toEqual({ a: {}, b: {} })
+  })
+
+  it('a frame that a confirmed read already has is not replayed after a failed one', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    settle('a', 'w1')
+    // The worker was opened again before this read, in a frame that did not arrive.
+    store(owned({ a: { 'a-root': ['w1'] } }, { eventSeq: 20 }))
+    store(owned({}, { eventSeq: 30, unread: ['a'] }))
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] } })
+  })
+
+  it('a project that was never read stays unknown after a frame of its worker', () => {
+    store(owned({ b: {} }, { unread: ['a'] }))
+    workerFrame('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ b: {} })
+    store(owned({ a: {}, b: {} }))
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] }, b: {} })
+  })
+
+  it('a restart keeps the workers of an unread project and applies only frames of the new server', () => {
+    store(owned({ a: { 'a-root': ['w1', 'w2'] } }, { eventSeq: 10 }))
+    settle('a', 'w1')
+    sync.ready('g2', 0)
+    seq = 0
+    store(owned({ b: {} }, { generation: 'g2', eventSeq: 0, unread: ['a'] }))
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1', 'w2'] }, b: {} })
+    settle('a', 'w2')
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] }, b: {} })
+  })
+
+  it('a cancelled read confirms nothing: a late settlement still counts after a failed read', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    // The query was cancelled after its answer was merged, so this one never enters the cache.
+    sync.merge(owned({ a: {} }, { eventSeq: 20 }))
+    settle('a', 'w1')
+    store(owned({}, { eventSeq: 30 }))
+    sync.flush()
+    expect(open()).toEqual({ a: {} })
+  })
+
+  it('a cancelled failed read moves no confirmation of the cached index', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }, { eventSeq: 20 }))
+    sync.merge(owned({}, { eventSeq: 30 }))
+    // The cached index already has this frame.
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] } })
+  })
+
+  it('keeps the place of the last confirmation over several failed reads', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    for (const eventSeq of [20, 30]) store(owned({}, { eventSeq }))
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: {} })
+    store(owned({ a: { 'a-root': ['w2'] } }, { eventSeq: 40 }))
+    expect(cached()).not.toHaveProperty('retainedOwners')
+  })
+
+  it('a refused older snapshot changes neither the workers nor the fence of its project', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }, { eventSeq: 30 }))
+    store(owned({ a: {} }, { eventSeq: 20 }))
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] } })
+    seq = 24
+    settle('a', 'w1')
+    sync.flush()
+    expect(open()).toEqual({ a: { 'a-root': ['w1'] } })
+  })
+
+  it('a project removed and added again starts unknown', () => {
+    store(owned({ a: { 'a-root': ['w1'] }, b: {} }))
+    sync.dropProject('a')
+    expect(open()).toEqual({ b: {} })
+    sync.restoreProject('a')
+    store(owned({ b: {} }, { eventSeq: 11, unread: ['a'] }))
+    expect(open()).toEqual({ b: {} })
+    store(owned({ a: {}, b: {} }, { eventSeq: 12 }))
+    expect(open()).toEqual({ a: {}, b: {} })
+  })
+
+  it('an older server gives no open workers, and none are kept', () => {
+    store(owned({ a: { 'a-root': ['w1'] } }))
+    store(snapshot(SEED().runs, { eventSeq: 11 }))
+    workerFrame('a', 'w2')
+    sync.flush()
+    expect(cached()).not.toHaveProperty('openWorkers')
   })
 })
 

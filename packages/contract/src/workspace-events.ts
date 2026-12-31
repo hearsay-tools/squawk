@@ -61,6 +61,11 @@ export const workspaceUsageEventSchema = z.object({
 });
 export type WorkspaceUsageEvent = z.infer<typeof workspaceUsageEventSchema>;
 
+/** Per project and root task, the ids of the workers that are open (`isOpenWorkerStatus`) and not
+ *  archived. The ids let a stream reader see the last one settle. */
+export const openWorkersByProjectSchema = z.record(z.string(), z.record(z.string(), z.array(z.string())));
+export type OpenWorkersByProject = z.infer<typeof openWorkersByProjectSchema>;
+
 /**
  * `GET /workspace/runs-index`: the snapshot the workspace stream's frames patch. It lives beside
  * the stream contract because `generation` and `eventSeq` place it in the stream's order.
@@ -81,6 +86,9 @@ export const runsIndexResponseSchema = z.object({
   truncated: z.array(z.string()),
   /** Projects whose run list could not be fully read. Remote snapshots may omit this field. */
   unread: z.array(z.string()).optional(),
+  /** Which root tasks own an open worker. A project without a key is unknown, and `{}` means none.
+   *  Absent from older servers. */
+  openWorkers: openWorkersByProjectSchema.optional(),
   /** The server process that answered: the workspace stream's `ready.generation`. An `eventSeq`
    *  compares only within one generation. */
   generation: z.string().min(1),

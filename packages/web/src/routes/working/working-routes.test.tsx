@@ -601,6 +601,24 @@ describe('Workspace count lifecycle', () => {
     await waitFor(() => expect(screen.queryByText(parent.title)).toBeNull())
   })
 
+  it('shows a finished parent from the index alone, and drops it when the index has no open worker', async () => {
+    const root = { ...INDEX_RUNS[0]!, id: 'parent', title: 'Finished root', status: RUN_STATUS.done }
+    const read = (openWorkers: object, eventSeq: number) => ({
+      runs: [...INDEX_RUNS, root], referenceStatuses: {}, perProjectLimit: 200, truncated: [], generation: 'g1', eventSeq, openWorkers,
+    })
+    // Activity still has the worker after the index says that it settled.
+    const body = snapshot(project({ projectId: 'alpha', tasks: [A1, { ...A1, runId: 'parent', title: root.title, status: RUN_STATUS.done, workers: [worker()] }] }), project({ projectId: 'gamma', tasks: [G1] }))
+    serve({ body, indexRuns: [...INDEX_RUNS, root] })
+    const client = createQueryClient()
+    client.setQueryData(workspaceQueryKeys.runsIndex, read({ alpha: { parent: ['w'] }, gamma: {} }, 5))
+    renderWorking('/working', { client, shell: true })
+    await screen.findByText(root.title)
+    expectCounts(3)
+    act(() => { client.setQueryData(workspaceQueryKeys.runsIndex, read({ alpha: {}, gamma: {} }, 6)) })
+    await waitFor(() => expect(screen.queryByText(root.title)).toBeNull())
+    expectCounts(2)
+  })
+
   it('counts parents through filters, partial and failed reads; restores the index on exit', async () => {
     const parent = { ...A1, runId: 'parent', title: 'Finished root', status: RUN_STATUS.done, workers: [worker()] }
     const body = snapshot(project({ projectId: 'alpha', tasks: [A1, parent] }), project({ projectId: 'gamma', tasks: [G1] }))

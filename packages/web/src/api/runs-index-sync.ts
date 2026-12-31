@@ -14,6 +14,7 @@ import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent
 import {
   applyHostsIndexBatch,
   applyIndexBatch,
+  applyOwnershipFrames,
   createIndexOverlay,
   dropIndexProject,
   mergeHostIndexSlice,
@@ -23,6 +24,7 @@ import {
   overlayDropProject,
   overlayReady,
   overlayRecord,
+  retainOwnership,
   pruneOverlay,
   reuseHostsSnapshotIdentity,
   reuseSnapshotIdentity,
@@ -336,13 +338,14 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     const data = cached()
     if (!data || patches.length === 0) return
     const registry = registryOf(queryClient)
-    const applicable = patches.filter((patch) => {
-      // Fence against the original snapshot, not earlier patches in this flush.
-      if (patch.generation !== data.generation) return false
-      if (patch.type === 'usage') return !removed.has(patch.project)
-      return !removed.has(patch.change.project) && patch.change.seq > data.eventSeq
-    })
-    const { index: next, reconcile: needsReconcile } = applyIndexBatch(data, applicable, registry)
+    const current = patches.filter((patch) => patch.generation === data.generation
+      && !removed.has(patch.type === 'usage' ? patch.project : patch.change.project))
+    // Fence against the original snapshot, not earlier patches in this flush.
+    const applicable = current.filter((patch) => patch.type === 'usage' || patch.change.seq > data.eventSeq)
+    const { index, reconcile: needsReconcile } = applyIndexBatch(data, applicable, registry)
+    const frames = current.flatMap((patch) => patch.type === 'change' ? [patch.change] : [])
+    const openWorkers = applyOwnershipFrames(data, frames)
+    const next = openWorkers && openWorkers !== data.openWorkers ? { ...index, openWorkers } : index
     if (next !== data) write(next)
     if (needsReconcile) void reconciler.reconcile({ hold: true })
   }
@@ -403,7 +406,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     merge(snapshot, readAt) {
       const current = cached()
       const registry = registryOf(queryClient)
-      const result = mergeIndexSnapshot(overlay, snapshot, registry)
+      const result = mergeIndexSnapshot(overlay, retainOwnership(overlay, current, snapshot), registry)
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })

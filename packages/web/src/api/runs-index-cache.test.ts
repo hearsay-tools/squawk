@@ -1,4 +1,5 @@
 // @vitest-environment node
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { describe, expect, it, vi } from 'vitest'
 import type { RunIndexEntry, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
@@ -8,6 +9,7 @@ import {
   type IndexBatchPatch,
   applyIndexChange,
   applyIndexUsage,
+  applyOpenWorkers,
   createIndexOverlay,
   dropIndexProject,
   mergeIndexSnapshot,
@@ -249,6 +251,53 @@ describe('dropIndexProject', () => {
   it('a project the index does not hold: the same object back', () => {
     const before = projectA()
     expect(dropIndexProject(before, 'zzz')).toBe(before)
+  })
+})
+
+describe('applyOpenWorkers', () => {
+  const worker = (id: string, over: Partial<RunSummary> = {}, root = 'root') =>
+    summary(id, '2026-01-01', { delegation: { role: 'worker', parentRunId: root }, ...over })
+  const held = { a: { root: ['w1', 'w2'], alone: ['w3'] }, b: { root: ['w1'] } }
+
+  it.each([
+    ['settles', runChange('b', worker('w1', { status: RUN_STATUS.done }))],
+    ['is archived', runChange('b', worker('w1', { archived: true }))],
+    ['is deleted', deleted('b', 'w1')],
+  ])('the last worker of a root that %s takes the entry of its root, and only in its project', (_how, change) => {
+    const next = applyOpenWorkers(held, change)
+    expect(next).toEqual({ a: held.a, b: {} })
+    expect(next.a).toBe(held.a)
+  })
+
+  it('a sibling keeps the root open, and a deleted root goes with its workers', () => {
+    expect(applyOpenWorkers(held, runChange('a', worker('w1', { status: RUN_STATUS.failed }))).a).toEqual({ root: ['w2'], alone: ['w3'] })
+    expect(applyOpenWorkers(held, deleted('a', 'root')).a).toEqual({ alone: ['w3'] })
+  })
+
+  it.each([RUN_STATUS.running, RUN_STATUS.queued, RUN_STATUS.waiting, RUN_STATUS.review])('a new %s worker opens its root', (status) => {
+    expect(applyOpenWorkers({ a: {} }, runChange('a', worker('w9', { status })))).toEqual({ a: { root: ['w9'] } })
+  })
+
+  it('keeps the object for a known worker, a root task and an unknown project', () => {
+    for (const change of [runChange('a', worker('w1')), runChange('a', summary('root', '2026-01-01')), runChange('new', worker('w9')), runChange('constructor', worker('w9'))]) {
+      expect(applyOpenWorkers(held, change)).toBe(held)
+    }
+  })
+
+  it('takes a root whose id is a key of every object', () => {
+    for (const root of ['constructor', '__proto__']) {
+      const opened = applyOpenWorkers({ a: {} }, runChange('a', worker('w1', {}, root)))
+      expect(Object.entries(opened.a!)).toEqual([[root, ['w1']]])
+      expect(applyOpenWorkers(opened, deleted('a', 'w1'))).toEqual({ a: {} })
+    }
+  })
+
+  it('leaves the index with its project, and keeps its identity in an equal snapshot', () => {
+    const before = projectA({ openWorkers: held })
+    expect(dropIndexProject(before, 'b').openWorkers).toEqual({ a: held.a })
+    expect(reuseSnapshotIdentity(before, projectA({ openWorkers: structuredClone(held) }))).toBe(before)
+    expect(reuseSnapshotIdentity(before, projectA({ openWorkers: { a: held.a, b: {} } })).openWorkers).toEqual({ a: held.a, b: {} })
+    expect(reuseSnapshotIdentity(before, projectA())).not.toHaveProperty('openWorkers')
   })
 })
 

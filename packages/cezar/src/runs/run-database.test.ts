@@ -113,6 +113,21 @@ describe('RunDatabase', () => {
     expect(db.matchingIds(batch)).toEqual(['b']);
   });
 
+  it('lists the unarchived workers at an open status through the status index', () => {
+    const db = openDb();
+    const worker = (id: string, over: Partial<RunRowInput>) => row(id, { parentRunId: 'root', ...over });
+    const statuses = [RUN_STATUS.running, RUN_STATUS.queued, RUN_STATUS.waiting, RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled];
+    db.transaction({ deletes: [], upserts: [
+      row('root', { status: RUN_STATUS.running }),
+      ...statuses.map((status) => worker(`w-${status}`, { status })),
+      worker('w-archived', { status: RUN_STATUS.running, archived: true }),
+    ] });
+    const plan = planOf(() => expect(db.listOpenWorkers()).toEqual(
+      ['w-queued', 'w-review', 'w-running', 'w-waiting'].map((id) => ({ id, parentId: 'root' })),
+    ));
+    expect(plan.join(' ')).toContain('SEARCH runs USING INDEX runs_status');
+  });
+
   it('names its file runs.db and opens in WAL mode with the agreed pragmas', () => {
     expect(RUNS_DB_FILE).toBe('runs.db');
     openDb();

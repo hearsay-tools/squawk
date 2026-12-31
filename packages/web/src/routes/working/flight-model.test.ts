@@ -97,4 +97,20 @@ describe('In flight order', () => {
     expect(cached.every(row => !row.live)).toBe(true)
     expect(projectFlights('p', [completed], live(true))).toEqual([])
   })
+
+  it('takes the open workers of the index before Activity, and Activity where the index does not know', () => {
+    const rows = [summary('root', -100, { status: RUN_STATUS.done })].map(row => ({ ...row, projectId: 'p' }))
+    const local = toGlobalTasks(rows, [])
+    const remote = local.map(row => ({ ...row, hostId: 'lab' }))
+    const activity = [project({ projectId: 'p', tasks: [run({ runId: 'root', status: RUN_STATUS.done, workers: [worker()] })] })]
+    const count = (tasks: typeof local, answer: typeof activity, openWorkers?: Record<string, Record<string, string[]>>) =>
+      workspaceFlights(tasks, answer, openWorkers ? { openWorkers } : {}).length
+    expect(count(local, [], { p: { root: ['w'] } })).toBe(1)
+    expect(count(local, activity, { p: {} })).toBe(0)
+    expect(count(local, activity, {})).toBe(1)
+    expect(count(local, activity)).toBe(1)
+    expect(count(remote, activity, { p: { root: ['w'] } })).toBe(0)
+    const stale = workspaceFlights(local, activity, { membershipOnly: true, openWorkers: { p: { root: ['w'] } } })
+    expect(stale.map(row => row.live)).toEqual([undefined])
+  })
 })
