@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ColdRunIndex } from './run-index.ts';
 import type { RepoHandle } from './store.ts';
+import { repoScopeKey } from './task-refs.ts';
 
 type Options = { handle?: RepoHandle | null | undefined; archivedWindow?: number; roots?: boolean };
 /** Files whose timestamps a later write could repeat, and the digest of what they held. */
@@ -67,7 +68,7 @@ function isCurrent(entry: Entry, now: Fingerprint): boolean {
 /** Keep detached values: callers may change arrays or nested summary fields after a read. */
 export function cachedRunIndex(dataDir: string, options: Options, read: (failed: () => void) => ColdRunIndex): ColdRunIndex {
   const key = JSON.stringify([resolve(dataDir), options.archivedWindow, options.roots ?? false,
-    options.handle ? [options.handle.owner, options.handle.name] : null]);
+    options.handle ? repoScopeKey(options.handle) : null]);
   const before = fingerprint(dataDir);
   const cached = entries.get(key);
   if (before && cached && isCurrent(cached, before)) {

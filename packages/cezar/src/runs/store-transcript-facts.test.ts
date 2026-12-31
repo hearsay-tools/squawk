@@ -279,7 +279,7 @@ describe('off-loop store readiness (hearsay-tools/cezarion#906)', () => {
     const db = RunDatabase.openReadOnly(join(dir, RUNS_DB_FILE))!;
     try {
       const state: QueriesState = {
-        dataDir: dir, db: () => db, held: new Map(), pins: new Map(), deleted: new Set(), unreadable: new Set(), base: new Map(),
+        dataDir: dir, referenceScope: () => undefined, db: () => db, held: new Map(), pins: new Map(), deleted: new Set(), unreadable: new Set(), base: new Map(),
         coldReads: new ColdReadCache(), getRun: id => store.getRun(id),
         rows: { coldBase: new Map(), loadCold: vi.fn(), decodeCold: vi.fn(), fromRow: vi.fn() },
       };

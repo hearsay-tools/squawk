@@ -91,8 +91,12 @@ export function refUrlRepo(url: string): string | undefined {
   return owner && name ? `${owner}/${name}`.toLowerCase() : undefined;
 }
 
-/** A project repository; a handle without `host` names `github.com`. */
-export interface RepoScope { owner: string; name: string; host?: string }
+/**
+ * A project repository; a handle without `host` names `github.com`. `remote` is the name the
+ * project's configured remote gives it, on the same host, when the forge confirmed another one: a
+ * renamed repository has both. `unconfirmed` marks a handle that holds only the remote's name.
+ */
+export interface RepoScope { owner: string; name: string; host?: string; remote?: { owner: string; name: string }; unconfirmed?: true }
 
 /**
  * A foreign referenced URL needs task-prompt corroboration of its repository. Unknown project
@@ -104,11 +108,22 @@ export function isRepoScopedRef(url: string, task: string, handle?: RepoScope | 
   return promptNamesRepo(url, task);
 }
 
-/** Whether a forge URL names `handle`'s repository: the same host, owner and name. */
+/** Whether a forge URL names `handle`'s repository, by either of its names: the same host, owner and name. */
 export function isOwnRepoUrl(url: string, handle: RepoScope): boolean {
   const repo = refUrlRepo(url);
-  return repo !== undefined && repo === `${handle.owner}/${handle.name}`.toLowerCase() &&
-    refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase();
+  return repo !== undefined && isOnRepoHost(url, handle) &&
+    [handle, handle.remote].some((name) => name && repo === `${name.owner}/${name.name}`.toLowerCase());
+}
+
+/** Whether a forge URL is on `handle`'s host, port included. */
+export function isOnRepoHost(url: string, handle: RepoScope): boolean {
+  return refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase();
+}
+
+/** One key per set of names, for a cache or a stamp. Without a rename it is `host/owner/name`. */
+export function repoScopeKey(handle: RepoScope): string {
+  const own = `${handle.host ?? DEFAULT_PULL_REQUEST_HOST}/${handle.owner}/${handle.name}`;
+  return `${own}${handle.remote ? ` ${handle.remote.owner}/${handle.remote.name}` : ''}${handle.unconfirmed ? ' unconfirmed' : ''}`.toLowerCase();
 }
 
 /** A forge URL's host with its port, lowercase. */

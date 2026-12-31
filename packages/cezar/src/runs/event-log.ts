@@ -16,7 +16,7 @@ import { snapshotRun, type RunLifecycle } from './lifecycle.ts';
 import type { RunEventAppendOptions, RunEventLog, RunMarkerRefs } from './ports.ts';
 import { stagePullRequests } from './record-write-rules.ts';
 import type { RunRedaction } from './run-redaction.ts';
-import { originatingIssue, refUrlNumber, referencedPrDeclaration, resolveIssueReference, resolveReferencedRef, scanEventReferences, setReferencedIssueUrl } from './run-references.ts';
+import { applyReference, originatingIssue, refUrlNumber, resolveIssueCandidate, resolvePrCandidate, scanEventReferences } from './run-references.ts';
 import type { RepoHandle, RunEvent, RunRecord } from './store.ts';
 import { isRepoScopedRef, promptNamesRepo } from './task-refs.ts';
 import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
@@ -49,6 +49,8 @@ export interface RunEventLogState {
   change(id: string, apply: (run: RunRecord) => void): RunRecord | undefined;
   /** Read at call time: `setRepoHandle` replaces it after the store opens. */
   repoHandle(): RepoHandle | null | undefined;
+  /** The same, with the names no forge confirmed (`RunRepoScopeTopic.referenceScope`). */
+  referenceScope(): RepoHandle | null | undefined;
   maybeEnqueueHistoryCompress(run: RunRecord): void;
 }
 
@@ -88,7 +90,7 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     // published: the janitor reads the event text and may still update the run.
     const before = snapshotRun(run);
     scanEventReferences(
-      run, full, this.state.repoHandle(),
+      run, full, this.state.referenceScope(),
       (target, entries) => this.accumulatePullRequests(target, entries),
       (target) => this.state.touch(target, before),
     );
@@ -111,11 +113,12 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     if (refs.pr === undefined && refs.issue === undefined) return this.state.record(runId);
     return this.state.change(runId, (run) => {
       const repoHandle = this.state.repoHandle();
+      const scope = this.state.referenceScope();
       const numbers = [...new Set([...(run.markerRefs?.pr === undefined ? [] : [run.markerRefs.pr]),
         ...(refs.prs ?? (refs.pr === undefined ? [] : [refs.pr]))])];
       if (numbers.length) this.accumulatePullRequests(run, numbers.flatMap((number) => {
         const matches = (run.referencedPrCandidates ?? []).filter((url) => refUrlNumber(url) === number &&
-          (repoHandle ? isRepoScopedRef(url, run.task, repoHandle) : promptNamesRepo(url, run.task)));
+          (scope ? isRepoScopedRef(url, run.task, scope) : promptNamesRepo(url, run.task)));
         const url = matches.length === 1 ? matches[0] : matches.length === 0 && repoHandle
           ? pullRequestWebUrl({ host: repoHandle.host, owner: repoHandle.owner, repo: repoHandle.name, number }) : undefined;
         const parsed = runPullRequestSchema.safeParse({ number, ...(url ? { url } : {}), source: 'declared' });
@@ -137,15 +140,10 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
         delete run.referencedIssueNumberSeeded;
       }
       if (run.markerRefs.pr !== undefined) {
-        run.referencedPullRequestUrl = resolveReferencedRef(
-          run.referencedPrCandidates ?? [],
-          run.task,
-          referencedPrDeclaration(run),
-          repoHandle,
-        );
+        applyReference(run, 'pr', resolvePrCandidate(run), scope);
       }
       if (run.markerRefs.issue !== undefined) {
-        setReferencedIssueUrl(run, resolveIssueReference(run, repoHandle));
+        applyReference(run, 'issue', resolveIssueCandidate(run), scope);
       }
     });
   }

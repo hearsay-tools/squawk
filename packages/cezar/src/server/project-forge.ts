@@ -67,23 +67,50 @@ export function projectForgeWebRoot({ remote }: ProjectForge): string {
   return `https://${remote.host}/${remote.owner}/${remote.repo}`;
 }
 
-/** A repository the forge named, qualified with the forge's host when it is not `github.com`. */
-export function hostedRepoHandle({ remote }: ProjectForge, handle: { owner: string; name: string }): RepoHandle {
-  return remote.host === 'github.com' ? { owner: handle.owner, name: handle.name } : { host: remote.host, owner: handle.owner, name: handle.name };
+/** The repository the forge named, with the remote's own name when the forge renamed it. The host is
+ *  left out for `github.com`. */
+export function hostedRepoHandle({ remote }: Pick<ProjectForge, 'remote'>, { owner, name }: { owner: string; name: string }): RepoHandle {
+  const renamed = `${owner}/${name}`.toLowerCase() !== `${remote.owner}/${remote.repo}`.toLowerCase();
+  return {
+    ...(remote.host === 'github.com' ? {} : { host: remote.host }), owner, name,
+    ...(renamed ? { remote: { owner: remote.owner, name: remote.repo } } : {}),
+  };
 }
 
-/** The repository discovery of a project's forge, for `armRepoHandle`; null without a forge or
- *  without discovery, which the caller reads as an unknown repository. */
+/** The remote's own name, which no forge confirmed. */
+export function configuredRepoHandle({ remote }: Pick<ProjectForge, 'remote'>): RepoHandle {
+  return { ...hostedRepoHandle({ remote }, { owner: remote.owner, name: remote.repo }), unconfirmed: true };
+}
+
+/** What an answer of the forge is about: the forge, the remote and the login that asked. Throws when
+ *  the login cannot be read. */
+export function projectForgeKey({ forge, remote, login }: ProjectForge): string {
+  return JSON.stringify([forge.id, remote.host, remote.owner, remote.repo, login?.key() ?? null]);
+}
+
+/** Whether the project still has the forge, remote and login that `key` names. */
+export async function isCurrentProjectForge(resolve: ProjectForgeResolver, repoRoot: string, key: string): Promise<boolean> {
+  const now = await resolve(repoRoot);
+  return now !== null && projectForgeKey(now) === key;
+}
+
+/** The repository discovery of a project, for `armRepoHandle`: the remote's own name, and the
+ *  forge's answer. Null when no forge can ever confirm a name: the project has no remote, or its Git
+ *  server or forge has no such support. A lookup that fails is not that. */
 export async function projectRepositoryDiscovery(
   resolve: ProjectForgeResolver, repoRoot: string,
-): Promise<{ discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery & { handle?: RepoHandle }> } | null> {
+): Promise<{ remote: RepoHandle; discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery & { handle?: RepoHandle }> } | null> {
   const projectForge = await resolve(repoRoot);
   const discover = projectForge?.client.discoverRepository;
   if (!projectForge || !discover) return null;
   return {
+    remote: configuredRepoHandle(projectForge),
     discoverRepository: async (signal) => {
+      const key = projectForgeKey(projectForge);
       const result = await discover.call(projectForge.client, signal);
-      return result.status === 'resolved' ? { status: 'resolved', handle: hostedRepoHandle(projectForge, result.handle) } : result;
+      if (result.status !== 'resolved') return result;
+      if (!await isCurrentProjectForge(resolve, repoRoot, key)) return { status: 'retryable' };
+      return { status: 'resolved', handle: hostedRepoHandle(projectForge, result.handle) };
     },
   };
 }

@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { liveProjectForgeResolver } from './project-forge.ts';
+import { fakeForge, openedForge } from './forge-fixture.testkit.ts';
+import { liveProjectForgeResolver, projectRepositoryDiscovery, type ProjectForge } from './project-forge.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 
 /**
@@ -40,4 +41,31 @@ describe('liveProjectForgeResolver', () => {
   it('resolves no forge for a remote on a host no forge matches', async () => {
     expect(await resolveProjectForge(unborn('https://git.example.com/acme/empty.git'))).toBeNull();
   });
+
+  it('leaves a project unscoped without a remote or on an unsupported Git server, not on GitHub', async () => {
+    const discover = (remote?: string) => projectRepositoryDiscovery(resolveProjectForge, unborn(remote));
+    expect(await discover('https://git.example.com:8443/acme/empty.git')).toBeNull();
+    expect(await discover()).toBeNull();
+    expect((await discover('https://github.com/acme/empty.git'))?.remote).toEqual({ owner: 'acme', name: 'empty', unconfirmed: true });
+  });
+});
+
+describe('projectRepositoryDiscovery (hearsay-tools/squawk#6283)', () => {
+  const remote = { host: 'github.com', owner: 'acme', repo: 'old' };
+  const opened = (at = remote, key?: string): ProjectForge => openedForge(
+    fakeForge({ client: { discoverRepository: async () => ({ status: 'resolved', handle: { owner: 'acme', name: 'new' } }) } }),
+    '/repo', at, key === undefined ? undefined : { key: () => key, environment: async () => undefined });
+
+  it('answers both names of a renamed repository', async () => {
+    const discovery = await projectRepositoryDiscovery(async () => opened(), '/repo');
+    expect(discovery?.remote).toEqual({ owner: 'acme', name: 'old', unconfirmed: true });
+    expect(await discovery?.discoverRepository?.()).toEqual({ status: 'resolved', handle: { owner: 'acme', name: 'new', remote: { owner: 'acme', name: 'old' } } });
+  });
+
+  it.each([['remote', opened({ ...remote, repo: 'other' })], ['login', opened(remote, 'another')], ['forge', null]])(
+    'retries when the %s changed during the read', async (_name, after) => {
+      const answers = [opened(), after];
+      const discovery = await projectRepositoryDiscovery(async () => answers.shift()!, '/repo');
+      expect(await discovery?.discoverRepository?.()).toEqual({ status: 'retryable' });
+    });
 });

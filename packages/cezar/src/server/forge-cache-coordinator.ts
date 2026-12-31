@@ -84,10 +84,11 @@ export function withForgeSyncObserver<T>(onSync: SyncObserver, fn: () => Promise
 }
 
 /** Run `fn` and capture the foreground `ForgeSyncState` emitted during the call. */
-export async function observeForgeSync<T>(fn: () => Promise<T>): Promise<{ value: T; sync?: ForgeSyncState | undefined }> {
+export async function observeForgeSync<T>(fn: () => Promise<T>): Promise<{ value: T; sync?: ForgeSyncState | undefined; startedAt?: number | undefined }> {
   let sync: ForgeSyncState | undefined;
-  const value = await withForgeSyncObserver((next) => { sync = next; }, fn);
-  return sync ? { value, sync } : { value };
+  let startedAt: number | undefined;
+  const value = await withForgeSyncObserver((next, start) => { sync = next; startedAt = start; }, fn);
+  return sync ? { value, sync, ...(startedAt === undefined ? {} : { startedAt }) } : { value };
 }
 
 /** Emit sync metadata to the active request-scoped observer, if any. */

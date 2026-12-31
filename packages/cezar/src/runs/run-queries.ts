@@ -19,14 +19,14 @@ import type { ColdReadCache, StoredRow } from './cold-reads.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import type { RunFamilyReads, RunQueries } from './ports.ts';
 import type { RunColdReadsTopic } from './run-cold-reads.ts';
-import type { RunDatabase, RunRow } from './run-database.ts';
+import type { RunDatabase, RunRow, RunSummaryRow } from './run-database.ts';
 import type { RunPinHolder } from './run-pins.ts';
-import { ISSUE_URL_RE } from './run-references.ts';
+import { ISSUE_URL_RE, mayRescopeRow, repoScopeMetaKey } from './run-references.ts';
 import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
 import { openWorkerLinks, openWorkersByRoot } from './open-workers.ts';
 import { listPeerTaskSummaries, parseStoredSummary, type PeerTaskPageOptions } from './run-summary-page.ts';
 import { conversationOf, isFamilyRecord } from './task-rights.ts';
-import type { RunRecord } from './store.ts';
+import type { RepoHandle, RunRecord } from './store.ts';
 
 /** An archived root's place in the archived list, with its summary once it is known: a held run's,
  *  or a searched row's. A row ranked by key alone has none, and its page reads it. */
@@ -60,6 +60,8 @@ export interface QueriesState {
   readonly dataDir: string;
   /** The open database; null for an unavailable or closed store. */
   db(): RunDatabase | null;
+  /** The names that decide which links show (`RunRepoScopeTopic.referenceScope`). */
+  referenceScope(): RepoHandle | null | undefined;
   readonly held: Map<string, RunRecord>;
   readonly pins: Map<string, Set<RunPinHolder>>;
   readonly deleted: Set<string>;
@@ -173,7 +175,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   /** A bounded page of discoverable peer roots, including the current held overlay. */
   listPeerTaskSummaries(options: PeerTaskPageOptions) {
     return listPeerTaskSummaries({ db: this.db, held: this.held, skipped: this.deleted,
-      order: run => this.listOrder(run), cold: id => this.coldSummary(id) }, options);
+      order: run => this.listOrder(run), summary: row => this.rowSummary(row) }, options);
   }
 
   /**
@@ -201,7 +203,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     const summaries = new Map<string, readonly [RunSummary, ListOrder]>();
     for (const row of rows) {
       if (this.deleted.has(row.id) || this.held.has(row.id) || this.unreadable.has(row.id)) continue;
-      const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
+      const summary = this.rowSummary(row);
       if (summary) summaries.set(row.id, [summary, row]);
     }
     for (const [id, run] of this.held) {
@@ -267,7 +269,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     const prefilter = sqlPrefilterTokens(q, rowLabels ? { dynamicRowLabels: true } : {});
     for (const row of this.db?.searchRootSummaries(prefilter) ?? []) {
       if (this.deleted.has(row.id) || this.held.has(row.id) || this.unreadable.has(row.id)) continue;
-      const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
+      const summary = this.rowSummary(row);
       if (summary?.archived && matchesRunSearch(summary, q, rowLabels ? { rowLabels: rowLabels(summary) } : {})) {
         ranked.set(row.id, { ...row, summary });
       }
@@ -310,7 +312,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    *  its record; a row that cannot be read at all is left out. */
   private hydrateArchivedPage(page: Array<[string, ArchivedKey]>): RunSummary[] {
     const cold = new Map((this.db?.getSummaries(page.filter(([, key]) => !key.summary).map(([id]) => id)) ?? [])
-      .map((row) => [row.id, parseStoredSummary(row.summary) ?? this.coldSummary(row.id)]));
+      .map((row) => [row.id, this.rowSummary(row)]));
     return page.flatMap(([id, key]) => {
       const summary = key.summary ?? cold.get(id);
       return summary ? [summary] : [];
@@ -328,7 +330,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     // runs, which may be newer than any row, are ranked in below.
     this.db?.visitRootSummaries(sqlPrefilterTokens(query), (row) => {
       if (this.deleted.has(row.id) || this.held.has(row.id) || this.unreadable.has(row.id)) return true;
-      const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
+      const summary = this.rowSummary(row);
       if (summary && matchesRunSearch(summary, query)) matched.set(row.id, [summary, row]);
       return matched.size <= limit;
     });
@@ -341,9 +343,14 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     return { runs: runs.slice(0, limit), truncated: runs.length > limit };
   }
 
-  /** A row whose stored summary does not fit the contract any more, projected from its record. */
-  private coldSummary(id: string): RunSummary | undefined {
-    const run = this.loadCold(id);
+  /** A row's stored summary; or, when it does not fit the contract any more or the project's
+   *  repository may move one of its links, its record as a reader gets it. */
+  private rowSummary(row: RunSummaryRow): RunSummary | undefined {
+    const summary = parseStoredSummary(row.summary);
+    const scope = this.state.referenceScope();
+    const stamp = () => scope ? this.db?.getMeta(repoScopeMetaKey(scope, row.id)) : undefined;
+    if (summary && (scope === undefined || !mayRescopeRow(row, summary, scope, stamp))) return summary;
+    const run = this.loadCold(row.id);
     return run ? toRunSummary(run) : undefined;
   }
 
@@ -443,15 +450,21 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     const url = `https://github.com/${repo}/issues/${number}`.toLowerCase();
     const matches = (run: RunRecord) => {
       if (run.archived) return false;
-      const urls = [run.referencedIssueUrl, ...(run.referencedIssueCandidates ?? []),
-        ...(run.automation?.event.startsWith('issue.') ? [run.automation.githubUrl] : []),
-        ...[...run.task.matchAll(new RegExp(ISSUE_URL_RE.source, 'gi'))].map((match) => match[0])]
+      const ofIssue = (values: readonly (string | undefined)[]) => values
         .filter((value): value is string => value !== undefined)
         .map((value) => value.replace(/\/+$/, '').toLowerCase())
         .filter((value) => value.endsWith(`/issues/${number}`));
+      const given = ofIssue([...(run.automation?.event.startsWith('issue.') ? [run.automation.githubUrl] : []),
+        ...[...run.task.matchAll(new RegExp(ISSUE_URL_RE.source, 'gi'))].map((match) => match[0])]);
+      const discovered = ofIssue([run.referencedIssueUrl, ...(run.referencedIssueCandidates ?? [])]);
+      // A link no name proves yet is not this task's issue, but it still contradicts a bare marker.
+      // While the remote is not read, the caller's own name of the repository is the proof.
+      const waiting = run.pendingReferences?.issue;
+      const [pending] = ofIssue([waiting?.url]);
       // The legacy issueNumber is display-only and cannot establish repository identity.
       // Explicit task markers remain project-scoped unless a qualified URL contradicts them.
-      return urls.includes(url) || (urls.length === 0 && run.markerRefs?.issue === number);
+      return given.includes(url) || (discovered.includes(url) && (url !== pending || waiting?.unread === true)) ||
+        (given.length === 0 && discovered.length === 0 && pending === undefined && run.markerRefs?.issue === number);
     };
     for (const run of this.held.values()) if (matches(run)) return run.id;
     // Secondary references are record-only: query them in SQLite rather than hydrating every

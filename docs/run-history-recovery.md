@@ -46,6 +46,22 @@ DIR=.ai/squawk
 
    Move `<dir>/runs.db`, `runs.db-wal` and `runs.db-shm` aside, put `runs.merged.json` in place as `<dir>/runs.json`, start Squawk. It imports the merged file once. The first backup no longer matches those bytes, so they are saved as `runs.json.pre-sqlite.<hash>.bak` beside it.
 
+## Task links of a renamed repository
+
+A task shows a pull request or issue link that Squawk discovered when the link names the project's repository. After a rename on the forge, both the name in the `origin` remote and the name the forge confirms count. Until the forge confirms a name (no network, no login, a slow answer), a discovered link on the same host with another name is hidden. Squawk keeps it in the task's record and shows it again when a start or a fresh issue and pull request list confirms the name. After a start, discovered links are hidden until Squawk has read the `origin` remote. Links from the prompt and pull requests that Squawk opened always show.
+
+A project without a remote, or on a Git server without forge support, shows its discovered links. One exception: a link that Squawk hid while the project had a known repository stays hidden there.
+
+If a link disappears, points to another project or disagrees across restarts, the host operator does these steps:
+
+1. Stop every Squawk process of the project. Save the current `runs.db`, `runs.db-wal` and `runs.db-shm` together (step 1 above).
+2. Notify the project owner.
+3. Compare the saved set, offline, with a consistent backup from before the upgrade.
+4. Go back to an older build only while every process is stopped. An older build can delete these links again, so keep the processes stopped if that is not safe.
+5. Restore a matching backup set only with the project owner's approval (step 2 above). Never mix files. Check the links and newer work on a copy before you open the project again.
+
+A restore can lose later changes. It cannot bring back links that were deleted before the backup.
+
 ## When the run store cannot open
 
 `RunStore.open` never returns an empty store. The cockpit shows the message as the project's 409 `{ error }` and the CLI prints it on stderr (`hsq run` exits 1 and writes nothing). Restarting Squawk is always correct; a lazily opened project also retries on its next request, so a reload is enough once the cause is gone.

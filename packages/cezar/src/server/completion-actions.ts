@@ -205,7 +205,7 @@ function createdPullRequests(run: RunRecord): NonNullable<RunRecord['pullRequest
 
 function createdPullRequestsReady(run: RunRecord, created: NonNullable<RunRecord['pullRequests']>): string | undefined {
   if (!created.length) {
-    if (run.pullRequests?.length || run.referencedPullRequestUrl || run.prNumber || run.markerRefs?.pr)
+    if (run.pullRequests?.length || run.referencedPullRequestUrl || run.pendingReferences?.pr || run.prNumber || run.markerRefs?.pr)
       return 'No PR is verified as created by this task. Check its PR association, merge manually, or turn off Auto-merge PR.';
     return '';
   }

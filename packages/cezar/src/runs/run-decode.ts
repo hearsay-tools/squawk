@@ -10,6 +10,7 @@ import { workflowDefSchema } from '../workflows/types.ts';
 import { storedDelegationStateSchema } from './delegation-state.ts';
 import { readableSavedRunner, upgradeLegacyRunRow, withKeptFields } from './legacy-run-rows.ts';
 import { hasLegacyWaitFields, UNREADABLE_WAIT } from './legacy-waits.ts';
+import { isReferenceUrl, type ReferenceKind } from './run-references.ts';
 import { collectRawExtras, type RawExtras } from './raw-record.ts';
 import { decodeTaskWaitRow } from './task-wait-codec.ts';
 
@@ -37,10 +38,20 @@ const storedRunnerSchema = z.string().refine(readableSavedRunner)
 
 const stepStateSchema = contractStepStateSchema.extend({ backend: storedRunnerSchema.optional() });
 
+const pendingUrlSchema = (kind: ReferenceKind) => z.string().refine((url) => isReferenceUrl(kind, url));
+
 /** Exported for `./run-index.ts`, the read-only reader of the same records. Nothing else should
  *  parse a stored run — see `reconcileLoadedRun` for why a second parser is a correctness risk. */
 export const runRecordSchema = contractRunRecordSchema.extend({
   squawkCode: z.string().optional().catch(undefined),
+  /** Links on the project's host that no proven name of its repository names yet
+   *  (hearsay-tools/squawk#6283). Private to the store: no API, event or summary carries them.
+   *  `seeded`: the link may write `issueNumber` once a name proves it. `unread`: nobody has
+   *  read the project's remote since, so a project without a known repository shows it. */
+  pendingReferences: z.object({
+    pr: z.object({ url: pendingUrlSchema('pr'), unread: z.literal(true).optional().catch(undefined) }).optional().catch(undefined),
+    issue: z.object({ url: pendingUrlSchema('issue'), seeded: z.literal(true).optional().catch(undefined), unread: z.literal(true).optional().catch(undefined) }).optional().catch(undefined),
+  }).optional().catch(undefined),
   delegation: storedDelegationStateSchema,
   lastWaitsError: contractRunRecordSchema.shape.lastWaitsError.catch(undefined),
   automaticWakes: contractRunRecordSchema.shape.automaticWakes.catch(undefined),

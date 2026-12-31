@@ -53,6 +53,8 @@ export interface PersistenceState {
   openFailure(): RunStoreOpenError | undefined;
   /** The repository this project is, once `setRepoHandle` armed it. */
   repoHandle(): RepoHandle | null | undefined;
+  /** The same, with the names no forge confirmed (`RunRepoScopeTopic.referenceScope`). */
+  referenceScope(): RepoHandle | null | undefined;
   latestStagePr(fact: StagePr): StagePr;
   /** `open()`'s `keepLive`, used when decoding a cold row (`coldBase`) on a conflict. */
   keepLive(): boolean;
@@ -91,6 +93,7 @@ export class RunPersistenceTopic implements RunPersistence {
   private get owner(): ClaimOwner | undefined { return this.state.owner(); }
   private get openFailure(): RunStoreOpenError | undefined { return this.state.openFailure(); }
   private get repoHandle(): RepoHandle | null | undefined { return this.state.repoHandle(); }
+  private get referenceScope(): RepoHandle | null | undefined { return this.state.referenceScope(); }
   private get held(): Map<string, RunRecord> { return this.state.held; }
   private get committing(): Set<string> { return this.state.committing; }
   private get dirty(): Set<string> { return this.state.dirty; }
@@ -217,10 +220,15 @@ export class RunPersistenceTopic implements RunPersistence {
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void {
     const history = stageChange(run, before, this.repoHandle, this.state.latestStagePr);
     if (history) run.stageHistory = history;
-    this.dirty.add(run.id);
-    this.scheduleSave();
+    this.save(run);
     publishRunWrite(this.published, run, before, undefined, exit);
     this.archive.maybeEnqueueHistoryCompress(run);
+  }
+
+  /** Save a change no reader can see. */
+  save(run: RunRecord): void {
+    this.dirty.add(run.id);
+    this.scheduleSave();
   }
 
   /** The held record is gone; the next save or commit deletes its row, fenced by `family`'s claim
@@ -271,8 +279,8 @@ export class RunPersistenceTopic implements RunPersistence {
       const encoded = encodeRawRecord(encodeStoredRunRecord(run), (this.base.get(run.id) ?? this.coldBase.get(run.id))?.extras);
       extras.set(run.id, encoded.extras);
       upserts.push({ ...encodeRunRow(run, encoded.data),
-        issueAttributionCurrent: isOriginatingIssueCurrent(run, this.repoHandle),
-        prReferenceCurrent: isPrReferenceCurrent(run, this.repoHandle) });
+        issueAttributionCurrent: isOriginatingIssueCurrent(run, this.referenceScope),
+        prReferenceCurrent: isPrReferenceCurrent(run, this.referenceScope) });
     };
     for (const [id, next] of staged) {
       if (next) encode(next);
@@ -404,8 +412,8 @@ export class RunPersistenceTopic implements RunPersistence {
       const before = snapshotRun(held ?? (wasDeleted || wasHeld ? undefined : this.decodeColdBase(conflict.id)));
       if (current && conflict.current) {
         // The other writer's record as it stands, normalized only as a live owner's run would be.
-        reconcileLoadedRun(current, { keepLive: true });
-        rescopeRun(current, this.repoHandle);
+        reconcileLoadedRun(current, { keepLive: true, repoHandle: this.referenceScope });
+        rescopeRun(current, this.referenceScope);
         if (held) replaceRecord(held, current);
         this.base.set(conflict.id, { revision: conflict.current.revision, seq: conflict.current.seq, data: conflict.current.data, extras: decoded!.extras });
         publishRunWrite(this.published, held ?? current, before ?? snapshotRun(current), 'conflict');
@@ -424,8 +432,8 @@ export class RunPersistenceTopic implements RunPersistence {
     const read = this.coldBase.get(id);
     const run = read ? this.state.decodeRunRow(read.data)?.run : undefined;
     if (!run) return undefined;
-    reconcileLoadedRun(run, { keepLive: this.state.keepLive() });
-    rescopeRun(run, this.repoHandle);
+    reconcileLoadedRun(run, { keepLive: this.state.keepLive(), repoHandle: this.referenceScope });
+    rescopeRun(run, this.referenceScope);
     return run;
   }
 

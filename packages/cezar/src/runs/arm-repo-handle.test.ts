@@ -18,7 +18,7 @@ describe('armRepoHandle (#945)', () => {
   /** Just enough store to observe the one call this module makes. */
   const fakeStore = () => {
     const setRepoHandle = vi.fn();
-    return { store: { setRepoHandle }, setRepoHandle };
+    return { store: { expectRepoHandle: vi.fn(), setRepoHandle, confirmRepoHandle: vi.fn() }, setRepoHandle };
   };
 
   /** Let the promise chain inside `armRepoHandle` settle without the caller awaiting it. */
@@ -32,7 +32,7 @@ describe('armRepoHandle (#945)', () => {
     await settle();
 
     expect(discoverRepoHandleMock).toHaveBeenCalledWith('/repo', undefined);
-    expect(setRepoHandle).toHaveBeenCalledWith({ owner: 'open-mercato', name: 'cezar' });
+    expect(setRepoHandle).toHaveBeenCalledWith({ owner: 'open-mercato', name: 'cezar' }, expect.any(Number));
   });
 
   it('passes a null handle through — "unknown" is a first-class answer, not a failure', async () => {
@@ -44,7 +44,7 @@ describe('armRepoHandle (#945)', () => {
     armRepoHandle(store, '/repo', resolveForge);
     await settle();
 
-    expect(setRepoHandle).toHaveBeenCalledWith(null);
+    expect(setRepoHandle).toHaveBeenCalledWith(null, expect.any(Number));
   });
 
   it('swallows a rejection instead of taking the boot down with it', async () => {
@@ -72,6 +72,36 @@ describe('armRepoHandle (#945)', () => {
 
     release({ status: 'resolved', handle: { owner: 'open-mercato', name: 'cezar' } });
     await settle();
-    expect(setRepoHandle).toHaveBeenCalledWith({ owner: 'open-mercato', name: 'cezar' });
+    expect(setRepoHandle).toHaveBeenCalledWith({ owner: 'open-mercato', name: 'cezar' }, expect.any(Number));
+  });
+
+  const remote = { owner: 'acme', name: 'old', unconfirmed: true as const };
+
+  it.each(['unknown', 'retryable'])('keeps the remote name when discovery answers %s (hearsay-tools/squawk#6283)', async (status) => {
+    vi.useFakeTimers();
+    const { store, setRepoHandle } = fakeStore();
+    armRepoHandle(store, '/repo', async () => ({ remote, discoverRepository: async () => ({ status }) as { status: 'unknown' } }));
+    expect(store.expectRepoHandle).toHaveBeenCalledOnce();
+    await vi.runAllTimersAsync();
+    expect(setRepoHandle.mock.calls.map(([handle]) => handle)).toEqual(status === 'unknown' ? [remote] : [remote, remote, remote]);
+  });
+
+  it('dates an answer by the start of its read', async () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const { store, setRepoHandle } = fakeStore();
+    armRepoHandle(store, '/repo', async () => ({ remote, discoverRepository: async () => {
+      vi.setSystemTime(1_500);
+      return { status: 'resolved', handle: { owner: 'acme', name: 'new' } };
+    } }));
+    await vi.runAllTimersAsync();
+    expect(setRepoHandle.mock.calls).toEqual([[remote, 1_000], [{ owner: 'acme', name: 'new' }, 1_000]]);
+  });
+
+  it('tells a store nothing after its owner ended', async () => {
+    const { store, setRepoHandle } = fakeStore();
+    const controller = new AbortController();
+    armRepoHandle(store, '/repo', async () => { controller.abort(); return { remote }; }, controller.signal);
+    await settle();
+    expect(setRepoHandle).not.toHaveBeenCalled();
   });
 });

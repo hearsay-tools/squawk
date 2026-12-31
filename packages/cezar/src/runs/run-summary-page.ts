@@ -1,6 +1,6 @@
 import { upgradeLegacyNotify, upgradeRemovedRunnerSummary } from './legacy-run-rows.ts';
 import { toRunSummary, type RunSummary } from '@open-mercato/cezar-contract/runs';
-import type { RunDatabase } from './run-database.ts';
+import type { RunDatabase, RunSummaryRow } from './run-database.ts';
 import type { RunRecord } from './store.ts';
 import { historyDeleting, isRootTask } from './task-rights.ts';
 
@@ -9,7 +9,7 @@ type Ranked = readonly [RunSummary | undefined, Order];
 export type PeerTaskPageOptions = { callerId: string; all?: boolean | undefined; offset?: number | undefined };
 type PageContext = {
   db: RunDatabase | null; held: ReadonlyMap<string, RunRecord>; skipped: ReadonlySet<string>;
-  order(run: RunRecord): Order; cold(id: string): RunSummary | undefined;
+  order(run: RunRecord): Order; summary(row: RunSummaryRow): RunSummary | undefined;
 };
 function heldPeers(context: PageContext, options: PeerTaskPageOptions): Ranked[] {
   return [...context.held.values()].filter(run => run.id !== options.callerId &&
@@ -26,11 +26,8 @@ export function listPeerTaskSummaries(context: PageContext, options: PeerTaskPag
   const dbOffset = Math.max(0, offset - held.length);
   const excluded = [...context.skipped, ...context.held.keys(), options.callerId];
   const rows = context.db?.listPeerSummaries({ all: options.all ?? false, excluded, offset: dbOffset, limit: 33 + held.length }) ?? [];
-  // Unreadable rows keep their candidate positions across calls, even after cold() marks them.
-  const cold: Ranked[] = rows.map(row => {
-    const summary = parseStoredSummary(row.summary) ?? context.cold(row.id);
-    return [summary, row];
-  });
+  // Unreadable rows keep their candidate positions across calls, even after summary() marks them.
+  const cold: Ranked[] = rows.map(row => [context.summary(row), row]);
   const ranked = [...cold, ...held].sort(([, a], [, b]) => a.createdAt === b.createdAt ? a.seq - b.seq : a.createdAt < b.createdAt ? 1 : -1);
   const page = ranked.slice(offset - dbOffset, offset - dbOffset + 33).map(([summary]) => summary);
   return { runs: page.slice(0, 32).filter((summary): summary is RunSummary => summary !== undefined), ...(page.length > 32 ? { nextOffset: offset + 32 } : {}) };
@@ -52,6 +49,7 @@ export function parseStoredSummary(text: string): RunSummary | undefined {
     upgradeRemovedRunnerSummary(row);
     upgradeLegacyNotify(row);
     delete row.notify;
+    delete row.pendingReferences;
     return typeof row.id === 'string' && typeof row.title === 'string' && typeof row.status === 'string' &&
       typeof row.createdAt === 'string' && typeof row.archived === 'boolean' ? raw as RunSummary : undefined;
   } catch {

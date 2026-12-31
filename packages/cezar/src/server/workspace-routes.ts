@@ -264,18 +264,22 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       registryFailed = true;
     }
     const bootId = await resolveBootProject(projects);
-    coldRepoHandles.retainRoots(new Set(projects
+    const coldRoots = projects
       .filter((project) => project.status !== 'missing' && (bootId === null || project.id !== bootId) && !contexts.peek(project.id))
-      .map((project) => project.root)));
+      .map((project) => project.root);
+    coldRepoHandles.retainRoots(new Set(coldRoots));
     const unread: string[] = [];
     const sources: Array<{
       project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
     }> = [];
+    const readable: ProjectListEntry[] = [];
     for (const project of await loadPreparedProjects(projects)) {
-      if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) {
-        unread.push(project.id);
-        continue;
-      }
+      if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) unread.push(project.id);
+      else readable.push(project);
+    }
+    const cold = new Set(coldRoots);
+    await coldRepoHandles.readRemotes(readable.map((project) => project.root).filter((root) => cold.has(root)));
+    for (const project of readable) {
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
       sources.push({ project, store: owned?.store, dataDir: owned?.dataDir ?? projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
     }

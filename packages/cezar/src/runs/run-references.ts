@@ -7,8 +7,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunEvent, RunPullRequest } from '@open-mercato/cezar-contract';
-import { mergePullRequests, parsePullRequestUrl, repositoryWebRoot } from './pull-requests.ts';
-import { extractTaskRefs, isOwnRepoUrl, isRepoScopedRef, MAX_REF } from './task-refs.ts';
+import { mergePullRequests, parsePullRequestUrl, repositoryWebRoots } from './pull-requests.ts';
+import { extractTaskRefs, isOnRepoHost, isOwnRepoUrl, isRepoScopedRef, MAX_REF, promptNamesRepo, repoScopeKey } from './task-refs.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
 /** Finds PR URLs on any forge host in text; `parsePullRequestUrl` says what each one names. */
@@ -25,23 +25,117 @@ const CREATED_PR_RE =
  *  this many distinct PRs the conversation is a survey, not a subject. */
 const MAX_PR_CANDIDATES = 8;
 
-/**
- * Resolve declarations and prompt-supported candidates without guessing through ambiguity. Apply
- * repository scope to the winner only; filtering candidates first could promote an otherwise
- * ambiguous reference.
- */
-export function resolveReferencedRef(
-  candidates: string[],
-  task: string,
-  declared?: number,
-  handle?: RepoHandle | null,
-): string | undefined {
-  const resolved = resolveCandidate(candidates, task, declared);
-  if (resolved === undefined) return undefined;
-  return isRepoScopedRef(resolved, task, handle) ? resolved : undefined;
+/** The scope of a store whose project remote is not read yet: no name is proven, not even the host. */
+export const REPOSITORY_NOT_READ: RepoHandle = Object.freeze({ host: '', owner: '', name: '', unconfirmed: true as const });
+
+export type ReferenceKind = 'pr' | 'issue';
+type PendingReference = { url: string; seeded?: true | undefined; unread?: true | undefined };
+const URL_PATTERN = { pr: PR_URL_RE, issue: ISSUE_URL_RE } as const;
+const URL_FIELD = { pr: 'referencedPullRequestUrl', issue: 'referencedIssueUrl' } as const;
+
+/** Whether `url` is a whole reference of `kind`, as the collectors read one. */
+export function isReferenceUrl(kind: ReferenceKind, url: string): boolean {
+  return new RegExp(`^${URL_PATTERN[kind].source}$`).test(url);
 }
 
-/** Resolve prompt evidence before the repository veto — see `resolveReferencedRef`. */
+/**
+ * What a run does with the winner of its candidates (hearsay-tools/squawk#6283). `shown`: the prompt
+ * or a proven name of the project's repository names it. `pending`: it is on the project's host
+ * under another name, which can be a name of the same repository that is not proven yet, or the
+ * project's remote is not read yet; the record keeps it privately. `none`: it is on another host.
+ * Without a scope the project has no known repository, and every winner shows, but one a known
+ * repository left pending still needs proof.
+ */
+function placeReference(url: string, task: string, pending: PendingReference | undefined, scope: RepoHandle | null | undefined): 'shown' | 'pending' | 'none' {
+  if (!scope) return url === pending?.url && !pending.unread && !promptNamesRepo(url, task) ? 'pending' : 'shown';
+  if (isRepoScopedRef(url, task, scope)) return 'shown';
+  return scope === REPOSITORY_NOT_READ || isOnRepoHost(url, scope) ? 'pending' : 'none';
+}
+
+/** The shown and the pending URL of `kind` once `winner` is its resolution. */
+function placedReference(run: RunRecord, kind: ReferenceKind, winner: string | undefined, scope: RepoHandle | null | undefined): { shown?: string; pending?: string } {
+  if (winner === undefined) return {};
+  const shown = run[URL_FIELD[kind]];
+  const place = placeReference(winner, run.task, shown === winner ? undefined : run.pendingReferences?.[kind], scope);
+  return place === 'none' ? {} : { [place]: winner };
+}
+
+/** Replaced, never changed in place: a snapshot of the record shares the old object. */
+function setPendingReference(run: RunRecord, kind: ReferenceKind, value: PendingReference | undefined): void {
+  const next: NonNullable<RunRecord['pendingReferences']> = { ...run.pendingReferences };
+  if (value) next[kind] = value;
+  else delete next[kind];
+  if (next.pr || next.issue) run.pendingReferences = next;
+  else delete run.pendingReferences;
+}
+
+/** The issue number has another owner now, so a confirmed link must not write it. */
+export function disownPendingIssueNumber(run: RunRecord): void {
+  const pending = run.pendingReferences?.issue;
+  if (!pending?.seeded) return;
+  const { seeded: _disowned, ...rest } = pending;
+  setPendingReference(run, 'issue', rest);
+}
+
+/** Take back the issue number reference discovery seeded. A pending link keeps the right to it. */
+export function withdrawSeededIssueNumber(run: RunRecord): boolean {
+  if (!run.referencedIssueNumberSeeded) return false;
+  delete run.issueNumber;
+  delete run.referencedIssueNumberSeeded;
+  const pending = run.pendingReferences?.issue;
+  if (pending) setPendingReference(run, 'issue', { ...pending, seeded: true });
+  return true;
+}
+
+export function seedIssueNumber(run: RunRecord): boolean {
+  const number = refUrlNumber(run.referencedIssueUrl);
+  if (number === undefined || run.issueNumber !== undefined || run.markerRefs?.issue !== undefined) return false;
+  run.issueNumber = number;
+  run.referencedIssueNumberSeeded = true;
+  return true;
+}
+
+/**
+ * Write the resolution of one kind: the shown URL, or the pending one. The issue number moves only
+ * with the URL that seeded it. Reports whether the record changed.
+ */
+export function applyReference(run: RunRecord, kind: ReferenceKind, winner: string | undefined, scope: RepoHandle | null | undefined): boolean {
+  const field = URL_FIELD[kind];
+  const shown = run[field];
+  const pending: PendingReference | undefined = run.pendingReferences?.[kind];
+  const next = placedReference(run, kind, winner, scope);
+  if (shown === undefined) delete run[field];
+  const unread = scope === REPOSITORY_NOT_READ || undefined;
+  if (shown === next.shown && pending?.url === next.pending && (!pending?.unread || unread)) return false;
+  if (next.shown === undefined) delete run[field];
+  else run[field] = next.shown;
+  setPendingReference(run, kind, next.pending === undefined ? undefined : {
+    ...(pending?.url === next.pending && pending.seeded ? { seeded: true } : {}), url: next.pending, ...(unread ? { unread } : {}),
+  });
+  if (kind === 'issue') moveSeededNumber(run, { shown, pending }, next, scope);
+  return true;
+}
+
+/** Move the issue number with the link that seeded it. A prompt that names the repository shows a
+ *  link; only a name of the project's own seeds its number. */
+function moveSeededNumber(
+  run: RunRecord, before: { shown: string | undefined; pending: PendingReference | undefined }, next: { shown?: string; pending?: string }, scope: RepoHandle | null | undefined,
+): void {
+  const { shown, pending } = before;
+  if (pending?.seeded && next.shown === pending.url && (scope ? isOwnRepoUrl(pending.url, scope) : pending.unread)) seedIssueNumber(run);
+  else if (shown !== undefined && next.pending === shown) withdrawSeededIssueNumber(run);
+}
+
+/** The PR this task is about, before the repository veto. */
+export function resolvePrCandidate(run: RunRecord, declared = referencedPrDeclaration(run)): string | undefined {
+  return resolveCandidate(run.referencedPrCandidates ?? [], run.task, declared);
+}
+
+/**
+ * Resolve declarations and prompt-supported candidates without guessing through ambiguity. The
+ * repository veto applies to the winner only (`applyReference`); filtering candidates first could
+ * promote an otherwise ambiguous reference.
+ */
 function resolveCandidate(candidates: string[], task: string, declared?: number): string | undefined {
   if (declared !== undefined) return candidates.find((url) => url.endsWith(`/${declared}`));
   if (candidates.length === 1) return candidates[0];
@@ -128,25 +222,20 @@ function referencedIssueDeclaration(run: RunRecord): number | undefined {
   return run.markerRefs?.issue === undefined ? undefined : originatingIssue(run) ?? run.markerRefs.issue;
 }
 
-export function resolveIssueReference(run: RunRecord, handle?: RepoHandle | null): string | undefined {
+/** The issue this task is about, before the repository veto. */
+export function resolveIssueCandidate(run: RunRecord): string | undefined {
   const declared = referencedIssueDeclaration(run);
   const candidates = run.referencedIssueCandidates ?? [];
   // Prompt URLs remain evidence even in legacy records without a candidate working set.
   const promptUrls = [...new Set([...run.task.matchAll(new RegExp(ISSUE_URL_RE.source, 'g'))]
     .map(match => match[0]).filter(url => refUrlNumber(url) === declared))];
   if (promptUrls.length > 1) return undefined;
-  if (promptUrls.length === 1) return resolveReferencedRef(promptUrls, run.task, declared, handle);
+  if (promptUrls.length === 1) return resolveCandidate(promptUrls, run.task, declared);
   // A number cannot choose between two repositories' issues with that same number.
   if (declared !== undefined && new Set(candidates.filter(url => refUrlNumber(url) === declared)).size > 1) {
     return undefined;
   }
-  return resolveReferencedRef(candidates, run.task, declared, handle);
-}
-
-/** Write or delete `referencedIssueUrl` so an absent URL leaves no own `undefined` key. */
-export function setReferencedIssueUrl(run: RunRecord, url: string | undefined): void {
-  if (url === undefined) delete run.referencedIssueUrl;
-  else run.referencedIssueUrl = url;
+  return resolveCandidate(candidates, run.task, declared);
 }
 
 /** Check only the fields restoration writes, without copying or walking the run record. */
@@ -154,9 +243,15 @@ export function isOriginatingIssueCurrent(run: RunRecord, handle?: RepoHandle | 
   const origin = originatingIssue(run);
   if (origin === undefined || run.markerRefs?.issue === undefined) return true;
   if (run.issueNumber !== origin || Object.hasOwn(run, 'referencedIssueNumberSeeded')) return false;
-  if (run.referencedIssueCandidates === undefined && refUrlNumber(run.referencedIssueUrl) === origin) return true;
-  const url = resolveIssueReference(run, handle);
-  return url === undefined ? !Object.hasOwn(run, 'referencedIssueUrl') : run.referencedIssueUrl === url;
+  if (run.referencedIssueCandidates === undefined && refUrlNumber(savedIssueUrl(run)) === origin) return true;
+  const next = placedReference(run, 'issue', resolveIssueCandidate(run), handle);
+  return run.pendingReferences?.issue?.url === next.pending &&
+    (next.shown === undefined ? !Object.hasOwn(run, 'referencedIssueUrl') : run.referencedIssueUrl === next.shown);
+}
+
+/** The issue URL a record holds, shown or pending. */
+function savedIssueUrl(run: RunRecord): string | undefined {
+  return run.referencedIssueUrl ?? run.pendingReferences?.issue?.url;
 }
 
 export function restoreOriginatingIssue(run: RunRecord, handle?: RepoHandle | null): void {
@@ -164,66 +259,113 @@ export function restoreOriginatingIssue(run: RunRecord, handle?: RepoHandle | nu
   if (origin === undefined || run.markerRefs?.issue === undefined) return;
   run.issueNumber = origin;
   delete run.referencedIssueNumberSeeded;
-  if (run.referencedIssueCandidates !== undefined || refUrlNumber(run.referencedIssueUrl) !== origin) {
-    setReferencedIssueUrl(run, resolveIssueReference(run, handle));
+  if (run.referencedIssueCandidates !== undefined || refUrlNumber(savedIssueUrl(run)) !== origin) {
+    applyReference(run, 'issue', resolveIssueCandidate(run), handle);
   }
 }
 
 /** Whether `restoreLostReferencedPullRequest` would leave `run` unchanged (for `handle`). */
 export function isPrReferenceCurrent(run: RunRecord, handle?: RepoHandle | null): boolean {
-  if (run.referencedPullRequestUrl !== undefined || run.markerRefs?.pr === undefined || referencedPrDeclaration(run) !== undefined) {
-    return true;
-  }
-  return resolveReferencedRef(run.referencedPrCandidates ?? [], run.task, undefined, handle) === undefined;
+  if (!lostPrReference(run)) return true;
+  const { shown, pending } = placedReference(run, 'pr', resolvePrCandidate(run), handle);
+  return shown === undefined && pending === undefined;
 }
 
-/** Whether a stored summary names a referenced PR or issue, or a declared PR, outside `handle`'s
- *  repository: a row `rescopeRun` may change once the handle is known (`LOAD_REPAIR_SQL`, store-open.ts). */
+/** Whether a created-PR declaration of an older Squawk may have erased the PR this task is about. */
+export function lostPrReference(run: RunRecord): boolean {
+  return run.referencedPullRequestUrl === undefined && run.pendingReferences?.pr === undefined &&
+    run.markerRefs?.pr !== undefined && referencedPrDeclaration(run) === undefined;
+}
+
+/** Whether `handle` revokes the URL of a declared PR. That loses the URL, and the remote's name
+ *  alone disproves only another host. */
+function revokesDeclaredUrl(url: string, handle: RepoHandle): boolean {
+  return !isOwnRepoUrl(url, handle) && (!handle.unconfirmed || !isOnRepoHost(url, handle));
+}
+
+/** Whether a stored summary names a referenced PR or issue, or a declared PR, that `handle` does not
+ *  prove: a row `rescopeRun` may change (`mayRescopeRow`). */
 export function namesForeignReference(summary: Pick<RunRecord, 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'>, handle: RepoHandle): boolean {
-  const declared = (summary.pullRequests ?? []).filter((entry) => entry.source === 'declared').map((entry) => entry.url);
-  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl, ...declared].some((url) => url !== undefined && !isOwnRepoUrl(url, handle));
+  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl].some((url) => url !== undefined && !isOwnRepoUrl(url, handle)) ||
+    (handle === REPOSITORY_NOT_READ ? [] : summary.pullRequests ?? []).some(({ source, url }) => source === 'declared' && url !== undefined && revokesDeclaredUrl(url, handle));
+}
+
+/** The pending links a stored summary carries (`encodeRunRow`). Every parse of a summary drops them. */
+export function storedPendingReferences(summary: string): RunRecord['pendingReferences'] {
+  if (!summary.includes('"pendingReferences"')) return undefined;
+  try {
+    const stored = (JSON.parse(summary) as { pendingReferences?: unknown } | null)?.pendingReferences;
+    return stored && typeof stored === 'object' ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a reader outside the store can see of a record's references. A pending link counts, because
+ *  the candidate lists leave it out. */
+export function visibleReferences(run: RunRecord): unknown {
+  return [run.referencedPullRequestUrl, run.referencedIssueUrl, run.issueNumber, run.pullRequests, run.pendingReferences?.pr?.url, run.pendingReferences?.issue?.url];
+}
+
+/** The scope a row was verified for. The names of the repository and the row revision all invalidate
+ *  it. `v2` marks host-aware corroboration (hearsay-tools/squawk#4472): a stamp written under the
+ *  older rule no longer matches, so each such row is verified once again. */
+export function repoScopeStamp(handle: RepoHandle, revision: number): string {
+  return `v2 ${repoScopeKey(handle)}@${revision}`;
+}
+
+/** Each start checks a row for the remote's name and then for the confirmed one: two stamps. */
+export function repoScopeMetaKey(handle: RepoHandle, id: string): string {
+  return `${handle.unconfirmed ? 'remote-scope' : 'repo-scope'}:${id}`;
+}
+
+/** Whether `rescopeRun` may change a stored row: a pending link only waited for the remote, which is
+ *  read now; `handle` proves a pending link; or it does not prove a shown one, and no stamp says that
+ *  was checked. */
+export function mayRescopeRow(
+  row: { summary: string; revision: number }, summary: Parameters<typeof namesForeignReference>[0], handle: RepoHandle | null, stamp: () => string | undefined,
+): boolean {
+  const { pr, issue } = storedPendingReferences(row.summary) ?? {};
+  const pending = [pr, issue].filter((link) => link !== undefined && typeof link.url === 'string') as PendingReference[];
+  if (handle !== REPOSITORY_NOT_READ && pending.some(({ unread }) => unread)) return true;
+  if (!handle) return false;
+  return pending.some(({ url }) => isOwnRepoUrl(url, handle)) ||
+    (namesForeignReference(summary, handle) && stamp() !== repoScopeStamp(handle, row.revision));
+}
+
+/** A marker that names another number than the pending link superseded it. */
+function supersededByMarker(run: RunRecord, kind: ReferenceKind, url: string): boolean {
+  const declared = { pr: referencedPrDeclaration, issue: referencedIssueDeclaration }[kind](run);
+  return declared !== undefined && declared !== refUrlNumber(url);
 }
 
 /**
- * Drop this run's referenced PR/issue if the project's handle proves it foreign and the prompt
- * does not corroborate it (#945). Returns whether anything changed.
- *
- * One-directional by construction: it only ever clears fields, so a record written by an older
- * Squawk — or read by one after this ran — is never worse off, and a downgrade sees a record whose
- * format is untouched and whose cleared fields were already optional.
+ * Apply the project's repository to a record's references (#945): show what the scope proves, keep
+ * an unproven link of the same host as pending, and drop one of another host, unless the prompt
+ * corroborates it. Only the saved links move; no other candidate takes their place. Returns
+ * whether anything changed.
  */
 export function rescopeRun(run: RunRecord, handle?: RepoHandle | null): boolean {
   let changed = false;
-  if (handle && run.pullRequests) {
+  if (handle && handle !== REPOSITORY_NOT_READ && run.pullRequests) {
     const entries = run.pullRequests.map(entry => {
-      if (entry.source !== 'declared' || !entry.url || isRepoScopedRef(entry.url, run.task, handle)) return entry;
+      if (entry.source !== 'declared' || !entry.url || !revokesDeclaredUrl(entry.url, handle) || promptNamesRepo(entry.url, run.task)) return entry;
       // Revoke an uncorroborated URL, preserving the accepted declaration and its order.
       return { number: entry.number, source: entry.source };
     });
-    const next = mergePullRequests(undefined, entries, repositoryWebRoot(handle));
+    const next = mergePullRequests(undefined, entries, repositoryWebRoots(handle));
     if (!isDeepStrictEqual(next, run.pullRequests)) { run.pullRequests = next; changed = true; }
   }
-  if (
-    run.referencedPullRequestUrl &&
-    !isRepoScopedRef(run.referencedPullRequestUrl, run.task, handle)
-  ) {
-    delete run.referencedPullRequestUrl;
+  for (const kind of ['pr', 'issue'] as const) {
+    const shown = run[URL_FIELD[kind]];
+    const pending = run.pendingReferences?.[kind]?.url;
+    const saved = shown ?? (pending !== undefined && !supersededByMarker(run, kind, pending) ? pending : undefined);
+    if (saved === undefined && pending === undefined) continue;
+    if (!applyReference(run, kind, saved, handle)) continue;
     changed = true;
-  }
-  if (
-    run.referencedIssueUrl &&
-    !isRepoScopedRef(run.referencedIssueUrl, run.task, handle)
-  ) {
-    delete run.referencedIssueUrl;
-    changed = true;
-    // Take back the number this janitor seeded from that very URL — the same revoke
-    // `trackReferencedIssues` performs when ambiguity clears a resolution. A `prNumber`-style
-    // number the prompt, namer or a marker owns is NOT ours to touch, which is exactly what
-    // `referencedIssueNumberSeeded` records.
-    if (run.referencedIssueNumberSeeded) {
-      delete run.issueNumber;
-      delete run.referencedIssueNumberSeeded;
-    }
+    // Take back the number seeded from a dropped URL. A `prNumber`-style number the prompt, namer
+    // or a marker owns is NOT ours to touch, which is what `referencedIssueNumberSeeded` records.
+    if (kind === 'issue' && run.referencedIssueUrl === undefined) withdrawSeededIssueNumber(run);
   }
   return changed;
 }
@@ -243,12 +385,7 @@ export function trackReferencedPrs(run: RunRecord, haystack: string, handle?: Re
   }
   if (seen.size === before) return false;
   run.referencedPrCandidates = [...seen];
-  run.referencedPullRequestUrl = resolveReferencedRef(
-    run.referencedPrCandidates,
-    run.task,
-    referencedPrDeclaration(run),
-    handle,
-  );
+  applyReference(run, 'pr', resolvePrCandidate(run), handle);
   return true;
 }
 
@@ -274,25 +411,21 @@ export function trackReferencedIssues(
   const candidatesChanged = seen.size !== before;
   if (candidatesChanged) run.referencedIssueCandidates = [...seen];
   const prev = run.referencedIssueUrl;
-  setReferencedIssueUrl(run, resolveIssueReference(run, handle));
+  const moved = applyReference(run, 'issue', resolveIssueCandidate(run), handle);
   let numberChanged = false;
   if (run.markerRefs?.issue === undefined && ISSUE_URL_RE.test(seedHaystack)) {
-    if (run.referencedIssueUrl && run.issueNumber === undefined) {
-      const n = Number(run.referencedIssueUrl.split('/').pop());
-      if (Number.isInteger(n) && n > 0) {
-        run.issueNumber = n;
-        run.referencedIssueNumberSeeded = true;
-        numberChanged = true;
-      }
-    } else if (!run.referencedIssueUrl && prev && run.referencedIssueNumberSeeded) {
-      // Ambiguity revoked the resolution — take back the number this janitor
-      // seeded from it. No chip beats a wrong chip.
-      delete run.issueNumber;
-      delete run.referencedIssueNumberSeeded;
+    const pending = run.pendingReferences?.issue;
+    if (run.referencedIssueUrl) numberChanged = seedIssueNumber(run);
+    // Ambiguity revoked the resolution — take back the number this janitor
+    // seeded from it. No chip beats a wrong chip.
+    else if (prev) numberChanged = withdrawSeededIssueNumber(run);
+    // The number waits with its link: a confirmed name may seed it, as this event would have.
+    else if (pending && !pending.seeded && run.issueNumber === undefined) {
+      setPendingReference(run, 'issue', { ...pending, seeded: true });
       numberChanged = true;
     }
   }
-  return candidatesChanged || run.referencedIssueUrl !== prev || numberChanged;
+  return candidatesChanged || moved || numberChanged;
 }
 
 /**
@@ -484,13 +617,7 @@ export function scanEventReferences(
     const created = createdPrUrls(claim, haystack, toolOutput);
     let changed = claimCreatedPullRequests(run, created, accumulatePullRequests);
     if (created.length > 0) {
-      const resolved = resolveReferencedRef(
-        run.referencedPrCandidates ?? [], run.task, referencedPrDeclaration(run), repoHandle,
-      );
-      if (resolved !== run.referencedPullRequestUrl) {
-        run.referencedPullRequestUrl = resolved;
-        changed = true;
-      }
+      changed = applyReference(run, 'pr', resolvePrCandidate(run), repoHandle) || changed;
     } else if (!run.pullRequestUrl && PR_URL_RE.test(haystack) && trackReferencedPrs(run, haystack, repoHandle)) {
       changed = true;
     }

@@ -61,7 +61,7 @@ import {
 } from './task-actor-runs.ts';
 import { startSupervisedTask } from './task-actor-spawn.ts';
 import { createCleanupResolver, MARKDOWN } from './task-operations.ts';
-import { withLiveUsageList, withUsage } from './task-projections.ts';
+import { publicRun, withLiveUsageList, withUsage } from './task-projections.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
 // Compile-time guard: `ProjectContext` must remain structurally assignable to `SessionProject` with zero casts.
@@ -247,7 +247,7 @@ function createTaskActorWriteRoutes(
           { models: modelCatalog, providers: providerStatus },
           await c.req.text(),
         );
-        return started.status === 200 ? c.json(started.run, 200) : c.json(started.run, 201);
+        return c.json(publicRun(started.run), started.status);
       } catch (error) {
         return taskActorErrorResponse(c, error);
       }

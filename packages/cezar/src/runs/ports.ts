@@ -308,7 +308,12 @@ export interface RunPins {
 
 /** The repository identity a store learns after it opens (`runs/run-repo-scope.ts`, `store.repoScope`). */
 export interface RunRepoHandle {
-  setRepoHandle(handle: RepoHandle | null): void;
+  /** The project's repository is being read: until it is known, no discovered link is proven. */
+  expectRepoHandle(): void;
+  /** `readAt`: when the read of `handle` began. An answer older than the last one is ignored. */
+  setRepoHandle(handle: RepoHandle | null, readAt?: number): void;
+  /** `setRepoHandle` for a read that repeats: names already known repair nothing. */
+  confirmRepoHandle(handle: RepoHandle, readAt: number): void;
 }
 
 /** Whether the store opened, and closing it. */

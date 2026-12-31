@@ -64,7 +64,8 @@ describe('live repository identity recovery', () => {
     store = RunStore.open(root);
     expect(armRepoHandle(store.repoScope, root, githubClient, controller.signal)).toBeUndefined();
     await vi.advanceTimersByTimeAsync(999);
-    expect(store.getRun(old.id)?.referencedPullRequestUrl).toBe(foreignPr);
+    expect(store.getRun(old.id)?.referencedPullRequestUrl).toBeUndefined(); // hidden until the repository is known
+    expect(store.getRun(explicit.id)?.referencedPullRequestUrl).toBe(foreignPr);
     await vi.advanceTimersByTimeAsync(1);
     expect(store.getRun(old.id)?.referencedPullRequestUrl).toBeUndefined();
     expect(store.getRun(old.id)?.referencedIssueUrl).toBeUndefined();
@@ -186,7 +187,8 @@ describe('live repository identity recovery', () => {
     release(null, { stdout: 'acme/service', stderr: '' });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'replacement', name: 'repo' });
-    expect(store.getRun(run.id)?.referencedPullRequestUrl).toBe(foreignPr);
+    expect(store.getRun(run.id)?.referencedPullRequestUrl).toBeUndefined();
+    expect(store.getRun(run.id)?.pendingReferences?.pr?.url).toBe(foreignPr);
     expect(readPersistedText(root)).toBe(before);
   });
 });

@@ -65,15 +65,25 @@ export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor>
   return Object.keys(cardUis).length > 0 ? cardUis : undefined;
 }
 
+/** A record as any reader outside the store may see it: without its pending links, which the
+ *  candidate lists hold too. */
+export function publicRun(run: RunRecord): Omit<RunRecord, 'pendingReferences'> {
+  const { pendingReferences: pending, ...rest } = run;
+  if (!pending) return rest;
+  const { referencedPrCandidates, referencedIssueCandidates, ...others } = rest;
+  const prs = referencedPrCandidates?.filter((url) => url !== pending.pr?.url);
+  const issues = referencedIssueCandidates?.filter((url) => url !== pending.issue?.url);
+  return { ...others, ...(prs?.length ? { referencedPrCandidates: prs } : {}), ...(issues?.length ? { referencedIssueCandidates: issues } : {}) };
+}
+
 export function withCardUis(
   run: RunRecord,
   store?: RunLookup,
-): RunRecord & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
+): Omit<RunRecord, 'pendingReferences'> & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
   const cardUis = projectCardUis(run);
   const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
-  if (!cardUis && !waitDisplay) return run;
   return {
-    ...run,
+    ...publicRun(run),
     ...(cardUis ? { cardUis } : {}),
     ...(waitDisplay ? { waitDisplay } : {}),
   };
@@ -88,7 +98,7 @@ export function withUsage(run: RunRecord, finishBlocked?: string | null, store?:
   const cardUis = projectCardUis(run);
   const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
   return {
-    ...run,
+    ...publicRun(run),
     ...(usage ? { usage } : {}),
     ...(command ? { cliResumeCommand: command } : {}),
     ...(runner && runnerDefinition(runner).cli.interactive === false ? { cliHandoff: false as const } : {}),

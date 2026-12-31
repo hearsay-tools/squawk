@@ -105,10 +105,16 @@ export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encod
     branch: ownedBranch(run, worker && ownsDirectory(worker.workspace) ? worker.workspace.branch : undefined),
     baseBranch: run.baseBranch ?? null,
     data,
-    summary: JSON.stringify(toRunSummary(run)),
+    summary: storedSummary(run),
     conversationMembers: conversationMembersOf(run),
     automationRuns: automationRunsOf(run),
   };
+}
+
+/** The list row, and the pending links that find this row again once a name proves one
+ *  (`storedPendingReferences`): every parse of a summary drops them. */
+function storedSummary(run: RunRecord): string {
+  return JSON.stringify({ ...toRunSummary(run), pendingReferences: run.pendingReferences });
 }
 
 /** The branch a run owns: its own, else the one an owned worker was planned with, else the task

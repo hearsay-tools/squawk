@@ -10,9 +10,9 @@ import { upgradeLegacyNotify } from './legacy-run-rows.ts';
 import { openWorkerLinks, openWorkersByRoot } from './open-workers.ts';
 import { decodeRunRecord, parseRunRecords, type RunRecord } from './run-decode.ts';
 import type { RepoHandle } from './store.ts';
-import { LOAD_REPAIR_SQL, repoScopeStamp } from './store-open.ts';
+import { LOAD_REPAIR_SQL } from './store-open.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
-import { namesForeignReference, rescopeRun } from './run-references.ts';
+import { mayRescopeRow, repoScopeMetaKey, rescopeRun } from './run-references.ts';
 import { matchesRunSearch, searchTokens, sqlPrefilterTokens } from '@open-mercato/cezar-contract/run-search';
 
 /** A cold project's runs as list rows, and whether older archived roots were left out. */
@@ -167,7 +167,8 @@ function searchDatabase(db: RunDatabase, dataDir: string, query: string, { handl
   }
   db.visitRootSummaries(sqlPrefilterTokens(query), (row) => {
     const summary = parseSummary(row.summary);
-    if (summary !== undefined && (!repairIssueAttribution || summary.markerRefs?.issue === undefined) && !matchesRunSearch(summary, query)) return true;
+    // A pending link may show once the row is projected.
+    if (summary !== undefined && !rowMoves(db, row, summary, handle) && (!repairIssueAttribution || summary.markerRefs?.issue === undefined) && !matchesRunSearch(summary, query)) return true;
     pending.push(row);
     if (pending.length >= Math.min(64, limit + 1 - matched.length)) flush();
     return matched.length <= limit;
@@ -176,9 +177,14 @@ function searchDatabase(db: RunDatabase, dataDir: string, query: string, { handl
   return matched.length > limit ? { runs: matched.slice(0, limit), truncated: true } : { runs: matched, truncated: false };
 }
 
+/** `mayRescopeRow` for a reader; one without a scope shows the row as it is stored. */
+function rowMoves(db: RunDatabase, row: RunSummaryRow, summary: RunSummary, handle: RepoHandle | null | undefined): boolean {
+  return handle !== undefined && mayRescopeRow(row, summary, handle, () => handle ? db.getMeta(repoScopeMetaKey(handle, row.id)) : undefined);
+}
+
 /** Rows as list rows: the stored summary when reading cold cannot change it, else the decoded
  *  record projected as the store would. The store's own selection (`LOAD_REPAIR_SQL`, and
- *  `namesForeignReference` with a handle) decides which rows those are. A row that decodes to
+ *  `mayRescopeRow` with a handle) decides which rows those are. A row that decodes to
  *  nothing is left out. */
 function projectRows(db: RunDatabase, rows: readonly RunSummaryRow[], dataDir: string, handle?: RepoHandle | null): RunSummary[] {
   const summaries = rows.map((row) => parseSummary(row.summary));
@@ -188,7 +194,7 @@ function projectRows(db: RunDatabase, rows: readonly RunSummaryRow[], dataDir: s
   ).map((key) => key.id));
   const decode = rows.map((row, i) => {
     const summary = summaries[i];
-    return summary === undefined || repaired.has(row.id) || (!!handle && namesForeignReference(summary, handle) && db.getMeta(`repo-scope:${row.id}`) !== repoScopeStamp(handle, row.revision));
+    return summary === undefined || repaired.has(row.id) || rowMoves(db, row, summary, handle);
   });
   const records = new Map(db.getMany(rows.filter((_, i) => decode[i]).map((row) => row.id)).map((row) => [row.id, decodeRunRecord(row.data)]));
   const runs: RunSummary[] = [];
@@ -273,7 +279,7 @@ function coldSummary(
   handle?: RepoHandle | null,
   heal?: { skipPrReferenceHeal?: boolean; skipIssueAttributionHeal?: boolean },
 ): RunSummary {
-  reconcileLoadedRun(run, { keepLive: true, ...heal });
+  reconcileLoadedRun(run, { keepLive: true, repoHandle: handle, ...heal });
   rescopeRun(run, handle);
   return toRunSummary(run);
 }

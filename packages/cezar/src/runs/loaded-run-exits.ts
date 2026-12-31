@@ -8,7 +8,7 @@ import { engineOwnsRun } from '@open-mercato/cezar-contract/run-predicates';
 import { applyExit } from './run-exits.ts';
 import { restoreLostReferencedPullRequest } from './loaded-run-healing.ts';
 import { stageLoaded } from './record-write-rules.ts';
-import { referencedPrDeclaration, resolveReferencedRef, restoreOriginatingIssue } from './run-references.ts';
+import { restoreOriginatingIssue } from './run-references.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
 export interface ReconcileLoadedOptions {
@@ -69,10 +69,7 @@ export function reconcileLoadedRun(run: RunRecord, opts?: ReconcileLoadedOptions
   restoreLoadedUsageLimitHold(run);
   failLoadedInterruptedRun(run, opts);
   clearLoadedStaleResume(run);
-  if (!opts?.skipPrReferenceHeal) {
-    restoreLostReferencedPullRequest(run, referencedPrDeclaration, (candidates, task, declared) =>
-      resolveReferencedRef(candidates, task, declared, opts?.repoHandle));
-  }
+  if (!opts?.skipPrReferenceHeal) restoreLostReferencedPullRequest(run, opts?.repoHandle);
   if (!opts?.skipIssueAttributionHeal) restoreOriginatingIssue(run, opts?.repoHandle);
   // Repository scoping follows reconciliation: stores arm a handle asynchronously, while
   // the read-only index applies its cached handle to these fresh records (#97). This ordering
