@@ -156,7 +156,7 @@ Words in use:
 | Ground | Everything that is not a task | Git, Skills, Workflows, Tools, Settings, plugin pages |
 | Squawk code | The short id of a task | The existing code, such as `@7616` |
 | Scope | The picture of tasks in flight | The dial on In flight and Tower |
-| Lock | The selected task | The panel under the scope on In flight |
+| Lock | The selected task | The panel in place of the scope on In flight |
 
 No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
 
@@ -248,7 +248,7 @@ One key has one meaning on every page.
 | `P` | Open the project switch. |
 | ⌘K | Open the command palette. |
 | ⌘N, `c` | New task. |
-| Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
+| Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). On In flight: close the lock. |
 
 A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `E`, `[`, `]`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. They work on the page beside [the new-task panel](2026-12-27-hangar-intake-new-task.md) (§7). A bare key that leaves the page (the digits, `J` and `K` in a thread, and `c` where New task opens its full page) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread and the In flight lock keep for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
@@ -300,7 +300,7 @@ The times are optional fields. A remote host that does not send them still shows
 | 1 | The server data of §11, then the shell: bar, edge line with glow and arrival note, project switch, Ground menu, the task list in threads, phone top bar and sheets. Pages unchanged, except the section lists of §5 and the branch in the thread header (§6). | This spec |
 | 2 | [Tower](2026-12-25-tower-page.md): one focus column with the first decision open and the others one row each; answers as a list (§9); a small scope and two plain lines beside it; the calm state with a link back to the task the user opened last. One row and one frame for every card kind (`cards`). The page skeleton of §3 rule 3 on every station. | Slice 1 in use |
 | 3 | Hangar (unread results first, read results as a list) and Intake (issues and pull requests, with a link to automations), with title-first rows. New task as a panel beside the page (`new-task`), so an issue stays in view while the user writes. Spec: [Hangar, Intake and the new-task panel](2026-12-27-hangar-intake-new-task.md). | Slice 1 |
-| 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. Spec, with the results of the measurement: [In flight](2026-12-28-in-flight-page.md). | The measurement below, and the contract change of §10: the stage from two sources, the time of the last output and the last output line |
+| 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task in place of the scope. Spec, with the results of the measurement: [In flight](2026-12-28-in-flight-page.md). | The measurement below, and the contract change of §10: the stage from two sources, the time of the last output and the last output line |
 | 5 | Thread: a 288 px instrument column that fits beside the open task list and the 820 px reading column from 1,404 px, and a decision in its place when one waits, beside the conversation. Links in the decision open the evidence in the side pane, with the decision in the dock. Spec: [The thread](2026-12-28-thread-page.md). | Slice 1, and the stage of slice 4 for its first part |
 | 6 | Phone: swipe between visible stations, including over rows. Archive from the row menu. | Phone shell and Hangar (slices 1 and 3) |
 

@@ -274,7 +274,7 @@ No row needs a live session: agents' sessions are not part of an update of an id
 | [Hangar](2026-12-27-hangar-intake-new-task.md) §4: results of other hosts come under "On other hosts" | Dropped because of §4 |
 | Hangar spec, New task: **Run on** opens the full page of that host | Dropped because of §5 |
 | In flight §3: the scope uses the local rows with the server clock | Dropped because of §4. Each row uses the clock of its own host for its times |
-| In flight §5 to §7: with no selection the panel shows the first row of this host, a move key starts at the first local row, and there is no panel without a local task | Dropped because of §4. The first row of the list counts, on any host whose index is current |
+| In flight §6: a move key starts at the first local row | Dropped because of §4. The first row of the list counts, on any host whose index is current |
 | [Tower](2026-12-25-tower-page.md) §2: on All projects the order is project by project | Dropped because of §4: one order over all projects. Required decisions still come first, and decisions of one task stay together |
 | Tower §5: Today reads the selected host | Dropped because of §4: it sums the connected hosts |
 | Tower spec: In flight and Hangar say how many more tasks are on other hosts | Dropped because of the rule for totals in §4 |

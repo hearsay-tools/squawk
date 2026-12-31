@@ -1,5 +1,6 @@
 import { useServerOffline } from '@/api/server-connection'
 import type { ReactNode } from 'react'
+import { XIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 import { rungNeedsYou } from '@open-mercato/cezar-api-client/contract/attention'
@@ -115,18 +116,17 @@ interface LockProps {
 
 export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
   const offline = useServerOffline()
-  const { pin, current, select } = selection
+  const { pin, current, close } = selection
   const row = current ?? pin
   if (!row) return null
   const { run, projectId } = row
   const project = projects?.find(p => p.projectId === projectId && p.loaded && !p.unavailable)
-  const capture = () => { if (!pin) select?.(row) }
-  return <section data-slot="flight-lock" aria-label="Lock" className="grid gap-2 rounded-xl border border-border bg-card p-4 text-xs wrap-anywhere"
-    onPointerDownCapture={capture} onFocusCapture={capture}>
+  return <section data-slot="flight-lock" aria-label="Lock" className="grid gap-2 rounded-xl border border-border bg-card p-4 text-xs wrap-anywhere">
     <CodedHeading code={run.squawkCode} className="gap-y-2" top={<div className="flex items-center gap-2">
       <h2 className="shrink-0 font-semibold">Lock</h2>
       <span className="min-w-0 truncate text-muted-foreground" title={row.global?.projectName}>{row.global?.projectName}</span>
       {current && <strong className={`ms-auto shrink-0 ${SEMANTIC_TEXT_CLASS.running}`}>{offline && <span data-slot="last-known">Last known: </span>}{current.group}</strong>}
+      <Button variant="ghost" size="icon-sm" className={`-me-2 -my-2 shrink-0 ${current ? '' : 'ms-auto'}`} aria-label="Close" title="Close (Esc)" onClick={close}><XIcon aria-hidden="true" /></Button>
     </div>} title={<h3 aria-live="polite" className="text-base font-semibold">{runTitle(run)}</h3>} />
     {current ? <Facts now={now} row={current} project={project} /> : <p role="status">
       {uncertain ? 'Could not confirm whether this task is still in flight.' : 'This task has left In flight.'}

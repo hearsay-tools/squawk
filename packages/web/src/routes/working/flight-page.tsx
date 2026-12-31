@@ -147,22 +147,21 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   </>
 }
 
+/** The selected task takes the place of the dial until the user closes it. */
 function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
   const { group, data: { snapshot, dial } } = props
-  if (!dial && !selection.pin && !selection.current) return null
-  const uncertain = Boolean(selection.pin && !projectKnown(props, selection.pin.projectId))
-  const layout = dial ? flightLayout(rows, now, 400) : undefined
-  const plotted = layout?.marks.flatMap(mark => mark.members) ?? []
+  if (selection.pin) return <aside className="flight-side" aria-label="Lock">
+    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+  </aside>
+  if (!dial) return null
+  const layout = flightLayout(rows, now, 400)
+  const plotted = layout.marks.flatMap(mark => mark.members)
   const holding = plotted.filter(task => task.holding).length
-  return <aside className="flight-side" aria-label="Scope and lock">
-    {layout && <>
-      <FlightScope layout={layout} selectedKey={selection.selectedKey}
-        hoveredKey={selection.hover} onHover={selection.setHover}
-        onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />
-      <FlightLegend slot="flight-legend" running={plotted.length - holding} holding={holding} tasks={plotted} />
-    </>}
-    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={uncertain} />
+  return <aside className="flight-side" aria-label="Scope">
+    <FlightScope layout={layout} hoveredKey={selection.hover} onHover={selection.setHover}
+      onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />
+    <FlightLegend slot="flight-legend" running={plotted.length - holding} holding={holding} tasks={plotted} />
   </aside>
 }

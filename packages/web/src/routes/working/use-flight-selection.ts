@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
+import { usePageEscape } from '@/lib/use-page-escape'
 import { shouldTriggerKeyShortcut } from '@/lib/use-command-shortcut'
 import type { FlightRow } from './flight-model'
 
@@ -19,28 +20,40 @@ export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide
   const [pin, setPin] = useState<FlightRow>()
   const [hover, setHover] = useState<string | null>(null)
   const local = rows.filter(row => !row.global?.hostId)
-  const current = pin ? ordered.find(row => row.key === pin.key) : local[0]
+  const current = pin ? ordered.find(row => row.key === pin.key) : undefined
   if (!wide && pin) setPin(undefined)
   if (hover && !local.some(row => row.key === hover)) setHover(null)
 
-  function reveal(row: FlightRow, focus: boolean) {
+  function focusRow(row: FlightRow) {
     const elements = list.current?.querySelectorAll<HTMLElement>('[data-flight-key]') ?? []
     const element = Array.from(elements).find(el => el.dataset.flightKey === row.key)
-    if (focus) element?.focus({ preventScroll: true })
+    element?.focus({ preventScroll: true })
     element?.scrollIntoView?.({ block: 'nearest' })
+  }
+
+  // The dial and the lock replace each other, so the focus goes to the row, which stays.
+  function reveal(row: FlightRow) {
+    focusRow(row)
     if (wide) setPin(row)
+  }
+
+  function close() {
+    if (pin) focusRow(pin)
+    setPin(undefined)
   }
 
   function move(step: number) {
     const focused = document.activeElement?.closest<HTMLElement>('[data-flight-key]')
-    const next = adjacent(ordered, local, wide ? pin?.key : focused?.dataset.flightKey, step)
-    if (next) reveal(next, true)
+    const next = adjacent(ordered, local, pin?.key ?? focused?.dataset.flightKey, step)
+    if (next) reveal(next)
   }
 
   useBareKeys({
     'next-item': local.length ? () => move(1) : undefined,
     'previous-item': local.length ? () => move(-1) : undefined,
   }, 'flight')
+
+  usePageEscape({ onEscape: pin ? close : null, keepsText: '[data-slot="flight-lock"]' })
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || isOverlayOpen()) return
@@ -56,11 +69,11 @@ export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide
 
   function activate(keys: string[]) {
     const row = local.find(item => item.key === keys[0])
-    if (row) reveal(row, false)
+    if (row) reveal(row)
   }
   return {
     list, onKeyDown, activate, hover, setHover, selectedKey: pin?.key ?? null,
-    select: wide ? setPin : undefined, current, pin,
+    select: wide ? setPin : undefined, close, current, pin,
   }
 }
 

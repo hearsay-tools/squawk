@@ -94,8 +94,6 @@
   }
 }
 
-/* Nearby dots remain above the corners of a selection frame. */
-.flight-target:not([aria-current]) { z-index: 1; }
 .flight-target > * { pointer-events: none; }
 
 .flight-point {
@@ -152,44 +150,6 @@
 }
 
 .flight-target:active .flight-point { scale: 0.9; }
-
-.flight-target[aria-current]::before {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  inline-size: calc(var(--point) + 12px);
-  aspect-ratio: 1;
-  border: 2px solid var(--foreground);
-  mask: linear-gradient(to right, currentColor 5px, transparent 5px calc(100% - 5px), currentColor 0),
-        linear-gradient(to bottom, currentColor 5px, transparent 5px calc(100% - 5px), currentColor 0);
-  mask-composite: intersect;
-}
-
-/* The origin is the centre of the mark, so the line moves with it. */
-.flight-leader {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-start: 50%;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: visible;
-  stroke: var(--foreground);
-  stroke-width: 1px;
-}
-
-.flight-caption {
-  position: absolute;
-  translate: 0 -50%;
-  inline-size: max-content;
-  padding: 2px 6px;
-  border-radius: 4px;
-  color: var(--contrast-foreground);
-  background: var(--contrast);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: clip;
-  text-overflow: ellipsis;
-}
 
 .flight-hint {
   z-index: 2;

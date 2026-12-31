@@ -1,10 +1,8 @@
 import * as React from 'react'
 
-import { isOverlayOpen } from '@/lib/bare-keys'
 import { useNavigate } from '@/lib/project-router'
 import { STATION_IDS, type BarPlace, type StationId } from '@/lib/station-model'
-import { isEditableTarget } from '@/lib/use-command-shortcut'
-import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
+import { usePageEscape } from '@/lib/use-page-escape'
 
 /** A place in the bar: which project (null for All projects), and which part is current. */
 export interface BarLocation {
@@ -33,11 +31,7 @@ export function escapeTarget(last: LastStation | null, scope: string | null, sta
 
 const stationPath = (scope: string | null, id: StationId) => scope === null ? `/${id}` : `/p/${encodeURIComponent(scope)}/${id}`
 
-/**
- * Leaves a Ground page with Escape. It never takes an Escape that something else used: a menu, a
- * panel or a dialog that it closes, or a field with focus. With unsaved input the page stays, and a
- * notice says why.
- */
+/** Leaves a Ground page with Escape. */
 export function useGroundEscape({ scope, place }: BarLocation, stations: readonly StationId[]): void {
   const navigate = useNavigate()
   const last = React.useRef<LastStation | null>(null)
@@ -45,27 +39,5 @@ export function useGroundEscape({ scope, place }: BarLocation, stations: readonl
     if (isStationPlace(place)) last.current = { scope, id: place }
   }, [scope, place])
 
-  const leave = React.useRef<(() => void) | null>(null)
-  React.useLayoutEffect(() => {
-    leave.current = place === 'ground' ? () => void navigate(escapeTarget(last.current, scope, stations)) : null
-  })
-  React.useEffect(() => {
-    // Before any other listener: one that closes an overlay does not always prevent the default, and
-    // the overlay can be gone when the event arrives here.
-    let overlay = false
-    const before = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') overlay = isOverlayOpen()
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.isComposing) return
-      if (event.defaultPrevented || overlay || isEditableTarget(event.target)) return
-      if (leave.current && !unsavedInputBlocksKey()) leave.current()
-    }
-    window.addEventListener('keydown', before, true)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', before, true)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [])
+  usePageEscape({ onEscape: place === 'ground' ? () => void navigate(escapeTarget(last.current, scope, stations)) : null })
 }
