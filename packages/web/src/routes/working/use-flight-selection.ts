@@ -59,6 +59,9 @@ export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || isOverlayOpen()) return
+    // Links below the rows keep their own keys.
+    const { target, currentTarget } = event
+    if (target !== currentTarget && !(target instanceof Element && target.closest('[data-slot="flight-list"]'))) return
     const bare = (key: string) => shouldTriggerKeyShortcut(event.nativeEvent, key)
     if (bare('ArrowDown') || bare('ArrowUp')) {
       event.preventDefault()

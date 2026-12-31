@@ -26,7 +26,7 @@ function Board({ ordered, rows, wide }: { ordered: FlightRow[]; rows: FlightRow[
   const selection = useFlightSelection(ordered, rows, wide)
   return <>
     <input aria-label="Search" />
-    <div ref={selection.list} tabIndex={-1} onKeyDown={selection.onKeyDown} data-testid="rows"><FlightList rows={rows} total={ordered.length} selection={selection} /></div>
+    <div ref={selection.list} tabIndex={-1} onKeyDown={selection.onKeyDown} data-testid="rows"><FlightList rows={rows} total={ordered.length} selection={selection} /><a href="#more">More matches</a></div>
     {wide && !selection.pin && <FlightScope layout={flightLayout(rows, [], NOW, 400)}
       hoveredKey={selection.hover} onHover={selection.setHover} onActivate={selection.activate} />}
     <output>{selection.current?.key}</output>
@@ -99,6 +99,15 @@ it.each(['j', 'ArrowDown', 'ArrowUp'])('gives the focus to the list when a filte
   expect(document.activeElement).toBe(screen.getByTestId('rows'))
   press(key)
   expect(selected()).toBe(element(a))
+})
+
+it.each(['ArrowDown', 'ArrowUp'])('leaves %s to a link below the rows', key => {
+  render(draw())
+  const link = screen.getByRole('link', { name: 'More matches' })
+  act(() => link.focus())
+  expect(press(key)).toBe(true)
+  expect(selected()).toBeNull()
+  expect(document.activeElement).toBe(link)
 })
 
 it('links hover both ways without selecting and ignores typing, overlays and Enter outside a row', () => {
