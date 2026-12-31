@@ -62,7 +62,7 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const failed = files.filter(isFailedFile).map(f => f.path);
   const notCurrent = files.filter(f => f.state !== 'current');
   const missingPaths = notCurrent.filter(f => isDirect(f.path)).map(f => f.path);
-  const discovery = discoveryGap(selection);
+  const discovery = discoveryGap(selection, status?.awaitingInstall === true);
   const missing = [...(discovery ? [`test discovery: ${discovery.why}`] : []), ...missingPaths];
   const nonDirect = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
   const pendingConsumers = nonDirect.filter(f => isConsumer(f.path));
@@ -79,22 +79,23 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
 
 /**
  * Why the selected files are not yet the whole selection of the current revision, in Squeal's own terms, or
- * undefined when they are. Current cached files alone do not say so. `unlisted` comes first: right after an
- * edit Squeal gives the reason `unsynced` for a revision that it has not listed either (hearsay-tools/squawk#6267).
+ * undefined when they are. Current cached files alone do not say so. A runner that cannot list its files comes
+ * first: Squeal then also calls the revision unlisted, but waiting does not help. `unlisted` comes before
+ * `unsynced`: right after an edit Squeal gives the reason `unsynced` for a revision that it has not listed
+ * either (hearsay-tools/squawk#6267).
  */
-function discoveryGap(selection) {
+function discoveryGap(selection, awaitingInstall = false) {
   const { complete, reason, result, verdict, waitsFor } = selection;
-  const paths = (selection.paths ?? []).map(p => p.path);
   const none = why => result === 'none' && reason === why;
-  if (verdict?.unlisted === true || none('unlisted')) {
-    return { kind: 'unlisted', paths, why: `Squeal has not listed the test files of the current revision (${reason ?? 'unlisted'})${remoteText(waitsFor)}` };
-  }
-  if (none('unsynced')) {
-    return { kind: 'unsynced', paths, why: `Squeal has a list of the test files, but has not confirmed yet that nothing changed since these results (unsynced)${unconfirmed(selection)}` };
-  }
-  if (complete === false) {
-    return { kind: 'incomplete', paths, why: `Squeal's list of the affected test files is incomplete, so other test files can be missing (${reason ?? 'no reason given'})` };
-  }
+  const unlisted = verdict?.unlisted === true || none('unlisted');
+  const unsynced = none('unsynced');
+  if (!unlisted && !unsynced && complete !== false) return undefined;
+  const gap = (kind, why) => ({ kind, why, paths: (selection.paths ?? []).map(p => p.path) });
+  if (awaitingInstall) return gap('install', `Squeal cannot list all test files before this worktree's dependencies are installed (${reason ?? 'awaitingInstall'})`);
+  if (none('runner-failed')) return gap('runner', 'a runner cannot list its test files (runner-failed)');
+  if (unlisted) return gap('unlisted', `Squeal has not listed the test files of the current revision (${reason ?? 'unlisted'})${remoteText(waitsFor)}`);
+  if (unsynced) return gap('unsynced', `Squeal has a list of the test files, but has not confirmed yet that nothing changed since these results (unsynced)${unconfirmed(selection)}`);
+  return gap('runner', `Squeal's list of the affected test files is incomplete, so other test files can be missing (${reason ?? 'complete: false'})`);
 }
 
 const remoteText = waitsFor => (waitsFor?.remote ? `; its remote: ${waitsFor.remote}` : '');
@@ -531,10 +532,11 @@ function discoveryLine({ discovery, missingPaths }, limit) {
   const help = {
     unlisted: `Squeal makes the list on its own: wait for it with ${command}, then run prepr again.`,
     unsynced: `Another prepr run helps only after that: run ${command} once, and its last line says what is still open.`,
-    incomplete: `Waiting may not help: \`squeal status\` names a runner that cannot list its test files, and its error. Clear that, then run prepr again.${missingPaths.length ? ` Check the files: ${command}.` : ''}`,
+    install: `Waiting does not help: install the dependencies, then run prepr again. \`squeal status\` says what is missing.`,
+    runner: `Waiting may not help: \`squeal status\` names a runner that cannot list its test files, and its error. Clear that, then run prepr again.${missingPaths.length ? ` Check the files: ${command}.` : ''}`,
   }[discovery.kind];
   const files = missingPaths.length ? ` These edited test files or direct readers of a changed file have no result yet: ${names(missingPaths)}.` : '';
-  return entry(false, `Squeal gave no verdict within ${limit}: test discovery: ${discovery.why}.${files} ${help}`);
+  return entry(false, `Squeal did not confirm its whole selection within ${limit}: test discovery: ${discovery.why}.${files} ${help}`);
 }
 
 function missingDirectLine(squeal, waitMs) {

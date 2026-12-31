@@ -1033,10 +1033,12 @@ const named = (selection) => ({ ...status([]), selection: {
   code: 3, result: 'none', testFiles: [file('a.test.ts', 'current', 'pass')], paths: [{ path: 'src/a.ts', kind: 'source', selects: 1 }],
   ...selection, verdict: { unlisted: false, failures: { tests: 0, testFiles: 0 }, ...selection.verdict },
 } });
-const discoveryLine = (selection) => {
-  const r = judgeSqueal(3, named(selection));
+const discoveryLine = (selection, extra = {}) => {
+  const r = judgeSqueal(selection.code ?? 3, { ...named(selection), ...extra });
   assert.equal(r.state, 'incomplete');
-  return squealLines(r, 600_000)[0].text;
+  const [line] = squealLines(r, 600_000);
+  assert.equal(line.ok, false);
+  return line.text;
 };
 
 test('an unlisted revision blocks the gate and says that the list is missing', () => {
@@ -1044,6 +1046,7 @@ test('an unlisted revision blocks the gate and says that the list is missing', (
   // Right after an edit or a start Squeal gives reason `unsynced` too, but the list itself is what is missing.
   for (const selection of [
     { reason: 'unlisted', verdict: { unlisted: true } },
+    { reason: undefined, result: undefined, verdict: { unlisted: true } },
     { reason: 'unlisted' },
     { reason: 'unsynced', complete: false, waitsFor: { what: 'listing', running: 0, remote }, verdict: { unlisted: true } },
   ]) {
@@ -1074,11 +1077,23 @@ test('an unsynced selection blocks the gate and says what Squeal has not confirm
   }
 });
 
-test('an incomplete selection of a listed, synced revision blocks the gate and points to the runner', () => {
-  const line = discoveryLine({ reason: 'not-current', complete: false });
-  assert.match(line, /test discovery: Squeal's list of the affected test files is incomplete, so other test files can be missing \(not-current\)/);
-  assert.match(line, /`squeal status` names a runner that cannot list its test files/);
-  assert.doesNotMatch(line, /has not listed|--wait/);
+test('a partial list blocks the gate also when every listed file passes, and points to the runner', () => {
+  // Squeal gives `pass` when one runner is broken and the files that another runner lists are current.
+  for (const [selection, word] of [[{ code: 0, result: 'pass', complete: false }, 'complete: false'], [{ reason: 'not-current', complete: false }, 'not-current']]) {
+    const line = discoveryLine(selection);
+    assert.ok(line.includes(`test discovery: Squeal's list of the affected test files is incomplete, so other test files can be missing (${word})`));
+    assert.match(line, /`squeal status` names a runner that cannot list its test files/);
+    assert.doesNotMatch(line, /no verdict|has not listed|--wait/);
+  }
+});
+
+test('a revision that no runner can list gets repair advice, not a wait', () => {
+  const unlisted = { complete: false, testFiles: [], paths: [{ path: 'src/a.ts', kind: 'pending-discovery', selects: 0 }], verdict: { unlisted: true } };
+  const failed = discoveryLine({ ...unlisted, reason: 'runner-failed' });
+  assert.match(failed, /a runner cannot list its test files \(runner-failed\)\. .*`squeal status` names a runner/);
+  const install = discoveryLine({ ...unlisted, reason: 'unlisted' }, { awaitingInstall: true });
+  assert.match(install, /before this worktree's dependencies are installed \(unlisted\)\. .*install the dependencies/);
+  for (const line of [failed, install]) assert.doesNotMatch(line, /--wait|on its own/);
 });
 
 test('a discovery gap names the missing test files beside it, in one command', () => {

@@ -253,8 +253,8 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   The `test discovery` line gives Squeal's reason and what helps (hearsay-tools/squawk#6267): `unlisted`,
   the revision's test files are not listed yet, so wait; `unsynced`, a list exists, but Squeal has not
   confirmed that nothing changed since the results, and the line names what is open when Squeal does;
-  otherwise the selection is incomplete, for example because a runner cannot list its test files,
-  which waiting does not change.
+  otherwise a runner cannot list its test files or the dependencies are not installed, which
+  waiting does not change: `squeal status` names the cause.
 - A changed path that selects no test file fails the gate, unless git reports it as deleted
   against the merge base (a deletion, or the old side of a rename): no test can read it. An
   untracked file at that path (for example after `git rm --cached`) is judged as a changed file. Such a path still
