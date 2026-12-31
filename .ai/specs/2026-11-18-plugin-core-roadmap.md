@@ -415,6 +415,7 @@ Runtime boot inventory (`packages/cezar/src/`, omit `.test.ts`):
 | Suites | What the boot checks |
 | --- | --- |
 | `cli-dispatch`, `home/fresh-entry`, `project-migration/recovery`, `server/project-migration-fence`, `index-run-slots` | No bundled feature needed for dispatch, home preparation, migration or process services. Only the worker rows register the worker command to check its runtime predicate. The fence suite tests automation, preview and activity separately. |
+| `server-install/cli`, `home/runtime-cli`, `core/product-env-cli`, `index-project-paths` | No features for install records and refusals, Home setup, unknown commands or project initialization. The first three use the CLI entry point. The last calls the init wrapper. |
 | `core/cli-registry`, `plugin/external-runner-plugin` | Custom command and host runner respectively. No feature discovery for the in-process boot. |
 | `index-runners` | No features for account migration. Help still loads the shipped jobs command alongside a host command. |
 | `home/entry-points`, `task-home-reads` | Real message, worker and automation commands, plus job in the first suite. Both use full boot. |

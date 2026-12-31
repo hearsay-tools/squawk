@@ -1,3 +1,4 @@
+import '../core-boot.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { productIdentity } from './identity.ts';
 import { expect, it, vi } from 'vitest';
