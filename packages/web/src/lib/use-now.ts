@@ -25,11 +25,11 @@ export function useNow(intervalMs: number): number {
 /**
  * The current time for one visible `shortAge` of `since`. It re-renders when that text can change:
  * each second in the first minute, then each minute. The ticks align to `since`, so every place
- * that shows the same age changes together.
+ * that shows the same age changes together. E2e mode keeps the first sample, as `useNow` does.
  */
 export function useAgeNow(since: string | undefined): number {
   const [sample, setSample] = React.useState(() => ({ since, now: Date.now() }))
-  if (sample.since !== since) setSample({ since, now: Date.now() })
+  if (sample.since !== since) setSample({ since, now: isCockpitE2e() ? sample.now : Date.now() })
   React.useEffect(() => {
     const start = Date.parse(sample.since ?? '')
     if (isCockpitE2e() || Number.isNaN(start)) return

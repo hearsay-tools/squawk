@@ -100,6 +100,15 @@ describe('useAgeNow', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('keeps the first sample in e2e mode when the start changes', () => {
+    isCockpitE2e.mockReturnValue(true)
+    vi.setSystemTime(1_000_000)
+    const view = render(<AgeProbe since={at(900_000)} />)
+    vi.setSystemTime(1_020_000)
+    view.rerender(<AgeProbe since={at(950_000)} />)
+    expect(shown()).toBe(1_000_000)
+  })
+
   it('starts no timer in e2e mode, and leaves none after unmount', () => {
     isCockpitE2e.mockReturnValue(true)
     const pinned = render(<AgeProbe since={at(0)} />)

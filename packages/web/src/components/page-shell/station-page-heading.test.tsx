@@ -122,6 +122,12 @@ describe('station page headings', () => {
     expect(screen.getByText('It waits 57s.')).toBeTruthy()
   })
 
+  it.each(['working', 'finished', 'github'] as const)('starts no clock on %s while a Tower decision waits', (station) => {
+    const since = new Date(-56_000).toISOString()
+    render(<Fixture value={data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station={station} />)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('uses each Tower sentence state', () => {
     const since = '1970-01-01T00:00:00.000Z'
     const decision = { key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }

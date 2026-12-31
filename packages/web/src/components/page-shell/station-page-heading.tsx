@@ -38,7 +38,8 @@ export function stationPageHeading(source: StationPageContextValue, { station, l
 
 export function useStationPageHeading(options: StationPageHeadingOptions): PageShellHeaderProps {
   const context = useContext(StationPageContext)
-  const now = useAgeNow(oldestDecisionSince(context.data?.decisions ?? []))
+  // Only the Tower heading shows an age. The other station pages must not render on its ticks.
+  const now = useAgeNow(options.station === 'needs-you' ? oldestDecisionSince(context.data?.decisions ?? []) : undefined)
   return stationPageHeading(context, options, now)
 }
 
