@@ -62,24 +62,54 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const failed = files.filter(isFailedFile).map(f => f.path);
   const notCurrent = files.filter(f => f.state !== 'current');
   const missingPaths = notCurrent.filter(f => isDirect(f.path)).map(f => f.path);
-  const missing = [...discoveryMissing(selection), ...missingPaths];
+  const discovery = discoveryGap(selection);
+  const missing = [...(discovery ? [`test discovery: ${discovery.why}`] : []), ...missingPaths];
   const nonDirect = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
   const pendingConsumers = nonDirect.filter(f => isConsumer(f.path));
   const pending = nonDirect.filter(f => !isConsumer(f.path));
   const lint = checkLint ? lintOf(status, lintExpected) : { failing: 0, unfinished: 0, ignored: true };
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
   if (isExitFailure(exitCode, status, checkLint) || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
-    return { state: 'fail', failed, missing, missingPaths, pending, pendingConsumers, unmatched, deleted, lint };
+    return { state: 'fail', failed, missing, missingPaths, discovery, pending, pendingConsumers, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
   const state = missing.length || unmatched.length ? 'incomplete' : 'pass';
-  return { state, failed: [], missing, missingPaths, pending, pendingConsumers, unmatched, deleted, lint, count: files.length - nonDirect.length };
+  return { state, failed: [], missing, missingPaths, discovery, pending, pendingConsumers, unmatched, deleted, lint, count: files.length - nonDirect.length };
 }
 
-/** Test discovery with no result yet: before Squeal lists the revision's test files, current cached files are not the whole selection. */
-function discoveryMissing(selection) {
-  const unlisted = selection.complete === false || selection.verdict?.unlisted === true || (selection.result === 'none' && ['unlisted', 'unsynced'].includes(selection.reason));
-  return unlisted ? [`test discovery: Squeal has not listed the test files of the current revision (${selection.reason ?? 'unlisted'})`] : [];
+/**
+ * Why the selected files are not yet the whole selection of the current revision, in Squeal's own terms, or
+ * undefined when they are. Current cached files alone do not say so. `unlisted` comes first: right after an
+ * edit Squeal gives the reason `unsynced` for a revision that it has not listed either (hearsay-tools/squawk#6267).
+ */
+function discoveryGap(selection) {
+  const { complete, reason, result, verdict, waitsFor } = selection;
+  const paths = (selection.paths ?? []).map(p => p.path);
+  const none = why => result === 'none' && reason === why;
+  if (verdict?.unlisted === true || none('unlisted')) {
+    return { kind: 'unlisted', paths, why: `Squeal has not listed the test files of the current revision (${reason ?? 'unlisted'})${remoteText(waitsFor)}` };
+  }
+  if (none('unsynced')) {
+    return { kind: 'unsynced', paths, why: `Squeal has a list of the test files, but has not confirmed yet that nothing changed since these results (unsynced)${unconfirmed(selection)}` };
+  }
+  if (complete === false) {
+    return { kind: 'incomplete', paths, why: `Squeal's list of the affected test files is incomplete, so other test files can be missing (${reason ?? 'no reason given'})` };
+  }
+}
+
+const remoteText = waitsFor => (waitsFor?.remote ? `; its remote: ${waitsFor.remote}` : '');
+
+/** What an `unsynced` answer still lacks: the edits it names, or `waitsFor` (Squeal 0.2.0-beta.262 and later). */
+function unconfirmed({ unseen, waitsFor }) {
+  if (unseen?.length) return `; not looked at yet: the edit of ${names(unseen.map(e => e.path))}`;
+  if (!waitsFor) return '';
+  const what = {
+    listing: 'whether that list still holds',
+    readers: `which test files read ${names(waitsFor.paths ?? [])}`,
+    results: 'the results themselves',
+    comparison: 'its comparison with the files on disk',
+  }[waitsFor.what] ?? waitsFor.what;
+  return `; not confirmed yet: ${what}${remoteText(waitsFor)}${waitsFor.running ? `; ${waitsFor.running} test file(s) running` : ''}`;
 }
 
 // lintExpected: a changed file is one Squeal lints, so a lint run that has not started is not a clean one.
@@ -273,7 +303,7 @@ function optionalWindow(io, paths, ignore) {
       const direct = new Set(io.directImporters(unknown, paths));
       for (const p of unknown) required.set(p, direct.has(p));
     }
-    if (discoveryMissing(selection).length || pending.some(p => required.get(p))) end = undefined;
+    if (discoveryGap(selection) || pending.some(p => required.get(p))) end = undefined;
     else end ??= at + OPTIONAL_WAIT_MS;
   }
   return { observe, left: () => Math.max(0, (end ?? Infinity) - io.now()) };
@@ -334,7 +364,7 @@ function rememberBatch(budget, batch, result) {
 function selectionTransition(read, ignore, checkLint, { discovering, named, waiting, optionalDue, budget }) {
   const reason = stopReason(read, ignore, checkLint);
   if (reason) return { final: read, stoppedBy: reason };
-  if (discoveryMissing(read.status.selection).length) return;
+  if (discoveryGap(read.status.selection)) return;
   if (named || (!waiting && !discovering)) return { final: read };
   if (discovering) return { discovered: true };
   if (optionalDue && !budget.optionalLeft()) return { final: read };
@@ -420,7 +450,7 @@ async function promoteTests(budget, ignore, io, checkLint, consumerOptions) {
   const { paths, latest } = budget;
   // Only a named wait wakes dormant discovery. Once the list is available,
   // switch to promoting the edited tests and direct readers in that list.
-  if (latest.unanswered || discoveryMissing(latest.status.selection).length) {
+  if (latest.unanswered || discoveryGap(latest.status.selection)) {
     const result = await monitoredWait(paths, budget, io, ignore, checkLint, true);
     if (!result.discovered) return { final: result.final ?? result, stoppedBy: result.stoppedBy };
   }
@@ -493,15 +523,29 @@ function unreadableWhy(squeal) {
   return `${command} exited ${squeal.exit} without a readable result`;
 }
 
+const waitCommand = paths => `\`${['squeal status --wait 60000', ...paths.map(p => shellWord(p.startsWith('-') ? `./${p}` : p))].join(' ')}\``;
+
+/** The report line for a selection that is not whole: Squeal's reason, and what helps for it. */
+function discoveryLine({ discovery, missingPaths }, limit) {
+  const command = waitCommand([...new Set([...missingPaths, ...discovery.paths])]);
+  const help = {
+    unlisted: `Squeal makes the list on its own: wait for it with ${command}, then run prepr again.`,
+    unsynced: `Another prepr run helps only after that: run ${command} once, and its last line says what is still open.`,
+    incomplete: `Waiting may not help: \`squeal status\` names a runner that cannot list its test files, and its error. Clear that, then run prepr again.${missingPaths.length ? ` Check the files: ${command}.` : ''}`,
+  }[discovery.kind];
+  const files = missingPaths.length ? ` These edited test files or direct readers of a changed file have no result yet: ${names(missingPaths)}.` : '';
+  return entry(false, `Squeal gave no verdict within ${limit}: test discovery: ${discovery.why}.${files} ${help}`);
+}
+
 function missingDirectLine(squeal, waitMs) {
   const missing = names(squeal.missing);
   const paths = squeal.missingPaths ?? squeal.missing;
-  const args = paths.map(p => shellWord(p.startsWith('-') ? `./${p}` : p)).join(' ');
-  const command = paths.length ? ` Check them: \`squeal status --wait 60000 ${args}\`.` : '';
+  const command = paths.length ? ` Check them: ${waitCommand(paths)}.` : '';
   if (squeal.stoppedBy === 'on-hold') {
     return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Run \`squeal status\` to see what holds it, clear the hold, then run prepr again.${command}`);
   }
   const limit = waitMs <= INACTIVITY_MS ? `${Math.round(waitMs / 1000)} s` : `120 s without progress or ${Math.round(Math.min(waitMs, SQUEAL_WAIT_MS) / 1000)} s total`;
+  if (squeal.discovery && squeal.stoppedBy !== 'failed') return discoveryLine(squeal, limit);
   const lead = squeal.stoppedBy === 'failed'
     ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${missing}.`
     : `Squeal had no result within ${limit} for these edited test files or direct readers of a changed file: ${missing}.`;

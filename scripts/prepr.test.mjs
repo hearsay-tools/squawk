@@ -1028,17 +1028,64 @@ test('prepr fails on a spec without a status line', async () => {
   assert.match(r.report, /- FAIL: spec statuses\n\.ai\/specs\/2026-11-18-x\.md: no Status: line/);
 });
 
-test('a selection Squeal has not listed or synced is incomplete, even with current cached files', () => {
-  const unlisted = status([file('a.test.ts', 'current', 'pass')]);
-  unlisted.selection.verdict.unlisted = true;
-  const r = judgeSqueal(3, unlisted);
+// Selections as `squeal status --json scripts/prepr.mjs` (0.2.0-beta.264) gave them, without the fields prepr does not read.
+const named = (selection) => ({ ...status([]), selection: {
+  code: 3, result: 'none', testFiles: [file('a.test.ts', 'current', 'pass')], paths: [{ path: 'src/a.ts', kind: 'source', selects: 1 }],
+  ...selection, verdict: { unlisted: false, failures: { tests: 0, testFiles: 0 }, ...selection.verdict },
+} });
+const discoveryLine = (selection) => {
+  const r = judgeSqueal(3, named(selection));
   assert.equal(r.state, 'incomplete');
-  assert.match(r.missing[0], /test discovery: Squeal has not listed the test files of the current revision/);
-  for (const reason of ['unlisted', 'unsynced']) {
-    const none = status([file('a.test.ts', 'current', 'pass')]);
-    Object.assign(none.selection, { result: 'none', reason });
-    assert.equal(judgeSqueal(3, none).state, 'incomplete', reason);
+  return squealLines(r, 600_000)[0].text;
+};
+
+test('an unlisted revision blocks the gate and says that the list is missing', () => {
+  const remote = 'stack dormant: starts on first code edit or squeal run';
+  // Right after an edit or a start Squeal gives reason `unsynced` too, but the list itself is what is missing.
+  for (const selection of [
+    { reason: 'unlisted', verdict: { unlisted: true } },
+    { reason: 'unlisted' },
+    { reason: 'unsynced', complete: false, waitsFor: { what: 'listing', running: 0, remote }, verdict: { unlisted: true } },
+  ]) {
+    const line = discoveryLine(selection);
+    assert.match(line, /test discovery: Squeal has not listed the test files of the current revision/);
+    assert.match(line, /`squeal status --wait 60000 src\/a\.ts`/);
+    assert.equal(line.includes(remote), Boolean(selection.waitsFor));
   }
+});
+
+test('an unsynced selection blocks the gate and says what Squeal has not confirmed, not that the list is missing', () => {
+  const unsynced = (extra = {}) => discoveryLine({ reason: 'unsynced', ...extra });
+  for (const [extra, detail] of [
+    [{}, /these results \(unsynced\)\. /],
+    [{ complete: false }, /these results \(unsynced\)\. /],
+    [{ waitsFor: { what: 'listing', running: 2, remote: 'pool x: waking' } }, /whether that list still holds; its remote: pool x: waking; 2 test file\(s\) running/],
+    [{ waitsFor: { what: 'readers', running: 0, paths: ['src/a.ts', 'src/b.ts'] } }, /which test files read src\/a\.ts, src\/b\.ts\. /],
+    [{ waitsFor: { what: 'results', running: 0 } }, /the results themselves\. /],
+    [{ waitsFor: { what: 'comparison', running: 0 } }, /its comparison with the files on disk\. /],
+    [{ waitsFor: { what: 'a later word', running: 0 } }, /a later word\. /],
+    [{ unseen: [{ path: 'src/a.ts' }] }, /the edit of src\/a\.ts\. /],
+  ]) {
+    const line = unsynced(extra);
+    assert.match(line, /test discovery: Squeal has a list of the test files, but has not confirmed yet that nothing changed since these results/);
+    assert.match(line, detail);
+    assert.doesNotMatch(line, /has not listed/);
+    assert.match(line, /Another prepr run helps only after that: run `squeal status --wait 60000 src\/a\.ts` once/);
+  }
+});
+
+test('an incomplete selection of a listed, synced revision blocks the gate and points to the runner', () => {
+  const line = discoveryLine({ reason: 'not-current', complete: false });
+  assert.match(line, /test discovery: Squeal's list of the affected test files is incomplete, so other test files can be missing \(not-current\)/);
+  assert.match(line, /`squeal status` names a runner that cannot list its test files/);
+  assert.doesNotMatch(line, /has not listed|--wait/);
+});
+
+test('a discovery gap names the missing test files beside it, in one command', () => {
+  const r = judgeSqueal(3, named({ reason: 'unsynced', testFiles: [file('b.test.ts', 'pending')] }));
+  const [line] = squealLines(r, 600_000);
+  assert.match(line.text, /These edited test files or direct readers of a changed file have no result yet: b\.test\.ts\./);
+  assert.match(line.text, /`squeal status --wait 60000 b\.test\.ts src\/a\.ts`/);
 });
 
 test('prepr keeps the whole complexity report, so the function headline survives a long point list', async () => {
