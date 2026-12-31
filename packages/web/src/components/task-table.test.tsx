@@ -66,6 +66,13 @@ describe('TaskTable', () => {
     expect(document.querySelectorAll('[data-slot="task-report-headline"]')).toHaveLength(1)
   })
 
+  it('keeps the Squawk code of a card on the line below the title, above the report headline', () => {
+    const run = makeRun({ squawkCode: '6712', reportHeadline: 'The table is one component now' })
+    renderWithRouter(<TaskTable density="card" items={[projectRunToTaskModel({ run, runners: RUNNERS_RESPONSE, now })]} now={now} liveUsageSource="snapshot" showReferences={false} />)
+    const slots = [...document.querySelectorAll('[data-slot="mobile-task-title-row"], [data-slot="squawk-code"], [data-slot="task-report-headline"]')]
+    expect(slots.map((el) => el.getAttribute('data-slot'))).toEqual(['mobile-task-title-row', 'squawk-code', 'task-report-headline'])
+  })
+
   it.each(['table', 'card'] as const)('shows a queued task its place in the queue at %s density', (density) => {
     const queued = makeRun({ status: RUN_STATUS.queued, statePreview: undefined, waitingOn: undefined })
     renderWithRouter(<TaskTable density={density} items={[projectRunToTaskModel({ run: queued, queuePosition: 2, runners: RUNNERS_RESPONSE, now })]} now={now} liveUsageSource="snapshot" showReferences={false} />)

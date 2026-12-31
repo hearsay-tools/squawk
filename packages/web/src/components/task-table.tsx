@@ -739,7 +739,6 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       <div data-slot="mobile-task-title-row">
         <StaticTaskTitle model={model} scoped={scoped} onQuickArchive={onQuickArchive} onTogglePin={onTogglePin} clamp />
       </div>
-      <RunReportHeadline run={model.run} />
       <RowMetaLine
         model={model}
         showProject={showProject}
@@ -752,6 +751,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
           ) : null
         }
       />
+      <RunReportHeadline run={model.run} />
       <TaskStatePreview preview={model.statePreview} multiline className="mt-0" />
       <div data-slot="mobile-task-meta" className="-my-1 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground touch:-my-2">
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
