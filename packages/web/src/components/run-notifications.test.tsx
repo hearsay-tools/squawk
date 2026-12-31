@@ -10,6 +10,7 @@ import {
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, render } from '@testing-library/react'
+import { MemoryRouter, useHref, useLocation, useNavigationType } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -80,7 +81,7 @@ function mount(uiState: WorkspaceUiState, seed: RunRecord[]) {
   client.setQueryData(queryKeys.runs.list(), seed)
   render(
     <QueryClientProvider client={client}>
-      <RunNotifications />
+      <MemoryRouter><RunNotifications /></MemoryRouter>
     </QueryClientProvider>,
   )
   const patch = (runs: RunRecord[]) => act(() => client.setQueryData(queryKeys.runs.list(), runs))
@@ -247,7 +248,7 @@ describe('project-owned run lists', () => {
     const client = makeClient({ notifications: { enabled: true } })
     const key = ['secondary', 'runs', 'list']
     if (beforeMount) client.setQueryData(key, [run()])
-    render(<QueryClientProvider client={client}><RunNotifications /></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter><RunNotifications /></MemoryRouter></QueryClientProvider>)
     if (!beforeMount) act(() => client.setQueryData(key, [run()]))
     act(() => client.setQueryData(key, [run({ status: RUN_STATUS.waiting })]))
     expect(constructed.map(n => n.options?.body)).toEqual(['Task needs you'])
@@ -315,7 +316,7 @@ it.each([false, true])('uses the newest silent alias baseline (loaded before mou
   // Insert fresh first to prove freshness, rather than cache insertion order, picks the baseline.
   if (beforeMount) client.setQueryData(fresh, [run()], { updatedAt: 200 })
   client.setQueryData(stale, [run({ status: RUN_STATUS.waiting })], { updatedAt: 100 })
-  render(<QueryClientProvider client={client}><RunNotifications /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><MemoryRouter><RunNotifications /></MemoryRouter></QueryClientProvider>)
   if (!beforeMount) act(() => client.setQueryData(fresh, [run()], { updatedAt: 200 }))
   expect(constructed).toHaveLength(0)
   act(() => client.setQueryData(stale, [run({ status: RUN_STATUS.waiting })]))
@@ -378,11 +379,73 @@ it('does not replace a silent baseline with an older first alias response', asyn
   const response = new Promise<RunRecord[]>(done => { resolve = done })
   const pending = client.fetchQuery({ queryKey: alias, queryFn: () => response })
   client.setQueryData(['default', 'runs', 'list'], [run({ status: RUN_STATUS.waiting })])
-  render(<QueryClientProvider client={client}><RunNotifications /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><MemoryRouter><RunNotifications /></MemoryRouter></QueryClientProvider>)
   await act(async () => { resolve([run()]); await pending })
   act(() => client.setQueryData(alias, [run({ status: RUN_STATUS.waiting })]))
   expect(constructed).toHaveLength(0)
   act(() => client.setQueryData(alias, [run()]))
   act(() => client.setQueryData(alias, [run({ status: RUN_STATUS.waiting })]))
   expect(constructed).toHaveLength(1)
+})
+
+
+describe('a click on the notification', () => {
+  /** Mounts the trigger at `address`, notifies for r1 of `project`, and returns that notification. */
+  function notifyAt(address: string, project: string, basename = '/') {
+    const shown: Array<{ onclick?: () => void; close: ReturnType<typeof vi.fn> }> = []
+    class ClickableNotification {
+      static permission = 'granted'
+      onclick?: () => void
+      close = vi.fn()
+      constructor() { shown.push(this) }
+    }
+    vi.stubGlobal('Notification', ClickableNotification)
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    hideTab()
+    const at = { href: '', type: '' }
+    function Address() {
+      at.href = useHref(useLocation())
+      at.type = useNavigationType()
+      return null
+    }
+    const client = makeClient({ notifications: { enabled: true } })
+    const patch = (status: RunRecord['status']) => act(() => client.setQueryData(queryKeys.runs.list(project), [run({ status })]))
+    client.setQueryData(queryKeys.runs.list(project), [run()])
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter basename={basename} initialEntries={[address]}><RunNotifications /><Address /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    patch(RUN_STATUS.waiting)
+    expect(shown).toHaveLength(1)
+    return { shown, focus, at, patch, click: () => act(() => shown[0]!.onclick?.()) }
+  }
+
+  it.each([
+    ['another project', '/p/other/git', '/', '/p/shop/tasks/r1'],
+    ['All projects', '/needs-you', '/', '/p/shop/tasks/r1'],
+    ['a tab of another host', '/h/build-box/p/other/git', '/h/build-box', '/h/build-box/p/shop/tasks/r1'],
+  ])('focuses the tab, closes the notification and opens the task from %s', (_name, address, basename, task) => {
+    const { shown, focus, at, patch, click } = notifyAt(address, 'shop', basename)
+    expect(at.href).toBe(address)
+
+    click()
+
+    expect(focus).toHaveBeenCalledOnce()
+    expect(shown[0]!.close).toHaveBeenCalledOnce()
+    expect(at).toEqual({ href: task, type: 'PUSH' })
+    // The navigation keeps what the trigger has seen: no replay, and the next transition notifies.
+    patch(RUN_STATUS.waiting)
+    expect(shown).toHaveLength(1)
+    patch(RUN_STATUS.running)
+    patch(RUN_STATUS.review)
+    expect(shown).toHaveLength(2)
+  })
+
+  it('adds no history entry when the task is already open', () => {
+    const { at, click } = notifyAt('/p/shop/tasks/r1', 'shop')
+    click()
+    expect(at).toEqual({ href: '/p/shop/tasks/r1', type: 'REPLACE' })
+  })
 })

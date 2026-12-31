@@ -56,10 +56,6 @@ export function App() {
             <HostBoundary hostId={activeHostId}>
               <GlobalEventsProvider>
                 <HomeRecoveryController />
-                {/* Beside the stream on purpose: it watches the run-list cache the stream patches
-                    (and reconciliation refetches), turning attention transitions into browser
-                    notifications when the tab is hidden (R6 1.7). Renders nothing. */}
-                <RunNotifications />
                 <BrowserRouter {...(routerBasename ? { basename: routerBasename } : {})}>
                   {/* At the root for the same reason the event stream is: the sidebar, the task table
                       and an open run header all paint PR/issue chips, often the SAME ones, and each
@@ -70,6 +66,11 @@ export function App() {
                       against the router's own table; they get the matcher here so they do not
                       import the route tree. */}
                   <NewTaskPanelRouter>
+                    {/* Above the routes, so one mount watches the run-list cache for the app's whole
+                        life and turns attention transitions into browser notifications when the tab is
+                        hidden (R6 1.7). Below the router, because a click on one opens the task.
+                        Renders nothing. */}
+                    <RunNotifications />
                     <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
                       <LastLocationController />
                       <ReferenceStatusRegistry>
