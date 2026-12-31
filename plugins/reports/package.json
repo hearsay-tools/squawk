@@ -1,9 +1,11 @@
 {
   "name": "@hearsay-tools/squawk-plugin-reports",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "description": "The Reports page and task tab of Squawk, as a plugin package.",
-  "keywords": ["squawk-plugin"],
+  "keywords": [
+    "squawk-plugin"
+  ],
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,7 +17,7 @@
     "dist"
   ],
   "engines": {
-    "squawk": "^0.20.0"
+    "squawk": "^0.21.0"
   },
   "packageManager": "pnpm@12.11.2",
   "scripts": {
@@ -24,7 +26,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@hearsay-tools/squawk": "^0.20.0",
+    "@hearsay-tools/squawk": "^0.21.0",
     "@tanstack/react-query": "^5.101.2",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.19.1",
