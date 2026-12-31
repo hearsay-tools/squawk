@@ -1,14 +1,5 @@
-import '../features/automations/boot.testkit.ts';
-import '../features/preview/boot.testkit.ts';
-import '../features/conversations/boot.testkit.ts';
-import '../features/github/boot.testkit.ts';
-import '../features/pull-requests/boot.testkit.ts';
-import '../features/hosts/cli-command.testkit.ts';
-import '../features/jobs/jobs.testkit.ts';
-import '../features/mcp/cli-command.testkit.ts';
-import '../features/workers/boot.testkit.ts';
-import '../cli-boot.testkit.ts';
-import { afterEach, expect, it, vi } from 'vitest';
+import { bootRuntime } from '../boot.ts';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { resolveHome } from './resolve.ts'; // test-home-read: import for the annotated sandbox and refusal probes
 import { runSubcommand } from '../subcommands.ts';
 import { runMigrations } from '../workspace/migrations.ts';
@@ -19,6 +10,8 @@ vi.mock('../workspace/config.ts', () => ({
     const value = { schemaVersion: 0 }; mutate(value); return value;
   }),
 }));
+beforeAll(async () => { await bootRuntime(); });
+
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
 it.each(['artifact', 'job', 'message', 'worker', 'task', 'automation', 'discover'])(
@@ -26,7 +19,7 @@ it.each(['artifact', 'job', 'message', 'worker', 'task', 'automation', 'discover
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const home = vi.fn(() => { throw new Error('Task commands must not receive Home'); });
-    await runSubcommand([command, '--help'], {}, home);
+    expect(await runSubcommand([command, '--help'], {}, home)).toBeDefined();
     expect(home).not.toHaveBeenCalled();
   });
 

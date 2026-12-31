@@ -1,12 +1,4 @@
-import '../features/automations/boot.testkit.ts';
-import '../features/preview/boot.testkit.ts';
-import '../features/conversations/boot.testkit.ts';
-import '../features/github/boot.testkit.ts';
-import '../features/pull-requests/boot.testkit.ts';
-import '../features/hosts/cli-command.testkit.ts';
-import '../features/jobs/jobs.testkit.ts';
-import '../features/mcp/cli-command.testkit.ts';
-import '../features/workers/boot.testkit.ts';
+import '../core-boot.testkit.ts';
 import '../cli-boot.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { spawn } from 'node:child_process';
