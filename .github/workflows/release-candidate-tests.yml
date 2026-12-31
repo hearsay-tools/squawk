@@ -182,13 +182,17 @@ jobs:
         env:
           ROLLBACK: ${{ inputs.rollback }}
         run: |
-          names="$(node scripts/plugin-list.mjs --released $([ "$ROLLBACK" = true ] && echo --rollback))"
+          args=(--released)
+          if [ "$ROLLBACK" = true ]; then args+=(--rollback); fi
+          names="$(node scripts/plugin-list.mjs "${args[@]}")"
           echo "names=$names" | tee -a "$GITHUB_OUTPUT"
 
   # The plugins and their tests come from npm and from public repositories, so this job needs no secret.
   plugin:
     name: Newest plugin release (${{ matrix.plugin }})
     needs: plugins
+    # GitHub refuses an empty matrix. The list of a maintenance branch can have no released plugin.
+    if: needs.plugins.outputs.names != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -232,6 +236,10 @@ jobs:
     steps:
       - name: Require every candidate test
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.install.result }} ${{ needs.browser.result }} ${{ needs.plugins.result }}
+          PLUGINS: ${{ needs.plugins.outputs.names }}
+          PLUGIN_RESULT: ${{ needs.plugin.result }}
         run: |
           for result in $RESULTS; do test "$result" = success; done
+          # Only an empty list explains a skipped plugin job.
+          if [ "$PLUGINS" != '[]' ]; then test "$PLUGIN_RESULT" = success; fi

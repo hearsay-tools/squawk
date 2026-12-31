@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -257,7 +257,7 @@ test('the release candidate result needs a job for each released plugin, which h
   assert.deepEqual(jobs.result.needs, ['install', 'browser', 'plugins', 'plugin']);
   assert.equal(jobs.result.if, 'always()');
   const job = jobs.plugin;
-  assert.equal(job.if, undefined);
+  assert.equal(job.if, "needs.plugins.outputs.names != '[]'");
   assert.deepEqual(job.permissions, { contents: 'read' });
   assert.doesNotMatch(JSON.stringify(job), /secrets\.|github\.token/);
   const [checkout] = job.steps;
@@ -300,4 +300,23 @@ test('the plan of a release checks the ranges before anything is built or publis
   assert.equal(step.run, 'node scripts/release-plugin-compat.mjs --ranges --version "$VERSION"');
   assert.ok(jobs.build.needs.includes('plan') && jobs.stage.needs.includes('build'));
   assert.match(jobs.build.if, /needs\.plan\.result == 'success'/);
+});
+
+test('the release candidate result accepts a skipped plugin job only for an empty list', () => {
+  const step = workflow('release-candidate-tests.yml').jobs.result.steps.at(-1);
+  assert.deepEqual(step.env, {
+    RESULTS: '${{ needs.install.result }} ${{ needs.browser.result }} ${{ needs.plugins.result }}',
+    PLUGINS: '${{ needs.plugins.outputs.names }}',
+    PLUGIN_RESULT: '${{ needs.plugin.result }}',
+  });
+  const passes = (RESULTS, PLUGINS, PLUGIN_RESULT) =>
+    spawnSync('bash', ['-e', '-c', step.run], { env: { ...process.env, RESULTS, PLUGINS, PLUGIN_RESULT } }).status === 0;
+  assert.equal(passes('success success success', '["acp"]', 'success'), true);
+  assert.equal(passes('success success success', '[]', 'skipped'), true);
+  for (const result of ['failure', 'cancelled', 'skipped']) {
+    assert.equal(passes('success success success', '["acp"]', result), false, result);
+    assert.equal(passes(`${result} success success`, '["acp"]', 'success'), false, result);
+  }
+  // The job that makes the list failed, so there is no list.
+  assert.equal(passes('success success failure', '', 'skipped'), false);
 });
