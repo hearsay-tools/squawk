@@ -429,7 +429,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Right from Intake, Hangar or In flight | Hangar, In flight or Tower respectively |
 | All projects, or a project without GitHub | Tower, In flight and Hangar only, in that scope |
 | Right from Tower or left from the last station | Nothing moves or opens |
-| Swipe over a read result | The station wins. Nothing is archived. The row menu still offers **Archive**. In one project, **Undo** restores the task. On **All projects**, restore it from **Archive**. |
+| Swipe over a read result | The station wins. Nothing is archived. The row menu still offers **Archive**. In one project and on **All projects**, **Undo** restores the task and its pin. |
 | Short slow drag, browser cancel or second finger | The page returns to rest. No navigation. |
 | Start within 24 px of either edge, in a field or in a horizontal scroller | No station swipe |
 | Vertical first move | Scroll or pull to refresh, never a station swipe |
@@ -517,7 +517,7 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | This spec before slice 6, Out of scope: "Swipe between stations on the phone (slice 6). A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes." | Moved into §7. D9 supplies the rule that Plan row 6 was waiting for. |
 | This spec before slice 6, §7: "Row swipes do not change." | Dropped because of D9. On a phone the swipe changes stations even over a row. The desktop thread list keeps its swipe. |
 | [Hangar spec](2026-12-27-hangar-intake-new-task.md), Out of scope: "Swipe gestures on a phone. They stay as they are." | Kept for slice 3 only. Slice 6 replaces the phone rule in §7 of this spec. |
-| [Mobile guide](../../docs/mobile.md), Gestures: a left swipe on a read result shows Archive and a long swipe archives it. | Dropped for both project and All projects lists because of D9. The row menu keeps **Archive**. In one project, **Undo** restores the task. On **All projects**, restore it from **Archive**. |
+| [Mobile guide](../../docs/mobile.md), Gestures: a left swipe on a read result shows Archive and a long swipe archives it. | Dropped for both project and All projects lists because of D9. The row menu keeps **Archive**. In one project and on **All projects**, **Undo** restores the task and its pin. |
 | This spec before hearsay-tools/squawk#6279, §4: "Choosing a project under its host goes to `projectSwitchTarget`, as the rail does." | Kept in §4 for a page that is not a station. Dropped for a station because the switch now keeps the station (`stationPathIn`): the bar has the only project picker of In flight and Hangar. |
 | This spec before hearsay-tools/squawk#6279, §4: a project on another host "opens its Tower". | Kept in §4 for a page that is not a station. Dropped for a station because the switch keeps the station on each host. The full page load stays. |
 | This spec before hearsay-tools/squawk#6279, D24: "The primary button elsewhere does not change." | Dropped because the owner chose one **New task** button for each page on 2026-12-30. D24 is the rule now: the headers of In flight and Hangar have no button, and their empty states keep the primary button. |
