@@ -40,6 +40,7 @@ For routes and saved data ([Feature routes](plugins.md#feature-routes-and-contra
 | `cockpitNoteEventSchema` | The schema of a `cockpit.note` line in a transcript. It removes the fields that are not public |
 | `artifactIndex` | The published files of a project ([Read published artifacts](plugins.md#read-published-artifacts)) |
 | `componentAssets` | The files of your components for `registerCockpitComponent` |
+| `parseSemVer`, `compareSemVer` | Read a semantic version, and order two of them ([Tasks](plugins.md#tasks)) |
 
 ## `@hearsay-tools/squawk/plugin/cli`
 

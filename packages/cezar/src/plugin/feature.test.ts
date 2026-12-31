@@ -14,8 +14,8 @@ it('shares the running artifact index without exporting feature-specific service
   expect(kit.matchesRunSearch).toBe(matchesRunSearch);
   expect(kit).not.toHaveProperty('Hono');
   expect(Object.keys(kit).sort()).toEqual([
-    'RUN_SEARCH_FIELDS', 'artifactIndex', 'cockpitNoteEventSchema', 'componentAssets', 'createProjectRoutes', 'createSessionRoutes',
-    'createWorkspaceRoutes', 'jsonZodValidator', 'matchesRunSearch', 'openTaskQuestion', 'paramZodValidator', 'projectPluginData',
+    'RUN_SEARCH_FIELDS', 'artifactIndex', 'cockpitNoteEventSchema', 'compareSemVer', 'componentAssets', 'createProjectRoutes', 'createSessionRoutes',
+    'createWorkspaceRoutes', 'jsonZodValidator', 'matchesRunSearch', 'openTaskQuestion', 'paramZodValidator', 'parseSemVer', 'projectPluginData',
     'queryZodValidator', 'runIdParamSchema', 'setTaskOption', 'taskStatus',
   ]);
 });
