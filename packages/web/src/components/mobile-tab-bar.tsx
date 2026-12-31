@@ -5,9 +5,9 @@ import { CockpitLink } from '@/components/cockpit-link'
 import type { NavItem } from '@/components/nav-items'
 import { StationGlyph } from '@/components/station-bar/station-glyph'
 import { StationCountMark } from '@/components/station-bar/station-link'
-import { stationsOf, type Station } from '@/lib/station-model'
+import { oldestDecisionSince, stationsOf, type Station } from '@/lib/station-model'
 import type { StationData } from '@/lib/station-data'
-import { useNow } from '@/lib/use-now'
+import { useAgeNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
 const TAB_CLASS = 'relative flex h-full min-h-tap min-w-tap flex-1 flex-col items-center justify-center gap-[3px] text-xs leading-none focus-visible:outline-2 focus-visible:outline-ring'
@@ -33,7 +33,7 @@ export function MobileTabBar({ tabs, activeTo, workspace, data, unread, groundCu
   groundOpen: boolean
   onOpenGround: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
-  const now = useNow(30_000)
+  const now = useAgeNow(oldestDecisionSince(data?.decisions ?? []))
   const stations = stationsOf({ items: tabs, counts: data?.counts, decisions: data?.decisions, unread, now })
   return (
     <nav aria-label="Views" data-slot="mobile-tab-bar" data-drop="detail" className="group/bar flex h-[54px] items-stretch">

@@ -4,7 +4,7 @@ import { StationPageContext } from '@/components/shell-contexts'
 import type { PageShellHeaderProps } from './page-shell'
 import { oldestDecisionSince, STATION_NAMES, type StationId } from '@/lib/station-model'
 import { shortAge } from '@/lib/format'
-import { useNow } from '@/lib/use-now'
+import { useAgeNow } from '@/lib/use-now'
 import type { StationPageContextValue } from '@/components/shell-contexts'
 
 export interface StationPageHeadingOptions {
@@ -38,7 +38,8 @@ export function stationPageHeading(source: StationPageContextValue, { station, l
 
 export function useStationPageHeading(options: StationPageHeadingOptions): PageShellHeaderProps {
   const context = useContext(StationPageContext)
-  const now = useNow(30_000)
+  // Only the Tower heading shows an age. The other station pages must not render on its ticks.
+  const now = useAgeNow(options.station === 'needs-you' ? oldestDecisionSince(context.data?.decisions ?? []) : undefined)
   return stationPageHeading(context, options, now)
 }
 

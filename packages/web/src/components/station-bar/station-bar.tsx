@@ -10,8 +10,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { BARE_KEYS, useBareKeys, type BareKeyAction } from '@/lib/bare-keys'
 import { useIsOpen, useNavigate } from '@/lib/project-router'
 import type { OpenBarPanel } from '@/lib/use-bar-panels'
-import { edgeLineShows, stationsOf, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
-import { useNow } from '@/lib/use-now'
+import { edgeLineShows, oldestDecisionSince, stationsOf, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
+import { useAgeNow } from '@/lib/use-now'
 import { useTowerArrival } from '@/lib/use-tower-arrival'
 
 /** What a control of the bar opens: the project switch panel, the same panel at its hosts, or the
@@ -70,7 +70,7 @@ export function StationBar({
   project, items, place, onTower, counts, decisions, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
   openPanel, onOpenPanel, wrapSwitch, wrapGround,
 }: StationBarProps) {
-  const now = useNow(30_000)
+  const now = useAgeNow(oldestDecisionSince(decisions ?? []))
   const row = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const isOpen = useIsOpen()

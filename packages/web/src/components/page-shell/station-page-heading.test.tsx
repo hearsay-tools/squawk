@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StationPageContext } from '@/components/shell-contexts'
@@ -112,6 +112,20 @@ describe('station page headings', () => {
     expect(line.previousSibling?.textContent).toBe(subtitle)
     // jsdom has no layout. Check for leading space, not its exact size.
     expect([...line.classList].some((token) => /^(ml|ms)-[1-9]/.test(token))).toBe(gap)
+  })
+
+  it('counts the seconds of a Tower wait shorter than a minute', () => {
+    const since = new Date(-56_000).toISOString()
+    render(<Fixture value={data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station="needs-you" />)
+    expect(screen.getByText('It waits 56s.')).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(screen.getByText('It waits 57s.')).toBeTruthy()
+  })
+
+  it.each(['working', 'finished', 'github'] as const)('starts no clock on %s while a Tower decision waits', (station) => {
+    const since = new Date(-56_000).toISOString()
+    render(<Fixture value={data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station={station} />)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('uses each Tower sentence state', () => {
