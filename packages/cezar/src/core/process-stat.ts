@@ -65,15 +65,23 @@ export const startToken = (pid: number) => { const token = processStartToken(pid
 export type RecordedProcess = { pid: number; startToken?: string | undefined; pgid?: number | undefined };
 export type WorkerProcessRecord = { generation: string; controller: RecordedProcess; processes: RecordedProcess[]; overflow?: true | undefined };
 
+function signalProvesGone(pid: number): boolean {
+  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
 export function pidExists(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
   if (process.platform !== 'linux') return true;
-  // A zombie leader can still have live threads. Unreadable stat is not proof of exit.
+  // A zombie leader can still have live threads. A missing stat needs confirmation of exit.
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
     return !exitedStat(stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/));
-  } catch { return true; }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ESRCH') return !signalProvesGone(pid);
+    return true;
+  }
 }
 
 const LINUX_TOKEN = /^(?:[0-9a-f-]{36}:)?(\d+)$/;
@@ -97,7 +105,7 @@ export function recordedProcessLive(entry: RecordedProcess): boolean {
  * one, a signal-0 probe answering `ESRCH` (any other error proves nothing). */
 export function recordedProcessGone(entry: RecordedProcess): boolean {
   if (entry.startToken !== undefined) return !recordedProcessLive(entry);
-  try { process.kill(entry.pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+  return signalProvesGone(entry.pid);
 }
 
 export function isCurrentProcess(entry: RecordedProcess): boolean {
