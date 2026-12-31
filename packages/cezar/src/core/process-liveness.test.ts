@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasLinuxPython, singleThreadZombie, threadHoldingPort } from '../linux-zombie.testkit.ts';
 import { nonDumpableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { processesWithCwdUnder } from '../core/process-liveness.ts';
-import { parseProcStat, processStartToken, recordedProcessLive, describeProcesses } from '../core/process-stat.ts';
+import { parseProcStat, pidExists, processStartToken, recordedProcessLive, describeProcesses } from '../core/process-stat.ts';
 import { recordedHolders } from '../runs/task-resource-holders.ts';
 
 // Scope only enumeration to the processes this fixture owns, so host processes never enter a scan.
@@ -16,6 +16,7 @@ import { recordedHolders } from '../runs/task-resource-holders.ts';
 // the injected-reader cases below cover unreadable cwds separately.
 const procScope = vi.hoisted(() => ({
   entries: undefined as string[] | undefined, boot: undefined as string | null | undefined,
+  statError: undefined as string | undefined,
   /** How many times `/proc` was listed: one listing is one full scan (hearsay-tools/cezarion#879). */
   listings: 0,
 }));
@@ -24,6 +25,9 @@ vi.mock('node:fs', async importOriginal => {
   return {
     ...actual,
     readFileSync: (...args: Parameters<typeof actual.readFileSync>) => {
+      if (procScope.statError && args[0] === `/proc/${ABSENT_PROCESS_PID}/stat`) {
+        throw Object.assign(Error(procScope.statError), { code: procScope.statError });
+      }
       if (args[0] === '/proc/sys/kernel/random/boot_id' && procScope.boot !== undefined) {
         if (procScope.boot === null) throw Object.assign(Error('unreadable boot ID'), { code: 'EACCES' });
         return procScope.boot;
@@ -40,6 +44,8 @@ vi.mock('node:fs', async importOriginal => {
 const linux = process.platform === 'linux';
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllGlobals();
+  procScope.statError = undefined;
   procScope.entries = undefined; procScope.boot = undefined;
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -57,6 +63,23 @@ describe('process liveness (#469)', () => {
     expect(parseProcStat(`42 (evil ) (x) y) S ${tail}`)).toEqual({ state: 'S', startToken: '22' });
     expect(parseProcStat('42 (short) S 1 2')).toBeUndefined();
     expect(parseProcStat('garbage')).toBeUndefined();
+  });
+
+  it.each([
+    ['ENOENT', 'ESRCH', false],
+    ['ESRCH', 'ESRCH', false],
+    ['ENOENT', 'success', true],
+    ['ESRCH', 'EPERM', true],
+    ['EACCES', 'ESRCH', true],
+  ] as const)('after signal 0 succeeds and stat fails with %s, a second probe would give %s: pidExists is %s', (statError, probe, expected) => {
+    procScope.statError = statError;
+    const kill = vi.fn().mockReturnValueOnce(true).mockImplementation(() => {
+      if (probe === 'success') return true;
+      throw Object.assign(Error(probe), { code: probe });
+    });
+    vi.stubGlobal('process', { ...process, platform: 'linux', kill });
+    expect(pidExists(ABSENT_PROCESS_PID)).toBe(expected);
+    expect(kill.mock.calls).toEqual(Array(statError === 'EACCES' ? 1 : 2).fill([ABSENT_PROCESS_PID, 0]));
   });
 
   it('an unsupported platform cannot scan and has no start token', () => {
