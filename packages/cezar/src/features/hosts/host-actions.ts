@@ -14,6 +14,7 @@ import {
   type HostServerStopResult,
   type HostState,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
+import { compareSemVer, parseSemVer } from '@hearsay-tools/squawk/plugin/feature';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import {
@@ -72,6 +73,7 @@ export interface UpdateHostActionResult {
     | 'needs-node'
     | 'identity-changed'
     | 'unmanaged_server'
+    | 'newer_version'
     | 'active_tasks'
     | 'active_tasks_check_failed'
     | 'signal-failed'
@@ -85,23 +87,32 @@ export interface UpdateHostActionResult {
   readonly bootstrap?: BootstrapHostResult | undefined;
 }
 
-type VerifiedRemoteForControl =
-  | { ok: true; entry: HostEntry; mainInstallId: string; probe: RemoteHostProbe; status: HostServerStatusResult }
-  | { ok: false; code: 'not_found' | 'unreachable' | 'needs-node' | 'identity-changed'; state?: HostState | undefined; reason: string };
+interface ProbedRemote {
+  ok: true;
+  entry: HostEntry;
+  mainInstallId: string;
+  probe: RemoteHostProbe;
+}
+type VerifiedRemote = ProbedRemote & { status: HostServerStatusResult };
+interface RemoteControlFailure {
+  ok: false;
+  code: 'not_found' | 'unreachable' | 'needs-node' | 'identity-changed';
+  state?: HostState | undefined;
+  reason: string;
+}
 
 /**
- * Shared pre-flight for `stop`, `start`, and `update`:
+ * First half of the shared pre-flight for `stop`, `start`, and `update`. It changes nothing on the host:
  * 1. Re-read entry fresh.
- * 2. Probe over SSH (if unreachable, change nothing).
+ * 2. Probe over SSH.
  * 3. Compare remote install id BEFORE installing anything or running any control command.
- * 4. Ensure runtime is installed, then read `host-server status` and re-verify install id.
  */
-async function verifyRemoteIdentityForControl(
+async function probeRemoteForControl(
   home: Home,
   hostId: string,
   deps: HostBootstrapDeps,
   signal?: AbortSignal,
-): Promise<VerifiedRemoteForControl> {
+): Promise<ProbedRemote | RemoteControlFailure> {
   const loaded = getHostById(home, hostId);
   if (!loaded.host) {
     return { ok: false, code: 'not_found', reason: loaded.warning ?? `Host "${hostId}" was not found.` };
@@ -113,7 +124,7 @@ async function verifyRemoteIdentityForControl(
   if (!probed.ok) {
     return { ok: false, code: probed.state, state: probed.state, reason: probed.reason };
   }
-  let probe = probed.probe;
+  const { probe } = probed;
 
   // When `entry.installId` is unset (host has never connected yet), there is no recorded id to
   // compare against: `stop` may write this home's pause record, and `host-server stop` signals
@@ -127,6 +138,17 @@ async function verifyRemoteIdentityForControl(
     };
   }
 
+  return { ok: true, entry, mainInstallId, probe };
+}
+
+/** Second half: ensure the runtime is installed, then read `host-server status` and re-verify install id. */
+async function installAndReadStatus(
+  probed: ProbedRemote,
+  deps: HostBootstrapDeps,
+  signal?: AbortSignal,
+): Promise<VerifiedRemote | RemoteControlFailure> {
+  const { entry, mainInstallId } = probed;
+  let { probe } = probed;
   if (!probe.runtimeInstalled) {
     const installed = await installRemoteRuntime(entry.sshAlias, probe, deps, signal);
     if (!installed.ok) {
@@ -149,6 +171,16 @@ async function verifyRemoteIdentityForControl(
   }
 
   return { ok: true, entry, mainInstallId, probe, status: statusRes.status };
+}
+
+async function verifyRemoteIdentityForControl(
+  home: Home,
+  hostId: string,
+  deps: HostBootstrapDeps,
+  signal?: AbortSignal,
+): Promise<VerifiedRemote | RemoteControlFailure> {
+  const probed = await probeRemoteForControl(home, hostId, deps, signal);
+  return probed.ok ? installAndReadStatus(probed, deps, signal) : probed;
 }
 
 /**
@@ -329,6 +361,31 @@ async function checkActiveTasksBeforeUpdate(input: {
   return undefined;
 }
 
+/** The refusal when `claim` is of a newer version than this server. A version that is not semver never refuses. */
+function refuseNewerVersion(
+  { entry, mainInstallId }: ProbedRemote,
+  claim: { version: string; starterInstallId: string } | null,
+  mainVersion: string,
+): UpdateHostActionResult | undefined {
+  const remote = claim && parseSemVer(claim.version);
+  const main = parseSemVer(mainVersion);
+  if (!claim || !remote || !main || compareSemVer(remote, main) <= 0) return undefined;
+  const cmd = productIdentity().command;
+  // Stop and start replace only a server that this home started, and never start one on a pinned port.
+  const onPurpose = claim.starterInstallId === mainInstallId && entry.port === undefined
+    ? ` To run ${mainVersion} there on purpose, run \`${cmd} host stop ${entry.id}\` and then \`${cmd} host start ${entry.id}\`.`
+    : '';
+  return {
+    ok: false,
+    code: 'newer_version',
+    state: 'version-mismatch',
+    previousVersion: claim.version,
+    version: mainVersion,
+    reason: `Host "${entry.id}" has version ${claim.version}, which is newer than this server (${mainVersion}). The host was not updated; update this server instead.${onPurpose}`,
+  };
+}
+
+/** Stop for an update. `pausedAt` names the pause record it wrote; without it, the host was paused before. */
 async function stopForUpdate(
   hostId: string,
   sshAlias: string,
@@ -336,8 +393,8 @@ async function stopForUpdate(
   mainInstallId: string,
   deps: HostBootstrapDeps,
   signal?: AbortSignal,
-): Promise<UpdateHostActionResult | undefined> {
-  const stopCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['stop', '--starter-id', mainInstallId, '--json']);
+): Promise<{ ok: true; pausedAt: string | undefined } | { ok: false; result: UpdateHostActionResult }> {
+  const stopCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['stop', '--starter-id', mainInstallId, '--for-update', '--json']);
   const stopRes = await runSshCommand(sshAlias, stopCmd, {
     timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
     signal,
@@ -345,36 +402,56 @@ async function stopForUpdate(
   });
   const parsed = parseJsonStdout(stopRes.stdout, hostServerStopResultSchema, 'host-server stop');
   if (!parsed.ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: stopRes.reason ?? parsed.reason };
+    return { ok: false, result: { ok: false, code: 'unreachable', state: 'unreachable', reason: stopRes.reason ?? parsed.reason } };
   }
   if (parsed.data.reason === 'signal-failed' || parsed.data.reason === 'unverifiable-process') {
     return {
       ok: false,
-      code: 'signal-failed',
-      reason: `Could not stop managed server on host "${hostId}" (${parsed.data.reason}).`,
+      result: {
+        ok: false,
+        code: 'signal-failed',
+        reason: `Could not stop managed server on host "${hostId}" (${parsed.data.reason}).`,
+      },
     };
   }
-  return undefined;
+  return { ok: true, pausedAt: parsed.data.pausedAt };
 }
 
+/** The user paused the host before or during the update: the old server is stopped and none is started. */
+function pausedUpdateResult(hostId: string, previousVersion: string, mainVersion: string): UpdateHostActionResult {
+  return {
+    ok: true,
+    code: 'paused',
+    state: 'paused',
+    previousVersion,
+    version: mainVersion,
+    reason: `Stopped old server (${previousVersion}) and installed runtime ${mainVersion}; host "${hostId}" remains paused.`,
+  };
+}
+
+/** Remove the pause of this update only. A pause that the user wrote since the stop ends the update. */
 async function resumeAfterUpdateStop(input: {
   hostId: string;
   sshAlias: string;
   probe: RemoteHostProbe;
   mainInstallId: string;
+  pausedAt: string;
   previousVersion: string;
   mainVersion: string;
   deps: HostBootstrapDeps;
   signal?: AbortSignal | undefined;
 }): Promise<UpdateHostActionResult | undefined> {
-  const { hostId, sshAlias, probe, mainInstallId, previousVersion, mainVersion, deps, signal } = input;
-  const resumeCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['resume', '--starter-id', mainInstallId, '--json']);
+  const { hostId, sshAlias, probe, mainInstallId, pausedAt, previousVersion, mainVersion, deps, signal } = input;
+  const resumeCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, [
+    'resume', '--starter-id', mainInstallId, '--paused-at', pausedAt, '--json',
+  ]);
   const resumeRes = await runSshCommand(sshAlias, resumeCmd, {
     timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
     signal,
     deps,
   });
-  if (!resumeRes.ok || !parseJsonStdout(resumeRes.stdout, hostServerResumeResultSchema, 'host-server resume').ok) {
+  const parsed = parseJsonStdout(resumeRes.stdout, hostServerResumeResultSchema, 'host-server resume');
+  if (!resumeRes.ok || !parsed.ok) {
     const cmd = productIdentity().command;
     const detail = resumeRes.reason ?? 'Failed to clear update pause on remote host.';
     return {
@@ -386,7 +463,7 @@ async function resumeAfterUpdateStop(input: {
       reason: `Stopped old server (${previousVersion}) on host "${hostId}", but could not clear the pause record (${detail}). The server remains stopped and paused; run \`${cmd} host start ${hostId}\` to resume it.`,
     };
   }
-  return undefined;
+  return parsed.data.paused ? pausedUpdateResult(hostId, previousVersion, mainVersion) : undefined;
 }
 
 function updateResultFromBootstrap(
@@ -396,6 +473,17 @@ function updateResultFromBootstrap(
   version: string,
   previousVersion?: string,
 ): UpdateHostActionResult {
+  if (bootstrap.state === 'paused') {
+    return {
+      ok: true,
+      code: 'paused',
+      state: 'paused',
+      ...(previousVersion !== undefined ? { previousVersion } : {}),
+      version,
+      reason: `Installed runtime ${version}, but the host was paused during the update and remains paused.`,
+      bootstrap,
+    };
+  }
   const ok = bootstrap.state === 'connected';
   return {
     ok,
@@ -430,31 +518,22 @@ async function updateManagedServer(input: {
   const blocked = await checkActiveTasksBeforeUpdate({ hostId, sshAlias: entry.sshAlias, probe, port: claim.port, now, deps, signal });
   if (blocked) return blocked;
 
-  const stopErr = await stopForUpdate(hostId, entry.sshAlias, probe, mainInstallId, deps, signal);
-  if (stopErr) return stopErr;
+  const stopped = await stopForUpdate(hostId, entry.sshAlias, probe, mainInstallId, deps, signal);
+  if (!stopped.ok) return stopped.result;
+  if (stopped.pausedAt === undefined) return pausedUpdateResult(hostId, claim.version, mainVersion);
 
-  if (status.paused) {
-    return {
-      ok: true,
-      code: 'paused',
-      state: 'paused',
-      previousVersion: claim.version,
-      version: mainVersion,
-      reason: `Stopped old server (${claim.version}) and installed runtime ${mainVersion}; host "${hostId}" remains paused.`,
-    };
-  }
-
-  const resumeErr = await resumeAfterUpdateStop({
+  const ended = await resumeAfterUpdateStop({
     hostId,
     sshAlias: entry.sshAlias,
     probe,
     mainInstallId,
+    pausedAt: stopped.pausedAt,
     previousVersion: claim.version,
     mainVersion,
     deps,
     signal,
   });
-  if (resumeErr) return resumeErr;
+  if (ended) return ended;
 
   const bootstrap = await bootstrapHost(home, hostId, deps, { signal, preProbed: probe });
   return updateResultFromBootstrap(bootstrap, 'updated', `Updated host "${hostId}" from ${claim.version} to ${mainVersion}.`, mainVersion, claim.version);
@@ -495,9 +574,10 @@ async function refuseUnmanagedUpdate(
 }
 
 /**
- * `hsq host update <id> [--now]`: verify install id first, install main's runtime, check running
- * tasks via the remote CLI (unless `--now`), stop ONLY a managed server owned by this home, and
- * start main's version. Never stops or replaces an unmanaged server.
+ * `hsq host update <id> [--now]`: verify install id first, refuse a host with a newer version,
+ * install main's runtime, check running tasks via the remote CLI (unless `--now`), stop ONLY a
+ * managed server owned by this home, and start main's version. Never stops or replaces an
+ * unmanaged server, and never removes a pause that the user wrote.
  */
 export async function updateRemoteHost(
   home: Home,
@@ -505,12 +585,18 @@ export async function updateRemoteHost(
   options: { now?: boolean | undefined; signal?: AbortSignal | undefined } = {},
   deps: HostBootstrapDeps = {},
 ): Promise<UpdateHostActionResult> {
-  const checked = await verifyRemoteIdentityForControl(home, hostId, deps, options.signal);
-  if (!checked.ok) {
-    return { ok: false, code: checked.code, state: checked.state, reason: checked.reason };
-  }
-  const { entry, mainInstallId, probe, status } = checked;
   const { mainVersion } = resolveMeta(deps);
+  const probed = await probeRemoteForControl(home, hostId, deps, options.signal);
+  if (!probed.ok) return probed;
+  const refused = refuseNewerVersion(probed, probed.probe.serverClaim, mainVersion);
+  if (refused) return refused;
+
+  const checked = await installAndReadStatus(probed, deps, options.signal);
+  if (!checked.ok) return checked;
+  const { entry, mainInstallId, probe, status } = checked;
+  // The install can take minutes: check again before anything is stopped.
+  const refusedLate = refuseNewerVersion(checked, status.claim, mainVersion);
+  if (refusedLate) return refusedLate;
   const ownedManagedClaim = ownedManagedClaimOf(entry, status);
 
   if (ownedManagedClaim) {

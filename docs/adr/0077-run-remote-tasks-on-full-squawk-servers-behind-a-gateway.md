@@ -114,6 +114,11 @@ not change. Paths below are under `packages/cezar/` unless noted.
   verifies by running the unpacked `hsq --version`, and atomically renames to
   `<data>/runtime/<version>/`. `hsq host update <id>` replaces a managed server with the main
   version (refusing while active tasks exist unless `--now`); unmanaged servers are never replaced.
+- An update never installs an older version (`hearsay-tools/squawk#6321`). The probe reads the version
+  in the host's `start_claim` before anything is installed, and the update refuses a version newer
+  than the main server's by full semantic version order, prerelease included, also with `--now`. A
+  version that is not semantic is not compared. `hsq host stop <id>` and then `hsq host start <id>`
+  stay the way to run an older version on purpose on a host that this main server started.
 
 ### 4. Start claim, pause record, and persistence-checked starts
 
@@ -137,6 +142,13 @@ not change. Paths below are under `packages/cezar/` unless noted.
   `hsq host start <id>` runs `hsq host-server resume`. Connected supervisors poll
   `hsq host-server status` every `30 s` (`10 s` SSH deadline) so a pause or stop from another
   cockpit or CLI takes effect within `40 s`.
+- The `paused_at` value is the identity of a pause record (`hearsay-tools/squawk#6321`).
+  `hsq host stop` always writes a new one. An update stops with `hsq host-server stop --for-update`,
+  which writes a record only when the starter has none and returns its `paused_at`, and resumes with
+  `hsq host-server resume --paused-at <value>`, which removes only that record. When a pause was
+  there before, or a user replaced the update's record, the update starts no server and ends
+  `paused`. An update that is interrupted after its stop leaves the host paused until
+  `hsq host start`.
 
 ### 5. Main-server in-memory host task index
 

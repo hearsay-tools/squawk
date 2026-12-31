@@ -67,6 +67,12 @@ hsq host update <id> [--now]                             # replace a managed ser
 hsq host remove <id>
 ```
 
+`hsq host update` keeps a pause: when you run `hsq host stop` before or during an update, the host
+stays paused. An update that is interrupted can leave the host paused too; `hsq host start <id>`
+starts it. The update refuses a host with a newer version, also with `--now`: update this server
+instead. To run this server's older version on such a host on purpose, run `hsq host stop <id>` and
+then `hsq host start <id>`. An older version may not open the tasks of a newer one.
+
 Adding, editing, or removing hosts from the cockpit requires `settingsAdmin`
 ([ADR 0055](adr/0055-grant-remote-settings-administration-from-the-host.md)). Remote servers run
 in hosted mode (`HSQ_REMOTE=1`), so their own settings stay read-only unless granted on that

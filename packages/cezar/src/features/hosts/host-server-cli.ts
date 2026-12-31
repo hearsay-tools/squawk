@@ -46,10 +46,11 @@ export const HOST_SERVER_CLI_USAGE = `usage:
                             adopt or start the remote hosted Squawk server
   hsq host-server status [--starter-id <id>] [--port <n>] [--json]
                             inspect the start claim, pause state, and live cockpit leases
-  hsq host-server stop --starter-id <id> [--grace-ms <n>] [--json]
+  hsq host-server stop --starter-id <id> [--grace-ms <n>] [--for-update] [--json]
                             record a pause for <id> and stop its managed server if live
-  hsq host-server resume --starter-id <id> [--json]
-                            remove the pause record for <id>
+                            (--for-update keeps a pause that is already recorded)
+  hsq host-server resume --starter-id <id> [--paused-at <value>] [--json]
+                            remove the pause record for <id> (with --paused-at, only that record)
   hsq host-server install-runtime --version <ver> --staged <dir> [--json]
                             verify and activate a staged remote runtime folder
   hsq host-server active-tasks --port <n> [--json]
@@ -113,6 +114,8 @@ function parseHostServerArgv(argv: string[]) {
     port: { type: 'string' },
     'timeout-ms': { type: 'string' },
     'grace-ms': { type: 'string' },
+    'for-update': { type: 'boolean', default: false },
+    'paused-at': { type: 'string' },
     version: { type: 'string' },
     staged: { type: 'string' },
   });
@@ -186,7 +189,7 @@ async function handleStop(
   const starterInstallId = requireStarterId(values['starter-id'], 'stop');
   const graceMs = parsePositiveInt(values['grace-ms'], '--grace-ms');
   const result = hostServerStopResultSchema.parse(
-    await stopHostServer(home, { starterInstallId, graceMs }, deps.ops),
+    await stopHostServer(home, { starterInstallId, graceMs, forUpdate: values['for-update'] }, deps.ops),
   );
   if (values.json) {
     io.stdout(JSON.stringify(result));
@@ -202,9 +205,11 @@ function handleResume(
   io: HostCliIo,
 ): number {
   const starterInstallId = requireStarterId(values['starter-id'], 'resume');
-  const result = hostServerResumeResultSchema.parse(resumeHostServerAction(home, starterInstallId));
+  const result = hostServerResumeResultSchema.parse(resumeHostServerAction(home, starterInstallId, values['paused-at']));
   if (values.json) {
     io.stdout(JSON.stringify(result));
+  } else if (result.paused) {
+    io.stdout(`still paused ${result.starterInstallId}: another pause was recorded`);
   } else {
     io.stdout(`resumed ${result.starterInstallId} (wasPaused=${String(result.wasPaused)})`);
   }

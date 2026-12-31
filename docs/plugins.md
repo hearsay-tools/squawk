@@ -1067,6 +1067,8 @@ These helpers are in `/plugin/feature`:
 - `componentAssets(import.meta.url)` gives the `entryPath` and `stylePath` of your components for
   `registerCockpitComponent`. A built plugin has `components.mjs`, and `components.css` when it has styles,
   beside its entry.
+- `parseSemVer(text)` reads a strict semantic version, or gives `undefined`. `compareSemVer(a, b)` orders two
+  parsed versions, with their prerelease parts: negative, zero or positive.
 
 `squawkCommand()` from `/plugin` gives the POSIX shell command that starts the running Squawk, with each
 part quoted. Use it in text for an agent, which can have no `hsq` on its `PATH`.

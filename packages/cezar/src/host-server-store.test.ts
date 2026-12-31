@@ -135,6 +135,41 @@ describe('host-server.db store (hearsay-tools/squawk#4539)', () => {
     });
   });
 
+  it('gives every pause of the user its own identity, also within one millisecond and after a resume', () => {
+    const deps = { isProcessLive: () => false, now: FIXED_NOW };
+    const first = pauseAndReadHostServerClaim(home, 'main-a', deps).pausedAt!;
+    const second = pauseAndReadHostServerClaim(home, 'main-a', deps).pausedAt!;
+    resumeHostServer(home, 'main-a');
+    const third = pauseAndReadHostServerClaim(home, 'main-a', deps).pausedAt!;
+    expect(new Set([first, second, third]).size).toBe(3);
+    for (const value of [first, second, third]) expect(new Date(value)).toEqual(FIXED_NOW());
+  });
+
+  it('an update writes a pause only when there is none, and removes only the one it wrote', () => {
+    const deps = { isProcessLive: () => false, now: FIXED_NOW };
+    const update = { keepExisting: true };
+
+    // No pause before: the update owns the record and removes it. Another starter's record stays.
+    pauseAndReadHostServerClaim(home, 'main-b', deps);
+    const own = pauseAndReadHostServerClaim(home, 'main-a', deps, update).pausedAt!;
+    expect(resumeHostServer(home, 'main-a', own)).toMatchObject({ paused: false, wasPaused: true });
+    expect(readHostServerState(home).pausedStarters).toEqual(['main-b']);
+
+    // The user already resumed: nothing to remove, and the host is not paused.
+    expect(resumeHostServer(home, 'main-a', own)).toMatchObject({ paused: false, wasPaused: false });
+
+    // A pause before the update: the update does not own it and does not change it.
+    const user = pauseAndReadHostServerClaim(home, 'main-a', deps).pausedAt!;
+    expect(pauseAndReadHostServerClaim(home, 'main-a', deps, update).pausedAt).toBeUndefined();
+    expect(resumeHostServer(home, 'main-a', user)).toMatchObject({ paused: false, wasPaused: true });
+
+    // A pause during the update replaces its record, so the update cannot remove it.
+    const replaced = pauseAndReadHostServerClaim(home, 'main-a', deps, update).pausedAt!;
+    pauseAndReadHostServerClaim(home, 'main-a', deps);
+    expect(resumeHostServer(home, 'main-a', replaced)).toMatchObject({ paused: true, wasPaused: true });
+    expect(readHostServerState(home, 'main-a').paused).toBe(true);
+  });
+
   it('refuses an unreadable or wrong-schema host-server.db with its path and never deletes it', () => {
     const dbPath = hostServerDbPath(home);
     mkdirSync(home.state, { recursive: true });
