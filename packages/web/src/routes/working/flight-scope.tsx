@@ -26,8 +26,13 @@ interface ScopeProps {
   onActivate: (keys: string[]) => void
 }
 
+function states({ needsYou, holding, wait }: DialTask) {
+  if (needsYou) return ['Needs you']
+  return holding ? ['Holding', wait] : ['Running']
+}
+
 const details = (task: DialTask) => [
-  stageName(task.stage), task.holding ? 'Holding' : 'Running', task.wait, task.output,
+  stageName(task.stage), ...states(task), task.output,
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,
 ].filter(Boolean).join(' · ')
 
@@ -58,10 +63,17 @@ function markLabel(members: DialTask[]) {
   return members.length > 1 ? `${members.length} tasks: ${names.join('; ')}` : names[0]!
 }
 
-function markState([first, ...others]: DialTask[]) {
+const needsYou = (members: DialTask[]) => members.some(task => task.needsYou)
+
+function markState(members: DialTask[]) {
+  if (needsYou(members)) return 'needs-you'
+  const [first, ...others] = members
   if (others.some(task => task.holding !== first!.holding || task.stage !== first!.stage)) return 'mixed'
   return first!.holding ? 'holding' : 'running'
 }
+
+/** An amber number is a count of tasks that need the user, never of the others joined with them. */
+const badgeCount = (members: DialTask[]) => members.filter(task => task.needsYou).length || members.length
 
 function position(mark: Mark): CSSProperties {
   return {
@@ -76,10 +88,13 @@ function offset(x: number, y: number): CSSProperties {
   return { insetInlineStart: `calc(50% + ${x}px)`, insetBlockStart: `calc(50% + ${y}px)` }
 }
 
+/** The code takes the colour of the mark. */
+const tone = (task: DialTask) => task.needsYou ? 'pending' : 'running'
+
 function GroupHint({ members }: Pick<Mark, 'members'>) {
   return <>
     <strong>{members.length} tasks</strong>
-    <ol>{members.slice(0, 5).map(task => <li key={task.key}><CodedTitle code={task.code} title={task.title} tone="running" /></li>)}</ol>
+    <ol>{members.slice(0, 5).map(task => <li key={task.key}><CodedTitle code={task.code} title={task.title} tone={tone(task)} /></li>)}</ol>
     {members.length > 5 && <div>and {members.length - 5} more</div>}
   </>
 }
@@ -87,7 +102,7 @@ function GroupHint({ members }: Pick<Mark, 'members'>) {
 function Hint({ mark, member }: { mark: Mark; member: DialTask }) {
   return <div role="tooltip" className="flight-hint" style={position(mark)} data-above={mark.y > 0}>
     {mark.members.length > 1 ? <GroupHint members={mark.members} /> : <>
-      <strong><CodedTitle code={member.code} title={member.title} tone="running" /></strong>
+      <strong><CodedTitle code={member.code} title={member.title} tone={tone(member)} /></strong>
       <div>{details(member)}</div>
     </>}
   </div>
@@ -122,7 +137,8 @@ export function FlightScope({ layout, hoveredKey, onHover, onActivate }: ScopePr
     return () => document.removeEventListener('keydown', dismiss)
   }, [active, dismissed])
 
-  return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial" style={{ width: layout.size }}>
+  return <div role="group" aria-label="Tasks in flight" className="flight-dial" data-slot="flight-dial"
+    data-needs-you={marks.some(mark => needsYou(mark.members))} style={{ width: layout.size }}>
     <DialFace size={layout.size} rings={layout.rings} />
     {marks.map(mark => {
       const { members } = mark
@@ -144,7 +160,7 @@ export function FlightScope({ layout, hoveredKey, onHover, onActivate }: ScopePr
         onClick={() => { setDismissed(true); onActivate(members.map(task => task.key)) }}
       >
         <span aria-hidden="true" className="flight-point">
-          {members.length > 1 && members.length}
+          {members.length > 1 && badgeCount(members)}
         </span>
         {time && <span data-slot="silent-time" aria-hidden="true" style={{
           ...offset(time.x - mark.x, time.y - mark.y), inlineSize: time.width,

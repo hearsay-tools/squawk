@@ -3,6 +3,7 @@ import type { DialTask } from './flight-scope'
 
 interface FlightLegendProps {
   slot: string
+  needsYou: number
   running: number
   holding: number
   /** The tasks on the dial. Empty while there is no dial. */
@@ -10,10 +11,14 @@ interface FlightLegendProps {
 }
 
 /** Names the marks of the dial. The silent time shows its sample only while a task has one. */
-export function FlightLegend({ slot, running, holding, tasks }: FlightLegendProps) {
+export function FlightLegend({ slot, needsYou, running, holding, tasks }: FlightLegendProps) {
   const [quietest] = tasks.filter(task => task.silent).sort((a, b) => a.order - b.order)
   return <div data-slot={slot} className="flight-legend">
     <dl>
+      {needsYou > 0 && <div data-state="needs-you">
+        <dt><span className="flight-legend-point" aria-hidden="true" />Needs you</dt>
+        <dd>{needsYou}</dd>
+      </div>}
       <div data-state="running">
         <dt><span className="flight-legend-point" aria-hidden="true" />Running</dt>
         <dd>{running}</dd>

@@ -68,13 +68,13 @@ function clear(point: Point, layout: ScopeLayout<unknown>, times: Rect[], placed
 }
 
 /** Worker points are decoration, placed only after joining and hit testing. They have a 2 px radius. */
-export function workerPoints(layout: ScopeLayout<{ key: string; workers: number }>, times: ReadonlyMap<string, Box> = new Map()) {
+export function workerPoints(layout: ScopeLayout<{ key: string; workers: number; needsYou: boolean }>, times: ReadonlyMap<string, Box> = new Map()) {
   const result = new Map<string, Point[]>()
   const placed: Point[] = []
   const taken = Array.from(times.values(), box => around(box, TIME.half))
   for (const mark of layout.marks) {
     const task = mark.members[0]!
-    if (mark.members.length !== 1 || !task.workers) continue
+    if (mark.members.length !== 1 || !task.workers || task.needsYou) continue
     const count = Math.min(3, task.workers)
     const beside = (point: Point) => {
       const distance = (other: Point) => Math.hypot(other.x - point.x, other.y - point.y)

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
 import { PlusIcon } from '@/components/design-icons'
 import { BoardPage, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
@@ -10,7 +10,7 @@ import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
 import { FlightLock } from './flight-lock'
 import { FlightList } from './flight-list'
 import { usePageWidth } from '@/lib/use-page-width'
-import { flightRows, type Flight } from './flight-model'
+import { flightRow, flightRows, type Flight } from './flight-model'
 import type { flightGroup } from './flight-group'
 import { flightLayout } from './flight-layout'
 import { FlightLegend } from './flight-legend'
@@ -28,6 +28,8 @@ interface FlightPageProps {
   data: ReturnType<typeof useFlightData>
   all: readonly Flight[]
   visible: readonly Flight[]
+  /** The tasks that need the user, after search and filters. Only the scope shows them. */
+  needsYou: readonly Flight[]
   unreadIds?: readonly string[] | undefined
   truncated?: readonly string[] | undefined
   unread: readonly string[]
@@ -125,7 +127,7 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   const grouped = group.members.size > 0
   const incomplete = waitingForPage(props) || props.unread.length > 0
   const { activity, snapshot } = data
-  const now = useServerNow(snapshot?.generatedAt, activity.dataUpdatedAt, all)
+  const now = useServerNow(snapshot?.generatedAt, activity.dataUpdatedAt, [...all, ...props.needsYou])
   const keys = new Set(visible.map(row => row.key))
   const ordered = flightRows(all, now)
   const rows = ordered.filter(row => keys.has(row.key))
@@ -152,16 +154,25 @@ function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
   const { group, data: { snapshot, dial } } = props
+  const navigate = useNavigate()
   if (selection.pin) return <aside className="flight-side" aria-label="Lock">
     <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
   </aside>
   if (!dial) return null
-  const layout = flightLayout(rows, now, 400)
+  const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
+  const layout = flightLayout(rows, needsYou.map(row => flightRow(row, now)), now, 400)
   const plotted = layout.marks.flatMap(mark => mark.members)
-  const holding = plotted.filter(task => task.holding).length
+  const others = plotted.filter(task => !task.needsYou)
+  const holding = others.filter(task => task.holding).length
+  function activate(keys: string[]) {
+    // A mark that needs the user names that task first. It can be absent from the list, so open it.
+    const decision = needsYou.find(row => row.key === keys[0])
+    if (decision) void navigate(scopeTo(decision.projectId, `/tasks/${encodeURIComponent(decision.run.id)}`))
+    else if (keys.length > 1) group.show(keys)
+    else selection.activate(keys)
+  }
   return <aside className="flight-side" aria-label="Scope">
-    <FlightScope layout={layout} hoveredKey={selection.hover} onHover={selection.setHover}
-      onActivate={members => members.length > 1 ? group.show(members) : selection.activate(members)} />
-    <FlightLegend slot="flight-legend" running={plotted.length - holding} holding={holding} tasks={plotted} />
+    <FlightScope layout={layout} hoveredKey={selection.hover} onHover={selection.setHover} onActivate={activate} />
+    <FlightLegend slot="flight-legend" needsYou={plotted.length - others.length} running={others.length - holding} holding={holding} tasks={plotted} />
   </aside>
 }

@@ -73,7 +73,7 @@ export const flightBoard = `
     const source = { data: { counts: { inMotion: count }, decisions: [] }, unread: false, incomplete: false, otherHosts: null }
     root.render(<MemoryRouter><QueryClientProvider client={client}><StationPageContext.Provider value={source}>
       <FlightPage group={{ members: new Set(), show: noop }} projectId={null} name="All projects" data={data} newTaskProject="parcel"
-        all={rows} visible={rows} unread={[]} pending={false} failed={false} retry={noop} clear={noop} filtered={false}>
+        all={rows} visible={rows} needsYou={[]} unread={[]} pending={false} failed={false} retry={noop} clear={noop} filtered={false}>
         <TaskControlStrip query="" onQueryChange={noop} searchPlaceholder="Search working tasks across projects…"
           searchLabel="Search working tasks across projects" origin="all" originCounts={{}} taskFilters={[]} onOriginChange={noop} />
       </FlightPage>

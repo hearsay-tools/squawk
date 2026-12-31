@@ -27,7 +27,7 @@ function Board({ ordered, rows, wide }: { ordered: FlightRow[]; rows: FlightRow[
   return <>
     <input aria-label="Search" />
     <FlightList rows={rows} total={ordered.length} selection={selection} />
-    {wide && !selection.pin && <FlightScope layout={flightLayout(rows, NOW, 400)}
+    {wide && !selection.pin && <FlightScope layout={flightLayout(rows, [], NOW, 400)}
       hoveredKey={selection.hover} onHover={selection.setHover} onActivate={selection.activate} />}
     <output>{selection.current?.key}</output>
   </>

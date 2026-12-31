@@ -140,6 +140,33 @@
   background: var(--contrast);
 }
 
+/* A square on its corner. Its diagonal is the size of the mark. */
+.flight-target[data-state='needs-you'] .flight-point {
+  position: relative;
+  isolation: isolate;
+  color: var(--action-foreground);
+  background: none;
+  overflow: visible;
+}
+
+.flight-target[data-state='needs-you'] .flight-point::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 14.65%;
+  rotate: 45deg;
+  border-radius: 1.5px;
+  background: var(--pending);
+  box-shadow: 0 0 0 1px var(--color-semantic-amber), 0 0 0 5px color-mix(in oklch, var(--pending) 30%, transparent);
+}
+
+/* While a task waits for the user, the other tasks step back. Hover and focus bring one forward. */
+.flight-dial[data-needs-you='true'] .flight-target:not([data-state='needs-you'], [data-highlighted='true'], :focus-visible) {
+  opacity: 0.35;
+}
+
+.flight-dial[data-needs-you='true'] .flight-sweep { opacity: 0.4; }
+
 .flight-target[data-highlighted='true'] {
   outline: 1px solid var(--foreground);
 }

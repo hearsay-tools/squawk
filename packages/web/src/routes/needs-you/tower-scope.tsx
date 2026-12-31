@@ -16,22 +16,23 @@ interface TowerScopeProps {
 
 export function TowerScope({ flight, workingTo, showLink }: TowerScopeProps) {
   const navigate = useNavigate()
-  const { running, holding, rows, now, dial } = flight
+  const { running, holding, rows, needsYou, now, dial } = flight
   function open(keys: string[]) {
-    if (keys.length > 1) {
+    const decision = needsYou.find(row => row.key === keys[0])
+    if (!decision && keys.length > 1) {
       const search = setFlightGroup(keys)(new URLSearchParams())
       void navigate({ pathname: workingTo, search: search.toString() }, { relative: 'path' })
       return
     }
-    const task = rows.find(row => row.key === keys[0])
+    const task = decision ?? rows.find(row => row.key === keys[0])
     if (task) void navigate(scopeTo(task.projectId, `/tasks/${encodeURIComponent(task.run.id)}`))
   }
-  const layout = dial ? flightLayout(rows, now, 304) : undefined
+  const layout = dial ? flightLayout(rows, needsYou, now, 304) : undefined
   return (
     <div className="tower-scope-figure">
       {layout && <FlightScope layout={layout} onActivate={open} />}
       <div className="flex flex-wrap items-center justify-center gap-x-4">
-        <FlightLegend slot="tower-scope-legend" running={running} holding={holding}
+        <FlightLegend slot="tower-scope-legend" needsYou={needsYou.length} running={running} holding={holding}
           tasks={layout?.marks.flatMap(mark => mark.members) ?? []} />
         {showLink ? <Link to={workingTo} relative="path" className="flex min-h-tap items-center gap-1 text-[13px] font-medium text-accent-text pointer-hover:underline active:underline">
           View In Flight <ArrowRightIcon aria-hidden className="size-4" />

@@ -69,14 +69,16 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 - **The distance is the stage.** Four rings go from the edge to the centre: Plan, Build, Verify, Land. A task moves inward as its stage advances, and outward when its stage goes back. The name of each ring stands on it at the bottom, and Land stands at the centre. The surface gets stronger toward the centre.
 - **No stage:** when a task has no stage, a dashed ring outside Plan holds it, with the name "No stage". Without such a task the ring and its name are absent, and the other rings keep their size.
 - **Running is a solid dot and holding a hollow one**, on the same ring. A legend under the dial, on Tower and In flight, names both marks with their counts.
+- **A task that needs the user is an amber diamond** on the ring of its stage, on Tower and In flight. It is on the scope also when it is not in flight; the list and the heading do not change. While there is a diamond, the other marks are at 35% opacity, except one with hover or focus. The legend starts with "Needs you" and its count. A task in flight that also needs the user is one diamond and counts only there. A diamond shows no silent time and no worker points. Search, filters and a group narrow the diamonds too. Tasks of other hosts have none.
+- **A click on a diamond opens the thread.** A diamond that joins with other marks becomes one larger diamond. Its number counts only the tasks that need the user, and its hint lists the tasks as in other groups. A click opens its first task that needs the user.
 - **Silent tasks:** a running task with no output for ten minutes or more shows that time in bold beside its dot, as in the list (§4). The legend explains it while the dial has such a task. If no side of the dot has room, the time stays in the hint only.
 - **The direction from the centre has no meaning.** It comes from the task address, so a task keeps its direction from Plan to Land. Tasks on one ring move aside only to keep a gap between them and from the name of the ring.
 - Use the local rows that have live data after search and filters. The order of the rows does not change the picture.
-- **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, or 44 px on a coarse pointer.
+- **Join visible overlaps**, not overlapping click areas. Dots are 10 px across and numbered groups 22 px. Diamonds are 14 px and 28 px from corner to corner. Repeat until no marks overlap. The click circles never overlap and never shrink below the visible marks. Their maximum diameter is 24 px, 28 px for a numbered diamond, or 44 px on a coarse pointer.
 - A dot names the code, task, stage, state, last output and, for a holding task, its wait. Show these on hover and focus too. Draw up to three worker points beside a dot only if all fit nearer to that dot than to any other mark and outside all other click circles.
 - A group filters the list to its members. Keep one `flight=project/run` parameter per member through reload and filter changes. The chip counts members still in flight, not search matches. Wait for the list and live data before giving a number or reporting no matches. The chip clears the group even if no member remains. **Clear filters** clears the group and search together.
-- Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
-- With no live data the scope is not drawn. Tower keeps the legend with its two counts, Running and Holding.
+- Tower uses the same scope at 304 px instead of 400 px. A dot opens its thread. A group without a diamond opens In flight with the same project scope and the group filter. There is no cap on tasks and no +K link.
+- With no live data the scope is not drawn. Tower keeps the legend with its counts.
 - With reduced motion nothing sweeps or slides.
 
 ### 4. The list
@@ -107,7 +109,7 @@ The table, the join and the clock of [shell spec §10](2026-12-18-four-stations-
 
 ### 6. Selection and keys
 
-- A click on a row or its dot selects it, reveals the row and moves the focus to it. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
+- A click on a row or its dot (not a diamond, §3) selects it, reveals the row and moves the focus to it. A click on its title opens the thread. Hover marks the row and its dot, and selects nothing.
 - `↑` `↓` and `J` `K` select the next and the previous row; `Enter` opens the thread. They stop at either end and skip the tasks of other hosts, which `Tab` reaches (§4).
 - With no selection a move key goes on from the row with the focus. With no such row, or when the selected task has left, it starts at the first visible local row. If filters hide a selection, move from its place in the full order to the next or previous visible local row.
 - The arrow keys and `Enter` work while the focus is in the list. On a button or a link, `Enter` does what that control does.
