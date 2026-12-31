@@ -1,4 +1,5 @@
-import { hostedRepoHandle, isCurrentProjectForge, projectForgeKey, type ProjectForgeResolver } from './project-forge.ts';
+import { configuredRepoHandle, hostedRepoHandle, isCurrentProjectForge, projectForgeKey, type ProjectForgeResolver } from './project-forge.ts';
+import { REPOSITORY_NOT_READ } from '../runs/run-references.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
 const MAX_ACTIVE = 4;
@@ -6,7 +7,8 @@ const LOOKUP_TIMEOUT_MS = 5_000;
 const RETRY_AFTER_MS = 60_000;
 
 type Entry = {
-  handle?: RepoHandle;
+  /** Undefined until the remote is read; null when no forge can confirm the project's name. */
+  handle?: RepoHandle | null;
   retryAt: number;
   pending: boolean;
   controller?: AbortController | undefined;
@@ -32,18 +34,19 @@ export class ColdRepoHandles {
     }
   }
 
-  get(root: string): RepoHandle | undefined {
+  /** The names known now, as a live store has them: the remote's own until the forge confirms them. */
+  get(root: string): RepoHandle | null {
     let entry = this.entries.get(root);
     if (!entry) {
       entry = { retryAt: 0, pending: false };
       this.entries.set(root, entry);
     }
-    if (!entry.handle && !entry.pending && Date.now() >= entry.retryAt) {
+    if ((!entry.handle || entry.handle.unconfirmed) && !entry.pending && Date.now() >= entry.retryAt) {
       entry.pending = true;
       this.queue.set(root, entry);
       this.drain();
     }
-    return entry.handle;
+    return entry.handle === undefined ? REPOSITORY_NOT_READ : entry.handle;
   }
 
   private drain(): void {
@@ -58,9 +61,11 @@ export class ColdRepoHandles {
   }
 
   /** The forge's repository of a root; null when no forge serves it or the forge cannot say. */
-  private async resolveRepository(root: string, signal: AbortSignal): Promise<RepoHandle | null> {
+  private async resolveRepository(root: string, entry: Entry, signal: AbortSignal): Promise<RepoHandle | null> {
     const projectForge = await this.projectForge(root);
+    if (signal.aborted) return null;
     const resolve = projectForge?.client.resolveRepository;
+    entry.handle = projectForge && resolve ? configuredRepoHandle(projectForge) : null;
     if (!projectForge || !resolve) return null;
     const key = projectForgeKey(projectForge);
     const handle = await resolve.call(projectForge.client, signal);
@@ -80,7 +85,7 @@ export class ColdRepoHandles {
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
     try {
-      const handle = await Promise.race([this.resolveRepository(root, controller.signal), aborted]);
+      const handle = await Promise.race([this.resolveRepository(root, entry, controller.signal), aborted]);
       if (!controller.signal.aborted && this.entries.get(root) === entry && handle) {
         entry.handle = handle;
       }

@@ -104,6 +104,10 @@ export interface CachedForgeClientOptions {
 /** Local to the server: a joined read must be dated when its shared read started, not
  * when a second caller joined or its response arrived. */
 const flightStarts = new WeakMap<FlightRecord, number>();
+const DATED_METHODS: ReadonlySet<string> = new Set(['checks', 'list']);
+/** When the read behind the last stored list of each context began: a page mostly polls the stored
+ *  list, and its `syncedAt` is the end of that read. */
+const listStarts = new WeakMap<ForgeCacheCoordinator, Map<string, { syncedAt: number; startedAt: number }>>();
 
 async function datedRead<T>(read: () => Promise<T>) {
   let sync: ForgeSyncState | undefined;
@@ -471,6 +475,11 @@ export class CachedForgeClient implements ForgeProjectClient {
     notifyActiveForgeSyncObserver(sync, startedAt);
   }
 
+  private storedStart(spec: Pick<CachedReadSpec<unknown>, 'method'>, { contextKey, syncedAt }: ForgeCacheEntry): number | undefined {
+    const last = spec.method === 'list' ? listStarts.get(this.coordinator)?.get(contextKey) : undefined;
+    return last?.syncedAt === syncedAt ? last.startedAt : undefined;
+  }
+
   private readStoredPayload<T>(
     key: ForgeCacheKey,
     access: { persistOnDisk: boolean },
@@ -506,7 +515,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (!this.swr) {
       if (now - stored.entry.syncedAt < spec.freshTtlMs) {
         spec.onPayloadObserved?.(ctx.key, stored.payload);
-        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(stored.entry.syncedAt) });
+        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(stored.entry.syncedAt) }, this.storedStart(spec, stored.entry));
         return stored.payload;
       }
       return this.runForegroundFetch(key, access, ctx, spec, undefined);
@@ -547,7 +556,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     }
 
     if (stored.entry.lastError === null && now - stored.entry.syncedAt < SWR_COOLDOWN_MS) {
-      this.emitForegroundSync({ status: 'fresh', syncedAt });
+      this.emitForegroundSync({ status: 'fresh', syncedAt }, this.storedStart(spec, stored.entry));
       return stored.payload;
     }
 
@@ -590,7 +599,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       }
     })();
     flight = this.coordinator.registerFlight(key, ctx.persistOnDisk, promise);
-    if (spec.method === 'checks') flightStarts.set(flight, this.now());
+    if (DATED_METHODS.has(spec.method)) flightStarts.set(flight, this.now());
     return flight;
   }
 
@@ -611,6 +620,11 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (spec.isPersistable(value)) {
       spec.beforePersist?.(ctx.key, value);
       this.coordinator.store.set(key, { payloadJson: JSON.stringify(value), syncedAt: now }, access);
+      const startedAt = flightStarts.get(flight);
+      if (spec.method === 'list' && startedAt !== undefined) {
+        const starts = listStarts.get(this.coordinator) ?? new Map<string, { syncedAt: number; startedAt: number }>();
+        listStarts.set(this.coordinator, starts.set(ctx.key, { syncedAt: now, startedAt }));
+      }
       this.coordinator.clearFailure(key, ctx.persistOnDisk);
       this.coordinator.markContextActive(ctx.key);
       spec.onPayloadObserved?.(ctx.key, value);

@@ -19,7 +19,7 @@ const RETRY_DELAYS_MS = [1_000, 5_000] as const;
  * Both project contexts and headless runs own an abort signal: shutdown cancels a pending
  * timer or gh process, and late results cannot repair a store whose ownership has ended.
  * The remote's own name counts from the first answer about it (hearsay-tools/squawk#6283): when
- * the forge cannot confirm it, it stays the only name. A project without a remote is unscoped.
+ * the forge cannot confirm it, it stays the only name. A project no forge can name is unscoped.
  * Successful discovery uses setRepoHandle's existing repair and reference-ownership rules.
  */
 export function armRepoHandle(store: RunRepoHandle, repoRoot: string, resolveForge: ResolveRepoForge, signal?: AbortSignal): void {

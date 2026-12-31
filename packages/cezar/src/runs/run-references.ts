@@ -29,6 +29,7 @@ const MAX_PR_CANDIDATES = 8;
 export const REPOSITORY_NOT_READ: RepoHandle = Object.freeze({ host: '', owner: '', name: '', unconfirmed: true as const });
 
 export type ReferenceKind = 'pr' | 'issue';
+type PendingReference = { url: string; seeded?: true | undefined; unread?: true | undefined };
 const URL_PATTERN = { pr: PR_URL_RE, issue: ISSUE_URL_RE } as const;
 const URL_FIELD = { pr: 'referencedPullRequestUrl', issue: 'referencedIssueUrl' } as const;
 
@@ -42,26 +43,26 @@ export function isReferenceUrl(kind: ReferenceKind, url: string): boolean {
  * or a proven name of the project's repository names it. `pending`: it is on the project's host
  * under another name, which can be a name of the same repository that is not proven yet, so the
  * record keeps it privately. `none`: it is on another host. Without a scope the project has no
- * known repository, and every winner shows, but a pending one still needs proof.
+ * known repository, and every winner shows, but one a known repository left pending still needs proof.
  */
-function placeReference(url: string, task: string, current: { shown?: string | undefined; pending?: string | undefined }, scope: RepoHandle | null | undefined): 'shown' | 'pending' | 'none' {
-  if (!scope) return url === current.pending && !promptNamesRepo(url, task) ? 'pending' : 'shown';
+function placeReference(url: string, task: string, current: { shown?: string | undefined; pending?: PendingReference | undefined }, scope: RepoHandle | null | undefined): 'shown' | 'pending' | 'none' {
+  if (!scope) return url === current.pending?.url && !current.pending.unread && !promptNamesRepo(url, task) ? 'pending' : 'shown';
   if (isRepoScopedRef(url, task, scope)) return 'shown';
-  // Only a confirmed name withdraws a link the task already shows.
-  if (scope.unconfirmed && url === current.shown) return 'shown';
-  return scope === REPOSITORY_NOT_READ || isOnRepoHost(url, scope) ? 'pending' : 'none';
+  // Until the remote is read nobody knows whether a forge can prove a name at all, so what shows stays.
+  if (scope === REPOSITORY_NOT_READ) return url === current.shown ? 'shown' : 'pending';
+  return isOnRepoHost(url, scope) ? 'pending' : 'none';
 }
 
 /** The shown and the pending URL of `kind` once `winner` is its resolution. */
 function placedReference(run: RunRecord, kind: ReferenceKind, winner: string | undefined, scope: RepoHandle | null | undefined): { shown?: string; pending?: string } {
   if (winner === undefined) return {};
   const shown = run[URL_FIELD[kind]];
-  const place = placeReference(winner, run.task, { shown, pending: shown === winner ? undefined : run.pendingReferences?.[kind]?.url }, scope);
+  const place = placeReference(winner, run.task, { shown, pending: shown === winner ? undefined : run.pendingReferences?.[kind] }, scope);
   return place === 'none' ? {} : { [place]: winner };
 }
 
 /** Replaced, never changed in place: a snapshot of the record shares the old object. */
-function setPendingReference(run: RunRecord, kind: ReferenceKind, value: { url: string; seeded?: true | undefined } | undefined): void {
+function setPendingReference(run: RunRecord, kind: ReferenceKind, value: PendingReference | undefined): void {
   const next: NonNullable<RunRecord['pendingReferences']> = { ...run.pendingReferences };
   if (value) next[kind] = value;
   else delete next[kind];
@@ -72,7 +73,7 @@ function setPendingReference(run: RunRecord, kind: ReferenceKind, value: { url: 
 /** The issue number has another owner now, so a confirmed link must not write it. */
 export function disownPendingIssueNumber(run: RunRecord): void {
   const pending = run.pendingReferences?.issue;
-  if (pending?.seeded) setPendingReference(run, 'issue', { url: pending.url });
+  if (pending?.seeded) setPendingReference(run, 'issue', { ...pending, seeded: undefined });
 }
 
 /** Take back the issue number reference discovery seeded. A pending link keeps the right to it. */
@@ -81,7 +82,7 @@ export function withdrawSeededIssueNumber(run: RunRecord): boolean {
   delete run.issueNumber;
   delete run.referencedIssueNumberSeeded;
   const pending = run.pendingReferences?.issue;
-  if (pending) setPendingReference(run, 'issue', { url: pending.url, seeded: true });
+  if (pending) setPendingReference(run, 'issue', { ...pending, seeded: true });
   return true;
 }
 
@@ -100,19 +101,28 @@ export function seedIssueNumber(run: RunRecord): boolean {
 export function applyReference(run: RunRecord, kind: ReferenceKind, winner: string | undefined, scope: RepoHandle | null | undefined): boolean {
   const field = URL_FIELD[kind];
   const shown = run[field];
-  const pending: { url: string; seeded?: true | undefined } | undefined = run.pendingReferences?.[kind];
+  const pending: PendingReference | undefined = run.pendingReferences?.[kind];
   const next = placedReference(run, kind, winner, scope);
   if (shown === undefined) delete run[field];
-  if (shown === next.shown && pending?.url === next.pending) return false;
+  const unread = scope === REPOSITORY_NOT_READ || undefined;
+  if (shown === next.shown && pending?.url === next.pending && (!pending?.unread || unread)) return false;
   if (next.shown === undefined) delete run[field];
   else run[field] = next.shown;
-  if (pending?.url !== next.pending) setPendingReference(run, kind, next.pending === undefined ? undefined : { url: next.pending });
-  if (kind === 'issue') {
-    // A prompt that names the repository shows the link; only a name of the project's own seeds its number.
-    if (pending?.seeded && next.shown === pending.url && scope && isOwnRepoUrl(pending.url, scope)) seedIssueNumber(run);
-    else if (shown !== undefined && next.pending === shown) withdrawSeededIssueNumber(run);
-  }
+  setPendingReference(run, kind, next.pending === undefined ? undefined : {
+    ...(pending?.url === next.pending && pending.seeded ? { seeded: true } : {}), url: next.pending, ...(unread ? { unread } : {}),
+  });
+  if (kind === 'issue') moveSeededNumber(run, { shown, pending }, next, scope);
   return true;
+}
+
+/** Move the issue number with the link that seeded it. A prompt that names the repository shows a
+ *  link; only a name of the project's own seeds its number. */
+function moveSeededNumber(
+  run: RunRecord, before: { shown: string | undefined; pending: PendingReference | undefined }, next: { shown?: string; pending?: string }, scope: RepoHandle | null | undefined,
+): void {
+  const { shown, pending } = before;
+  if (pending?.seeded && next.shown === pending.url && (scope ? isOwnRepoUrl(pending.url, scope) : pending.unread)) seedIssueNumber(run);
+  else if (shown !== undefined && next.pending === shown) withdrawSeededIssueNumber(run);
 }
 
 /** The PR this task is about, before the repository veto. */
@@ -266,11 +276,18 @@ export function lostPrReference(run: RunRecord): boolean {
     run.markerRefs?.pr !== undefined && referencedPrDeclaration(run) === undefined;
 }
 
-/** Whether a stored summary names a referenced PR or issue, or a declared PR, outside `handle`'s
- *  repository: a row `rescopeRun` may change once the handle is confirmed (`mayRescopeRow`). */
+/** Whether `handle` revokes the URL of a declared PR. That loses the URL, and the remote's name
+ *  alone disproves only another host. */
+function revokesDeclaredUrl(url: string, handle: RepoHandle): boolean {
+  return !isOwnRepoUrl(url, handle) && (!handle.unconfirmed || !isOnRepoHost(url, handle));
+}
+
+/** Whether a stored summary names a referenced PR or issue, or a declared PR, that `handle` does not
+ *  prove: a row `rescopeRun` may change (`mayRescopeRow`). */
 export function namesForeignReference(summary: Pick<RunRecord, 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'>, handle: RepoHandle): boolean {
-  const declared = (summary.pullRequests ?? []).filter((entry) => entry.source === 'declared').map((entry) => entry.url);
-  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl, ...declared].some((url) => url !== undefined && !isOwnRepoUrl(url, handle));
+  if (handle === REPOSITORY_NOT_READ) return false;
+  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl].some((url) => url !== undefined && !isOwnRepoUrl(url, handle)) ||
+    (summary.pullRequests ?? []).some(({ source, url }) => source === 'declared' && url !== undefined && revokesDeclaredUrl(url, handle));
 }
 
 /** The pending links of a record, as its stored summary lists them (`encodeRunRow`). */
@@ -296,13 +313,21 @@ export function repoScopeStamp(handle: RepoHandle, revision: number): string {
   return `v2 ${repoScopeKey(handle)}@${revision}`;
 }
 
+/** Each start checks a row for the remote's name and then for the confirmed one: two stamps. */
+export function repoScopeMetaKey(handle: RepoHandle, id: string): string {
+  return `${handle.unconfirmed ? 'remote-scope' : 'repo-scope'}:${id}`;
+}
+
 /** Whether `rescopeRun` may change what a stored row shows: `handle` proves one of its pending links,
- *  or a confirmed handle meets a shown one it does not prove, and no stamp says that was checked. */
+ *  or does not prove a shown one, and no stamp says that was checked. Without a handle, a pending
+ *  link may be one that only waited for the remote. */
 export function mayRescopeRow(
-  row: { summary: string; revision: number }, summary: Parameters<typeof namesForeignReference>[0], handle: RepoHandle, stamp: () => string | undefined,
+  row: { summary: string; revision: number }, summary: Parameters<typeof namesForeignReference>[0], handle: RepoHandle | null, stamp: () => string | undefined,
 ): boolean {
-  return pendingReferenceUrls(row.summary).some((url) => isOwnRepoUrl(url, handle)) ||
-    (!handle.unconfirmed && namesForeignReference(summary, handle) && stamp() !== repoScopeStamp(handle, row.revision));
+  const pending = pendingReferenceUrls(row.summary);
+  if (!handle) return pending.length > 0;
+  return pending.some((url) => isOwnRepoUrl(url, handle)) ||
+    (namesForeignReference(summary, handle) && stamp() !== repoScopeStamp(handle, row.revision));
 }
 
 /** A marker that names another number than the pending link superseded it. */
@@ -319,9 +344,9 @@ function supersededByMarker(run: RunRecord, kind: ReferenceKind, url: string): b
  */
 export function rescopeRun(run: RunRecord, handle?: RepoHandle | null): boolean {
   let changed = false;
-  if (handle && !handle.unconfirmed && run.pullRequests) {
+  if (handle && handle !== REPOSITORY_NOT_READ && run.pullRequests) {
     const entries = run.pullRequests.map(entry => {
-      if (entry.source !== 'declared' || !entry.url || isRepoScopedRef(entry.url, run.task, handle)) return entry;
+      if (entry.source !== 'declared' || !entry.url || !revokesDeclaredUrl(entry.url, handle) || promptNamesRepo(entry.url, run.task)) return entry;
       // Revoke an uncorroborated URL, preserving the accepted declaration and its order.
       return { number: entry.number, source: entry.source };
     });
@@ -393,7 +418,7 @@ export function trackReferencedIssues(
     else if (prev) numberChanged = withdrawSeededIssueNumber(run);
     // The number waits with its link: a confirmed name may seed it, as this event would have.
     else if (pending && !pending.seeded && run.issueNumber === undefined) {
-      setPendingReference(run, 'issue', { url: pending.url, seeded: true });
+      setPendingReference(run, 'issue', { ...pending, seeded: true });
       numberChanged = true;
     }
   }

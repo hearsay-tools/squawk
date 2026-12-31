@@ -46,10 +46,11 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   squawkCode: z.string().optional().catch(undefined),
   /** Links on the project's host that no proven name of its repository names yet
    *  (hearsay-tools/squawk#6283). Private to the store: no API, event or summary carries them.
-   *  `seeded`: the link may write `issueNumber` once a name proves it. */
+   *  `seeded`: the link may write `issueNumber` once a name proves it. `unread`: found before the
+   *  project's remote was read, so a project that turns out to be unscoped shows it. */
   pendingReferences: z.object({
-    pr: z.object({ url: pendingUrlSchema('pr') }).optional().catch(undefined),
-    issue: z.object({ url: pendingUrlSchema('issue'), seeded: z.literal(true).optional().catch(undefined) }).optional().catch(undefined),
+    pr: z.object({ url: pendingUrlSchema('pr'), unread: z.literal(true).optional().catch(undefined) }).optional().catch(undefined),
+    issue: z.object({ url: pendingUrlSchema('issue'), seeded: z.literal(true).optional().catch(undefined), unread: z.literal(true).optional().catch(undefined) }).optional().catch(undefined),
   }).optional().catch(undefined),
   delegation: storedDelegationStateSchema,
   lastWaitsError: contractRunRecordSchema.shape.lastWaitsError.catch(undefined),

@@ -4,7 +4,7 @@
  * the checkout. Every server caller that talks to a forge for one project goes through here.
  */
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
-import { forgeForRemote, parseRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeProjectLogin, type ForgeRemote, type ProjectLogins } from '../core/forge-registry.ts';
+import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeProjectLogin, type ForgeRemote, type ProjectLogins } from '../core/forge-registry.ts';
 import { projectLogins } from '../core/project-forge-login.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 import type { Home } from '../home/home.ts';
@@ -78,7 +78,7 @@ export function hostedRepoHandle({ remote }: Pick<ProjectForge, 'remote'>, { own
 }
 
 /** The remote's own name, which no forge confirmed. */
-function remoteRepoHandle(remote: ForgeRemote): RepoHandle {
+export function configuredRepoHandle({ remote }: Pick<ProjectForge, 'remote'>): RepoHandle {
   return { ...hostedRepoHandle({ remote }, { owner: remote.owner, name: remote.repo }), unconfirmed: true };
 }
 
@@ -95,20 +95,16 @@ export async function isCurrentProjectForge(resolve: ProjectForgeResolver, repoR
 }
 
 /** The repository discovery of a project, for `armRepoHandle`: the remote's own name, and the
- *  forge's answer when it can give one. Null without a remote that names a repository. */
+ *  forge's answer. Null when no forge can ever confirm a name: the project has no remote, or its Git
+ *  server or forge has no such support. A lookup that fails is not that. */
 export async function projectRepositoryDiscovery(
   resolve: ProjectForgeResolver, repoRoot: string,
-): Promise<{ remote: RepoHandle; discoverRepository?(signal?: AbortSignal): Promise<RepoHandleDiscovery & { handle?: RepoHandle }> } | null> {
+): Promise<{ remote: RepoHandle; discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery & { handle?: RepoHandle }> } | null> {
   const projectForge = await resolve(repoRoot);
-  if (!projectForge) {
-    const remote = parseRemote(await projectRemote(repoRoot) ?? '');
-    return remote && { remote: remoteRepoHandle(remote) };
-  }
-  const remote = remoteRepoHandle(projectForge.remote);
-  const discover = projectForge.client.discoverRepository;
-  if (!discover) return { remote };
+  const discover = projectForge?.client.discoverRepository;
+  if (!projectForge || !discover) return null;
   return {
-    remote,
+    remote: configuredRepoHandle(projectForge),
     discoverRepository: async (signal) => {
       const key = projectForgeKey(projectForge);
       const result = await discover.call(projectForge.client, signal);

@@ -65,10 +65,15 @@ export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor>
   return Object.keys(cardUis).length > 0 ? cardUis : undefined;
 }
 
-/** A record as any reader outside the store may see it: without its pending links. */
+/** A record as any reader outside the store may see it: without its pending links, which the
+ *  candidate lists hold too. */
 export function publicRun(run: RunRecord): Omit<RunRecord, 'pendingReferences'> {
-  const { pendingReferences: _private, ...rest } = run;
-  return rest;
+  const { pendingReferences: pending, ...rest } = run;
+  if (!pending) return rest;
+  const { referencedPrCandidates, referencedIssueCandidates, ...others } = rest;
+  const prs = referencedPrCandidates?.filter((url) => url !== pending.pr?.url);
+  const issues = referencedIssueCandidates?.filter((url) => url !== pending.issue?.url);
+  return { ...others, ...(prs?.length ? { referencedPrCandidates: prs } : {}), ...(issues?.length ? { referencedIssueCandidates: issues } : {}) };
 }
 
 export function withCardUis(

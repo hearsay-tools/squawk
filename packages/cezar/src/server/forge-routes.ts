@@ -84,23 +84,24 @@ async function degradeRateLimit<T>(read: () => Promise<T>, onRateLimit: (err: Fo
   }
 }
 
-type ListedRepository = { available: boolean; repo?: string | undefined; sync?: ForgeSyncState | undefined };
-
 /** A fresh list names the repository as the forge does now, which can be newer than what the store
- *  learned when it opened (hearsay-tools/squawk#6283). The list is answered whatever happens here. */
-async function readListedRepository<T extends ListedRepository>(
-  resolve: ProjectForgeResolver, { root, store }: Pick<ProjectContext, 'root' | 'store'>, forge: ProjectForge, read: () => Promise<T>,
-): Promise<T> {
-  const startedAt = Date.now();
+ *  learned when it opened (hearsay-tools/squawk#6283). It counts from the start of its read, so a
+ *  list without a known start tells nothing. Nor does the list of a forge that cannot confirm a
+ *  repository, whose projects are unscoped. The list is answered whatever happens here. */
+async function readListedRepository<T extends { available: boolean; repo?: string | undefined }>(
+  resolve: ProjectForgeResolver, { root, store }: Pick<ProjectContext, 'root' | 'store'>, forge: ProjectForge, signal: AbortSignal, read: () => Promise<T>,
+): Promise<T & { sync?: ForgeSyncState | undefined }> {
+  const askedAt = Date.now();
   let key: string | undefined;
   try { key = projectForgeKey(forge); } catch { /* The read itself reports an unreadable login. */ }
-  const list = await read();
-  const [, owner, name] = /^([\w.-]+)\/([\w.-]+)$/.exec(list.repo ?? '') ?? [];
-  if (key === undefined || !list.available || !owner || !name || (list.sync && list.sync.status !== 'fresh')) return list;
+  const { value, sync, startedAt } = await observeForgeSync(read);
+  const list = sync ? { ...value, sync } : value;
+  const readAt = sync ? startedAt : askedAt;
+  const [, owner, name] = /^([\w.-]+)\/([\w.-]+)$/.exec(value.repo ?? '') ?? [];
+  if (!forge.client.discoverRepository || key === undefined || readAt === undefined || !value.available || !owner || !name || (sync && sync.status !== 'fresh')) return list;
   try {
-    const syncedAt = Date.parse(list.sync?.syncedAt ?? '');
-    if (await isCurrentProjectForge(resolve, root, key)) {
-      store.repoScope.confirmRepoHandle(hostedRepoHandle(forge, { owner, name }), Number.isNaN(syncedAt) ? startedAt : syncedAt);
+    if (await isCurrentProjectForge(resolve, root, key) && !signal.aborted) {
+      store.repoScope.confirmRepoHandle(hostedRepoHandle(forge, { owner, name }), readAt);
     }
   } catch { /* The next fresh list tries again. */ }
   return list;
@@ -135,7 +136,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge?.client.list) return c.json({ available: false, reason: missingForgeAbility(forge, 'list issues and pull requests'), issues: [], prs: [] });
         const query = c.req.valid('query');
         const limit = Number.parseInt(query.limit ?? '', 10);
-        return c.json(await readListedRepository(projectForge, c.get('project'), forge, () => readWithSync(() => degradeRateLimit(
+        return c.json(await readListedRepository(projectForge, c.get('project'), forge, c.req.raw.signal, () => degradeRateLimit(
           () => forge.client.list!({
             refresh: query.refresh === '1',
             limit: Number.isFinite(limit) ? limit : 30,
@@ -145,7 +146,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
             prsDone: query.prsDone === '1',
           }),
           (err) => ({ available: false, reason: err.message, issues: [], prs: [] }),
-        ))));
+        )));
       },
     )
     .get('/github/comments/:kind/:number', queryZodValidator(refreshQuery), async (c) => {

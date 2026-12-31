@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubData } from '@open-mercato/cezar-contract/github';
 import type { ForgeProjectLogin } from '../core/forge-registry.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -22,6 +22,7 @@ import { withCardUis } from './task-projections.ts';
 
 const manager = { isActive: () => false, claimForPublish: () => () => {}, finishBlockedReason: () => undefined, editTask: () => true } as unknown as RunManager;
 const found = 'https://git.example.com/acme/new/pull/9';
+const foundIssue = 'https://github.com/acme/new/issues/7';
 
 /** `acme/old`, the checkout's origin, was renamed to `acme/new`. */
 describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283)', () => {
@@ -32,6 +33,7 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
   let remote: { host: string; owner: string; repo: string };
   let login: ForgeProjectLogin | undefined;
   let projectForge: ProjectForgeResolver;
+  let supported: boolean;
   let list: () => Promise<GithubData>;
 
   beforeEach(() => {
@@ -41,8 +43,9 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
     remote = { host: 'git.example.com', owner: 'acme', repo: 'old' };
     login = undefined;
     list = async () => ({ available: true, repo: 'acme/new', issues: [], prs: [] });
-    const forge = fakeForge({ client: { list: () => list() } });
-    projectForge = async (root) => openedForge(forge, root, remote, login);
+    supported = true;
+    const forge = () => fakeForge({ client: { list: () => list(), ...(supported ? { discoverRepository: async () => ({ status: 'unknown' as const }) } : {}) } });
+    projectForge = async (root) => openedForge(forge(), root, remote, login);
     app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', projectForge });
     store.repoScope.setRepoHandle({ ...remote, name: 'old', unconfirmed: true }, 1);
     ({ id } = store.createRun({ title: 't', workflow: 'w', task: 'research', steps: [] }));
@@ -69,13 +72,16 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
     expect(shown()).toBeUndefined();
   });
 
-  it.each<[string, ForgeSyncState, boolean]>([
-    ['stale', { status: 'stale' }, false],
-    ['still refreshing', { status: 'refreshing' }, false],
-    ['older than what the store knows', { status: 'fresh', syncedAt: '1970-01-01T00:00:00.000Z' }, false],
-    ['fresh', { status: 'fresh', syncedAt: '2026-12-01T00:00:00.000Z' }, true],
-  ])('reads a cached list that is %s by its age', async (_name, sync, proves) => {
-    list = async () => { notifyActiveForgeSyncObserver(sync); return { available: true, repo: 'acme/new', issues: [], prs: [] }; };
+  // The store learned the remote's name from a read that began at 1. Every list here ended long after.
+  const ended = '2026-12-01T00:00:00.000Z';
+  it.each<[string, ForgeSyncState, number | undefined, boolean]>([
+    ['stale', { status: 'stale', syncedAt: ended }, 5, false],
+    ['still refreshing', { status: 'refreshing', syncedAt: ended }, 5, false],
+    ['older than what the store knows', { status: 'fresh', syncedAt: ended }, 0, false],
+    ['without a known start', { status: 'fresh', syncedAt: ended }, undefined, false],
+    ['fresh', { status: 'fresh', syncedAt: ended }, 5, true],
+  ])('reads a cached list that is %s by the start of its read', async (_name, sync, startedAt, proves) => {
+    list = async () => { notifyActiveForgeSyncObserver(sync, startedAt); return { available: true, repo: 'acme/new', issues: [], prs: [] }; };
     const routes = new Hono<{ Variables: { project: ProjectContext } }>()
       .use(async (c, next) => { c.set('project', { root: dir, store } as ProjectContext); await next(); })
       .route('/', createForgeRoutes({ projectForge }));
@@ -93,12 +99,53 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
     expect(shown()).toBeUndefined();
   });
 
-  it('answers a list that ends after the store closed', async () => {
-    list = async () => { store.close(); return { available: true, repo: 'acme/new', issues: [], prs: [] }; };
+  it('dates a stored list that a page polls by the start of its read', async () => {
     expect(await listed()).toBe(200);
+    const learned = vi.spyOn(store.repoScope, 'confirmRepoHandle');
+    const before = Date.now();
+    list = async () => { throw new Error('a poll reads the stored list'); };
+    expect(await listed()).toBe(200);
+    expect(learned).toHaveBeenCalledOnce();
+    expect(learned.mock.calls[0]![1]).toBeLessThanOrEqual(before);
   });
 
-  it('sends no private field on any route or event', async () => {
+  it('keeps a newer answer over an overlapping list that began before it and ended after it', async () => {
+    list = async () => {
+      store.repoScope.setRepoHandle({ ...remote, name: 'old' }, Date.now() + 1);
+      return { available: true, repo: 'acme/new', issues: [], prs: [] };
+    };
+    expect(await listed()).toBe(200);
+    expect(store.repoScope.repoHandle).toEqual({ ...remote, name: 'old' });
+    expect(shown()).toBeUndefined();
+  });
+
+  it('leaves a project unscoped when its forge cannot confirm a repository', async () => {
+    supported = false;
+    store.repoScope.setRepoHandle(null);
+    expect(await listed()).toBe(200);
+    expect(store.repoScope.repoHandle).toBeNull();
+    expect(shown()).toBeUndefined();
+  });
+
+  it.each(['closed', 'aborted'])('changes nothing when the read ends after the request or store is %s', async (end) => {
+    const controller = new AbortController();
+    const scope = store.repoScope.referenceScope;
+    list = async () => {
+      if (end === 'closed') store.close(); else controller.abort();
+      return { available: true, repo: 'acme/new', issues: [], prs: [] };
+    };
+    const learned = vi.spyOn(store.persistence, 'touch');
+    await Promise.resolve(apiRequest(app, '/api/v1/github', { signal: controller.signal })).catch(() => undefined);
+    expect(store.repoScope.referenceScope).toBe(scope);
+    expect(learned).not.toHaveBeenCalled();
+  });
+
+  it.each([['pull request', undefined, found], ['issue', 'github.com', foundIssue]])('sends no private %s link on any route or event', async (_name, host, link) => {
+    if (host) {
+      store.repoScope.setRepoHandle({ owner: 'acme', name: 'old', unconfirmed: true }, 2);
+      ({ id } = store.createRun({ title: 'i', workflow: 'w', task: 'research', steps: [] }));
+      store.eventLog.appendEvent(id, { type: 'result', result: link });
+    }
     expect(store.getRun(id)?.pendingReferences).toBeDefined();
     const request = (method: string, path: string, body?: unknown) => apiRequest(app, `/api/v1/${path}`, {
       method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
@@ -110,9 +157,11 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
       const response = await request(method, path, body);
       const text = await response.text();
       expect({ path, status: response.status, names: text.includes(id) }).toEqual({ path, status: 200, names: true });
-      expect({ path, leaks: text.includes('pendingReferences') }).toEqual({ path, leaks: false });
+      expect({ path, leaks: text.includes('pendingReferences') || text.includes(link) }).toEqual({ path, leaks: false });
     }
-    expect(withCardUis(store.getRun(id)!, store)).not.toHaveProperty('pendingReferences');
+    expect(JSON.stringify(withCardUis(store.getRun(id)!, store))).not.toMatch(/pendingReferences|acme\/new/);
+    // What the agent wrote stays in its transcript.
+    expect(JSON.stringify(store.eventLog.readEvents(id))).toContain(link);
     const frames: string[] = [];
     const feed = createWorkspaceRunFeed({
       bootStore: store, contexts: { ids: () => [], peek: () => undefined, onContextBuilt: () => () => {} },
@@ -122,6 +171,6 @@ describe('a renamed repository behind the cockpit API (hearsay-tools/squawk#6283
     store.updateRun(id, { title: 'again' });
     for (const stop of stops) stop();
     expect(frames).toHaveLength(2);
-    expect(frames.join()).not.toContain('pendingReferences');
+    expect(frames.join()).not.toMatch(/pendingReferences|acme\/new/);
   });
 });

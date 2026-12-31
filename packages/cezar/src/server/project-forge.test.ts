@@ -42,11 +42,11 @@ describe('liveProjectForgeResolver', () => {
     expect(await resolveProjectForge(unborn('https://git.example.com/acme/empty.git'))).toBeNull();
   });
 
-  it('names the repository by its remote when no forge can, and nothing without a remote', async () => {
+  it('leaves a project unscoped without a remote or on an unsupported Git server, not on GitHub', async () => {
     const discover = (remote?: string) => projectRepositoryDiscovery(resolveProjectForge, unborn(remote));
-    expect(await discover('https://git.example.com:8443/acme/empty.git'))
-      .toEqual({ remote: { host: 'git.example.com:8443', owner: 'acme', name: 'empty', unconfirmed: true } });
+    expect(await discover('https://git.example.com:8443/acme/empty.git')).toBeNull();
     expect(await discover()).toBeNull();
+    expect((await discover('https://github.com/acme/empty.git'))?.remote).toEqual({ owner: 'acme', name: 'empty', unconfirmed: true });
   });
 });
 

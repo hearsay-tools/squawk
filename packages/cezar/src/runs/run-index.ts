@@ -11,7 +11,7 @@ import { decodeRunRecord, parseRunRecords, type RunRecord } from './run-decode.t
 import type { RepoHandle } from './store.ts';
 import { LOAD_REPAIR_SQL } from './store-open.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
-import { mayRescopeRow, pendingReferenceUrls, rescopeRun } from './run-references.ts';
+import { mayRescopeRow, pendingReferenceUrls, repoScopeMetaKey, rescopeRun } from './run-references.ts';
 import { isOwnRepoUrl } from './task-refs.ts';
 import { matchesRunSearch, searchTokens, sqlPrefilterTokens } from '@open-mercato/cezar-contract/run-search';
 
@@ -178,7 +178,7 @@ function projectRows(db: RunDatabase, rows: readonly RunSummaryRow[], dataDir: s
   ).map((key) => key.id));
   const decode = rows.map((row, i) => {
     const summary = summaries[i];
-    return summary === undefined || repaired.has(row.id) || (!!handle && mayRescopeRow(row, summary, handle, () => db.getMeta(`repo-scope:${row.id}`)));
+    return summary === undefined || repaired.has(row.id) || (!!handle && mayRescopeRow(row, summary, handle, () => db.getMeta(repoScopeMetaKey(handle, row.id))));
   });
   const records = new Map(db.getMany(rows.filter((_, i) => decode[i]).map((row) => row.id)).map((row) => [row.id, decodeRunRecord(row.data)]));
   const runs: RunSummary[] = [];

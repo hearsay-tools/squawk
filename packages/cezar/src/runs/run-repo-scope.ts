@@ -13,13 +13,17 @@ import type { RunClaimsTopic } from './run-claims-topic.ts';
 import type { RunColdReadsTopic } from './run-cold-reads.ts';
 import type { RunDatabase, RunRow } from './run-database.ts';
 import type { RunPersistenceTopic } from './run-persistence.ts';
-import { isOriginatingIssueCurrent, isPrReferenceCurrent, mayRescopeRow, pendingReferenceUrls, pendingUrlsOf, REPOSITORY_NOT_READ, repoScopeStamp, rescopeRun } from './run-references.ts';
+import { isOriginatingIssueCurrent, isPrReferenceCurrent, mayRescopeRow, pendingReferenceUrls, pendingUrlsOf, REPOSITORY_NOT_READ, repoScopeMetaKey, repoScopeStamp, rescopeRun } from './run-references.ts';
 import { parseStoredSummary } from './run-summary-page.ts';
 import { saveHealMeta } from './store-open.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 import { repoScopeKey } from './task-refs.ts';
 
-const HAS_PENDING_REFERENCE = "json_extract(summary, '$.pendingReferences') IS NOT NULL";
+/** Rows with a link or a declared pull request that a scope may move. */
+const PENDING_RULE = "json_extract(summary, '$.pendingReferences') IS NOT NULL";
+const RESCOPABLE_SQL = guardedJsonSql(`${REFERENCED_RUN_RULE.sql} OR json_extract(summary, '$.pullRequests') IS NOT NULL OR ${PENDING_RULE}`, 0);
+/** Rows a project without a known repository may move: only a link that waited for that answer. */
+const PENDING_SQL = guardedJsonSql(PENDING_RULE, 0);
 
 /** Whether both handles were read through the same configured remote. */
 function sameRemote(a: RepoHandle, b: RepoHandle): boolean {
@@ -68,14 +72,15 @@ export class RunRepoScopeTopic implements RunRepoHandle {
 
   /**
    * Set discovered repository identity without blocking boot. Recompute conclusions from retained
-   * evidence, including cold records; null retains unknown-handle behavior. The remote's name alone
-   * never replaces the names a forge confirmed for that remote.
+   * evidence, including cold records; null shows only the links that waited for the remote. The remote's name alone
+   * never replaces the names a forge confirmed for that remote. Of two answers whose reads began
+   * together the first stands, unless it was the remote's name alone.
    */
-  setRepoHandle(handle: RepoHandle | null, readAt = Date.now()): void {
-    if (readAt < this.readAt || (handle?.unconfirmed && this.repoHandle && sameRemote(handle, this.repoHandle))) return;
+  setRepoHandle(handle: RepoHandle | null, readAt = Math.max(Date.now(), this.readAt + 1)): void {
+    if (!this.db || readAt < this.readAt || (readAt === this.readAt && !this.referenceScope?.unconfirmed)) return;
+    if (handle?.unconfirmed && this.repoHandle && sameRemote(handle, this.repoHandle)) return;
     this.readAt = readAt;
     this.referenceScope = handle;
-    if (!handle || !this.db) return; // nothing to prove against, or nothing left to repair
     const stored = this.rowsToRescope(this.db, handle);
     const verified: Record<string, string> = {};
     // `touch` per healed run: the cockpit is already live when the handle lands, so a corrected
@@ -89,32 +94,32 @@ export class RunRepoScopeTopic implements RunRepoHandle {
   }
 
   /** The rows of runs nobody holds that `handle` may rescope. */
-  private rowsToRescope(db: RunDatabase, handle: RepoHandle): RunRow[] {
-    const keys = db.listKeysWhere(guardedJsonSql(handle.unconfirmed ? HAS_PENDING_REFERENCE
-      : `${REFERENCED_RUN_RULE.sql} OR json_extract(summary, '$.pullRequests') IS NOT NULL OR ${HAS_PENDING_REFERENCE}`, 0));
+  private rowsToRescope(db: RunDatabase, handle: RepoHandle | null): RunRow[] {
+    const keys = db.listKeysWhere(handle ? RESCOPABLE_SQL : PENDING_SQL);
     const summaries = db.getSummaries(keys.filter(({ id }) => !this.held.has(id) && !this.deleted.has(id)).map(({ id }) => id));
     const needDecode = summaries.filter((row) => {
       const summary = parseStoredSummary(row.summary);
-      return !summary || mayRescopeRow(row, summary, handle, () => db.getMeta(`repo-scope:${row.id}`));
+      return !summary || mayRescopeRow(row, summary, handle, () => handle ? db.getMeta(repoScopeMetaKey(handle, row.id)) : undefined);
     });
     return db.getMany(needDecode.map(({ id }) => id));
   }
 
-  private rescopeHeld(handle: RepoHandle, verified: Record<string, string>): boolean {
+  private rescopeHeld(handle: RepoHandle | null, verified: Record<string, string>): boolean {
     let healed = false;
     for (const run of [...this.held.values()]) {
+      if (!handle && !run.pendingReferences) continue;
       const before = snapshotRun(run);
       if (rescopeRun(run, handle)) {
         this.persistence.touch(run, before);
         healed = true;
-      } else if (!handle.unconfirmed) {
+      } else if (handle && !handle.unconfirmed) {
         this.stampHeldVerification(run, handle, verified);
       }
     }
     return healed;
   }
 
-  private rescopeStored(db: RunDatabase, stored: readonly RunRow[], handle: RepoHandle, verified: Record<string, string>): boolean {
+  private rescopeStored(db: RunDatabase, stored: readonly RunRow[], handle: RepoHandle | null, verified: Record<string, string>): boolean {
     let healed = false;
     // Only rows this store may write: another process's runs heal when their owner arms its handle.
     const writable = this.claims.claimFamilies(stored.map(rowFamily));
@@ -125,7 +130,7 @@ export class RunRepoScopeTopic implements RunRepoHandle {
       // `decodeCold` already scoped it with the handle just armed; write it when that changed it.
       if (!run) continue;
       if (!this.storedScopeDiffers(row, run)) {
-        if (!handle.unconfirmed && !db.familyHasFallback(rowFamily(row))) verified[`repo-scope:${row.id}`] = repoScopeStamp(handle, row.revision);
+        if (handle && !db.familyHasFallback(rowFamily(row))) verified[repoScopeMetaKey(handle, row.id)] = repoScopeStamp(handle, row.revision);
         continue;
       }
       this.holdDecoded(run);

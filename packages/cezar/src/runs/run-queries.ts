@@ -433,15 +433,19 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     const url = `https://github.com/${repo}/issues/${number}`.toLowerCase();
     const matches = (run: RunRecord) => {
       if (run.archived) return false;
-      const urls = [run.referencedIssueUrl, ...(run.referencedIssueCandidates ?? []),
-        ...(run.automation?.event.startsWith('issue.') ? [run.automation.githubUrl] : []),
-        ...[...run.task.matchAll(new RegExp(ISSUE_URL_RE.source, 'gi'))].map((match) => match[0])]
+      const ofIssue = (values: readonly (string | undefined)[]) => values
         .filter((value): value is string => value !== undefined)
         .map((value) => value.replace(/\/+$/, '').toLowerCase())
         .filter((value) => value.endsWith(`/issues/${number}`));
+      const given = ofIssue([...(run.automation?.event.startsWith('issue.') ? [run.automation.githubUrl] : []),
+        ...[...run.task.matchAll(new RegExp(ISSUE_URL_RE.source, 'gi'))].map((match) => match[0])]);
+      const discovered = ofIssue([run.referencedIssueUrl, ...(run.referencedIssueCandidates ?? [])]);
+      // A link no name proves yet is not this task's issue, but it still contradicts a bare marker.
+      const [pending] = ofIssue([run.pendingReferences?.issue?.url]);
       // The legacy issueNumber is display-only and cannot establish repository identity.
       // Explicit task markers remain project-scoped unless a qualified URL contradicts them.
-      return urls.includes(url) || (urls.length === 0 && run.markerRefs?.issue === number);
+      return given.includes(url) || (discovered.includes(url) && url !== pending) ||
+        (given.length === 0 && discovered.length === 0 && pending === undefined && run.markerRefs?.issue === number);
     };
     for (const run of this.held.values()) if (matches(run)) return run.id;
     // Secondary references are record-only: query them in SQLite rather than hydrating every
