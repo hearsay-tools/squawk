@@ -16,9 +16,11 @@ import {
   type HostProjectsFile,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { ProjectListEntry } from '@hearsay-tools/squawk/plugin/contract/projects';
-import { defined } from '../../core/defined.ts';
 
 export const SAVED_HOST_PROJECTS_FILE = 'host-projects.json';
+
+/** What `git` on the host answers about a project, late when it is slow (`detailsPending`). */
+const PROJECT_DETAILS = ['branch', 'forge', 'repoUrl', 'repoIdentity'] as const;
 
 /** The home's `<state>` folder, which holds the file. */
 interface StateHome {
@@ -63,8 +65,8 @@ export function withSavedDetails(projects: ProjectListEntry[], saved: readonly P
     const last = saved.find(({ id, root }) => id === project.id && root === project.root);
     if (last?.status !== 'ok' || last.detailsPending) return project;
     const { detailsPending: _pending, ...listed } = project;
-    const { branch, forge, repoUrl, repoIdentity } = last;
-    return { ...defined({ branch, forge, repoUrl, repoIdentity }), ...listed };
+    const details = PROJECT_DETAILS.flatMap((key) => (last[key] === undefined ? [] : [[key, last[key]] as const]));
+    return { ...Object.fromEntries(details), ...listed };
   });
 }
 
