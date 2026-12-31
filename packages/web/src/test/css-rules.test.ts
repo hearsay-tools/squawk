@@ -49,7 +49,8 @@ describe('cssRules', () => {
     const rules = cssRules(readFileSync(path.join(import.meta.dirname, '../styles/index.css'), 'utf8'))
     const inside = (at: string) => rules.some((rule) => rule.at.includes(at))
     expect(inside('@layer base')).toBe(true)
-    expect(inside('@media (prefers-reduced-motion: reduce)')).toBe(true)
+    expect(inside('@media (width < 48rem), (any-pointer: coarse)')).toBe(true)
+    expect(rules.some((rule) => rule.selector === '.selection-row')).toBe(true)
   })
 })
 
