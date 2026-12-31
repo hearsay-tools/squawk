@@ -424,7 +424,7 @@ it('shows the centered 304px radar, ignores parallel limits, updates live withou
   expect(metrics.text).toContain('View In Flight')
   expect(metrics.text).toContain('We’ll notify you when a task needs your attention.')
   expectLegend(6, 1)
-  expect(metrics.firstAriaLabel).toMatch(/^Radar task 08\d\d · \w+ · Running/)
+  expect(metrics.firstAriaLabel).toMatch(/^(08\d\d) Radar task \1 · \w+ · Running/)
   expect(metrics.sweepAnimation).not.toBe('none')
 
   // Verify reduced motion stops the sweep animation
@@ -454,12 +454,12 @@ it('shows the centered 304px radar, ignores parallel limits, updates live withou
   const liveAdded = toRunSummary(radarTaskRecord(99, { squawkCode: '0899', title: 'Live started task', titleSummary: 'Live started task' }))
   browser.evaluate(`window.__pushRunSummary(${JSON.stringify(liveAdded)})`)
   browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"]').length === 5`)
-  expect(browser.count('[data-slot=flight-mark][aria-label^="Live started task"]')).toBe(1)
+  expect(browser.count('[data-slot=flight-mark][aria-label^="0899 Live started task"]')).toBe(1)
   expect(browser.evaluate(`window.__noReloadToken`)).toBe('alive')
 
   // Click the 0801 dot link to open its task
   const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
-    const link = document.querySelector('[data-slot="flight-mark"][aria-label^="Radar task 0801"]');
+    const link = document.querySelector('[data-slot="flight-mark"][aria-label^="0801 Radar task 0801"]');
     if (!link) return null;
     const box = link.getBoundingClientRect();
     const x = box.left + box.width / 2, y = box.top + box.height / 2;
