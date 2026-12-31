@@ -64,10 +64,15 @@ const AGENTS = randomUUID()
 /** A worktree on its own branch with three commits and an uncommitted file: Commits, Files and
  *  Changes have content, and Commit is offered (hearsay-tools/squawk#4729). */
 const GIT = randomUUID()
-const EVIDENCE = randomUUID()
+function decision() {
+  const cardId = randomUUID()
+  const item = `[data-card-id="${cardId}"]`
+  return { id: randomUUID(), cardId, item, changed: `${item} a[href*="step-2.ts"]` }
+}
+const evidence = decision()
+const toAnswer = decision()
 const MERGE = randomUUID()
 const APPROVE = randomUUID()
-const CHECK = randomUUID()
 /** Five linked items: PRs 128, 124 and 7 inline, PR 9 and issue 142 in the `+N` menu. */
 const ITEMS = randomUUID()
 const PR = 128
@@ -134,21 +139,24 @@ beforeAll(async () => {
   const source = join(root, 'side-pane-report.html')
   writeFileSync(source, '<!doctype html><title>Side pane report</title><main><h1>Side pane report</h1><p>Report body</p></main>')
   publication = publish(source, WALK)
-  const report = publish(source, EVIDENCE)
+  const decisions = [evidence, toAnswer].map(({ id, cardId }) => run(id, {
+    worktreePath: gitWorktree, branch: `cez/${GIT.slice(0, 8)}`, baseBranch: 'main',
+    runner: 'claude', status: RUN_STATUS.done, steps: [
+      { id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: randomUUID() },
+    ],
+    cards: [{
+      id: cardId, createdByRunId: id, title: 'Verify the walk', kind: 'manual', authority: 'supervisor', blocking: false,
+      notify: 'while-open', phase: cardPhaseSchema.enum.open, createdAt: CREATED, updatedAt: CREATED, payload: {},
+      context: `Compare [Step two](src/step-2.ts) with [the readme](README.md) and ${publish(source, id).markdown}`,
+    }],
+  }))
   writeFileSync(source, '<!doctype html><title>Linked items report</title><main><h1>Linked items report</h1></main>')
   itemsReport = publish(source, ITEMS)
   rmSync(source)
 
   const worktree = { ...served, worktreePath: project }
-  const continuation = { runner: 'claude', status: RUN_STATUS.done, steps: [
-    { id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: randomUUID() },
-  ] }
   seedRuns(project, [
-    run(EVIDENCE, { ...continuation, worktreePath: gitWorktree, branch: `cez/${GIT.slice(0, 8)}`, baseBranch: 'main', cards: [{
-      id: CHECK, createdByRunId: EVIDENCE, title: 'Verify the walk', kind: 'manual', authority: 'supervisor', blocking: false,
-      notify: 'while-open', phase: cardPhaseSchema.enum.open, createdAt: CREATED, updatedAt: CREATED, payload: {},
-      context: `Compare [Step two](src/step-2.ts) with [the readme](README.md) and ${report.markdown}`,
-    }] }),
+    ...decisions,
     run(MERGE, { ...worktree, status: RUN_STATUS.done, prNumber: PR, cards: [{
       id: APPROVE, createdByRunId: MERGE, title: 'Merge the walk', kind: 'merge_pr', authority: 'operator', blocking: false,
       notify: 'while-open', phase: cardPhaseSchema.enum.open, createdAt: CREATED, updatedAt: CREATED,
@@ -171,10 +179,11 @@ beforeAll(async () => {
     }),
   ])
   seedTranscript(join(project, '.ai/squawk/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
-  for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT, EVIDENCE, MERGE]) {
+  const decisionIds = decisions.map(task => task.id)
+  for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT, ...decisionIds, MERGE]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
     // A transcript taller than the pane, so Session has a scroll position to keep.
-    if (id === EVIDENCE) lines.push(...Array.from({ length: 800 }, (_, n) => `Entry ${n} of the paged session.`))
+    if (decisionIds.includes(id)) lines.push(...Array.from({ length: 800 }, (_, n) => `Entry ${n} of the paged session.`))
     if (id === ITEMS) lines.push(...Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long session.`))
     seedTranscript(join(project, '.ai/squawk/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
       seq: n + 1, ts: CREATED, type: 'item.completed', item: { kind: 'message', id: `${id}-message-${n}`, role: 'assistant', text },
@@ -945,23 +954,22 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
   })
 })
 
-const item = `[data-card-id="${CHECK}"]`
-const changed = `${item} a[href*="step-2.ts"]`
-const readme = `${item} a[href*="README.md"]`
-const published = `${item} a[href*="artifact="]`
+const { id: EVIDENCE, changed } = evidence
+const readme = `${evidence.item} a[href*="README.md"]`
+const published = `${evidence.item} a[href*="artifact="]`
 const fileHeader = '[data-slot="diff-file"][data-path="src/step-2.ts"] [data-slot="diff-file-header"]'
 const untouched = { pane: null, tab: 'overview' }
 function focused(selector: string) {
   expect(browser.waitForValue(`document.activeElement?.matches('${selector}')`)).toBe(true)
 }
-function visit() {
-  open(EVIDENCE, 1440, { tab: 'overview' })
-  browser.click(changed)
-  expectPage({ path: path(EVIDENCE, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: untouched })
+function visit(task = evidence) {
+  open(task.id, 1440, { tab: 'overview' })
+  browser.click(task.changed)
+  expectPage({ path: path(task.id, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: untouched })
   focused(fileHeader)
 }
-function closed() {
-  expectPage({ path: path(EVIDENCE), current: ['session'], main: 'session', side: null, switch: 'false', saved: untouched })
+function closed(task = evidence) {
+  expectPage({ path: path(task.id), current: ['session'], main: 'session', side: null, switch: 'false', saved: untouched })
 }
 
 describe('links in a decision', () => {
@@ -1095,7 +1103,8 @@ describe('links in a decision', () => {
   })
 
   it('shows the card with the file, then the last answer closes the visit even in a paged session', () => {
-    visit()
+    visit(toAnswer)
+    const { item } = toAnswer
     const submit = `[data-slot="thread-dock"] ${item} [data-action="card-submit"]`
     browser.recordLayout('decision with changed file', { decision: submit, file: fileHeader })
     // Click can scroll its target. Check all three boxes together before it does.
@@ -1107,7 +1116,7 @@ describe('links in a decision', () => {
         && node.contains(document.elementFromPoint(left + width / 2, top + height / 2))
     })`)).toBe(true)
     browser.click(submit)
-    closed()
+    closed(toAnswer)
     focused(COMPOSER)
     expect(browser.waitForValue(`document.querySelectorAll('${item}').length`, count => count === 0)).toBe(0)
   })
