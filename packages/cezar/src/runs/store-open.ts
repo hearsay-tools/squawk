@@ -3,7 +3,6 @@
  * between busy open attempts, the one-time import of a legacy `runs.json`, and the SQL that picks
  * the rows open repairs. `open` and `openOnce` stay on `RunStore` as its constructors.
  */
-import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
 import { join } from 'node:path';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { assertNoLegacyCockpit, assertNoLegacyWriter, backUpLegacyIndex, LEGACY_INDEX_FILE, readLegacyIndex } from './legacy-index.ts';
@@ -79,8 +78,7 @@ export const LEGACY_REFERENCE_HEAL_SQL = guardedJsonSql(
 /**
  * The rows whose stored summary reading their record can change, as SQL over `runs`: the rows
  * `open` decodes to normalize (the `live` column it loads by, then `LEGACY_REFERENCE_HEAL_SQL`).
- * With a repository handle, a row whose summary `namesForeignReference` is one too, as
- * `setRepoHandle` reads it. The cold reader (run-index.ts) decodes exactly these rows and serves
+ * With a repository handle, a row `mayRescopeRow` picks is one too, as `setRepoHandle` reads it. The cold reader (run-index.ts) decodes exactly these rows and serves
  * every other stored summary, so the two read paths cannot disagree about which rows to read.
  * `AUTOMATION_ORIGIN_HEAL_SQL` is left out on purpose: no cross-project view reads
  * `automationId`, and asking it scans `data`.
@@ -117,14 +115,4 @@ export const SUMMARY_FIELD_HEALS = [
 export function saveHealMeta(db: RunDatabase, meta: Record<string, string>): void {
   if (Object.keys(meta).length === 0) return;
   try { db.transaction({ upserts: [], deletes: [], meta }); } catch { /* Retry verification on the next read. */ }
-}
-
-/**
- * A repository identity, its host and the row revision all invalidate a scope verification. `v2`
- * marks host-aware corroboration (hearsay-tools/squawk#4472): a stamp written under the older rule
- * no longer matches, so each such row is verified once again. A handle without `host` names
- * `github.com`.
- */
-export function repoScopeStamp(handle: { owner: string; name: string; host?: string }, revision: number): string {
-  return `v2 ${(handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase()}/${handle.owner.toLowerCase()}/${handle.name.toLowerCase()}@${revision}`;
 }

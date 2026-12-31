@@ -1,4 +1,4 @@
-import { hostedRepoHandle, type ProjectForgeResolver } from './project-forge.ts';
+import { hostedRepoHandle, isCurrentProjectForge, projectForgeKey, type ProjectForgeResolver } from './project-forge.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
 const MAX_ACTIVE = 4;
@@ -62,8 +62,9 @@ export class ColdRepoHandles {
     const projectForge = await this.projectForge(root);
     const resolve = projectForge?.client.resolveRepository;
     if (!projectForge || !resolve) return null;
+    const key = projectForgeKey(projectForge);
     const handle = await resolve.call(projectForge.client, signal);
-    return handle && hostedRepoHandle(projectForge, handle);
+    return handle && await isCurrentProjectForge(this.projectForge, root, key) ? hostedRepoHandle(projectForge, handle) : null;
   }
 
   private async discover(root: string, entry: Entry): Promise<void> {

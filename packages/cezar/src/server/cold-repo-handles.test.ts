@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
-const projectForge = githubProjectForge((client, { repoRoot }) => ({ ...client, resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(repoRoot, signal) }));
+const projectForge = githubProjectForge((client, { repoRoot }) => ({ ...client, resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(repoRoot, signal) }), { host: 'github.com', owner: 'local', repo: 'repo' });
 import { ColdRepoHandles } from './cold-repo-handles.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
@@ -113,7 +113,7 @@ describe('bounded cold repository discovery', () => {
     expect(cache.get('/repo-0')).toBeUndefined();
     finish[4]!({ owner: 'new', name: 'repo' });
     await settle();
-    expect(cache.get('/repo-0')).toEqual({ owner: 'new', name: 'repo' });
+    expect(cache.get('/repo-0')).toEqual({ owner: 'new', name: 'repo', remote: { owner: 'local', name: 'repo' } });
     cache.retainRoots(new Set());
     expect(cache.get('/repo-0')).toBeUndefined(); // successful entries are forgotten too
     cache.retainRoots(new Set());

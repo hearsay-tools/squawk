@@ -15,16 +15,25 @@ export function repositoryWebRoot(handle: { host?: string | undefined; owner: st
   return `https://${handle.host ?? DEFAULT_PULL_REQUEST_HOST}/${handle.owner}/${handle.name}`;
 }
 
-/** Stable, immutable union. Numeric declarations belong to the project only when it is known. */
+/** The web root of each name a handle proves for its repository, the current one first. */
+export function repositoryWebRoots(handle: { host?: string | undefined; owner: string; name: string; remote?: { owner: string; name: string } }): string[] {
+  return [handle, ...(handle.remote ? [{ host: handle.host, ...handle.remote }] : [])].map(repositoryWebRoot);
+}
+
+/** Stable, immutable union. Numeric declarations belong to the project only when it is known.
+ *  `repoBase` lists every name of a renamed project: they are one repository. */
 export function mergePullRequests(
   current: readonly RunPullRequest[] | undefined,
   incoming: readonly RunPullRequest[],
-  repoBase?: string,
+  repoBase?: string | readonly string[],
 ): RunPullRequest[] {
-  const own = repoBase ? repository(repoBase) : undefined;
+  const names = (typeof repoBase === 'string' ? [repoBase] : repoBase ?? []).map(repository);
+  const own = names[0];
   const result: RunPullRequest[] = [];
-  const identity = (entry: RunPullRequest) =>
-    `${entry.url ? repository(entry.url) : own ?? 'unscoped'}:${entry.number}`;
+  const identity = (entry: RunPullRequest) => {
+    const named = entry.url ? repository(entry.url) : undefined;
+    return `${named === undefined || names.includes(named) ? own ?? 'unscoped' : named}:${entry.number}`;
+  };
   for (const entry of [...(current ?? []), ...incoming]) {
     const index = result.findIndex((previous) => identity(previous) === identity(entry));
     if (index < 0) result.push({ ...entry });

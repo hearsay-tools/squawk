@@ -36,12 +36,12 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
 import { redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
-import { mergePullRequests, repositoryWebRoot } from './pull-requests.ts';
+import { mergePullRequests, repositoryWebRoots } from './pull-requests.ts';
 import { closeCards, stripDeliveryPending, type CardExit } from './card-exits.ts';
 import { applyExit, type RunExitId } from './run-exits.ts';
 import {
-  ISSUE_URL_RE, PR_URL_RE, refUrlNumber, referencedPrDeclaration, rescopeRun, resolveIssueReference, resolveReferencedRef,
-  setReferencedIssueUrl, trackReferencedIssues, trackReferencedPrs,
+  applyReference, disownPendingIssueNumber, ISSUE_URL_RE, PR_URL_RE, refUrlNumber, rescopeRun, resolveIssueCandidate, resolvePrCandidate,
+  seedIssueNumber, trackReferencedIssues, trackReferencedPrs, withdrawSeededIssueNumber,
 } from './run-references.ts';
 import type { RepoHandle, RunRecord, StepState } from './store.ts';
 
@@ -67,6 +67,8 @@ interface CommitHooks {
 interface UpdateHooks {
   redact(text: string): string;
   repoHandle?: RepoHandle | null | undefined;
+  /** The same, with the names no forge confirmed (`RunRepoScopeTopic.referenceScope`). */
+  referenceScope?: RepoHandle | null | undefined;
   /** Restore the run's plain transcript. */
   restore(): void;
   /** The debounced archive: the transcript form, the archive fields, then the save. */
@@ -120,7 +122,11 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
   // The row that creates a run sets its policy for good (ADR 0090).
   rule('execution-policy', UPDATES, ({ patch }) => { if (hasOwn(patch, 'executionPolicy')) throw new Error('The execution policy of a task cannot change.'); }),
   // A patched issue number is its writer's, no longer the number reference resolution seeded.
-  rule('issue-seed', UPDATES, ({ run, patch }) => { if (hasOwn(patch, 'issueNumber')) delete run.referencedIssueNumberSeeded; }),
+  rule('issue-seed', UPDATES, ({ run, patch }) => {
+    if (!hasOwn(patch, 'issueNumber')) return;
+    delete run.referencedIssueNumberSeeded;
+    disownPendingIssueNumber(run);
+  }),
   rule('pull-requests', UPDATES, ({ run, patch, hooks }) => {
     if (patch.pullRequestUrl === undefined) return;
     stagePullRequests(run, [run.pullRequestUrl, patch.pullRequestUrl].flatMap((url) => {
@@ -187,7 +193,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
   rule('completion-actions', ['commit'], prepareCompletionActions,
     'Only a commit creates an action, because the action and its archive must be durable: updateRun routes an opted-in Done and option changes to a commit (hearsay-tools/cezarion#2324). The debounced save only retires one (retire-completion-action).'),
   // Both update saves resolve an edited task alike (hearsay-tools/cezarion#2323).
-  rule('task-references', UPDATES, ({ run, patch, hooks }) => { if (patch.task !== undefined) resolveEditedTaskRefs(run, hooks.repoHandle); }),
+  rule('task-references', UPDATES, ({ run, patch, hooks }) => { if (patch.task !== undefined) resolveEditedTaskRefs(run, hooks.referenceScope); }),
   rule('archive-fields', ['durableUpdate'], (write) => {
     if (write.archived !== undefined) write.exit = stageArchiveFields(write.run, write.archived, new Date().toISOString()) ?? write.exit;
   }, 'The durable save sets the archive fields on its copy, and its commit queues the transcript compression. The debounced save archives through archive-or-touch.'),
@@ -196,7 +202,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     else hooks.touch(run);
   }, 'The debounced save archives the held record with its transcript form, then saves it; without an archive flag it only saves. The durable save archives through archive-fields and saves in its commit.'),
   rule('merge-pull-requests', ['pullRequests'], (write) => {
-    const next = mergePullRequests(write.run.pullRequests, write.entries, write.handle ? repositoryWebRoot(write.handle) : undefined);
+    const next = mergePullRequests(write.run.pullRequests, write.entries, write.handle ? repositoryWebRoots(write.handle) : undefined);
     if (isDeepStrictEqual(next, write.run.pullRequests)) return;
     write.run.pullRequests = next;
     write.changed = true;
@@ -391,21 +397,17 @@ function resolveEditedTaskRefs(run: RunRecord, handle: RepoHandle | null | undef
   // URLs without discarding earlier evidence before applying the usual resolution rules.
   if (PR_URL_RE.test(run.task)) trackReferencedPrs(run, run.task, handle);
   if (ISSUE_URL_RE.test(run.task)) trackReferencedIssues(run, run.task, handle);
-  if (run.referencedPrCandidates !== undefined) {
-    run.referencedPullRequestUrl = resolveReferencedRef(run.referencedPrCandidates, run.task, referencedPrDeclaration(run), handle);
-  }
+  if (run.referencedPrCandidates !== undefined) applyReference(run, 'pr', resolvePrCandidate(run), handle);
   if (run.referencedIssueCandidates !== undefined) {
-    setReferencedIssueUrl(run, resolveIssueReference(run, handle));
+    applyReference(run, 'issue', resolveIssueCandidate(run), handle);
     const number = refUrlNumber(run.referencedIssueUrl);
     if (run.referencedIssueNumberSeeded) {
       // We may change only the number this janitor owns, including clearing an ambiguous one.
-      run.issueNumber = number;
-      if (number === undefined) delete run.referencedIssueNumberSeeded;
-    } else if (number !== undefined && run.issueNumber === undefined &&
-      run.markerRefs?.issue === undefined && ISSUE_URL_RE.test(run.task)) {
+      if (number === undefined) withdrawSeededIssueNumber(run);
+      else run.issueNumber = number;
+    } else if (ISSUE_URL_RE.test(run.task)) {
       // A new seed still needs trusted prompt evidence; retained tool output alone is insufficient.
-      run.issueNumber = number;
-      run.referencedIssueNumberSeeded = true;
+      seedIssueNumber(run);
     }
   }
   // Legacy records may carry a URL without a candidate array. Preserve that evidence when

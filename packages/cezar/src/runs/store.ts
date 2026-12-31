@@ -62,6 +62,7 @@ import { closeClaimSession, openClaimSession, type ClaimOwner } from './run-clai
 import { RunColdReadsTopic } from './run-cold-reads.ts';
 import { RunQueriesTopic, sortNewestFirst } from './run-queries.ts';
 import { RunRepoScopeTopic } from './run-repo-scope.ts';
+import type { RepoScope } from './task-refs.ts';
 
 export type RunStatus = 'queued' | 'running' | 'waiting' | 'review' | 'done' | 'failed' | 'cancelled';
 export type StepStatus =
@@ -85,8 +86,8 @@ export type RunEvent = import('@open-mercato/cezar-contract').RunEvent;
 
 /** The repository a project IS, as `resolveRepoHandle` reports it. `null`/absent means "unknown",
  *  which is a real and common state (no `gh`, no remote, a non-git root) — never an error. */
-/** The project's repository. A handle without `host` names `github.com`. */
-export type RepoHandle = { owner: string; name: string; host?: string };
+/** The project's repository, by each name it is known to have (`RepoScope`). */
+export type RepoHandle = RepoScope;
 
 /**
  * A worker's destroy moving between two unfinished phases, and nothing else changing: nothing the
@@ -196,7 +197,7 @@ export class RunStore {
   private constructor(private readonly dataDir: string, persist?: RunStorePersistence, private readonly registrations: RunStoreRegistrations = {}) {
     this.listenerHandles = attachRunLifecycleListeners(this.published, registrations.listeners);
     this.rows = new RunColdReadsTopic({
-      db: () => this.db, keepLive: () => this.keepLive, repoHandle: () => this.repoScope.repoHandle, held: this.held, pins: this.pins,
+      db: () => this.db, keepLive: () => this.keepLive, referenceScope: () => this.repoScope.referenceScope, held: this.held, pins: this.pins,
       committing: this.committing, dirty: this.dirty, deleted: this.deleted, quarantined: this.quarantined, claimed: this.claimed,
       pendingClaims: this.pendingClaims, base: this.base, claims: () => this.claims, persistence: () => this.persistence, decodeRunRow,
     });
@@ -234,7 +235,7 @@ export class RunStore {
     this.eventLog = new RunEventLogTopic(dataDir, {
       seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction, transcriptEvents: this.registrations.transcriptEvents,
       record: (id) => this.rows.record(id), missingRunError: (runId) => this.claims.missingRunError(runId), sourceDataDir: (id) => this.claims.sourceDataDir(id),
-      touch: (run, before) => this.persistence.touch(run, before), change: (id, apply) => this.change(id, apply), repoHandle: () => this.repoScope.repoHandle,
+      touch: (run, before) => this.persistence.touch(run, before), change: (id, apply) => this.change(id, apply), repoHandle: () => this.repoScope.repoHandle, referenceScope: () => this.repoScope.referenceScope,
       maybeEnqueueHistoryCompress: (run) => this.archive.maybeEnqueueHistoryCompress(run),
     });
     this.retention = new RunRetentionTopic(dataDir, {
@@ -276,7 +277,7 @@ export class RunStore {
     });
     this.persistence = new RunPersistenceTopic(dataDir, persist, {
       latestStagePr: this.stagePrs.latest,
-      db: () => this.db, owner: () => this.owner, openFailure: () => this.openFailure, repoHandle: () => this.repoScope.repoHandle,
+      db: () => this.db, owner: () => this.owner, openFailure: () => this.openFailure, repoHandle: () => this.repoScope.repoHandle, referenceScope: () => this.repoScope.referenceScope,
       keepLive: () => this.keepLive,
       held: this.held, committing: this.committing, dirty: this.dirty, deleted: this.deleted, historyOwed: this.historyOwed,
       quarantined: this.quarantined, claimed: this.claimed, pendingClaims: this.pendingClaims, base: this.base, coldBase: this.rows.coldBase,
@@ -495,8 +496,8 @@ export class RunStore {
     // A prompt that pastes a PR or issue URL is already about that item — seed
     // both referenced tiers so queued runs can expose the reference before the
     // first agent event (#407, #554).
-    trackReferencedPrs(run, input.task, this.repoScope.repoHandle);
-    trackReferencedIssues(run, input.task, this.repoScope.repoHandle);
+    trackReferencedPrs(run, input.task, this.repoScope.referenceScope);
+    trackReferencedIssues(run, input.task, this.repoScope.referenceScope);
     return run;
   }
 
@@ -896,6 +897,7 @@ export class RunStore {
     const hooks = {
       redact: (text: string) => this.redaction.redactText(text),
       repoHandle: this.repoScope.repoHandle,
+      referenceScope: this.repoScope.referenceScope,
       restore: () => restoreHistory(this.dataDir, id),
       archive: (record: RunRecord, archived: boolean) => this.archive.applyArchived(record, archived, before, exit),
       touch: (record: RunRecord) => this.persistence.touch(record, before, exit),

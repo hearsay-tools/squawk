@@ -7,6 +7,7 @@ import { RunIdBatch } from '../runs/run-queries.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isFamilyRecord, receiptsOf, supervisorIdOf } from '../runs/task-rights.ts';
 import type { ProjectContext } from './project-context.ts';
+import { publicRun } from './task-projections.ts';
 
 /**
  * The one run feed behind every `GET /api/v1/workspace/events` connection
@@ -167,7 +168,7 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
       seq += 1;
       const current = seq;
       broadcast({
-        full: () => ['run', JSON.stringify({ ...run, project })],
+        full: () => ['run', JSON.stringify({ ...publicRun(run), project })],
         summary: () => ['run-summary', JSON.stringify({
           project,
           seq: current,

@@ -25,8 +25,9 @@ import { cardThreadsInput, isForgeOfPullRequest, readCardThreads, type CardThrea
 import { CachedForgeClient, observeForgeSync } from './forge-cache-client.ts';
 import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
-import { missingForgeAbility, NO_FORGE_REASON, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { hostedRepoHandle, isCurrentProjectForge, missingForgeAbility, NO_FORGE_REASON, projectForgeKey, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
+import type { ProjectContext } from './project-context.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
 const commentsParams = z.object({
@@ -83,6 +84,28 @@ async function degradeRateLimit<T>(read: () => Promise<T>, onRateLimit: (err: Fo
   }
 }
 
+type ListedRepository = { available: boolean; repo?: string | undefined; sync?: ForgeSyncState | undefined };
+
+/** A fresh list names the repository as the forge does now, which can be newer than what the store
+ *  learned when it opened (hearsay-tools/squawk#6283). The list is answered whatever happens here. */
+async function readListedRepository<T extends ListedRepository>(
+  resolve: ProjectForgeResolver, { root, store }: Pick<ProjectContext, 'root' | 'store'>, forge: ProjectForge, read: () => Promise<T>,
+): Promise<T> {
+  const startedAt = Date.now();
+  let key: string | undefined;
+  try { key = projectForgeKey(forge); } catch { /* The read itself reports an unreadable login. */ }
+  const list = await read();
+  const [, owner, name] = /^([\w.-]+)\/([\w.-]+)$/.exec(list.repo ?? '') ?? [];
+  if (key === undefined || !list.available || !owner || !name || (list.sync && list.sync.status !== 'fresh')) return list;
+  try {
+    const syncedAt = Date.parse(list.sync?.syncedAt ?? '');
+    if (await isCurrentProjectForge(resolve, root, key)) {
+      store.repoScope.confirmRepoHandle(hostedRepoHandle(forge, { owner, name }), Number.isNaN(syncedAt) ? startedAt : syncedAt);
+    }
+  } catch { /* The next fresh list tries again. */ }
+  return list;
+}
+
 const prNumberParam = paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' });
 
 /** A read whose answer needs no more than a reason when a rate limit stops it. */
@@ -112,7 +135,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge?.client.list) return c.json({ available: false, reason: missingForgeAbility(forge, 'list issues and pull requests'), issues: [], prs: [] });
         const query = c.req.valid('query');
         const limit = Number.parseInt(query.limit ?? '', 10);
-        return c.json(await readWithSync(() => degradeRateLimit(
+        return c.json(await readListedRepository(projectForge, c.get('project'), forge, () => readWithSync(() => degradeRateLimit(
           () => forge.client.list!({
             refresh: query.refresh === '1',
             limit: Number.isFinite(limit) ? limit : 30,
@@ -122,7 +145,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
             prsDone: query.prsDone === '1',
           }),
           (err) => ({ available: false, reason: err.message, issues: [], prs: [] }),
-        )));
+        ))));
       },
     )
     .get('/github/comments/:kind/:number', queryZodValidator(refreshQuery), async (c) => {

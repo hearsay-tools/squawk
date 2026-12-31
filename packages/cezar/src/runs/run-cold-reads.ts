@@ -26,7 +26,7 @@ function deepFreeze<T>(value: T): T {
 
 /** What the topic asks of the store; no import of `store.ts` values. The members it shares with
  *  the persistence topic are the same store state, so they keep that topic's types. */
-export interface ColdReadsState extends Pick<PersistenceState, 'db' | 'repoHandle' | 'held' | 'committing' | 'dirty' | 'deleted' | 'quarantined' | 'claimed' | 'pendingClaims' | 'base' | 'decodeRunRow'> {
+export interface ColdReadsState extends Pick<PersistenceState, 'db' | 'referenceScope' | 'held' | 'committing' | 'dirty' | 'deleted' | 'quarantined' | 'claimed' | 'pendingClaims' | 'base' | 'decodeRunRow'> {
   /** `open()`'s `keepLive`, which a run read later from `runs.db` is reconciled with too. */
   keepLive(): boolean;
   readonly pins: Map<string, Set<RunPinHolder>>;
@@ -46,7 +46,7 @@ export class RunColdReadsTopic {
   constructor(private readonly state: ColdReadsState) {}
   private get db(): RunDatabase | null { return this.state.db(); }
   private get keepLive(): boolean { return this.state.keepLive(); }
-  private get repoHandle(): RepoHandle | null | undefined { return this.state.repoHandle(); }
+  private get referenceScope(): RepoHandle | null | undefined { return this.state.referenceScope(); }
   private get held(): Map<string, RunRecord> { return this.state.held; }
   private get pins(): Map<string, Set<RunPinHolder>> { return this.state.pins; }
   private get committing(): Set<string> { return this.state.committing; }
@@ -128,11 +128,12 @@ export class RunColdReadsTopic {
     const rev = String(row.revision);
     reconcileLoadedRun(run, {
       keepLive: this.keepLive,
+      repoHandle: this.referenceScope,
       skipPrReferenceHeal: this.db?.getMeta(`pr-reference-heal:${row.id}`) === rev,
       skipIssueAttributionHeal: this.db?.getMeta(`issue-attribution:${row.id}`) === rev,
     });
     loaded?.(run);
-    rescopeRun(run, this.repoHandle);
+    rescopeRun(run, this.referenceScope);
     return run;
   }
 

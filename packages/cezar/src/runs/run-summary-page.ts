@@ -52,6 +52,7 @@ export function parseStoredSummary(text: string): RunSummary | undefined {
     upgradeRemovedRunnerSummary(row);
     upgradeLegacyNotify(row);
     delete row.notify;
+    delete row.pendingReferences;
     return typeof row.id === 'string' && typeof row.title === 'string' && typeof row.status === 'string' &&
       typeof row.createdAt === 'string' && typeof row.archived === 'boolean' ? raw as RunSummary : undefined;
   } catch {

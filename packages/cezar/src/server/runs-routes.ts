@@ -93,7 +93,7 @@ import {
   readTaskSummaryForRun,
 } from './task-operations.ts';
 import { StaleResultError } from '../runs/observed-result.ts';
-import { UNREADABLE_RUN_ERROR, withLiveUsageList, withUsage } from './task-projections.ts';
+import { publicRun, UNREADABLE_RUN_ERROR, withLiveUsageList, withUsage } from './task-projections.ts';
 import { holdTaskWait } from './task-wait.ts';
 import {
   admitOperatorRemoval,
@@ -218,12 +218,12 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { archived, ...seen } = c.req.valid('json');
       const run = unlessStale(() => store.archive.setArchived(id, archived !== false, seen));
       if (run instanceof StaleResultError) return c.json({ code: run.code, error: run.message }, 409);
-      return run ? c.json(run) : c.json({ error: 'not found' }, 404);
+      return run ? c.json(publicRun(run)) : c.json({ error: 'not found' }, 404);
     })
     .post('/runs/:id/pin', paramZodValidator(runIdParamSchema), jsonZodValidator(pinRunInputSchema, { absent: {}, malformed: null }), (c) => {
       const { store } = c.get('project');
       const run = store.readFlags.setPinned(c.req.valid('param').id, c.req.valid('json').pinned !== false);
-      return run ? c.json(run) : c.json({ error: 'not found' }, 404);
+      return run ? c.json(publicRun(run)) : c.json({ error: 'not found' }, 404);
     })
     .delete('/runs/:id/auto-resume', (c) => {
       const { store, manager } = c.get('project');
@@ -243,11 +243,11 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .post('/runs/:id/read', jsonZodValidator(markReadSchema, { absent: {}, malformed: null }), (c) => {
       const run = unlessStale(() => c.get('project').store.readFlags.setRead(c.req.param('id'), c.req.valid('json').expectedResult));
       if (run instanceof StaleResultError) return c.json({ code: run.code, error: run.message }, 409);
-      return run ? c.json(run) : c.json({ error: 'not found' }, 404);
+      return run ? c.json(publicRun(run)) : c.json({ error: 'not found' }, 404);
     })
     .post('/runs/:id/unread', (c) => {
       const run = c.get('project').store.readFlags.setUnread(c.req.param('id'));
-      return run ? c.json(run) : c.json({ error: 'not found' }, 404);
+      return run ? c.json(publicRun(run)) : c.json({ error: 'not found' }, 404);
     })
 
     .post('/runs', jsonZodValidator(createRunInputSchema, { runners: { ids: ['runner', 'steps.*.runner'] } }), async (c) => {
@@ -260,7 +260,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         resolveWorkspaceProfile,
       });
       if ('error' in started) return c.json({ error: started.error }, started.status);
-      return c.json(started.run, started.status);
+      return c.json(publicRun(started.run), started.status);
     })
 
     .route('/', createSquawkCodeRoutes())
@@ -306,7 +306,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .patch('/runs/:id', jsonZodValidator(patchRunSchema), async (c) => {
       const { store, manager } = c.get('project');
       const id = c.req.param('id');
-      if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
+      const run = store.getRun(id);
+      if (!run) return c.json({ error: 'not found' }, 404);
       const parsed = { data: c.req.valid('json') };
       if (parsed.data.wakeLimit !== undefined && store.getRun(id)?.delegation?.role === 'worker') {
         return c.json({ error: 'a worker keeps the default wake-up limit' }, 400);
@@ -334,7 +335,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       }
       const { title: _title, task: _task, ...options } = parsed.data;
       if (Object.values(options).some(value => value !== undefined)) store.updateRun(id, options);
-      return c.json(store.getRun(id));
+      return c.json(publicRun(store.getRun(id) ?? run));
     })
 
     .post('/runs/:id/cancel', (c) => {
