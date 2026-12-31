@@ -1,5 +1,6 @@
 import type { AgentBrowser } from './agent-browser'
 import { dismissWithEscape } from './contrast'
+import { settleVisual } from './visual-ready'
 
 /** The bar of the desktop shell (from 768 px) and its panels. The phone bars are in the page too,
  *  hidden, so every selector here starts at the bar. */
@@ -61,8 +62,9 @@ export const closeSwitchPanel = (browser: AgentBrowser) => dismissWithEscape(bro
 /** Goes to a page of the Ground menu by its row. */
 export function goToGround(browser: AgentBrowser, path: string): void {
   openGroundMenu(browser)
-  browser.waitForFunction(exists(groundItem(path)))
-  browser.click(groundItem(path))
+  const row = groundItem(path)
+  settleVisual(browser, row)
+  browser.click(row)
   browser.waitForFunction(`!(${exists(GROUND_MENU)}) && location.pathname.endsWith(${JSON.stringify(path)}) && document.querySelector(${JSON.stringify(`${GROUND_BUTTON}[aria-current="page"]`)}) !== null`)
 }
 

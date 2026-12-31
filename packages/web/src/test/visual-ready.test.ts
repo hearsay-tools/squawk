@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as readiness from '../../e2e/visual-ready'
 import type { AgentBrowser } from '../../e2e/agent-browser'
 import { hoverVisiblePoint } from '../../e2e/contrast'
+import { goToGround, GROUND_BUTTON } from '../../e2e/desktop-bar.testkit'
 const { visualSampleExpression } = readiness
 
 let restoreDocument: () => void
@@ -53,6 +54,30 @@ it('waits out finite animations but permits a deliberately held request and infi
   ;(window as unknown as { __cezIdle: boolean }).__cezIdle = false
   expect(sample({ idle: true })).toBeNull()
   expect(sample({ idle: false })).not.toBeNull()
+})
+
+it('clicks the Settings row once, after its Ground menu finishes moving', () => {
+  document.body.innerHTML = '<div role="menu"><div data-slot="ground-group"><a href="/settings">Settings</a></div></div>'
+  const menu = document.querySelector('[role="menu"]')!
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 280, height: 34 } as DOMRect)
+  const entering = { playState: 'running', effect: { getComputedTiming: () => ({ iterations: 1 }) } } as Animation
+  const animations = vi.spyOn(menu, 'getAnimations').mockReturnValue([entering])
+  const clicks: string[] = []
+  const browser = {
+    waitForFunction: () => {},
+    waitForStable: (expression: string) => {
+      expect(window.eval(expression)).toBeNull()
+      animations.mockReturnValue([])
+      expect(window.eval(expression)).toBeTruthy()
+    },
+    click: (selector: string) => {
+      if (selector === GROUND_BUTTON) return
+      expect(menu.getAnimations(), 'clicked during the opening animation').toHaveLength(0)
+      clicks.push(document.querySelector(selector)!.textContent!)
+    },
+  } as unknown as AgentBrowser
+  goToGround(browser, '/settings')
+  expect(clicks).toEqual(['Settings'])
 })
 
 it('holds layout around a spinner without requiring its intentionally moving ink to stop', () => {
