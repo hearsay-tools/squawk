@@ -75,7 +75,8 @@ async function refresh(client: QueryClient, groups: readonly Pick<Group, 'addres
 
 type Undoable = Pick<Group, 'address'> & { undo: ArchivedTask[] }
 
-async function undoGroups(client: QueryClient, groups: Undoable[]) {
+/** Undo on the owner of each archive, then read its lists again. Shared by the bulk action and one row. */
+export async function undoGroups(client: QueryClient, groups: Undoable[]) {
   await Promise.all(groups.map(group => undoArchive(group.address, group.undo,
     undo => void undoGroups(client, [{ ...group, undo }]))))
   await refresh(client, groups)
