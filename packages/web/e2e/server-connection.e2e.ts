@@ -16,6 +16,8 @@ const threadId = randomUUID()
 const flightId = randomUUID()
 const original = 'Check the release candidate'
 const renamed = 'Review the revised candidate'
+// The tests share both tasks and run in any order, so the rename below updates this.
+let title = original
 let root: string
 let server: ChildProcess | undefined
 let origin: string
@@ -87,7 +89,7 @@ function openView(browser: AgentBrowser, path: string, titleSelector: string, ma
       marker: visibleText('${markerScope} [data-slot="last-known"]'),
     }
   })()`
-  const initial = browser.waitForValue<ViewState>(`window.__cezIdle && ${sample}`, state => state.title === original)
+  const initial = browser.waitForValue<ViewState>(`window.__cezIdle && ${sample}`, state => state.title === title)
   expect(initial).toMatchObject({ online: true, banner: null, marker: null })
   return { browser, sample, documentStart: initial.documentStart }
 }
@@ -197,6 +199,7 @@ it('keeps the column draft through a failed send and marks Session and In flight
     for (const id of [threadId, flightId]) {
       expect(store.updateRun(id, { title: renamed, titleSummary: renamed })?.title).toBe(renamed)
     }
+    title = renamed
   } finally {
     store.close()
   }
