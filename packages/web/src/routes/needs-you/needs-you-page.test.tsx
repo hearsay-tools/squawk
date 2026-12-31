@@ -562,7 +562,8 @@ describe('Tower scope', () => {
   })
 
   it('marks the tasks that need the user, counts each task once and opens one', () => {
-    vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1400, 900))
+    const width = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1400, 900))
+    onTestFinished(() => width.mockRestore())
     const runs = [
       runningTask(1),
       waitingTask(2),
