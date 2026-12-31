@@ -1,11 +1,13 @@
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { onlineManager, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BesideProjectScope } from '@/api/project-scope-context'
+import { createUsageStore } from '@/api/events'
+import { useGlobalEvents } from '@/api/global-events'
 import { useTaskRepoBase } from '@/api/queries-workspace'
 import { createQueryClient } from '@/api/query-client'
 import type { GithubItem, ProjectsResponse, RunRecord } from '@open-mercato/cezar-api-client'
@@ -20,6 +22,22 @@ import { summaryOf } from '@/test/run-summary-fixture'
  * rendered through the real route map so the lazy route, the project scope and the header are the
  * ones the cockpit ships.
  */
+
+/** The live event stream: only a test that mounts it has one. */
+const stream = vi.hoisted(() => ({ emit: (_name: 'open' | 'error') => {} }))
+vi.mock('@/api/live-workspace-source', () => ({ LiveWorkspaceSource: class {
+  readyState = 0
+  listeners = new Map<string, Array<(event: Event) => void>>()
+  constructor() {
+    stream.emit = (name) => {
+      this.readyState = name === 'open' ? 1 : 0
+      for (const listener of this.listeners.get(name) ?? []) listener(new Event(name))
+    }
+  }
+  addEventListener(name: string, listener: (event: Event) => void) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]) }
+  removeEventListener() {}
+  close() {}
+} }))
 
 const BOOT = 'boot'
 const REPO = 'https://github.com/hearsay-tools/cezarion'
@@ -572,6 +590,114 @@ describe('TaskGithubItemRoute', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
         await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
         expect(requests.filter(({ path }) => path.includes('refresh=1'))).toHaveLength(1)
+      })
+    })
+
+    describe('and the name gets old while the page is open', () => {
+      const FIVE_MINUTES = 5 * 60_000
+      const OLD_NAME = 'GitHub gave the repository name more than 5 minutes ago.'
+      const NOT_LINKED = '#5 is not linked to this task'
+      const fresh = (repo: string) => json({ available: true, repo, issues: [], prs: [], sync: { status: 'fresh' } })
+      const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      function LiveEvents() {
+        useGlobalEvents(createUsageStore())
+        return null
+      }
+      const reconnect = async () => {
+        const reads = () => paths.filter((path) => path.endsWith('/runs/r1')).length
+        const before = reads()
+        await act(async () => { stream.emit('error'); stream.emit('open') })
+        await waitFor(() => expect(reads()).toBeGreaterThan(before))
+      }
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+        list = () => fresh('hearsay-tools/cezarion')
+      })
+      afterEach(() => { vi.useRealTimers() })
+
+      it.each([['with', reconnect], ['without', async () => {}]])('offers Retry %s a reconnect, asks nothing by itself, and Retry opens the item', async (_case, meanwhile) => {
+        const client = renderAt('/p/other/tasks/r1/pr/5')
+        render(<QueryClientProvider client={client}><LiveEvents /></QueryClientProvider>)
+        await act(async () => { stream.emit('open') })
+        expect(await screen.findByText(NOT_LINKED)).toBeTruthy()
+        list = () => fresh('hearsay-tools/squawk')
+        await meanwhile()
+        await pass(FIVE_MINUTES - 60_000)
+        expect(screen.getByText(NOT_LINKED)).toBeTruthy()
+
+        await pass(60_000)
+        expect(screen.getByText(OLD_NAME)).toBeTruthy()
+        expect(screen.queryByText(NOT_LINKED)).toBeNull()
+        await pass(3 * FIVE_MINUTES)
+        expect(nameRequests()).toHaveLength(1)
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        expect(nameRequests()).toHaveLength(2)
+        expect(nameRequests()[1]).toContain('refresh=1')
+      })
+
+      it('stops confirming the name with no other render and no request', async () => {
+        const client = createQueryClient()
+        const { result } = renderHook(() => useTaskRepoBase(run as RunRecord), {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={client}><BesideProjectScope projectId="other">{children}</BesideProjectScope></QueryClientProvider>
+          ),
+        })
+        await waitFor(() => expect(result.current.name).toMatchObject({ confirmed: true, failure: undefined }))
+        const asked = paths.length
+        await pass(FIVE_MINUTES)
+        expect(result.current.name).toMatchObject({ confirmed: false, failure: OLD_NAME })
+        await pass(3 * FIVE_MINUTES)
+        expect(paths).toHaveLength(asked)
+      })
+
+      it('gives the reason of a failed Retry, and refuses the link again once Retry confirms the name', async () => {
+        renderAt('/p/other/tasks/r1/pr/5')
+        await screen.findByText(NOT_LINKED)
+        await pass(FIVE_MINUTES)
+        list = () => json({ available: false, reason: 'gh auth token expired', issues: [], prs: [] })
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(await screen.findByText('gh auth token expired')).toBeTruthy()
+        list = () => fresh('hearsay-tools/cezarion')
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+        expect(await screen.findByText(NOT_LINKED)).toBeTruthy()
+      })
+
+      it('waits for the read of a page that opens again', async () => {
+        renderAt('/p/other/tasks/r1/pr/5')
+        await screen.findByText(NOT_LINKED)
+        fireEvent.click(screen.getByRole('button', { name: 'Open the third project’s PR tab' }))
+        await waitFor(() => expect(nameRequests()).toHaveLength(2))
+        await pass(FIVE_MINUTES)
+        let answer!: (response: Response) => void
+        list = () => new Promise((resolve) => { answer = resolve })
+        fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
+        await waitFor(() => expect(answer).toBeDefined())
+        await waitFor(() => expect(inRoute('[data-slot="task-github-loading"]')).not.toBeNull())
+        expect(screen.queryByText(OLD_NAME)).toBeNull()
+        answer(fresh('hearsay-tools/squawk'))
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+      })
+
+      it('keeps a tab that the name proved', async () => {
+        list = () => fresh('hearsay-tools/squawk')
+        renderAt('/p/other/tasks/r1/pr/5')
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        await pass(FIVE_MINUTES)
+        expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull()
+        expect((await tabRow()).getByRole('link', { name: 'Pull request #5' })).toBeTruthy()
+        expect(nameRequests()).toHaveLength(1)
+      })
+
+      it('still refuses a link on another host', async () => {
+        run = { ...links(NEW), pullRequestUrl: 'https://git.example.com/hearsay-tools/squawk/pull/5' }
+        renderAt('/p/other/tasks/r1/pr/5')
+        await waitFor(() => expect(nameRequests()).toHaveLength(1))
+        expect(await screen.findByText(NOT_LINKED)).toBeTruthy()
+        await pass(FIVE_MINUTES)
+        expect(screen.getByText(NOT_LINKED)).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
       })
     })
 

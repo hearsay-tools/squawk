@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
@@ -539,6 +539,9 @@ export function useProjectRepoAddress(explicitProjectId?: string, options?: { re
 /** Longer than the server gives one GitHub command (30 s at most), so its own reason normally comes first. */
 const REPO_NAME_TIMEOUT_MS = 45_000
 
+/** The age is the query client's `staleTime`. */
+const OLD_REPO_NAME = 'GitHub gave the repository name more than 5 minutes ago.'
+
 /**
  * GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name
  * already known. Every started read ends: a page that waits for the name has no other way out.
@@ -577,12 +580,24 @@ function newerRepoName(held: RepoName | undefined, next: RepoName): RepoName {
   return Date.parse(next.sync?.syncedAt ?? '') < Date.parse(held?.sync?.syncedAt ?? '') ? held! : next
 }
 
+/** What a read says about the name it gave: whether it still holds, or why a person has to ask again. */
+function repoNameState(lookup: UseQueryResult<RepoName>): { failure?: string | undefined; confirmed: boolean } {
+  if (lookup.error) return { failure: lookup.error.message, confirmed: false }
+  if (!lookup.data) return { confirmed: false }
+  const { status, error } = lookup.data.sync ?? {}
+  if (status === 'stale' || status === 'rate-limited') return { failure: error ?? 'GitHub is unavailable.', confirmed: false }
+  // The query's own timer renders the page again when the answer gets old. It sends nothing.
+  if (lookup.isStale) return { failure: lookup.isFetching ? undefined : OLD_REPO_NAME, confirmed: false }
+  return { confirmed: status !== 'refreshing' }
+}
+
 /**
  * The repository of the project on screen, under every name a link of `run` can carry
  * (hearsay-tools/squawk#6127). GitHub is asked for the current name only when the task, or `url`,
  * names another repository on the remote's host. Until it answers, and when it cannot, only the
  * remote's own name and the last name GitHub gave match. That last name can be older than the
- * rename, so a link that does not match is another repository's only when `name` is confirmed.
+ * rename, so a link that does not match is another repository's only when `name` is confirmed:
+ * by a read that did not fail, and only while its answer is not stale.
  */
 export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   const { base } = useProjectRepoAddress()
@@ -611,10 +626,9 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   })
   const onScreen = (target?: { base: string; scope: string }) => target?.scope === scope && target.base === base
   const retrying = retry.isPending && onScreen(retry.variables)
-  const { repo, sync } = lookup.data ?? {}
+  const repo = lookup.data?.repo
   const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
-  const cached = sync?.status === 'stale' || sync?.status === 'rate-limited'
-  const failure = lookup.error?.message ?? (cached ? sync.error ?? 'GitHub is unavailable.' : undefined)
+  const { failure, confirmed } = repoNameState(lookup)
   const retryEndedLast = failedRetry !== undefined && onScreen(failedRetry)
     && failedRetry.endedAt > Math.max(lookup.dataUpdatedAt, lookup.errorUpdatedAt)
   return {
@@ -622,7 +636,7 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     name: {
       // The reason of the attempt that ended last. A failed Retry changes only this text.
       failure: failure !== undefined && retryEndedLast ? failedRetry.message : failure,
-      confirmed: repo !== undefined && failure === undefined && sync?.status !== 'refreshing',
+      confirmed,
       // Not while another read runs: that one may hang, and the newer list wins anyway.
       retrying,
       retry: () => retry.mutate({ base: base ?? '', scope }),
