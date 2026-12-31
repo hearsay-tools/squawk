@@ -21,3 +21,29 @@ export function useNow(intervalMs: number): number {
   }, [intervalMs])
   return now
 }
+
+/**
+ * The current time for one visible `shortAge` of `since`. It re-renders when that text can change:
+ * each second in the first minute, then each minute. The ticks align to `since`, so every place
+ * that shows the same age changes together.
+ */
+export function useAgeNow(since: string | undefined): number {
+  const [sample, setSample] = React.useState(() => ({ since, now: Date.now() }))
+  if (sample.since !== since) setSample({ since, now: Date.now() })
+  React.useEffect(() => {
+    const start = Date.parse(since ?? '')
+    if (isCockpitE2e() || Number.isNaN(start)) return
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      const age = Math.max(0, Date.now() - start)
+      const unit = age < 60_000 ? 1_000 : 60_000
+      timer = setTimeout(() => {
+        setSample({ since, now: Date.now() })
+        schedule()
+      }, unit - age % unit)
+    }
+    schedule()
+    return () => clearTimeout(timer)
+  }, [since])
+  return sample.now
+}

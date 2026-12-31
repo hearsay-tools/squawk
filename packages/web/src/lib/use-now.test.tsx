@@ -1,13 +1,17 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useNow } from '@/lib/use-now'
+import { useAgeNow, useNow } from '@/lib/use-now'
 
 const isCockpitE2e = vi.hoisted(() => vi.fn(() => false))
 vi.mock('@/lib/e2e-mode', () => ({ isCockpitE2e: () => isCockpitE2e() }))
 
 function Probe({ intervalMs }: { intervalMs: number }) {
   return <output>{useNow(intervalMs)}</output>
+}
+
+function AgeProbe({ since }: { since: string | undefined }) {
+  return <output>{useAgeNow(since)}</output>
 }
 
 const shown = () => Number(screen.getByRole('status').textContent)
@@ -50,6 +54,52 @@ describe('useNow', () => {
     render(<Probe intervalMs={30_000} />)
     cleanup()
     // An orphaned interval would warn about setState on an unmounted component and leak.
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('useAgeNow', () => {
+  const at = (ms: number) => new Date(ms).toISOString()
+
+  it('ticks on each second of the age in the first minute, then on each minute', () => {
+    vi.setSystemTime(1_056_400)
+    render(<AgeProbe since={at(1_000_000)} />)
+    expect(shown()).toBe(1_056_400)
+    act(() => vi.advanceTimersByTime(600))
+    expect(shown()).toBe(1_057_000)
+    act(() => vi.advanceTimersByTime(3_000))
+    expect(shown()).toBe(1_060_000)
+    act(() => vi.advanceTimersByTime(59_999))
+    expect(shown()).toBe(1_060_000)
+    act(() => vi.advanceTimersByTime(1))
+    expect(shown()).toBe(1_120_000)
+  })
+
+  it('reads the time again and moves its ticks when the start changes', () => {
+    vi.setSystemTime(1_120_000)
+    const view = render(<AgeProbe since={at(1_000_000)} />)
+    act(() => vi.advanceTimersByTime(40_000))
+    expect(shown()).toBe(1_120_000)
+    view.rerender(<AgeProbe since={at(1_150_500)} />)
+    expect(shown()).toBe(1_160_000)
+    act(() => vi.advanceTimersByTime(500))
+    expect(shown()).toBe(1_160_500)
+  })
+
+  it.each([undefined, 'unknown'])('starts no timer for the start %s', (since) => {
+    render(<AgeProbe since={since} />)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('starts no timer in e2e mode, and leaves none after unmount', () => {
+    isCockpitE2e.mockReturnValue(true)
+    const pinned = render(<AgeProbe since={at(0)} />)
+    expect(vi.getTimerCount()).toBe(0)
+    pinned.unmount()
+    isCockpitE2e.mockReturnValue(false)
+    const live = render(<AgeProbe since={at(0)} />)
+    expect(vi.getTimerCount()).toBe(1)
+    live.unmount()
     expect(vi.getTimerCount()).toBe(0)
   })
 })

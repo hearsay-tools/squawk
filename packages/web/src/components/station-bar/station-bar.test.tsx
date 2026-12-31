@@ -88,6 +88,15 @@ describe('the stations', () => {
     expect(tower.querySelector('[data-tone="amber"] [data-glyph="diamond"]')).not.toBeNull()
   })
 
+  it('counts the seconds of a wait shorter than a minute', () => {
+    show({ decisions: [ask('a', 56 / 60)] })
+    expect(pill()).toBe('1· 56s')
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(pill()).toBe('1· 57s')
+    act(() => { vi.advanceTimersByTime(3_000) })
+    expect(pill()).toBe('1· 1m')
+  })
+
   it('shows an unread failed result red with the cross, and no edge signal', () => {
     show({ counts: { ...NONE, failedUnread: 1, finishedUnread: 3 } })
     const hangar = screen.getByRole('link', { name: 'Hangar, 1 failed result unread' })
