@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { compactDuration } from '@/lib/format'
 import { toGlobalTasks } from '@/lib/global-tasks'
 import { flightRow, flightRows, needsYouFlights, projectFlights, type Flight } from '../working/flight-model'
@@ -23,7 +24,7 @@ function countdownTick(flights: readonly Flight[], now: number) {
   return remaining - nextSecond * 1000
 }
 
-export function TimeLeft({ at, title, now }: { at: number; title: string; now: number }) {
+export function TimeLeft({ at, title, now }: { at: number; title: ReactNode; now: number }) {
   const seconds = Math.ceil((at - now) / 1000)
   if (!(seconds > 0)) return null
   const left = `in ${seconds < 60 ? `${seconds}s` : compactDuration(seconds)}`
@@ -50,8 +51,7 @@ export function useFlight(projects: Project[], workspace: boolean) {
   const [first] = holding.sort((a, b) => deadline(a, now) - deadline(b, now)
     || Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt))
   const at = first ? deadline(first, now) : Infinity
-  // Tower qualifies duplicate titles by identity. The workspace join copied the summaries.
-  const next = first && projects.find(p => p.id === first.projectId)?.runs.find(run => run.id === first.run.id)
+  const next = first?.run
   // The legend counts a task that is in flight and needs the user once.
   const waitingKeys = new Set(waiting.map(row => row.key))
   const heldOnly = holding.filter(row => !waitingKeys.has(row.key)).length

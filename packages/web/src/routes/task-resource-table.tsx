@@ -5,6 +5,7 @@ import { DiffStat, RelativeTime } from '@/components/data-primitives'
 import { DirectionalUsage, directionalUsageLabel } from '@/components/directional-usage'
 import { Pill } from '@/components/pill'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
+import { SquawkCode } from '@/components/squawk-code'
 import { TaskListItems } from '@/components/task-list-items'
 import { RunReportHeadline } from '@/components/task-report-headline'
 import { TaskListFrame } from '@/components/task-section-card'
@@ -236,6 +237,12 @@ function TaskTableCell({
   if (!expanded) return <FoldedTd column={column.id} />
 
   switch (column.id) {
+    case 'squawk':
+      return (
+        <div role="cell" data-column-id="squawk" className={TD_BASE}>
+          {run.squawkCode ? <SquawkCode code={run.squawkCode} tone={runStatusPresentation(run, attention).tone} className="whitespace-normal wrap-anywhere" /> : <Dash />}
+        </div>
+      )
     case 'status':
       return <DetailedStatusCell run={run} attention={attention} scheduled={scheduled} />
     case 'task':

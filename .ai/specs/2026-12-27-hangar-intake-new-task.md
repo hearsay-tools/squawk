@@ -40,7 +40,7 @@ Read on `main` at `ec614cf37`.
 
 ### 1. One row for a result
 
-A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code ends the line. Lines changed, runner, model and branch show in the open frame, not on the row. The headline or error shortens before the pull request, cost or code. On a phone the facts can wrap between items.
+A state glyph, the title, a second line, and the finish time at the right ("12m ago"). The second line holds only facts that exist, in this order: the project name (All projects only), the host name (another host only), the pull request with its state, the report headline or the first line of the error, the cost. The code stands before the title, or at the start of the second line on a phone. Lines changed, runner, model and branch show in the open frame, not on the row. The headline or error shortens before the pull request or cost. On a phone the facts can wrap between items.
 
 ### 2. Hangar: unread results
 
@@ -204,6 +204,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Shell spec §9, D17 and the case row "A bare key while a menu, panel or dialog is open": bare keys do nothing while a panel is open | Replaced by §7 for the new-task panel, while the focus is on the page beside it. The rule stays for every other menu, panel and dialog. |
 | [Cockpit redesign spec](2026-07-14-cockpit-ui-redesign.md), GitHub: "Hand to agent" has separate pickers for a workflow and for skills | Replaced by §8 and S7: one skill or one workflow. |
 | Shell spec, Plan row 3: "automations as sources" | Replaced by the link of §6. |
+| This spec before hearsay-tools/squawk#6301, §1: "The code ends the line." | Moved to rule 5 of the [shell spec](2026-12-18-four-stations-shell.md). |
 
 ## Decisions
 

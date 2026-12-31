@@ -3,6 +3,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { useProjectRun } from '@/api/queries'
+import { CodedHeading } from '@/components/coded-lines'
 import { RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
 import { TaskRowLink } from '@/components/task-row-link'
@@ -186,13 +187,12 @@ export function ResultFrame(props: ResultFrameProps) {
   const failed = row.run.status === 'failed'
   return <div data-slot="hangar-result-frame" data-run-id={row.runId}
     className={cn('min-w-0 rounded-xl border bg-card p-4 md:p-5', failed ? 'border-danger/50' : 'border-border')}>
-    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+    <CodedHeading code={row.run.squawkCode} className="gap-y-1.5" top={<div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
       <span className={cn('flex min-w-0 items-center gap-1.5 font-semibold', failed ? 'text-signal-word-red' : 'text-foreground')}>
         <ResultGlyph failed={failed} /><span className="min-w-0 truncate"><StateWords row={row} /></span>
       </span>
       <RelativeTime iso={row.run.finishedAt ?? row.run.createdAt} now={now} ago className="shrink-0" />
-    </div>
-    <h2 className="mt-1.5 text-lg leading-tight font-semibold wrap-anywhere">{row.title}</h2>
+    </div>} title={<h2 className="text-lg leading-tight font-semibold wrap-anywhere">{row.title}</h2>} />
     <DecisionWrite identity={['result', ...row.identity]} title={row.title}><FrameBody {...props} /></DecisionWrite>
   </div>
 }

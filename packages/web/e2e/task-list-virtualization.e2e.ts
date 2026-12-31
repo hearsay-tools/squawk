@@ -121,7 +121,7 @@ it('renders global tasks as shared mobile cards on phones and table columns on d
   const table = browser.waitForValue(`(() => { const wrap=document.querySelector('[data-slot="global-tasks-table"]'); const table=wrap?.querySelector('[role="table"]'); return table && { referenceColumn: wrap.dataset.referenceColumn, headers: [...table.querySelectorAll('[role="columnheader"]')].map(cell=>({name:cell.textContent,hidden:[cell,cell.parentElement].some(node=>getComputedStyle(node).display==='none'||getComputedStyle(node).visibility==='hidden')})) } })()`) as { referenceColumn: string; headers: { name: string; hidden: boolean }[] }
   // The Reference column shows only while a task on the page has a reference; this fixture has none.
   expect(table.referenceColumn).toBe('false')
-  expect(table.headers).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'].map((name) => ({ name, hidden: false })))
+  expect(table.headers).toEqual(['Squawk', 'Task', 'Workflow', 'Changes', 'Usage', 'Started'].map((name) => ({ name, hidden: false })))
 })
 
 it('paints rows on the first frame that contains a large list', async () => {

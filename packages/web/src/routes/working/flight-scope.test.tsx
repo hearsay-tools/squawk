@@ -119,14 +119,17 @@ it('uses a neutral numbered badge when a group spans stages or states', () => {
 })
 
 it('marks a task that needs the user, alone or in a group, and steps the others back only then', () => {
-  const decision = { ...run, key: 'c', title: 'Choose a region', order: 0, needsYou: true }
+  const decision = { ...run, key: 'c', title: 'Choose a region', code: '0814', order: 0, needsYou: true }
   const dial = () => screen.getByRole('group', { name: 'Tasks in flight' }).getAttribute('data-needs-you')
   const view = render(<FlightScope layout={layout([run, wait])} onActivate={vi.fn()} />)
   expect(dial()).toBe('false')
   view.rerender(<FlightScope layout={layout([run, wait, decision])} onActivate={vi.fn()} />)
   expect(dial()).toBe('true')
-  const mark = screen.getByRole('button', { name: 'Choose a region · Plan · Needs you · Read routes · now · 2 workers' })
+  const mark = screen.getByRole('button', { name: '0814 Choose a region · Plan · Needs you · Read routes · now · 2 workers' })
   expect(mark.getAttribute('data-state')).toBe('needs-you')
+  fireEvent.mouseEnter(mark)
+  expect(screen.getByRole('tooltip').querySelector('[data-slot="squawk-code"]')?.getAttribute('data-tone')).toBe('pending')
+  fireEvent.mouseLeave(mark)
   // Its glow takes the place of the worker points.
   expect(mark.querySelector('[data-slot="worker-point"]')).toBeNull()
   expect(screen.getByRole('button', { name: /Update map/ }).getAttribute('data-state')).toBe('running')
@@ -134,7 +137,7 @@ it('marks a task that needs the user, alone or in a group, and steps the others 
   const mixed = layout([run])
   mixed.marks[0]!.members = [run, decision]
   view.rerender(<FlightScope layout={mixed} onActivate={vi.fn()} />)
-  const badge = screen.getByRole('button', { name: /^2 tasks: Choose a region.*Update map/ })
+  const badge = screen.getByRole('button', { name: /^2 tasks: 0814 Choose a region.*Update map/ })
   expect(badge.getAttribute('data-state')).toBe('needs-you')
   expect(badge.textContent).toBe('1')
 })

@@ -5,7 +5,7 @@ import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/ac
 import { rungNeedsYou } from '@open-mercato/cezar-api-client/contract/attention'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { formatFullTime } from '@/components/data-primitives'
-import { SquawkCode } from '@/components/squawk-code'
+import { CodedHeading } from '@/components/coded-lines'
 import { Button } from '@/components/ui/button'
 import { shortAge, withAgo } from '@/lib/format'
 import { scopeTo } from '@/lib/project-router'
@@ -123,13 +123,11 @@ export function FlightLock({ selection, projects, uncertain, now }: LockProps) {
   const capture = () => { if (!pin) select?.(row) }
   return <section data-slot="flight-lock" aria-label="Lock" className="grid gap-2 rounded-xl border border-border bg-card p-4 text-xs wrap-anywhere"
     onPointerDownCapture={capture} onFocusCapture={capture}>
-    <div className="flex items-center gap-2">
+    <CodedHeading code={run.squawkCode} className="gap-y-2" top={<div className="flex items-center gap-2">
       <h2 className="shrink-0 font-semibold">Lock</h2>
       <span className="min-w-0 truncate text-muted-foreground" title={row.global?.projectName}>{row.global?.projectName}</span>
-      <SquawkCode code={run.squawkCode} />
       {current && <strong className={`ms-auto shrink-0 ${SEMANTIC_TEXT_CLASS.running}`}>{offline && <span data-slot="last-known">Last known: </span>}{current.group}</strong>}
-    </div>
-    <h3 aria-live="polite" className="text-base font-semibold">{runTitle(run)}</h3>
+    </div>} title={<h3 aria-live="polite" className="text-base font-semibold">{runTitle(run)}</h3>} />
     {current ? <Facts now={now} row={current} project={project} /> : <p role="status">
       {uncertain ? 'Could not confirm whether this task is still in flight.' : 'This task has left In flight.'}
     </p>}

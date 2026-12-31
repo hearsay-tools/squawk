@@ -1,5 +1,6 @@
 /** Stable ids persisted in `~/.cezar/ui-state.json`; never derive them from labels. */
 export const TASK_COLUMN_IDS = [
+  'squawk',
   'status',
   'task',
   'runner',
@@ -31,6 +32,7 @@ export type TaskColumnIcon =
 
 /** Columns rendered by the unified `<TaskTable />` summary/compact view across Project and Global Tasks. */
 export const UNIFIED_TABLE_COLUMN_IDS: readonly TaskColumnId[] = [
+  'squawk',
   'task',
   'runner',
   'workflow',
@@ -43,6 +45,7 @@ export const UNIFIED_TABLE_COLUMN_IDS: readonly TaskColumnId[] = [
 
 /** Columns rendered by the optional Project Tasks detailed Resource columns table. */
 export const RESOURCE_TABLE_COLUMN_IDS: readonly TaskColumnId[] = [
+  'squawk',
   'status',
   'task',
   'workflow',
@@ -77,6 +80,7 @@ export interface TaskColumnDefinition {
  * this list so capability-hidden and folded columns cannot drift structurally.
  */
 export const TASK_COLUMNS = [
+  { id: 'squawk', label: 'Squawk', canFold: false, defaultExpanded: true, align: 'left', width: '60px', resourceWidth: '80px' },
   { id: 'status', label: 'Status', canFold: false, defaultExpanded: true, align: 'left', width: '180px' },
   { id: 'task', label: 'Task', canFold: false, defaultExpanded: true, align: 'left', width: '320px' },
   {
@@ -192,7 +196,7 @@ export function normalizeExpandedColumns(raw: unknown): NormalizedExpandedColumn
   return normalized
 }
 
-/** Status and Task are immutable even if a user manually writes false for either id. */
+/** Squawk, Status and Task are immutable even if a user manually writes false for one of them. */
 export function isColumnExpanded(
   id: TaskColumnId,
   normalized: NormalizedExpandedColumns,

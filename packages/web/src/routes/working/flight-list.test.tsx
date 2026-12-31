@@ -40,6 +40,13 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(CLIENT) })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('In flight rows', () => {
+  it.each([2, 13])('names each task by its code under a Squawk heading with %i tasks', total => {
+    show(projectFlights('p', [{ ...a, squawkCode: '0814' }, { ...b, squawkCode: '6712' }], data), total)
+    expect(screen.getByText('Squawk')).toBeTruthy()
+    const codes = [...document.querySelectorAll('[data-slot="flight-row"]')].map(row => row.querySelector('[data-slot="squawk-code"]')?.textContent)
+    expect(codes.sort()).toEqual(['0814', '6712'])
+  })
+
   it('moves at the server minute without another event, not on every second or the client clock', () => {
     show(flights)
     const first = () => screen.getAllByRole('link')[0]?.textContent

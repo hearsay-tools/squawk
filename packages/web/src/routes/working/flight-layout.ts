@@ -20,7 +20,7 @@ export function flightLayout(inFlight: FlightRow[], needsYou: FlightRow[], now: 
     const attention = deriveAttention(row.run)
     const wait = attention.rung === 'usage-limit' ? metaStateWord(attention, null, row.run, now) : state
     tasks.push({
-      key, order, holding, needsYou: waits, title: runTitle(row.run), stage: live.stage,
+      key, order, holding, needsYou: waits, title: runTitle(row.run), code: row.run.squawkCode, stage: live.stage,
       wait: holding ? wait : undefined, workers: live.workers.length,
       silent: bold && !holding && !waits ? age : undefined,
       output: [output, age].filter(Boolean).join(' · '),

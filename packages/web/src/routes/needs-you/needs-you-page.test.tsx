@@ -73,21 +73,15 @@ it('ignores a saved kind filter, separates matching IDs by project and advances 
   expect(screen.getByText('Resolve two')).toBeTruthy()
 })
 
-it('qualifies matching open and closed names until the other task is archived, within one project', () => {
-  const title = '1350: /apptension-sdlc:dev-flow Fix GitHub issue #1350: [Task]: Review the plan…'
-  const first = { ...review, title, squawkCode: '0814' }
-  const second = { ...review, id: 'other', titleSummary: '1350: review the plan…', squawkCode: '0712' }
-  const page = (archived: boolean) => <MemoryRouter><NeedsYouPage projects={[
-    { id: 'one', name: 'First', runs: [first, { ...second, archived }] },
-    { id: 'two', name: 'Second', runs: [{ ...first, squawkCode: '9123' }] },
-  ]} workspace refresh={vi.fn()} /></MemoryRouter>
-  const view = render(page(false))
-  expect(screen.getByText('@0814 · 1350: Review the plan…')).toBeTruthy()
-  expect(screen.getByText('@0712 · 1350: review the plan…')).toBeTruthy()
-  expect(screen.getByText('1350: Review the plan…')).toBeTruthy()
-  view.rerender(page(true))
-  expect(screen.queryByText(/@0814/)).toBeNull()
-  expect(screen.getAllByText('1350: Review the plan…')).toHaveLength(2)
+it('shows the code once on open and closed decisions, so matching names stay apart', () => {
+  const first = { ...review, squawkCode: '0814' }
+  const second = { ...review, id: 'other', squawkCode: '0712' }
+  render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [first, second] }]} refresh={vi.fn()} /></MemoryRouter>)
+  const [open, closed] = [...document.querySelectorAll<HTMLElement>('[data-slot="needs-you-row"]')]
+  expect(within(open!).getByRole('button', { name: 'Copy @0814' })).toBeTruthy()
+  expect(closed!.querySelectorAll('[data-slot="squawk-code"]')).toHaveLength(1)
+  expect(closed!.querySelector('[data-slot="squawk-code"]')!.textContent).toBe('0712')
+  expect(within(closed!).queryByRole('button', { name: /Copy/ })).toBeNull()
 })
 
 it('leaves an unknown filter and other parameters alone', async () => {
@@ -338,13 +332,13 @@ describe('Tower scope', () => {
     const back = screen.getByRole('link', { name: /Back to last task broken/ })
     expect(back.getAttribute('href')).toBe('/p/one/tasks/broken')
     for (const index of [1, 2, 12, 15]) {
-      expect(screen.getAllByRole('button', { name: new RegExp(`^Task ${index} · `) })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: new RegExp(`^50${String(index).padStart(2, '0')} Task ${index} · `) })).toHaveLength(1)
     }
     expectInFlight(0, 4)
     const next = () => screen.queryByText('Next')?.nextElementSibling?.textContent
-    expect(next()).toBe('Task 12, in 12m')
+    expect(next()).toBe('5012 Task 12, in 12m')
     act(() => vi.advanceTimersByTime(12 * 60_000))
-    expect(next()).toBe('Task 15, in 3m')
+    expect(next()).toBe('5015 Task 15, in 3m')
     act(() => vi.advanceTimersByTime(3 * 60_000))
     expect(next()).toBeUndefined()
     expect(screen.queryByRole('heading', { name: 'Failed' })).toBeNull()
@@ -361,17 +355,17 @@ describe('Tower scope', () => {
     activity.mockReturnValue({ data: { ...snapshot(match(runs)), generatedAt }, dataUpdatedAt: Date.now() })
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
     const next = () => screen.getByText('Next').nextElementSibling?.textContent
-    expect(next()).toBe('Task 2, in 10m')
+    expect(next()).toBe('5002 Task 2, in 10m')
     act(() => vi.advanceTimersByTime(9 * 60_000 + 1000))
-    expect(next()).toBe('Task 2, in 59s')
+    expect(next()).toBe('5002 Task 2, in 59s')
     act(() => vi.advanceTimersByTime(1000))
-    expect(next()).toBe('Task 2, in 58s')
+    expect(next()).toBe('5002 Task 2, in 58s')
     act(() => vi.advanceTimersByTime(57_000))
-    expect(next()).toBe('Task 2, in 1s')
+    expect(next()).toBe('5002 Task 2, in 1s')
     act(() => vi.advanceTimersByTime(1000))
-    expect(next()).toBe('Task 3, in 2s')
+    expect(next()).toBe('5003 Task 3, in 2s')
     act(() => vi.advanceTimersByTime(500))
-    expect(next()).toBe('Task 3, in 1s')
+    expect(next()).toBe('5003 Task 3, in 1s')
     act(() => vi.advanceTimersByTime(1000))
     expect(screen.queryByText('Next')).toBeNull()
   })
@@ -393,7 +387,7 @@ describe('Tower scope', () => {
     const view = render(draw(true), client)
     expect(screen.getByText('Last known')).toBeTruthy()
     expectInFlight(1, 1)
-    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 12, in 12m')
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('5012 Task 12, in 12m')
     expect(dotsOf('running')).toHaveLength(0)
     view.rerender(draw(false))
     expect(screen.queryByText('Last known')).toBeNull()
@@ -461,7 +455,7 @@ describe('Tower scope', () => {
     await waitFor(() => expect(dotsOf('running')).toHaveLength(1))
   })
 
-  it('keeps the task code on Next for duplicate titles on All projects', () => {
+  it('shows the task code on Next on All projects', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
     const runs = [runningTask(1, { title: 'Task 12' }), waitingTask(12, { waitingOn: {
@@ -469,7 +463,7 @@ describe('Tower scope', () => {
     } })]
     live(match(runs))
     render(<MemoryRouter><NeedsYouPage workspace projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
-    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('@5012 · Task 12, in 12m')
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('5012 Task 12, in 12m')
   })
 
   it('updates usage-limit waits and removes the entire Next line at zero on a quiet page', () => {
@@ -482,7 +476,7 @@ describe('Tower scope', () => {
     live(match(runs))
     render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
     expect(screen.getByRole('button', { name: /Usage limit, resumes in 12m/ })).toBeTruthy()
-    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('Task 2, in 3s')
+    expect(screen.getByText('Next').nextElementSibling?.textContent).toBe('5002 Task 2, in 3s')
     act(() => vi.advanceTimersByTime(3000))
     expect(screen.queryByText('Next')).toBeNull()
     act(() => vi.advanceTimersByTime(57_000))
@@ -506,7 +500,7 @@ describe('Tower scope', () => {
     )
   }
 
-  it('plots only working roots and names the task, stage, state and output without a code', () => {
+  it('plots only working roots and names the code, task, stage, state and output without a permanent label', () => {
     const runs = [
       runningTask(1, { squawkCode: '0814', title: 'Fix auth timeout' }),
       runningTask(2, { id: 'abcdef123456', squawkCode: undefined, title: 'Legacy run without code' }),
@@ -532,9 +526,9 @@ describe('Tower scope', () => {
     const dial = screen.getByRole('group', { name: 'Tasks in flight' })
     expect(dial.style.width).toBe('304px')
     expect(dial.textContent).not.toContain('0814')
-    expect(screen.getByRole('button', { name: /^Queued task · Build · Holding · Queued · #1/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Waiting task .*Waiting for 1 worker/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /^Fix auth timeout · Build · Running · Checked totals/ }))
+    expect(screen.getByRole('button', { name: /^0817 Queued task · Build · Holding · Queued · #1/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^0820 Waiting task .*Waiting for 1 worker/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^0814 Fix auth timeout · Build · Running · Checked totals/ }))
     expect(screen.getByText('/p/one/tasks/run-1')).toBeTruthy()
   })
 
@@ -563,7 +557,7 @@ describe('Tower scope', () => {
     expect(publish).toHaveBeenLastCalledWith(2)
     client.setQueryData(workspaceKey, data)
     view.rerender(draw(false))
-    fireEvent.click(screen.getByRole('button', { name: /^Task 2 .*Holding/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^1002 Task 2 .*Holding/ }))
     expect(screen.getByText('/p/beta/tasks/run-2')).toBeTruthy()
   })
 
@@ -588,7 +582,7 @@ describe('Tower scope', () => {
     const dial = screen.getByRole('group', { name: 'Tasks in flight' })
     expect(dial.querySelectorAll('[data-state="needs-you"]')).toHaveLength(2)
     expect(dial.querySelectorAll('[data-slot="flight-mark"]')).toHaveLength(4)
-    fireEvent.click(screen.getByRole('button', { name: /^Reply to me · Build · Needs you/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^5003 Reply to me · Build · Needs you/ }))
     expect(screen.getByText('/p/one/tasks/run-3')).toBeTruthy()
   })
 
@@ -622,7 +616,7 @@ describe('Tower scope', () => {
       </Routes>
     </MemoryRouter>)
     expectInFlight(30, 0)
-    const buttons = screen.getAllByRole('button', { name: /tasks: Task/ })
+    const buttons = screen.getAllByRole('button', { name: /tasks: 10\d\d Task/ })
     const members = (button: HTMLElement) => Array.from(button.getAttribute('aria-label')!.matchAll(/Task (\d+) ·/g), m => `one/run-${m[1]}`)
     expect(buttons.flatMap(members).sort()).toEqual(runs.map(r => `one/${r.id}`).sort())
     const keys = members(buttons[0]!)
