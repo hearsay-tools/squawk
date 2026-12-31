@@ -4,7 +4,7 @@ import { withoutHomeEnv } from '../core/agent-env.ts';
 import { gitExited, runGit, type RunGitError } from '../git-command.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { githubAuthorEnv } from '../core/github-login-runtime.ts';
-import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommit, NEUTRAL_AUTHOR } from '../autosave-commit.ts';
+import { isAutosaveSubject, autosaveCommit, NEUTRAL_AUTHOR } from '../autosave-commit.ts';
 import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { taskWorkspaceOf } from '../runs/task-workspace.ts';
@@ -145,7 +145,7 @@ async function commitSubjects(run: RunRecord, worktree: string, branch: string):
   if (base === undefined || !isSafeGitRef(base)) return [];
   const log = await execGit(['log', '--format=%s', '--no-merges', `${base}..refs/heads/${branch}`, '--'], worktree);
   if (!log.ok) return [];
-  return log.stdout.split('\n').filter(subject => subject && !subject.startsWith(AUTOSAVE_SUBJECT_PREFIX)).slice(0, COMMIT_SUBJECTS_MAX).reverse();
+  return log.stdout.split('\n').filter(subject => subject && !isAutosaveSubject(subject)).slice(0, COMMIT_SUBJECTS_MAX).reverse();
 }
 
 /** PR body: the task's text, the branch's commit subjects, the Squawk footer. */

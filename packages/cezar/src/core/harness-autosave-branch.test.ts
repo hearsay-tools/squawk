@@ -34,7 +34,7 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
               writeFileSync(join(dir!, 'first.txt'), 'commit me\n');
               manager.finish(runId);
               await waitForProduct(manager, store, () => !manager.isActive(runId));
-              expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('cezar autosave (run finalize)');
+              expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('squawk autosave (run finalize)');
               const sha = git(['rev-parse', '--short', taskBranch!]);
               const committed = `run finalize: Squawk autosave committed ${sha} on ${taskBranch}; to fold it into your own commits while it is HEAD, run \`git reset --soft ${sha}~1\``;
               expect(notes()).toContain(committed);
@@ -84,7 +84,7 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
           writeFileSync(join(dir!, 'periodic.txt'), 'commit me\n');
           (tick as () => void)();
           await waitForProduct(manager, store, () => notes().some(message => message.startsWith('periodic: ')));
-          expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('cezar autosave (periodic)');
+          expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('squawk autosave (periodic)');
           const sha = git(['rev-parse', '--short', taskBranch!]);
 
           expect(manager.finish(runId)).toBe(true);

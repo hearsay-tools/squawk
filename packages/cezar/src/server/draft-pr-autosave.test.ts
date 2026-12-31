@@ -113,7 +113,7 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
     expect(outcome.ok).toBe(true);
     // The final state landed on the branch before publishing.
     const { stdout } = await run('git', ['log', '-1', '--format=%s'], { cwd: repo });
-    expect(stdout.trim()).toBe('cezar autosave (pre-PR)');
+    expect(stdout.trim()).toBe('squawk autosave (pre-PR)');
   });
 
   it.each(['other branch', 'detached HEAD'])('refuses to publish from %s and commits nothing (hearsay-tools/squawk#1110)', async (where) => {

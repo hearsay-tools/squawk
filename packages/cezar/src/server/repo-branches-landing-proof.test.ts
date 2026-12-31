@@ -62,7 +62,7 @@ describe('landing proof by the merged PR that holds a branch tip', () => {
 
   it('keeps a branch whose autosave commits sit on top of the merged head: they may hold source work', async () => {
     const merged = await taskBranch(root, 'cez/aaaaaaaa', 1);
-    await onBranch('cez/aaaaaaaa', 'cezar autosave (turn end)');
+    await onBranch('cez/aaaaaaaa', 'squawk autosave (turn end)');
     const squash = await commit(root, 'squash.txt', 'Squash (#9)');
     const { forge } = fakeForge({ prs: [mergedPr(9, 'cez/aaaaaaaa', merged, squash)], commits: { [merged]: [mergedPr(9, 'cez/aaaaaaaa', merged, squash)] } });
     const { row } = await rowsOf(forge, [runRecord('aaaaaaaa-1', 'done')]);
