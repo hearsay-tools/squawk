@@ -31,19 +31,21 @@ export function useAgeNow(since: string | undefined): number {
   const [sample, setSample] = React.useState(() => ({ since, now: Date.now() }))
   if (sample.since !== since) setSample({ since, now: Date.now() })
   React.useEffect(() => {
-    const start = Date.parse(since ?? '')
+    const start = Date.parse(sample.since ?? '')
     if (isCockpitE2e() || Number.isNaN(start)) return
     let timer: ReturnType<typeof setTimeout>
-    const schedule = () => {
-      const age = Math.max(0, Date.now() - start)
+    // Count from the time on screen: a change that passed before this effect ran is due at once.
+    const schedule = (shown: number) => {
+      const age = Math.max(0, shown - start)
       const unit = age < 60_000 ? 1_000 : 60_000
       timer = setTimeout(() => {
-        setSample({ since, now: Date.now() })
-        schedule()
-      }, unit - age % unit)
+        const now = Date.now()
+        setSample({ since: sample.since, now })
+        schedule(now)
+      }, Math.max(0, shown + unit - age % unit - Date.now()))
     }
-    schedule()
+    schedule(sample.now)
     return () => clearTimeout(timer)
-  }, [since])
+  }, [sample])
   return sample.now
 }

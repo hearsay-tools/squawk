@@ -86,6 +86,15 @@ describe('useAgeNow', () => {
     expect(shown()).toBe(1_160_500)
   })
 
+  it('shows a change at once when it passed between the render and the effect', () => {
+    vi.setSystemTime(1_059_900)
+    const SlowSibling = () => { vi.setSystemTime(1_060_100); return null }
+    render(<><AgeProbe since={at(1_000_000)} /><SlowSibling /></>)
+    expect(shown()).toBe(1_059_900)
+    act(() => vi.advanceTimersByTime(0))
+    expect(shown()).toBe(1_060_100)
+  })
+
   it.each([undefined, 'unknown'])('starts no timer for the start %s', (since) => {
     render(<AgeProbe since={since} />)
     expect(vi.getTimerCount()).toBe(0)
