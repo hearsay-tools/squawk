@@ -444,7 +444,7 @@ function ModeSegment({
         aria-busy={planning || undefined}
         data-slot="mode-plan"
         onClick={() => onModeChange(true)}
-        className={cn(modeSegmentClass, planFirst ? modeSegmentActive : modeSegmentIdle, planning && 'animate-pulse')}
+        className={cn(modeSegmentClass, planFirst ? modeSegmentActive : modeSegmentIdle, planning && 'motion-safe:animate-pulse')}
       >
         {planning ? 'Planning…' : 'Plan first'}
       </button>

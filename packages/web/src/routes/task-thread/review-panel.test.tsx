@@ -145,6 +145,11 @@ describe('the review gate on the thread', () => {
     expect(working()).not.toBeNull()
     expect(working()?.textContent).toContain('Working')
     expect(screen.getByRole('status', { name: 'Working' })).toBeTruthy()
+    // The spinner is the only motion, and it stops under reduced motion.
+    expect(working()?.querySelector('.shimmer')).toBeNull()
+    const spinner = screen.getByRole('status', { name: 'Working' }).getAttribute('class')?.split(' ')
+    expect(spinner).toContain('motion-safe:animate-spin')
+    expect(spinner).not.toContain('animate-spin')
 
     rerenderWithProviders(<ThreadView run={run('running')} thread={reduceThread([])} />)
     expect(screen.getByRole('status', { name: 'Working' })).toBeTruthy()
