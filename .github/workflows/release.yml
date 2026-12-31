@@ -8,7 +8,7 @@ name: Release
 # One dispatch takes one candidate commit through every stage
 # (spec .ai/specs/2026-11-11-one-full-run-delivery-pipeline.md § Release,
 # hearsay-tools/cezarion#3212; docs/publishing.md § Stable releases):
-#   plan     → the candidate commit, the versions, and the gates (24 hours, blockers, rehearsal)
+#   plan     → the candidate commit, the versions, and the gates (24 hours, blockers, rehearsal, plugin ranges)
 #   suite    → the full suite, for a release/** head no merge queue verified
 #   build    → install and build the candidate, without the OIDC token
 #   stage    → `<version>-rc.<n>` of that build under `next`
@@ -128,6 +128,14 @@ jobs:
             for (const [key, value] of Object.entries(plan)) core.setOutput(key, value);
             await core.summary.addHeading(`Release plan: ${plan.package}@${plan.version}`)
               .addCodeBlock(JSON.stringify(plan, null, 2), 'json').write();
+
+      # A plugin that refuses the new version stops the release here, before anything goes to npm.
+      # The candidate tests check again and run the plugins. A rollback must not wait for a plugin.
+      - name: Check that the released plugins accept the version
+        if: steps.plan.outputs.mode == 'release'
+        env:
+          VERSION: ${{ steps.plan.outputs.candidate }}
+        run: node scripts/release-plugin-compat.mjs --ranges --version "$VERSION"
 
   suite:
     name: Full suite on the release branch head
@@ -285,6 +293,7 @@ jobs:
       version: ${{ needs.plan.outputs.candidate }}
       previous: ${{ needs.plan.outputs.upgrade_from }}
       ref: ${{ needs.plan.outputs.source_sha }}
+      rollback: ${{ needs.plan.outputs.mode == 'rollback' }}
 
   release:
     name: Promote ${{ needs.plan.outputs.version }} to npm (${{ needs.plan.outputs.stable_tag }})

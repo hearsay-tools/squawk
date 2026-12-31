@@ -72,6 +72,7 @@ protected:
   - path: "scripts/ci-test-selection.mjs"
   - path: "scripts/check-workspace-resolution.mjs"
   - path: "scripts/plugin-checks.mjs"
+  - path: "scripts/plugin-list.mjs"
   - path: ".ai/scripts/**"
   - path: "**/tsconfig*.json"
   - path: "packages/cezar/src/test-outbound-guard.testkit.ts"

@@ -1038,6 +1038,7 @@ jobs:
       pull-requests: read
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
+      plugins: ${{ steps.plugins.outputs.names }}
 
     steps:
       - *resolve-dispatch
@@ -1152,6 +1153,12 @@ jobs:
       - name: Pack Squawk for the plugin check
         run: node scripts/plugin-checks.mjs --pack "$RUNNER_TEMP/plugin-check"
 
+      - name: List the plugins to check
+        id: plugins
+        run: |
+          names="$(node scripts/plugin-list.mjs)"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
       # One name for all attempts: a rerun of plugin-check alone uses the package of the first attempt.
       - name: Upload Squawk for the plugin check
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1166,12 +1173,17 @@ jobs:
   # that build-and-package packed. The script, the list and Squawk come from the commit which that job used.
   # The code of a plugin gets no secret (docs/sdlc/ci.md § Plugin check).
   plugin-check:
-    name: Plugins with this Squawk
+    name: Plugins with this Squawk (${{ matrix.plugin }})
     needs: [change-surface, build-and-package]
     if: ${{ !cancelled() && needs.build-and-package.result == 'success' && needs.change-surface.outputs.surface == 'full-matrix' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.build-and-package.outputs.plugins) }}
     runs-on: ubuntu-24.04
-    # The limits in scripts/plugin-checks.mjs end first and say what to do: 11 min per plugin, plus setup.
-    timeout-minutes: 27
+    # The limits in scripts/plugin-checks.mjs end first and say what to do: 11 min, or more for a plugin
+    # with its own fetchMinutes, plus setup.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -1206,8 +1218,10 @@ jobs:
           name: plugin-check-squawk
           path: ${{ runner.temp }}/plugin-check
 
-      - name: Test each plugin
-        run: node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check"
+      - name: Test the plugin
+        env:
+          PLUGIN: ${{ matrix.plugin }}
+        run: node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check" --plugin "$PLUGIN"
 
   # A single job output gives every shard the same inventory or the same full-suite fallback.
   vitest-inventory:

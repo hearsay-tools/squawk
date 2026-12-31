@@ -6,42 +6,22 @@
 //   npm run build && node scripts/plugin-checks.mjs     pack the build, then test each plugin
 //   node scripts/plugin-checks.mjs --pack <folder>      only pack the build and the list into the folder
 //   node scripts/plugin-checks.mjs --packed <folder>    test each plugin with the build and the list of that folder
+//   ... --plugin <name>                                 test only this plugin of the list
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { namedPlugin, readPlugins } from './plugin-list.mjs';
 import { ending, npmIn, report } from './release-plugin-compat.mjs';
 import { npmCli, removeRoot } from './release-smoke.mjs';
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const MINUTE_MS = 60_000;
 const NEXT_STEP = 'docs/sdlc/ci.md § Plugin check';
-/** The time limit of each step. A download has two attempts, each with this limit. */
+/** The time limit of each step. A download has two attempts, each with this limit. A plugin can have its own `fetchMinutes`. */
 export const LIMITS = { fetch: 0.25, install: 0.75, squawk: 0.5, browser: 1.5, compat: 4, typecheck: 0.5, package: 0.5 };
-
-const FIELDS = {
-  name: [/^[a-z][a-z0-9-]*$/, 'a lowercase name'],
-  // The job runs this code in our CI.
-  repository: [/^hearsay-tools\/[A-Za-z0-9][\w.-]*$/, 'a repository of hearsay-tools'],
-  commit: [/^[0-9a-f]{40}$/, 'a full commit SHA'],
-};
-
-/** The plugins of the list file, or an error that names the wrong value. */
-export function readPlugins(text) {
-  const plugins = JSON.parse(text);
-  if (!Array.isArray(plugins) || plugins.length === 0) throw new Error('.github/plugin-checks.json names no plugin');
-  for (const [index, plugin] of plugins.entries()) {
-    for (const [field, [pattern, what]] of Object.entries(FIELDS)) {
-      const value = plugin?.[field];
-      if (typeof value !== 'string' || !pattern.test(value)) {
-        throw new Error(`.github/plugin-checks.json: ${field} of entry ${index + 1} must be ${what}, not ${JSON.stringify(value)}`);
-      }
-    }
-  }
-  return plugins;
-}
 
 /**
  * Pack the built Squawk as `squawk.tgz`, under its public name and with a version as a pull request build
@@ -72,12 +52,17 @@ function fetchCommit(folder, { repository, commit }, timeout) {
   git('-c', 'advice.detachedHead=false', 'checkout', '--quiet', commit);
 }
 
+function usesPlaywright(folder) {
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+  return ['playwright', '@playwright/test'].some(name => name in { ...dependencies, ...devDependencies });
+}
+
 /** Test one plugin in `folder`. A rejection says if the plugin broke or if a download failed. */
 async function testPlugin(folder, plugin, squawk, { fetch, npm, log }) {
   const label = `the plugin "${plugin.name}" (${plugin.repository}@${plugin.commit.slice(0, 9)})`;
   const step = async (what, name, action) => {
     log(`plugin-checks: ${what} for ${label}`);
-    await action(LIMITS[name] * MINUTE_MS);
+    await action(((name === 'fetch' && plugin.fetchMinutes) || LIMITS[name]) * MINUTE_MS);
   };
   const download = async (what, name, action) => {
     try {
@@ -104,9 +89,11 @@ async function testPlugin(folder, plugin, squawk, { fetch, npm, log }) {
   // compat installs this package too. After this step it finds all in the cache, so a network failure ends here.
   await download('The install of this Squawk', 'squawk',
     timeout => npm(folder, ['install', '--no-save', '--no-audit', '--no-fund', '--ignore-scripts', squawk], { timeout }));
-  // Without --with-deps: it starts apt-get as root, which the time limit cannot stop.
-  await download('The browser install', 'browser',
-    timeout => npm(folder, ['exec', '--', 'playwright', 'install', 'chromium'], { timeout }));
+  if (usesPlaywright(folder)) {
+    // Without --with-deps: it starts apt-get as root, which the time limit cannot stop.
+    await download('The browser install', 'browser',
+      timeout => npm(folder, ['exec', '--', 'playwright', 'install', 'chromium'], { timeout }));
+  }
   await verify('The build and test run', 'compat', ['exec', '--', 'hsq', 'plugins', 'compat', '--squawk', squawk]);
   // compat leaves this Squawk in node_modules. A type that is gone fails no test.
   await verify('The type check', 'typecheck', ['run', 'typecheck']);
@@ -134,8 +121,11 @@ export async function run(plugins, squawk, { fetch = fetchCommit, npm = npmIn, l
 }
 
 async function main(argv) {
-  const { values } = parseArgs({ args: argv, options: { pack: { type: 'string' }, packed: { type: 'string' } } });
-  const check = folder => run(readPlugins(readFileSync(join(folder, 'plugin-checks.json'), 'utf8')), join(folder, 'squawk.tgz'));
+  const { values } = parseArgs({ args: argv, options: { pack: { type: 'string' }, packed: { type: 'string' }, plugin: { type: 'string' } } });
+  const check = folder => {
+    const plugins = readPlugins(readFileSync(join(folder, 'plugin-checks.json'), 'utf8'));
+    return run(values.plugin === undefined ? plugins : [namedPlugin(plugins, values.plugin)], join(folder, 'squawk.tgz'));
+  };
   if (values.packed !== undefined) return check(resolve(values.packed));
   if (values.pack !== undefined) {
     await pack(resolve(values.pack));

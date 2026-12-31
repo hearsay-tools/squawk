@@ -1,4 +1,6 @@
 [
   { "name": "template", "repository": "hearsay-tools/squawk-plugin-template", "commit": "08ee97646678688fe946ea52bb0439c04249f8f2" },
-  { "name": "acp", "repository": "hearsay-tools/squawk-plugin-acp", "commit": "b16285a158f8ecf91f842b9e5496377f6d5e2f5a" }
+  { "name": "webhooks", "repository": "hearsay-tools/squawk-plugin-webhooks", "commit": "45f80f189c73b007bde7449162dc9031de57a6d3", "package": "@hearsay-tools/squawk-plugin-webhooks" },
+  { "name": "acp", "repository": "hearsay-tools/squawk-plugin-acp", "commit": "cfb42889cf515491dddda4a40e2287bcc8e808c6", "package": "@hearsay-tools/squawk-plugin-acp", "unstable": true },
+  { "name": "omp", "repository": "hearsay-tools/squawk-plugin-omp", "commit": "70a1e16f5fbeb0d2b573f13d8e7f4bd064eff485", "branch": "main", "unstable": true, "fetchMinutes": 2 }
 ]
