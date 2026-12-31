@@ -141,7 +141,7 @@ function Group({ rows, group, dense, selection }: Interactive & { rows: FlightRo
 export function FlightList({ rows, total, selection }: Interactive & { rows: FlightRow[]; total: number }) {
   const dense = total > 12
   return (
-    <div onKeyDown={selection?.onKeyDown} data-slot="flight-list" data-dense={dense} className="min-w-0 space-y-5">
+    <div data-slot="flight-list" data-dense={dense} className="min-w-0 space-y-5">
       {FLIGHT_GROUPS.map(group => <Group selection={selection} key={group} rows={rows.filter(row => row.group === group)} group={group} dense={dense} />)}
     </div>
   )
