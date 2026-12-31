@@ -105,7 +105,7 @@ function skipAutosave(head: string | null, status: string, onOutcome: AutosaveCo
 }
 
 /** A resolved merge, cherry-pick or revert the agent has not concluded: `git commit`
- * would conclude it under `cezar autosave`. The agent concludes it with its own
+ * would conclude it under `squawk autosave`. The agent concludes it with its own
  * message; the next flush picks the work up (hearsay-tools/cezarion#1004). Asked of
  * Git, not looked up as files: only MERGE_HEAD is always a file. CHERRY_PICK_HEAD and
  * REVERT_HEAD are root refs in the ref backend, which a reftable repository keeps in
@@ -182,7 +182,7 @@ async function commitAutosaveOnHead(
  * still does not exist); a moved branch fails the save and the next flush retries.
  * Unlike the porcelain this runs no prepare-commit-msg or post-commit hook
  * (`--no-verify` already skipped pre-commit and commit-msg), and the reflog entry
- * reads `cezar autosave (<reason>)` without the `commit: ` prefix. commit-tree
+ * reads `squawk autosave (<reason>)` without the `commit: ` prefix. commit-tree
  * stopped reading commit.gpgSign in Git 2.9 (its release notes tell scripts to read
  * it and pass -S), so it is read here: a user who signs every commit still does. */
 async function writeAutosaveCommit(
@@ -258,15 +258,21 @@ async function publishAutosaveCommit(
   return 'committed';
 }
 
-/** How the subject of every autosave commit starts. */
-export const AUTOSAVE_SUBJECT_PREFIX = 'cezar autosave (';
+/** Write only the current prefix, but read both on saved task branches. */
+export const AUTOSAVE_SUBJECT_PREFIX = 'squawk autosave (';
+const autosavePrefixes = [AUTOSAVE_SUBJECT_PREFIX, 'cezar autosave ('];
+export const AUTOSAVE_GREP_ARGS = ['--basic-regexp', ...autosavePrefixes.map(prefix => `--grep=^${prefix}`)] as const;
+
+export function isAutosaveSubject(subject: string): boolean {
+  return autosavePrefixes.some(prefix => subject.startsWith(prefix));
+}
 
 let commitsMade = 0;
 /** How many autosave commits this process made, in all worktrees. */
 export function autosaveCommitsMade(): number { return commitsMade; }
 
 /**
- * Stage and commit everything in the worktree as a "cezar autosave" commit
+ * Stage and commit everything in the worktree as a "squawk autosave" commit
  * (janitor pattern) — the agent's progress is recoverable from the `cez/<id8>`
  * branch history. Quietly a no-op when nothing changed. With `taskBranch`, a
  * worktree whose HEAD the agent moved to another branch (or detached) is left
@@ -274,8 +280,7 @@ export function autosaveCommitsMade(): number { return commitsMade; }
  * history (hearsay-tools/cezarion#1004).
  *
  * The message carries `reason` so the opt-in periodic timer and the always-on
- * flushes are distinguishable in `git log`; the `cezar autosave` prefix is kept
- * so existing log greps still match.
+ * flushes are distinguishable in `git log`.
  *
  * Refuses to commit a worktree that is mid-merge or still carries conflict
  * markers: the incident behind #471 was an autosave capturing a half-resolved

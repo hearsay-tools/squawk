@@ -71,7 +71,7 @@ async function checkSeed(repo: string, dir: string) {
 }
 
 function checkCommit(dir: string, branch: string, reason: string, content: string) {
-  expect(git(dir, 'log', '-1', '--format=%s', branch)).toBe(`cezar autosave (${reason})`);
+  expect(git(dir, 'log', '-1', '--format=%s', branch)).toBe(`squawk autosave (${reason})`);
   expect(git(dir, 'show', `${branch}:a.txt`)).toBe(content);
   expect(git(dir, 'show', ':a.txt')).toBe(content);
   expect(git(dir, 'status', '--porcelain')).toBe('');

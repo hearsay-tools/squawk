@@ -92,7 +92,7 @@ function ownBranch(id: string, commits = 1) {
   for (let n = 1; n <= commits; n += 1) git('commit', '--allow-empty', '-qm', `feat: part ${n}`);
   writeFileSync(join(root, 'saved.txt'), 'one\ntwo\n');
   git('add', 'saved.txt');
-  git('commit', '-qm', 'cezar autosave (turn end)');
+  git('commit', '-qm', 'squawk autosave (turn end)');
   const head = git('rev-parse', 'HEAD');
   git('checkout', '-q', 'main');
   store.updateRun(id, { branch, baseBranch: baselineSha });
@@ -213,8 +213,10 @@ describe('bounds of a brief', () => {
   it('counts the autosaves when the user\'s Git reads patterns as Perl', async () => {
     git('config', 'grep.patternType', 'perl');
     const id = task();
-    ownBranch(id);
-    expect(sectionOf(await text(id), 'Branch').split('\n')).toContain('- 2 commits ahead of its base, 1 autosave');
+    const { branch } = ownBranch(id);
+    git('checkout', '-q', branch);
+    git('commit', '--allow-empty', '-qm', 'cezar autosave (periodic)');
+    expect(sectionOf(await text(id), 'Branch').split('\n')).toContain('- 3 commits ahead of its base, 2 autosaves');
   });
 
   it('shows the newest 10 artifacts, one version of each', async () => {

@@ -16,7 +16,7 @@ const TASK_BRANCH = 'cez/abcd1234';
 /**
  * hearsay-tools/cezarion#1004: an agent checked its own feature branch out in
  * its task worktree, and the `run finalize` flush committed
- * `cezar autosave (run finalize)` onto that branch. Given the task branch, the
+ * `squawk autosave (run finalize)` onto that branch. Given the task branch, the
  * save commits only while HEAD is that branch; anywhere else it leaves the work
  * uncommitted and reports what it left.
  */
@@ -113,7 +113,7 @@ describe('autosave task-branch rule (#1004)', () => {
 
     expect(await autosaveCommit(repo, 'run finalize', { taskBranch: TASK_BRANCH, onOutcome: o => outcomes.push(o) })).toBe('committed');
 
-    expect(await out(['log', '-1', '--format=%s', TASK_BRANCH])).toBe('cezar autosave (run finalize)');
+    expect(await out(['log', '-1', '--format=%s', TASK_BRANCH])).toBe('squawk autosave (run finalize)');
     expect(outcomes).toEqual([{ result: 'committed', sha: await out(['rev-parse', '--short', 'HEAD']), branch: TASK_BRANCH }]);
     expect((await git(['status', '--porcelain'])).stdout).toBe('');
   });
@@ -127,7 +127,7 @@ describe('autosave task-branch rule (#1004)', () => {
 
     expect(await autosaveCommit(repo, 'turn end', { taskBranch: TASK_BRANCH, onOutcome: o => outcomes.push(o) })).toBe('committed');
 
-    expect(await out(['log', '-1', '--format=%s', TASK_BRANCH])).toBe('cezar autosave (turn end)');
+    expect(await out(['log', '-1', '--format=%s', TASK_BRANCH])).toBe('squawk autosave (turn end)');
     expect(outcomes).toEqual([{ result: 'committed', sha: null, branch: TASK_BRANCH }]);
   });
 
@@ -137,7 +137,7 @@ describe('autosave task-branch rule (#1004)', () => {
 
     expect(await autosaveCommit(repo, 'pre-PR')).toBe('committed');
 
-    expect(await out(['log', '-1', '--format=%s', 'fix/1004-x'])).toBe('cezar autosave (pre-PR)');
+    expect(await out(['log', '-1', '--format=%s', 'fix/1004-x'])).toBe('squawk autosave (pre-PR)');
   });
 
   it('stays silent on a clean branch other than the task branch', async () => {
@@ -166,7 +166,7 @@ describe('autosave task-branch rule (#1004)', () => {
 
     expect(await out(['symbolic-ref', 'HEAD'])).toBe('refs/heads/fix/1004-x');
     expect(await out(['rev-parse', 'fix/1004-x'])).toBe(base);
-    expect(await out(['rev-list', '--format=%s', '--no-commit-header', `${base}..${TASK_BRANCH}`])).toBe('cezar autosave (turn end)');
+    expect(await out(['rev-list', '--format=%s', '--no-commit-header', `${base}..${TASK_BRANCH}`])).toBe('squawk autosave (turn end)');
     expect(await out(['rev-parse', `${TASK_BRANCH}^`])).toBe(base);
     expect(await out(['show', `${TASK_BRANCH}:new.txt`])).toBe('work');
     expect(outcomes).toEqual([{ result: 'committed', sha: await out(['rev-parse', '--short', TASK_BRANCH]), branch: TASK_BRANCH }]);
@@ -198,9 +198,9 @@ describe('autosave task-branch rule (#1004)', () => {
     const tip = await out(['rev-parse', TASK_BRANCH]);
     expect((await git(['status', '--porcelain'])).stdout).toBe('');
     expect(await out(['write-tree'])).toBe(await out(['rev-parse', `${tip}^{tree}`]));
-    expect(await out(['log', '-1', '--format=%H %s', 'HEAD'])).toBe(`${tip} cezar autosave (run finalize)`);
-    expect(await out(['reflog', '-1', '--format=%H %gs', 'HEAD'])).toMatch(new RegExp(`^${tip} .*cezar autosave \\(run finalize\\)$`));
-    expect(await out(['reflog', '-1', '--format=%H %gs', TASK_BRANCH])).toMatch(new RegExp(`^${tip} .*cezar autosave \\(run finalize\\)$`));
+    expect(await out(['log', '-1', '--format=%H %s', 'HEAD'])).toBe(`${tip} squawk autosave (run finalize)`);
+    expect(await out(['reflog', '-1', '--format=%H %gs', 'HEAD'])).toMatch(new RegExp(`^${tip} .*squawk autosave \\(run finalize\\)$`));
+    expect(await out(['reflog', '-1', '--format=%H %gs', TASK_BRANCH])).toMatch(new RegExp(`^${tip} .*squawk autosave \\(run finalize\\)$`));
   });
 
   it('commits the first commit of an unborn task branch', async () => {
@@ -212,7 +212,7 @@ describe('autosave task-branch rule (#1004)', () => {
       expect(await autosaveCommit(fresh, 'turn end', { taskBranch: TASK_BRANCH })).toBe('committed');
 
       const log = (await run(realGit, ['log', '--format=%s|%P', TASK_BRANCH], { cwd: fresh })).stdout;
-      expect(log).toBe('cezar autosave (turn end)|\n');
+      expect(log).toBe('squawk autosave (turn end)|\n');
       expect((await run(realGit, ['status', '--porcelain'], { cwd: fresh })).stdout).toBe('');
     } finally { rmSync(fresh, { recursive: true, force: true }); }
   });
@@ -266,7 +266,7 @@ describe('autosave task-branch rule (#1004)', () => {
   });
 
   // The agent is mid-operation and concludes it with its own message; an
-  // autosave would conclude it for them under `cezar autosave` (#1004).
+  // autosave would conclude it for them under `squawk autosave` (#1004).
   describe.each([
     ['merge', 'MERGE_HEAD', async () => {
       await git(['checkout', '-q', '-b', 'side']);
@@ -418,7 +418,7 @@ describe('autosave task-branch rule (#1004)', () => {
       `${prefix}add -A`,
       `${prefix}config user.name`,
       `${prefix}config user.email`,
-      `${prefix}commit --no-verify -m cezar autosave (pre-PR)`,
+      `${prefix}commit --no-verify -m squawk autosave (pre-PR)`,
     ]);
   });
 });

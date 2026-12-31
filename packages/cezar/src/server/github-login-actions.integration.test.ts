@@ -93,7 +93,7 @@ describe('the host login, when the project has no Cockpit login', () => {
     expect((await ACTIONS.Push()).status).toBe(200);
     writeFileSync(join(worktree, 'more'), 'done');
     expect((await ACTIONS['Draft PR']()).status).toBe(201);
-    expect(last()).toBe(by('cezar autosave (pre-PR)', HOST_AUTHOR));
+    expect(last()).toBe(by('squawk autosave (pre-PR)', HOST_AUTHOR));
     expect((await ACTIONS.Pull()).status).toBe(200);
     expect(last(f.repo)).toMatch(/^Merge .*: Host User <host@example\.com>\|Host User <host@example\.com>$/);
     expect(sent()).toEqual(['origin git-receive-pack host', 'origin git-receive-pack host', 'origin git-upload-pack host']);
@@ -151,7 +151,7 @@ describe('the Cockpit login', () => {
     store.updateRun(run, { agentsLogin: AGENT });
     writeFileSync(join(worktree, 'work'), 'done');
     expect((await ACTIONS['Draft PR']()).status).toBe(201);
-    expect(last()).toBe(by('cezar autosave (pre-PR)', authorOf(AGENT)));
+    expect(last()).toBe(by('squawk autosave (pre-PR)', authorOf(AGENT)));
     expect(sent()).toEqual(['origin git-receive-pack bot']);
     expect(forge.created).toMatchObject([{ branch: BRANCH }]);
   });
@@ -251,7 +251,7 @@ describe('the author of the last save of a Draft PR', () => {
 
   it('is the Agents login when no launch recorded one, and the push stays with the host', async () => {
     f.select(BOT, 'agents');
-    expect(await save()).toBe(by('cezar autosave (pre-PR)', authorOf(BOT)));
+    expect(await save()).toBe(by('squawk autosave (pre-PR)', authorOf(BOT)));
     expect(sent()).toEqual(['origin git-receive-pack host']);
     expect(notes().join()).not.toMatch(/warning/);
   });
@@ -259,12 +259,12 @@ describe('the author of the last save of a Draft PR', () => {
   it('is the host when the last launch used the host login, also after a change of the setting', async () => {
     f.select(BOT, 'agents');
     store.updateRun(run, { agentsLogin: null });
-    expect(await save()).toBe(by('cezar autosave (pre-PR)', HOST_AUTHOR));
+    expect(await save()).toBe(by('squawk autosave (pre-PR)', HOST_AUTHOR));
   });
 
   it('is neutral, with a warning on the task, when the Agents setting names a login that is gone', async () => {
     writeFileSync(f.home.githubLogins, JSON.stringify({ version: 1, logins: [], projects: { [f.repo]: { agents: { login: 'gone' } } } }));
-    expect(await save()).toBe(by('cezar autosave (pre-PR)', 'squawk <squawk@local>'));
+    expect(await save()).toBe(by('squawk autosave (pre-PR)', 'squawk <squawk@local>'));
     expect(notes()).toContainEqual(expect.stringMatching(/^warning: .*author squawk <squawk@local>/));
   });
 });

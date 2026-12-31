@@ -74,7 +74,7 @@ describe('autosave report in the cockpit (#1004)', () => {
     await manager.saveWorktree(runId, createActiveRun({ cwd: worktreePath, pendingHumanAsk: false, autonomous: false }), 'turn end');
 
     const sha = await out(['rev-parse', '--short', 'HEAD']);
-    expect(await out(['log', '-1', '--format=%s'])).toBe('cezar autosave (turn end)');
+    expect(await out(['log', '-1', '--format=%s'])).toBe('squawk autosave (turn end)');
     const message = `turn end: Squawk autosave committed ${sha} on ${branch}; to fold it into your own commits while it is HEAD, run \`git reset --soft ${sha}~1\``;
     expect(notes()).toContain(message);
   });
@@ -93,7 +93,7 @@ describe('autosave report in the cockpit (#1004)', () => {
 
     await manager.saveWorktree(runId, createActiveRun({ cwd: worktreePath, pendingHumanAsk: false, autonomous: false }), 'turn end');
 
-    expect(await out(['log', '-1', '--format=%s'])).toBe('cezar autosave (turn end)');
+    expect(await out(['log', '-1', '--format=%s'])).toBe('squawk autosave (turn end)');
     const message = `turn end: Squawk autosave committed on ${branch} (sha unavailable); to fold it into your own commits while it is HEAD, run \`git reset --soft HEAD~1\``;
     expect(notes()).toContain(message);
   });
@@ -133,7 +133,7 @@ describe('autosave report in the cockpit (#1004)', () => {
   // A note every 90 s would flood the timeline.
   it('notes only the first periodic commit of a process, beside every turn-end commit', async () => {
     const first = await save('periodic', 'one.txt');
-    expect(await out(['log', '-1', '--format=%s'])).toBe('cezar autosave (periodic)');
+    expect(await out(['log', '-1', '--format=%s'])).toBe('squawk autosave (periodic)');
     const second = await save('turn end', 'two.txt');
     const third = await save('periodic', 'three.txt');
 
@@ -183,7 +183,7 @@ describe('autosave report in the cockpit (#1004)', () => {
 
     await manager.saveWorktree(legacy, createActiveRun({ cwd: worktreePath, pendingHumanAsk: false, autonomous: false }), 'run finalize');
 
-    expect(await out(['log', '-1', '--format=%s', 'fix/1004-x'])).toBe('cezar autosave (run finalize)');
+    expect(await out(['log', '-1', '--format=%s', 'fix/1004-x'])).toBe('squawk autosave (run finalize)');
     const sha = await out(['rev-parse', '--short', 'HEAD']);
     expect(notes(legacy)).toEqual([expect.stringContaining(`run finalize: Squawk autosave committed ${sha} on fix/1004-x;`)]);
   });

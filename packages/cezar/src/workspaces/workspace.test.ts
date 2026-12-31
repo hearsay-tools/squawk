@@ -90,7 +90,7 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
     expect(git(parentPath, 'status', '--porcelain')).toBe(status);
     expect(git(parentPath, 'rev-parse', 'HEAD')).toBe(second);
     expect(await autosaveCommit(parentPath, 'turn end')).toBe('committed');
-    expect(git(parentPath, 'log', '-1', '--format=%s')).toBe('cezar autosave (turn end)');
+    expect(git(parentPath, 'log', '-1', '--format=%s')).toBe('squawk autosave (turn end)');
   });
 
   it('keeps a resolved named ref pinned after it moves before creation', async () => {

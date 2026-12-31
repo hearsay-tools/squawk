@@ -19,7 +19,7 @@ const commit = (cwd: string, subject: string) => {
   git(cwd, 'commit', '--allow-empty', '-qm', subject);
   return { sha: git(cwd, 'rev-parse', 'HEAD'), short: git(cwd, 'rev-parse', '--short', 'HEAD') };
 };
-const AUTOSAVE = 'cezar autosave (turn end)';
+const AUTOSAVE = 'squawk autosave (turn end)';
 const made = (count: number, short: string) => `Squawk made ${count} autosave commit(s) on your branch, newest \`${short}\`.`;
 const fold = (short: string) => ` To fold it into your next commit, run \`git reset --soft ${short}~1\`.`;
 const settle = () => new Promise<void>(resolve => { setImmediate(resolve); });
@@ -43,9 +43,9 @@ describe('the autosave notice (hearsay-tools/squawk#5693)', () => {
     const task = ownedTask();
     commit(task.path, 'feat: the agent committed');
     expect(notice(task.id)).toBeUndefined();
-    const first = commit(task.path, AUTOSAVE);
+    const first = commit(task.path, 'cezar autosave (turn end)');
     expect(notice(task.id)).toEqual({ sha: first.sha, text: made(1, first.short) + fold(first.short) });
-    const second = commit(task.path, 'cezar autosave (periodic)');
+    const second = commit(task.path, 'squawk autosave (periodic)');
     expect(notice(task.id)).toEqual({ sha: second.sha, text: made(2, second.short) + fold(second.short) });
   });
 
@@ -59,7 +59,7 @@ describe('the autosave notice (hearsay-tools/squawk#5693)', () => {
   it('reads only a subject that Squawk writes', () => {
     const task = ownedTask();
     git(task.path, 'commit', '--allow-empty', '-qm', 'docs: a body', '-m', AUTOSAVE);
-    commit(task.path, 'note cezar autosave (turn end)');
+    commit(task.path, 'note squawk autosave (turn end)');
     expect(notice(task.id)).toBeUndefined();
   });
 
