@@ -414,9 +414,9 @@ export type HostGatewayErrorResponse = z.infer<typeof hostGatewayErrorResponseSc
  * `projects` is:
  * - `[...]` when the host is connected and its project list was read (`[]` = no projects),
  * - the last list read from the host when it is not connected (`[]` when none is saved),
- * - `null` when the host was connected but reading its projects failed (timeout, non-2xx,
- *   malformed JSON, or response > 1 MiB), so the rail can distinguish "no projects" from
- *   "could not read".
+ * - when the host was connected but reading its projects failed (timeout, non-2xx, malformed
+ *   JSON, or response > 1 MiB): the last list read from it, with `projectsSaved`, or `null` when
+ *   none is saved, so the rail can distinguish "no projects" from "could not read".
  */
 export const hostProjectsEntrySchema = z.object({
   id: hostIdSchema,
@@ -425,6 +425,8 @@ export const hostProjectsEntrySchema = z.object({
   /** State before the current connection attempt, when this is a retry. */
   previousState: hostStateSchema.optional(),
   projects: z.array(projectListEntrySchema).nullable(),
+  /** The host is connected and did not answer this read: `projects` can be out of date. */
+  projectsSaved: z.literal(true).optional(),
 });
 export type HostProjectsEntry = z.infer<typeof hostProjectsEntrySchema>;
 

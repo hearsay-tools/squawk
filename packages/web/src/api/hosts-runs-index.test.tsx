@@ -259,10 +259,19 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
     expect(sliceCalls).toBe(8)
     expect(cachedHosts()?.runs.map((r) => r.id)).toEqual(['r-refill'])
 
-    client.setQueryData(mainQueryKeys.hostsProjects, { local: { projects: [], bootProject: null }, hosts: [{ id: 'h1', label: 'H1', state: 'connected', projects: [] }] })
+    // A host that did not answer the last read is asked again by the 30 s retry, not by each task event.
+    const h1 = { id: 'h1', label: 'H1', state: 'connected', projects: [] }
+    client.setQueryData(mainQueryKeys.hostsProjects, { local: { projects: [], bootProject: null }, hosts: [{ ...h1, projectsSaved: true }] })
     const inv = vi.spyOn(client, 'invalidateQueries')
     vi.advanceTimersByTime(300)
-    sync.run({ type: 'host-run-summary', hostId: 'h1', project: 'brand-new', seq: 9, summary: makeHostRunSummary('r-new') })
+    sync.run({ type: 'host-run-summary', hostId: 'h1', project: 'unread', seq: 9, summary: makeHostRunSummary('r-unread') })
+    flushFrames()
+    expect(cachedHosts()?.runs.some((r) => r.projectId === 'unread')).toBe(true)
+    expect(inv).not.toHaveBeenCalled()
+
+    client.setQueryData(mainQueryKeys.hostsProjects, { local: { projects: [], bootProject: null }, hosts: [h1] })
+    vi.advanceTimersByTime(300)
+    sync.run({ type: 'host-run-summary', hostId: 'h1', project: 'brand-new', seq: 10, summary: makeHostRunSummary('r-new') })
     flushFrames()
     expect(cachedHosts()?.runs.some((r) => r.projectId === 'brand-new')).toBe(true)
     expect(inv).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })

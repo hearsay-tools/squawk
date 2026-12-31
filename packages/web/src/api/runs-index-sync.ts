@@ -9,6 +9,7 @@ import type {
 
 import { pruneIndexThreads } from '@/lib/last-thread'
 import { isHostPrefixed } from '@/lib/host-context'
+import { projectsUnread } from '@/lib/host-state'
 import { getMainHostsRunsIndex } from './client-hosts'
 import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent } from './events'
 import {
@@ -186,7 +187,7 @@ function hostProjectsLookup(queryClient: QueryClient): HostProjectKnown | undefi
   if (!hosts) return undefined
   const byHost = new Map<string, ReadonlySet<string>>()
   for (const host of hosts) {
-    if (host.projects !== null) byHost.set(host.id, new Set(host.projects.map((project) => project.id)))
+    if (host.projects && !projectsUnread(host)) byHost.set(host.id, new Set(host.projects.map((project) => project.id)))
   }
   return (hostId, project) => byHost.get(hostId)?.has(project)
 }

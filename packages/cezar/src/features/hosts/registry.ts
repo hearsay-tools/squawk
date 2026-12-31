@@ -17,7 +17,7 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
 import { HomeOutsideWriteError, HomeStore, readHomeFile, replaceRebuiltState } from '../../home/store.ts';
-import { SAVED_HOST_PROJECTS_FILE, nextSavedHostProjects, readSavedHostProjects, type HostProjectsRead } from './saved-projects.ts';
+import { SAVED_HOST_PROJECTS_FILE, nextSavedHostProjects, readSavedHostProjects, withSavedDetails, type HostProjectsRead } from './saved-projects.ts';
 
 export type HostsRegistryErrorCode =
   | 'corrupt'
@@ -275,7 +275,10 @@ export function removeHost(home: Home, id: string): HostEntry {
  */
 export function saveHostProjects(home: Home, reads: readonly HostProjectsRead[]): void {
   const saved = readSavedHostProjects(home, reads.map((read) => read.entry));
-  if (reads.every((read) => isDeepStrictEqual(saved.get(read.entry.id), read.projects))) return;
+  if (reads.every(({ entry, projects }) => {
+    const last = saved.get(entry.id);
+    return isDeepStrictEqual(last, withSavedDetails(projects, last));
+  })) return;
   try {
     writeHostsTransaction(home, (hosts) => {
       const current = reads.filter(({ entry }) => hosts.some((host) => host.id === entry.id && entryMatchesExpected(host, entry)));

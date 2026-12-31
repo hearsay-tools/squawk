@@ -1,7 +1,7 @@
 import type { HostProjectsEntry, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import type { HostsData, MobileProjectNav } from '@/components/mobile-projects'
 import type { BarHost } from '@/components/station-bar/bar-controls'
-import { orderHosts } from '@/lib/host-state'
+import { orderHosts, projectsUnread } from '@/lib/host-state'
 import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
 import { remoteProjectSignal } from '@/lib/remote-project-signal'
 import { scopedSignal } from '@/lib/signal-scope'
@@ -79,8 +79,8 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
     ...withWorkerParents(nav.signals?.get(project.id), [nav.workerParents?.get(project.id)]), known: nav.signals !== null && !nav.unread?.includes(project.id),
   }))
   const servers = serversOf(nav.hostsData, activeHostId).map(({ projects, ...server }) => ({
-    ...server, open: server.id === activeHostId, answered: projects !== null,
-    rows: server.id === activeHostId ? openRows(server.id, server.label) : otherRows(server, projects ?? [], nav.hostsData),
+    ...server, open: server.id === activeHostId,
+    rows: server.id === activeHostId ? openRows(server.id, server.label) : otherRows(server, projects, nav.hostsData),
   }))
   const others = servers.flatMap(({ rows }) => rows).filter((row) => row.known && !row.current)
   return {
@@ -121,17 +121,17 @@ export function allProjectsKnown({ projects, signals, unread = [] }: MobileProje
   return unread.length === 0 || projects.some(({ id }) => id !== currentProjectId && !unread.includes(id))
 }
 
-type Server = { id: string | null; label: string; state: HostState | undefined; projects: readonly ProjectListEntry[] | null }
+type Server = { id: string | null; label: string; state: HostState | undefined; answered: boolean; projects: readonly ProjectListEntry[] }
 
 /** This server first, then the saved hosts in the one order every host list has. */
 function serversOf(hostsData: HostsData | undefined, activeHostId: string | null): Server[] {
   const saved = orderHosts(hostsData?.hosts ?? [])
   const servers: Server[] = [
-    { id: null, label: THIS_SERVER, state: undefined, projects: hostsData?.localProjects ?? [] },
-    ...saved.map(({ id, label, state, projects }) => ({ id, label, state, projects })),
+    { id: null, label: THIS_SERVER, state: undefined, answered: true, projects: hostsData?.localProjects ?? [] },
+    ...saved.map((host) => ({ id: host.id, label: host.label, state: host.state, answered: !projectsUnread(host), projects: host.projects ?? [] })),
   ]
   // The open host left the saved list, or the list has not loaded: its projects still show.
-  if (!servers.some((server) => server.id === activeHostId)) servers.push({ id: activeHostId, label: activeHostId ?? '', state: undefined, projects: [] })
+  if (!servers.some((server) => server.id === activeHostId)) servers.push({ id: activeHostId, label: activeHostId ?? '', state: undefined, answered: true, projects: [] })
   return servers
 }
 
