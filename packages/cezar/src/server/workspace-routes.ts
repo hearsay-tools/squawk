@@ -272,13 +272,14 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     const sources: Array<{
       project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
     }> = [];
-    const prepared = await loadPreparedProjects(projects);
-    await coldRepoHandles.readRemotes(coldRoots);
-    for (const project of prepared) {
-      if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) {
-        unread.push(project.id);
-        continue;
-      }
+    const readable: ProjectListEntry[] = [];
+    for (const project of await loadPreparedProjects(projects)) {
+      if (project.status === 'missing' || projectAdmissionRefusal(projectPaths(project.root).write)) unread.push(project.id);
+      else readable.push(project);
+    }
+    const cold = new Set(coldRoots);
+    await coldRepoHandles.readRemotes(readable.map((project) => project.root).filter((root) => cold.has(root)));
+    for (const project of readable) {
       const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
       sources.push({ project, store: owned?.store, dataDir: owned?.dataDir ?? projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) });
     }

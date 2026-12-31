@@ -310,13 +310,17 @@ describe('workspace runs index API', () => {
     );
 
     // Both responses finish while the lookup is still pending; the second must not spawn again.
-    expect((await request()).runs[0]?.referencedPullRequestUrl).toBe(foreignPr);
+    const pending = (await request()).runs[0];
+    expect(pending?.id).toBe('cold');
+    expect(pending?.referencedPullRequestUrl).toBeUndefined();
+    expect(pending?.issueNumber).toBeUndefined();
     await request();
     expect(resolveRepoHandle).toHaveBeenCalledTimes(1);
     expect(resolveRepoHandle.mock.calls[0]?.[0]).toBe(otherRoot);
     finish({ owner: 'local', name: 'repo' });
     await new Promise((resolve) => setImmediate(resolve));
     const row = (await request()).runs[0];
+    expect(row?.id).toBe('cold');
     expect(row?.referencedPullRequestUrl).toBeUndefined();
     expect(row?.referencedIssueUrl).toBeUndefined();
     expect(row?.issueNumber).toBeUndefined();
@@ -327,7 +331,7 @@ describe('workspace runs index API', () => {
     contexts.disposeAll();
   });
 
-  it.each(['unavailable', 'rejected'])('keeps cold references when identity is %s', async (failure) => {
+  it.each(['unavailable', 'rejected'])('lists a cold row without its unproven reference when identity is %s', async (failure) => {
     await registerProject(repoRoot, undefined, testHome());
     await registerProject(otherRoot, undefined, testHome());
     const url = 'https://github.com/foreign/repo/pull/42';
@@ -337,7 +341,9 @@ describe('workspace runs index API', () => {
     for (let i = 0; i < 2; i++) {
       const response = await apiRequest(app, '/api/v1/workspace/runs-index');
       expect(response.status).toBe(200);
-      expect(runsIndexResponseSchema.parse(await response.json()).runs[0]?.referencedPullRequestUrl).toBe(url);
+      const [row] = runsIndexResponseSchema.parse(await response.json()).runs;
+      expect(row?.id).toBe('cold');
+      expect(row?.referencedPullRequestUrl).toBeUndefined();
     }
     expect(resolveRepoHandle).toHaveBeenCalledTimes(1);
   });
