@@ -13,6 +13,7 @@ import type { ProviderId } from '../core/provider-auth.ts';
 import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
 import type { Home } from '../home/home.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { STALE_RESULT, StaleResultError, staleResultReason } from '../runs/observed-result.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import type { AnswerPendingQuestionOptions } from '../workflows/run/pending-question-answer.ts';
@@ -35,6 +36,14 @@ import type {
   ServerCapabilitiesFn,
 } from './server-types.ts';
 import { UNREADABLE_RUN_ERROR, withLiveUsageList } from './task-projections.ts';
+
+/** `write`, or the refusal it threw because the task is past what the person acted on. */
+export function unlessStale<T>(write: () => T): T | StaleResultError {
+  try { return write(); } catch (error) {
+    if (error instanceof StaleResultError) return error;
+    throw error;
+  }
+}
 
 export const MAX_QUEUED_MESSAGES = 20;
 export const MAX_QUEUED_ATTACHMENTS = 8;
@@ -263,14 +272,18 @@ export async function deleteOperatorRun(
 export async function continueQuestionCardAnswer(
   project: ProjectContext,
   run: RunRecord,
-  body: Parameters<typeof checkOperatorContinueGates>[2] & { text?: string | undefined; images?: QuestionCardMessage['images'] | undefined },
+  body: Parameters<typeof checkOperatorContinueGates>[2] & { text?: string | undefined; images?: QuestionCardMessage['images'] | undefined; expectedResult?: string | undefined },
   home: Home,
   providerActionError: ProviderStatusBundle['providerActionError'],
-): Promise<{ status: 200 } | { status: 409; body: { code?: 'stale_question'; error: string } } | undefined> {
+): Promise<{ status: 200 } | { status: 409; body: { code?: 'stale_question' | typeof STALE_RESULT; error: string } } | undefined> {
   const message = { text: body.text ?? '', images: body.images ?? [], askSeq: body.askSeq };
   if (questionCardMessageSeq(run, message) === undefined) return undefined;
   const gate = await checkOperatorContinueGates(project, run, { ...body, askSeq: undefined }, home, providerActionError);
   if ('status' in gate) return gate;
+  // A plain message can also answer the sole open card. The card check below is in this same step.
+  const current = body.askSeq === undefined ? project.store.getRun(run.id) : undefined;
+  const stale = current && staleResultReason(current, body.expectedResult);
+  if (stale) return { status: 409, body: { code: STALE_RESULT, error: stale } };
   const picked = body.runner !== undefined || body.model !== undefined || body.effort !== undefined;
   const submitted = questionCardMessageAnswer(project.manager, run, message, { resumes: true, ...(picked ? { continueWith: continuePick(gate, body) } : {}) })!;
   return submitted.status === 409 ? submitted : { status: 200 };

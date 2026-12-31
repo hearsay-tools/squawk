@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary, RunnersResponse } from '@open-mercato/cezar-api-client'
 
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { formatApiError, patchRun, pinRun, setRunRead } from '@/api/client'
 import {
   queryKeys,
@@ -18,6 +19,7 @@ import { toast } from '@/components/ui/toaster'
 import { useCockpitTaskFilters } from '@/lib/capabilities'
 import { useProjectPath } from '@/lib/project-router'
 import { taskColumnsForCapabilities } from '@/lib/task-columns'
+import type { TaskRowModel } from '@/lib/task-model'
 import { ARCHIVED_WINDOW, isFinishedOrArchived, listCounts, withArchivedPages, type ListView } from '@/lib/task-groups'
 import { projectRunToTaskModel, startOfLocalDay } from '@/lib/task-model'
 import {
@@ -137,8 +139,8 @@ function useProjectFinishedData(): ProjectFinishedData {
 function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   const queryClient = useQueryClient()
   const { mutateAsync, isPending } = useMutation({
-    mutationFn: ({ address, write, on }: { address: RunAddress; title: string; write: typeof setRunRead | typeof pinRun; on: boolean }) => write(address, on),
-    onSuccess: (_, { address }) => queryClient.invalidateQueries({ queryKey: [address.projectId, 'runs'] }),
+    mutationFn: ({ write }: { address: RunAddress; title: string; write: () => Promise<unknown> }) => write(),
+    onSettled: (_, _error, { address }) => queryClient.invalidateQueries({ queryKey: [address.projectId, 'runs'] }),
     onError: (error: Error, { title }) => toast(`${title}: ${formatApiError(error)}`, { tone: 'danger' }),
   })
   const { mutate: renameRun } = useMutation({
@@ -148,12 +150,18 @@ function useProjectWrites(): Pick<ProjectFinishedData, 'actions' | 'rename'> {
   })
   const archiveOne = useStableArchiveOne()
   const actions = React.useMemo<FinishedSource['actions']>(
-    () => ({
-      archive: (row) => archiveOne(row.run),
-      togglePin: (row, pinned) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: pinRun, on: pinned }).then(() => true, () => false),
-      setRead: (row, read) => mutateAsync({ address: runAddress(row.runId), title: row.title, write: setRunRead, on: read }).then(() => true, () => false),
-      busy: isPending,
-    }),
+    () => {
+      const write = (row: TaskRowModel, request: (address: RunAddress) => Promise<unknown>) => {
+        const address = runAddress(row.runId)
+        return mutateAsync({ address, title: row.title, write: () => request(address) }).then(() => true, () => false)
+      }
+      return {
+        archive: (row) => archiveOne(row.run),
+        togglePin: (row, pinned) => write(row, address => pinRun(address, pinned)),
+        setRead: (row, read) => write(row, address => setRunRead(address, read, observedResult(row.run))),
+        busy: isPending,
+      }
+    },
     [archiveOne, isPending, mutateAsync],
   )
   return {

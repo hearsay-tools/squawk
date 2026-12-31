@@ -3,6 +3,7 @@
  * Table C): each applies a run exit to a record just read off disk, so it settles what that exit
  * settles at runtime (Table B targets B10, B11). `reconcileLoadedRun` (below) runs them in order.
  */
+import { createHash } from 'node:crypto';
 import { engineOwnsRun } from '@open-mercato/cezar-contract/run-predicates';
 import { applyExit } from './run-exits.ts';
 import { restoreLostReferencedPullRequest } from './loaded-run-healing.ts';
@@ -17,17 +18,25 @@ export interface ReconcileLoadedOptions {
   skipIssueAttributionHeal?: boolean | undefined;
 }
 
+/** Named from the row, not random: a cold read settles the same row again on every read. The step
+ *  times tell two interruptions of one execution apart, because a restart keeps its revision. */
+function loadedResult(run: RunRecord): { resultId: string } {
+  const attempt = [run.executionRevision, run.delegation?.role === 'worker' ? run.delegation.executionRevision : undefined,
+    run.autoResumeAt, run.startedAt, ...run.steps.map(({ startedAt }) => startedAt)];
+  return { resultId: `loaded:${createHash('sha256').update(JSON.stringify(attempt)).digest('hex').slice(0, 32)}` };
+}
+
 export function settleLoadedStop(run: RunRecord): void {
   // An accepted Stop is durable intent, never an interrupted run to auto-resume. It can meet a run
   // that settled before the Stop did (the engine's own late Stop), so it takes `cancel-late`.
-  if (run.stopping) Object.assign(run, applyExit(run, 'cancel-late'));
+  if (run.stopping) Object.assign(run, applyExit(run, 'cancel-late', loadedResult(run)));
   run.stopping = undefined;
 }
 
 export function restoreLoadedUsageLimitHold(run: RunRecord): void {
   // A usage-limited run is waiting for its resume (hearsay-tools/cezarion#1236, phase 4a). Rows a
   // schema-7 Squawk wrote kept it failed with the appointment; they read as the waiting run they are.
-  if (run.status === 'failed' && run.autoResumeAt !== undefined) Object.assign(run, applyExit(run, 'hold'));
+  if (run.status === 'failed' && run.autoResumeAt !== undefined) Object.assign(run, applyExit(run, 'hold', loadedResult(run)));
 }
 
 export function failLoadedInterruptedRun(run: RunRecord, opts?: { keepLive?: boolean | undefined }): void {
@@ -38,7 +47,7 @@ export function failLoadedInterruptedRun(run: RunRecord, opts?: { keepLive?: boo
   // all still work.
   // A usage-limit hold runs no process, so no exit interrupted it: its appointment stands.
   if (!opts?.keepLive && engineOwnsRun(run)) {
-    Object.assign(run, applyExit(run, 'fail-interrupted'));
+    Object.assign(run, applyExit(run, 'fail-interrupted', loadedResult(run)));
   }
 }
 

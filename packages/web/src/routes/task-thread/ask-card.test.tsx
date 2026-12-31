@@ -577,12 +577,16 @@ describe('AskCard on the Needs you action view', () => {
 })
 
 describe('AskCard — answering after the session has ended', () => {
+  /** A closed run whose finish the user sees; a resume names that finish. */
+  const finishedRun: ApiRun = { ...closedRun, resultId: '5f0c8d3a-7b1e-4c62-9a4f-2d8e6b1c9f07' }
+  const seenFinish = 'id:5f0c8d3a-7b1e-4c62-9a4f-2d8e6b1c9f07'
+
   it('a closed run resumes instead of replying, with the same answer text', async () => {
-    renderAsk(singleAsk, closedRun)
+    renderAsk(singleAsk, finishedRun)
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     // No runner override: answering a question must not silently switch the run's engine.
-    expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
+    expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns', expectedResult: seenFinish })
     expect(mutateAsync).not.toHaveBeenCalled()
   })
 
@@ -600,7 +604,7 @@ describe('AskCard — answering after the session has ended', () => {
   })
 
   it('combined Send on a closed run resumes once with every answer', async () => {
-    renderAsk(twoQuestionAsk, closedRun)
+    renderAsk(twoQuestionAsk, finishedRun)
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('option', { name: /Relative/ }))
@@ -608,6 +612,7 @@ describe('AskCard — answering after the session has ended', () => {
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     expect(continueAsync).toHaveBeenCalledWith({
       text: 'Library: date-fns\nStyle: Relative',
+      expectedResult: seenFinish,
     })
   })
 
@@ -617,7 +622,7 @@ describe('AskCard — answering after the session has ended', () => {
     renderAsk(singleAsk, { ...activeRun, steps: [step({ sessionId: 'sess-1' })] })
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
-    expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
+    expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns', expectedResult: 'none' })
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -639,8 +644,8 @@ describe('AskCard — answering after the session has ended', () => {
     fireEvent.click(option)
 
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(2))
-    expect(continueAsync).toHaveBeenNthCalledWith(1, { text: 'Library: date-fns' })
-    expect(continueAsync).toHaveBeenNthCalledWith(2, { text: 'Library: date-fns' })
+    expect(continueAsync).toHaveBeenNthCalledWith(1, { text: 'Library: date-fns', expectedResult: 'none' })
+    expect(continueAsync).toHaveBeenNthCalledWith(2, { text: 'Library: date-fns', expectedResult: 'none' })
     expect(mutateAsync).toHaveBeenCalledTimes(1)
     resolveContinuation?.({ continued: true })
     await waitFor(() => expect((option as HTMLButtonElement).disabled).toBe(false))

@@ -75,6 +75,9 @@ interface UpdateHooks {
   touch(run: RunRecord): void;
 }
 
+/** The id of a new archive, and the root's earlier one it replaces when the root is archived again. */
+export interface ArchiveReceiptIds { id: string; replaces?: string | undefined }
+
 type ConversationDelivery = { recipientRunId: string; input: AgentInput; recipientDelegation?: DelegationState };
 
 /** One write in progress, per path. A rule changes the fields its path stages. */
@@ -89,7 +92,7 @@ interface Writes {
     peek(id: string): RunRecord | undefined; redact(text: string): string;
   };
   pullRequests: { path: 'pullRequests'; run: RunRecord; entries: readonly RunPullRequest[]; handle: RepoHandle | null | undefined; changed: boolean };
-  archiveFields: { path: 'archiveFields'; run: RunRecord; archived: boolean; now: string; exit?: RunExitId };
+  archiveFields: { path: 'archiveFields'; run: RunRecord; archived: boolean; now: string; receipt: ArchiveReceiptIds; exit?: RunExitId };
   stepUpdate: { path: 'stepUpdate'; patch: StepPatch; redact(text: string): string };
 }
 /** An update: `run` is the held record, and on a durable save the staged copy from `assign` on.
@@ -197,6 +200,15 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     if (isDeepStrictEqual(next, write.run.pullRequests)) return;
     write.run.pullRequests = next;
     write.changed = true;
+  }),
+  // Before the fields it reads change. A worker filed before its parent keeps its own receipt, so
+  // the Undo of the parent leaves it archived.
+  rule('archive-receipt', ['archiveFields'], ({ run, archived, receipt }) => {
+    const filed = run.archived ? run.archiveReceipt : undefined;
+    if (!archived) run.archiveReceipt = undefined;
+    else if (!run.archived || filed?.id === receipt.replaces) {
+      run.archiveReceipt = { id: receipt.id, ...(run.pinned || filed?.pinned ? { pinned: true as const } : {}) };
+    }
   }),
   rule('archive-time', ['archiveFields'], ({ run, archived, now }) => {
     run.archived = archived;
@@ -309,8 +321,9 @@ export function stagePullRequests(run: RunRecord, entries: readonly RunPullReque
 }
 
 /** The exit the archive applied: `withdraw-hold` when it withdrew a usage-limit hold. */
-export function stageArchiveFields(run: RunRecord, archived: boolean, now: string): RunExitId | undefined {
-  return runRules<'archiveFields'>({ path: 'archiveFields', run, archived, now }).exit;
+export function stageArchiveFields(run: RunRecord, archived: boolean, now: string,
+  receipt: ArchiveReceiptIds = { id: randomUUID(), replaces: run.archiveReceipt?.id }): RunExitId | undefined {
+  return runRules<'archiveFields'>({ path: 'archiveFields', run, archived, now, receipt }).exit;
 }
 
 /** The one stale-resume rule, on every write path (hearsay-tools/cezarion#2322): a resume time is

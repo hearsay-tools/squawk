@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { StationPageContext } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
+import { RefusedNotes } from '@/lib/refused-notes'
 import { cn } from '@/lib/utils'
 import { useSelection } from '@/routes/needs-you/use-selection'
 import type { Result } from './hangar-model'
@@ -114,6 +115,7 @@ export function UnreadResults({ source, now, showCost, marked = [], onSettled }:
   ]
   const firstRemote = entries.findIndex(({ row }) => row?.hostId !== undefined)
   return <section ref={column} data-slot="hangar-unread" aria-label="Unread results" className="flex min-w-0 flex-col">
+    <RefusedNotes />
     {entries.flatMap(({ node }, index) => index === firstRemote
       ? [<h2 key="other-hosts" className="mt-4 mb-1 text-sm font-semibold">On other hosts</h2>, node] : [node])}
     {display ? <p className="mt-2 hidden text-xs text-muted-foreground md:block">J / K next or previous result · E archive</p> : null}

@@ -6,8 +6,9 @@ import { isProjectListUnavailable } from '@/api/queries-workspace'
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
-import { decisionSince } from '@/lib/decision-drafts'
+import { decisionKey, decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
+import { RefusedNotes } from '@/lib/refused-notes'
 import { indexRuns } from '@/lib/station-data'
 import { usePageWidth } from '@/lib/use-page-width'
 import { duplicateTitles, TowerDuplicates } from './tower-titles'
@@ -82,7 +83,7 @@ function decisions({ id, name, runs }: Project): Decision[] {
   return needsYouGroups(runs).flatMap(group => group.rows.map(row => {
     const since = decisionSince(group.run, row)
     return {
-      key: JSON.stringify([id, group.run.id, row.id, row.card ? null : since]),
+      key: JSON.stringify([id, group.run.id, row.id, decisionKey(group.run, row)]),
       projectId: id, projectName: name, group, row, since,
     }
   }))
@@ -105,6 +106,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
     >
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
+        <RefusedNotes />
         <TowerDuplicates.Provider value={duplicateTitles(projects)}>
           <DecisionQueue items={items} workspace={workspace} refresh={refresh}
             projects={projects} wide={page.width >= 1100} complete={complete} />

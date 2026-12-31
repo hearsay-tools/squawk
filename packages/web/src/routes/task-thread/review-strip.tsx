@@ -6,7 +6,10 @@ import { CornerUpLeftIcon, ExternalLinkIcon, EyeIcon } from 'lucide-react'
 import { CheckIcon, CopyIcon, GitPullRequestIcon } from '@/components/design-icons'
 import { useRef, useState } from 'react'
 
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { ApiError, continueRun, createRunPr } from '@/api/client'
+import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
+import { runTitle } from '@/lib/task-groups'
 import { queryKeys, useProjectForge } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { DiffStat } from '@/components/data-primitives'
@@ -117,16 +120,17 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   // back into the SAME session via continue, prefixed `Review feedback:` — the run leaves
   // `review`, works, and gates again. On success the status flip unmounts this panel.
   const sendBack = useMutation({
-    mutationFn: async (text: string) => {
+    mutationFn: async ({ text, expectedResult }: { text: string; expectedResult: string }) => {
       if (!continuation.canContinue) return null
-      return continueRun(runAddress(run.id, { projectId }), {
+      return namingStaleTask(runTitle(run), continueRun(runAddress(run.id, { projectId }), {
+        expectedResult,
         text: `Review feedback:\n${text}`,
         runner: continuation.runnerOverride,
-      })
+      }))
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
     onMutate: () => runAddress(run.id, { projectId }),
-    onSuccess: (result, text, address) => {
+    onSuccess: (result, { text }, address) => {
       if (result === null) return
       // Notes typed while the request ran are a new draft: only the notes that were sent clear.
       // Read the store, not this render's notes: the panel may have unmounted meanwhile.
@@ -134,7 +138,10 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       void writer.invalidateAfter('continue', address)
       onResolved?.()
     },
-    onError: reportError,
+    onError: (error, _input, address) => {
+      reportError(error)
+      if (isStaleResult(error) && address) void writer.invalidateAfter('continue', address)
+    },
   })
 
   const draftPr = useMutation({
@@ -166,7 +173,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       return
     }
     setNotesError(null)
-    mutate(sendBack, text)
+    mutate(sendBack, { text, expectedResult: observedResult(run) })
   }
 
   return (

@@ -50,6 +50,8 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   runner: storedRunnerSchema.optional(),
   destroyRetry: contractRunRecordSchema.shape.destroyRetry.catch(undefined),
   result: contractRunRecordSchema.shape.result.catch(undefined),
+  resultId: contractRunRecordSchema.shape.resultId.catch(undefined),
+  archiveReceipt: contractRunRecordSchema.shape.archiveReceipt.catch(undefined),
   executionRevision: contractRunRecordSchema.shape.executionRevision.catch(undefined),
   executionStartSeq: contractRunRecordSchema.shape.executionStartSeq.catch(undefined),
   executionEnded: contractRunRecordSchema.shape.executionEnded.catch(undefined),

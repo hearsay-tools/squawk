@@ -12,6 +12,7 @@ import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-fact
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
 import { SyncMark } from '@/components/sync-mark'
+import { stateVersion } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { deliverQueries } from '@/test/deliver-queries'
 import { installApiRoutes, jsonResponse, pendingResponse } from '@/test/fetch-routes'
@@ -132,7 +133,7 @@ describe('a saved review', () => {
   const review = (finishedAt: string) => task({ status: RUN_STATUS.review, finishedAt })
   const decision = (run: ApiRun, setDetailStale = vi.fn()) => {
     const row = needsYouGroups([toRunSummary(run)])[0]!.rows.find(item => item.kind === 'review')!
-    return <StateDecision projectId="acme" runId="r" row={row} version={run.finishedAt!} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+    return <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={stateVersion(toRunSummary(run), 'review')} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
   }
 
   it('shows at once when it is the review of the row', () => {
@@ -154,7 +155,7 @@ describe('a saved task that waits for a reply', () => {
   const waiting = (over: Partial<ApiRun> = {}) => task({ replySince: ts, finishBlocked: null, ...over })
   const row = needsYouGroups([toRunSummary(waiting())])[0]!.rows.find(item => item.kind === 'reply')!
   const decision = (version: string, setDetailStale = vi.fn()) => (
-    <StateDecision projectId="acme" runId="r" row={row} version={version} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
+    <StateDecision projectName="Project" projectId="acme" runId="r" row={row} version={version} onResolved={vi.fn()} dismiss={vi.fn()} setDetailStale={setDetailStale} />
   )
 
   it('takes a reply at once, but offers Finish only after the new read', async () => {

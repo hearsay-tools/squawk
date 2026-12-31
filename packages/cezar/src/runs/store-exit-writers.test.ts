@@ -31,14 +31,14 @@ afterEach(() => { expect(takeRunExitViolations()).toEqual([]); });
 describe('applyExit', () => {
   it('returns the extras and the exit status, and leaves the record alone', () => {
     const run = makeRunRecord({ status: RUN_STATUS.running });
-    expect(applyExit(run, 'cancel', { finishedAt: FINISHED_AT })).toEqual({ finishedAt: FINISHED_AT, status: RUN_STATUS.cancelled });
+    expect(applyExit(run, 'cancel', { finishedAt: FINISHED_AT })).toEqual({ finishedAt: FINISHED_AT, resultId: expect.any(String), status: RUN_STATUS.cancelled });
     expect(run.status).toBe(RUN_STATUS.running);
   });
 
   it('records an exit that does not leave from the record\'s status', () => {
     // B1-B3 and B6 (S7): accept-review settles the run, so it also leaves the step and sets finishedAt.
     expect(applyExit(makeRunRecord({ status: RUN_STATUS.queued }), 'accept-review'))
-      .toEqual({ currentStepId: undefined, finishedAt: expect.any(String), status: RUN_STATUS.done });
+      .toEqual({ currentStepId: undefined, finishedAt: expect.any(String), resultId: expect.any(String), status: RUN_STATUS.done });
     expect(takeRunExitViolations()).toEqual(['undeclared run transition: exit accept-review from queued (declare it in runs/run-exits.ts)']);
   });
 });

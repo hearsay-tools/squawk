@@ -5,13 +5,13 @@
  * family collection it asks is `runs/archive-family.ts`. It owns the compressor, which it builds
  * after the transcript facts it adopts archives into.
  */
-import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
+import type { ArchiveFinishedRequest, ArchiveFinishedResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { hasCardArchiveBlocker, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isUnread, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { archiveStoreFamily, type ArchiveFamilyState } from './archive-family.ts';
@@ -19,9 +19,10 @@ import { guardedJsonSql } from './guarded-json-sql.ts';
 import { HistoryCompressor } from './history-compressor.ts';
 import { hasPlainHistory, historyPaths, restoreHistory } from './history-file.ts';
 import { snapshotRun } from './lifecycle.ts';
+import { assertArchiveReceipt, assertObservedResult, staleResultReason } from './observed-result.ts';
 import type { RunArchive, RunCompletionActions } from './ports.ts';
 import { archivePullRequests, parsePullRequestUrl, pullRequestKey } from './pull-requests.ts';
-import { stageArchiveFields } from './record-write-rules.ts';
+import { stageArchiveFields, type ArchiveReceiptIds } from './record-write-rules.ts';
 import type { RunExitId } from './run-exits.ts';
 import { familyKey, type ClaimOwner } from './run-claims.ts';
 import { RunWriteRefusedError } from './run-claims-topic.ts';
@@ -41,8 +42,20 @@ export interface ArchiveOnMergeSnapshot {
 function archiveDigest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
-function archiveFields(run: RunRecord, archived: boolean, now: string): RunExitId | undefined {
-  return stageArchiveFields(run, archived, now);
+function archiveFields(run: RunRecord, archived: boolean, now: string, receipt?: ArchiveReceiptIds): RunExitId | undefined {
+  return stageArchiveFields(run, archived, now, receipt);
+}
+
+/** The result each listed task was seen with. `ambiguous` holds a task listed with two different
+ *  ones: neither says what the user saw, so nothing is written for it. */
+function namedResults(results: ArchiveFinishedRequest['results']): { expected: Map<string, string> | undefined; ambiguous: ReadonlySet<string> } {
+  const expected = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const { id, expectedResult } of results ?? []) {
+    if ((expected.get(id) ?? expectedResult) !== expectedResult) ambiguous.add(id);
+    else expected.set(id, expectedResult);
+  }
+  return { expected: results && expected, ambiguous };
 }
 
 /** What the topic asks of the store; no import of `store.ts` values. */
@@ -97,17 +110,20 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
   }
 
   /** One archive write for manual actions, merge observations, completion, and sweeps.
-   * Archiving files history away; it never stops a process or removes a worktree. */
-  stageArchive(staged: Map<string, RunRecord | null>, root: RunRecord, archived: boolean, exits?: Map<string, RunExitId | undefined>): void {
+   * Archiving files history away; it never stops a process or removes a worktree. With `undoes`,
+   * it restores only the members that archive took, and their pins. */
+  stageArchive(staged: Map<string, RunRecord | null>, root: RunRecord, archived: boolean, exits?: Map<string, RunExitId | undefined>, undoes?: string): void {
     const ids = root.delegation?.role === 'worker' ? [root.id] :
       [root.id, ...new Set([...(this.state.db()?.listIdsByParent(root.id) ?? []), ...this.state.listWorkersOf(root.id).map(run => run.id)])];
     const now = new Date().toISOString();
+    const receipt = { id: randomUUID(), replaces: root.archived ? root.archiveReceipt?.id : undefined };
     for (const id of ids) {
       const member = staged.get(id) ?? this.state.peek(id);
-      if (!member) continue;
+      if (!member || (undoes !== undefined && !(member.archived && member.archiveReceipt?.id === undoes))) continue;
       if (!archived) { this.compressor.cancel(id); restoreHistory(this.dataDir, id); }
       const next = { ...member, archiveBlocker: undefined };
-      const exit = archiveFields(next, archived, now);
+      const exit = archiveFields(next, archived, now, receipt);
+      if (undoes !== undefined && member.archiveReceipt?.pinned) Object.assign(next, { pinned: true, pinnedAt: now });
       if (exit) exits?.set(id, exit);
       staged.set(id, next);
     }
@@ -290,10 +306,11 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     const staged = new Map<string, RunRecord | null>();
     const before = new Map<string, Readonly<RunRecord>>();
     const exits = new Map<string, RunExitId | undefined>();
+    const receipt = { id: randomUUID() };
     for (const member of family) {
       before.set(member.id, snapshotRun(member)!);
       const next = { ...member, archiveBlocker: undefined };
-      const exit = archiveFields(next, true, now);
+      const exit = archiveFields(next, true, now, receipt);
       if (exit) exits.set(member.id, exit);
       staged.set(member.id, next);
     }
@@ -301,17 +318,20 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     return { staged, before, exits };
   }
 
-  setArchived(id: string, archived: boolean): RunRecord | undefined {
+  setArchived(id: string, archived: boolean, seen: { expectedResult?: string | undefined; receipt?: string | undefined } = {}): RunRecord | undefined {
     const run = this.state.record(id);
     if (!run) return undefined;
-    this.applyArchivedCascade(run, archived);
+    // The claimed record, before the cascade touches a transcript.
+    assertObservedResult(run, seen.expectedResult);
+    if (seen.receipt !== undefined) assertArchiveReceipt(run, seen.receipt);
+    this.applyArchivedCascade(run, archived, seen.receipt);
     return run;
   }
 
   /** Parent + owned workers; returns how many records flipped `archived`. */
-  private applyArchivedCascade(run: RunRecord, archived: boolean): number {
+  private applyArchivedCascade(run: RunRecord, archived: boolean, undoes?: string): number {
     const staged = new Map<string, RunRecord | null>(), exits = new Map<string, RunExitId | undefined>();
-    this.stageArchive(staged, run, archived, exits);
+    this.stageArchive(staged, run, archived, exits, undoes);
     let changed = 0;
     for (const [id, next] of staged) {
       if (next && this.state.peek(id)?.archived !== archived) changed++;
@@ -417,36 +437,61 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
 
   /** Bulk-archive finished runs (#780). `isSweepable` decides which; `archived` counts every
    *  record that flipped (cascaded workers included), `ids` lists the top-level runs picked and
-   *  `pinnedIds` the subset that carried a pin before `clearPin` dropped it. */
+   *  `pinnedIds` the subset that carried a pin before `clearPin` dropped it. `results` limits it to
+   *  the read results the user saw; each one it leaves is in `skipped` with the reason. */
   archiveFinished(
     scope?: ArchiveFinishedScope,
     predicate?: (run: CockpitTaskSummary) => boolean,
-    readIds?: readonly string[],
-  ): { archived: number; ids: string[]; pinnedIds: string[] } {
+    results?: ArchiveFinishedRequest['results'],
+  ): ArchiveFinishedResponse {
     let archived = 0;
+    const { expected, ambiguous } = namedResults(results);
     const matchRecord = predicate
       ? (run: RunRecord) => predicate({ id: run.id, status: run.status, archived: run.archived, automationId: automationIdOf(run) })
       : undefined;
-    const picked = this.sweepCandidates(scope, predicate, matchRecord, readIds);
+    const picked = this.sweepCandidates(scope, predicate, matchRecord, expected && [...expected.keys()].filter((id) => !ambiguous.has(id)));
     // Another process's runs are not this store's to archive (#779, plan step 3): they stay out.
     // A sweepable run is never a worker (`isSweepable`), so each is its own family.
     const writable = this.state.claimFamilies(picked.map(([id]) => id));
     const mine = this.state.sortNewestFirst(picked.filter(([id]) => writable.has(id)));
     const ids: string[] = [];
     const pinnedIds: string[] = [];
+    const receipts: Record<string, string> = {};
     for (const candidate of mine) {
       // Re-check after claiming: another process may have pinned, resumed or archived it,
       // or a prior cascade may already have archived this id.
       const run = this.state.record(candidate);
       if (!run || !SWEEPABLE_RUN_RULE.matches(run, scope, matchRecord)) continue;
       // A new finish or Mark unread can invalidate the receipt the page saw before this claim.
-      if (readIds && isUnread(run)) continue;
-      if (this.state.listWorkersOf(run.id).some((worker) => hasCardArchiveBlocker(worker))) continue;
+      if (expected && this.listedBlocker(run, expected.get(run.id))) continue;
+      if (this.workerCardBlocks(run.id)) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);
       archived += this.applyArchivedCascade(run, true);
+      const receipt = this.state.peek(run.id)?.archiveReceipt?.id;
+      if (receipt) receipts[run.id] = receipt;
     }
-    return { archived, ids, pinnedIds };
+    const skipped = [...expected ?? []].flatMap(([id, result]) => ids.includes(id) ? [] : [{ id, reason: ambiguous.has(id) ? 'The request names two results of this task.' : this.skipReason(id, result) }]);
+    return { archived, ids, pinnedIds, receipts, skipped };
+  }
+
+  private listedBlocker(run: RunRecord, expectedResult: string | undefined): string | undefined {
+    return staleResultReason(run, expectedResult) ?? (isUnread(run) ? 'The result is unread again.' : undefined);
+  }
+
+  private workerCardBlocks(id: string): boolean {
+    return this.state.listWorkersOf(id).some((worker) => hasCardArchiveBlocker(worker));
+  }
+
+  /** Why a listed result was not archived. Read after the sweep, which wrote nothing for it. */
+  private skipReason(id: string, expectedResult: string | undefined): string {
+    const run = this.state.deleted.has(id) ? undefined : this.state.peek(id);
+    if (!run) return 'The task is not there any more.';
+    if (run.archived) return 'The task is already archived.';
+    const blocker = this.listedBlocker(run, expectedResult);
+    if (blocker) return blocker;
+    if (hasCardArchiveBlocker(run) || this.workerCardBlocks(id)) return 'The task has an open decision.';
+    return this.state.writeRefusal(id) ?? 'The task cannot be archived now.';
   }
 
   /** Form follows archived: a terminal archived run with a plain transcript is queued again. */

@@ -873,8 +873,7 @@ function ActionsKebab({
   const flags = runActionFlags(run)
   const command = resumeHint(run)
   const desktop = useIsDesktopViewport()
-  const archive = useArchiveRun(run.id)
-  const [archiveConfirm, setArchiveConfirm] = useState(false)
+  const archive = useArchiveRun(run)
   // "Open in…" already shows the resume command, so the menu repeats it only without that row.
   const opensElsewhere = useHasOpenInTargets(run, flags.terminal)
   const proposedBy = useProposedByMenuItems(run.proposedByRunId, proposedByInMenu)
@@ -909,14 +908,14 @@ function ActionsKebab({
         label: archiveActionLabel(run),
         icon: run.archived ? ArchiveRestoreIcon : ArchiveIcon,
         disabled: archive.isPending,
-        onSelect: () => (run.archived ? archive.mutate(false) : setArchiveConfirm(true)),
+        onSelect: () => (run.archived ? archive.unarchive() : archive.ask()),
       }),
       ...item(flags.deleteRun, { key: 'delete-task', label: 'Delete task…', icon: Trash2Icon, destructive: true, onSelect: () => actions.setConfirming('delete') }),
     ],
   ]
   return (
     <>
-      <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
+      <ArchiveConfirmDialog run={run} {...archive.dialog} />
       <TaskMenu desktop={desktop} run={run} groups={groups} triggerRef={triggerRef} title={runTitle(run)} />
     </>
   )

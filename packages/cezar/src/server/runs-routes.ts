@@ -15,6 +15,7 @@ import {
   archiveSchema,
   continueSchema,
   deleteRunQuerySchema,
+  markReadSchema,
   messageInputSchema as messageSchema,
   openInSchema,
   pinRunInputSchema,
@@ -91,6 +92,7 @@ import {
   readTaskResultForRun,
   readTaskSummaryForRun,
 } from './task-operations.ts';
+import { StaleResultError } from '../runs/observed-result.ts';
 import { UNREADABLE_RUN_ERROR, withLiveUsageList, withUsage } from './task-projections.ts';
 import { holdTaskWait } from './task-wait.ts';
 import {
@@ -113,6 +115,7 @@ import {
   continueQuestionCardAnswer,
   continuePick,
   liveNativeQuestionMessageRefusal,
+  unlessStale,
 } from './runs-routes-helpers.ts';
 
 export interface RunsRouteDeps {
@@ -212,8 +215,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .post('/runs/:id/archive', jsonZodValidator(archiveSchema, { absent: ({}) }), async (c) => {
       const { store } = c.get('project');
       const id = c.req.param('id');
-      const parsed = { data: c.req.valid('json') };
-      const run = store.archive.setArchived(id, parsed.data.archived !== false);
+      const { archived, ...seen } = c.req.valid('json');
+      const run = unlessStale(() => store.archive.setArchived(id, archived !== false, seen));
+      if (run instanceof StaleResultError) return c.json({ code: run.code, error: run.message }, 409);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
     })
     .post('/runs/:id/pin', paramZodValidator(runIdParamSchema), jsonZodValidator(pinRunInputSchema, { absent: {}, malformed: null }), (c) => {
@@ -236,8 +240,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!result.ok) return c.json({ code: result.code, error: result.error }, result.status);
       return c.json({ performed: true as const }, 200);
     })
-    .post('/runs/:id/read', (c) => {
-      const run = c.get('project').store.readFlags.setRead(c.req.param('id'));
+    .post('/runs/:id/read', jsonZodValidator(markReadSchema, { absent: {}, malformed: null }), (c) => {
+      const run = unlessStale(() => c.get('project').store.readFlags.setRead(c.req.param('id'), c.req.valid('json').expectedResult));
+      if (run instanceof StaleResultError) return c.json({ code: run.code, error: run.message }, 409);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
     })
     .post('/runs/:id/unread', (c) => {
@@ -463,8 +468,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (cardAnswer) return c.json({ continued: true });
       const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
       if ('status' in gate) return c.json(gate.body, gate.status);
-      const result = manager.continueRun(id, { text: body.text, images: body.images?.map(toPastedContent), ...continuePick(gate, body) });
-      if (!result.ok) return c.json({ error: result.error }, 409);
+      const result = manager.continueRun(id, { text: body.text, images: body.images?.map(toPastedContent), ...continuePick(gate, body),
+        // An answer is bound to its open question, which the gates checked, not to a result.
+        ...(body.askSeq === undefined ? { expectedResult: body.expectedResult } : {}) });
+      if (!result.ok) return c.json({ ...(result.code ? { code: result.code } : {}), error: result.error }, 409);
       return c.json({ continued: true });
     })
     .route('/', createCardRoutes({ home, providerActionError, projectForge }))

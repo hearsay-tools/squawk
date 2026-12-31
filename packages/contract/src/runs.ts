@@ -408,6 +408,9 @@ export const runRecordSchema = z.object({
   createdAt: z.string(),
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),
+  /** Names the result the run shows (`observedResult`). The run exit that settles or holds the run
+   *  writes it, and the exit that starts work again clears it. Absent on rows saved before it. */
+  resultId: z.string().optional(),
   tokensUsed: z.number(),
   inputTokens: usageCounterSchema.optional(),
   outputTokens: usageCounterSchema.optional(),
@@ -464,6 +467,9 @@ export const runRecordSchema = z.object({
   peakProcCount: z.number().optional(),
   archived: z.boolean(),
   archivedAt: z.string().optional(),
+  /** Names one archive for its Undo; the workers it took share the id. `pinned` is the pin that Undo
+   *  restores: the one the archive cleared, or the user's later choice. */
+  archiveReceipt: z.object({ id: z.string(), pinned: z.literal(true).optional() }).optional(),
   autoArchive: autoArchiveReceiptSchema.optional(),
   manualUnarchivedAt: z.string().datetime().optional(),
   /** Pinned to the top of this project's task list (#935) — the `Pinned` group above
@@ -601,6 +607,7 @@ export const runSummarySchema = z.object({
   proposedByRunId: z.uuid().optional(),
   createdAt: z.string(),
   finishedAt: z.string().optional(),
+  resultId: runRecordSchema.shape.resultId,
   /** With `status`/`finishedAt`/`archived`, the four inputs `isUnread` reads — what lets the
    *  palette lead with "finished while you weren't looking" across every project, not just the
    *  one you happen to be standing in. */
@@ -728,7 +735,7 @@ export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
 
 /** Keys a summary copies verbatim from the record when the record has them. */
 const SUMMARY_OPTIONAL_KEYS = [
-  'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'permissionSince', 'replySince', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
+  'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'permissionSince', 'replySince', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'resultId', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
   'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'pluginOptions', 'diffStat', 'inputTokens',

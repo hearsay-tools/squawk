@@ -8,6 +8,7 @@ import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { type WorkerStepIdentity, WorkerIdentityError, removedRunnerStepAfter } from '../core/execution-identity.ts';
 import type { QueuedMessage, RunRecord, StepState } from '../runs/store.ts';
 import type { RunWrites } from '../runs/ports.ts';
+import { STALE_RESULT, staleResultReason } from '../runs/observed-result.ts';
 import { isFamilyRecord, isRootTask } from '../runs/task-rights.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { isRestartPrompt } from './run/constants.ts';
@@ -24,6 +25,8 @@ import { DEFAULT_RUNNER_ID } from '../core/runner-ids.ts';
 /** What a Continue may carry (`RunManager.continueRun`). */
 export type ContinueRunOptions = {
   text?: string | undefined;
+  /** The result a person continues (`observedResult`). Automatic paths name none. */
+  expectedResult?: string | undefined;
   /** A scheduler-owned continuation may deliver waits beside a pending question. */
   waitWake?: true;
   images?: PastedContent[] | undefined;
@@ -49,8 +52,8 @@ export type ContinueRunOptions = {
 };
 
 /** `next` names the command that gets past a refusal, when retrying the same one is not it. */
-export type ContinuationRefusal = { ok: false; error: string; next?: string };
-export type ContinuationResult = { ok: boolean; error?: string; next?: string };
+export type ContinuationRefusal = { ok: false; error: string; next?: string; code?: typeof STALE_RESULT };
+export type ContinuationResult = { ok: boolean; error?: string; next?: string; code?: typeof STALE_RESULT };
 export type ContinuationConversation = Parameters<RunWrites['commitWorkerContinuation']>[4];
 
 export function modelLockRefusal(repoRoot: string, opts: ContinueRunOptions, home: Home): ContinuationRefusal | undefined {
@@ -235,6 +238,9 @@ export class ContinuationChecks {
     private readonly home: Home) {}
 
   prepare() {
+    // First: `run is still active` is a refusal the page retries, and a retry must not outlive its result.
+    const stale = this.staleRefusal();
+    if (stale) return stale;
     const unavailable = this.availabilityRefusal();
     if (unavailable) return unavailable;
     const run = this.reads.run();
@@ -256,6 +262,13 @@ export class ContinuationChecks {
     const session = this.checkSession(run, identity.value);
     if (!session.ok) return session;
     return { ok: true as const, run, supersedes, identity: identity.value, identityStepId, continuedStep, ...session.value };
+  }
+
+  private staleRefusal(): ContinuationRefusal | undefined {
+    if (this.opts.expectedResult === undefined) return undefined;
+    const run = this.reads.run();
+    const error = run && staleResultReason(run, this.opts.expectedResult);
+    if (error) return { ok: false, code: STALE_RESULT, error };
   }
 
   private availabilityRefusal(): ContinuationRefusal | undefined {

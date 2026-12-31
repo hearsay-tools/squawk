@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useSyncExternalStore } from 'react'
 import type { ApiRun, HostsRunsIndexResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
@@ -23,10 +24,16 @@ interface DecisionDraft {
 
 const empty: DecisionDraft = { edits: {}, picks: {}, text: '', edited: false }
 
-/** A card id names one decision. A reply or failure belongs to one wait, not to the whole task. */
-export function stateVersion(run: RunSummary, kind: string) {
+/** When the wait or the finish of a row without a card began. It orders and words the row. */
+function stateTime(run: RunSummary, kind: string) {
   const time = kind === 'reply' ? run.humanWaitSince ?? run.replySince : run.finishedAt
   return time ?? run.startedAt ?? run.createdAt
+}
+
+/** A card id names one decision. A reply belongs to one wait, a failure or a review to one result
+ *  (`observedResult`): two of them can have the same time. */
+export function stateVersion(run: RunSummary, kind: string) {
+  return kind === 'reply' || (run.resultId ?? run.finishedAt) === undefined ? stateTime(run, kind) : observedResult(run)
 }
 
 /** Group time orders tasks. Only the row's own time can identify a wait beside another card. */
@@ -35,11 +42,17 @@ export function decisionSince(run: RunSummary, row: NeedsYouRow) {
   if (row.card) return row.card.createdAt
   if (row.kind === 'permission') return run.permissionSince ?? fallback
   if (row.kind === 'question') return run.humanWaitSince ?? fallback
-  return stateVersion(run, row.kind)
+  return stateTime(run, row.kind)
+}
+
+/** Names one decision of a task. Two failures at the same time are two decisions. */
+export function decisionKey(run: RunSummary, row: NeedsYouRow) {
+  if (row.card) return null
+  return row.kind === 'failed' || row.kind === 'review' ? stateVersion(run, row.kind) : decisionSince(run, row)
 }
 
 function stillOpen(run: RunSummary, decision: string, version: string | null) {
-  if (decision === 'result') return isUnread(run) && run.finishedAt === version
+  if (decision === 'result') return isUnread(run) && observedResult(run) === version
   const row = needsYouGroups([run])[0]?.rows.find(item => item.id === decision)
   return row && (row.card !== undefined || stateVersion(run, row.kind) === version)
 }
@@ -200,5 +213,9 @@ export function useDecisionDraft(projectId: string, runId: string, decision: str
     store.clear(key)
     return () => store.write('tower', key, previous => previous.text.trim() === '' ? taken : previous)
   }, [key, store])
-  return { draft, update, clear, hold, take }
+  /** Clears this one draft. Each edit makes a new draft, which stays, also with the same words. */
+  const release = useCallback((own: DecisionDraft) => {
+    if (store.read('tower', key) === own) store.clear(key)
+  }, [key, store])
+  return { draft, update, clear, hold, take, release }
 }

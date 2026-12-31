@@ -9,6 +9,7 @@ import { UNREAD_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { snapshotRun } from './lifecycle.ts';
+import { assertObservedResult } from './observed-result.ts';
 import type { RunReadFlags } from './ports.ts';
 import { clearPin } from './record-write-rules.ts';
 import { rowFamily } from './run-claims.ts';
@@ -36,7 +37,8 @@ export class RunReadFlagsTopic implements RunReadFlags {
    *  run just re-stamps `pinnedAt`.
    *
    *  Every active status is pinnable. Archived requests clear stale metadata instead, so a
-   *  late click racing archive cannot leave a hidden pin that reappears on unarchive. */
+   *  late click racing archive cannot leave a hidden pin that reappears on unarchive. The Undo of
+   *  that archive restores the choice made last. */
   setPinned(id: string, pinned: boolean): RunRecord | undefined {
     return this.state.change(id, (run) => {
       if (pinned && !run.archived) {
@@ -44,6 +46,7 @@ export class RunReadFlagsTopic implements RunReadFlags {
         run.pinnedAt = new Date().toISOString();
       } else {
         clearPin(run);
+        if (run.archived && run.archiveReceipt) run.archiveReceipt = { id: run.archiveReceipt.id, ...(pinned ? { pinned: true as const } : {}) };
       }
     });
   }
@@ -52,8 +55,8 @@ export class RunReadFlagsTopic implements RunReadFlags {
    *  `setArchived` — sets the field then persists + broadcasts via `touch`, so the
    *  updated record rides the existing `run` SSE with no new event. Idempotent by
    *  design: opening an already-read thread just re-stamps a later `seenAt`. */
-  setRead(id: string): RunRecord | undefined {
-    return this.state.change(id, (run) => { run.seenAt = new Date().toISOString(); });
+  setRead(id: string, expectedResult?: string): RunRecord | undefined {
+    return this.state.change(id, (run) => { assertObservedResult(run, expectedResult); run.seenAt = new Date().toISOString(); });
   }
 
   /** Mark one run as UNread (#775): drop the read receipt so the run rejoins the unread

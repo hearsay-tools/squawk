@@ -35,9 +35,7 @@ async function createReadRun(origin: string, projectId: string, task: string): P
     const run = await pollJson<{ status: string }>(`${origin}/api/v1/p/${projectId}/runs/${id}`, signal)
     return ['done', 'review', 'failed', 'cancelled'].includes(run.status) ? true : undefined
   }, () => `run ${id} on ${origin} did not finish`, { timeoutMs: 30_000 })
-  const read = await fetch(`${origin}/api/v1/p/${projectId}/runs/${id}/read`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ read: true }),
-  })
+  const read = await fetch(`${origin}/api/v1/p/${projectId}/runs/${id}/read`, { method: 'POST' })
   expect(read.status).toBe(200)
   return id
 }

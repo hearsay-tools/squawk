@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-contract';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
-import { RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import { observedResult, RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { buildActivityProject } from '../features/activity/read-model.ts';
 import { projectListRow, projectStatus } from '../task-cli/projections.ts';
@@ -119,7 +119,9 @@ describe('Supervisor Cards attention, projections, and 5 archive paths', () => {
     store.updateRun(opened.id, { cards: [makeCard(1)] });
     attachWorker(pending, { cards: [makeCard(2, { phase: 'submitted', deliveryPending: 'continue' })] });
 
-    expect(store.archive.archiveFinished(undefined, undefined, ids)).toEqual({ archived: 2, ids: [listed.id], pinnedIds: [] });
+    const answer = store.archive.archiveFinished(undefined, undefined, ids.map((id) => ({ id, expectedResult: observedResult(store.getRun(id)!) })));
+    expect(answer).toMatchObject({ archived: 2, ids: [listed.id], pinnedIds: [] });
+    expect(answer.skipped.slice(1)).toEqual([opened, pending].map(({ id }) => ({ id, reason: 'The task has an open decision.' })));
     expect(store.getRun(worker.id)?.archived).toBe(true);
     for (const run of [hidden, alone, opened, pending]) expect(store.getRun(run.id)?.archived).toBe(false);
     store.archive.setArchived(listed.id, false);

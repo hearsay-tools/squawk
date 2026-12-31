@@ -10,6 +10,7 @@ import { Link } from '@/lib/project-router'
 import { useQueueReason } from '@/api/live-resources'
 import { QUEUE_REASON_LABELS } from './run-status'
 import { useServerOffline } from '@/api/server-connection'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { ApiError } from '@/api/client'
 import {
   runResultVersion,
@@ -92,12 +93,13 @@ export function TaskThreadRoute() {
   useEffect(() => {
     if (!run.data) return
     if (suppressAutoRead.current === run.data.id) return
-    if (isUnread(run.data)) markRunSeen(run.data.id)
+    if (isUnread(run.data)) markRunSeen(run.data.id, { expectedResult: observedResult(run.data) })
   }, [
     markRunSeen,
     run.data?.id,
     run.data?.status,
     run.data?.finishedAt,
+    run.data?.resultId,
     run.data?.seenAt,
     run.data?.archived,
   ])

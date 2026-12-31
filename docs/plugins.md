@@ -922,10 +922,12 @@ control-character-free plain text rendered as text.
   marked `cockpitFilterUnknown: true` and excluded from `direct` and that filter's bulk sweeps.
   With no active plugin filters, the origin filter strip hides automatically.
   On Hangar, **Archive read results** uses the filtered list instead of sending a filter.
-  It sends `{ ids: string[] }` to `POST /runs/archive-finished`, without `scope` or `filter`.
-  Each request names 1 to 1,000 tasks in one project. The server checks that each task
-  is still read and eligible after it claims the family. `ids` and `pinnedIds` in the reply
-  name the parent tasks for Undo; `archived` also counts workers.
+  It sends `{ results: { id, expectedResult }[] }` to `POST /runs/archive-finished`, without `scope` or `filter`.
+  Each request names 1 to 1,000 results in one project. `expectedResult` is the result on the
+  screen (`observedResult`). The server checks that each task still has that result, and is still
+  read and eligible, after it claims the family. `ids` in the reply names the archived parent tasks
+  and `receipts` holds the receipt of each one for Undo. `skipped` names each result that stays,
+  with the reason; `archived` also counts workers.
 - **`registerCockpitTaskRowLabel({ id, order, enabled?, prepare })`** projects batch task-row
   labels onto `RunSummary.cockpitRowLabels` (max 4 per row, sorted by `(order, id)`) with zero
   extra client HTTP requests. Sync `prepare(project, env)` runs once per project (open or cold)

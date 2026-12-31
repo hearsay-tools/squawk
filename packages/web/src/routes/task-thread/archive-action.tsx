@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -27,15 +29,34 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
  * offer it (#281): the header's own button on all four tabs, the phone kebab entry and the
  * archive-blocker note. The same rule `use-finish-run.ts` states for Finish applies here for the same reason:
  * archiving is one mutation, and three buttons that happen to agree today are three buttons that
- * can stop agreeing.
+ * can stop agreeing. `ask` opens the confirm for the result on the screen, and `confirm` archives
+ * only that one: the task can finish again while the question is open.
  */
-export function useArchiveRun(runId: string) {
+export function useArchiveRun(run: ApiRun) {
   const writer = useRunCacheWriter()
-  return useMutation({
-    mutationFn: (archived: boolean) => archiveRun(runAddress(runId), archived),
+  const [asked, setAsked] = useState<string>()
+  const { mutate, isPending } = useMutation({
+    mutationFn: (expectedResult: string | undefined) =>
+      namingStaleTask(runTitle(run), archiveRun(runAddress(run.id), expectedResult !== undefined, { expectedResult })),
     onSuccess: () => writer.invalidateAfter('runs', () => projectAddress()),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+    onError: (error: Error) => {
+      toast(error.message, { tone: 'danger' })
+      if (isStaleResult(error)) void writer.invalidateAfter('runs', () => projectAddress())
+    },
   })
+  return {
+    isPending,
+    unarchive: () => mutate(undefined),
+    ask: () => setAsked(observedResult(run)),
+    dialog: {
+      open: asked !== undefined,
+      onOpenChange: (open: boolean) => { if (!open) setAsked(undefined) },
+      onConfirm: () => {
+        if (asked !== undefined) mutate(asked)
+        setAsked(undefined)
+      },
+    },
+  }
 }
 
 /** The label of each archive action: the full one (the accessible name, the kebab entry) and the
@@ -108,8 +129,7 @@ export function ArchiveButton({ run, className, compact = false }: {
   /** Show the compact label of the same action; the accessible name stays the full label. */
   compact?: boolean | undefined
 }) {
-  const [confirming, setConfirming] = useState(false)
-  const archive = useArchiveRun(run.id)
+  const archive = useArchiveRun(run)
   const label = archiveActionLabel(run)
   return (
     <>
@@ -121,19 +141,14 @@ export function ArchiveButton({ run, className, compact = false }: {
         title={run.archived ? 'Put this task back in Active tasks' : 'Move this task out of Active tasks'}
         disabled={archive.isPending}
         className={cn('gap-[7px] px-3', className)}
-        onClick={() => (run.archived ? archive.mutate(false) : setConfirming(true))}
+        onClick={() => (run.archived ? archive.unarchive() : archive.ask())}
       >
         {run.archived ? <ArchiveRestoreIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}
         <span>{compact ? archiveActionCompactLabel(run) : label}</span>
       </Button>
       <ArchiveConfirmDialog
         run={run}
-        open={confirming}
-        onOpenChange={setConfirming}
-        onConfirm={() => {
-          archive.mutate(true)
-          setConfirming(false)
-        }}
+        {...archive.dialog}
       />
     </>
   )

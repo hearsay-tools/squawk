@@ -116,7 +116,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
       hostStates: hosts.map(id => makeHostRunsIndexState(id, { label: id, stale: id === 'offline' })),
       hostRuns: hosts.map(id => makeHostRunEntry(id, 'shared', 'same', { title: `Result on ${id}` })),
       failPaths: { '/api/v1/hosts/second/api/v1/p/shared/runs/archive-finished': { status: 503, body: { error: 'Write refused' } } },
-      archiveAnswer: ids => jsonResponse({ archived: 1, ids, pinnedIds: ids }),
+      archiveAnswer: ids => jsonResponse({ archived: 1, ids, pinnedIds: ids, receipts: Object.fromEntries(ids.map(id => [id, `receipt-${id}`])), skipped: [] }),
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Archive read results 3' }))
     const undo = await screen.findByRole('button', { name: 'Undo' })
@@ -125,7 +125,7 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     expect(screen.getByText('Result on second')).toBeTruthy()
     expect(document.querySelector('[data-slot="global-bulk-excluded-hosts"]')?.textContent).toContain('offline')
     fireEvent.click(undo)
-    const paths = ['', '/api/v1/hosts/first'].flatMap(prefix => ['archive-finished', 'same/archive', 'same/pin'].map(path => `${prefix}/api/v1/p/shared/runs/${path}`))
+    const paths = ['', '/api/v1/hosts/first'].flatMap(prefix => ['archive-finished', 'same/archive'].map(path => `${prefix}/api/v1/p/shared/runs/${path}`))
     await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url).sort()).toEqual([
       ...paths, '/api/v1/hosts/second/api/v1/p/shared/runs/archive-finished',
     ].sort()))
@@ -148,14 +148,14 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
     await waitFor(() => expect(batches).toHaveLength(1))
     expect(batches[0]).toHaveLength(1000)
     const first = batches[0]![0]!
-    await act(async () => answer(jsonResponse({ archived: 1, ids: [first], pinnedIds: [first] })))
+    await act(async () => answer(jsonResponse({ archived: 1, ids: [first], pinnedIds: [first], receipts: { [first]: 'receipt-1' }, skipped: [] })))
     const undo = await screen.findByRole('button', { name: 'Undo' })
     expect(batches.map(batch => batch.length)).toEqual([1000, 1])
     expect(batches.flat().sort()).toEqual(ids.sort())
     expect(document.querySelector('[data-slot="toast"]')?.textContent).toMatch(/Archived 1 task.*Shared.*Last batch failed/)
     fireEvent.click(undo)
     await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url)).toEqual(
-      ['archive-finished', 'archive-finished', `${first}/archive`, `${first}/pin`].map(path => `/api/v1/p/shared/runs/${path}`),
+      ['archive-finished', 'archive-finished', `${first}/archive`].map(path => `/api/v1/p/shared/runs/${path}`),
     ))
   })
 

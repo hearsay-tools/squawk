@@ -4,6 +4,7 @@ import type {
   ApiRun,
   ArchiveFinishedResponse,
   ArchiveFinishedRequest,
+  ArchiveInput,
   ArchivedRunsResponse,
   ArtifactMetadataResponse,
   AttachmentInput,
@@ -391,11 +392,15 @@ export async function cancelRun({ projectId, runId: id, hostId }: RunAddress): P
 }
 
 /** Archives by default; pass `false` to bring a run back into the live list. */
-export async function archiveRun({ projectId, runId: id, hostId }: RunAddress, archived = true): Promise<RunRecord> {
+export async function archiveRun(
+  { projectId, runId: id, hostId }: RunAddress,
+  archived = true,
+  seen: Omit<ArchiveInput, 'archived'> = {},
+): Promise<RunRecord> {
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].archive.$post({
       param: { projectId, id: encodeURIComponent(id) },
-      json: { archived },
+      json: { archived, ...seen },
     }),
     runPath(id, '/archive'),
   )
@@ -420,6 +425,8 @@ export async function pinRun({ projectId, runId: id, hostId }: RunAddress, pinne
 export async function setRunRead(
   { projectId, runId: id, hostId }: RunAddress,
   read: boolean,
+  /** The result that the user saw. A receipt for an older one is refused. */
+  expectedResult?: string,
 ): Promise<RunRecord> {
   const client = clientForHost(hostId)
   const route = read ? 'read' : 'unread'
@@ -427,6 +434,7 @@ export async function setRunRead(
     await (read
       ? client.api.v1.p[':projectId'].runs[':id'].read.$post({
           param: { projectId, id: encodeURIComponent(id) },
+          json: expectedResult === undefined ? {} : { expectedResult },
         })
       : client.api.v1.p[':projectId'].runs[':id'].unread.$post({
           param: { projectId, id: encodeURIComponent(id) },
@@ -487,6 +495,8 @@ export interface ContinueOptions {
   agentProfile?: string | undefined
   /** Pending question sequence when this continuation answers an ask (hearsay-tools/squawk#4779). */
   askSeq?: number | undefined
+  /** The result that the user continues. The server refuses it when the task is past it. */
+  expectedResult?: string | undefined
 }
 
 /** Reopen a finished run's session. 409 (with the reason) when it cannot be resumed. An optional
@@ -501,6 +511,7 @@ export async function continueRun({ projectId, runId: id, hostId }: RunAddress, 
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
     ...(opts.agentProfile !== undefined ? { agentProfile: opts.agentProfile } : {}),
     ...(opts.askSeq !== undefined ? { askSeq: opts.askSeq } : {}),
+    ...(opts.expectedResult !== undefined ? { expectedResult: opts.expectedResult } : {}),
   }
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].continue.$post({

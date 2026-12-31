@@ -3,7 +3,8 @@ import { useMutation } from '@tanstack/react-query'
 import { CheckCheckIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 
-import { openProjectIn } from '@/api/client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { formatApiError, openProjectIn } from '@/api/client'
 import { useHealth, useMarkRunSeen, useOpenTargets, useProjects, useProjectRuns } from '@/api/queries'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { cliTargetRunner, openInIcon } from '@/components/open-in-menu'
@@ -15,7 +16,8 @@ import {
 import { toast } from '@/components/ui/toaster'
 import { useActiveProjectId } from '@/lib/project-router'
 import { isUnread } from '@/lib/read-state'
-import { isOwnedWorker } from '@/lib/task-groups'
+import { skippedLines } from '@/lib/stale-result'
+import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 
 const menuClass = 'w-[228px] rounded-[10px] border-border bg-sidebar p-[5px] text-foreground shadow-[0_10px_28px_#00000047] motion-reduce:animate-none'
@@ -90,15 +92,19 @@ export function ProjectMenu({ projectId, triggerClassName }: {
 
   async function markAllRead() {
     setMarking(true)
-    let failures = 0
+    const failures: { title: string; reason: string }[] = []
     try {
       // Sequential mutations preserve each optimistic receipt if a later request rolls back.
       // Stop the batch if navigation switches the API scope while a receipt is in flight.
       for (const run of unread) {
         if (currentProject.current !== projectId) break
-        try { await seen.mutateAsync(run.id) } catch { failures += 1 }
+        try {
+          await seen.mutateAsync(run.id, { expectedResult: observedResult(run) })
+        } catch (error) {
+          failures.push({ title: runTitle(run), reason: formatApiError(error) })
+        }
       }
-      if (failures > 0) toast(`Could not mark ${failures} task${failures === 1 ? '' : 's'} read. Try again.`, { tone: 'danger' })
+      if (failures.length > 0) toast([`Could not mark ${failures.length} task${failures.length === 1 ? '' : 's'} read.`, ...skippedLines(failures)].join('\n'), { tone: 'danger' })
     } finally { setMarking(false) }
   }
 

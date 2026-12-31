@@ -1,4 +1,4 @@
-import { latestSessionStep, sessionRunner, workerContinuationStep } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { latestSessionStep, observedResult, sessionRunner, workerContinuationStep } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import type { RunAddress } from '@/api/run-address'
 import { ChevronDownIcon, CpuIcon, GaugeIcon, TerminalIcon } from '@/components/design-icons'
@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useAgentAccounts } from '@/api/agent-accounts'
 import { ApiError, continueRun } from '@/api/client'
+import { namingStaleTask } from '@/lib/stale-result'
+import { runTitle } from '@/lib/task-groups'
 import { useConfig, useHealth, useRunnerModels } from '@/api/queries'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
@@ -198,14 +200,14 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
   const { modelLabel, effortLabel } = continueLabels(modelSelection)
 
   const mutation = useMutation({
-    mutationFn: ({ text, images }: { text: string; images: AttachmentInput[] }) => {
+    mutationFn: ({ text, images, expectedResult }: { text: string; images: AttachmentInput[]; expectedResult: string }) => {
       if (!canContinue) {
         return Promise.reject(new Error(continuation.reason ?? 'Connect an agent provider to continue.'))
       }
-      return continueRun(address, continueRequestBody(
+      return namingStaleTask(runTitle(run), continueRun(address, { expectedResult, ...continueRequestBody(
         text, images, continuation.runnerOverride, modelsLocked, runnerChanged,
         pickedModel, pickedEffort, modelSelection,
-      ))
+      ) }))
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
     onMutate: () => address,
@@ -301,7 +303,7 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
 </PickerPillGroup>
       </EngineControls>
     ),
-    continueWith: (text, images) => mutation.mutateAsync({ text, images }),
+    continueWith: (text, images) => mutation.mutateAsync({ text, images, expectedResult: observedResult(run) }),
   }
 }
 

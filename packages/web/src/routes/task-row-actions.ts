@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import * as React from 'react'
 import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
+import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
 import { archiveRun, formatApiError, pinRun, setRunRead } from '@/api/client'
 import { runAddress, type RunAddress } from '@/api/run-address'
@@ -14,22 +15,24 @@ interface TaskRowTarget {
   projectId: string
   runId: string
   title: string
+  /** The result on the row when the user acted. */
+  seen: string
 }
 
 const addressOf = ({ hostId, projectId, runId }: TaskRowTarget): RunAddress => runAddress(runId, { projectId, hostId })
 
-function targetOf({ hostId, projectId, runId, title }: TaskRowModel): TaskRowTarget | undefined {
-  return projectId ? { hostId, projectId, runId, title } : undefined
+function targetOf({ hostId, projectId, runId, title, run }: TaskRowModel): TaskRowTarget | undefined {
+  return projectId ? { hostId, projectId, runId, title, seen: observedResult(run) } : undefined
 }
 
 /** One write to one indexed run: shown at once, put back when the server refuses it. */
 function useTargetWrite(
-  request: (address: RunAddress, on: boolean) => Promise<unknown>,
+  request: (address: RunAddress, on: boolean, seen: string) => Promise<unknown>,
   patch: (on: boolean) => (run: RunIndexEntry) => RunIndexEntry,
 ) {
   const writer = useRunCacheWriter()
   return useMutation({
-    mutationFn: ({ target, on }: { target: TaskRowTarget; on: boolean }) => request(addressOf(target), on),
+    mutationFn: ({ target, on }: { target: TaskRowTarget; on: boolean }) => request(addressOf(target), on, target.seen),
     onMutate: ({ target, on }) => writer.patchIndex(addressOf(target), () => patch(on)),
     onError: (error: Error, { target }, context) => {
       context?.rollback()
@@ -54,12 +57,12 @@ function withRead(read: boolean) {
  *  stable: rows are memoised on their props. */
 export function useTaskRowActions() {
   const { mutate: mutateArchive, mutateAsync: archiveAsync, isPending: archivePending } = useTargetWrite(
-    archiveRun,
+    (address, archived, expectedResult) => archiveRun(address, archived, archived ? { expectedResult } : {}),
     (archived) => (run) => ({ ...run, archived }),
   )
   const { mutateAsync: mutateRead, isPending: readPending } = useTargetWrite(setRunRead, withRead)
   const { mutateAsync: mutatePin, isPending: pinPending } = useTargetWrite(
-    pinRun,
+    (address, pinned) => pinRun(address, pinned),
     (pinned) => (run) => ({ ...run, pinned }),
   )
 

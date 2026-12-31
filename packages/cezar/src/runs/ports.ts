@@ -8,7 +8,7 @@
  * `.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md`), and the port then points at the module
  * that implements it. A later slice may move a method between ports when its topic moves. The store stays the only writer of status and exit fields (ADR 0056).
  */
-import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult } from '@open-mercato/cezar-contract';
+import type { ArchivedRunsResponse, ArchiveFinishedRequest, ArchiveFinishedResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult } from '@open-mercato/cezar-contract';
 import type { RepoHandle, RunEvent, RunRecord, RunStore } from './store.ts';
 import type { BranchOwner } from './branch-owners.ts';
 import type { PeerTaskPageOptions } from './run-summary-page.ts';
@@ -243,8 +243,9 @@ export interface RunRetention {
 
 /** The archive flag, archive on merge and the compression of archived history (`runs/run-archive.ts`, `store.archive`). */
 export interface RunArchive {
-  setArchived(id: string, archived: boolean): RunRecord | undefined;
-  archiveFinished(scope?: ArchiveFinishedScope, predicate?: (run: CockpitTaskSummary) => boolean, readIds?: readonly string[]): { archived: number; ids: string[]; pinnedIds: string[] };
+  /** Throws `StaleResultError`, with nothing written, when `seen` no longer names the run's state. */
+  setArchived(id: string, archived: boolean, seen?: { expectedResult?: string | undefined; receipt?: string | undefined }): RunRecord | undefined;
+  archiveFinished(scope?: ArchiveFinishedScope, predicate?: (run: CockpitTaskSummary) => boolean, results?: ArchiveFinishedRequest['results']): ArchiveFinishedResponse;
   archiveOnMergeSnapshot(id: string, repoBase?: string, isActive?: (id: string) => boolean): ArchiveOnMergeSnapshot | undefined;
   archiveAfterMerge(snapshot: ArchiveOnMergeSnapshot, observations: readonly MergedPullRequest[], repoBase?: string, isActive?: (id: string) => boolean): boolean;
   archiveMergeBlocker(snapshot: ArchiveOnMergeSnapshot, missing: ArchivePullRequestIdentity, repoBase?: string): void;
@@ -267,7 +268,8 @@ export interface RunCompletionActions {
 /** The user's pin and the read receipt (`runs/run-read-flags.ts`, `store.readFlags`). */
 export interface RunReadFlags {
   setPinned(id: string, pinned: boolean): RunRecord | undefined;
-  setRead(id: string): RunRecord | undefined;
+  /** Throws `StaleResultError`, with nothing written, when the run is past `expectedResult`. */
+  setRead(id: string, expectedResult?: string): RunRecord | undefined;
   setUnread(id: string): RunRecord | undefined;
   markAllRead(predicate?: (run: CockpitTaskSummary) => boolean): number;
 }

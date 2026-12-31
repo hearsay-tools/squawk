@@ -15,6 +15,7 @@
  * the test setup fails the test after it ran. Outside strict mode each violation is one
  * `console.warn` and nothing is recorded.
  */
+import { randomUUID } from 'node:crypto';
 import type { RunRecord, RunStatus, StepState, WorkflowCursor } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 
@@ -40,7 +41,7 @@ export type StepSettlement = ExitSettlement & { finishedAt: string; error?: stri
 export type ExitDurability = 'debounced' | 'committed';
 
 /** What an exit's `fields` and `steps` read off the record a write applies it to. */
-export type ExitRead = Pick<RunRecord, 'status' | 'delegation'> & Partial<Pick<RunRecord, 'finishedAt' | 'currentStepId' | 'error' | 'workflowCursor' | 'pendingFinish'>> & { steps?: readonly StepState[] };
+export type ExitRead = Pick<RunRecord, 'status' | 'delegation'> & Partial<Pick<RunRecord, 'finishedAt' | 'resultId' | 'currentStepId' | 'error' | 'workflowCursor' | 'pendingFinish'>> & { steps?: readonly StepState[] };
 
 /**
  * One kind of status write: the statuses it may leave from and the one it writes. `fields` are
@@ -98,6 +99,20 @@ export function settlesRun(exit: RunExitId): boolean {
  */
 const settledRun = (run: ExitRead, write: RunPatch, { now }: ExitSettlement): RunPatch =>
   ({ ...retiredFinishPatch(run), currentStepId: undefined, finishedAt: run.finishedAt ?? write.finishedAt ?? now });
+
+/**
+ * The identity of the result a write leaves (`observedResult`): new for the first settlement and for
+ * a hold, kept by a later write on a settled run or on the same hold, and cleared when work starts
+ * again. `named` is the id a load-time writer gives, so that every reader of the row agrees.
+ */
+function resultIdentity(run: ExitRead, exit: RunExitId, named: string | undefined): Pick<RunPatch, 'resultId'> {
+  const { to } = RUN_EXITS[exit];
+  const holdsAgain = exit === 'hold' && run.status === to && run.resultId !== undefined;
+  if (settlesRun(exit) ? !SETTLED_STATUSES.includes(run.status) : exit === 'hold-failure' || (exit === 'hold' && !holdsAgain)) {
+    return { resultId: named ?? randomUUID() };
+  }
+  return (to === 'queued' || to === 'running') && run.resultId !== undefined ? { resultId: undefined } : {};
+}
 
 /** The legacy `activity` cleared: a key no patch type takes (`WithLegacyActivity`). */
 const CLEARED_ACTIVITY = { activity: undefined } as RunPatch;
@@ -311,7 +326,8 @@ export type ExitWrite<E extends RunExitId> = Omit<RunPatch, 'status'> & { steps?
 export function applyExit<E extends RunExitId>(run: ExitRead, exit: E, extras: RunPatch = {}, call: ExitCall = {}): ExitWrite<E> {
   const spec: RunExitSpec = RUN_EXITS[exit];
   const at: ExitSettlement = { ...call, now: new Date().toISOString() };
-  const patch = { ...spec.fields?.(run, at), ...extras };
+  const { resultId: named, ...rest } = extras;
+  const patch = { ...spec.fields?.(run, at), ...rest, ...resultIdentity(run, exit, named) };
   const write = { ...patch, ...(settlesRun(exit) ? settledRun(run, patch, at) : {}) };
   const settlement: StepSettlement = { ...at, finishedAt: write.finishedAt ?? at.now, error: write.error ?? run.error };
   const steps = spec.steps && run.steps ? settleSteps(run.steps, step => spec.steps!(step, run, settlement)) : undefined;

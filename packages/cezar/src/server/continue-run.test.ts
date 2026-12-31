@@ -37,6 +37,7 @@ describe('POST /api/v1/runs/:id/continue override', () => {
     runner?: string;
     model?: string;
     effort?: string;
+    expectedResult?: string;
   };
   let captured: { id: string; opts: ContinueOpts } | undefined;
   let home: string;
@@ -61,7 +62,7 @@ describe('POST /api/v1/runs/:id/continue override', () => {
     const manager = {
       continueRun: (id: string, opts: ContinueOpts = {}) => {
         captured = { id, opts };
-        return { ok: true };
+        return opts.expectedResult === undefined ? { ok: true } : { ok: false, code: 'stale_result', error: 'The task has a newer result.' };
       },
     } as unknown as RunManager;
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
@@ -88,6 +89,13 @@ describe('POST /api/v1/runs/:id/continue override', () => {
     expect(res.status).toBe(200);
     expect(captured?.opts.runner).toBe('codex');
     expect(captured?.opts.model).toBe('gpt-5.1-codex');
+  });
+
+  it('answers a refused older result with its code, so the page does not send it again', async () => {
+    const res = await post({ text: 'again', expectedResult: 'id:older' });
+    expect(captured?.opts).toMatchObject({ text: 'again', expectedResult: 'id:older' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: 'stale_result', error: 'The task has a newer result.' });
   });
 
   it('an empty POST keeps the current backend, model and effort', async () => {

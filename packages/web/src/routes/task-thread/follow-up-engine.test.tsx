@@ -216,8 +216,14 @@ function renderAction(record: ApiRun, draft = '', entry = '/') {
   )
 }
 
-const continueBody = () =>
-  requests.find((r) => r.url.endsWith('/continue') && r.method === 'POST')?.body
+/** The engine part of the request. Each Continue also names the result on the screen, and these tasks have none. */
+function continueBody() {
+  const sent = requests.find((r) => r.url.endsWith('/continue') && r.method === 'POST')?.body
+  if (sent === undefined) return undefined
+  const { expectedResult, ...engine } = sent as Record<string, unknown>
+  expect(expectedResult).toBe('none')
+  return engine
+}
 
 it.each(['default', 'work'])('loads hosted thread skills without an explicit %s account', async (profileId) => {
   serve({ ...HEALTH_MULTI, capabilities: { ...HEALTH_MULTI.capabilities, localHandoff: false } })

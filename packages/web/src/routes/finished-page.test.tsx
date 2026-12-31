@@ -115,8 +115,8 @@ function startCockpit(list: RunSummary[]) {
       method: 'POST',
       path: /\/p\/acme\/runs\/archive-finished/,
       respond: ({ body }) => {
-        const { ids } = body as { ids: string[] }
-        return jsonResponse({ archived: change(run => ids.includes(run.id), { archived: true }), ids, pinnedIds: [] })
+        const ids = (body as { results: { id: string }[] }).results.map(({ id }) => id)
+        return jsonResponse({ archived: change(run => ids.includes(run.id), { archived: true }), ids, pinnedIds: [], receipts: Object.fromEntries(ids.map(id => [id, `receipt-${id}`])), skipped: [] })
       },
     },
     {
@@ -292,7 +292,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     open()
     await chooseAction('Checkout fix', 'Archive')
     await waitFor(() => expect(rowIds()).toEqual(['mid', 'old']))
-    expect(posts()).toEqual([['/runs/new/archive', { archived: true }]])
+    expect(posts()).toEqual([['/runs/new/archive', { archived: true, expectedResult: expect.any(String) }]])
     expect(viewLink('archived').getAttribute('href')).toContain('archived=1')
 
     fireEvent.click(viewLink('archived'))
@@ -313,7 +313,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(posts()).toEqual([])
     expect(card.closest('[data-slot="task-row-swipe"]')).toBeNull()
     await chooseAction('Broken migration', 'Archive')
-    await waitFor(() => expect(posts()).toEqual([['/runs/mid/archive', { archived: true }]]))
+    await waitFor(() => expect(posts()).toEqual([['/runs/mid/archive', { archived: true, expectedResult: expect.any(String) }]]))
     await waitFor(() => expect(rowIds()).toEqual(['new', 'old']))
   })
 

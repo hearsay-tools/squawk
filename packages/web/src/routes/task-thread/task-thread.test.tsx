@@ -1977,7 +1977,9 @@ describe('composer replies after idle close (#315)', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     const textarea = screen.getByRole('textbox', { name: 'Reply to the agent' }) as HTMLTextAreaElement
-    return { posts, textarea, settle: (status = 200) => settleResume(new Response(JSON.stringify(
+    return { posts, textarea, refuse: () => settleResume(new Response(JSON.stringify(
+      { code: 'stale_result', error: 'The task finished after you looked at it.' },
+    ), { status: 409 })), settle: (status = 200) => settleResume(new Response(JSON.stringify(
       status === 200 ? { continued: true } : { error: 'resume unavailable' },
     ), { status })) }
   }
@@ -1995,7 +1997,7 @@ describe('composer replies after idle close (#315)', () => {
     await screen.findByLabelText('Remove shot.png')
     await submit(textarea)
     await waitFor(() => expect(posts.map(post => post.path)).toEqual(['/api/v1/runs/r1/messages', '/api/v1/runs/r1/continue']))
-    expect(posts[1]!.body).toEqual({ text: 'Use CI on main only', images: [{ mediaType: 'image/png', data: 'CQk=' }] })
+    expect(posts[1]!.body).toEqual({ text: 'Use CI on main only', images: [{ mediaType: 'image/png', data: 'CQk=' }], expectedResult: 'none' })
     expect(screen.getByLabelText('Remove shot.png')).toBeTruthy()
     expect(textarea.value).toBe('Use CI on main only')
     expect(textarea.readOnly).toBe(true)
@@ -2004,6 +2006,24 @@ describe('composer replies after idle close (#315)', () => {
     await waitFor(() => expect(textarea.value).toBe(''))
     expect(posts).toHaveLength(2)
     expect(screen.queryByLabelText('Remove shot.png')).toBeNull()
+  })
+
+  it('keeps the text and files of a message that the task finished before, and sends them only on a new press', async () => {
+    const { posts, textarea, refuse } = await setup()
+    const file = new File([new Uint8Array([9, 9])], 'shot.png', { type: 'image/png' })
+    fireEvent.paste(textarea, { clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } })
+    await screen.findByLabelText('Remove shot.png')
+    await submit(textarea)
+    await waitFor(() => expect(posts).toHaveLength(2))
+    await act(async () => refuse())
+    const reason = await screen.findByText(/The task finished after you looked at it\./)
+    expect(reason.textContent).toMatch(/\S+: The task finished after you looked at it\./)
+    expect(reason.textContent).not.toContain('Retry to reopen the session')
+    expect(textarea.value).toBe('Use CI on main only')
+    expect(screen.getByLabelText('Remove shot.png')).toBeTruthy()
+    expect(posts).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(posts.length).toBeGreaterThan(2))
   })
 
   it('keeps a failed resume draft and explains that retry reopens the session', async () => {

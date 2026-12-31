@@ -1,12 +1,13 @@
 // real-clock: fixed timestamps distinguish successive requests, not their age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { installApiRoutes, jsonResponse } from '@/test/fetch-routes'
-import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
+import { needsYouGroups } from '@/lib/needs-you-model'
+import { decisionSince, stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 import { useBareKeys } from '@/lib/bare-keys'
 import { runIndexEntrySchema, runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -27,7 +28,8 @@ import { NeedsYouPage } from './page'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 
 const send = vi.hoisted(() => vi.fn())
-vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live', send }) }))
+const staleRefusal = vi.hoisted(() => vi.fn(() => false))
+vi.mock('@/routes/task-thread/ask-answer', () => ({ useAskAnswer: () => ({ mode: 'live', send, isStaleRefusal: staleRefusal }) }))
 vi.mock('@/components/engine-pills', async importOriginal => ({
   ...await importOriginal<typeof import('@/components/engine-pills')>(),
   useResolvedEngine: () => ({ runner: 'claude', canRun: true }),
@@ -44,7 +46,11 @@ const card: SupervisorCard = {
 }
 
 let routes: ReturnType<typeof installApiRoutes>
-afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset() })
+/** The notices of a page outlive its components, and so does their hold on a reload. */
+function dismissRefusals() {
+  for (const button of document.querySelectorAll('[data-slot="refused-note"] button')) fireEvent.click(button)
+}
+afterEach(() => { dismissRefusals(); cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset(); staleRefusal.mockReset() })
 
 function hangarSource(runs: ApiRun[]) {
   const all = unreadResults(runs.map(run => ({ ...projectRunToTaskModel({ run: toRunSummary(run) }), projectId: 'project' })))
@@ -192,13 +198,174 @@ it('keeps a refused Retry note on Tower across a row switch', async () => {
   await page.settle()
 })
 
+const REASON = 'Target: The task has a newer result.'
+/** Presses an action whose answer comes when the test says, and refuses it as stale. */
+async function staleOnTower(action: string) {
+  let refuse!: () => void
+  const held = new Promise<void>(resolve => { refuse = resolve })
+  staleRefusal.mockReturnValue(true)
+  send.mockImplementation(async () => { await held; return REASON })
+  const reply = action === 'Send reply'
+  const page = reply ? mount(pendingTarget('reply')) : await towerFailure()
+  if (reply) fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep the customer ID' } })
+  routes.prepend({ method: 'POST', path: /\/runs\/target\/archive$/, respond: async () => { await held; return jsonResponse({ code: 'stale_result', error: 'The task has a newer result.' }, 409) } })
+  const button = screen.getByRole('button', { name: action })
+  button.focus()
+  fireEvent.click(button)
+  return { page, refuse: () => act(async () => refuse()) }
+}
+const movedOn = {
+  'a finish': () => makeRunRecord({ id: 'target', status: RUN_STATUS.done, finishedAt: later }),
+  'a newer failure': () => ({ ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: later }),
+  'a newer failure at the same time': () => ({ ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: first, resultId: 'second' }),
+}
+
+it.each(['Retry task', 'Archive', 'Send reply'].flatMap(action => Object.keys(movedOn).map(next => [action, next] as const)))(
+  'keeps the text and the reason of a refused %s on Tower after %s', async (action, next) => {
+    const { page, refuse } = await staleOnTower(action)
+    await refuse()
+    // The form still has the text, so there is no second copy yet.
+    expect(screen.queryByLabelText('Unsent note')).toBeNull()
+    expect(screen.getByDisplayValue('Keep the customer ID')).toBeTruthy()
+    page.replace(movedOn[next as keyof typeof movedOn]())
+    const reason = await screen.findByText(REASON, { selector: '[data-slot="refused-note"] *' })
+    await waitFor(() => expect(screen.queryByDisplayValue('Keep the customer ID')).toBe(screen.getByLabelText('Unsent note')))
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.click(within(reason.closest<HTMLElement>('[data-slot="refused-note"]')!).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByLabelText('Unsent note')).toBeNull()
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  })
+
+it.each([
+  ['Retry task', 'failed', 'Retry instruction (optional)'],
+  ['Archive', 'failed', 'Retry instruction (optional)'],
+  ['Send reply', 'reply', 'Reply to task'],
+])('ends the text of a refused %s with Dismiss when the reads still say the older state', async (action, kind, label) => {
+  const { page, refuse } = await staleOnTower(action)
+  await refuse()
+  const others = () => fireEvent.click(document.querySelector<HTMLElement>('[data-slot="needs-you-row"]:not([data-active]) button[aria-expanded="false"]')!)
+  others()
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  dismissRefusals()
+  expect(hasUnsentInput()).toBe(false)
+  if (kind === 'failed') page.open(kind)
+  else others()
+  expect(await screen.findByLabelText(label)).toHaveProperty('value', '')
+  expect(screen.queryByDisplayValue('Keep the customer ID')).toBeNull()
+})
+
+it.each(['Newer words', 'Keep the customer ID'])('leaves a newer draft (%s) in its form after a slow refusal', async words => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  // The user changes the draft while the first press still waits.
+  page.open('reply')
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'failed', `at:${first}`), {
+    wrapper: ({ children }) => <QueryClientProvider client={page.client}>{children}</QueryClientProvider> })
+  expect(result.current.draft.text).toBe('Keep the customer ID')
+  act(() => result.current.update(draft => ({ ...draft, text: 'Changed' })))
+  act(() => result.current.update(draft => ({ ...draft, text: words })))
+  await refuse()
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(result.current.draft.text).toBe(words)
+  dismissRefusals()
+  expect(result.current.draft.text).toBe(words)
+  expect(hasUnsentInput()).toBe(true)
+  page.open('failed')
+  const field = await screen.findByLabelText('Retry instruction (optional)')
+  expect(field).toHaveProperty('value', words)
+  fireEvent.change(field, { target: { value: '' } })
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it.each(['Retry task', 'Archive', 'Send reply', 'Finish task'].flatMap(action => [[action, 'stays'], [action, 'goes on']] as const))(
+  'says nothing about an earlier refusal after an accepted %s when the user %s', async (action, way) => {
+    const { page, refuse } = await staleOnTower(action === 'Finish task' ? 'Send reply' : action)
+    await refuse()
+    let accept!: () => void
+    const held = new Promise<void>(resolve => { accept = resolve })
+    staleRefusal.mockReturnValue(false)
+    send.mockImplementation(async () => { await held })
+    routes.prepend({ method: 'POST', path: /\/runs\/target\/(archive|finish)$/, respond: async () => { await held; return jsonResponse({ ok: true }) } })
+    const button = await screen.findByRole('button', { name: action })
+    await waitFor(() => expect(button.matches(':disabled')).toBe(false))
+    fireEvent.click(button)
+    if (way === 'goes on') page.leave()
+    await act(async () => accept())
+    if (way === 'goes on') page.back()
+    const posts = routes.requests.filter(({ method, url }) => method === 'POST' && /\/target\/(archive|finish)$/.test(url)).map(({ url }) => url.split('/').at(-1))
+    expect(posts).toEqual({ 'Finish task': ['finish'], Archive: ['archive', 'archive'] }[action] ?? [])
+    expect(send).toHaveBeenCalledTimes({ 'Finish task': 1, Archive: 0 }[action] ?? 2)
+    // Finish does not send the text. A user who left before the answer still gets it back.
+    const kept = action === 'Finish task' && way === 'goes on' ? ['Keep the customer ID'] : []
+    await waitFor(() => expect(screen.queryAllByLabelText<HTMLTextAreaElement>('Unsent note').map(({ value }) => value)).toEqual(kept))
+    expect(document.querySelectorAll('[data-slot="refused-note"]')).toHaveLength(kept.length)
+    dismissRefusals()
+    await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  })
+
+it('keeps the first refusal when the second press fails for another reason', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  await refuse()
+  staleRefusal.mockReturnValue(false)
+  send.mockResolvedValue('No connection')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry task' }).matches(':disabled')).toBe(false))
+  page.replace(movedOn['a finish']())
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(screen.getByText(REASON, { selector: '[data-slot="refused-note"] *' })).toBeTruthy()
+})
+
+it('does not act on, or give its text to, a failure at the same time that the row has not shown', async () => {
+  const page = await towerFailure()
+  const second = { ...pendingTarget('manual'), status: RUN_STATUS.failed, finishedAt: first, resultId: 'second' }
+  // The detail is newer than the row.
+  act(() => { page.client.setQueryData(queryKeys.runs.detail('target', 'project'), second) })
+  expect(await screen.findByText(/This no longer needs you/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Retry task' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull()
+  // Then the row has it too.
+  page.replace(second)
+  page.open('reply')
+  page.open('failed')
+  expect(await screen.findByLabelText('Retry instruction (optional)')).toHaveProperty('value', '')
+  await waitFor(() => expect(hasUnsentInput()).toBe(false))
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('dismisses a refused note without the text that the user wrote for the newer failure', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  await refuse()
+  page.replace(movedOn['a newer failure']())
+  await waitFor(() => expect(screen.queryByDisplayValue('Keep the customer ID')).toBe(screen.getByLabelText('Unsent note')))
+  if (!screen.queryByLabelText('Retry instruction (optional)')) page.open('failed')
+  const field = await screen.findByLabelText('Retry instruction (optional)')
+  expect(field).toHaveProperty('value', '')
+  fireEvent.change(field, { target: { value: 'For the newer one' } })
+  fireEvent.click(within(document.querySelector<HTMLElement>('[data-slot="refused-note"]')!).getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByLabelText('Unsent note')).toBeNull()
+  expect(field).toHaveProperty('value', 'For the newer one')
+  expect(hasUnsentInput()).toBe(true)
+  fireEvent.change(field, { target: { value: '' } })
+  expect(hasUnsentInput()).toBe(false)
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('shows the text of a refused Retry when the user comes back to Tower', async () => {
+  const { page, refuse } = await staleOnTower('Retry task')
+  page.leave()
+  await refuse()
+  page.replace(movedOn['a finish']())
+  expect(await screen.findByLabelText('Unsent note')).toHaveProperty('value', 'Keep the customer ID')
+  expect(screen.getByText(REASON)).toBeTruthy()
+})
+
 it('clears the failed task note after Archive on Tower without sending it', async () => {
   await towerFailure()
   routes.prepend({ method: 'POST', path: /\/runs\/target\/archive$/, respond: () => jsonResponse({ ok: true }) })
   fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
   await waitFor(() => expect(hasUnsentInput()).toBe(false))
   expect(routes.requests.filter(request => request.method === 'POST').map(request => [request.url, request.body]))
-    .toEqual([['/api/v1/p/project/runs/target/archive', { archived: true }]])
+    .toEqual([['/api/v1/p/project/runs/target/archive', { archived: true, expectedResult: expect.any(String) }]])
   expect(send).not.toHaveBeenCalled()
 })
 
@@ -225,13 +392,17 @@ it('keeps a free-text answer and comment across rows and releases both when sett
 
 
 it.each(['reply', 'failed'])('uses the same %s identity from detail, project and workspace even without a time', kind => {
-  for (const time of [first, undefined]) {
+  for (const [time, resultId] of [[first, undefined], [undefined, undefined], [first, 'one']] as const) {
     const run = makeRunRecord(kind === 'reply' ? { status: RUN_STATUS.waiting, replySince: time }
-      : { status: RUN_STATUS.failed, finishedAt: time })
+      : { status: RUN_STATUS.failed, finishedAt: time, cards: [card], ...(resultId ? { resultId } : {}) })
+    const result = resultId ? `id:${resultId}` : time && `at:${time}`
     const detail = toRunSummary(run)
     const list = runSummarySchema.parse(detail)
     const index = runIndexEntrySchema.parse({ ...detail, projectId: 'project' })
-    expect(stateVersion(detail, kind)).toBe(time ?? run.startedAt ?? run.createdAt)
+    expect(stateVersion(detail, kind)).toBe((kind === 'reply' ? time : result) ?? run.startedAt ?? run.createdAt)
+    // The row still says when, not which.
+    const row = needsYouGroups([detail])[0]!.rows.find(item => item.id === kind)!
+    expect(decisionSince(detail, row)).toBe(time ?? run.startedAt ?? run.createdAt)
     expect(stateVersion(list, kind)).toBe(stateVersion(detail, kind))
     expect(stateVersion(index, kind)).toBe(stateVersion(detail, kind))
   }
@@ -634,7 +805,7 @@ it.each(['list', 'detail'] as const)('keeps new drafts when an old %s read finis
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   const { result } = renderHook(() => ({
     tower: useDecisionDraft('project', 'target', card.id),
-    hangar: useDecisionDraft('project', 'other', 'result', first),
+    hangar: useDecisionDraft('project', 'other', 'result', `at:${first}`),
   }), { wrapper })
   const old = (id: string) => makeRunRecord({ id, status: RUN_STATUS.running })
   let finish!: () => void
@@ -709,7 +880,7 @@ it('checks a real closure that arrives during confirmation of a stale read', asy
 it('keeps a note restored by Undo when an earlier archive check finishes late', async () => {
   const client = createQueryClient()
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'result', first), { wrapper })
+  const { result } = renderHook(() => useDecisionDraft('project', 'target', 'result', `at:${first}`), { wrapper })
   act(() => result.current.update(prev => ({ ...prev, text: 'Restore this' })))
   const release = result.current.hold()
   let finish!: () => void
