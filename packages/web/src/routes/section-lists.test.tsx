@@ -106,7 +106,7 @@ describe('no section is lost (hearsay-tools/squawk#5570)', () => {
     expect(current()).toEqual(['/settings/global/appearance'])
     const workspace = within(document.querySelector<HTMLElement>(LIST)!).getByRole('navigation', { name: 'Workspace' })
     expect(within(workspace).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]))
-      .toEqual([['Needs you', '/needs-you'], ['Working', '/working'], ['Finished', '/finished'], ['Tools', '/tools']])
+      .toEqual([['Needs you', '/needs-you'], ['Working', '/working'], ['Finished', '/finished'], ['Tools', '/tools'], ['Hosts', '/hosts']])
   })
 
   it('lists the global settings sections with no project registered', async () => {
