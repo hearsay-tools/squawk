@@ -57,6 +57,20 @@ The main server installs its own Squawk version over SSH, opens a loopback tunne
 and forwards API calls through its gateway; the browser stays on one origin and opens remote
 projects under `/h/<hostId>/…`.
 
+In **New task** on this server, search projects by project or host name. Copies with the
+same Git remote share a row. If this server has a copy, select the project here and use
+**Run on** to choose another host. Otherwise the row names the host. If several connected
+hosts have the project, select one after you select the project. An offline host cannot take
+new tasks. The picker can show its last known projects.
+
+Without a known Git remote, each project has its own row. If one host has two checkouts of
+the same repository, all its checkouts on all hosts have separate rows. A missing folder
+does not count.
+
+Choosing another host opens its **New task** page with your draft text. If you attached
+files or chose a skill or workflow, Squawk asks before you leave. Attach the files and make
+those choices again on the other host. If the browser cannot save your text, you stay here.
+
 ```bash
 hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]
 hsq host test <id>                                       # run SSH bootstrap once and print each step

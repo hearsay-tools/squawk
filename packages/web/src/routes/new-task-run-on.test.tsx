@@ -532,3 +532,95 @@ describe('Run on arrival at the host composer', () => {
     expect(textarea().value).toBe('Unsaved root text')
   })
 })
+
+describe('other hosts in the New task project picker', () => {
+  const remote = makeProject('local-app', 'Reports', { repoIdentity: 'example.com/team/reports' })
+  const build = makeHost('build', 'Build box', 'connected', [remote])
+
+  beforeEach(() => {
+    // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  async function openProjects() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Project' }))
+    return screen.findByPlaceholderText('search projects…')
+  }
+
+  it('finds a joined local row by host and moves text to a remote-only project with the same id', async () => {
+    const navigate = vi.fn()
+    setHostNavigatorForTests(navigate)
+    serveRunOn({ hosts: [build, makeHost('lab', 'Lab', 'connected', [makeProject('copy', 'Copy')])] })
+    renderComposerAt('/p/local-app/new')
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    fireEvent.change(textarea(), { target: { value: 'Count invoices' } })
+    const search = await openProjects()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    fireEvent.change(search, { target: { value: 'lab' } })
+    expect(screen.getByRole('option').textContent).toContain('squawk')
+    fireEvent.change(search, { target: { value: 'build' } })
+    fireEvent.click(screen.getByRole('option', { name: /Reports.*Build box/ }))
+    expect(navigate).toHaveBeenCalledWith('/h/build/p/local-app/new')
+    expect(peekHostDraftHandoff('build', 'local-app')?.text).toBe('Count invoices')
+  })
+
+  it('lets the user go back and choose a different checkout by keyboard', async () => {
+    const navigate = vi.fn()
+    setHostNavigatorForTests(navigate)
+    serveRunOn({ hosts: [build, makeHost('lab', 'Lab', 'connected', [{ ...remote, id: 'report-copy' }])] })
+    renderComposerAt('/p/local-app/new')
+    const search = await openProjects()
+    fireEvent.change(search, { target: { value: 'reports' } })
+    fireEvent.click(screen.getByRole('option', { name: /Reports.*Build box.*Lab/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    expect(screen.getByPlaceholderText<HTMLInputElement>('search projects…').value).toBe('reports')
+    fireEvent.click(screen.getByRole('option'))
+    const first = screen.getByRole('button', { name: 'Build box' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lab' }))
+    fireEvent.click(document.activeElement!)
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/h/lab/p/report-copy/new')
+  })
+
+  it('keeps the draft and file when a host disconnects before confirmation', async () => {
+    const navigate = vi.fn()
+    setHostNavigatorForTests(navigate)
+    let hosts = [build]
+    serveRunOn({ getHosts: () => hosts })
+    const { client } = renderComposerAt('/p/local-app/new')
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    fireEvent.change(textarea(), { target: { value: 'Please keep this' } })
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['log'], 'log.txt', { type: 'text/plain' })] } })
+    await screen.findByRole('button', { name: 'Remove log.txt' })
+    await openProjects()
+    fireEvent.click(screen.getByRole('option', { name: /Reports/ }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('1 attached file does not move')
+    hosts = [{ ...build, state: 'unreachable' }]
+    await client.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    await waitFor(() => expect(client.getQueryData<{ hosts: HostProjectsEntry[] }>(mainQueryKeys.hostsProjects)?.hosts[0]?.state).toBe('unreachable'))
+    fireEvent.click(screen.getByRole('button', { name: 'Move draft' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no longer connected')
+    expect(textarea().value).toBe('Please keep this')
+    expect(screen.getByRole('button', { name: 'Remove log.txt' })).toBeTruthy()
+    await openProjects()
+    expect(screen.getByRole('option', { name: /Reports.*Build box.*Offline/ }).getAttribute('aria-disabled')).toBe('true')
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('refuses to leave when the browser cannot store the draft', async () => {
+    const navigate = vi.fn()
+    setHostNavigatorForTests(navigate)
+    serveRunOn({ hosts: [build] })
+    renderComposerAt('/p/local-app/new')
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    fireEvent.change(textarea(), { target: { value: 'Keep me' } })
+    await openProjects()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
+    fireEvent.click(screen.getByRole('option', { name: /Reports/ }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not move your draft to Build box')
+    expect(textarea().value).toBe('Keep me')
+    expect(navigate).not.toHaveBeenCalled()
+  })
+})

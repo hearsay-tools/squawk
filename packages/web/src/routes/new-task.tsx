@@ -1,7 +1,7 @@
 import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
-import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
+import { CheckIcon, CircleSlashIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router'
 
@@ -10,7 +10,7 @@ import { Link, Redirect, useNavigate } from '@/lib/project-router'
 import { useProjectScope } from '@/api/project-scope-context'
 import { isProjectListUnavailable, useConfig, useProjects, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
 import { FormPage } from '@/components/page-shell'
 import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
@@ -42,8 +42,6 @@ import {
   type NewTaskContent,
 } from '@/lib/new-task-content'
 import type { NewTaskItem } from '@/lib/new-task-item'
-import { orderProjects } from '@/lib/project-order'
-import { useProjectOrder } from '@/lib/use-project-order'
 import { cn } from '@/lib/utils'
 
 import {
@@ -79,6 +77,8 @@ import {
   ComposerFooterEnd,
   ExecutionSettings,
 } from './new-task-sections'
+import { ProjectPill } from './new-task-project-pill'
+import type { RemoteCheckout } from './new-task-projects'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { CHECK_IN_FLIGHT, useNoAnswerYet } from './new-task-request'
 import { PlanReview } from './plan-review'
@@ -314,6 +314,11 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const { providers, providersReady } = engine
   const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice, locked })
   const { mode } = view
+  function moveToHost(host: RemoteCheckout) {
+    if (view.moveDisabled) return
+    release()
+    runOn.selectHost(host)
+  }
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
@@ -358,7 +363,16 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           skillAccount={accounts.agentProfile}
           // The project pill leads the row (mockup new-task-project.html): everything to its right is
           // resolved against it. With one project it offers nothing, and an item has one project.
-          footerScope={item === null ? <ProjectPill projects={composer.projectList} projectId={urlProjectId} onPick={onPickProject} /> : null}
+          footerScope={item === null ? (
+            <ProjectPill
+              projects={composer.projectList}
+              projectId={urlProjectId}
+              onPick={onPickProject}
+              hosts={runOn.savedHosts}
+              onSelectHost={moveToHost}
+              moveDisabled={view.moveDisabled}
+            />
+          ) : null}
           footerStart={
             <ComposerFooterStart
               templates={templates}
@@ -376,7 +390,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
                   targets={runOn.targets}
                   currentProject={runOn.currentProject}
                   disabled={view.submitting}
-                  onSelectHost={(host) => { if (locked) return; release(); runOn.selectHost(host) }}
+                  onSelectHost={moveToHost}
                 />
               }
               engine={engine}
@@ -532,6 +546,7 @@ function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, m
   const mode = planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
   return {
     submitting,
+    moveDisabled: locked || submitting,
     /** Nothing in the form can change. Only `submitting` says that a request for a task runs. */
     busy: running !== null || locked,
     pendingLabel: locked && !submitting ? LIST_READING : mode.pendingLabel,
@@ -588,134 +603,6 @@ function ComposerFooterStart({
         onPick={onPickSource}
       />
     </>
-  )
-}
-
-/**
- * Rank the projects against the pill's search box.
- *
- * Ranked in JS with cmdk's own filtering off (#484 — cmdk's score-sort does not re-order these
- * pickers reliably). `projects` arrive in the rail's order (`orderProjects`), so an empty search
- * shows the order the rail does; a typed query floats name/id PREFIX matches above mid-string
- * ones, each group still in rail order.
- */
-function matchProjects(
-  projects: readonly ProjectListEntry[],
-  search: string,
-): ProjectListEntry[] {
-  const query = search.trim().toLowerCase()
-  if (query === '') return [...projects]
-  const rank = (project: ProjectListEntry): number => {
-    const name = project.name.toLowerCase()
-    const id = project.id.toLowerCase()
-    if (name.startsWith(query) || id.startsWith(query)) return 0
-    if (name.includes(query) || id.includes(query)) return 1
-    return 2
-  }
-  return projects
-    .map((project, index) => ({ project, rank: rank(project), index }))
-    .filter((entry) => entry.rank < 2)
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
-    .map((entry) => entry.project)
-}
-
-/**
- * The project pill (multi-project spec §"New task"; mockup new-task-project.html) — the
- * composer's scope selector, preselected from the URL.
- *
- * Picking a project NAVIGATES to that project's composer rather than swapping local state:
- * `/p/<id>/new` is the single place the scope is decided (the step-3.2 route gate), and every
- * part of this screen that must re-resolve already keys off it — the skill/workflow picker and
- * `/`-autocomplete (`/api/p/<id>/runner-skills`), the runner and model probes, the base-branch pill,
- * the per-project draft, and the `POST /api/p/<id>/runs` submit target. Doing it any other way
- * would mean a second, parallel notion of "the active project" living in this component.
- *
- * `replace`: a scope swap corrects where you are, it is not a place to go Back to — Back stays
- * whatever brought you to the composer.
- */
-function ProjectPill({
-  projects,
-  projectId,
-  onPick,
-}: {
-  projects: readonly ProjectListEntry[]
-  projectId: string | undefined
-  onPick: (projectId: string) => void
-}) {
-  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
-  const { order } = useProjectOrder()
-  const selected = projects.find((project) => project.id === projectId)
-  const matched = matchProjects(orderProjects(projects, order), search)
-  if (projects.length <= 1 || projectId === undefined) return null
-
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-slot="project-pill"
-          aria-label="Project"
-          title="Which project this task runs in — its skills, workflows, settings and draft"
-          className={cn(chipClass, 'border-foreground/60 font-semibold text-foreground')}
-        >
-          <FolderOpenIcon aria-hidden="true" className="size-3 shrink-0 text-soft-foreground" />
-          {/* The registry is authoritative for the display name; the raw id is the fallback
-              while it is still loading, so the pill never renders an empty label. */}
-          <span className="max-w-40 truncate">{selected?.name ?? projectId}</span>
-          {chevron}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={8}
-        className="w-[300px] max-w-[calc(100vw-2rem)] p-0"
-      >
-        <Command shouldFilter={false}>
-          <CommandInput placeholder="search projects…" value={search} onValueChange={setSearch} />
-          {/* Same 3rem headroom rule as the source picker: the list must not eat the search box. */}
-          <CommandList
-            data-slot="project-menu"
-            className="max-h-[min(18rem,calc(var(--radix-popover-content-available-height)-3rem))]"
-          >
-            {matched.length === 0 ? <CommandEmpty>Nothing matches.</CommandEmpty> : null}
-            {matched.map((project) => (
-              <CommandItem
-                key={project.id}
-                value={project.id}
-                keywords={[project.name]}
-                data-slot="project-option"
-                data-project-id={project.id}
-                // A `missing` folder has nothing to run a task in. The entry stays listed (the
-                // sidebar owns removing it) but cannot be picked — better than navigating into
-                // a project whose every request 4xxs.
-                disabled={project.status === 'missing'}
-                onSelect={() => {
-                  onPick(project.id)
-                  setOpen(false)
-                }}
-              >
-                <span className="min-w-0 flex-1 truncate text-xs font-medium">{project.name}</span>
-                {project.status === 'missing' ? (
-                  <span className="shrink-0 text-xs text-soft-foreground">folder not found</span>
-                ) : project.branch !== undefined ? (
-                  <span className="shrink-0 font-mono text-xs text-soft-foreground">
-                    {project.branch}
-                  </span>
-                ) : null}
-                {project.id === projectId ? (
-                  <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-link-foreground" />
-                ) : null}
-              </CommandItem>
-            ))}
-          </CommandList>
-          {/* The mockup's `dd-note`. Worth the two lines: picking here does far more than
-              relabel a pill, and nothing else on screen says so. */}
-          <p className="border-t border-border px-3 py-2 text-xs leading-snug text-soft-foreground">
-            Skills, workflows, settings and the draft re-resolve against the selected project.
-          </p>
-        </Command>
-      </PopoverContent>
-    </Popover>
   )
 }
 

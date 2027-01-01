@@ -21,6 +21,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import { hostNewTaskHref, isHostPrefixed } from '@/lib/host-context'
 import { orderHosts } from '@/lib/host-state'
 
+import { hasCheckout, type RemoteCheckout } from './new-task-projects'
 import type { PendingHostArrival } from './new-task-controller'
 import {
   persistDraft,
@@ -45,12 +46,9 @@ import type { DraftTaskSource as TaskSource } from './new-task-form'
  * draft key and clears the root draft only after the host draft is durably stored.
  */
 
-export interface RunOnTarget {
+export interface RunOnTarget extends RemoteCheckout {
   /** Composite menu value (`<encodedHostId>:<encodedProjectId>`). */
   value: string
-  hostId: string
-  hostLabel: string
-  project: ProjectListEntry
   /** True when the same host has more than one matching checkout of this repository. */
   multipleOnHost: boolean
   /** True when two matching checkouts on the same host also share `project.name`. */
@@ -63,11 +61,12 @@ export interface RunOnTargets {
   visible: boolean
 }
 
-export interface PendingLeaveBehind {
-  hostId: string
-  hostLabel: string
-  projectId: string
-  projectName: string
+/** Run on requires a matching local repository. The project picker also offers other repositories. */
+function stillAvailable(target: RemoteCheckout | RunOnTarget, hosts: readonly HostProjectsEntry[], targets: RunOnTargets) {
+  if ('value' in target) {
+    return targets.connected.some(entry => entry.value === target.value && entry.project.repoIdentity === target.project.repoIdentity)
+  }
+  return hasCheckout(hosts, target)
 }
 
 const EMPTY_TARGETS: RunOnTargets = {
@@ -191,7 +190,7 @@ export function useRunOnHost(input: {
 }) {
   const hostPrefixed = isHostPrefixed()
   const { savedHosts, mainHostsProjects } = useRootHostsDirectory(hostPrefixed)
-  const [pendingLeaveBehind, setPendingLeaveBehind] = useState<PendingLeaveBehind | null>(null)
+  const [pendingLeaveBehind, setPendingLeaveBehind] = useState<RemoteCheckout | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
   const clearMoveError = useCallback(() => setMoveError(null), [])
 
@@ -212,13 +211,17 @@ export function useRunOnHost(input: {
   // dialog was open) and re-resolves the target against current host data.
   const draftTextRef = useRef(input.draftText)
   draftTextRef.current = input.draftText
-  const targetsRef = useRef(targets)
-  targetsRef.current = targets
+  const directory = useRef({ savedHosts, targets })
+  directory.current = { savedHosts, targets }
   const { draftId, urlProjectId, submissionPending } = input
 
   const executeMove = useCallback(
-    (target: RunOnTarget) => {
+    (target: RemoteCheckout) => {
       if (submissionPending.current) return
+      if (!stillAvailable(target, directory.current.savedHosts, directory.current.targets)) {
+        setMoveError(`Could not open ${target.hostLabel} — the host is no longer connected or no longer has a matching project.`)
+        return
+      }
       setMoveError(null)
       const text = draftTextRef.current
       if (text.trim() !== '') {
@@ -241,15 +244,10 @@ export function useRunOnHost(input: {
   )
 
   const selectHost = useCallback(
-    (target: RunOnTarget) => {
+    (target: RemoteCheckout) => {
       if (submissionPending.current) return
       if (input.attachmentCount > 0 || input.draftSource !== null) {
-        setPendingLeaveBehind({
-          hostId: target.hostId,
-          hostLabel: target.hostLabel,
-          projectId: target.project.id,
-          projectName: target.project.name,
-        })
+        setPendingLeaveBehind(target)
         return
       }
       executeMove(target)
@@ -259,20 +257,9 @@ export function useRunOnHost(input: {
 
   const confirmLeaveBehind = useCallback(() => {
     if (!pendingLeaveBehind) return
-    const current = pendingLeaveBehind
     setPendingLeaveBehind(null)
-    if (submissionPending.current) return
-    const liveTarget = targetsRef.current.connected.find(
-      (entry) => entry.hostId === current.hostId && entry.project.id === current.projectId,
-    )
-    if (!liveTarget) {
-      setMoveError(
-        `Could not open ${current.hostLabel} — the host is no longer connected or no longer has a matching project.`,
-      )
-      return
-    }
-    executeMove(liveTarget)
-  }, [executeMove, pendingLeaveBehind, submissionPending])
+    executeMove(pendingLeaveBehind)
+  }, [executeMove, pendingLeaveBehind])
 
   const cancelLeaveBehind = useCallback(() => {
     setPendingLeaveBehind(null)
@@ -280,6 +267,7 @@ export function useRunOnHost(input: {
 
   return {
     currentProject,
+    savedHosts,
     targets,
     pendingLeaveBehind,
     moveError,
@@ -392,7 +380,7 @@ export function RunOnLeaveBehindDialog({
   onCancel,
   onConfirm,
 }: {
-  pending: PendingLeaveBehind | null
+  pending: RemoteCheckout | null
   draftText: string
   attachmentCount: number
   draftSource: TaskSource | null
@@ -412,8 +400,8 @@ export function RunOnLeaveBehindDialog({
             <div className="flex flex-col gap-2.5 text-sm text-muted-foreground">
               <p>
                 {hasText
-                  ? `Your draft text will move to ${pending.hostLabel} (${pending.projectName}).`
-                  : `Opening ${pending.hostLabel} (${pending.projectName}).`}
+                  ? `Your draft text will move to ${pending.hostLabel} (${pending.project.name}).`
+                  : `Opening ${pending.hostLabel} (${pending.project.name}).`}
               </p>
               <p>{leaveBehindSentence(pending.hostLabel, attachmentCount, draftSource)}</p>
             </div>
