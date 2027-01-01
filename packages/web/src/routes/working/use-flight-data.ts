@@ -6,11 +6,14 @@ import { useServerOffline } from '@/api/server-connection'
 import { activityAwaitingAnswer, useActivityLive } from '@/api/activity-live'
 import { useActivityAvailability } from '@/lib/capabilities'
 import { WorkspaceFlightCountContext } from '@/components/shell-contexts'
-import { workspaceFlights } from './flight-model'
+import type { GlobalTask, RemoteHostsTaskInput } from '@/lib/global-tasks'
+import { isHostPrefixed } from '@/lib/host-context'
+import { useFlightHosts } from './flight-hosts'
+import { needsYouFlights, workspaceFlights } from './flight-model'
 
 const selectOpenWorkers = (index: RunsIndexResponse) => index.openWorkers
 
-export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
+export function useFlightData(scope: Parameters<typeof useActivityLive>[0], hosts?: RemoteHostsTaskInput) {
   const availability = useActivityAvailability()
   const enabled = availability === 'available'
   const activity = useActivityLive(scope, enabled)
@@ -26,8 +29,12 @@ export function useFlightData(scope: Parameters<typeof useActivityLive>[0]) {
   const membership = enabled ? activity.data : undefined
   const snapshot = offline || loading || activity.isError ? undefined : membership
   const dial = Boolean(snapshot && (!snapshot.projects.length || snapshot.projects.some(p => p.loaded && !p.unavailable)))
-  const workspace = (tasks: Parameters<typeof workspaceFlights>[0]) => workspaceFlights(tasks, membership?.projects, { membershipOnly: !snapshot, openWorkers })
-  return { dial, availability, activity, snapshot, workspace, hasMembership: Boolean(openWorkers ?? membership), offline, loading }
+  const localOffset = membership && activity.dataUpdatedAt ? Date.parse(membership.generatedAt) - activity.dataUpdatedAt : 0
+  const remote = useFlightHosts(hosts, offline, localOffset)
+  const workspace = (tasks: readonly GlobalTask[]) => workspaceFlights(tasks, membership?.projects, { membershipOnly: !snapshot, openWorkers, remote })
+  const waiting = (tasks: readonly GlobalTask[]) => needsYouFlights(tasks.map(global => ({ projectId: global.run.projectId, run: global.run, global })), snapshot?.projects, remote)
+  const summaryDial = scope.kind === 'workspace' && !isHostPrefixed() && !offline
+  return { dial, summaryDial, availability, activity, snapshot, workspace, waiting, hosts, hasMembership: Boolean(openWorkers ?? membership ?? hosts), offline, loading }
 }
 
 export function useWorkspaceCount(count: number | undefined) {

@@ -114,15 +114,8 @@ function ProjectFacts({ project }: { project: ProjectListEntry }) {
  * Deregister this project — the registry table's per-row Remove, offered where the user already
  * is. Same hook, same dialog, same words (remove-project.tsx).
  *
- * The boot project cannot be removed: Squawk is serving it and re-registers it at every start, so
- * the server 409s. Disabling here means the explanation arrives before the click rather than as
- * an error toast after it.
- *
- * On success the URL this page lives at (`/p/<id>/settings`) has just stopped resolving, so the
- * navigation is part of the action, not a nicety. It targets the BOOT project explicitly rather
- * than `/`: the bare root restores the last saved location, and whether the removed project has
- * already left the registry cache when that check runs is a race — this is the one project that
- * is always registered.
+ * Leave the removed URL on success. Prefer a different boot project, then another available
+ * project, or the workspace landing page when the registry is empty.
  */
 function RemoveProject({
   project,
@@ -136,9 +129,8 @@ function RemoveProject({
   const [confirming, setConfirming] = useState<ProjectListEntry | null>(null)
   const remove = useProjectRemoval()
   const navigate = useNavigate()
-  const isBoot = bootProject !== null && project.id === bootProject
   const fallbackProject =
-    bootProject ??
+    (bootProject !== project.id ? bootProject : null) ??
     projects.find((entry) => entry.id !== project.id && entry.status !== 'missing')?.id ??
     projects.find((entry) => entry.id !== project.id)?.id ??
     null
@@ -146,7 +138,7 @@ function RemoveProject({
   return (
     <SettingsField
       title="Remove from workspace"
-      hint="Unregisters this project so it leaves the project switch and the project list. Nothing on disk is deleted — the folder, its git history and its task history all stay, and opening it again re-registers it."
+      hint="Removes this project from the list without deleting its folder, Git history or task history. Use Add project to register it again."
     >
       <div className="flex items-center gap-3">
         <Button
@@ -158,18 +150,12 @@ function RemoveProject({
           // reach it, then says what "Remove" actually does — the row context that makes a bare
           // "Remove" safe-sounding isn't read out with it.
           aria-label={`Remove ${project.name} from the workspace — unregisters it, no files are deleted`}
-          title={isBoot ? `Squawk is serving this project — it re-registers itself at every start` : undefined}
-          disabled={isBoot || remove.isPending}
+          disabled={remove.isPending}
           onClick={() => setConfirming(project)}
           className="text-danger"
         >
           Remove {project.name}
         </Button>
-        {isBoot ? (
-          <span data-slot="project-general-remove-boot" className="text-xs text-soft-foreground">
-            Squawk is serving this project — it re-registers itself at every start.
-          </span>
-        ) : null}
       </div>
       <RemoveProjectDialog
         project={confirming}

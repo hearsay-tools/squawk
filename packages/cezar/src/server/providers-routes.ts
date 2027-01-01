@@ -71,7 +71,6 @@ export interface ProvidersRouteDeps {
 
 export function createProvidersRoutes(deps: ProvidersRouteDeps) {
   const {
-    bootRoot,
     capabilities,
     modelCatalog,
     providerAuth,
@@ -184,7 +183,7 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
       }
       let opened = false;
       try {
-        opened = await openTerminal(bootRoot ?? expandTilde('~'), command);
+        opened = await openTerminal(deps.bootRoot ?? expandTilde('~'), command);
       } catch {
         // Terminal handoff is best-effort; the exact command remains the safe fallback.
       }
@@ -219,7 +218,6 @@ export interface AgentProfilesRouteDeps {
 
 export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
   const {
-    bootRoot,
     home,
     capabilities,
     providerAuth,
@@ -261,7 +259,7 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
     for (const project of projects) assign(project.id, project.root);
     if (bootId !== null) {
       if (out[bootId] === undefined) {
-        const resolvedBootRoot = (await projectRootFor(bootId).catch(() => null)) ?? bootRoot;
+        const resolvedBootRoot = (await projectRootFor(bootId).catch(() => null)) ?? deps.bootRoot;
         if (resolvedBootRoot !== undefined) assign(bootId, resolvedBootRoot);
       }
       if (out[bootId] !== undefined) out.default = out[bootId];

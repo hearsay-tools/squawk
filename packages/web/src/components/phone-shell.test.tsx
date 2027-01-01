@@ -82,14 +82,14 @@ const settle = () => act(() => new Promise<void>((resolve) => { setTimeout(resol
 describe('the top bar of a list screen', () => {
   it('names the project and has the search and New task', () => {
     show()
-    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: parcel-pilot')
+    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${location.host} / parcel-pilot`)
     expect(within(bar()).getByRole('button', { name: 'Find a task or page' })).toBeTruthy()
     expect(within(bar()).getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/x/new')
   })
 
-  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects', '/Settings/Global/projects'])('names All projects on %s, and never the boot repository', (entry) => {
+  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects', '/Settings/Global/projects'])('names All hosts on %s, and never the boot repository', (entry) => {
     show(entry, { repo: { name: 'boot-repo', branch: 'main' } })
-    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: All projects')
+    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: All hosts')
     expect(bar().textContent).not.toMatch(/boot-repo|main/)
   })
 
@@ -98,12 +98,19 @@ describe('the top bar of a list screen', () => {
     { registry: 'the repository before the registry loads', props: { mobileProjects: null, repo: { name: 'boot-repo', branch: 'main' } }, name: 'boot-repo' },
   ])('takes the name from $registry', ({ props, name }) => {
     show('/p/x/working', props)
-    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${name}`)
+    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${location.host} / ${name}`)
+  })
+
+  it('keeps the main host across workspace tabs and offers the combined view from the sheet', () => {
+    show('/needs-you?scope=local')
+    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${location.host} / All projects`)
+    expect(slot('mobile-tab-bar')!.querySelector('[data-tab="/working"]')?.getAttribute('href')).toBe('/working?scope=local')
+    expect(openSwitch().getByRole('link', { name: /^All hosts/ }).getAttribute('href')).toBe('/needs-you')
   })
 
   it('names an unknown project by its address, never by another project', () => {
     show('/p/gone/working', { repo: { name: 'boot-repo', branch: 'main' } })
-    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: gone')
+    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${location.host} / gone`)
   })
 
   it.each([
@@ -179,11 +186,23 @@ describe('the counts for each server and route (hearsay-tools/squawk#4882)', () 
 describe('the chip of a pushed screen', () => {
   const chip = () => slot('others-waiting')
 
+  it('keeps the single-server task bar compact', () => {
+    show('/p/x/tasks/open', { mobileProjects: switchNav({ projects: OPEN }) })
+    expect(slot('mobile-task-scope')).toBeNull()
+  })
+
+  it('identifies a remote task before the host list loads', () => {
+    initHostContext({ pathname: '/h/lab/p/x/tasks/open' })
+    show('/p/x/tasks/open', { mobileProjects: switchNav({ projects: OPEN }) })
+    expect(slot('mobile-task-scope')?.textContent).toBe('lab/parcel-pilot')
+  })
+
   it('counts tasks, not decisions: one other task that asks for two decisions gives a diamond and 1', () => {
     show('/p/x/tasks/open', { stationData: TWO_WAIT })
     expect([chip()?.textContent, chip()?.querySelector('[data-glyph="diamond"]') !== null]).toEqual(['1', true])
     expect(chip()?.getAttribute('aria-label')).toBe('1 other task needs you: open Tower')
     expect(slot('mobile-tab-bar')).toBeNull()
+    expect(slot('mobile-task-scope')?.textContent).toBe(`${location.host}/parcel-pilot`)
   })
 
   it('counts every waiting task on a screen that is no task, and opens Tower', () => {
@@ -293,7 +312,7 @@ describe.each(SHEETS)('the $name sheet', ({ name, button, sheet, first }) => {
 
 describe('the project switch sheet', () => {
   /** The rows under This server, without the groups above it. */
-  const underHost = () => within(openSwitch().getByRole('region', { name: 'This server' }))
+  const underHost = () => within(openSwitch().getByRole('region', { name: location.host }))
 
   it('opens a project, and a verified one through the shell', async () => {
     const onSwitchProject = vi.fn()
@@ -310,7 +329,7 @@ describe('the project switch sheet', () => {
     show()
     const sheet = openSwitch()
     expect([...document.querySelectorAll('[data-slot="switch-host"] [data-slot="switch-project"]')].map((row) => row.getAttribute('data-project-id')).sort()).toEqual(['alpha', 'beta', 'far', 'x'])
-    expect(sheet.getAllByRole('link', { name: /^All projects/ }).map((link) => link.getAttribute('href'))).toEqual(['/working', '/h/h1/working'])
+    expect(sheet.getAllByRole('link', { name: /^All projects/ }).map((link) => link.getAttribute('href'))).toEqual(['/working?scope=local', '/h/h1/working'])
     expect(sheet.getByRole('button', { name: 'Add project' })).toBeTruthy()
     fireEvent.pointerDown(sheet.getByRole('button', { name: 'Project menu' }), { button: 0, ctrlKey: false })
     expect(await screen.findByRole('menuitem', { name: /Mark all read/ })).toBeTruthy()

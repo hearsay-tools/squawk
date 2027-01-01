@@ -15,6 +15,8 @@ import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { testHome } from '../home/test-home.testkit.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { projectPaths } from '../project-paths.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from '../workflows/run.ts';
 import { createRunner } from '../core/runner-registry.ts';
@@ -112,6 +114,42 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
     expect(activityRes.status).toBe(200);
     expect(((await activityRes.json()) as { projects: unknown[] }).projects).toEqual([]);
     expect((await app.request('/api/v1/not-a-route', { headers: LOOPBACK })).status).toBe(404);
+  });
+
+  it('removes an idle startup project, retires every boot alias and reopens its history only by explicit id', async () => {
+    const deps = stubDeps();
+    const repoRoot = makeGitRepo('demo');
+    const boot = await registerProject(repoRoot, 'local', deps.home);
+    const store = RunStore.open(projectPaths(repoRoot).write);
+    const run = store.createRun({ title: 'saved', workflow: 'quick-task', task: 'keep', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    const manager = new RunManager(store, repoRoot, { home: deps.home, createRunner, acquireCiResources });
+    const server = startServer({ ...deps, repoRoot, bootProjectId: boot.id, store, manager }, 0);
+    servers.push(server);
+    if (!server.listening) await new Promise<void>(resolve => server.once('listening', resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+    const get = async (path: string) => (await fetch(origin + path)).json();
+    const add = (root: string) => fetch(`${origin}/projects`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root }),
+    });
+    expect(await get('/health')).toMatchObject({ bootProject: boot.id, repoRoot });
+    expect((await fetch(`${origin}/projects/default`, { method: 'DELETE' })).status).toBe(200);
+    expect(await get('/projects')).toMatchObject({ projects: [], bootProject: null });
+    expect(await get('/health')).toMatchObject({ projects: [], bootProject: null, repoRoot: null, repo: null, forge: null });
+    expect(await get('/workspace/activity')).toMatchObject({ projects: [] });
+    expect(await get('/workspace/runs-index')).toMatchObject({ runs: [] });
+    expect((await add(makeGitRepo('demo'))).status).toBe(200);
+    expect((await fetch(`${origin}/p/${boot.id}/runs`)).status).toBe(404);
+    for (const path of ['/p/default/runs', '/workspace/activity?project=default', '/runs']) {
+      const response = await fetch(origin + path, path === '/runs' ? { method: 'POST' } : {});
+      expect(response.status, path).toBe(409);
+      expect(await response.json()).toMatchObject({ code: NO_BOOT_PROJECT_ERROR_CODE });
+    }
+    expect((await add(repoRoot)).status).toBe(200);
+    expect(await get(`/p/${boot.id}/runs`)).toMatchObject([{ id: run.id, title: 'saved' }]);
+    expect(await get('/projects')).toMatchObject({ bootProject: null });
+    expect((await fetch(`${origin}/runs`)).status).toBe(409);
+    expect((await fetch(`${origin}/projects/${boot.id}`, { method: 'DELETE' })).status).toBe(200);
   });
 
   it('registers and serves added projects via /api/v1/p/:id while keeping unscoped routes 409, and removes the last project cleanly', async () => {

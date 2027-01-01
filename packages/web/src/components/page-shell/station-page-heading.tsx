@@ -103,12 +103,7 @@ function towerSubtitle(context: StationPageContextValue, now: number): ReactNode
 }
 
 function withOtherHostSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode): ReactNode {
-  if (!context.otherHosts?.workspace || (station !== 'working' && station !== 'finished')) return existing
-  if (station === 'working') {
-    const count = context.otherHosts.inFlight
-    if (count === undefined) return existing
-    return appendOtherHostLine(existing, count, `${count} more ${count === 1 ? 'task' : 'tasks'} in flight on other hosts.`)
-  }
+  if (!context.otherHosts?.workspace || station !== 'finished') return existing
   const count = context.otherHosts.failedUnread + context.otherHosts.finishedUnread
   return appendOtherHostLine(existing, count, `${count} more unread ${count === 1 ? 'result' : 'results'} on other hosts.`)
 }

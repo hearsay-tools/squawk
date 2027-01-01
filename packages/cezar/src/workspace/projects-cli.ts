@@ -127,11 +127,6 @@ async function removeCommand(id: string | undefined, io: ProjectsCommandIo, home
     io.error(USAGE);
     return 1;
   }
-  // Unlike `DELETE /api/projects/:projectId`, there is no boot-project refusal
-  // here: that rule exists because a running server would break its own
-  // sidebar, and the CLI runs with no server and no boot project. Removing the
-  // repo you normally serve is therefore allowed — and self-healing, since the
-  // next `hsq serve` in it registers it again (said in the note below).
   if (!(await removeProject(id, home))) {
     io.error(`unknown project: ${id}`);
     return 1;

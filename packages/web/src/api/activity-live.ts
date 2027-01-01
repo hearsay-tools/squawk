@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useQuery, useQueryClient, type Query, type QueryClient } from '@tanstack/react-query'
 import { activitySnapshotSchema, type ActivitySnapshot } from '@open-mercato/cezar-api-client/contract/activity'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { ApiError, cez, init, unwrap, type ReadOptions } from './client'
+import { ApiError, clientForHost, init, unwrap, type ReadOptions } from './client-core'
 import { liveTransport, onLiveTransport } from './live-coordinator'
 import { subscribeLiveRead } from './live-reads'
 import { subscribeTopic } from './ws'
@@ -53,7 +53,7 @@ export function parseActivity(value: unknown): ActivitySnapshot {
 
 export async function getActivity(scope: ActivityScope, opts?: ReadOptions): Promise<ActivitySnapshot> {
   const query = scope.kind === 'project' ? { project: scope.projectId } : {}
-  return parseActivity(await unwrap(await cez.api.v1.workspace.activity.$get({ query }, init(opts)), '/workspace/activity'))
+  return parseActivity(await unwrap(await clientForHost(opts?.hostId).api.v1.workspace.activity.$get({ query }, init(opts)), '/workspace/activity'))
 }
 
 /** A snapshot, read or pushed, never replaces a cached one the server built later. */

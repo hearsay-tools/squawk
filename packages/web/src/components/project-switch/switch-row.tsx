@@ -7,7 +7,7 @@ import { ProjectMenu } from '@/components/sidebar-project-header'
 import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
 import { followProject, isPlainClick } from '@/lib/follow-project'
 import { shortAge } from '@/lib/format'
-import { hostPrefixedHref, hostProjectHref } from '@/lib/host-context'
+import { hostPrefixedHref, hostProjectHref, workspaceStationPath } from '@/lib/host-context'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { projectAside, projectFact, projectNeed, type SwitchAllProjects, type SwitchProject } from '@/lib/project-switch-model'
@@ -142,27 +142,27 @@ const closeOn = (onClose: () => void) => (event: MouseEvent) => { if (isPlainCli
 
 /** Every project of one server. As with a project, another server is a page load. It keeps the
  *  station of the open page. */
-export function AllProjectsRow({ row, here, showHost, lead, onClose }: {
+export function AllProjectsRow({ row, here, showHost, allHosts = false, lead, onClose }: {
   row: SwitchAllProjects
   here: StationId | null
   /** Name this server in the second line: the list has the same row for another server. */
   showHost: boolean
+  allHosts?: boolean
   lead: boolean
   onClose: () => void
 }) {
   const { hostId, current } = row
-  const to = here ? stationPathIn(here, null) : '/needs-you'
+  const to = workspaceStationPath(here ? stationPathIn(here, null) : '/needs-you', showHost && hostId === null)
   const link = { ...linkProps(lead, current), onClick: closeOn(onClose) }
-  // The open server can mix hosts in its row, so another host says in its name that it does not.
   const named = hostId !== null && !row.open
   const body = (
     <RowBody
-      mark={<LayersIcon className="size-[14px]" />} name={named ? `All projects on ${row.hostLabel}` : 'All projects'} signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={0}
+      mark={<LayersIcon className={cn('size-[1.2em]', allHosts && 'text-accent-text')} />} name={allHosts ? 'All hosts' : named ? `All projects on ${row.hostLabel}` : 'All projects'} signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={0}
       details={[showHost && !named ? row.hostLabel : null, current ? 'you are here' : null]}
     />
   )
   return (
-    <div data-slot="switch-all-projects" data-host-id={hostId ?? 'local'} className={cn('flex rounded-md', current && CURRENT_CLASS)}>
+    <div data-slot={allHosts ? 'switch-all-hosts' : 'switch-all-projects'} data-host-id={allHosts ? undefined : hostId ?? 'local'} className={cn('flex rounded-md', current && CURRENT_CLASS)}>
       {row.open
         ? <RouterLink {...link} to={to}>{body}</RouterLink>
         : <a {...link} href={hostId === null ? to : hostPrefixedHref(hostId, to)}>{body}</a>}

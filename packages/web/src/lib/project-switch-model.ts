@@ -1,6 +1,7 @@
 import type { HostProjectsEntry, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import type { HostsData, MobileProjectNav } from '@/components/mobile-projects'
 import type { BarHost } from '@/components/station-bar/bar-controls'
+import { localHostLabel } from '@/lib/host-context'
 import { orderHosts, projectsUnread } from '@/lib/host-state'
 import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
 import { remoteProjectSignal } from '@/lib/remote-project-signal'
@@ -11,9 +12,6 @@ import { attentionCounts, unreadWords, type ElsewhereSignal } from '@/lib/statio
  * What the project switch lists (`.ai/specs/2026-12-18-four-stations-shell.md` §4). Pure: the
  * caller supplies the shell's project data and where the user is.
  */
-
-/** The name of the server the user opened the cockpit on, in every list of hosts. */
-const THIS_SERVER = 'This server'
 
 export interface SwitchProject {
   /** Unique across hosts. */
@@ -61,6 +59,8 @@ export interface SwitchHost {
 }
 
 export interface SwitchList {
+  /** Combined workspace on the main server; never a member of a host section. */
+  allHosts: SwitchAllProjects | null
   /** The other projects with a task that needs the user. The signal has only those tasks. */
   needYou: readonly SwitchProject[]
   /** The other projects with an unread result. The signal has only those results. */
@@ -68,7 +68,8 @@ export interface SwitchList {
   hosts: readonly SwitchHost[]
 }
 
-export function switchList(nav: MobileProjectNav, { currentProjectId, activeHostId }: {
+export function switchList(nav: MobileProjectNav, { currentProjectId, activeHostId, local = false }: {
+  local?: boolean
   /** Null on All projects. */
   currentProjectId: string | null
   /** The saved host the cockpit shows, or null on This server (`getActiveHostId`). */
@@ -82,14 +83,30 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
     ...server, open: server.id === activeHostId,
     rows: server.id === activeHostId ? openRows(server.id, server.label) : otherRows(server, projects, nav.hostsData),
   }))
+  const connected = activeHostId !== null || Boolean(nav.hostsData?.hosts.length)
+  const combined = connected && !local && activeHostId === null && currentProjectId === null
   const others = servers.flatMap(({ rows }) => rows).filter((row) => row.known && !row.current)
+  const hosts = servers.filter(({ id, rows }) => id !== null || rows.length > 0 || !connected).map(({ rows, answered, ...server }) => ({
+    ...server, projects: rows, allProjects: allProjectsOf(server, rows, nav, currentProjectId, combined),
+    note: rows.length > 0 ? null : emptyNote(server.state, answered || server.open),
+  }))
   return {
+    allHosts: connected ? combinedRow(hosts, nav.towerTasks, activeHostId === null, combined) : null,
     needYou: waitingRows(others),
     results: resultRows(others),
-    hosts: servers.map(({ rows, answered, ...server }) => ({
-      ...server, projects: rows, allProjects: allProjectsOf(server, rows, nav, currentProjectId),
-      note: rows.length > 0 ? null : emptyNote(server.state, answered || server.open),
-    })),
+    hosts,
+  }
+}
+
+/** Sum each host once. A task may also appear in a shortcut group. */
+function combinedRow(hosts: readonly SwitchHost[], towerTasks: number | undefined, open: boolean, current: boolean): SwitchAllProjects {
+  const rows = hosts.flatMap(host => host.allProjects?.known ? [host.allProjects] : [])
+  const signal = sumSignals(rows.map(row => row.signal))
+  if (towerTasks !== undefined) signal.needsYou = towerTasks
+  return {
+    hostId: null, hostLabel: 'All hosts', open, current, signal,
+    known: rows.length > 0 || Boolean(towerTasks),
+    workingUnknown: !signal.inMotion && rows.some(row => row.workingUnknown),
   }
 }
 
@@ -103,15 +120,13 @@ function withWorkerParents(signal: ProjectSignal | undefined, parents: Iterable<
   }
 }
 
-function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'open'>, rows: readonly SwitchProject[], nav: MobileProjectNav, currentProjectId: string | null): SwitchAllProjects | null {
+function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'open'>, rows: readonly SwitchProject[], nav: MobileProjectNav, currentProjectId: string | null, combined: boolean): SwitchAllProjects | null {
   const row = { hostId: id, hostLabel: label, open }
   if (open) {
     const sum = withWorkerParents(scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, nav.workerParents?.values() ?? [])
     // One gap leaves a sum known, as in `allProjectsKnown`. It must not say that nothing works.
     const workingUnknown = sum.workingUnknown && !sum.signal?.inMotion
-    const ofHosts = (nav.towerTasks ?? 0) > (sum.signal?.needsYou ?? 0)
-    const signal = nav.towerTasks !== undefined ? { ...sumSignals([]), ...sum.signal, needsYou: nav.towerTasks } : sum.signal
-    return { ...row, ...(ofHosts ? { hostLabel: 'All connected hosts' } : {}), signal, workingUnknown, known: ofHosts || allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+    return { ...row, signal: sum.signal, workingUnknown, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null && !combined }
   }
   if (rows.length === 0) return null
   return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }
@@ -129,7 +144,7 @@ type Server = { id: string | null; label: string; state: HostState | undefined; 
 function serversOf(hostsData: HostsData | undefined, activeHostId: string | null): Server[] {
   const saved = orderHosts(hostsData?.hosts ?? [])
   const servers: Server[] = [
-    { id: null, label: THIS_SERVER, state: undefined, answered: true, projects: hostsData?.localProjects ?? [] },
+    { id: null, label: localHostLabel(), state: undefined, answered: true, projects: hostsData?.localProjects ?? [] },
     ...saved.map((host) => ({ id: host.id, label: host.label, state: host.state, answered: !projectsUnread(host), projects: host.projects ?? [] })),
   ]
   // The open host left the saved list, or the list has not loaded: its projects still show.
@@ -217,10 +232,11 @@ export function matchesQuery(text: string, query: string): boolean {
 }
 
 /** The rows whose name or host name has the words of `query`. A host stays for its own name. */
-export function filterSwitchList({ needYou, results, hosts }: SwitchList, query: string): SwitchList {
-  if (words(query).length === 0) return { needYou, results, hosts }
+export function filterSwitchList({ allHosts, needYou, results, hosts }: SwitchList, query: string): SwitchList {
+  if (words(query).length === 0) return { allHosts, needYou, results, hosts }
   const matching = (rows: readonly SwitchProject[]) => rows.filter((row) => matchesQuery(`${row.project.name} ${row.hostLabel}`, query))
   return {
+    allHosts: matchesQuery('All hosts', query) ? allHosts : null,
     needYou: matching(needYou),
     results: matching(results),
     hosts: hosts.map((host) => ({

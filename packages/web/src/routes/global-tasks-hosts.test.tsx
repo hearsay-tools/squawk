@@ -208,12 +208,14 @@ describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preserva
 
   it.each([
     { label: 'zero saved hosts at root', hostPrefix: null },
+    { label: 'main server with saved hosts', hostPrefix: null, local: true },
     { label: 'host-prefixed Finished (/h/lab-a)', hostPrefix: 'lab-a' },
-  ])('$label renders no host badge/facet/strip and never fetches /api/v1/hosts/runs-index', async ({ hostPrefix }) => {
+  ])('$label renders no host badge/facet/strip and never fetches /api/v1/hosts/runs-index', async ({ hostPrefix, local }) => {
     const { client, requests, onRender } = mountAllTasks({
       hostPrefix,
+      ...(local ? { initialEntry: '/finished?scope=local&host=lab-a' } : {}),
       localRuns: [{ projectId: 'shared', ...makeHostRunSummary('r1', { title: 'Only task' }) }],
-      hostProjects: [],
+      hostProjects: local ? [makeHostProjectsEntry('lab-a', 'connected', [makeProject('shared')])] : [],
     })
     await waitFor(() => expect(screen.getByText('Only task')).toBeTruthy())
     expect(document.querySelector('[data-slot="host-badge"]')).toBeNull()

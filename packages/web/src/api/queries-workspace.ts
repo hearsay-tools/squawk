@@ -28,6 +28,7 @@ import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { useHostScope, useProjectScope, useQueryScope } from './project-scope-context'
 import type { ProjectAddress } from './run-address'
 import { subscribeTopic } from './ws'
+import { dropProjectFromCache } from './project-cache'
 import { hostScopedKey, queryKeys, workspaceQueryKeys } from './query-keys'
 import {
   browseFs,
@@ -188,8 +189,7 @@ export function useRegisterProject() {
  * stream, which invalidates the same key for every OTHER open tab (global-events.tsx) — this
  * one is for the tab that pressed the button, whose own answer arrives before the event.
  *
- * No retry: the interesting failures are the deliberate 409s (running tasks, the boot
- * project), and re-asking cannot change those answers.
+ * No retry: the server refuses a project with live tasks until they finish.
  *
  * The invalidation is deliberately NOT returned: TanStack awaits a promise a mutation callback
  * returns before running the per-call ones, so returning it would make the caller's `onSuccess`
@@ -203,14 +203,7 @@ export function useRemoveProject() {
     mutationFn: (projectId: string) => removeProject(projectId),
     retry: false,
     onSuccess: (_data, projectId) => {
-      // Remove the entry from the cached registry synchronously before caller navigation callbacks
-      // run, so navigating to `/` on a `--no-project` server cannot bounce back into the removed
-      // project while the invalidation refetch is still in flight.
-      queryClient.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, (current) =>
-        current
-          ? { ...current, projects: current.projects.filter((project) => project.id !== projectId) }
-          : current,
-      )
+      dropProjectFromCache(queryClient, projectId)
       void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
     },
   })
@@ -695,9 +688,10 @@ export function useWorkspaceUiState(enabled = true) {
 /** The global settings slice of `~/.cezar/config.json` — Settings → Resources (step 3.5) and
  *  the Projects pane's checkout root (step 4.4). Not scope-led: one workspace, one answer. */
 export function useWorkspaceConfig() {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: workspaceQueryKeys.config,
-    queryFn: ({ signal }) => getWorkspaceConfig({ signal }),
+    queryKey: hostScopedKey(hostId, workspaceQueryKeys.config),
+    queryFn: ({ signal }) => getWorkspaceConfig({ signal, hostId }),
   })
 }
 

@@ -111,12 +111,12 @@ describe('the shell from 768 px', () => {
     expect(stations()).toEqual(['needs-you', 'working', 'finished', 'github'])
   })
 
-  it('names the open project, and All projects on a workspace page', () => {
+  it('names the open host and project, and All hosts on a connected workspace page', () => {
     show('/p/x/working')
-    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: parcel-pilot')
+    expect(switchButton().getAttribute('aria-label')).toBe(`Switch project: ${location.host} / parcel-pilot`)
     cleanup()
     show('/working')
-    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: All projects')
+    expect(switchButton().getAttribute('aria-label')).toBe('Switch project: All hosts')
   })
 
   it('has the elsewhere counts on a project', () => {

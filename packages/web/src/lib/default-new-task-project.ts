@@ -6,3 +6,6 @@ export function defaultNewTaskProject(registry: ProjectsResponse | undefined): s
   if (registry.bootProject !== null) return registry.bootProject
   return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
 }
+
+/** A panel draft only, never a project URL or a request scope. Project ids cannot contain a colon. */
+export const HOSTS_DRAFT = ':hosts'

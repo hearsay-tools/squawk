@@ -1,10 +1,12 @@
 import type { MouseEvent, ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { LayoutGridIcon } from 'lucide-react'
 
 import { CockpitLink } from '@/components/cockpit-link'
 import type { NavItem } from '@/components/nav-items'
 import { StationGlyph } from '@/components/station-bar/station-glyph'
 import { StationCountMark } from '@/components/station-bar/station-link'
+import { localWorkspace, workspaceStationPath } from '@/lib/host-context'
 import { oldestDecisionSince, stationsOf, type Station } from '@/lib/station-model'
 import type { StationData } from '@/lib/station-data'
 import { useAgeNow } from '@/lib/use-now'
@@ -33,6 +35,8 @@ export function MobileTabBar({ tabs, activeTo, workspace, data, unread, groundCu
   groundOpen: boolean
   onOpenGround: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
+  const { search } = useLocation()
+  const local = workspace && localWorkspace(search)
   const now = useAgeNow(oldestDecisionSince(data?.decisions ?? []))
   const stations = stationsOf({ items: tabs, counts: data?.counts, decisions: data?.decisions, unread, now })
   return (
@@ -44,7 +48,7 @@ export function MobileTabBar({ tabs, activeTo, workspace, data, unread, groundCu
         return (
           <CockpitLink external={item.external} workspace={workspace}
             key={`${item.id} ${item.to}`}
-            to={item.to}
+            to={workspaceStationPath(item.to, local && Boolean(station))}
             data-tab={item.to}
             aria-label={station?.count ? `${label}, ${station.count.words}` : undefined}
             aria-current={active ? 'page' : undefined}

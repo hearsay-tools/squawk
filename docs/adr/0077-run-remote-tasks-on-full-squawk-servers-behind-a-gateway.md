@@ -44,10 +44,10 @@ not change. Paths below are under `packages/cezar/` unless noted.
   connected. This groups picker rows only: each project and its draft still belong to one host.
 - In the root new-task composer, **Run on** (`packages/web/src/routes/new-task-run-on.tsx`,
   `hearsay-tools/squawk#4542`) matches remote checkouts strictly by server-computed `repoIdentity`
-  (`remoteRepositoryIdentity` in `src/core/forge-registry.ts`) and moves only draft text across the
-  full-page host switch via a verified one-shot `sessionStorage` handoff, also used by the
-  project picker for a remote destination. Both leave the root draft
-  intact until the host durably stores its draft in `localStorage`.
+  (`remoteRepositoryIdentity` in `src/core/forge-registry.ts`). The in-place form (hearsay-tools/squawk#6278)
+  supersedes the one-shot text transfer. Changing host changes the API scope and query keys,
+  not the page or draft owner. Files stay in memory until submission. The task link in the
+  success notice opens the destination server.
 
 ### 2. Gateway rules, trust boundaries, and one admission rule
 

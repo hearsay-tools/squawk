@@ -22,6 +22,8 @@ export interface StationBarProps {
   /** The open project, or null for All projects. The counts, the line and the note follow it.
    *  Undefined while the address does not say which: the bar then has no switch. */
   project: { id: string; name: string } | null | undefined
+  /** Null for the combined All hosts workspace. */
+  scopeHost?: string | null | undefined
   /** The navigation of that scope: `visibleNavItems(…)`, or `workspaceNavItems(…)` for null. */
   items: readonly NavItem[]
   /** The part of the bar that is marked: `barPlace(…)`. */
@@ -69,7 +71,7 @@ export interface StationBarProps {
  * It handles the bare keys `1` to `4` and `P`. It draws nothing below 768 px.
  */
 export function StationBar({
-  project, items, place, onTower, counts, decisions, liveHosts, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
+  project, scopeHost, items, place, onTower, counts, decisions, liveHosts, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
   openPanel, onOpenPanel, wrapSwitch, wrapGround,
 }: StationBarProps) {
   const now = useAgeNow(oldestDecisionSince(decisions ?? []))
@@ -88,13 +90,13 @@ export function StationBar({
     'project-switch': () => onOpenPanel('projects'),
   })
   useBarDrops(row)
-  const projectSwitch = project === undefined ? null : <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects' || openPanel === 'hosts'} onClick={toggle('projects')} />
+  const projectSwitch = project === undefined ? null : <ProjectSwitch project={project} scopeHost={scopeHost} elsewhere={elsewhere} open={openPanel === 'projects' || openPanel === 'hosts'} onClick={toggle('projects')} />
   const ground = <GroundButton current={place === 'ground'} open={openPanel === 'ground'} onClick={wrapGround ? undefined : toggle('ground')} />
 
   return (
     <TooltipProvider delayDuration={400}>
       <header data-slot="station-bar" className="relative z-30 hidden h-[calc(48px+env(safe-area-inset-top,0px))] shrink-0 pt-[env(safe-area-inset-top,0px)] border-b border-border bg-sidebar text-foreground md:block">
-        <div ref={row} data-slot="station-bar-row" className="group/bar flex h-full items-center gap-2 px-3">
+        <div ref={row} data-slot="station-bar-row" className="group/bar flex h-full items-center gap-2 px-3 data-[drop~=host]:gap-1">
           {wrapSwitch && projectSwitch ? wrapSwitch(projectSwitch) : projectSwitch}
           <nav aria-label="Stations" data-slot="stations" className="flex h-full shrink-0 items-stretch">
             {stations.map((station, index) => (

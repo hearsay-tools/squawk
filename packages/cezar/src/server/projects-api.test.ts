@@ -5,6 +5,7 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
+import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { execFileSync } from 'node:child_process';
 import {
@@ -43,7 +44,7 @@ import {
   type ServerDeps,
   type UpdateProjectResponse,
 } from './server.ts';
-import { setRunStatus, seedRuns } from '../runs/run-store.testkit.ts';
+import { setRunStatus, seedRuns, seedWaits } from '../runs/run-store.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { createRunManager } from './engine-run-manager.testkit.ts';
 
@@ -610,14 +611,34 @@ exec '${git}' "$@"
       expect((await getProjects()).projects.map((p) => p.id)).toEqual([other.id]);
     });
 
-    it('refuses the boot project (and its `default` alias) — it re-registers itself at every start', async () => {
+    it.each([RUN_STATUS.queued, RUN_STATUS.running, RUN_STATUS.waiting])('protects a %s task on the boot project through both aliases', async status => {
       const boot = await registerProject(repoRoot, undefined, testHome());
+      const run = store.createRun({ title: 'live', workflow: 'quick-task', task: 'x', steps: [] });
+      setRunStatus(store, run.id, status);
       for (const id of [boot.id, 'default']) {
-        const { status, body } = await del(id);
-        expect(status, id).toBe(409);
-        expect(body.error, id).toContain('re-registers');
+        const refused = await del(id, { bootProjectId: boot.id });
+        expect(refused.status).toBe(409);
+        expect(refused.body.runningTasks).toBe(1);
       }
-      expect((await getProjects()).projects.map((p) => p.id)).toEqual([boot.id]);
+      expect((await getProjects()).projects.map(p => p.id)).toEqual([boot.id]);
+    });
+
+    it('keeps the boot project while a failed task still has an open timer', async () => {
+      const boot = await registerProject(repoRoot, undefined, testHome());
+      const run = store.createRun({ title: 'held', workflow: 'quick-task', task: 'x', steps: [] });
+      setRunStatus(store, run.id, RUN_STATUS.failed);
+      seedWaits(store, run.id, { waits: [makeTimerWait()] });
+      expect(await del(boot.id)).toMatchObject({ status: 409, body: { runningTasks: 1 } });
+      expect((await getProjects()).projects.map(p => p.id)).toEqual([boot.id]);
+    });
+
+    it('checks a cold project for queued work without starting recovery', async () => {
+      const other = await registerProject(otherRoot, undefined, testHome());
+      const cold = RunStore.open(join(otherRoot, '.ai/squawk'));
+      cold.createRun({ title: 'live', workflow: 'quick-task', task: 'x', steps: [] });
+      cold.close();
+      expect(await del(other.id)).toMatchObject({ status: 409, body: { runningTasks: 1 } });
+      expect((await getProjects()).projects.map(p => p.id)).toEqual([other.id]);
     });
   });
 

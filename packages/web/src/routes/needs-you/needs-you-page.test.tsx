@@ -371,7 +371,7 @@ describe('Tower scope', () => {
     expect(screen.queryByText('Next')).toBeNull()
   })
 
-  it('keeps last known counts and Next without a scope until activity catches up', () => {
+  it('keeps last known counts and Next, restoring summaries before activity catches up', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
     const runs = [runningTask(1), waitingTask(12, { waitingOn: {
@@ -392,7 +392,8 @@ describe('Tower scope', () => {
     expect(dotsOf('running')).toHaveLength(0)
     view.rerender(draw(false))
     expect(screen.queryByText('Last known')).toBeNull()
-    expect(dotsOf('running')).toHaveLength(0)
+    expect(dotsOf('running')).toHaveLength(1)
+    expect(screen.getByText('No stage')).toBeTruthy()
     client.setQueryData(workspaceKey, data)
     view.rerender(draw(false))
     expect(dotsOf('running')).toHaveLength(1)

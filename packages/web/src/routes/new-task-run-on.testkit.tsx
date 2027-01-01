@@ -131,7 +131,10 @@ export function serveRunOn(overrides: {
       const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined
       const request: Recorded = { method, url, body }
       requests.push(request)
-      return answerFromRoutes(routes, request, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
+      const remote = !apiPrefix && url.startsWith('/api/v1/hosts/') && url.includes('/api/v1/', 1)
+      if (remote && url.endsWith('/providers/status')) return answerFixture(PROVIDERS_CONNECTED)
+      const route = remote ? url.slice(url.indexOf('/api/v1/', 1)).replace(/^\/api\/v1\/p\/[^/]+\//, '/api/v1/') : url
+      return answerFromRoutes(routes, { ...request, url: route }, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
     }),
   )
   return requests

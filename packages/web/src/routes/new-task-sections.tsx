@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
-import { useEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { Link } from '@/lib/project-router'
@@ -8,7 +8,8 @@ import { Link } from '@/lib/project-router'
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
-import { useQueryScope } from '@/api/project-scope-context'
+import { useHostScope, useQueryScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
@@ -36,18 +37,16 @@ type Engine = ReturnType<typeof useEngineSelection>
 type Accounts = ReturnType<typeof useAccountSelection>
 type DraftUpdate = (patch: Partial<NewTaskDraft>) => void
 
-/** Run on, Runner (with its accounts), Model and Effort, in that order at every width: the DOM order
+/** Runner (with its accounts), Model and Effort, in that order at every width: the DOM order
  *  is the visual and keyboard order (engine-row.css). Controls stay with the editor. */
 export function AgentOptions({
   groupRef,
-  runOn,
   engine,
   accounts,
   draftEffort,
   update,
 }: {
   groupRef: RefObject<HTMLDivElement | null>
-  runOn?: ReactNode
   engine: Engine
   accounts: Accounts
   draftEffort: string | null
@@ -64,10 +63,11 @@ export function AgentOptions({
   // (hearsay-tools/squawk#4944). Accounts count because a second login is a choice too.
   const pending = engine.providers.isPending || !accounts.accountsSettled
   const settled = !pending && !engine.providers.isError
-  const [lastShown] = useState(readStoredRunnerPillShown)
+  const hostId = useHostScope()
+  const [lastShown] = useState(() => readStoredRunnerPillShown(hostId))
   useEffect(() => {
-    if (settled) writeStoredRunnerPillShown(choice)
-  }, [settled, choice])
+    if (settled) writeStoredRunnerPillShown(choice, hostId)
+  }, [settled, choice, hostId])
   const showRunnerPill = pending ? lastShown : choice
   const runnerPill = showRunnerPill
     ? <RoutedRunnerPill key="runner" engine={engine} accounts={accounts} update={update} />
@@ -77,7 +77,7 @@ export function AgentOptions({
   return (
     <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options engine-row">
       <PickerPillGroup>
-        {[runOn, runnerPill, modelPill, effortPill]}
+        {[runnerPill, modelPill, effortPill]}
       </PickerPillGroup>
     </div>
   )
@@ -368,10 +368,13 @@ function BaseBranchRow({ repo, worktree, locked, onPick }: { repo: RepoResponse 
 function BaseBranchPill({ repo, disabled, onPick }: { repo: RepoResponse; disabled: boolean; onPick: () => void }) {
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
+  const hostId = useHostScope()
+  const repoKey = hostScopedKey(hostId, [projectId, 'repo'])
   const mutation = useMutation({
-    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId),
+    mutationKey: repoKey,
+    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId, hostId),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: [projectId, 'repo'] })
+      void queryClient.invalidateQueries({ queryKey: repoKey })
       toast(
         result.baseBranch
           ? `New tasks will branch off "${result.baseBranch}" (PRs target it too).`

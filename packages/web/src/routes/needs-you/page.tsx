@@ -95,7 +95,6 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
   const header = useStationPageHeading({
     station: 'needs-you',
     loadFailed: !complete || tower.failed,
-    scope: workspace ? 'All projects' : undefined,
   })
   return (
     <div ref={page.ref} className="tower-page"><TablePage
@@ -143,7 +142,7 @@ function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, compl
       <DecisionList selection={{ ...selection, resolve }} workspace={workspace} hosts={hosts} refresh={refresh} />
       {rowsComing && !selection.visible.length ? <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div> : null}
     </div> : null}
-    {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace} otherHosts={hosts.some(({ state }) => state === 'connected')}
+    {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace} hosts={hosts}
       calm={calm ? <BackToTask projects={projects} answered={answered} /> : null} /> : null}
   </div>
 }

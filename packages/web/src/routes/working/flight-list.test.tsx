@@ -134,13 +134,14 @@ describe('In flight rows', () => {
     expect(screen.getByText('Actions')).toBeTruthy()
   })
 
-  it('shows the project before the output and another host last, with state and a native host link but no stage', () => {
+  it('keeps a remote row without activity in Running and never borrows the local stage', () => {
     const tasks = toGlobalTasks([{ ...a, projectId: 'p' }], [])
     const other = tasks.map(task => ({ ...task, hostId: 'second', hostLabel: 'Second' }))
     show(workspaceFlights([...other, ...tasks], [data]))
     expect(screen.getByText('p · Checking types')).toBeTruthy()
     const links = screen.getAllByRole('link')
     expect(links.map(link => link.getAttribute('href'))).toEqual(['/p/p/tasks/a', '/h/second/p/p/tasks/a'])
+    expect(screen.getByText('Running · 2')).toBeTruthy()
     expect(screen.getByText('Second · p')).toBeTruthy()
     expect(screen.getByText('Running')).toBeTruthy()
     expect(screen.getAllByText('Verify')).toHaveLength(1)

@@ -4,7 +4,7 @@ import { CORE_WORKSPACE_EVENT_NAMES } from '@open-mercato/cezar-api-client/contr
 
 import { getActiveHostId } from '@/lib/host-context'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
-import { projectCacheScopes } from './project-cache'
+import { dropProjectFromCache, projectCacheScopes } from './project-cache'
 import { workspaceQueryKeys } from './query-keys'
 import type { RunsIndexSync } from './runs-index-sync'
 
@@ -197,13 +197,16 @@ export function applyWorkspaceStreamEvent(
   if (name === 'project-updated' || name === 'project-removed') {
     void refreshNewTaskOptions(queryClient, (payload as { id?: unknown } | null)?.id)
   }
-  invalidateProjectsCache(queryClient)
   if (name === 'project-added') {
     const id = (payload as { project?: { id?: unknown } } | null)?.project?.id
     if (typeof id === 'string' && id !== '') indexSync.restoreProject(id)
     void indexSync.reconcile({ hold: true })
   } else if (name === 'project-removed') {
     const id = (payload as { id?: unknown } | null)?.id
-    if (typeof id === 'string' && id !== '') indexSync.dropProject(id)
+    if (typeof id === 'string' && id !== '') {
+      dropProjectFromCache(queryClient, id)
+      indexSync.dropProject(id)
+    }
   }
+  invalidateProjectsCache(queryClient)
 }

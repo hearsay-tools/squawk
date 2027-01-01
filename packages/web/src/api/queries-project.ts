@@ -31,9 +31,10 @@ import {
 
 export function useWorkflows() {
   const projectId = useQueryScope()
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: [projectId, 'workflows'] as const,
-    queryFn: ({ signal }) => getWorkflows({ signal, projectId }),
+    queryKey: hostScopedKey(hostId, [projectId, 'workflows']),
+    queryFn: ({ signal }) => getWorkflows({ signal, projectId, hostId }),
   })
 }
 

@@ -58,10 +58,10 @@ describe('station page headings', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Tower is not complete' })).toBeTruthy()
   })
 
-  it('keeps the bar count and adds other-host work on All projects', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { workspace: true, inFlight: 2, needsYou: 1, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
+  it('never adds other-host work to the combined In flight count', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All hosts', otherHosts: { workspace: true, inFlight: 2, needsYou: 1, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
     expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
-    expect(screen.getByText('2 more tasks in flight on other hosts.')).toBeTruthy()
+    expect(screen.queryByText(/on other hosts/)).toBeNull()
   })
 
   it.each(['working', 'finished'] as const)('keeps other hosts off a project named All projects on %s', (station) => {
@@ -102,11 +102,11 @@ describe('station page headings', () => {
   it.each([
     { subtitle: undefined, gap: false },
     { subtitle: 'Live', gap: true },
-  ])('puts a gap before other-host work only after an existing subtitle ($subtitle)', ({ subtitle, gap }) => {
-    const otherHosts = { workspace: true, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 }
+  ])('puts a gap before other-host results only after an existing subtitle ($subtitle)', ({ subtitle, gap }) => {
+    const otherHosts = { workspace: true, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 1 }
     const counts = { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 }
-    render(<Fixture value={{ ...data({ counts }), scopeName: 'All projects', otherHosts }} station="working" subtitle={subtitle} />)
-    const text = '1 more task in flight on other hosts.'
+    render(<Fixture value={{ ...data({ counts }), scopeName: 'All projects', otherHosts }} station="finished" subtitle={subtitle} />)
+    const text = '1 more unread result on other hosts.'
     const line = screen.getByText(text)
     expect(document.querySelector('[data-slot="page-header-subtitle"]')?.textContent).toBe(`${subtitle ?? ''}${text}`)
     expect(line.previousSibling?.textContent).toBe(subtitle)

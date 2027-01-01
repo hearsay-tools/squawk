@@ -6,9 +6,11 @@ import { useProjectScope } from './project-scope-context'
 
 /** Bind the fetch and the cache to the same host and project even across a Run on change. */
 export function useNewTaskOptions(urlProjectId: string | undefined) {
-  const hostId = getActiveHostId()
   const scope = useProjectScope()
-  const projectId = urlProjectId ?? scope.projectId ?? 'default'
+  const documentHost = getActiveHostId()
+  const hostId = scope.hostId ?? documentHost
+  // An in-place remote form belongs to its scope, not the project in the page URL.
+  const projectId = scope.hostId === undefined && urlProjectId !== undefined ? urlProjectId : scope.projectId ?? 'default'
   const client = useQueryClient()
   const queryKey = [projectId, 'new-task-options', hostId]
   const query = useQuery({
@@ -28,7 +30,7 @@ export function useNewTaskOptions(urlProjectId: string | undefined) {
   const confirmed = () => {
     const state = client.getQueryState(queryKey)
     return ready && state?.status === 'success' && !state.isInvalidated && state.fetchStatus === 'idle'
-      && state.data === query.data && hostId === getActiveHostId()
+      && state.data === query.data && documentHost === getActiveHostId()
   }
   return {
     hostId,

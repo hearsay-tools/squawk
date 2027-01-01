@@ -6,11 +6,13 @@ import { hostHomeHref } from '@/lib/host-context'
 
 /** The link to a server's home, around its header in a list of hosts. `hostId` null is This server.
  *  Another server is a full page load, so only the open one is a router link. */
-export function HostHomeLink({ hostId, state, active, ...props }: Omit<ComponentPropsWithRef<'a'>, 'href'> & {
+export function HostHomeLink({ hostId, state, active, connected, ...props }: Omit<ComponentPropsWithRef<'a'>, 'href'> & {
   hostId: string | null
   state: HostState | undefined
   active: boolean
+  connected: boolean
 }) {
   const shared = { ...props, 'data-host-id': hostId ?? 'local', 'data-host-state': state }
-  return active ? <RouterLink to="/" {...shared} /> : <a href={hostHomeHref(hostId)} {...shared} />
+  const to = hostId === null && connected ? '/needs-you?scope=local' : '/'
+  return active ? <RouterLink to={to} {...shared} /> : <a href={hostId === null ? to : hostHomeHref(hostId)} {...shared} />
 }

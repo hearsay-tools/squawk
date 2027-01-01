@@ -2,7 +2,9 @@ import { createContext, useContext, useMemo, type ContextType, type ReactNode } 
 import { matchPath, parsePath, UNSAFE_NavigationContext, useLocation, type Location, type NavigateOptions, type To } from 'react-router'
 
 import { useHealth, useProjects } from '@/api/queries'
-import { defaultNewTaskProject } from '@/lib/default-new-task-project'
+import { useRootHostsDirectory } from '@/api/hosts'
+import { isHostPrefixed } from '@/lib/host-context'
+import { HOSTS_DRAFT, defaultNewTaskProject } from '@/lib/default-new-task-project'
 import { isOverlayOpen } from '@/lib/bare-keys'
 import { focusNewTaskPrompt } from '@/lib/new-task-content'
 import { isSameItem, newTaskItemOf, type NewTaskItem } from '@/lib/new-task-item'
@@ -264,7 +266,8 @@ export function NewTaskPanelRouter({ children }: { children: ReactNode }) {
   migrateLegacyBootDraft(bootProject)
   if (registry) moveOldItemChoice(registry.projects.map(({ id }) => id))
   panel.bootProject = bootProject
-  panel.defaultProject = defaultNewTaskProject(registry) ?? null
+  const { hasHosts } = useRootHostsDirectory(isHostPrefixed())
+  panel.defaultProject = defaultNewTaskProject(registry) ?? (hasHosts && registry ? HOSTS_DRAFT : null)
   const value = useMemo(() => ({ ...navigation, navigator: panel.navigator }), [navigation, panel])
   return (
     <PanelContext.Provider value={panel}>

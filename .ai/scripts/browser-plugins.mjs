@@ -17,7 +17,8 @@ const groups = [
   [['preview'], 'live-preview preview-agent-cdp preview-density preview-graphics preview-leak-detection'],
   // Global task lists query remote hosts even when the fixture has only local tasks.
   [['automations', 'hosts'], 'task-status-groups'],
-  [['hosts'], 'phone-task-list-swipe multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin hangar'],
+  [['hosts'], 'phone-task-list-swipe multi-host-run-on multi-host-search-signals remote-settings-admin hangar'],
+  [['activity', 'hosts'], 'multi-host-all-tasks'],
   [['hosts', 'preview'], 'multi-host-cockpit'],
   [['github'], 'new-task-panel'],
   [['hosts', 'github'], 'github-local-store'],

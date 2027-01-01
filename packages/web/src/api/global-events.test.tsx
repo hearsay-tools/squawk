@@ -2407,6 +2407,16 @@ describe('useGlobalEvents — runs index patches (hearsay-tools/cezarion#2729)',
     expect(invalidate).not.toHaveBeenCalled()
   })
 
+  it('removes the startup alias and health details when a different tab removes the project', () => {
+    client.setQueryData(workspaceQueryKeys.projects, { bootProject: BOOT, projects: [{ id: BOOT }, { id: 'other' }] })
+    client.setQueryData(workspaceQueryKeys.health, { bootProject: BOOT, repoRoot: '/boot', projects: [{ id: BOOT }] })
+    const { source } = mount()
+    source.emit('ready', streamReady())
+    source.emit('project-removed', JSON.stringify({ id: BOOT }))
+    expect(client.getQueryData(workspaceQueryKeys.projects)).toMatchObject({ bootProject: null, projects: [{ id: 'other' }] })
+    expect(client.getQueryData(workspaceQueryKeys.health)).toMatchObject({ bootProject: null, repoRoot: null, projects: [] })
+  })
+
   it('a removed project leaves the index whole at once, with no request', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const { source } = mount()

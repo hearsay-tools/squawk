@@ -10,6 +10,7 @@ export interface DialTask extends ScopeTask {
   order: number
   title: string
   code?: string | undefined
+  host?: string | undefined
   /** Last output with age, or Starting. Absent for a hold with no known output. */
   output?: string | undefined
   wait?: string | undefined
@@ -32,7 +33,7 @@ function states({ needsYou, holding, wait }: DialTask) {
 }
 
 const details = (task: DialTask) => [
-  stageName(task.stage), ...states(task), task.output,
+  task.host, stageName(task.stage), ...states(task), task.output,
   task.workers ? `${task.workers} worker${task.workers === 1 ? '' : 's'}` : null,
 ].filter(Boolean).join(' · ')
 
@@ -94,7 +95,7 @@ const tone = (task: DialTask) => task.needsYou ? 'pending' : 'running'
 function GroupHint({ members }: Pick<Mark, 'members'>) {
   return <>
     <strong>{members.length} tasks</strong>
-    <ol>{members.slice(0, 5).map(task => <li key={task.key}><CodedTitle code={task.code} title={task.title} tone={tone(task)} /></li>)}</ol>
+    <ol>{members.slice(0, 5).map(task => <li key={task.key}>{task.host && `${task.host} · `}<CodedTitle code={task.code} title={task.title} tone={tone(task)} /></li>)}</ol>
     {members.length > 5 && <div>and {members.length - 5} more</div>}
   </>
 }

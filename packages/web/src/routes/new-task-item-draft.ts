@@ -4,6 +4,7 @@ import type { NewTaskItem } from '@/lib/new-task-item'
 
 import {
   cacheDraft,
+  resetCheckout,
   clearStartedDraft,
   draftRevision,
   draftStored,
@@ -39,7 +40,10 @@ const itemChoicesId = (projectId: string | null) => `${projectId ?? ''}:items`
  *  general draft, but not its skill or workflow: that one is for the general task. */
 function firstItemDraft(projectId: string | null, item: NewTaskItem): NewTaskDraft {
   takeOldChoice(projectId)
-  const choices = hasDraft(itemChoicesId(projectId)) ? readFreshDraft(itemChoicesId(projectId)) : { ...readDraft(projectId), source: null }
+  if (hasDraft(itemChoicesId(projectId))) return { ...readFreshDraft(itemChoicesId(projectId)), text: githubTaskRef(item) }
+  // The general form can point at an entirely different repository. An item cannot follow it.
+  const general = readDraft(projectId)
+  const choices = general.destination ? { ...general, ...resetCheckout(null) } : { ...general, source: null }
   return { ...choices, text: githubTaskRef(item) }
 }
 

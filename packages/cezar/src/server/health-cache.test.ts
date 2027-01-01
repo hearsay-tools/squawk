@@ -85,3 +85,15 @@ it('shapes only a payload served from the cache', async () => {
   expect(await cold).toEqual({ repo: 1, checks: [] });
   expect(await cache.read(mark)).toEqual({ repo: 1, checks: ['served'] });
 });
+
+it('never publishes a stale boot identity when removal overtakes the pre-warmed snapshot', async () => {
+  const { cache, publish, release } = setup();
+  const before = cache.refresh();
+  cache.invalidate();
+  const after = cache.read();
+  await release();
+  await release();
+  expect(await before).toEqual(await after);
+  expect(await cache.read()).toMatchObject({ repo: 2 });
+  expect(publish).toHaveBeenCalledExactlyOnceWith({ repo: 2, checks: [] });
+});

@@ -78,7 +78,7 @@ export async function putUiState(patch: UiState, scope = queryScope(), hostId?: 
 
 export async function getWorkflows(opts?: ReadOptions): Promise<WorkflowsResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].workflows.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].workflows.$get(
       { param: { projectId: opts?.projectId ?? queryScope() } },
       init(opts),
     ),
@@ -257,9 +257,10 @@ export async function putConfig(
   patch: SetConfigInput,
   /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
+  hostId?: string,
 ): Promise<SetConfigResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].config.$put({
+    await clientForHost(hostId).api.v1.p[':projectId'].config.$put({
       param: { projectId: projectId ?? queryScope() },
       json: patch,
     }),
@@ -383,9 +384,9 @@ export async function postSessionContextPreview(body: SessionContextPreviewReque
 
 /** Chain-from-prompt: the planner proposes 1–5 steps for the task. Degraded answers come back
  *  as a one-step plan with `fallback: true`, never as an error — only transport/validation fail. */
-export async function postPlan(task: string, projectId: string, agentProfile?: string | null): Promise<PlanResponse> {
+export async function postPlan(task: string, projectId: string, agentProfile?: string | null, hostId?: string): Promise<PlanResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].plan.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].plan.$post({
       param: { projectId },
       json: { task, ...(agentProfile ? { agentProfile } : {}) },
     }),
@@ -415,9 +416,9 @@ export async function getCockpitScreenEntity(
 
 /** Save an approved plan as a reusable chain. A 409 carries `exists: true` on the ApiError —
  *  ask the user, then retry with `overwrite: true`. */
-export async function createWorkflow(input: SaveWorkflowInput, projectId: string): Promise<SaveWorkflowResponse> {
+export async function createWorkflow(input: SaveWorkflowInput, projectId: string, hostId?: string): Promise<SaveWorkflowResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].workflows.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].workflows.$post({
       param: { projectId },
       json: input,
     }),

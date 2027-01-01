@@ -377,9 +377,9 @@ export function runFileRawUrl(id: string, path: string): string {
 }
 
 /** ×1 answers the run record; ×2/×3 answers `{ runs }` — narrow on `'runs' in result`. */
-export async function createRun(input: CreateRunInput, projectId: string): Promise<CreateRunResponse> {
+export async function createRun(input: CreateRunInput, projectId: string, hostId?: string): Promise<CreateRunResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs.$post({ param: { projectId }, json: input }),
+    await clientForHost(hostId).api.v1.p[':projectId'].runs.$post({ param: { projectId }, json: input }),
     '/runs',
   )
 }

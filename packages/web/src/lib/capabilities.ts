@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { CockpitPageAction, HealthResponse } from '@open-mercato/cezar-api-client'
 
+import { useHostScope } from '@/api/project-scope-context'
 import { useHealth } from '@/api/queries'
 import { getActiveHostId, isHostPrefixed } from './host-context'
 import type { ProjectRouteMatcher } from './project-route-matcher'
@@ -21,7 +22,7 @@ export type FeatureAvailability = 'unknown' | 'available' | 'absent'
  * leaves the kept answer alone.
  */
 export function useHostHealth(health: HealthResponse | undefined): HealthResponse | undefined {
-  const host = getActiveHostId()
+  const host = useHostScope() ?? getActiveHostId()
   const lastKnown = useRef<{ host: string | null; health: HealthResponse } | undefined>(undefined)
   useEffect(() => { if (health) lastKnown.current = { host, health } }, [host, health])
   return health ?? (lastKnown.current?.host === host ? lastKnown.current.health : undefined)

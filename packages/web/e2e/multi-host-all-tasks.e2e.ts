@@ -99,7 +99,7 @@ afterAll(async () => {
 })
 
 describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
-  it('opens a remote In flight row on its own host with the mouse or Tab and Enter', async () => {
+  it('opens a remote task on its own host from both radars and the In flight list', async () => {
     const created = await fetch(`${remoteOrigin}/api/v1/p/${sharedProjectId}/runs`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: held, workflow: 'quick-task' }),
     })
@@ -109,12 +109,20 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     const path = `/h/remote-b/p/${sharedProjectId}/tasks/${id}`
     try {
       await pollFor(() => control.held() || undefined, () => 'remote task did not reach its held turn')
-      for (const keyboard of [false, true]) {
+      const mark = '[data-slot="flight-mark"][aria-label*="Remote Lab"]'
+      browser.goto(`${mainOrigin}/needs-you`)
+      browser.waitForFunction(`document.querySelector('${mark}') !== null && window.__cezIdle === true`)
+      browser.hover(mark)
+      browser.waitForFunction(`document.querySelector('.flight-hint')?.textContent.includes('Remote Lab')`)
+      expect(browser.text('[data-slot="tower-scope-legend"] [data-state="running"] dd')).toBe('1')
+      browser.click(mark)
+      browser.waitForFunction(`location.pathname === '${path}' && document.querySelector('[data-slot="run-header"]') !== null`)
+      for (const target of ['mark', 'keyboard', 'row']) {
         browser.goto(`${mainOrigin}/working?host=remote-b`)
-        browser.waitForFunction(`document.querySelector('${row} [data-slot="flight-last"]')?.textContent === 'Running'`)
-        expect(browser.text('[data-slot="flight-list"] h2')).toMatch(/^On other hosts · 1$/i)
-        expect(browser.count(`${row} [data-slot="flight-stage"]`)).toBe(0)
-        if (keyboard) {
+        browser.waitForFunction(`document.querySelector('${row} [data-slot="flight-stage"]') && document.querySelector('h1')?.textContent === '1 task in flight'`)
+        expect(browser.text('[data-slot="flight-list"] h2')).toMatch(/^Running · 1$/i)
+        if (target === 'mark') browser.click(mark)
+        else if (target === 'keyboard') {
           focusWithKeyboard(browser, `${row} a`)
           browser.press('Enter')
         } else browser.click(`${row} [data-slot="flight-last"]`)
@@ -191,7 +199,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
   }, 120_000)
 })
 
-describe('Tower on All projects with a second remote host (hearsay-tools/squawk#6323)', () => {
+describe('Tower on All hosts with a second remote host (hearsay-tools/squawk#6323)', () => {
   const row = '[data-slot="needs-you-page"] [data-slot="needs-you-row"]'
   const open = `${row}[data-active]`
   let secondServer: ChildProcess
@@ -278,8 +286,11 @@ describe('Tower on All projects with a second remote host (hearsay-tools/squawk#
     list([['Print the release folder', 'remote-b'], ['Choose the library of the importer', 'this server'], ['Choose the library of the exporter', 'night-owl']])
     openTitle('Print the release folder')
     expect(barCount()).toMatch(/^3/)
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"][data-state="needs-you"]').length === 3`)
+    expect(browser.count('[data-slot="flight-mark"][aria-label*="night-owl"]')).toBe(1)
     openSwitchPanel(browser)
-    browser.waitForFunction(`document.querySelector('${switchAllProjects()}')?.textContent.includes('3 tasks need you') === true`)
+    browser.waitForFunction(`document.querySelector('[data-slot="switch-all-hosts"]')?.textContent.includes('3 tasks need you') === true`)
+    expect(browser.text(switchAllProjects())).toContain('1 task needs you')
     expect(browser.text(switchAllProjects('night-owl'))).toMatch(/^All projects on night-owl\s*1 task needs you/)
     closeSwitchPanel(browser)
 
@@ -306,6 +317,7 @@ describe('Tower on All projects with a second remote host (hearsay-tools/squawk#
     heading('2 decisions need you')
     list([['Choose the library of the importer', 'this server'], ['Choose the region of the first rollout', 'night-owl'], ['Delete the old release folder', 'remote-b']])
     expect(barCount()).toMatch(/^2/)
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="flight-mark"][data-state="needs-you"]').length === 2 && !document.querySelector('[data-slot="flight-mark"][aria-label*="Remote Lab"]')`)
     browser.click(`${row}:has([data-host-id="remote-b"]) [data-action="open-decision"]`)
     browser.waitForFunction(`document.querySelector('${open} [data-slot="away-decision"]') !== null`)
     expect(browser.evaluate(`document.querySelectorAll('${open} button, ${open} textarea').length`)).toBe(0)

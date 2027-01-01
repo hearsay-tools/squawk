@@ -23,7 +23,10 @@ import { getRepoInfo } from '../core/git.ts';
 import { assertProjectAdmitted, ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission, CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject } from '../project-migration/auto.ts';
 
-export { projectLiveTasks } from '../runs/live-tasks.ts';
+import { projectLiveTasksOffline } from '../project-migration/live.ts';
+import { projectLiveTasks } from '../runs/live-tasks.ts';
+
+export { projectLiveTasks };
 
 /**
  * One store/manager/dataDir context per project, built on demand or by post-listen
@@ -44,6 +47,23 @@ export interface ProjectContext {
   manager: ProjectRunManager;
   /** Keyed per-project plugin state owned by registered features (hearsay-tools/squawk#4442). */
   readonly state: ProjectPluginState;
+}
+
+// Use the same live-work definition as migration, including waits, auto-resumes and foreign
+// claims. Inspect a cold project without opening a manager or recovering its queued tasks.
+export function projectRemovalTaskCount(root: string, project: ProjectContext | undefined): number | undefined {
+  try {
+    const dataDir = projectPaths(root).write;
+    if (project?.store.unavailable || projectAdmissionRefusal(dataDir) || ownedByAnotherCockpit(dataDir)) return undefined;
+    if (!project) return projectLiveTasksOffline(root).length;
+    const live = new Set(projectLiveTasks(project.store).map(task => task.id));
+    for (const id of project.store.queries.heldIds()) {
+      if (project.manager.isActive?.(id)) live.add(id);
+    }
+    return live.size;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a project's routes, delegation and automations call on its run engine: the port a test fake implements

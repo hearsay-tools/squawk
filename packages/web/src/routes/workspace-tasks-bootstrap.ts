@@ -18,7 +18,7 @@ import {
   type GlobalTasksUrlState,
   type GroupBy,
 } from '@/lib/global-tasks'
-import { isHostPrefixed } from '@/lib/host-context'
+import { isHostPrefixed, localWorkspace } from '@/lib/host-context'
 import { unifiedTableColumns } from '@/lib/task-columns'
 import type { ListView } from '@/lib/task-groups'
 import { ownRepoReferences } from '@/lib/tasks-table'
@@ -60,7 +60,6 @@ export function buildGlobalReferenceRequests(visible: readonly GlobalTask[]): Re
 /** Shared workspace data, URL filter state, and column setup for Finished and Working routes. */
 export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { preserveRenderer?: boolean } = {}) {
   const desktop = useIsDesktop()
-  const hostPrefixed = isHostPrefixed()
   const projects = useProjects()
   const runners = useRunners()
   const health = useHealth()
@@ -76,7 +75,7 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
     [searchParams],
   )
   const remote = useRemoteHostsData(
-    hostPrefixed,
+    isHostPrefixed() || localWorkspace(searchParams),
     rawFilters,
     preserveRenderer ? view : 'active',
     localTaskFilters,
@@ -87,6 +86,7 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
     writeSearchParams((current) => {
       const params = urlStateToSearchParams(next(urlStateFromSearchParams(current)))
+      if (localWorkspace(current)) params.set('scope', 'local')
       if (!preserveRenderer) for (const key of current.getAll('flight')) params.append('flight', key)
       if (preserveRenderer) {
         const renderer = current.get('tasks')
@@ -113,6 +113,7 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
 
   return {
     searchParams, writeSearchParams,
+    scopeName: remote.hasHosts ? 'All hosts' : 'All projects',
     desktop,
     projects,
     runners,
