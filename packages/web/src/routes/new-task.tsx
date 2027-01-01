@@ -1,3 +1,4 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
@@ -5,7 +6,7 @@ import { CheckIcon, CircleSlashIcon, SparklesIcon, WorkflowIcon } from '@/compon
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router'
 
-import { Link, Redirect, useNavigate } from '@/lib/project-router'
+import { HostLink, Redirect, useNavigate } from '@/lib/project-router'
 
 import { useRootHostsDirectory } from '@/api/hosts'
 import { HOSTS_DRAFT } from '@/lib/default-new-task-project'
@@ -491,7 +492,7 @@ function TaskEditor(props: TaskEditorProps) {
           startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailable ?? unavailableReason}
           startUnavailableAction={
             !providersReady && !providers.isPending ? (
-              <Link to="/settings/agent-defaults#providers">Configure providers</Link>
+              <HostLink to={GLOBAL_AGENTS_PATH}>Configure providers</HostLink>
             ) : undefined
           }
           onStepsChange={(steps) => setPlan({ ...plan, steps })}

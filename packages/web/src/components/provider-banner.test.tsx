@@ -89,7 +89,7 @@ describe('ProviderBanner', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows the disabled message when credentials exist but every provider is disabled', () => {
+  it('warns when only a disabled provider has credentials', () => {
     renderBanner({
       status: {
         providers: [
@@ -100,7 +100,17 @@ describe('ProviderBanner', () => {
       },
     })
 
-    expect(screen.getByRole('status').textContent).toContain('No agent provider is enabled.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
+  })
+
+  it('links to host settings without a project', () => {
+    renderBanner({}, '/')
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/settings/global/agents')
+  })
+
+  it('stays quiet when all providers are explicitly disabled', () => {
+    const providers = DEFINITIVE_MISSING.providers.map(row => ({ ...row, enabled: false }))
+    expect(renderBanner({ status: { providers } }).container.innerHTML).toBe('')
   })
 
   it('shows every runtime incident even while another provider is connected', () => {
@@ -154,19 +164,20 @@ describe('ProviderBanner', () => {
     expect(screen.getByRole('alert').textContent).toContain('Claude Code')
   })
 
-  it('keeps the runtime alert settings link scoped to the active project', () => {
+  it('keeps unresolved incidents dismissible and links to global settings even when all providers are disabled', () => {
     renderBanner({
       status: {
         providers: [
-          { provider: 'claude', status: 'disconnected', enabled: true, authFailureId: 'claude-1' },
-          { provider: 'codex', status: 'connected', enabled: true },
-          { provider: 'opencode', status: 'not-installed', enabled: true },
+          { provider: 'claude', status: 'disconnected', enabled: false, authFailureId: 'claude-1' },
+          { provider: 'codex', status: 'connected', enabled: false },
+          { provider: 'opencode', status: 'not-installed', enabled: false },
         ],
       },
     })
 
+    expect(screen.getByRole('button', { name: 'Dismiss provider authentication alert' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open agent settings' }).getAttribute('href')).toBe(
-      '/p/cezar/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 
@@ -197,13 +208,13 @@ describe('ProviderBanner', () => {
     )
 
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
   })
 
-  it('says no provider credentials were found when every row is definitive and none is connected', () => {
+  it('reports that no enabled provider is signed in when all statuses are definitive', () => {
     renderBanner()
 
-    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
     expect(document.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe(
       'pending',
     )
@@ -226,11 +237,11 @@ describe('ProviderBanner', () => {
     )
   })
 
-  it('links to the active project Settings → Agent defaults providers anchor', () => {
+  it('links to the global Agents page from a project', () => {
     renderBanner()
 
     expect(screen.getByRole('link', { name: 'Configure providers' }).getAttribute('href')).toBe(
-      '/p/cezar/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 

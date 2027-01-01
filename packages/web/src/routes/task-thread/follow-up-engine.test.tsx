@@ -1,3 +1,4 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { runAddress } from '@/api/run-address'
 import { setApiTransport } from '@/api/transport'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -17,7 +18,7 @@ import type {
   StepState,
 } from '@open-mercato/cezar-api-client'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
-import { Link } from '@/lib/project-router'
+import { HostLink } from '@/lib/project-router'
 
 import { BesideProjectScope } from '@/api/project-scope-context'
 import { useFinishRun } from './use-finish-run'
@@ -187,7 +188,7 @@ function Harness({ run, draft = '' }: { run: ApiRun; draft?: string }) {
       <div data-slot="follow-up-provider-gate">
         <span>{action.reason}</span>
         {!action.providerPending ? (
-          <Link to="/settings/agent-defaults#providers">Configure providers</Link>
+          <HostLink to={GLOBAL_AGENTS_PATH}>Configure providers</HostLink>
         ) : null}
       </div>
     )
@@ -617,7 +618,7 @@ describe('follow-up ContinueAction runner/model selection (#401)', () => {
     renderAction(makeRun(), '', '/p/acme/tasks/r1')
 
     const link = await screen.findByRole('link', { name: 'Configure providers' })
-    expect(link.getAttribute('href')).toBe('/p/acme/settings/agent-defaults#providers')
+    expect(link.getAttribute('href')).toBe('/settings/global/agents')
     expect(screen.queryByRole('button', { name: /continue/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Runner · / })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Model · / })).toBeNull()

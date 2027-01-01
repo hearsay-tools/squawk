@@ -1,3 +1,4 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { PaneNavigation } from './preview/decision-history'
 import { useId, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
@@ -10,7 +11,7 @@ import { Pill } from '@/components/pill'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Link } from '@/lib/project-router'
+import { HostLink, Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 export function questionAnswered(
@@ -712,12 +713,12 @@ export function AskDeliveryNotices({
         <p data-slot="ask-blocked-reason" className="text-xs text-muted-foreground">
           {reason}{' '}
           {blockedBy === 'provider' ? (
-            <Link
-              to="/settings/agent-defaults#providers"
+            <HostLink
+              to={GLOBAL_AGENTS_PATH}
               className="font-medium text-foreground underline underline-offset-4"
             >
               Configure providers
-            </Link>
+            </HostLink>
           ) : null}
         </p>
       ) : null}

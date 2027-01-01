@@ -1,10 +1,11 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { RunnerModelLabel } from '@/components/runner-icon'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
 import { useEffect, useState, type RefObject } from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 
-import { Link } from '@/lib/project-router'
+import { HostLink } from '@/lib/project-router'
 
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
@@ -260,12 +261,12 @@ export function ComposerFooterEnd({
   return (
     <>
       {showConfigureProviders ? (
-        <Link
-          to="/settings/agent-defaults#providers"
+        <HostLink
+          to={GLOBAL_AGENTS_PATH}
           className="text-xs font-medium text-foreground underline underline-offset-4"
         >
           Configure providers
-        </Link>
+        </HostLink>
       ) : null}
       <ModeSegment planFirst={planFirst} planning={planning} onModeChange={onModeChange} />
     </>

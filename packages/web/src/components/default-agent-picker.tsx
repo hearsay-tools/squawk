@@ -81,7 +81,7 @@ export function providerChoice(
     : providerStatus.isError
       ? 'Provider authentication could not be verified.'
       : provider?.enabled === false
-        ? 'This provider is disabled. Enable it above or choose another provider.'
+        ? 'This provider is disabled. Enable it in Global Settings → Agents or choose another provider.'
       : providerConnected
         ? undefined
         : 'Connect this provider before selecting it.'
