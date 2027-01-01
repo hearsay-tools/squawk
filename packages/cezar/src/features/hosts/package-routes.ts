@@ -5,7 +5,6 @@ import {
   hostRouteParamsSchema, packageTargetSchema, parsePluginInstallSource, pluginIdSchema, pluginMarketplaceResponseSchema, pluginOperationSchema,
   pluginsInstalledResponseSchema, type HostMarketplaceQuery, type HostPackagesQuery, type HostPackageStart,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
-import { productIdentity } from '../../home/identity.ts';
 import { readResponseTextBounded, resolveConnectedHostTunnel } from './admission.ts';
 import { isGatewayUpgradeRequest } from './gateway.ts';
 import { getHostById, hostRevision } from './registry.ts';
@@ -96,7 +95,7 @@ function publicSource(source: { kind: string; url?: string | null; path?: string
 }
 
 /** The main cockpit must not offer a remote-supplied link or shell command on the strength of its shape alone. */
-function publicListing({ npm, github, installSource, installCommand }: ReturnType<typeof pluginMarketplaceResponseSchema.parse>['entries'][number]) {
+function publicListing({ npm, github, installSource, installCommand }: ReturnType<typeof pluginMarketplaceResponseSchema.parse>['entries'][number], cli: string) {
   if (npm) {
     const parsed = parsePluginInstallSource(npm.name);
     if (parsed?.kind !== 'npm' || parsed.name !== npm.name || npm.url !== `https://www.npmjs.com/package/${npm.name}`) return false;
@@ -104,7 +103,7 @@ function publicListing({ npm, github, installSource, installCommand }: ReturnTyp
   if (github && (github.url !== `https://github.com/${github.fullName}` || github.fullName.includes('#') || !parsePluginInstallSource(github.url))) return false;
   if (!installSource || !installCommand) return installSource === null && installCommand === null;
   if (installSource !== (npm?.name ?? github?.url)) return false;
-  const command = `${productIdentity().command} plugins install ${installSource}`;
+  const command = `${cli} plugins install ${installSource}`;
   const named = `${command} --name `;
   return installCommand === command || (installCommand.startsWith(named) && pluginIdSchema.safeParse(installCommand.slice(named.length)).success);
 }
@@ -120,7 +119,7 @@ function confirmsStart(operation: ReturnType<typeof publicOperation>, request: H
   return operation.state === 'running' && isDeepStrictEqual(operation.request, request);
 }
 
-export function createPackageRoutes(deps: HostsRouteDeps) {
+export function createPackageRoutes(deps: HostsRouteDeps, cli: string) {
   return createWorkspaceRoutes()
     .use('/hosts/:id/packages/*', async (c, next) => {
       c.header('Cache-Control', 'no-store');
@@ -145,7 +144,7 @@ export function createPackageRoutes(deps: HostsRouteDeps) {
         const reply = await exchange(c, deps, { path: 'marketplace', binding: c.req.valid('query') });
         if (!reply) return c.json(CHANGED, 409);
         const listing = pluginMarketplaceResponseSchema.parse(reply.data);
-        if (!listing.entries.every(publicListing)) return c.json(UNKNOWN, 502);
+        if (!listing.entries.every(entry => publicListing(entry, cli))) return c.json(UNKNOWN, 502);
         return c.json(listing, 200);
       } catch { return c.json(UNKNOWN, 502); }
     })

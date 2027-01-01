@@ -436,7 +436,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
   };
 
   return createWorkspaceRoutes()
-    .route('/', createPackageRoutes(deps))
+    .route('/', createPackageRoutes(deps, productIdentity().command))
     .get('/hosts', (c) => {
       syncHosts('read');
       const isAdmin = hasSettingsAdmin();
