@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onlineManager, useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient, type Query, type UseQueryResult } from '@tanstack/react-query'
 import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
@@ -582,6 +582,16 @@ function newerRepoName(held: RepoName | undefined, next: RepoName): RepoName {
   return Date.parse(next.sync?.syncedAt ?? '') < Date.parse(held?.sync?.syncedAt ?? '') ? held! : next
 }
 
+/**
+ * Parts of one page mount at different times. After a failed read, one that mounts while another shows
+ * the failure shows it too; only a page opened again asks GitHub again by itself.
+ */
+function firstReaderRetries() {
+  const retryOnMount = (query: Query<RepoName>): boolean =>
+    query.observers.every(({ options }) => options.enabled === false || options.retryOnMount === retryOnMount)
+  return retryOnMount
+}
+
 /** What a read says about the name it gave: whether it still holds, or why a person has to ask again. */
 function repoNameState(lookup: UseQueryResult<RepoName>): { failure?: string | undefined; confirmed: boolean } {
   if (lookup.error) return { failure: lookup.error.message, confirmed: false }
@@ -609,12 +619,14 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
     hostScopedKey(target.hostId, queryKeys.githubRepoName(target.base, target.scope))
   const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
   const queryClient = useQueryClient()
+  const [retryOnMount] = useState(firstReaderRetries)
   const lookup = useQuery({
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
     queryKey: nameKey({ base: base ?? '', scope, hostId }),
     queryFn: ({ signal }) => readRepoName({ projectId: scope, hostId }, { refresh: false, signal }),
     retry: false,
+    retryOnMount,
     refetchInterval: githubPoll,
     // Runs for every write to this key, so also for the answer of a Retry.
     structuralSharing: (held, next) => newerRepoName(held as RepoName | undefined, next as RepoName),

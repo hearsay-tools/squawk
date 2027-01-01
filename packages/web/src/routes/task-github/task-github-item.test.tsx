@@ -388,6 +388,26 @@ describe('TaskGithubItemRoute', () => {
         return <output data-testid="second">{JSON.stringify(repoBase)}</output>
       }
 
+      it('stays on screen, with no request, when a part of the page that reads the name mounts after the failure', async () => {
+        const client = await renderUnavailable()
+        fireEvent.click(document.querySelector('[data-slot="run-activity-trigger"]')!)
+        await waitFor(() => expect(document.querySelector('[data-slot="run-activity-popover"]')).not.toBeNull())
+        expect(client.isFetching({ queryKey: ['other', 'github', 'repo-name'] })).toBe(0)
+        expect(nameRequests()).toHaveLength(1)
+        expect(inRoute('[data-slot="task-github-loading"]')).toBeNull()
+        expect(screen.getByText('gh auth token expired')).toBeTruthy()
+      })
+
+      it('is not needed when the page opens again after the failure', async () => {
+        await renderUnavailable()
+        list = () => named('hearsay-tools/squawk')
+        fireEvent.click(screen.getByRole('button', { name: 'Open GitHub issue' }))
+        await waitFor(() => expect(document.querySelector('[data-slot="run-header"]')).toBeNull())
+        fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s PR tab' }))
+        await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+        expect(nameRequests().map((path) => path.includes('refresh=1'))).toEqual([false, false])
+      })
+
       it.each([
         ['an older list still refreshing', { status: 'refreshing', syncedAt: OLD_LIST, pollAfterMs: 60_000 }],
         ['an older list marked stale', { status: 'stale', syncedAt: OLD_LIST, error: 'GitHub did not answer' }],
