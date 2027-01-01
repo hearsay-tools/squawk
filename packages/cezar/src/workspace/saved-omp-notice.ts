@@ -54,12 +54,12 @@ function hasOmpTask(directory: string): boolean {
   return readable(() => {
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      // `instr` leaves out the records that cannot name OMP, so only the others are parsed step by step.
-      const used = guardedJsonSql(`NOT coalesce(json_extract(summary, '$.archived'), 0) AND (
-        :omp IN (json_extract(summary, '$.runner'), json_extract(summary, '$.removedRunner'))
+      // `archived` has an index, so the payloads of archived tasks are not read. `instr` leaves out the
+      // records that cannot name OMP, so only the others are parsed step by step.
+      const used = guardedJsonSql(`:omp IN (json_extract(summary, '$.runner'), json_extract(summary, '$.removedRunner'))
         OR EXISTS (SELECT 1 FROM (SELECT type, value FROM json_each(data, '$.steps') UNION ALL SELECT type, value FROM json_each(data, '$.workflowDef.steps'))
-          WHERE CASE WHEN type = 'object' THEN :omp IN (json_extract(value, '$.backend'), json_extract(value, '$.removedBackend'), json_extract(value, '$.runner')) END))`, 0, ['summary', 'data']);
-      return db.prepare(`SELECT 1 FROM runs WHERE instr(data, :quoted) AND ${used} LIMIT 1`).get({ omp: OMP, quoted: `"${OMP}"` }) !== undefined;
+          WHERE CASE WHEN type = 'object' THEN :omp IN (json_extract(value, '$.backend'), json_extract(value, '$.removedBackend'), json_extract(value, '$.runner')) END)`, 0, ['summary', 'data']);
+      return db.prepare(`SELECT 1 FROM runs WHERE archived = 0 AND instr(data, :quoted) AND ${used} LIMIT 1`).get({ omp: OMP, quoted: `"${OMP}"` }) !== undefined;
     } finally {
       db.close();
     }
