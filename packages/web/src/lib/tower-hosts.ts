@@ -14,8 +14,8 @@ import { towerDecisions } from '@/lib/station-model'
 /**
  * How well the cockpit knows the decisions of a host now:
  * - `live`: connected, and its index is current. Only these decisions count.
- * - `unconfirmed`: connected, and its rows are from before. An answer goes to the host, which
- *   refuses what no longer fits.
+ * - `unconfirmed`: connected, and its rows are from before, or the read of the index failed. An
+ *   answer goes to the host, which refuses what no longer fits.
  * - `loading`: no rows yet, and they are on their way.
  * - `away`: not connected. Its rows are the last known ones and take no answer.
  */
@@ -38,8 +38,9 @@ function phaseOf(state: HostState, { previousState }: HostProjectsEntry, index: 
   return state === 'connecting' && previousState === undefined && !index?.loaded ? 'loading' : 'away'
 }
 
-/** The saved hosts with what Tower knows of each, in the one order of every host list. */
-export function towerHosts(saved: readonly HostProjectsEntry[], index: HostsRunsIndexResponse | undefined): TowerHost[] {
+/** The saved hosts with what Tower knows of each, in the one order of every host list.
+ *  `failed`: the index could not be read, so no rows are on their way. */
+export function towerHosts(saved: readonly HostProjectsEntry[], index: HostsRunsIndexResponse | undefined, failed = false): TowerHost[] {
   const runs = new Map<string, HostRunIndexEntry[]>()
   for (const run of index?.runs ?? []) {
     if (runSignalCategory(run) !== 'needsYou') continue
@@ -50,7 +51,8 @@ export function towerHosts(saved: readonly HostProjectsEntry[], index: HostsRuns
   return orderHosts(saved).map((host) => {
     const entry = index?.hosts.find(({ id }) => id === host.id)
     const state = entry?.state ?? host.state
-    return { id: host.id, label: host.label, state, phase: phaseOf(state, host, entry), runs: runs.get(host.id) ?? [], projects: host.projects }
+    const phase = phaseOf(state, host, entry)
+    return { id: host.id, label: host.label, state, phase: failed && phase === 'loading' ? 'unconfirmed' : phase, runs: runs.get(host.id) ?? [], projects: host.projects }
   })
 }
 
@@ -58,10 +60,10 @@ const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length
 
 /** `towerHosts` with the previous array while nothing in it changed, so the events of tasks that do
  *  not need the user redraw nothing. */
-export function stableTowerHosts(saved: readonly HostProjectsEntry[]): (index: HostsRunsIndexResponse | undefined) => TowerHost[] {
+export function stableTowerHosts(saved: readonly HostProjectsEntry[]): (index: HostsRunsIndexResponse | undefined, failed?: boolean) => TowerHost[] {
   let previous: TowerHost[] | undefined
-  return (index) => {
-    const next = towerHosts(saved, index)
+  return (index, failed) => {
+    const next = towerHosts(saved, index, failed)
     const same = previous?.length === next.length && next.every(({ runs, ...host }, at) => {
       const { runs: before, ...last } = previous![at]!
       return sameItems(runs, before) && sameItems(Object.values(host), Object.values(last))

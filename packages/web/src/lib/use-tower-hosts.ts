@@ -21,12 +21,13 @@ export function useTowerHosts(): TowerHosts {
   const { mainHostsProjects, savedHosts, hasHosts } = useRootHostsDirectory(ofHost)
   const select = useMemo(() => stableTowerHosts(savedHosts), [savedHosts])
   const index = useHostsRunsIndex(hasHosts, select)
-  const hosts = useMemo(() => index.data ?? select(undefined), [index.data, select])
+  const indexFailed = hasHosts && index.isError && !index.data
+  const hosts = useMemo(() => index.data ?? select(undefined, indexFailed), [index.data, indexFailed, select])
   return {
     hosts,
     // The pages of another host share the cache of the saved hosts, but list only their own decisions.
     pending: !ofHost && (awaitingFirstAnswer(mainHostsProjects) || (hasHosts && awaitingFirstAnswer(index))),
-    failed: !ofHost && ((mainHostsProjects.isError && !mainHostsProjects.data) || (hasHosts && index.isError && !index.data)),
+    failed: !ofHost && ((mainHostsProjects.isError && !mainHostsProjects.data) || indexFailed),
     refresh: () => {
       if (mainHostsProjects.isError) void mainHostsProjects.refetch()
       if (hasHosts) void index.refetch()

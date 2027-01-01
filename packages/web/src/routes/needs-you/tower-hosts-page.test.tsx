@@ -205,6 +205,13 @@ it.each(['/hosts/projects', '/hosts/runs-index'])('keeps this server usable and 
   expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
 })
 
+it('does not say that the tasks of a connected host load after their read failed', async () => {
+  mount({ hosts: { lab: {} }, local: [], first: [{ path: '/api/v1/hosts/runs-index', respond: () => jsonResponse({ error: 'broken' }, 500) }] })
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect([heading(), notes()]).toEqual(['Tower is not complete', 'Tasks of lab are not counted: not confirmed.'])
+  expect(screen.queryByText('Loading decisions…')).toBeNull()
+})
+
 it('does not take the answered task of another host for the last task opened here', async () => {
   rememberThread('acme', { id: 't' })
   const done = { ...LOCAL, status: RUN_STATUS.done, finishedAt: at(4), seenAt: at(4) } as typeof LOCAL

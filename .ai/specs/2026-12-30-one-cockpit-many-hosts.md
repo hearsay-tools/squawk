@@ -191,6 +191,7 @@ How a decision of another host is addressed in this delivery:
 | Connected, index current | Live | Yes | On |
 | Connected, index stale (its reader ended; Squawk reads it again) | The last rows, with "not confirmed" | No, until the next full read | On; the host answers, and it refuses an action that no longer fits |
 | First connection, no rows yet | None; "Loading tasks of build-box" | No | – |
+| Connected, and the first read of the task index failed | None; the error with Retry, and "not confirmed" | No | – |
 | Trying again after a loss | The last rows, dimmed, with the time they were true | No | Off, with the reason |
 | Offline, rows loaded before | The same | No | Off, with the reason |
 | Offline since the start of the main server | None; the line names the host | No | – |
