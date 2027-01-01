@@ -276,6 +276,10 @@ async function confirmRemote(version: string) {
   browser.click('[data-slot="plugin-trust"]')
   await clickOperation(browser, remoteOrigin, '[data-action="plugin-change"]')
   expect(panelText('#plugin-operation-status', `Restart Remote Lab (remote-b)`)).toContain(version)
+  // The dialog returns focus after success. The separate installed read then
+  // mounts the pending-release notice above the tabs, moving the click target.
+  browser.waitForFunction(`!document.querySelector('${dialog}')`)
+  panelText(`${panel} > [role="status"]`, 'Restart Remote Lab (remote-b)')
 }
 
 it('reviews and changes only the selected remote home through the direct package handlers', { timeout: 180_000 }, async () => {
@@ -297,6 +301,7 @@ it('reviews and changes only the selected remote home through the direct package
     await clickOperation(browser, remoteOrigin, '[data-slot="plugin-direct-source"] button[type="submit"]')
     await confirmRemote('1.0.0')
     browser.click(`${panel} [role="tab"]:first-child`)
+    panelText(`${panel} [role="tab"][aria-selected="true"]`, 'Installed')
     panelText('[data-plugin="notes"]', 'Version 1.0.0')
     expect(await getJson(local)).toEqual(before)
     publishPackage(root, registry, '1.1.0')
