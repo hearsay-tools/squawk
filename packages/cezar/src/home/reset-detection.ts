@@ -50,11 +50,12 @@ function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | n
 export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Home | string): void {
   if (log.relativePath !== 'config.json') return;
   const reset = log.reset();
-  if (!reset) return;
+  if (!reset || reset.ambiguous) return;
   const removed = log.removalBase(reset);
   if (!removed) return;
   let lost: Buffer | null | undefined;
   try { lost = laterLoss(home, reset, bytes, removed); }
-  catch { return; } // Leave the warning intact when history cannot be checked.
-  if (lost !== null) log.resolveRemoval(bytes, lost);
+  catch { lost = null; } // Unreadable history cannot establish a safe target.
+  if (lost === null) log.setRecord('RESET', { ...reset, ambiguous: true });
+  else log.resolveRemoval(bytes, lost);
 }

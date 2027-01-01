@@ -148,13 +148,14 @@ const policies = {
     function reconcileRemoval(log, bytes, home) {
       if (log.relativePath !== 'config.json') return;
       const reset = log.reset();
-      if (!reset) return;
+      if (!reset || reset.ambiguous) return;
       const removed = log.removalBase(reset);
       if (!removed) return;
       let lost;
       try { lost = laterLoss(home, reset, bytes, removed); }
-      catch { return; }
-      if (lost !== null) log.resolveRemoval(bytes, lost);
+      catch { lost = null; }
+      if (lost === null) log.setRecord('RESET', { ...reset, ambiguous: true });
+      else log.resolveRemoval(bytes, lost);
     }`,
   'home/store.ts': `
     function assertRecoveryIncident(flag, detectedAt) {

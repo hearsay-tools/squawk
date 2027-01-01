@@ -268,7 +268,7 @@ test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the u
     [inputs[3], "from './reset-detection.ts'", "from './other.ts'"],
     [inputs[3], "from './version-log.ts'", "from './other.ts'"],
     [inputs[11], "if (log.relativePath !== 'config.json') return;", ''],
-    [inputs[11], 'if (lost !== null)', 'if (true)'],
+    [inputs[11], 'if (lost === null)', 'if (false)'],
     [inputs[3], 'this.restoreFile(path,', 'this.restoreFile(other,'],
     [inputs[3], 'log.replace(path, bytes);\n      log.clearRecovery', 'log.replace(other, bytes);\n      log.clearRecovery'],
     [inputs[4], "body.file === 'plugins.json'", 'false'],

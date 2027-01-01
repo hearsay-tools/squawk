@@ -10,7 +10,7 @@ const hashSchema = z.string().regex(/^[a-f0-9]{64}$/).nullable();
 const versionSchema = z.object({ hash: hashSchema });
 const acceptedSchema = versionSchema.extend({ empty: z.boolean().optional() });
 const outsideSchema = z.object({ restoreHash: hashSchema, observedHash: hashSchema, detectedAt: z.iso.datetime() });
-const resetSchema = outsideSchema.extend({ pending: z.boolean().optional() });
+const resetSchema = outsideSchema.extend({ pending: z.boolean().optional(), ambiguous: z.boolean().optional() });
 export type OutsideWrite = z.infer<typeof outsideSchema>;
 type Hash = z.infer<typeof hashSchema>;
 export const OUTSIDE_WRITE_ENFORCEMENT = true;
@@ -132,7 +132,7 @@ export class VersionLog {
     } finally { rmSync(stage, { force: true }); }
   }
 
-  reset(): OutsideWrite | undefined {
+  reset(): z.infer<typeof resetSchema> | undefined {
     const record = this.record('RESET');
     if (record === undefined) return;
     const reset = resetSchema.parse(record);
@@ -202,6 +202,9 @@ export class VersionLog {
   }
 
   recoveryBytes(flag: OutsideWrite): Buffer | null {
+    if ('ambiguous' in flag && flag.ambiguous) {
+      throw new Error('No safe automatic restore point. Select a dated backup with --at.');
+    }
     return this.pinnedBytes(flag.restoreHash);
   }
 

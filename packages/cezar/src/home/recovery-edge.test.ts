@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { restoreBackup } from '../workspace/backup-cli.ts';
 import { Home } from './home.ts';
 import { HomeStore } from './store.ts';
 import { registerProject, removeProjectSync } from '../workspace/projects.ts';
@@ -167,13 +168,17 @@ it.each(['repeat removal', 'lost again'])('never restores an accepted daily snap
     log.setRecord('RESET', warning); // Older writer retained the removal warning.
     if (mode === 'repeat removal') expect(store.recovery(path)).toBeUndefined();
     else {
-      expect(store.restoreRecovery(path)).toBe(warning.detectedAt);
-      expect(readFileSync(path)).toEqual(pinned);
+      const live = readFileSync(path);
+      expect(() => store.restoreRecovery(path)).toThrow('--at');
+      expect(readFileSync(path)).toEqual(live);
+      expect(readFileSync(join(log.directory, warning.restoreHash!))).toEqual(pinned);
+      store.acceptRecovery(path);
+      expect(store.recovery(path)).toBeUndefined();
     }
   } finally { vi.useRealTimers(); }
 });
 
-it.each(['lost', 'removed'])('checks a different project retained only in a daily backup: %s', mode => {
+it.each(['lost', 'removed'])('checks a different project retained only in a daily backup: %s', async mode => {
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     vi.setSystemTime(new Date('2026-11-01T10:00:00Z'));
@@ -181,7 +186,7 @@ it.each(['lost', 'removed'])('checks a different project retained only in a dail
     const store = new HomeStore(home);
     const path = home.workspaceConfig;
     const first = { id: 'one', root: '/one' };
-    const second = { id: 'two', root: '/two' };
+    const second = { id: 'two', root: '/two', name: 'two', source: 'local', addedAt: 'then', lastOpenedAt: 'then' };
     Home.seed(home, path, { projects: [first] });
     store.writeJson(path, { projects: [], removedProjects: [first] });
     const log = new VersionLog(home.config, 'config.json');
@@ -194,8 +199,15 @@ it.each(['lost', 'removed'])('checks a different project retained only in a dail
     log.setRecord('RESET', warning); // Upgrade with the first removal warning still present.
     if (mode === 'removed') expect(store.recovery(path)).toBeUndefined();
     else {
-      expect(store.recovery(path)).toMatchObject({ reason: 'reset', restoreHash: warning.restoreHash });
-      expect(log.reset()).toEqual(warning);
+      const live = readFileSync(path);
+      await expect(restoreBackup('config.json', undefined, home)).rejects.toThrow('--at');
+      expect(getHomeRecovery(home).files).toContainEqual(expect.objectContaining({ file: 'config.json', reason: 'reset', canRestore: false }));
+      await expect(restoreHomeRecovery(home, 'config.json', warning.detectedAt)).rejects.toThrow('--at');
+      expect(readFileSync(path)).toEqual(live);
+      expect(log.reset()).toEqual({ ...warning, ambiguous: true });
+      await restoreBackup('config.json', '2026-11-01T23:59:59Z', home);
+      expect(JSON.parse(readFileSync(path, 'utf8')).projects).toMatchObject([{ id: 'two', root: '/two' }]);
+      expect(store.recovery(path)).toBeUndefined();
     }
   } finally { vi.useRealTimers(); }
 });
