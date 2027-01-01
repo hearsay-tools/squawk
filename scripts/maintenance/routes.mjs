@@ -1,4 +1,5 @@
 import { connectedReads, gatewayPolicy, readAdapters } from './gateway.mjs';
+import { directPackages } from './packages.mjs';
 import { surface } from './policy.mjs';
 import { plugins, registersRoute } from './plugins.mjs';
 import { compare, matches, name, parseSource, property, resolveAlias, same } from './source.mjs';
@@ -85,6 +86,7 @@ export { gatewayPolicy };
 
 const retry = 'POST /hosts/:id/retry';
 const hostRules = {
+  'ROUTE / createPackageRoutes': [],
   'POST /hosts': ['requireSettingsAdmin'], 'PATCH /hosts/:id': ['requireSettingsAdmin'],
   'DELETE /hosts/:id': ['requireSettingsAdmin'], [retry]: ['requireSettingsAdmin'],
 };
@@ -96,6 +98,9 @@ export function hostPolicy(source, entries) {
       if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
       return next();
     }`)) errors.push('hosts: invalid requireSettingsAdmin');
+  const mount = entries.find(e => e.key === 'ROUTE / createPackageRoutes');
+  if (source.imports.get('createPackageRoutes')?.from !== './package-routes.ts' || mount?.handlers.length !== 1 ||
+    !matches(mount.handlers[0], 'createPackageRoutes(deps, productIdentity().command)')) errors.push('hosts: invalid package mount');
   const again = entries.find(e => e.key === retry);
   const statements = again?.handlers.at(-1)?.body?.body?.[1]?.block?.body;
   const recheck = parseSource('policy.ts', `async function check() {
@@ -122,6 +127,11 @@ export function packagePolicy(server, source) {
       !matches(guard?.node, `app.use(path, async (c, next) => settingsAdmin() ? next() : c.json({ error: DISABLED }, 409))`)) {
     errors.push('plugins: missing settingsAdmin on operations');
   }
+  if (!matches(factory[0]?.node, `createPluginMarketplaceRoutes({
+    discovery: pluginDiscovery, management: pluginManagement,
+    identity: () => ({ generation: serverGeneration, version, port: deps.squawkPort?.(), installId: readInstallMarker(deps.home.root)?.installId }),
+    settingsAdmin: () => capabilities().settingsAdmin, localHandoff: () => capabilities().localHandoff,
+  })`)) errors.push('plugins: invalid package identity or grant');
   return errors;
 }
 
@@ -166,6 +176,7 @@ export function routes(sources) {
   }
   for (const file of [...Object.keys(surface), ...readAdapters, 'features/hosts/gateway.ts']) if (!files.has(file)) errors.push(`missing ${file}`);
   if (errors.length) throw new Error(errors.join('\n'));
+  directPackages(files);
   errors.push(...packagePolicy(files.get('server/server.ts'), files.get('server/plugin-marketplace-routes.ts')));
   if (errors.length) throw new Error(errors.join('\n'));
   return { summary: `${count} router entries, ${plugins(files).length} plugin registrations, gateway checked`, missing: [] };

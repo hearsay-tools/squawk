@@ -7,6 +7,7 @@ import { parseSource } from './maintenance/source.mjs';
 import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, routePolicy } from './maintenance/routes.mjs';
 import { connectedReads } from './maintenance/gateway.mjs';
 import { checkMounts, describe, registersRoute } from './maintenance/plugins.mjs';
+import { directPackages, packageWriters, writerFiles } from './maintenance/packages.mjs';
 import { sites } from './maintenance/sites.mjs';
 import { recoveryDispatch } from './maintenance/recovery.mjs';
 import { admissionSites, reviewSites } from './maintenance/admission.mjs';
@@ -79,6 +80,75 @@ test('operations need a real admin guard on the mounted package paths', () => {
   }
 });
 
+function packageFixtures(inputs, checkPolicy, changes) {
+  const files = new Map(inputs.map(file => [file, source(production(file), file)]));
+  checkPolicy(files);
+  for (const [file, before, after] of changes) {
+    const text = production(file);
+    const changed = text.replace(before, after);
+    assert.notEqual(changed, text, before);
+    const fixture = new Map(files).set(file, source(changed, file));
+    assert.throws(() => checkPolicy(fixture), /package policy/, before);
+  }
+}
+
+test('direct package routes bind grants and the verified process on both sides of dispatch', () => {
+  const main = 'features/hosts/package-routes.ts';
+  const tunnel = 'features/hosts/admission.ts';
+  const target = 'server/plugin-marketplace-routes.ts';
+  const parsed = source(production(main), main);
+  assert.deepEqual(routePolicy(parsed, registrations(parsed)), []);
+  for (const suffix of ['installed', 'marketplace', 'operations/current', 'operations']) {
+    const path = '${ROOT}/' + suffix + '`';
+    const changed = source(production(main).replace(path, '${ROOT}/other`'), main);
+    assert.match(routePolicy(changed, registrations(changed)).join(), /unreviewed/);
+  }
+  packageFixtures([main, tunnel, target], directPackages, [
+    [main, '!deps.capabilities().settingsAdmin', 'false'],
+    [main, 'hostRevision(host) !== binding.revision', 'false'],
+    [main, 'live.connectionId !== binding.connectionId', 'false'],
+    [main, 'live.remoteInstallId !== host.installId', 'false'],
+    [main, 'if (!sameConnection(first, check()))', 'if (false)'],
+    [main, '!proof?.target.settingsAdmin', 'false'],
+    [main, '/api/v1/plugins/', '/api/v1/hosts/'],
+    [main, "redirect: 'error'", "redirect: 'follow'"],
+    [main, "path: 'operations/current', binding: c.req.valid('query')", "path: 'operations', binding: c.req.valid('query')"],
+    [tunnel, 'trackedFingerprint !== hostEntryFingerprint(entry)', 'false'],
+    [target, 'live.installId === parsed.data.installId', 'true'],
+    [target, 'before.value !== proof(c)?.value', 'false'],
+    [target, 'live.generation !== body.generation', 'false'],
+    [target, 'if (!settingsAdmin())', 'if (false)'],
+  ]);
+});
+
+test('entry-bound inspection can use the writer lock only for a temporary review, never activation', () => {
+  const [cli, installer, inspect, staging, command] = writerFiles;
+  const lock = 'withPluginsLock(context, inspect)';
+  assert.deepEqual(reviewFile('package', inspect, production(inspect)).missing, [`package:${inspect}:inspectUpdate:withPluginsLock`]);
+  packageFixtures(writerFiles, packageWriters, [
+    [command, "'inspect', '--update'", "'update', '--update'"],
+    [command, "'--expect-digest', digest", "'--expect-digest', other"],
+    [command, '...expected(request.expectEntry)', '...[]'],
+    [cli, 'inspectUpdate(args.target!, context, args.expectEntry)', 'inspectUpdate(args.target!, context)'],
+    [cli, 'removePlugin(args.target!, context, args.expectEntry)', 'removePlugin(args.target!, context)'],
+    [inspect, lock, 'withPluginsLock(context, mutate)'],
+    [inspect, '() => inspectInstalled', '() => replaceInstalled'],
+    [inspect, 'const previous = installed();', 'commitManifest(context.home, mutate); const previous = installed();'],
+    [inspect, 'buildCandidate({ ...context, run }, request, stage)', 'buildCandidate(context, request, context.home.installedPlugins)'],
+    [inspect, 'join(tmpdir(),', 'join(context.home.data,'],
+    [inspect, 'rmSync(stage,', 'rmSync(context.home.installedPlugins,'],
+    [inspect, "from './installer.ts'", "from './other.ts'"],
+    [staging, "join(stage, 'package')", "join(options.store, 'package')"],
+    [installer, 'return { stage, root, manifest, source, digest };', 'activateRelease(); return { stage, root, manifest, source, digest };'],
+    [installer, 'const state = inspectInstalledRelease', 'prunePluginReleases(home); const state = inspectInstalledRelease'],
+    [installer, 'store.transaction(() =>', 'other.transaction(() =>'],
+    [installer, 'change(readManifestForMutation(home))', 'change(previous)'],
+    [installer, '}, [home.pluginsManifest]);', '}, []);'],
+    [installer, "'remove', pluginEntryRevision(previous)", "'remove', undefined"],
+    [installer, "'update', options.expectEntry", "'update', undefined"],
+  ]);
+});
+
 test('plugin mounts pair each scope and method branch with the exact receiving router', () => {
   const server = source(production('server/server.ts'));
   const text = production('server/plugin-http-routes.ts');
@@ -113,6 +183,7 @@ test('gateway rules reject both weakened predicates and a new early forward even
     text.replace("method: 'GET',", "method: 'POST',"),
     text.replace('if (isPluginRoutePath(', 'if (false && isPluginRoutePath('),
     text.replace("normalizedDecoded[1] !== 'api'", 'false'),
+    text.replace('packages(?:', 'other(?:'),
     text.replace('return /^plugins', 'return /^other'),
     text.replace('if (isCockpitAssetPath', 'if (request.method === "POST") return forwardOverLoopback(request, 42, target.upstreamPath, {}); if (isCockpitAssetPath'),
   ]) assert.match(inspect(code).join(), /gateway/);
@@ -218,7 +289,7 @@ test('a second manifest write and an out-of-lock activation each fail independen
   const text = production(file);
   const inspect = code => reviewFile('package', file, code);
   assert.equal(inspect(text).missing.length, 3);
-  const write = 'new HomeStore(home).writeJson(home.pluginsManifest, next);';
+  const write = 'store.writeJson(home.pluginsManifest, next);';
   for (const broken of [text.replace(write, write + write), `${text}\nactivateRelease(context, id, candidate);`,
     `${text}\nconst path = home.pluginsManifest; writeFileSync(path, data);`,
     text.replace('return withPluginsLock(context, async () => {', 'return asyncRun(context, async () => {')]) {

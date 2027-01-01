@@ -100,6 +100,8 @@ function isCockpitAssetPath() {
   return root === 'cockpit' && (kind === 'screens' || kind === 'components');
 }
 function isNestedGatewayPath() {
+  const path = comparedApiSegments(normalizedPath).join('/').replaceAll('\\\\', '/');
+  if (/^hosts\\/+[^/]+\\/+packages(?:\\/|$)/.test(path)) return true;
   let resolvedPath;
   try { resolvedPath = new URL(\`http://127.0.0.1\${normalizedPath}\`).pathname; } catch { return false; }
   const segments = resolvedPath.split('/').map(tryDecodeSegment);

@@ -72,8 +72,18 @@ export const surface = {
       'POST /tasks',
     ],
   },
+  'features/hosts/package-routes.ts': {
+    createPackageRoutes: [
+      'USE /hosts/:id/packages/*',
+      'GET /hosts/:id/packages/installed',
+      'GET /hosts/:id/packages/marketplace',
+      'GET /hosts/:id/packages/operations/current',
+      'POST /hosts/:id/packages/operations',
+    ],
+  },
   'features/hosts/routes.ts': {
     createHostsRoutes: [
+      'ROUTE / createPackageRoutes',
       'GET /hosts',
       'GET /hosts/projects',
       'GET /hosts/signals',
