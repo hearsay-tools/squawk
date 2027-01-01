@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { BAR_NEW_TASK, waitForBar } from './desktop-bar.testkit'
+import { PANEL_PROMPT, waitForPanelPrompt } from './new-task-panel.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pathShown, urlShown } from './route-shown'
@@ -17,6 +19,7 @@ let mainOrigin: string
 let remoteOrigin: string
 let mainProjectId: string
 let remoteProjectId: string
+let reportsId: string
 let browser: AgentBrowser
 
 function addOriginRemote(dir: string, url: string): void {
@@ -26,6 +29,17 @@ function addOriginRemote(dir: string, url: string): void {
     GIT_CONFIG_NOSYSTEM: '1',
   }
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', url], { env })
+}
+
+async function registerProject(dir: string) {
+  const registerRemote = await fetch(`${remoteOrigin}/api/v1/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ root: dir }),
+  })
+  const registerRemoteText = await registerRemote.text()
+  expect(registerRemote.status, registerRemoteText).toBe(200)
+  return (JSON.parse(registerRemoteText) as { project: { id: string } }).project.id
 }
 
 beforeAll(async () => {
@@ -53,14 +67,12 @@ beforeAll(async () => {
   remoteOrigin = await waitForFixtureServer(remoteServer)
   const remotePort = Number(new URL(remoteOrigin).port)
 
-  const registerRemote = await fetch(`${remoteOrigin}/api/v1/projects`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ root: remoteRepo }),
-  })
-  const registerRemoteText = await registerRemote.text()
-  expect(registerRemote.status, registerRemoteText).toBe(200)
-  remoteProjectId = (JSON.parse(registerRemoteText) as { project: { id: string } }).project.id
+  remoteProjectId = await registerProject(remoteRepo)
+  const reports = join(remoteEnv.HOME!, 'projects', 'reports')
+  mkdirSync(reports)
+  initFixtureGitRepo(reports, 'Reports')
+  addOriginRemote(reports, 'https://gitlab.example.com/acme/reports.git')
+  reportsId = await registerProject(reports)
 
   const remoteIdentity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
   writeFileSync(fakeSshConfigPath, JSON.stringify({
@@ -106,7 +118,7 @@ beforeAll(async () => {
   browser.setViewport(1440, 900)
 }, 120_000)
 
-// Both tests share one browser profile, and the composer keeps drafts in browser storage per
+// The tests share one browser profile, and the composer keeps drafts in browser storage per
 // host and project. Clear them on a page without the composer, so no mounted composer writes
 // its draft back, and every test starts with empty root and host drafts in any order.
 beforeEach(() => {
@@ -203,6 +215,28 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
       return t && !t.disabled ? t.value : null;
     })()`)
     expect(rootValue).toBe('')
+  }, 120_000)
+
+  it('opens a remote-only project from the panel and starts the task on that server alone', async () => {
+    const draft = 'mock:cezar-done — check reports'
+    browser.goto(`${mainOrigin}/p/${mainProjectId}/needs-you`)
+    waitForBar(browser)
+    browser.click(BAR_NEW_TASK)
+    waitForPanelPrompt(browser)
+    browser.fill(PANEL_PROMPT, draft)
+    browser.click('[data-slot="project-pill"]')
+    const option = `[data-slot="project-option"][data-project-id="${reportsId}"]`
+    expect(browser.waitForValue(`document.querySelector('${option}')?.textContent`)).toContain('Remote Lab')
+    browser.click(option)
+    urlShown(browser, `/h/remote-b/p/${reportsId}/new`)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="composer"] textarea')?.value || null`)).toBe(draft)
+    browser.waitForFunction(`document.querySelector('[aria-label="Start task"]')?.disabled === false`)
+    browser.click('[aria-label="Start task"]')
+    const path = pathShown(browser, value => value.startsWith(`/h/remote-b/p/${reportsId}/tasks/`))
+    const id = path.split('/').pop()
+    const remote = await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${reportsId}/runs`)
+    expect(remote.map(run => run.id)).toContain(id)
+    expect(await getJson<unknown[]>(`${mainOrigin}/api/v1/p/${mainProjectId}/runs`)).toEqual([])
   }, 120_000)
 
   it('shows the arrival dialog on the host when a host draft exists, returns to root on Cancel, and merges on Append', async () => {
