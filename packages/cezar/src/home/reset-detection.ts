@@ -29,7 +29,7 @@ function laterLoss(home: Home | string, since: string, current: Buffer | null): 
   let previous: Buffer | undefined;
   for (const entry of [...history.reverse(), null]) {
     const next = entry ? readFileSync(entry.path) : current;
-    if (previous && next && registryCount('config.json', next) === 0 && !removedLastProject(previous, next)) return previous;
+    if (previous && next && registryCount('config.json', next) === 0 && !removedLastProject(previous, next, 'rotations')) return previous;
     previous = next && (registryCount('config.json', next) ?? 0) > 0 ? next : undefined;
   }
 }

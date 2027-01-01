@@ -86,7 +86,7 @@ it('recognizes a saved last removal but not a later loss with the same removal h
   expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
 });
 
-it('recovers the later loss when an older writer kept the original removal warning', () => {
+it.each(['inspect', 'direct restore', 'pruned removals'])('checks later writes behind an old removal warning: %s', mode => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);
   const project = { id: 'one', root: '/one' };
@@ -99,9 +99,15 @@ it('recovers the later loss when an older writer kept the original removal warni
   log.flagReset(previous, readFileSync(home.workspaceConfig));
   const original = log.record('RESET');
   store.writeJson(home.workspaceConfig, later);
-  store.writeJson(home.workspaceConfig, empty);
+  // Model retained daily snapshots with two intervening removals and no intermediate rotation.
+  const pruned = { projects: [], removedProjects: [project, ...later.projects, { id: 'three', root: '/three' }] };
+  store.writeJson(home.workspaceConfig, mode === 'pruned removals' ? pruned : empty);
   log.setRecord('RESET', original); // Old writers retained this first warning throughout.
-  expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
+  if (mode === 'pruned removals') {
+    expect(store.recovery(home.workspaceConfig)).toBeUndefined();
+    return;
+  }
+  if (mode === 'inspect') expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
   store.restoreRecovery(home.workspaceConfig);
   expect(JSON.parse(readFileSync(home.workspaceConfig, 'utf8'))).toEqual(later);
 });

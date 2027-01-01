@@ -239,7 +239,9 @@ export class HomeStore {
     this.assertBoundary([path], true);
     return this.transaction(() => {
       const log = this.journal(path);
-      const outside = log.inspect(readBytes(path));
+      const bytes = readBytes(path);
+      const outside = log.inspect(bytes);
+      if (!outside) reconcileRemoval(log, bytes, this.home);
       const reset = log.reset();
       const flag = outside ?? reset;
       if (!flag) return;
@@ -255,7 +257,10 @@ export class HomeStore {
     this.assertBoundary([path]);
     this.transaction(() => {
       const log = this.journal(path);
-      const flag = log.inspect(readBytes(path)) ?? log.reset();
+      const bytes = readBytes(path);
+      const outside = log.inspect(bytes);
+      if (!outside) reconcileRemoval(log, bytes, this.home);
+      const flag = outside ?? log.reset();
       if (!flag) return;
       assertRecoveryIncident(flag, detectedAt);
       this.acceptOutsideWrite(path);
