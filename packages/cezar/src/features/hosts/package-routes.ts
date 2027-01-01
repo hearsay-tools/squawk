@@ -99,6 +99,10 @@ function publicOperation(data: unknown) {
   return operation;
 }
 
+function confirmsStart(operation: ReturnType<typeof publicOperation>, request: HostPackageStart['request']): boolean {
+  return operation.state === 'running' && isDeepStrictEqual(operation.request, request);
+}
+
 export function createPackageRoutes(deps: HostsRouteDeps) {
   return createWorkspaceRoutes()
     .use('/hosts/:id/packages/*', async (c, next) => {
@@ -138,7 +142,7 @@ export function createPackageRoutes(deps: HostsRouteDeps) {
         const reply = await exchange(c, deps, { path: 'operations', binding: c.req.valid('json') });
         if (!reply) return c.json(CHANGED, 409);
         const operation = publicOperation(reply.data);
-        if (operation.state !== 'running' || !isDeepStrictEqual(operation.request, c.req.valid('json').request)) return c.json(UNKNOWN, 502);
+        if (!confirmsStart(operation, c.req.valid('json').request)) return c.json(UNKNOWN, 502);
         return c.json(operation, 202);
       } catch { return c.json(UNKNOWN, 502); }
     });
