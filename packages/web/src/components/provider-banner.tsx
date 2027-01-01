@@ -42,8 +42,6 @@ export function ProviderBanner({
     return null
   }
 
-  if (normalized.providers.length > 0 && normalized.providers.every(row => !row.enabled)) return null
-
   const incidents = visibleProviderAuthIncidents(normalized, dismissals, runners)
   if (incidents.length > 0) {
     return (
@@ -75,7 +73,7 @@ export function ProviderBanner({
     )
   }
 
-  if (error) return null
+  if (error || normalized.providers.every(row => !row.enabled)) return null
   const usable = normalized.providers.some(
     (row) => row.enabled && runnerSignedIn(row, accounts),
   )

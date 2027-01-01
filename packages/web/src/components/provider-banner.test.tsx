@@ -164,17 +164,18 @@ describe('ProviderBanner', () => {
     expect(screen.getByRole('alert').textContent).toContain('Claude Code')
   })
 
-  it('keeps the runtime alert settings link scoped to the active project', () => {
+  it('keeps unresolved incidents dismissible and links to global settings even when all providers are disabled', () => {
     renderBanner({
       status: {
         providers: [
-          { provider: 'claude', status: 'disconnected', enabled: true, authFailureId: 'claude-1' },
-          { provider: 'codex', status: 'connected', enabled: true },
-          { provider: 'opencode', status: 'not-installed', enabled: true },
+          { provider: 'claude', status: 'disconnected', enabled: false, authFailureId: 'claude-1' },
+          { provider: 'codex', status: 'connected', enabled: false },
+          { provider: 'opencode', status: 'not-installed', enabled: false },
         ],
       },
     })
 
+    expect(screen.getByRole('button', { name: 'Dismiss provider authentication alert' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open agent settings' }).getAttribute('href')).toBe(
       '/settings/global/agents',
     )
