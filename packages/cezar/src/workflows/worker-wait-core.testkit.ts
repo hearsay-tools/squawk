@@ -281,12 +281,12 @@ function watchSessionStart() {
   return { of, stop };
 }
 
-async function startParent(task: string, runner: string, permissions: WorkerOperation[]) {
+async function startParent(task: string, runner: string, permissions: WorkerOperation[], worktree?: boolean) {
   checkpoint('parent-start');
   const start = watchSessionStart();
   let run: ReturnType<RunManager['startRun']>;
   try {
-    run = manager.startRun(QUICK_TASK_WORKFLOW, { task, runner });
+    run = manager.startRun(QUICK_TASK_WORKFLOW, { task, runner, ...(worktree === undefined ? {} : { worktree }) });
     store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions, receipts: [] } }]);
   } catch (error) { start.stop(); throw error; }
   await start.of(run.id);
@@ -305,9 +305,10 @@ export function parent(task = 'mock:hold', runner: string = 'claude') {
 }
 
 /** A service-ready root with exactly the test's permissions, scoped callers and automatic cleanup.
+ *  `worktree: false` runs it in the scratch repository itself, for a test that reads no parent worktree.
  *  A restart needs a new registration for its new store/manager, not this old service. */
-export async function delegatingParent(options: { permissions: WorkerOperation[]; task?: string; runner?: string }) {
-  const p = await startParent(options.task ?? 'mock:hold', options.runner ?? 'claude', [...options.permissions]);
+export async function delegatingParent(options: { permissions: WorkerOperation[]; task?: string; runner?: string; worktree?: boolean }) {
+  const p = await startParent(options.task ?? 'mock:hold', options.runner ?? 'claude', [...options.permissions], options.worktree);
   const service = new TaskSessionClient();
   const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
   const credentials = new CredentialRegistry();
@@ -372,6 +373,18 @@ function runFiles(suffix: string): Map<string, string> {
 export function eventCheckpoint(): Map<string, string> {
   store.persistence.flush();
   return runFiles('.ndjson');
+}
+/** `eventCheckpoint` with each run's transcript index (`<id>.facts.json`) exactly as it is on disk: what a
+ * crash at this moment leaves. The index can be older than its log; recovery then reads the rest of the log. */
+export function crashCheckpoint(): Map<string, string> {
+  return new Map([...eventCheckpoint(), ...runFiles('.facts.json')]);
+}
+/** `crashCheckpoint` after the store wrote each index up to the end of its log, as its close does. Recovery
+ * then uses the index at once. With `eventCheckpoint` alone, the log meets the newer index that `restart`'s
+ * stop wrote, and each recovery rebuilds it in a new worker thread. */
+export function stopCheckpoint(): Map<string, string> {
+  store.transcriptFacts.index.flush();
+  return crashCheckpoint();
 }
 /** Stop everything and recover in a fresh store, as after `serve` stopped. The stop cancels every run;
  * `restart` then puts back:
