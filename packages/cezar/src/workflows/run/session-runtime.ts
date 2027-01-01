@@ -1,3 +1,4 @@
+import { dispatchPermit, awaitDispatch } from '../../core/maintenance-admission.ts';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
@@ -384,26 +385,30 @@ export class SessionRuntime {
     state.liveSession.selectStep(step.id);
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'reset-step', session: state.liveSession.session });
     beginUsageInvocation(this.context.store, runId, state, step.id);
-    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, stepProfile.env, stepBackend);
-    const { launchParts, ciTools, scope } = launch;
-    // Revalidate after provisioning, then let execute settle cancellation or
-    // requeue a Finish-held step through its existing no-session paths.
-    if (launch.stale) {
-      if (this.isWorkerStopped(runId)) state.liveSession.cancel();
-      state.liveSession.clearStep();
-      return null;
-    }
-    // The step fails before anything spawns, like a refused model (hearsay-tools/cezarion#2397).
-    if (launch.refusal !== undefined) return launch.refusal;
-    this.recordAgentsLogin(runId, launchParts.agentsLogin);
-    this.prepareDeliveryState(state, runner);
-    const launchOpening = sessionEvents.launchOpening(this.context, runId, state, step.id, { body: opening.userPrompt, ciTools, brief: launch.brief });
-    const session = this.startStepSession(runId, state, runner, atStepOpen.sessionPayload(step, {
-      sessionId, images, opening: launchOpening, skill, extraSystemPrompt,
-      toolGrant, profile: stepProfile, model, launchParts, ciTools, scope,
-    }), onEvent, turn, sink);
-    if (typeof session === 'string') return session;
-    return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
+    const permit = dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed);
+    if (!permit) return null;
+    try {
+      const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, stepProfile.env, stepBackend);
+      const { launchParts, ciTools, scope } = launch;
+      // Revalidate after provisioning, then let execute settle cancellation or
+      // requeue a Finish-held step through its existing no-session paths.
+      if (launch.stale) {
+        if (this.isWorkerStopped(runId)) state.liveSession.cancel();
+        state.liveSession.clearStep();
+        return null;
+      }
+      // The step fails before anything spawns, like a refused model (hearsay-tools/cezarion#2397).
+      if (launch.refusal !== undefined) return launch.refusal;
+      this.recordAgentsLogin(runId, launchParts.agentsLogin);
+      this.prepareDeliveryState(state, runner);
+      const launchOpening = sessionEvents.launchOpening(this.context, runId, state, step.id, { body: opening.userPrompt, ciTools, brief: launch.brief });
+      const session = this.startStepSession(runId, state, runner, atStepOpen.sessionPayload(step, {
+        sessionId, images, opening: launchOpening, skill, extraSystemPrompt,
+        toolGrant, profile: stepProfile, model, launchParts, ciTools, scope,
+      }), onEvent, turn, sink);
+      if (typeof session === 'string') return session;
+      return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
+    } finally { permit.release(); }
   }
 
   /** The login of the last launch that passed its checks. Later settings do not change it. It is saved
@@ -1006,28 +1011,32 @@ export class SessionRuntime {
     // The transcript retains the user's text. Only the runner receives the native trigger.
     state.liveSession.recordSessionError(undefined);
     if (this.isWorkerStopped(runId)) { state.liveSession.cancel(); throw new Error('Worker stopped before launch'); }
-    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend, { resume: sessionId !== undefined, message: opening.shown });
-    const { launchParts, ciTools, scope } = launch;
-    // Stop/Finish can arrive while the local tool controller is starting.
-    if (launch.stale) {
-      this.settleStaleContinuationLaunch(runId, stepId, state, { stepId, sessionId, backend, prompt: resolvedPrompt, images });
-      return;
-    }
-    // hearsay-tools/cezarion#2397, ADR 0090: the launch was refused, so nothing spawns. The failure takes
-    // the session-failure path: a run that holds wakes parks and retries them with the wake-delivery
-    // backoff; any other run fails with the message.
-    if (launch.refusal !== undefined) {
-      this.peers.inputDelivery.clearOpeningWake(state);
-      this.peers.runFinish.settleFailedContinuation(runId, state, stepId, sink, turn, new Error(launch.refusal));
-      await this.releaseContinuationSession(runId, state, undefined, undefined, {});
-      return;
-    }
-    this.recordAgentsLogin(runId, launchParts.agentsLogin);
-    this.prepareDeliveryState(state, runner);
-    const session = this.startContinuationSession(runId, state, runner, {
-      stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, scope, brief: launch.brief,
-    }, onEvent, turn, sink);
-    return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
+    const permit = dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed);
+    if (!permit) return;
+    try {
+      const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend, { resume: sessionId !== undefined, message: opening.shown });
+      const { launchParts, ciTools, scope } = launch;
+      // Stop/Finish can arrive while the local tool controller is starting.
+      if (launch.stale) {
+        this.settleStaleContinuationLaunch(runId, stepId, state, { stepId, sessionId, backend, prompt: resolvedPrompt, images });
+        return;
+      }
+      // hearsay-tools/cezarion#2397, ADR 0090: the launch was refused, so nothing spawns. The failure takes
+      // the session-failure path: a run that holds wakes parks and retries them with the wake-delivery
+      // backoff; any other run fails with the message.
+      if (launch.refusal !== undefined) {
+        this.peers.inputDelivery.clearOpeningWake(state);
+        this.peers.runFinish.settleFailedContinuation(runId, state, stepId, sink, turn, new Error(launch.refusal));
+        await this.releaseContinuationSession(runId, state, undefined, undefined, {});
+        return;
+      }
+      this.recordAgentsLogin(runId, launchParts.agentsLogin);
+      this.prepareDeliveryState(state, runner);
+      const session = this.startContinuationSession(runId, state, runner, {
+        stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, scope, brief: launch.brief,
+      }, onEvent, turn, sink);
+      return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
+    } finally { permit.release(); }
   }
 
   private async prepareContinuationLaunch(

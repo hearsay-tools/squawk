@@ -1,3 +1,4 @@
+import { beginArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
@@ -336,7 +337,10 @@ export class RunManager {
    * `cez automation` reaches the cockpit without probing ports. A headless `cez run` never
    * sets it, so it is also the "a cockpit is attached" signal for the automations gate.
    */
-  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void { this.#modules.launchSettings.setCockpitAddress(address); }
+  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void {
+    setAdmissionPort(this.#store, address?.origin);
+    this.#modules.launchSettings.setCockpitAddress(address);
+  }
   cockpitAddress(): { origin: string; projectId: string } | undefined { return this.#modules.launchSettings.cockpitAddress(); }
 
   /**
@@ -696,7 +700,16 @@ export class RunManager {
       return { ok: false, error: this.#store.getRun(runId) ? this.#store.claims.writeRefusal(runId) ?? RUN_IN_USE_ELSEWHERE : 'not found' };
     }
     try {
-      return this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation);
+      const arrival = beginArrival(this.#context);
+      try {
+        const priorLive = !!record && isLiveRecord(record);
+        const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed);
+        if (result.ok) {
+          this.#store.persistence.commitIndex(new Map());
+          arrival.accepted(runId, priorLive);
+        }
+        return result;
+      } finally { arrival.release(); }
     } finally {
       this.#store.runPins.unpin(runId, 'continue');
     }

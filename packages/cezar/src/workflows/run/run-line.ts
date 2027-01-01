@@ -1,3 +1,4 @@
+import { confirmArrival, dispatchPermit, retryMaintenance } from '../../core/maintenance-admission.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 
 import { atTaskHead } from './launch-read-resolver.ts';
@@ -294,13 +295,19 @@ export class RunLine {
       at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
       claim: () => {
         if (this.host.workerExecutionStopped(candidate)) { if (!this.host.cancel(candidate)) defer(); return; }
-        if (!this.checkpointQueuedWorker(candidate, next)) return;
-        const runId = this.queue.splice(next, 1)[0];
-        if (!runId) return;
-        const result = this.host.admitQueuedWaitWake(runId);
-        if (result === 'deferred') defer();
-        if (result === 'handled') this.arrivals.delete(runId);
-        if (result === 'none') this.launchQueuedRun(runId, forced);
+        try { confirmArrival(this.context.store, candidate); }
+        catch { defer(); this.waitForMaintenance(); return; }
+        const permit = dispatchPermit(this.context, candidate);
+        if (!permit) { defer(); this.waitForMaintenance(); return; }
+        try {
+          if (!this.checkpointQueuedWorker(candidate, next)) return;
+          const runId = this.queue.splice(next, 1)[0];
+          if (!runId) return;
+          const result = this.host.admitQueuedWaitWake(runId);
+          if (result === 'deferred') defer();
+          if (result === 'handled') this.arrivals.delete(runId);
+          if (result === 'none') this.launchQueuedRun(runId, forced);
+        } finally { permit.release(); }
       },
     };
   }
@@ -476,7 +483,19 @@ export class RunLine {
     this.continuationArrival.delete(id);
     this.waiting.delete(id); this.monitoring.delete(id); this.waitWakeAdmitted.delete(id); this.removeWake(id);
   }
+  private retry?: (() => void) | undefined;
+
+  // Only blocked lines poll. Reopening may happen in another process; the ordinary pump
+  // rechecks cancellation, caps, ordering and the worker claim on every retry.
+  private waitForMaintenance(): void {
+    this.retry ??= retryMaintenance(() => {
+      this.retry = undefined;
+      void this.pump();
+    });
+  }
+
   dispose(): void {
+    this.retry?.();
     this.arrivals.clear();
     this.continuationArrival.clear();
     this.rootWaiters.clear(); this.waiting.clear(); this.starting.clear(); this.queue.length = 0;

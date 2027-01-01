@@ -262,3 +262,19 @@ export const sites = {
     'queueSessionlessWaitWake:this.facade.continueRun',
   ],
 };
+
+// The 1A ledger tracks the real edges until 2A. These additional checks prove the
+// guards on those same edges today, without granting an exception to the inventory.
+export const taskGuards = [
+  ['headless-run.ts', 'runHeadless', 'beginArrival({ home, store: {} })', ['deps.initWorkspace', 'manager.startRun']],
+  ['server/start-run-options.ts', 'startOperatorRun', 'beginArrival({ home: deps.home, store: project.store })', ['resolveStartWorkflow', 'launchRun']],
+  ['server/task-actor-spawn.ts', 'startSupervisedTask', 'beginArrival(project)', ['serializedSpawn', 'resolveTaskWorkflow', 'commitSupervisedRun']],
+  ['server/task-actor-spawn.ts', 'commitSupervisedRun', 'beginArrival(project)', ['project.store.createOwnedRun', 'arrival.accepted', 'project.manager.enqueueOwnedRun']],
+  ['workflows/run.ts', 'continueRun', 'beginArrival(this.#context)', ['this.#modules.continuationAcceptance.admitContinuation', 'this.#store.persistence.commitIndex', 'arrival.accepted']],
+  ['workflows/run/run-control.ts', 'startRun', 'beginArrival(this.context)', ['this.context.store.createRun', 'checkpointArrival', 'arrival.accepted', 'this.context.store.persistence.commitIndex', 'this.peers.line.enqueueJob']],
+  ['workflows/run/run-line.ts', 'offer', 'dispatchPermit(this.context, candidate)', ['this.checkpointQueuedWorker', 'this.queue.splice', 'this.host.admitQueuedWaitWake', 'this.launchQueuedRun'], '{ defer(); this.waitForMaintenance(); return; }'],
+  ['workflows/run/wake-admission.ts', 'queueWaitWake', 'dispatchPermit(this.context)', ['this.deliverAdmittedWake', 'this.peers.line.admitWake', 'this.deliverAdmittedWake'], 'return;'],
+  ['workflows/run/step-loop.ts', 'runWorkflowSteps', 'dispatchPermit(this.context) ?? await awaitDispatch(this.context, () => state.liveSession.cancelled || this.context.disposed() || workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)))', ['definition.execute'], 'break;'],
+  ['workflows/run/session-runtime.ts', 'runAgentStep', 'dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed)', ['sessionEvents.launchPreamble', 'this.startStepSession'], 'return null;'],
+  ['workflows/run/session-runtime.ts', 'launchContinuation', 'dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed)', ['sessionEvents.launchPreamble', 'this.startContinuationSession'], 'return;'],
+];

@@ -1,3 +1,4 @@
+import { beginArrival, checkpointArrival, confirmArrival } from '../../core/maintenance-admission.ts';
 import type { WorkerStopResult, WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { latestSessionStep } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -75,6 +76,7 @@ export class RunControl {
   ): { run: RunRecord; created: boolean } | { conflict: true } {
     const existing = this.context.store.queries.findRunByClientRequestId(request.id);
     if (existing) {
+      confirmArrival(this.context.store, existing.id);
       return existing.clientRequestHash === request.hash ? { run: existing, created: false } : { conflict: true };
     }
     return { run: this.facade.startRun(workflow, input, request), created: true };
@@ -87,44 +89,54 @@ export class RunControl {
   ): RunRecord {
     // Sanitize at the manager boundary so CLI runs, workflows, and
     // direct callers cannot bypass the HTTP policy.
-    const effectiveInput = atTaskHead.acceptInput(this.context.repoRoot, input, this.context.home);
-    const run = this.context.store.createRun(atTaskHead.acceptedRunFields(input, workflow, effectiveInput, clientRequest, this.context.repoRoot));
-    // The row exists from here on. A later write that throws still queues the job, so the caller
-    // that sees the throw finds a run that starts now, not one only a restart would start (#1465).
+    const arrival = beginArrival(this.context);
     try {
-      // Persist the full definition so a queued run survives a restart (#367) —
-      // ad-hoc "(planned)" chains exist nowhere else to re-resolve from.
-      this.context.store.updateRun(run.id, atTaskHead.acceptedWorkflowFields(workflow));
-      // Initial pasted attachments must be visible while the run is still queued (#612),
-      // and must survive a restart before a slot opens. Persist them before the job
-      // enters `pendingJobs`; `hydrateQueuedInput` reconstructs their content blocks
-      // from these URLs when a recovered run eventually starts — and for a file (#950)
-      // this write is the ONLY copy, since it never had a block to be rebuilt from.
-      if (atTaskHead.images(input)?.length) {
-        const persisted = this.peers.attachments.persistPastedAttachments(run.id, atTaskHead.images(input)!);
-        if (persisted.length) {
-          this.context.store.updateRun(run.id, { taskImages: persisted.map((saved) => saved.url) });
+      const effectiveInput = atTaskHead.acceptInput(this.context.repoRoot, input, this.context.home);
+      const run = this.context.store.createRun(atTaskHead.acceptedRunFields(input, workflow, effectiveInput, clientRequest, this.context.repoRoot));
+      // The row exists from here on. A later write that throws still queues the job, so the caller
+      // that sees the throw finds a run that starts now, not one only a restart would start (#1465).
+      try {
+        // Persist the full definition so a queued run survives a restart (#367) —
+        // ad-hoc "(planned)" chains exist nowhere else to re-resolve from.
+        this.context.store.updateRun(run.id, atTaskHead.acceptedWorkflowFields(workflow));
+        // Initial pasted attachments must be visible while the run is still queued (#612),
+        // and must survive a restart before a slot opens. Persist them before the job
+        // enters `pendingJobs`; `hydrateQueuedInput` reconstructs their content blocks
+        // from these URLs when a recovered run eventually starts — and for a file (#950)
+        // this write is the ONLY copy, since it never had a block to be rebuilt from.
+        if (atTaskHead.images(input)?.length) {
+          const persisted = this.peers.attachments.persistPastedAttachments(run.id, atTaskHead.images(input)!);
+          if (persisted.length) {
+            this.context.store.updateRun(run.id, { taskImages: persisted.map((saved) => saved.url) });
+          }
+        }
+        // Step-0 reference extraction (task auto-naming spec): the regex layer's
+        // numbers persist immediately; the namer may add the kind it verified later.
+        const skillHint = atTaskHead.skillHint(workflow);
+        const refs = refineTaskRefs(extractTaskRefs(atTaskHead.task(input)), skillHint);
+        if (refs.prNumber !== undefined || refs.issueNumber !== undefined) {
+          this.context.store.updateRun(run.id, {
+            ...(refs.prNumber !== undefined ? { prNumber: refs.prNumber } : {}),
+            ...(refs.issueNumber !== undefined ? { issueNumber: refs.issueNumber } : {}),
+          });
+        }
+        // Fire-and-forget LLM naming (task auto-naming spec): the heuristic title
+        // above shows instantly; the namer's short title replaces it when (and if)
+        // the model answers. Never awaited, never fails the run.
+        if (!input.title?.trim()) void this.peers.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
+      } finally {
+        try {
+          checkpointArrival(this.context.store, run.id, () => {
+            arrival.accepted(run.id);
+            this.context.store.persistence.commitIndex(new Map());
+          });
+        } finally {
+          this.peers.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));
+          void this.peers.line.pump();
         }
       }
-      // Step-0 reference extraction (task auto-naming spec): the regex layer's
-      // numbers persist immediately; the namer may add the kind it verified later.
-      const skillHint = atTaskHead.skillHint(workflow);
-      const refs = refineTaskRefs(extractTaskRefs(atTaskHead.task(input)), skillHint);
-      if (refs.prNumber !== undefined || refs.issueNumber !== undefined) {
-        this.context.store.updateRun(run.id, {
-          ...(refs.prNumber !== undefined ? { prNumber: refs.prNumber } : {}),
-          ...(refs.issueNumber !== undefined ? { issueNumber: refs.issueNumber } : {}),
-        });
-      }
-      // Fire-and-forget LLM naming (task auto-naming spec): the heuristic title
-      // above shows instantly; the namer's short title replaces it when (and if)
-      // the model answers. Never awaited, never fails the run.
-      if (!input.title?.trim()) void this.peers.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
-    } finally {
-      this.peers.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));
-      void this.peers.line.pump();
-    }
-    return run;
+      return run;
+    } finally { arrival.release(); }
   }
 
   /** Launch a top-level task from an operator-approved `start_task` supervisor card. */

@@ -81,6 +81,7 @@ export class ContinuationAcceptance {
     opts: ContinueRunOptions,
     deferForCapacity: boolean,
     conversation: continuation.ContinuationConversation,
+    closed = false,
   ): continuation.ContinuationResult {
     const error = scratchAdmissionError(this.context.dataDir, runId);
     if (error) return { ok: false, error };
@@ -106,12 +107,12 @@ export class ContinuationAcceptance {
       sessionId: step => workflowPosition.resumableSessionId(this.context.store, runId, step),
     }, this.context.home).prepare();
     if (!admitted.ok) return admitted;
-    return this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted);
+    return this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed);
   }
 
   /** Overrides still persist before the execution checkpoint, even if that checkpoint refuses. */
   private acceptContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
-    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission): continuation.ContinuationResult {
+    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean): continuation.ContinuationResult {
     const workerOverride = this.prepareWorkerOverride(runId, opts, admitted);
     if (workerOverride && 'ok' in workerOverride) return workerOverride;
     if (admitted.identity === undefined && continuation.hasOverrides(opts)) {
@@ -120,7 +121,7 @@ export class ContinuationAcceptance {
       this.context.store.updateRun(runId, continuation.overridePatch(admitted.run, opts, admitted.targetRunner, admitted.originalRunner));
     }
     if (admitted.untouched) return this.acceptUntouchedContinuation(runId, opts, admitted.supersedes, conversation, workerOverride);
-    return this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, workerOverride);
+    return this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride);
   }
 
   private prepareWorkerOverride(
@@ -274,9 +275,9 @@ export class ContinuationAcceptance {
   }
 
   private acceptResumedContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
-    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, workerOverride?: WorkerIdentityOverride): continuation.ContinuationResult {
+    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean, workerOverride?: WorkerIdentityOverride): continuation.ContinuationResult {
     const { run, supersedes } = admitted;
-    const toLine = this.shouldQueueContinuation(admitted, deferForCapacity);
+    const toLine = closed || this.shouldQueueContinuation(admitted, deferForCapacity);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
     catch (error) { return admissionRefusal(error, checkpointUnavailable(run)); }
     this.autoResumeScheduler.clearAutoResume(runId);

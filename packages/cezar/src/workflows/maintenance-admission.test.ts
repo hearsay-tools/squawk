@@ -1,0 +1,129 @@
+import { createFixtureManager } from './fixture-manager.testkit.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import '../runners/claude/claude-runner.testkit.ts';
+import { testHome } from '../home/test-home.testkit.ts';
+import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { closeMaintenance, reopenMaintenance, maintenanceAttempt, readBlockers } from '../core/maintenance-admission.ts';
+import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { useBoundaryRunner } from './boundary-runner.testkit.ts';
+import * as sessionEvents from './run/session-events.ts';
+sealTestRunners();
+const f = setupMonitoringFixture({ initial: { maxParallel: 1 } });
+const { sessions } = useBoundaryRunner([]);
+beforeEach(() => { sessions.length = 0; });
+afterEach(() => {
+  vi.restoreAllMocks();
+  const gate = maintenanceAttempt(testHome());
+  if (gate) reopenMaintenance(testHome(), gate);
+});
+const start = () => f.manager.startRun(f.SINGLE_STEP, { task: 'hello', runner: 'claude', worktree: false });
+const close = () => closeMaintenance(testHome(), 4101, 'test');
+const saved = (id: string) => readPersistedRuns(join(f.repoRoot, '.ai/squawk')).find(row => row.id === id);
+const blockers = () => readBlockers(testHome(), maintenanceAttempt(testHome())!, { complete: true, stores: [f.store] });
+
+it('separates pre-close work from durable arrivals and leaves cancelled entries cancelled on drain', async () => {
+  const older = start();
+  const gate = close();
+  const cancelled = start();
+  const next = start();
+  expect(saved(next.id)).toMatchObject({ status: RUN_STATUS.queued, task: 'hello', workflowDef: f.SINGLE_STEP });
+  await f.semaphore.release();
+  expect(blockers().map(b => b.id)).toEqual([older.id]);
+  expect(f.manager.cancel(cancelled.id)).toBe(true);
+  expect(sessions).toHaveLength(0);
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  expect(f.manager.isActive(older.id)).toBe(true);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 2);
+  expect(f.manager.isActive(next.id)).toBe(true);
+  sessions[1]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(next.id));
+  await waitForProduct(f.manager, f.store, () => f.store.getRun(cancelled.id)?.status === RUN_STATUS.cancelled);
+});
+
+it('forces human Continue through its durable queue checkpoint without converting it to an automatic wake', async () => {
+  const run = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+  const gate = close();
+  expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
+  expect(saved(run.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: { text: 'keep me', origin: 'human' } });
+  expect(blockers()).toEqual([]);
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(f.manager, f.store, () => sessions.length === 2);
+  sessions[1]!.end();
+});
+
+it('refuses closure during launch provisioning even after the queue releases its entry', async () => {
+  const preamble = sessionEvents.launchPreamble;
+  const closed = vi.fn(close);
+  vi.spyOn(sessionEvents, 'launchPreamble').mockImplementation((...args) => {
+    expect(closed).toThrow(/task activity/);
+    return preamble(...args);
+  });
+  start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  expect(closed).toHaveBeenCalledOnce();
+  sessions[0]!.end();
+});
+
+it('refuses incomplete inventory and an uncommitted queue checkpoint', () => {
+  const gate = close();
+  expect(() => readBlockers(testHome(), gate, { complete: false, stores: [] })).toThrow();
+  vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
+  expect(start).toThrow(/disk full/);
+  expect(blockers).toThrow();
+});
+
+it('keeps acceptance order across repeated recovery, even when the last arrival continues an older ID', async () => {
+  const older = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(older.id));
+  const newer = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 2);
+  sessions[1]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(newer.id));
+  const gate = close();
+  const fresh = start();
+  expect(f.manager.continueRun(newer.id, { text: 'first wake' })).toEqual({ ok: true });
+  expect(f.manager.continueRun(older.id, { text: 'second wake' })).toEqual({ ok: true });
+  await f.semaphore.release();
+  f.manager.dispose();
+  const interrupted = createFixtureManager(f.store, f.repoRoot, { semaphore: f.semaphore });
+  await interrupted.recover();
+  await f.semaphore.release();
+  interrupted.dispose();
+  expect(sessions).toHaveLength(2);
+  reopenMaintenance(testHome(), gate);
+  const recovered = createFixtureManager(f.store, f.repoRoot, { semaphore: f.semaphore });
+  await recovered.recover();
+  // The scheduler prioritizes wakes over fresh starts. Within that class preserve FIFO,
+  // not original task creation order. isActive includes queued work, so use running here.
+  for (const [index, run] of [newer, older, fresh].entries()) {
+    await waitForProduct(recovered, f.store, () => sessions.length === index + 3 && f.store.getRun(run.id)?.status === RUN_STATUS.running);
+    sessions[index + 2]!.end();
+  }
+  await waitForProduct(recovered, f.store, () => !recovered.isActive(fresh.id));
+  expect(sessions).toHaveLength(5);
+});
+
+it('never acknowledges an idempotent retry until the dirty creation is durable', () => {
+  close();
+  const request = { id: 'admission-request', hash: 'same' };
+  const create = () => f.manager.startRunIdempotent(f.SINGLE_STEP, { task: 'hello', runner: 'claude', worktree: false }, request);
+  const failing = vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
+  expect(create).toThrow(/disk full/);
+  expect(create).toThrow(/disk full/);
+  failing.mockRestore();
+  const replay = create();
+  if ('conflict' in replay) throw new Error('unexpected conflict');
+  expect(replay.created).toBe(false);
+  expect(saved(replay.run.id)).toMatchObject({ status: RUN_STATUS.queued });
+  expect(blockers()).toEqual([]);
+});

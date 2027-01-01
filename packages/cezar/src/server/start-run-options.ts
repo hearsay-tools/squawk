@@ -1,3 +1,4 @@
+import { beginArrival, confirmArrival } from '../core/maintenance-admission.ts';
 import type { Home } from '../home/home.ts';
 /**
  * The option resolution behind `POST /runs` (hearsay-tools/cezarion#1635).
@@ -227,34 +228,37 @@ export async function startOperatorRun(
     resolveWorkspaceProfile: ProfileResolver;
   },
 ): Promise<{ run: RunRecord; status: 200 | 201 } | StartRunRefusal> {
-  const normalized = normalizeOperatorStartOptions(parsedBody);
-  if ('error' in normalized) return normalized;
-  const body = normalized.body;
-  const { id: projectId, root: repoRoot, manager, store } = project;
-  const clientRequest = clientRequestOf(body);
-  if (clientRequest) {
-    const replay = replayedRun(store.queries, clientRequest);
-    if (replay && 'error' in replay) return replay;
-    if (replay) return { run: replay.run, status: 200 as const };
-  }
-  const locked = modelLockRefusal(repoRoot, body, deps.home);
-  if (locked) return locked;
-  const resolved = await resolveStartWorkflow(repoRoot, body);
-  if ('error' in resolved) return resolved;
-  const { workflow } = resolved;
-  const runner = body.runner === undefined ? await deps.defaultRunner(repoRoot, deps.home) : registeredRunnerId(body.runner);
-  const blocked = await providerGateRefusal(deps.providerActionError, workflow, runner, { repoRoot, picks: { [runner]: body.agentProfile } });
-  if (blocked) return blocked;
-  const badProfile = await agentProfileRefusal(deps.resolveWorkspaceProfile, runner, body.agentProfile);
-  if (badProfile) return badProfile;
-  const refusal = await createCockpitPlaces().validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions);
-  if (refusal) return refusal;
-  const badPolicy = executionPolicyRefusal(body.executionPolicy);
-  if (badPolicy) return badPolicy;
+  const arrival = beginArrival({ home: deps.home, store: project.store });
   try {
-    return launchRun(manager, workflow, startRunInput(body), clientRequest);
-  } catch (error) {
-    if (error instanceof TaskOptionError) return { error: error.message, status: 400 };
-    throw error;
-  }
+    const normalized = normalizeOperatorStartOptions(parsedBody);
+    if ('error' in normalized) return normalized;
+    const body = normalized.body;
+    const { id: projectId, root: repoRoot, manager, store } = project;
+    const clientRequest = clientRequestOf(body);
+    if (clientRequest) {
+      const replay = replayedRun(store.queries, clientRequest);
+      if (replay && 'error' in replay) return replay;
+      if (replay) { confirmArrival(store, replay.run.id); return { run: replay.run, status: 200 as const }; }
+    }
+    const locked = modelLockRefusal(repoRoot, body, deps.home);
+    if (locked) return locked;
+    const resolved = await resolveStartWorkflow(repoRoot, body);
+    if ('error' in resolved) return resolved;
+    const { workflow } = resolved;
+    const runner = body.runner === undefined ? await deps.defaultRunner(repoRoot, deps.home) : registeredRunnerId(body.runner);
+    const blocked = await providerGateRefusal(deps.providerActionError, workflow, runner, { repoRoot, picks: { [runner]: body.agentProfile } });
+    if (blocked) return blocked;
+    const badProfile = await agentProfileRefusal(deps.resolveWorkspaceProfile, runner, body.agentProfile);
+    if (badProfile) return badProfile;
+    const refusal = await createCockpitPlaces().validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions);
+    if (refusal) return refusal;
+    const badPolicy = executionPolicyRefusal(body.executionPolicy);
+    if (badPolicy) return badPolicy;
+    try {
+      return launchRun(manager, workflow, startRunInput(body), clientRequest);
+    } catch (error) {
+      if (error instanceof TaskOptionError) return { error: error.message, status: 400 };
+      throw error;
+    }
+  } finally { arrival.release(); }
 }

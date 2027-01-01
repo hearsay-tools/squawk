@@ -39,3 +39,32 @@ test('pending package sites still require exclusion before work and release afte
     [backup, '() => store.restoreRecovery', 'store.restoreRecovery'],
   ]);
 });
+
+test('task entry, queue, wake and last dispatch gates cannot be skipped or reordered', async () => {
+  const { taskProtection, protectedFiles } = await import('./maintenance/admission.mjs');
+  const line = 'workflows/run/run-line.ts';
+  const control = 'workflows/run/run-control.ts';
+  const wake = 'workflows/run/wake-admission.ts';
+  const session = 'workflows/run/session-runtime.ts';
+  const admission = 'core/maintenance-admission.ts';
+  guard(protectedFiles, taskProtection, [
+    ['headless-run.ts', 'beginArrival({ home, store: {} })', 'noop()'],
+    ['server/start-run-options.ts', 'beginArrival({ home: deps.home, store: project.store })', 'noop()'],
+    ['server/task-actor-spawn.ts', 'const worker = project.store', 'arrival.release(); const worker = project.store'],
+    [control, 'arrival.accepted(run.id)', 'noop()'],
+    [control, 'this.context.store.persistence.commitIndex(new Map())', 'noop()'],
+    ['workflows/run.ts', 'conversation, arrival.closed', 'conversation, false'],
+    ['workflows/run/continuation-acceptance.ts', 'closed || this.shouldQueue', 'false || this.shouldQueue'],
+    ['workflows/run/continuation-acceptance.ts', 'if (toLine) {', 'if (false) {'],
+    [line, 'if (!permit)', 'if (false)'],
+    [line, 'const permit = dispatchPermit', 'this.queue.splice(next, 1); const permit = dispatchPermit'],
+    [line, 'const result = this.host.admitQueuedWaitWake', 'permit.release(); const result = this.host.admitQueuedWaitWake'],
+    [wake, 'if (!permit) return;', 'if (permit) return;'],
+    [wake, 'this.peers.line.admitWake(runId);', 'permit.release(); this.peers.line.admitWake(runId);'],
+    [session, 'if (!permit) return null;', 'if (false) return null;'],
+    [session, 'if (!permit) return;', 'if (false) return;'],
+    ['workflows/run/step-loop.ts', 'if (!permit) break;', 'if (false) break;'],
+    [admission, 'if (gate!.attempt &&', 'if (false &&'],
+    [admission, 'closed: !!attempt', 'closed: false'],
+  ]);
+});

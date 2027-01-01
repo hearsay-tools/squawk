@@ -1,7 +1,7 @@
 import { recoveryDispatch, recoveryFiles } from './recovery.mjs';
 import { packageWriters, writerFiles } from './packages.mjs';
-import { sites } from './sites.mjs';
-import { matches, name, property, resolveAlias } from './source.mjs';
+import { sites, taskGuards } from './sites.mjs';
+import { matches, name, property, resolveAlias, parseSource, same } from './source.mjs';
 
 const tasks = new Set(`startTask startOperatorRun startSupervisedTask commitSupervisedRun createTaskFromCard
   launchAutomationRun launchScheduledRun startClaimedRun launchRun startRun startRunIdempotent
@@ -154,11 +154,127 @@ export function admission(sources) {
   const files = new Map();
   function* collect() {
     for (const source of sources) {
-      if (recoveryFiles.includes(source.file) || source.file.startsWith('plugin-marketplace/manage/') || writerFiles.includes(source.file)) files.set(source.file, source);
+      if (protectedFiles.includes(source.file) || recoveryFiles.includes(source.file) || source.file.startsWith('plugin-marketplace/manage/') || writerFiles.includes(source.file)) files.set(source.file, source);
       yield source;
     }
   }
   const result = reviewSites(collect(), sites, () => packageDispatch(files));
+  taskProtection(files);
   recoveryDispatch(files);
   return result;
+}
+
+const gateFile = 'core/maintenance-admission.ts';
+const acceptance = 'workflows/run/continuation-acceptance.ts';
+export const protectedFiles = [...new Set([gateFile, acceptance, 'workflows/run/compose.ts', ...taskGuards.map(([file]) => file)])];
+
+function requireGuard(ok, label) {
+  if (!ok) throw new Error(`maintenance guard changed: ${label}`);
+}
+
+// A matching call anywhere in the function is not proof. Require the exact acquisition
+// and refusal immediately before the enclosing try, and release only in its finally.
+function guardedCalls(source, owner, acquire, names, refusal) {
+  const variable = refusal ? 'permit' : 'arrival';
+  const label = `${source.file}:${owner}`;
+  const calls = source.calls.filter(call => call.owner === owner);
+  const guarded = calls.filter(({node}) => names.includes(source.code(node.callee)));
+  requireGuard(guarded.length === names.length && guarded.every(({node}, i) => source.code(node.callee) === names[i]), label);
+  const link = source.imports.get(acquire.split('(')[0]);
+  const path = '../'.repeat(source.file.split('/').length - 1) || './';
+  requireGuard(link?.from === path + gateFile && !link.typeOnly && link.imported === acquire.split('(')[0], label);
+  const region = guarded[0].parents.findLast(p => p.type === 'TryStatement');
+  const body = source.parentOf.get(region)?.body;
+  const index = body?.indexOf(region);
+  requireGuard(region && index >= 0 && guarded.every(call => call.parents.includes(region.block)), label);
+  const prefix = `const ${variable} = ${acquire}; ${refusal ? `if (!permit) ${refusal}` : ''}`;
+  const policy = parseSource('policy.ts', `class Guard { #context; async check(){ while (true) { ${prefix} try {} finally { ${variable}.release(); } } } }`);
+  const expected = policy.functions.get('check').body.body[0].body.body;
+  const finalizer = expected.pop().finalizer;
+  if (owner === 'runWorkflowSteps') requireGuard(body[index - 1].declarations?.[0]?.id.name === 'pending', label);
+  const end = owner === 'runWorkflowSteps' ? index - 1 : index;
+  requireGuard(same(body.slice(end - expected.length, end), expected) && same(region.finalizer, finalizer), label);
+  const releases = calls.filter(({node}) => source.code(node.callee) === `${variable}.release`);
+  requireGuard(releases.length === (owner === 'runHeadless' ? 2 : 1) && releases[0].node.start > guarded.at(-1).node.end, label);
+}
+
+export function taskProtection(files) {
+  for (const [file, ...rule] of taskGuards) guardedCalls(files.get(file), ...rule);
+  const manager = files.get('workflows/run.ts');
+  const continuation = files.get(acceptance);
+  const expression = (source, owner, call, expected) => {
+    const found = source.calls.filter(c => c.owner === owner && source.code(c.node.callee) === call);
+    requireGuard(found.length === 1 && matches(found[0].node, expected), `${source.file}:${owner}`);
+  };
+  expression(continuation, 'admitContinuation', 'this.acceptContinuation', 'this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed)');
+  expression(continuation, 'acceptContinuation', 'this.acceptResumedContinuation', 'this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride)');
+  expression(continuation, 'acceptResumedContinuation', 'this.dispatchAcceptedContinuation', 'this.dispatchAcceptedContinuation(runId, toLine, stepId, admitted.resumeSessionId, admitted.targetRunner, prompt, images)');
+  requireGuard(matches(continuation.bindings.get('toLine'), 'closed || this.shouldQueueContinuation(admitted, deferForCapacity)'), acceptance);
+  const branch = continuation.functions.get('dispatchAcceptedContinuation').body.body[0];
+  requireGuard(matches(branch.test, 'toLine') && matches(branch.consequent?.body.at(-1).argument, '{ ok: true }'), acceptance);
+  const admit = manager.calls.find(c => c.owner === 'continueRun' && name(c.node.callee) === 'admitContinuation');
+  requireGuard(matches(admit?.node.arguments[4], 'arrival.closed'), 'Continue');
+  const compose = files.get('workflows/run/compose.ts');
+  expression(compose, 'composeRunModules', 'host.runContinuation', 'host.runContinuation(...args)');
+  expression(compose, 'composeRunModules', 'runControlRef.get().launchQueuedRun', 'runControlRef.get().launchQueuedRun(id, job, continuation)');
+  verifyGate(files.get(gateFile));
+}
+
+function verifyGate(source) {
+  const policy = parseSource('policy.ts', `export function dispatchPermit({ home, store }: Target, queuedId?: string): Permit | undefined {
+  const port = ports.get(store) ?? 0;
+  const crossing = ticket('task', port);
+  return transaction([home.state], ([gate]) => {
+    if (gate!.attempt && (!port || gate!.attempt.port === port)) return;
+    crossing.acquire(gate!);
+    return { release: () => transaction([home.state], ([current]) => {
+      if (queuedId) current!.db.prepare('DELETE FROM arrivals WHERE id=?').run(queuedId);
+      crossing.release(current!);
+    }) };
+  });
+}
+
+/** An arrival owns a crossing even while closed. The caller must checkpoint its normal run
+ * before recording acceptance. A crash between those writes leaves a crossing, not idle.
+ * Preflight callers need only release; the nested synchronous admission identifies the row. */
+export function beginArrival({ home, store }: Target) {
+  const port = ports.get(store) ?? 0;
+  const crossing = ticket('task', port);
+  const attempt = transaction([home.state], ([gate]) => {
+    crossing.acquire(gate!);
+    if (gate!.attempt) gate!.db.exec('UPDATE gate SET revision=revision+1');
+    return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
+  });
+  let released = false;
+  return {
+    closed: !!attempt,
+    accepted(id: string, priorLive = false) {
+      if (!attempt) return;
+      transaction([home.state], ([gate]) => {
+        // A refusal may already have reopened. A new attempt cannot close over this ticket.
+        if (!gate!.attempt) return;
+        verify(gate!, attempt);
+        gate!.db.prepare(\`INSERT INTO arrivals VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET
+          prior=excluded.prior, boundary=excluded.boundary WHERE arrivals.boundary<>excluded.boundary\`)
+          .run(id, priorLive ? 'live' : null, attempt.token);
+      });
+    },
+    release() {
+      if (released) return;
+      transaction([home.state], ([gate]) => crossing.release(gate!));
+      released = true;
+    },
+  };
+}
+
+export async function awaitDispatch(target: Target, stopped: () => boolean) {
+  while (!stopped()) {
+    await new Promise<void>(resolve => retryMaintenance(resolve));
+    if (stopped()) return;
+    const permit = dispatchPermit(target);
+    if (permit) return permit;
+  }
+}
+`);
+  for (const [id, fn] of policy.functions) requireGuard(same(source.functions.get(id), fn), id);
 }

@@ -1,3 +1,4 @@
+import { isLiveRecord } from './run-row.ts';
 import { initialRunOptions, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
 import type { RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
 import { RunCodesTopic } from './run-codes.ts';
@@ -399,6 +400,19 @@ export class RunStore {
    *  run that cannot open from one that does not exist. Known once something tried to read it. */
   isUnreadable(id: string): boolean {
     return this.rows.unreadable.has(id) && !this.held.has(id) && !this.deleted.has(id);
+  }
+
+  maintenanceRows() {
+    if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
+      throw new Error('Unknown or uncommitted maintenance inventory');
+    }
+    return this.db.listAll().map(row => {
+      const run = decodeRunRow(row.data)?.run;
+      if (!run || run.id !== row.id || run.status !== row.status || run.delegation?.role === 'invalid' || isLiveRecord(run) !== row.live) {
+        throw new Error('Unreadable maintenance record');
+      }
+      return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live };
+    });
   }
 
   createRun(input: Pick<RunRecord, 'allowWorkers' | 'allowMessaging' | 'wakeLimit'> & {
