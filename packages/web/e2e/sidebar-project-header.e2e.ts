@@ -113,7 +113,7 @@ describe('project header actions', () => {
     expect(tabs.every(size => size.width >= 44 && size.height >= 44)).toBe(true)
     openGroundSheet(browser)
     // Automations arrives with health capabilities, after the permanent rows render.
-    const expectedRows = ['/git', '/skills', '/workflows', '/reports', '/settings', '/automations', '/tools', '/settings/global/appearance']
+    const expectedRows = ['/git', '/skills', '/workflows', '/reports', '/settings', '/automations', '/tools', '/hosts', '/settings/global/appearance']
     const rows = browser.waitForValue(`Array.from(document.querySelectorAll('${GROUND_SHEET} [data-slot="ground-group"] a')).map(el => el.getAttribute('href').replace(/^\\/p\\/[^/]+/, ''))`, value => Array.isArray(value) && value.length === expectedRows.length) as string[]
     expect([...rows].sort()).toEqual([...expectedRows].sort())
     closeSheet(browser, GROUND_SHEET)

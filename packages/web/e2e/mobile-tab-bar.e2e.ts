@@ -187,6 +187,7 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
       { to: scoped('/reports'), route: 'reports' },
       { to: scoped('/settings'), route: 'settings' },
       { to: '/tools', route: 'workspace-tools' },
+      { to: '/hosts', route: 'hosts' },
       { to: '/settings/global/appearance', route: 'settings-global-appearance' },
     ]
     for (const [index, { to, route }] of rows.entries()) {
