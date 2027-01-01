@@ -244,6 +244,17 @@ it('opens the task and its session on its own host', async () => {
   expect(subscribeLive).not.toHaveBeenCalled()
 })
 
+it('shows an image on a card from the host of the task', async () => {
+  const shot = '00000000-0000-4000-8000-0000000000b1'
+  const attached = card({ attachments: [{ type: 'image', artifact: { runId: 'r', artifactId: shot }, alt: 'Before the change' }] })
+  mount({ ...CARD, cards: [attached] }, { first: { path: new RegExp(`^${REMOTE}${TASK}/artifacts/`), respond: () => jsonResponse({
+    id: shot, runId: 'r', name: 'shot.png', sourcePath: '/tmp/shot.png', createdAt: ts, size: 10, sha256: 'a'.repeat(64),
+  }) } })
+  const image = await screen.findByAltText('Before the change')
+  expect(image.getAttribute('src')).toBe(`${REMOTE}${TASK}/artifacts/${shot}/image`)
+  expect(toThisServer()).toEqual([])
+})
+
 it('says that the session did not load when the other host refuses it', async () => {
   mount(PERMISSION)
   await screen.findByRole('button', { name: 'Allow once' })

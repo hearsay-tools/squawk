@@ -218,8 +218,12 @@ export function hostApiBase({ projectId, hostId }: { projectId: string; hostId: 
   return withHostApiBase(hostId, `${API_PREFIX}/p/${encodeURIComponent(projectId)}`)
 }
 
-/** `resolveApiUrl` for a task of another host: a URL its transcript saved goes to that host. */
+/**
+ * `resolveApiUrl` for a task of another host: a URL its transcript saved goes to that host. An
+ * address that names the host already (`artifactUrl`) stays as it is.
+ */
 export function resolveTaskApiUrl(url: string, { projectId, hostId }: { projectId: string | null; hostId?: string | undefined }): string {
+  if (hostId !== undefined && url.startsWith(withHostApiBase(hostId, '/'))) return url
   const resolved = resolveApiUrl(url, projectId)
   if (hostId === undefined) return resolved
   const base = getApiBaseUrl()

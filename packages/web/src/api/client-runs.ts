@@ -257,9 +257,9 @@ export async function getRunCommit(
 /** The run's worktree diff against its base, as unified-diff text. Also the plain-text
  *  "(no worktree — …)" sentence for runs that executed in the repo working tree. */
 export async function getRunDiff(id: string, opts?: ReadOptions): Promise<string> {
-  if (opts?.projectId !== undefined) {
+  if (opts?.projectId !== undefined || opts?.hostId !== undefined) {
     const res = await clientForHost(opts.hostId).api.v1.p[':projectId'].runs[':id'].diff.$get(
-      { param: { projectId: opts.projectId, id: encodeURIComponent(id) } },
+      { param: { projectId: opts.projectId ?? queryScope(), id: encodeURIComponent(id) } },
       { init: { ...defined({ signal: opts.signal }) }, headers: { accept: 'text/plain' } },
     )
     const body = await res.text()
