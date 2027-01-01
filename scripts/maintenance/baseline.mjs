@@ -13,6 +13,8 @@ function allow(scope, owner, due, ids) {
   for (const id of ids.trim().split(/\s+/)) baseline.push({ scope, id, owner, due });
 }
 allow('admission', 'Runtime', '2A', `
+  package:workspace/backup-cli.ts:restoreBackup:store.restoreFile
+  package:workspace/backup-cli.ts:restorePinnedRecovery:store.restoreRecovery
   package:server/plugin-marketplace-routes.ts:createPluginMarketplaceRoutes:management.start
   package:plugin-marketplace/manage/management.ts:outcome:this.run
   package:plugin/installer.ts:installPlugin:withPluginsLock

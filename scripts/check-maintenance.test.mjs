@@ -8,7 +8,7 @@ import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, r
 import { connectedReads } from './maintenance/gateway.mjs';
 import { checkMounts, describe, registersRoute } from './maintenance/plugins.mjs';
 import { sites } from './maintenance/sites.mjs';
-import { admissionSites, reviewSites } from './maintenance/admission.mjs';
+import { admissionSites, recoveryDispatch, reviewSites } from './maintenance/admission.mjs';
 import { coverage, requiredCases } from './maintenance/coverage.mjs';
 import { declared } from './maintenance/cases.mjs';
 
@@ -186,6 +186,43 @@ test('a second manifest write and an out-of-lock activation each fail independen
     `${text}\nconst path = home.pluginsManifest; writeFileSync(path, data);`,
     text.replace('return withPluginsLock(context, async () => {', 'return asyncRun(context, async () => {')]) {
     assert.throws(() => inspect(broken), /unreviewed admission site: package/);
+  }
+});
+
+test('backup rotation and pinned recovery each expose a distinct unguarded package writer', () => {
+  const file = 'workspace/backup-cli.ts';
+  const code = production(file);
+  assert.deepEqual(reviewFile('package', file, code).missing, [
+    `package:${file}:restoreBackup:store.restoreFile`, `package:${file}:restorePinnedRecovery:store.restoreRecovery`,
+  ]);
+  for (const extra of ['store.restoreFile(homeFileLocation(home, file).path, bytes)',
+    'const recover = store.restoreRecovery.bind(store); recover(path)', 'store.restoreOutsideWrite(path)',
+    'const {path: dest} = homeFileLocation(home, file); writeFileSync(dest, data)']) {
+    assert.throws(() => reviewFile('package', file, `${code}\nfunction extra(){ ${extra} }`), /unreviewed admission site: package/);
+  }
+});
+
+test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the underlying store', () => {
+  const inputs = ['workspace/backup-cli.ts', 'home/migration-cli.ts', 'home/recovery.ts', 'home/store.ts',
+    'server/home-recovery-routes.ts', 'home/legacy-recovery.ts'];
+  const files = new Map(inputs.map(file => [file, source(production(file), file)]));
+  recoveryDispatch(files);
+  for (const [file, before, after] of [
+    [inputs[0], "action === 'restore' && inTaskContext(env)", 'false'],
+    [inputs[0], 'checkPluginRecovery(file, command, env);', 'if (false) checkPluginRecovery(file, command, env);'],
+    [inputs[0], 'store.restoreFile(homeFileLocation(home, file).path', 'store.restoreFile(other.path'],
+    [inputs[0], 'store.restoreRecovery(homeFileLocation(home, file).path', 'store.restoreRecovery(other.path'],
+    [inputs[1], 'restorePinnedRecovery(file, legacy)', 'restorePinnedRecovery(file, target)'],
+    [inputs[1], 'if (action) checkPluginRecovery', 'if (false) checkPluginRecovery'],
+    [inputs[2], 'restorePinnedRecovery(file, home, detectedAt)', 'restorePinnedRecovery(file, home)'],
+    [inputs[3], 'this.restoreFile(path,', 'this.restoreFile(other,'],
+    [inputs[3], 'log.replace(path, bytes);\n      log.clearRecovery', 'log.replace(other, bytes);\n      log.clearRecovery'],
+    [inputs[4], "body.file === 'plugins.json'", 'false'],
+    [inputs[4], 'if (!localHandoff())', 'if (false)'],
+    [inputs[5], "entry.path !== 'plugins.json'", 'true'],
+  ]) {
+    const changed = source(production(file).replace(before, after), file);
+    assert.throws(() => recoveryDispatch(new Map(files).set(file, changed)), /recovery/, before);
   }
 });
 

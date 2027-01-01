@@ -40,6 +40,22 @@ export const sites = {
   'task:headless-run.ts': [
     'runHeadless:manager.startRun',
   ],
+  // Backup and recovery include the HTTP and legacy import paths that deny
+  // plugins.json. Check those exclusions separately from the CLI writers.
+  'package:built-in-cli-commands.ts': ["module:(await import('./workspace/backup-cli.ts')).runBackupCommand"],
+  'package:home-migration.ts': ['runMigrationCommand:cli.runMigrationCommand'],
+  'package:home/legacy-recovery.ts': ['resolveLegacyRecovery:store.writeJson'],
+  'package:home/migration-cli.ts': ['runMigrationCommand:checkPluginRecovery', 'runMigrationCommand:restorePinnedRecovery'],
+  'package:home/recovery.ts': ['restoreHomeRecovery:restorePinnedRecovery'],
+  'package:home/store.ts': [
+    'replace:log.replace', 'restoreOutsideWrite:this.restoreRecovery',
+    'restoreFile:log.replace', 'restoreRecovery:this.restoreFile',
+  ],
+  'package:server/home-recovery-routes.ts': ['createHomeRecoveryRoutes:restoreHomeRecovery'],
+  'package:workspace/backup-cli.ts': [
+    'restoreBackup:restorePinnedRecovery', 'restoreBackup:store.restoreFile', 'restorePinnedRecovery:store.restoreRecovery',
+    'runBackupCommand:checkPluginRecovery', 'runBackupCommand:restoreBackup',
+  ],
   'package:plugin-marketplace/manage/child-process.ts': [
     'runPluginCommand:startOwnedGroup',
   ],

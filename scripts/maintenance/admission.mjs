@@ -7,7 +7,8 @@ const tasks = new Set(`startTask startOperatorRun startSupervisedTask commitSupe
   dispatchAcceptedContinuation reviveQueuedRun requeueInterruptedRun launchQueuedRun runContinuation
   #execute #runContinuation launchContinuation runAgentStep startStepSession startContinuationSession
   spawnManagedSession startManagedSession createStoreOwnedRun buildRun checkStepOutcome`.split(/\s+/));
-const packages = new Set(`runPluginCommand commandArguments installPlugin updatePlugins removePlugin withPluginsLock
+const packages = new Set(`runBackupCommand runMigrationCommand restoreBackup restoreHomeRecovery restorePinnedRecovery
+  restoreFile restoreRecovery restoreOutsideWrite checkPluginRecovery runPluginCommand commandArguments installPlugin updatePlugins removePlugin withPluginsLock
   cleanOrphanStages prunePluginReleases stageCandidate activateAndCommit activateRelease replaceDamagedRelease
   rollBackRelease commitManifest cleanBeforeCommand installCandidate updateOne updateCandidate`.split(/\s+/));
 
@@ -24,6 +25,13 @@ function packagePath(source, arg, seen = new Set()) {
   if (!target || seen.has(target)) return false;
   seen.add(target);
   if (['pluginsManifest', 'installedPlugins'].includes(name(target))) return true;
+  if (name(target) === 'path' && target.object) {
+    const location = resolveAlias(source, target.object);
+    if (name(location?.callee) === 'homeFileLocation') {
+      const file = resolveAlias(source, location.arguments[1]);
+      return file?.type !== 'StringLiteral' || file.value === 'plugins.json';
+    }
+  }
   if (target.type === 'StringLiteral') return target.value.endsWith('plugins.json');
   if (target.type === 'ArrayExpression') return target.elements.some(value => packagePath(source, value, seen));
   if (target.type === 'TemplateLiteral') return target.quasis.some(part => part.value.cooked?.endsWith('plugins.json'));
@@ -33,6 +41,7 @@ function packagePath(source, arg, seen = new Set()) {
 function isPackage(source, node, method) {
   const { file } = source;
   if (packages.has(method)) return true;
+  if (file === 'home/store.ts' && method === 'replace' && name(node.callee.object) === 'log') return true;
   if (method === 'writeJson' && file === 'plugin/installer.ts') return true;
   if (file === 'plugin/installer.ts' && /^(renameSync|rmSync|rmdirSync|mkdirSync|removeTree|pruneUnderDataLock|buildCandidate|stagePluginSource|decideTrust|confirm|operation|privateDirectory|replacePrivate|tryTakeLock|releaseLock|removeIfEmpty)$/.test(method)) return true;
   if (file.startsWith('plugin-marketplace/manage/') && ['finish', 'outcome', 'run', 'startOwnedGroup'].includes(method)) return true;
@@ -54,7 +63,7 @@ function resolve(source, target, callee) {
 // the shared gate, review the actual gated edges here before retiring their IDs.
 const direct = new Set([
   'createRun', 'createOwnedRun', 'admitContinuation', 'runContinuation', 'startManagedSession',
-  'withPluginsLock', 'management.start', 'this.run', 'this.facade.execute', 'definition.execute',
+  'store.restoreFile', 'store.restoreRecovery', 'withPluginsLock', 'management.start', 'this.run', 'this.facade.execute', 'definition.execute',
 ]);
 
 function observed(source) {
@@ -112,6 +121,86 @@ function packageDispatch(files) {
   }
 }
 
+// A dynamic backup file can be plugins.json. The two store calls below are
+// outside the installer lock. Their CLI restrictions are not maintenance gates.
+const recoveryFiles = ['workspace/backup-cli.ts', 'home/migration-cli.ts', 'home/recovery.ts',
+  'home/store.ts', 'server/home-recovery-routes.ts', 'home/legacy-recovery.ts'];
+
+function edge(source, owner, expected) {
+  const calls = source.calls.filter(call => call.owner === owner && matches(call.node, expected));
+  return calls.length === 1 ? calls[0] : undefined;
+}
+
+function restrictTask(backup) {
+  const rules = backup.functions.get('checkPluginRecovery')?.body.body;
+  const predicates = [`file !== 'plugins.json'`, `action === 'accept'`, `action === 'import'`, `action === 'restore' && inTaskContext(env)`];
+  return rules?.length === predicates.length && rules.every((rule, i) => {
+    if (!matches(rule.test, predicates[i]) || rule.alternate) return false;
+    const exit = rule.consequent.type === 'BlockStatement' ? rule.consequent.body.at(-1) : rule.consequent;
+    return exit?.type === (i === 0 ? 'ReturnStatement' : 'ThrowStatement');
+  });
+}
+
+function cliRestrictions(backup, migration) {
+  const live = backup.functions.get('runBackupCommand')?.body.body[0]?.block?.body;
+  const legacy = migration.functions.get('runMigrationCommand')?.body.body[0]?.block?.body;
+  const restore = edge(backup, 'runBackupCommand', 'restoreBackup(restore.file, restore.at, home)');
+  const pinned = edge(migration, 'runMigrationCommand', 'restorePinnedRecovery(file, legacy)');
+  if (!live || !legacy || !restore || !pinned) return false;
+  const guard = live.find(p => matches(p.expression, 'checkPluginRecovery(file, command, env)'));
+  const check = legacy.find(p => matches(p.test, 'action') && matches(p.consequent.expression, 'checkPluginRecovery(file, action, env)'));
+  return guard?.end < restore.node.start && check?.end < pinned.node.start &&
+    restore.parents.some(p => live.includes(p) && matches(p.test, 'restore')) &&
+    pinned.parents.some(p => legacy.includes(p) && matches(p.test, 'file !== undefined && action')) &&
+    pinned.parents.some(p => matches(p.test, `action === 'restore'`) && p.consequent.expression === pinned.node);
+}
+
+function httpRestrictions(routes) {
+  const restore = edge(routes, 'createHomeRecoveryRoutes', `restoreHomeRecovery(home, c.req.valid('json').file, c.req.valid('json').detectedAt)`);
+  const post = restore?.parents.findLast(p => name(p.callee) === 'post');
+  const files = post?.callee.object;
+  const local = files?.callee?.object;
+  const guarded = node => name(node?.callee) === 'use' && node.arguments.length === 2 && node.arguments[0].value === '/home/recovery/*';
+  return post?.arguments[0].value === '/home/recovery/restore' && guarded(files) && guarded(local) &&
+    matches(local.arguments[1], `async (c, next) => {
+      if (!localHandoff()) return c.json({error: 'Home recovery actions require a local cockpit.'}, 403);
+      return next();
+    }`) && matches(files.arguments[1], `async (c, next) => {
+      const body = await c.req.json().catch(() => undefined);
+      if (body && typeof body === 'object' && 'file' in body && typeof body.file === 'string') {
+        if (body.file.startsWith('remote-settings/')) return c.json({error: 'Remote settings grants require the host CLI.'}, 403);
+        if (body.file.startsWith('mcp-tokens/')) return c.json({error: 'MCP bearer tokens require the host CLI.'}, 403);
+        if (body.file === 'plugins.json') return c.json({error: 'Installed plugins require the host CLI.'}, 403);
+      }
+      return next();
+    }`);
+}
+
+function legacyExclusion(source) {
+  const write = edge(source, 'resolveLegacyRecovery', 'store.writeJson(path, merged)');
+  const branch = write?.parents.findLast(p => p.type === 'IfStatement');
+  const guard = branch?.consequent.body?.[0];
+  const policy = source.functions.get('importable')?.body.body;
+  return matches(branch?.test, `action === 'import'`) && matches(guard?.test, '!importable(source)') &&
+    guard.consequent.type === 'ThrowStatement' && policy?.length === 2 &&
+    matches(policy[1].argument, String.raw`entry.path !== 'plugins.json' && source.regular && source.bytes !== null && /\.json(?:\.bak)?$/.test(entry.path)
+      && entry.target?.path === entry.path && entry.target.kind === homeFileKind(entry.path)`);
+}
+
+export function recoveryDispatch(files) {
+  const [backup, migration, recovery, store, routes, legacy] = recoveryFiles.map(file => files.get(file));
+  if (!restrictTask(backup) || !cliRestrictions(backup, migration) || !httpRestrictions(routes) || !legacyExclusion(legacy) ||
+    !edge(recovery, 'restoreHomeRecovery', 'restorePinnedRecovery(file, home, detectedAt)') ||
+    !edge(backup, 'restoreBackup', 'restorePinnedRecovery(file, home)') ||
+    !edge(backup, 'restoreBackup', 'store.restoreFile(homeFileLocation(home, file).path, restored)') ||
+    !edge(backup, 'restorePinnedRecovery', 'store.restoreRecovery(homeFileLocation(home, file).path, detectedAt)') ||
+    !edge(store, 'restoreOutsideWrite', 'this.restoreRecovery(path)') ||
+    !edge(store, 'restoreRecovery', 'this.restoreFile(path, log.recoveryBytes(flag), Boolean(outside && reset))') ||
+    !edge(store, 'restoreFile', 'log.replace(path, bytes)')) {
+    throw new Error('package recovery dispatch or restrictions changed');
+  }
+}
+
 export function reviewSites(sources, policy) {
   const expected = new Map();
   for (const [prefix, paths] of Object.entries(policy)) {
@@ -140,11 +229,12 @@ export function admission(sources) {
   const files = new Map();
   function* collect() {
     for (const source of sources) {
-      if (source.file.startsWith('plugin-marketplace/manage/') || ['plugin/cli.ts', 'plugin/installer.ts'].includes(source.file)) files.set(source.file, source);
+      if (recoveryFiles.includes(source.file) || source.file.startsWith('plugin-marketplace/manage/') || ['plugin/cli.ts', 'plugin/installer.ts'].includes(source.file)) files.set(source.file, source);
       yield source;
     }
   }
   const result = reviewSites(collect(), sites);
   packageDispatch(files);
+  recoveryDispatch(files);
   return result;
 }
