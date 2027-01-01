@@ -137,7 +137,11 @@ describe('owned fixture server readiness (#795)', () => {
       await firstOutput(child)
       const actual = await waitForFixtureServer(child, { deadline: Date.now() + 1_500 })
       expect(actual).not.toBe(`http://127.0.0.1:${address.port}`)
-      expect((await fetch(`${actual}/api/v1/health`)).status).toBe(200)
+      const health = await fetch(`${actual}/api/v1/health`)
+      expect(health.status).toBe(200)
+      // Read to the end: a SIGTERM before the child ends the body leaves its connection open, and
+      // server.close() then waits about 3 s for this client to drop it.
+      expect(await health.json()).toEqual({ owned: true })
       expect(foreignProbes).toBe(0)
     } finally { await new Promise<void>(resolve => foreign.close(() => resolve())) }
   })
