@@ -1,8 +1,8 @@
 import { useQuery, useQueries, type QueryClient } from '@tanstack/react-query'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { getRunnerModels } from './model-catalog-client'
-import { useProjectScope } from './project-scope-context'
-import { workspaceQueryKeys } from './queries'
+import { useProjectScope, type ProjectScope } from './project-scope-context'
+import { hostScopedKey, workspaceQueryKeys } from './query-keys'
 
 /** Drop the cockpit's host model catalog so the next picker open rediscovers. Omit `runner` to bust every discovery runner (Providers "Recheck"). */
 export function invalidateRunnerModels(
@@ -30,13 +30,17 @@ export function invalidateRunnerModels(
  * such as model pins (hearsay-tools/squawk#5668). On workspace pages it is the neutral catalog.
  */
 export function useRunnerModels(runner: Runner, enabled = true, profileId?: string | null) {
-  const { projectId } = useProjectScope()
-  return useQuery({ ...runnerModelsQuery(runner, projectId, profileId), enabled })
+  const { projectId, hostId } = useProjectScope()
+  return useQuery({ ...runnerModelsQuery(runner, { projectId, hostId }, profileId), enabled })
 }
 
-const runnerModelsQuery = (runner: string, projectId: string | null, profileId?: string | null) => ({
-  queryKey: workspaceQueryKeys.models(runner, profileId, projectId),
-  queryFn: ({ signal }: { signal: AbortSignal }) => getRunnerModels(runner, { signal }, profileId, projectId),
+const runnerModelsQuery = (
+  runner: string,
+  { projectId, hostId }: Pick<ProjectScope, 'projectId' | 'hostId'>,
+  profileId?: string | null,
+) => ({
+  queryKey: hostScopedKey(hostId, workspaceQueryKeys.models(runner, profileId, projectId)),
+  queryFn: ({ signal }: { signal: AbortSignal }) => getRunnerModels(runner, { signal, hostId }, profileId, projectId),
   staleTime: 5 * 60 * 1_000,
 })
 
@@ -50,8 +54,8 @@ export function useRunnerModelCatalogs(
   runners: readonly string[],
   enabled = true,
 ): Record<string, ReturnType<typeof useRunnerModels>> {
-  const { projectId } = useProjectScope()
-  const results = useQueries({ queries: runners.map((runner) => ({ ...runnerModelsQuery(runner, projectId), enabled })) })
+  const { projectId, hostId } = useProjectScope()
+  const results = useQueries({ queries: runners.map((runner) => ({ ...runnerModelsQuery(runner, { projectId, hostId }), enabled })) })
   return Object.fromEntries(runners.map((runner, index) => [runner, results[index] as (typeof results)[number]]))
 }
 

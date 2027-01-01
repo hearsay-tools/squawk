@@ -13,7 +13,7 @@ import {
 } from '@tanstack/react-query'
 import { ARCHIVED_RUNS_PAGE_MAX } from '@open-mercato/cezar-api-client/contract/run-limits'
 import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
-import { useProjectScope, useQueryScope } from './project-scope-context'
+import { useHostScope, useQueryScope } from './project-scope-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   MessageInput,
@@ -31,7 +31,7 @@ import { useRunCacheWriter } from './use-run-cache-writer'
 import { useLiveRead } from './live-reads'
 import { mergeRunsIndexRead, RUNS_INDEX_BACKSTOP_MS, runsIndexSync } from './runs-index-sync'
 import { destroyWorker } from './worker-destroy'
-import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from './query-keys'
+import { hostRunDetailKey, hostScopedKey, queryKeys, remoteWrite, workspaceQueryKeys } from './query-keys'
 import {
   ApiError,
   continueRun,
@@ -82,13 +82,15 @@ export function useOpenTargets() {
 export function useRuns(enabled = true, projectId?: string) {
   const own = useQueryScope()
   const scope = projectId ?? own
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: queryKeys.runs.list(scope),
+    queryKey: hostScopedKey(hostId, queryKeys.runs.list(scope)),
     queryFn: async ({ signal }) => {
-      const address = projectAddress({ projectId: scope })
+      const address = projectAddress({ projectId: scope, hostId })
       const readAt = Date.now()
       const runs = await getRuns(address, { signal })
-      if (!signal.aborted) pruneThreads([{ id: address.projectId, runs, truncated: runs.filter(run => run.archived).length >= ARCHIVED_WINDOW }], readAt)
+      // The drafts to prune are those of this server's tasks.
+      if (!signal.aborted && hostId === undefined) pruneThreads([{ id: address.projectId, runs, truncated: runs.filter(run => run.archived).length >= ARCHIVED_WINDOW }], readAt)
       return runs
     },
     enabled,
@@ -100,15 +102,17 @@ export function useRuns(enabled = true, projectId?: string) {
  *  window is full or there is something to search for. */
 export function useArchivedRuns(q: string, enabled: boolean) {
   const projectId = useQueryScope()
+  const hostId = useHostScope()
+  const queryKey = hostScopedKey(hostId, queryKeys.runs.archived(q, projectId))
   return useInfiniteQuery({
-    queryKey: queryKeys.runs.archived(q, projectId),
+    queryKey,
     enabled,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => getArchivedRuns({ before: pageParam, limit: ARCHIVED_RUNS_PAGE_MAX, q }, { signal, projectId }),
+    queryFn: ({ pageParam, signal }) => getArchivedRuns({ before: pageParam, limit: ARCHIVED_RUNS_PAGE_MAX, q }, { signal, projectId, hostId }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     // The previous search's pages stay on screen while the next ones load — but only within one
     // project: another project's archived tasks must never show under this one (#864 review).
-    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[0] === projectId ? previous : undefined),
+    placeholderData: (previous, previousQuery) => (previousQuery !== undefined && hashKey(previousQuery.queryKey.slice(0, -1)) === hashKey(queryKey.slice(0, -1)) ? previous : undefined),
   })
 }
 
@@ -172,9 +176,10 @@ export function useDestroyWorker(parentRunId: string) {
 export function useRunRelationships(runId: string, options: { enabled?: boolean; projectId?: string | undefined } = {}) {
   const own = useQueryScope()
   const projectId = options.projectId ?? own
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: queryKeys.runs.relationships(runId, projectId),
-    queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId }),
+    queryKey: hostScopedKey(hostId, queryKeys.runs.relationships(runId, projectId)),
+    queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId, hostId }),
     enabled: options.enabled ?? true,
   })
 }
@@ -205,9 +210,11 @@ export function useCockpitTaskItems(id: string) {
 
 /** One run, authoritative. `id` may be absent while a route param is still unresolved. */
 export function useRun(id: string | undefined) {
+  const projectId = useQueryScope()
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: queryKeys.runs.detail(id ?? ''),
-    queryFn: ({ signal }) => getRun(runAddress(id as string), { signal }),
+    queryKey: hostScopedKey(hostId, queryKeys.runs.detail(id ?? '', projectId)),
+    queryFn: ({ signal }) => getRun(runAddress(id as string, { projectId, hostId }), { signal }),
     enabled: Boolean(id),
   })
 }
@@ -220,9 +227,17 @@ export function useProjectRun(
   projectId: string | undefined,
   id: string | undefined,
   enabled = true,
-  options?: { staleTime?: number; refetchOnMount?: boolean | 'always'; hostId?: string | undefined },
+  options?: {
+    staleTime?: number
+    refetchOnMount?: boolean | 'always'
+    /** Absent: the host of the scope. */
+    hostId?: string | undefined
+    /** How often a task of another host is read again, in ms. A task of this one is live already. */
+    remoteRefreshMs?: number
+  },
 ) {
-  const hostId = options?.hostId
+  const scopeHost = useHostScope()
+  const hostId = options?.hostId ?? scopeHost
   return useQuery({
     queryKey:
       hostId === undefined
@@ -232,13 +247,15 @@ export function useProjectRun(
     enabled: enabled && Boolean(projectId) && Boolean(id),
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
     ...(options?.refetchOnMount !== undefined ? { refetchOnMount: options.refetchOnMount } : {}),
+    ...(hostId !== undefined && options?.remoteRefreshMs !== undefined ? { refetchInterval: liveRefetchInterval(options.remoteRefreshMs) } : {}),
   })
 }
 
 export function useRunDiff(id: string | undefined, projectId?: string) {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: projectId ? [projectId, 'runs', 'diff', id ?? ''] as const : queryKeys.runs.diff(id ?? ''),
-    queryFn: ({ signal }) => getRunDiff(id as string, { signal, ...(projectId ? { projectId } : {}) }),
+    queryKey: hostScopedKey(hostId, projectId ? [projectId, 'runs', 'diff', id ?? ''] : queryKeys.runs.diff(id ?? '')),
+    queryFn: ({ signal }) => getRunDiff(id as string, { signal, hostId, ...(projectId ? { projectId } : {}) }),
     enabled: Boolean(id),
   })
 }
@@ -280,11 +297,13 @@ export function useRunResult(
 ) {
   const includeDiff = options.includeDiff === true
   const maxChars = includeDiff ? (options.maxChars ?? TASK_RESULT_DIFF_MAX_CHARS) : undefined
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: queryKeys.runs.result(id ?? '', includeDiff, maxChars, options.projectId, options.version),
+    queryKey: hostScopedKey(hostId, queryKeys.runs.result(id ?? '', includeDiff, maxChars, options.projectId, options.version)),
     queryFn: ({ signal }) =>
       getRunResult(id as string, {
         signal,
+        hostId,
         includeDiff,
         ...(maxChars === undefined ? {} : { maxChars }),
         ...(options.projectId ? { projectId: options.projectId } : {}),
@@ -317,9 +336,10 @@ export function useArtifact(id: string, artifactId: string | null) {
 
 /** `owner`: the artifact's project, for a view that shows a card or link of another project. */
 export function useArtifactMetadata(runId: string, artifactId: string | null, owner?: string) {
-  const scope = useProjectScope().projectId ?? queryScope()
+  const scope = useQueryScope()
   const projectId = owner ?? scope
-  return useQuery({ queryKey: [projectId, 'runs', 'artifact-metadata', runId, artifactId], queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal, projectId }), enabled: artifactId !== null, retry: false })
+  const hostId = useHostScope()
+  return useQuery({ queryKey: hostScopedKey(hostId, [projectId, 'runs', 'artifact-metadata', runId, artifactId]), queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal, projectId, hostId }), enabled: artifactId !== null, retry: false })
 }
 
 export function useArtifacts(id: string, enabled = true) {
@@ -457,7 +477,7 @@ export function usePinRun(address?: ProjectAddress) {
 export function useSendMessage(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
-    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), id) }),
+    ...remoteWrite(runAddress(id, { projectId, hostId })),
     mutationFn: (message: MessageInput) => sendMessage(runAddress(id, { projectId, hostId }), message),
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _message, address) => writer.invalidateAfter('send', address),
@@ -474,7 +494,7 @@ export function useSendMessage(id: string, projectId?: string, hostId?: string) 
 export function useContinueRun(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
-    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), id) }),
+    ...remoteWrite(runAddress(id, { projectId, hostId })),
     mutationFn: (opts: ContinueOptions = {}) => continueRun(runAddress(id, { projectId, hostId }), opts),
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _opts, address) => writer.invalidateAfter('continue', address),
@@ -531,7 +551,7 @@ function useCardMutation<TResult, TVariables>(
   const queryClient = useQueryClient()
   const writer = useRunCacheWriter()
   return useMutation({
-    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
+    ...remoteWrite(runAddress(runId, { projectId, hostId })),
     retry: false,
     mutationFn,
     onMutate: () => projectAddress({ projectId, hostId }),

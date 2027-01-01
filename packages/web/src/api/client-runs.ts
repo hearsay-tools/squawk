@@ -83,6 +83,7 @@ import {
   cez,
   clientForHost,
   errorFor,
+  hostApiBase,
   init,
   requestText,
   runPath,
@@ -96,7 +97,7 @@ import {
  *  newest archived ones; older archived runs page in through `getArchivedRuns`. */
 export async function getRuns(address: ProjectAddress, opts?: ReadOptions): Promise<RunSummary[]> {
   return unwrapValidated(
-    await cez.api.v1.p[':projectId']['run-summaries'].$get({ param: { projectId: address.projectId }, query: { archived: 'recent' } }, init(opts)),
+    await clientForHost(address.hostId).api.v1.p[':projectId']['run-summaries'].$get({ param: { projectId: address.projectId }, query: { archived: 'recent' } }, init(opts)),
     '/run-summaries',
     runSummariesResponseSchema,
   )
@@ -116,7 +117,7 @@ export async function getArchivedRuns(
   // Validated: the Archived tab and an issue's linked tasks merge these rows into their lists, so a
   // malformed body must be an error the view can show, never a crash.
   return unwrapValidated(
-    await cez.api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: opts?.projectId ?? queryScope() }, query }, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: opts?.projectId ?? queryScope() }, query }, init(opts)),
     '/run-summaries/archived', archivedRunsResponseSchema,
   )
 }
@@ -159,7 +160,7 @@ export async function getQueueStatus({ projectId, runId: id, hostId }: RunAddres
 
 export async function getRunRelationships(id: string, opts?: ReadOptions): Promise<RunRelationships> {
   return unwrapValidated(
-    await cez.api.v1.p[':projectId'].runs[':id'].relationships.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].relationships.$get(
       { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) }, query: {} }, init(opts),
     ),
     `${runPath(id)}/relationships`, runRelationshipsSchema,
@@ -203,7 +204,7 @@ export async function getRunHistory(
   opts?: ReadOptions,
 ): Promise<RunHistoryPage> {
   return unwrapValidated(
-    await cez.api.v1.p[':projectId'].runs[':id'].history.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].history.$get(
       {
         param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) },
         query: { ...(cursor !== undefined ? { cursor } : {}) },
@@ -218,7 +219,7 @@ export async function getRunHistory(
 /** The compact current-state context for a run. Validated for the same reason as the page above. */
 export async function getRunHistoryContext(id: string, opts?: ReadOptions): Promise<RunHistoryContext> {
   return unwrapValidated(
-    await cez.api.v1.p[':projectId'].runs[':id']['history-context'].$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id']['history-context'].$get(
       { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) } },
       init(opts),
     ),
@@ -257,12 +258,12 @@ export async function getRunCommit(
  *  "(no worktree — …)" sentence for runs that executed in the repo working tree. */
 export async function getRunDiff(id: string, opts?: ReadOptions): Promise<string> {
   if (opts?.projectId !== undefined) {
-    const res = await cez.api.v1.p[':projectId'].runs[':id'].diff.$get(
+    const res = await clientForHost(opts.hostId).api.v1.p[':projectId'].runs[':id'].diff.$get(
       { param: { projectId: opts.projectId, id: encodeURIComponent(id) } },
       { init: { ...defined({ signal: opts.signal }) }, headers: { accept: 'text/plain' } },
     )
     const body = await res.text()
-    if (!res.ok) throw errorFor(res.status, res.statusText, body)
+    if (!res.ok) throw errorFor(res.status, res.statusText, body, opts.hostId)
     return body
   }
   return requestText(runPath(id, '/diff'), { method: 'GET', ...defined({ signal: opts?.signal }) })
@@ -309,7 +310,7 @@ export async function getRunResult(
     ? { includeDiff: '1' as const, maxChars: opts.maxChars ?? TASK_RESULT_DIFF_MAX_CHARS }
     : {}
   return unwrapValidated(
-    await cez.api.v1.p[':projectId'].runs[':id'].result.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].result.$get(
       { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) }, query },
       init(opts),
     ),
@@ -357,12 +358,13 @@ export async function getArtifact(id: string, artifactId: string, opts?: ReadOpt
 }
 
 export async function getArtifactMetadata(id: string, artifactId: string, opts?: ReadOptions): Promise<ArtifactMetadataResponse> {
-  return unwrap(await cez.api.v1.p[':projectId'].runs[':id'].artifacts[':artifactId'].metadata.$get(
+  return unwrap(await clientForHost(opts?.hostId).api.v1.p[':projectId'].runs[':id'].artifacts[':artifactId'].metadata.$get(
     { param: { projectId: opts?.projectId ?? queryScope(), id, artifactId } }, init(opts)), '/runs/:id/artifacts/:artifactId/metadata')
 }
 
-export function artifactUrl(id: string, artifactId: string, representation: 'download' | 'image', projectId?: string): string {
-  return apiBase(projectId) + runPath(id, `/artifacts/${encodeURIComponent(artifactId)}/${representation}`)
+export function artifactUrl(id: string, artifactId: string, representation: 'download' | 'image', projectId?: string, hostId?: string): string {
+  const base = hostId === undefined ? apiBase(projectId) : hostApiBase({ projectId: projectId ?? queryScope(), hostId })
+  return base + runPath(id, `/artifacts/${encodeURIComponent(artifactId)}/${representation}`)
 }
 
 export function fileLinkImageUrl(id: string, path: string): string {
@@ -470,10 +472,10 @@ export async function archiveFinished(
 }
 
 /** Close a waiting session gracefully — the run completes as done. 409 when nothing is open. */
-export async function finishRun(id: string, projectId?: string): Promise<FinishResponse> {
+export async function finishRun({ projectId, runId: id, hostId }: RunAddress): Promise<FinishResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].finish.$post({
-      param: { projectId: projectId ?? queryScope(), id: encodeURIComponent(id) },
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].finish.$post({
+      param: { projectId, id: encodeURIComponent(id) },
     }),
     runPath(id, '/finish'),
   )
@@ -525,10 +527,10 @@ export async function continueRun({ projectId, runId: id, hostId }: RunAddress, 
 /** Draft PR from the review gate (spec 009): push the branch, `gh pr create --draft`; the run
  *  completes as done with the PR badge. On 409 the ApiError's `manual` carries the
  *  `git merge <branch>` fallback to show copyable. */
-export async function createRunPr(id: string, projectId?: string): Promise<CreatePrResponse> {
+export async function createRunPr({ projectId, runId: id, hostId }: RunAddress): Promise<CreatePrResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].pr.$post({
-      param: { projectId: projectId ?? queryScope(), id: encodeURIComponent(id) },
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].pr.$post({
+      param: { projectId, id: encodeURIComponent(id) },
     }),
     runPath(id, '/pr'),
   )
@@ -647,9 +649,9 @@ export async function pushRun(id: string): Promise<GitPushResponse> {
 }
 
 /** Deliver one native approval choice. An expired request must never become a new turn. */
-export async function decidePermission(id: string, decision: PermissionDecision, projectId = queryScope()): Promise<PermissionDecisionResponse> {
+export async function decidePermission({ projectId, runId: id, hostId }: RunAddress, decision: PermissionDecision): Promise<PermissionDecisionResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].permissions.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].permissions.$post({
       param: { projectId, id: encodeURIComponent(id) },
       json: decision,
     }),

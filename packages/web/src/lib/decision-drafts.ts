@@ -5,6 +5,7 @@ import { observedResult } from '@open-mercato/cezar-api-client/contract/run-pred
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync, runsIndexSync } from '@/api/runs-index-sync'
 import { workspaceQueryKeys } from '@/api/query-keys'
+import { useHostScope } from '@/api/project-scope-context'
 import type { RunAddress } from '@/api/run-address'
 import { freshDecisionRun } from './fresh-decision-run'
 import { getActiveHostId } from './host-context'
@@ -195,9 +196,11 @@ const useStore = pageDraftStore(client => {
   return { ...store, hold, clear }
 })
 
-export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null, hostId?: string) {
+export function useDecisionDraft(projectId: string, runId: string, decision: string, version: string | null = null, host?: string) {
   const store = useStore()
-  // Tower keeps its historical keys. Hangar adds the owning host only when it is needed, so the
+  const scopeHost = useHostScope()
+  const hostId = host ?? scopeHost
+  // Tower keeps its historical keys. The owning host comes in only when it is another one, so the
   // same project and run id on two connected hosts never share a retry note.
   const key = JSON.stringify(hostId === undefined ? [projectId, runId, decision, version] : [projectId, runId, decision, version, hostId])
   const read = () => store.read('tower', key)

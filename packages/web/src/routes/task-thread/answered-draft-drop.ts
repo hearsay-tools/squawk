@@ -30,9 +30,11 @@ function hasStandaloneHumanWait(row: ListRow): boolean {
 /**
  * Whether a run-list row has any open question whose draft must stay alive: any open `question`
  * card (blocking or nonblocking), or an open human question wait (`waitingOn.kind === 'human'`).
+ * With `askId`, only that question's card counts.
  */
-export function rowQuestionWaits(row: ListRow): boolean {
-  if (openQuestionCardIds(row).length > 0) return true
+export function rowQuestionWaits(row: ListRow, askId?: string): boolean {
+  const cards = openQuestionCardIds(row)
+  if (askId === undefined ? cards.length > 0 : cards.includes(askId)) return true
   return hasStandaloneHumanWait(row)
 }
 

@@ -10,6 +10,7 @@ import {
 } from 'streamdown'
 
 import { artifactUrl } from '@/api/client'
+import { useHostScope } from '@/api/project-scope-context'
 import { SYN_THEME, canonicalLang, highlight, highlightSync, supportedLanguages, type SynHighlight } from '@/lib/highlighter'
 import { isHttpUrl } from '@/lib/utils'
 
@@ -206,7 +207,7 @@ function linkPosition(node: MdastNode): string | null {
   return start === undefined || end === undefined ? null : `${start}:${end}`
 }
 
-function taskLinks(context: NonNullable<React.ContextType<typeof TaskFileContext>> & { document: boolean }) {
+function taskLinks(context: NonNullable<React.ContextType<typeof TaskFileContext>> & { document: boolean; hostId: string | undefined }) {
   return (tree: MdastNode, file: LinkFile) => {
     const trusted = new Set<string>()
     const definitions = new Map<string, boolean>()
@@ -215,7 +216,7 @@ function taskLinks(context: NonNullable<React.ContextType<typeof TaskFileContext
     const walk = (node: MdastNode): void => {
       if (!context.document && node.type === 'image' && node.url) {
         const id = taskImageArtifact(node.url, context)
-        if (id) node.url = new URL(artifactUrl(context.runId, id, 'image', context.projectId), window.location.href).href
+        if (id) node.url = new URL(artifactUrl(context.runId, id, 'image', context.projectId, context.hostId), window.location.href).href
       }
       if ((node.type === 'link' || node.type === 'definition') && node.url) {
         const target = taskFileHref(node.url, context)
@@ -299,6 +300,7 @@ export const Markdown = memo(function Markdown({
   inlineLinks?: string | undefined
 }) {
   const fileContext = useContext(TaskFileContext)
+  const hostId = useHostScope()
   const contextual = useMemo(() => {
     const instance = { instance: ++markdownInstances }
     const resolvedImages = new Set<string>()
@@ -318,7 +320,7 @@ export const Markdown = memo(function Markdown({
       }
       return walk
     }
-    const links = fileContext ? [[taskLinks, { ...fileContext, document }] satisfies [typeof taskLinks, Parameters<typeof taskLinks>[0]]] : []
+    const links = fileContext ? [[taskLinks, { ...fileContext, document, hostId }] satisfies [typeof taskLinks, Parameters<typeof taskLinks>[0]]] : []
     const images = document && imageSrc ? [[documentImages, instance] satisfies [typeof documentImages, typeof instance]] : []
     return {
       key: instance.instance,
@@ -338,7 +340,7 @@ export const Markdown = memo(function Markdown({
         } } : {}),
       },
     }
-  }, [fileContext, breaks, document, imageSrc, sentAt, literalHtml, inlineLinks])
+  }, [fileContext, hostId, breaks, document, imageSrc, sentAt, literalHtml, inlineLinks])
   return (
     <Streamdown
       // Streamdown's memo comparator ignores plugins for parsing and custom components.

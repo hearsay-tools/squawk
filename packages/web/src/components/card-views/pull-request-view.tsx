@@ -8,7 +8,9 @@ import {
   type PullRequestCardViewProps,
 } from '@open-mercato/cezar-api-client/contract/cards'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
+import { useHostScope } from '@/api/project-scope-context'
 import { queryKeys, useGithubPrFacts } from '@/api/queries'
+import { hostScopedKey } from '@/api/query-keys'
 import { DiffStat, Sha } from '@/components/data-primitives'
 import { CheckIcon, CircleXIcon } from '@/components/design-icons'
 import { GithubSync } from '@/components/github-sync'
@@ -222,8 +224,9 @@ function LiveFacts({ target, own, projectId }: { target: PullRequestTarget; own:
   const client = useQueryClient()
   const { pr } = target
   const number = pr && sameRepository(pr, own) ? pr.number : undefined
+  const hostId = useHostScope()
   const query = useGithubPrFacts(number, projectId)
-  const retry = () => void client.invalidateQueries({ queryKey: queryKeys.githubPrFacts(number ?? 0, projectId) })
+  const retry = () => void client.invalidateQueries({ queryKey: hostScopedKey(hostId, queryKeys.githubPrFacts(number ?? 0, projectId)) })
   const host = own.host ?? DEFAULT_PULL_REQUEST_HOST
   return (
     // The buttons and links here are not the answer: "Go to the answer" skips this section by its slot.

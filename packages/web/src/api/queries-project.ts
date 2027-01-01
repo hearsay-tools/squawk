@@ -1,8 +1,8 @@
 import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
-import { useQueryScope } from './project-scope-context'
-import { queryKeys } from './query-keys'
+import { useHostScope, useQueryScope } from './project-scope-context'
+import { hostScopedKey, queryKeys } from './query-keys'
 import type { FinishGithubAppRegistrationInput, GithubLoginResponse, SetGithubLoginInput, StartGithubAppInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   getAgentConfig,
@@ -46,9 +46,10 @@ export function useRepo(projectId?: string) {
  *  is `queryKeys.repo`'s shape, so the list and the routed view share one cache entry and every
  *  `queryKeys.repo` invalidation reaches both. */
 export function useProjectRepo(scope: string) {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: [scope, 'repo'] as const,
-    queryFn: ({ signal }) => getRepo({ signal }, scope),
+    queryKey: hostScopedKey(hostId, [scope, 'repo']),
+    queryFn: ({ signal }) => getRepo({ signal, hostId }, scope),
   })
 }
 
@@ -99,9 +100,10 @@ export function useRepoCommit(sha: string | undefined) {
 export function useConfig(projectId?: string, enabled = true) {
   const own = useQueryScope()
   const scope = projectId ?? own
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: [scope, 'config'] as const,
-    queryFn: ({ signal }) => getConfig({ signal, projectId: scope }),
+    queryKey: hostScopedKey(hostId, [scope, 'config']),
+    queryFn: ({ signal }) => getConfig({ signal, projectId: scope, hostId }),
     enabled,
   })
 }
@@ -134,9 +136,10 @@ export function useProjectWorktrees(scope: string) {
 
 /** Explicit scope for shell consumers above ProjectScopeProvider, sharing the routed cache key. */
 export function useProjectUiState(projectId: string, enabled = true) {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: [projectId, 'ui-state'] as const,
-    queryFn: ({ signal }) => getUiState({ signal }, projectId),
+    queryKey: hostScopedKey(hostId, [projectId, 'ui-state']),
+    queryFn: ({ signal }) => getUiState({ signal, hostId }, projectId),
     // Cached state may come from an older server or predate validation. Keep the bag open.
     select: state => state.sidebarLimits === undefined ? state : { ...state, sidebarLimits: normalizeSidebarLimits(state.sidebarLimits) },
     enabled,

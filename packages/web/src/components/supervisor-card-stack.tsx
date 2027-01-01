@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
+import { useHostScope } from '@/api/project-scope-context'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import {
   CardAttachments,
@@ -234,7 +235,7 @@ function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard
 
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
-  run, projectId, hostId, compact, host, settleCard, onActionError, tower, notice = 'toast', thread = false,
+  run, projectId, hostId: owner, compact, host, settleCard, onActionError, tower, notice = 'toast', thread = false,
 }: SupervisorCardStackProps & {
   compact: boolean
   notice?: ThreadRight['notice']
@@ -243,6 +244,8 @@ export function useCardControls({
   tower?: ReturnType<typeof useDecisionDraft> | undefined
   onActionError?: (error: unknown, message: string) => void
 }) {
+  const scopeHost = useHostScope()
+  const hostId = owner ?? scopeHost
   const start = useStartDecisionWrite()
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)

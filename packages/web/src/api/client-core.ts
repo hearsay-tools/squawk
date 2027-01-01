@@ -14,6 +14,7 @@ import {
   apiPath,
   getApiBaseUrl,
   getApiScope,
+  resolveApiUrl,
 } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { createSquawkClient } from '@open-mercato/cezar-api-client/client'
 import type { ClientResponse } from 'hono/client'
@@ -210,6 +211,20 @@ function withHostApiBase(hostId: string, url: string): string {
   return path.startsWith('/')
     ? `${getMainApiBaseUrl()}/api/v1/hosts/${encodeURIComponent(hostId)}${path}`
     : path
+}
+
+/** The project API of a remote host, for the URLs the browser reads itself (images, downloads). */
+export function hostApiBase({ projectId, hostId }: { projectId: string; hostId: string }): string {
+  return withHostApiBase(hostId, `${API_PREFIX}/p/${encodeURIComponent(projectId)}`)
+}
+
+/** `resolveApiUrl` for a task of another host: a URL its transcript saved goes to that host. */
+export function resolveTaskApiUrl(url: string, { projectId, hostId }: { projectId: string | null; hostId?: string | undefined }): string {
+  const resolved = resolveApiUrl(url, projectId)
+  if (hostId === undefined) return resolved
+  const base = getApiBaseUrl()
+  const path = base && resolved.startsWith(base) ? resolved.slice(base.length) : resolved
+  return path.startsWith(`${API_PREFIX}/`) ? withHostApiBase(hostId, path) : resolved
 }
 
 /**

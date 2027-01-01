@@ -3,7 +3,9 @@ import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contr
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 
+import { useHostScope } from '@/api/project-scope-context'
 import { queryKeys, useRunDiff, useRunResult } from '@/api/queries'
+import { hostScopedKey } from '@/api/query-keys'
 import { isWorktreeRemovedResult, StoredDiffBanner } from '@/components/stored-diff-banner'
 import { Button } from '@/components/ui/button'
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
@@ -98,17 +100,18 @@ export function RunDiff({
   resultVersion?: string | number | undefined
 }) {
   const queryClient = useQueryClient()
+  const hostId = useHostScope()
   // Legacy parity (web/app.js: the review panel "(re)loads the diff on each entry"): both
   // consumers mount this exactly when the reader enters the surface — marking the cached diff
   // stale here refetches it on every re-entry, never showing a pre-send-back diff after the
   // agent worked again.
   useEffect(() => {
     const key = projectId ? [projectId, 'runs', 'diff', runId] as const : queryKeys.runs.diff(runId)
-    void queryClient.invalidateQueries({ queryKey: key })
+    void queryClient.invalidateQueries({ queryKey: hostScopedKey(hostId, key) })
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.runs.result(runId, true, TASK_RESULT_DIFF_MAX_CHARS, projectId, resultVersion),
+      queryKey: hostScopedKey(hostId, queryKeys.runs.result(runId, true, TASK_RESULT_DIFF_MAX_CHARS, projectId, resultVersion)),
     })
-  }, [projectId, queryClient, resultVersion, runId])
+  }, [hostId, projectId, queryClient, resultVersion, runId])
 
   const source = useRunDiffSource(runId, projectId, resultVersion)
   const [showAllFiles, setShowAllFiles] = useState(false)

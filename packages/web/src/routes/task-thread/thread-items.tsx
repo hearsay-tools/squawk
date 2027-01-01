@@ -7,7 +7,7 @@ import { ZoomableImage } from '@/components/zoomable-image'
 import { Link } from '@/lib/project-router'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useProjectScope } from '@/api/project-scope-context'
-import { resolveApiUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { resolveTaskApiUrl } from '@/api/client-core'
 import { isImageAttachmentName } from '@open-mercato/cezar-api-client/contract/attachments'
 import type { FileDiff, ToolKind, UiHookItem, UiToolItem } from '@open-mercato/cezar-api-client'
 import { toolDetailText, toolDisplay } from '@open-mercato/cezar-api-client/contract/tool-display'
@@ -135,7 +135,7 @@ export const UserBubble = memo(function UserBubble({
   /** Structured answer details replace the raw reply, keeping the same attachments and clock. */
   children?: ReactNode
 }) {
-  const projectId = useProjectScope().projectId
+  const { projectId, hostId } = useProjectScope()
   const missing = imageCount - images.length
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
@@ -271,7 +271,7 @@ export const UserBubble = memo(function UserBubble({
             ) : (
               <a
                 key={url}
-                href={resolveApiUrl(url, projectId)}
+                href={resolveTaskApiUrl(url, { projectId, hostId })}
                 download
                 data-slot="user-file"
                 className="inline-flex min-h-tap min-w-tap max-w-[220px] items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-muted-foreground hover:text-foreground"

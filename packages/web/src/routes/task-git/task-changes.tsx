@@ -10,6 +10,7 @@ import { flushSync } from 'react-dom'
 import { useChangesReadError } from '@/api/changes-read-error'
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
 import { queryKeys, useHealth, useProjectForge, useRepo, useRunChanges } from '@/api/queries'
+import { runAddress } from '@/api/run-address'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -96,7 +97,7 @@ export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { cur
     onError,
   })
   const createPr = useMutation({
-    mutationFn: () => createRunPr(run.id),
+    mutationFn: () => createRunPr(runAddress(run.id)),
     onSuccess: (result) => {
       toast(`Draft PR created — ${result.url}`)
       void invalidateRuns() // the record now carries pullRequestUrl → the policy flips to View PR

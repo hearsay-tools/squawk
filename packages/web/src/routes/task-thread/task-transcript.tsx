@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { useHostScope } from '@/api/project-scope-context'
 import type { RunHistoryState } from '@/api/run-history'
 
 import { AskCard, AskContext } from './ask-card'
@@ -26,7 +27,8 @@ export function TaskTranscript({ run, history, thread, currentThread, projectId 
   const askId = historyLoading ? undefined : (pendingAskId ?? null)
   const sections = useMemo(() => mainTranscriptSections(run, thread, currentThread, askId), [run, thread, currentThread, askId])
   const { taskTitles, recipientBackends } = useThreadTaskMetadata(run, projectId)
-  const viewId = projectId ? `peek:${projectId}` : 'supervised'
+  const hostId = useHostScope()
+  const viewId = projectId ? `peek:${hostId === undefined ? '' : `${hostId}:`}${projectId}` : 'supervised'
   const scroll = useThreadScroll(`${run.id}:${viewId}`, {
     startAtEnd: true,
     surface: 'panel',

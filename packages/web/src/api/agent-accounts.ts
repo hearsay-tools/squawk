@@ -2,7 +2,8 @@ import { useQueries } from '@tanstack/react-query'
 import type { AgentProfilesResponse, ProviderStatus, Runner } from '@open-mercato/cezar-api-client'
 
 import { getAgentAccountStatus } from '@/api/client'
-import { useProjectScope } from '@/api/project-scope-context'
+import { useHostScope, useProjectScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { useAgentProfiles, useProviderStatus, useRepo, workspaceQueryKeys } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { RunnerAccountChoice } from '@/components/picker-pill'
@@ -41,11 +42,12 @@ export interface AgentAccountChoices {
 export function useNamedAccountStatuses(
   profiles: readonly { id: string; provider: string; isDefault: boolean; status?: unknown }[],
 ): ReadonlyMap<string, ProviderStatus['status']> {
+  const hostId = useHostScope()
   const missing = profiles.filter((profile) => !profile.isDefault && profile.status === undefined)
   const results = useQueries({
     queries: missing.map((profile) => ({
-      queryKey: workspaceQueryKeys.agentAccountStatus(profile.id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => getAgentAccountStatus(profile.id, { signal }),
+      queryKey: hostScopedKey(hostId, workspaceQueryKeys.agentAccountStatus(profile.id)),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getAgentAccountStatus(profile.id, { signal, hostId }),
       staleTime: 60_000,
       retry: false,
     })),

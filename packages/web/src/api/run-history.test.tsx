@@ -7,6 +7,7 @@ import type { RunEvent, RunHistoryContext, RunHistoryPage } from '@open-mercato/
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { flushAnimationFrames, installAnimationFrameQueue } from '../test/animation-frames'
 import { getRunHistory, getRunHistoryContext } from './client'
+import { BesideProjectScope } from './project-scope-context'
 import { applyThreadEvent } from '../routes/task-thread/thread-fold-reducers'
 import { createFoldState } from '../routes/task-thread/thread-fold-state'
 import { MAX_HISTORY_PAGES, orderedUnique, useRunHistory } from './run-history'
@@ -127,6 +128,37 @@ function deferred<T>() {
 }
 
 describe('useRunHistory', () => {
+  it('reads a task of another host on a timer, without a stream or a shared entry with this server', async () => {
+    FakeEventSource.instances = []
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let newest = 100
+      mockHistory.mockImplementation(async (_id, _cursor, options) => page(options?.hostId ? newest : 7))
+      mockContext.mockImplementation(async (_id, options) => ({ ...context(), asOfSeq: options?.hostId ? newest : 7 }))
+      const { client, wrapper } = harness()
+      const remote = ({ children }: { children: ReactNode }) => wrapper({
+        children: <BesideProjectScope projectId="acme" hostId="build-box">{children}</BesideProjectScope>,
+      })
+      const other = renderHook(() => useRunHistory('run-1', 'acme'), { wrapper: remote })
+      await waitFor(() => expect(other.result.current.visibleEvents.map(({ seq }) => seq)).toEqual([100]))
+      newest = 101
+      await act(() => vi.advanceTimersByTimeAsync(2_500))
+      await waitFor(() => expect(other.result.current.visibleEvents.map(({ seq }) => seq)).toContain(101))
+      expect(mockHistory.mock.calls.every(([, , options]) => options?.hostId === 'build-box')).toBe(true)
+      expect(FakeEventSource.instances).toHaveLength(0)
+
+      const here = renderHook(() => useRunHistory('run-1', 'acme'), { wrapper })
+      await waitFor(() => expect(here.result.current.visibleEvents.map(({ seq }) => seq)).toEqual([7]))
+      expect(other.result.current.visibleEvents.map(({ seq }) => seq)).not.toContain(7)
+      expect(FakeEventSource.instances).toHaveLength(1)
+      client.clear()
+      other.unmount()
+      here.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('hydrates the visible tail and current context independently, then prepends one older page', async () => {
     mockHistory.mockImplementation(async (_id, cursor) =>
       cursor === 'older-100'

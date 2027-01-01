@@ -25,9 +25,10 @@ import { applyProviderStatusRow, mergeProviderStatusResponse, providerStatusFor 
 import { githubPoll } from './github-sync'
 import { invalidateRunnerModels } from './model-catalog'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
-import { useProjectScope, useQueryScope } from './project-scope-context'
+import { useHostScope, useProjectScope, useQueryScope } from './project-scope-context'
+import type { ProjectAddress } from './run-address'
 import { subscribeTopic } from './ws'
-import { queryKeys, workspaceQueryKeys } from './query-keys'
+import { hostScopedKey, queryKeys, workspaceQueryKeys } from './query-keys'
 import {
   browseFs,
   checkoutProject,
@@ -54,16 +55,16 @@ import {
 
 export function useProviderStatus() {
   const queryClient = useQueryClient()
+  const hostId = useHostScope()
+  const queryKey = hostScopedKey(hostId, workspaceQueryKeys.providerStatus)
   return useQuery({
-    queryKey: workspaceQueryKeys.providerStatus,
+    queryKey,
     queryFn: async ({ signal }) => {
-      const requestStart = queryClient.getQueryData<ProviderStatusResponse>(
-        workspaceQueryKeys.providerStatus,
-      )
-      const response = await getProviderStatus(false, { signal })
+      const requestStart = queryClient.getQueryData<ProviderStatusResponse>(queryKey)
+      const response = await getProviderStatus(false, { signal, hostId })
       return mergeProviderStatusResponse(
         requestStart,
-        queryClient.getQueryData(workspaceQueryKeys.providerStatus),
+        queryClient.getQueryData(queryKey),
         response,
       )
     },
@@ -116,10 +117,10 @@ export function useRetryProviderAuth() {
  *  known/unknown answer, the boot slug behind the `/p/default` alias, and the list the
  *  unknown-project screen offers. Step 3.3's sidebar reads it too. */
 export function useProjects(options: { retryOnMount?: boolean; enabled?: boolean } = {}) {
-  const { projectId } = useProjectScope()
+  const { projectId, hostId } = useProjectScope()
   return useQuery({
-    queryKey: workspaceQueryKeys.projects,
-    queryFn: ({ signal }) => getProjects({ signal }),
+    queryKey: hostScopedKey(hostId, workspaceQueryKeys.projects),
+    queryFn: ({ signal }) => getProjects({ signal, hostId }),
     // ProjectScopeRoute mounts its scope on error. A child retry on mount would send the
     // gate back to loading, unmount the child and repeat on every failure. Retry stays explicit.
     ...options,
@@ -500,10 +501,11 @@ export function useHealthSubscription(): void {
 /** Version + update check + repo/branch + tool probes. Feeds the sidebar's repo and version
  *  chips and (Step 4.2) the Tools menu. */
 export function useHealth(enabled = true) {
+  const hostId = useHostScope()
   return useQuery({
     enabled,
-    queryKey: queryKeys.health,
-    queryFn: ({ signal }) => getHealth({ signal }),
+    queryKey: hostScopedKey(hostId, workspaceQueryKeys.health),
+    queryFn: ({ signal }) => getHealth({ signal, hostId }),
   })
 }
 
@@ -543,10 +545,10 @@ const REPO_NAME_TIMEOUT_MS = 45_000
 const OLD_REPO_NAME = 'GitHub gave the repository name more than 5 minutes ago.'
 
 /**
- * GitHub's current name for the repository of `scope`. Throws, so a later failure keeps the name
+ * GitHub's current name for the repository of the project. Throws, so a later failure keeps the name
  * already known. Every started read ends: a page that waits for the name has no other way out.
  */
-async function readRepoName(scope: string, opts: { refresh: boolean; signal?: AbortSignal }) {
+async function readRepoName({ projectId, hostId }: ProjectAddress, opts: { refresh: boolean; signal?: AbortSignal }) {
   const deadline = new AbortController()
   const signal = opts.signal ? AbortSignal.any([opts.signal, deadline.signal]) : deadline.signal
   signal.throwIfAborted()
@@ -557,7 +559,7 @@ async function readRepoName(scope: string, opts: { refresh: boolean; signal?: Ab
   })
   try {
     const { available, repo, reason, sync } = await Promise.race([
-      getGithub({ limit: 1, projectId: scope, refresh: opts.refresh }, { signal }),
+      getGithub({ limit: 1, projectId, refresh: opts.refresh }, { signal, hostId }),
       aborted,
     ])
     if (!available || !repo) throw new Error(reason ?? 'GitHub is unavailable.')
@@ -569,9 +571,9 @@ async function readRepoName(scope: string, opts: { refresh: boolean; signal?: Ab
 type RepoName = Awaited<ReturnType<typeof readRepoName>>
 
 /** A person's Retry. Offline it fails at once, and nothing is sent later. */
-async function retryRepoName(scope: string): Promise<RepoName> {
+async function retryRepoName(project: ProjectAddress): Promise<RepoName> {
   if (!onlineManager.isOnline()) throw new Error('Offline.')
-  return readRepoName(scope, { refresh: true })
+  return readRepoName(project, { refresh: true })
 }
 
 /** The name from the newer list. While a Retry runs, the server answers other reads from the list it saved before. */
@@ -602,29 +604,33 @@ function repoNameState(lookup: UseQueryResult<RepoName>): { failure?: string | u
 export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
   const { base } = useProjectRepoAddress()
   const scope = useQueryScope()
+  const hostId = useHostScope()
+  const nameKey = (target: { base: string; scope: string; hostId: string | undefined }) =>
+    hostScopedKey(target.hostId, queryKeys.githubRepoName(target.base, target.scope))
   const urls = run ? [url, ...taskReferences(run, base).map((reference) => reference.url)] : []
   const queryClient = useQueryClient()
   const lookup = useQuery({
     enabled: urls.some((candidate) => mayNameRenamedRepo(candidate, base)),
     // The remote is part of the key: an answer for a previous project or remote never lands here.
-    queryKey: queryKeys.githubRepoName(base ?? '', scope),
-    queryFn: ({ signal }) => readRepoName(scope, { refresh: false, signal }),
+    queryKey: nameKey({ base: base ?? '', scope, hostId }),
+    queryFn: ({ signal }) => readRepoName({ projectId: scope, hostId }, { refresh: false, signal }),
     retry: false,
     refetchInterval: githubPoll,
     // Runs for every write to this key, so also for the answer of a Retry.
     structuralSharing: (held, next) => newerRepoName(held as RepoName | undefined, next as RepoName),
   })
-  const [failedRetry, setFailedRetry] = useState<{ base: string; scope: string; message: string; endedAt: number }>()
+  const [failedRetry, setFailedRetry] = useState<{ base: string; scope: string; hostId: string | undefined; message: string; endedAt: number }>()
   // A person's Retry is a request of its own, the only one that passes the server's cache and failure
   // pause. It carries its target, so it cannot act for another project or read.
   const retry = useMutation({
     // Never paused: on reconnect, reads that waited resume only after every paused mutation ends.
     networkMode: 'always',
-    mutationFn: (target: { base: string; scope: string }) => retryRepoName(target.scope),
-    onSuccess: (data, target) => queryClient.setQueryData(queryKeys.githubRepoName(target.base, target.scope), data),
+    mutationFn: (target: { base: string; scope: string; hostId: string | undefined }) => retryRepoName({ projectId: target.scope, hostId: target.hostId }),
+    onSuccess: (data, target) => queryClient.setQueryData(nameKey(target), data),
     onError: (error, target) => setFailedRetry({ ...target, message: error.message, endedAt: Date.now() }),
   })
-  const onScreen = (target?: { base: string; scope: string }) => target?.scope === scope && target.base === base
+  const onScreen = (target?: { base: string; scope: string; hostId: string | undefined }) =>
+    target?.scope === scope && target.base === base && target.hostId === hostId
   const retrying = retry.isPending && onScreen(retry.variables)
   const repo = lookup.data?.repo
   const repoBase = useMemo(() => withCurrentRepoName(base, repo), [base, repo])
@@ -639,7 +645,7 @@ export function useTaskRepoBase(run: TaskReferenceInput | null, url?: string) {
       confirmed,
       // Not while another read runs: that one may hang, and the newer list wins anyway.
       retrying,
-      retry: () => retry.mutate({ base: base ?? '', scope }),
+      retry: () => retry.mutate({ base: base ?? '', scope, hostId }),
     },
   }
 }
@@ -687,8 +693,9 @@ export function useWorkspaceConfig() {
  * Not scope-led: one machine, one set of accounts.
  */
 export function useAgentProfiles() {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: workspaceQueryKeys.agentProfiles,
-    queryFn: ({ signal }) => getAgentProfiles({ signal }),
+    queryKey: hostScopedKey(hostId, workspaceQueryKeys.agentProfiles),
+    queryFn: ({ signal }) => getAgentProfiles({ signal, hostId }),
   })
 }

@@ -295,7 +295,7 @@ describe('request shapes', () => {
       method: 'POST',
       body: { scope: 'unpinned', filter: 'automations' },
     },
-    { name: 'finishRun', call: () => finishRun('run-1'), path: '/api/v1/runs/run-1/finish', method: 'POST' },
+    { name: 'finishRun', call: () => finishRun(runAddress('run-1')), path: '/api/v1/runs/run-1/finish', method: 'POST' },
     {
       name: 'continueRun (no text)',
       call: () => continueRun(runAddress('run-1')),

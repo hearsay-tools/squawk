@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react'
 
 import { API_PREFIX, getApiBaseUrl, getApiScope, queryScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { hostApiBase } from './client-core'
 
 /**
  * The React face of the project scope: components read `{projectId, apiBase}` from context,
@@ -13,6 +14,11 @@ export interface ProjectScope {
   projectId: string | null
   /** `/api/p/<id>` when scoped, `/api` when unmounted — for the rare caller that builds URLs itself. */
   apiBase: string
+  /**
+   * The host that everything in this scope belongs to, for a decision of another host on Tower.
+   * Absent is the active host: this server, or the host of the `/h/<host>/` page.
+   */
+  hostId?: string | undefined
 }
 
 const UNSCOPED: ProjectScope = { projectId: null, apiBase: API_PREFIX }
@@ -31,6 +37,11 @@ export function useProjectScope(): ProjectScope {
  */
 export function useQueryScope(): string {
   return useContext(ProjectScopeContext).projectId ?? queryScope()
+}
+
+/** The other host that a component's requests and cache entries belong to, or undefined for the active one. */
+export function useHostScope(): string | undefined {
+  return useContext(ProjectScopeContext).hostId
 }
 
 /**
@@ -60,19 +71,21 @@ export function ProjectScopeProvider({
 }
 
 /** The scope of a part that stands beside the page. The module scope stays that of the page. */
-export function BesideProjectScope({ projectId, children }: { projectId: string; children: ReactNode }) {
-  return <ProjectScopeContext.Provider value={useScopeOf(projectId)}>{children}</ProjectScopeContext.Provider>
+export function BesideProjectScope({ projectId, hostId, children }: { projectId: string; hostId?: string | undefined; children: ReactNode }) {
+  return <ProjectScopeContext.Provider value={useScopeOf(projectId, hostId)}>{children}</ProjectScopeContext.Provider>
 }
 
-function useScopeOf(projectId: string | null): ProjectScope {
+function useScopeOf(projectId: string | null, hostId?: string): ProjectScope {
   const baseUrl = getApiBaseUrl()
   return useMemo<ProjectScope>(
     // Built from the same prefix the request path uses — the version and host base are one fact.
     () => (
       projectId === null
         ? { projectId: null, apiBase: `${baseUrl}${API_PREFIX}` }
+        : hostId !== undefined
+        ? { projectId, hostId, apiBase: hostApiBase({ projectId, hostId }) }
         : { projectId, apiBase: `${baseUrl}${API_PREFIX}/p/${encodeURIComponent(projectId)}` }
     ),
-    [baseUrl, projectId],
+    [baseUrl, projectId, hostId],
   )
 }
