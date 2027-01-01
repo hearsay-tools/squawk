@@ -39,6 +39,7 @@ export const PENDING_CONSUMER_COMMAND_CAP = 10;
 export const POLICY_GUARDS = ['.github/scripts/auto-merge-gates.test.cjs', 'scripts/test-inputs.test.mjs', 'scripts/readers.test.mjs'];
 
 const isFailedFile = f => f.verdict === 'fail' || (f.state === 'current' && !['pass', 'skip'].includes(f.verdict));
+const isCurrentFailedFile = f => f.state === 'current' && !['pass', 'skip'].includes(f.verdict);
 const hasSelectionFailures = failures => Boolean(failures?.tests || failures?.testFiles || failures?.setups);
 
 // With checkLint false (--tests-only), an exit 1 that Squeal lint findings alone explain is not a test failure.
@@ -291,10 +292,13 @@ async function loadRetries(failed, changed, direct, io, budget) {
 const chunksOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 function batchFailed(res, ignore, checkLint = true) {
-  if (isExitFailure(res.code, res.status, checkLint)) return true;
   const selection = res.status?.selection ?? {};
+  const gap = discoveryGap(selection, res.status);
+  if (gap && (gap.kind === 'unsynced' || gap.kind === 'unlisted')) return false;
   const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
-  return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
+  if (files.some(isCurrentFailedFile)) return true;
+  const lint = checkLint ? lintOf(res.status) : undefined;
+  return Boolean(lint && lint.failing > 0 && !lint.unfinished);
 }
 
 // Only a complete selection can start the optional window. Cache path classification
