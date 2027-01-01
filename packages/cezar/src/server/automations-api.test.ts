@@ -1,4 +1,5 @@
 import '../features/github/built-in-forges.testkit.ts';
+import { registerAdmission } from '../core/maintenance-admission.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
@@ -77,6 +78,7 @@ describe('GitHub automation API', () => {
     process.env.HSQ_AUTOMATIONS = '1';
     mkdirSync(join(projectPaths(root).write), { recursive: true });
     store = RunStore.open(join(projectPaths(root).write));
+    registerAdmission(store, testHome());
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -949,6 +951,7 @@ describe('GitHub automation API', () => {
     const fired = vi.spyOn(ScheduleRunner.prototype, 'fire');
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome()),
       prepareManager: ({ store: projectStore, manager }) => {
+        registerAdmission(projectStore, testHome());
         const launch = vi.spyOn(manager, 'startRun').mockImplementation((workflow, input) => {
           startRun();
           return projectStore.createRun({ title: 'automation', workflow: workflow.name, task: input.task, steps: [] });

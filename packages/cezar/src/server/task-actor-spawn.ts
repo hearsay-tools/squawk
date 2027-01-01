@@ -337,10 +337,7 @@ export async function startSupervisedTask(
   const arrival = beginArrival(project);
   try {
     return await serializedSpawn(`task-spawn:${project.id}:${caller.runId}`, async () => {
-      const actorRun = project.store.getRun(caller.runId);
-      authorizeTaskSpawnReplay(caller, actorRun, project.id);
-      const family = familyRecordOf(actorRun, id => project.store.getRun(id));
-      if (!family) denyTaskScope();
+      const { actorRun, family } = spawnSource(project, caller);
       if (project.store.redaction.containsSessionSecret(JSON.stringify(body))) {
         throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
       }
@@ -381,4 +378,12 @@ export async function startSupervisedTask(
       return { run, status: 201 };
     });
   } finally { arrival.release(); }
+}
+
+function spawnSource(project: SessionProject, caller: Caller) {
+  const actorRun = project.store.getRun(caller.runId);
+  authorizeTaskSpawnReplay(caller, actorRun, project.id);
+  const family = familyRecordOf(actorRun, id => project.store.getRun(id));
+  if (!family) denyTaskScope();
+  return { actorRun, family };
 }
