@@ -14,7 +14,7 @@ import { queuePositions } from '@/lib/task-groups'
 import { isWorkingRoot, workingRoots } from '@/lib/working-run'
 import { clockOf } from '@/routes/activity/activity-format'
 
-export const FLIGHT_GROUPS = ['Running', 'Holding', 'On other hosts'] as const
+export const FLIGHT_GROUPS = ['Running', 'Holding', 'Last known'] as const
 
 export function stageName(stage: ActivityRun['stage']) {
   return TASK_STAGES.find(item => item.stage === stage)?.label ?? 'No stage'
@@ -24,7 +24,9 @@ export interface Flight {
   key: string
   projectId: string
   run: RunSummary
-  global?: GlobalTask
+  global?: GlobalTask | undefined
+  /** Difference between this task’s clock and the page clock, in milliseconds. */
+  offset?: number | undefined
   live: ActivityRun | undefined
   position: number | undefined
 }
@@ -42,26 +44,38 @@ export function projectFlights(projectId: string, runs: readonly RunSummary[], p
   }))
 }
 
-/** The tasks that need the user, in the order of Tower. The scope marks them, also those that are not in flight. */
-export function needsYouFlights(tasks: readonly { projectId: string; run: RunSummary }[], projects: readonly ActivityProject[] = []): Flight[] {
+type HostActivity = ReadonlyMap<string, { projects: readonly ActivityProject[]; offset: number } | undefined>
+const scope = (task: GlobalTask) => projectFilterValue(task.run.projectId, task.hostId)
+
+function activityByProject(projects: readonly ActivityProject[], remote?: HostActivity) {
   const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
-  // Two projects can hold the same run ID, so the summary itself is the key.
-  const owners = new Map(tasks.map(task => [task.run, task.projectId]))
+  for (const [id, host] of remote ?? []) {
+    for (const project of host?.projects ?? []) live.set(projectFilterValue(project.projectId, id), liveTasks(project))
+  }
+  return live
+}
+
+/** The tasks that need the user, in the order of Tower. The scope marks them, also those that are not in flight. */
+export function needsYouFlights(tasks: readonly { projectId: string; run: RunSummary; global?: GlobalTask }[], projects: readonly ActivityProject[] = [], remote?: HostActivity): Flight[] {
+  const live = activityByProject(projects, remote)
+  // Two projects or hosts can hold the same run ID, so the summary itself is the key.
+  const owners = new Map(tasks.map(task => [task.run, task]))
   return needsYouGroups(tasks.map(task => task.run)).map(({ run }) => {
-    const projectId = owners.get(run)!
-    return { key: `${projectId}/${run.id}`, projectId, run, live: live.get(projectId)?.get(run.id), position: undefined }
+    const { projectId, global } = owners.get(run)!
+    const id = projectFilterValue(projectId, global?.hostId)
+    const offset = global?.hostId ? remote?.get(global.hostId)?.offset : undefined
+    return { key: `${id}/${run.id}`, projectId, run, global, offset, live: live.get(id)?.get(run.id), position: undefined }
   })
 }
 
-const scope = (task: GlobalTask) => projectFilterValue(task.run.projectId, task.hostId)
-
 function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<string, ActivityRun>>) {
   const queues = new Map<string, Pick<RunSummary, 'id' | 'archived' | 'status' | 'createdAt'>[]>()
-  for (const { run, hostId } of tasks) {
-    if (hostId || run.status !== 'queued') continue
-    const queue = queues.get(run.projectId) ?? []
+  for (const task of tasks) {
+    const { run } = task
+    if (run.status !== 'queued') continue
+    const queue = queues.get(scope(task)) ?? []
     queue.push(run)
-    queues.set(run.projectId, queue)
+    queues.set(scope(task), queue)
   }
   for (const [id, queue] of queues) {
     for (const root of live.get(id)?.values() ?? []) {
@@ -76,16 +90,19 @@ function workspaceQueues(tasks: readonly GlobalTask[], live: Map<string, Map<str
 /** The index omits workers, and says in `openWorkers` which local tasks own an open one. It is live, so
  *  it wins over an Activity answer. Activity decides only where the index does not know. */
 export function workspaceFlights(tasks: readonly GlobalTask[], projects: readonly ActivityProject[] = [],
-  { membershipOnly = false, openWorkers }: { membershipOnly?: boolean; openWorkers?: RunsIndexResponse['openWorkers'] } = {}): (Flight & { global: GlobalTask })[] {
-  const live = new Map(projects.map(project => [project.projectId, liveTasks(project)]))
-  const positions = membershipOnly ? undefined : workspaceQueues(tasks, live)
+  { membershipOnly = false, openWorkers, remote }: { membershipOnly?: boolean; openWorkers?: RunsIndexResponse['openWorkers']; remote?: HostActivity } = {}): (Flight & { global: GlobalTask })[] {
+  const live = activityByProject(projects, remote)
+  const positions = workspaceQueues(tasks, live)
   return tasks.flatMap(global => {
-    const { run } = global
-    const task = global.hostId ? undefined : live.get(run.projectId)?.get(run.id)
-    const owns = global.hostId ? false : indexOwnsWorker(openWorkers, run) ?? task?.workers.some(worker => isOpenWorkerStatus(worker.status))
-    if (!isWorkingRoot(run, owns)) return []
+    const { run, hostId } = global
     const id = scope(global)
-    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, live: membershipOnly ? undefined : task, position: positions?.get(id)?.get(run.id) }]
+    const task = live.get(id)?.get(run.id)
+    // The remote index counts roots alone. Activity supplies details, not extra membership.
+    const owns = hostId ? false : indexOwnsWorker(openWorkers, run) ?? task?.workers.some(worker => isOpenWorkerStatus(worker.status))
+    if (!isWorkingRoot(run, owns)) return []
+    const offset = hostId ? remote?.get(hostId)?.offset : undefined
+    const details = !hostId && membershipOnly ? undefined : task
+    return [{ key: `${id}/${run.id}`, projectId: run.projectId, run, global, offset, live: details, position: details && positions.get(id)?.get(run.id) }]
   })
 }
 
@@ -120,8 +137,8 @@ function holdStart({ run, live }: Flight, wait: ActivityWait | undefined) {
   return live.lastOutputAt ? Date.parse(live.lastOutputAt) : Infinity
 }
 
-function outputAge({ live, run }: Flight, now: number) {
-  const elapsed = live?.lastOutputAt ? now - Date.parse(live.lastOutputAt) : 0
+function outputAge({ live, run, offset = 0 }: Flight, now: number) {
+  const elapsed = live?.lastOutputAt ? now + offset - Date.parse(live.lastOutputAt) : 0
   const quiet = elapsed >= 60_000
   const recent = live && (live.lastOutputAt || run.status === 'running') ? 'now' : ''
   return {
@@ -133,12 +150,12 @@ function outputAge({ live, run }: Flight, now: number) {
 
 export function flightRow(flight: Flight, now: number) {
   const { run, live, global } = flight
-  const start = Date.parse(run.startedAt ?? run.createdAt)
+  const start = Date.parse(run.startedAt ?? run.createdAt) - (flight.offset ?? 0)
   const running = run.status === 'running'
-  const group = global?.hostId ? 'On other hosts' : running ? 'Running' : 'Holding'
+  const group = global?.hostStale ? 'Last known' : running ? 'Running' : 'Holding'
   const { age, bold, quietSince } = outputAge(flight, now)
   const wait = matchingWait(flight)
-  const order = running ? quietSince : holdStart(flight, wait)
+  const order = running ? quietSince : holdStart(flight, wait) - (flight.offset ?? 0)
   const state = stateLabel(flight, wait)
   const line = running ? live?.outputs?.[0] ?? (live?.lastOutputAt ? '' : 'Starting') : state
   return { ...flight, group, start, order, age, bold, state, line: live ? line : '' } as const

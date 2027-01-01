@@ -15,7 +15,7 @@ import { stationData } from '@/lib/station-data'
 import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
-import { makeHealthResponse } from '@/test/multi-host.testkit'
+import { makeHealthResponse, makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostsProjectsResponse, makeHostsRunsIndexResponse, makeProject, makeProjectsResponse } from '@/test/multi-host.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import {
@@ -94,6 +94,7 @@ const INDEX_RUNS = [
 ]
 
 function serve({
+  answers = {},
   body = SNAPSHOT,
   status = 200,
   pending = false,
@@ -104,6 +105,7 @@ function serve({
   unread = [] as string[],
   truncated = [] as string[],
 }: {
+  answers?: Record<string, unknown>
   body?: unknown
   status?: number
   pending?: boolean
@@ -117,6 +119,7 @@ function serve({
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://cockpit.test')
     const path = url.pathname
+    if (path in answers) return jsonResponse(answers[path])
     if (path === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('alpha'), capabilities })
     if (path === '/api/v1/workspace/activity') {
       if (pending) return new Promise<Response>(() => undefined)
@@ -508,7 +511,7 @@ describe('WorkspaceWorkingRoute', () => {
     expect(await screen.findByRole('link', { name: 'Porting upstream SSE' })).toBeTruthy()
   })
 
-  it('keeps host links and their projects without grouping or counting other hosts', async () => {
+  it('includes remote work in the running group and totals with a link to its own host', async () => {
     const remoteAlpha = { ...registryEntry('r-alpha'), name: 'Remote Alpha' }
     const remoteBeta = { ...registryEntry('r-beta'), name: 'Remote Beta' }
     fetchMock.mockImplementation(async (input) => {
@@ -554,9 +557,9 @@ describe('WorkspaceWorkingRoute', () => {
     expect(await screen.findByText('Remote alpha job')).toBeTruthy()
     expect(screen.queryByText('Remote beta job')).toBeNull()
     expect(screen.getByText('Build Box · Remote Alpha')).toBeTruthy()
-    expect(screen.getByText('On other hosts · 1')).toBeTruthy()
+    expect(screen.getByText('Running · 3')).toBeTruthy()
     expect(screen.getByText('Remote alpha job').getAttribute('href')).toBe('/h/h1/p/r-alpha/tasks/ra-1')
-    expectCounts(2)
+    expectCounts(3)
   })
 })
 
@@ -664,6 +667,44 @@ describe('In flight scope and group address', () => {
   }
   afterEach(() => vi.restoreAllMocks())
 
+  it('uses the same host scope for marks, row groups and filters, even with no local projects', async () => {
+    pageWidth(1440)
+    const hosts = ['lab', 'box', 'old']
+    const answers = {
+      '/api/v1/projects': makeProjectsResponse([]),
+      '/api/v1/hosts/projects': makeHostsProjectsResponse({ hosts: hosts.map(id => makeHostProjectsEntry(id, 'connected', [makeProject('alpha')])) }),
+      '/api/v1/hosts/runs-index': makeHostsRunsIndexResponse({
+        hosts: hosts.map(id => makeHostRunsIndexState(id, { stale: id === 'old' })),
+        runs: [...hosts.map(id => makeHostRunEntry(id, 'alpha', 'a1', { title: `Task on ${id}` })),
+          makeHostRunEntry('lab', 'alpha', 'a2', { title: 'Choose', status: RUN_STATUS.waiting })],
+      }),
+      '/api/v1/hosts/lab/api/v1/workspace/activity': snapshot(project({ projectId: 'alpha', tasks: [{ ...A1, stage: 'verify', outputs: ['Checked totals'] }] })),
+      '/api/v1/hosts/box/api/v1/workspace/activity': snapshot(project({ projectId: 'alpha', tasks: [{ ...A1, stage: 'plan' }] })),
+    }
+    serve({ answers, body: snapshot(), indexRuns: [] })
+    renderWorking('/working?flight=lab/alpha/a1', { shell: true })
+    const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+    const marks = within(dial)
+    const lab = await marks.findByRole('button', { name: /Task on lab · lab · Verify/ })
+    expectCounts(2)
+    expect(screen.getByText('lab · alpha · Checked totals')).toBeTruthy()
+    expect(marks.getAllByRole('button')).toEqual([lab])
+    expect(screen.queryByText('Task on box')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Show all tasks/ }))
+    await marks.findByRole('button', { name: /Task on box · box · Plan/ })
+    expect(marks.getByRole('button', { name: /Choose · lab · No stage · Needs you/ })).toBeTruthy()
+    expect(screen.getByText('Last known · 1')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Task on old' })).toBeNull()
+    expect(marks.getAllByRole('button')).toHaveLength(3)
+    expect(activityRequests().filter(path => path.includes('/hosts/')).sort()).toEqual([
+      '/api/v1/hosts/box/api/v1/workspace/activity', '/api/v1/hosts/lab/api/v1/workspace/activity',
+    ])
+    fireEvent.change(screen.getByLabelText('Search working tasks across projects'), { target: { value: 'Task on box' } })
+    await waitFor(() => expect(marks.getAllByRole('button')).toHaveLength(1))
+    expect(marks.getByRole('button', { name: /Task on box/ })).toBeTruthy()
+    expectCounts(2)
+  })
+
   it.each(['/working', '/p/alpha/working'])('does not report an empty group while opening %s', async path => {
     serve({ pending: true })
     renderWorking(`${path}?flight=alpha/gone`)
@@ -733,14 +774,14 @@ describe('In flight scope and group address', () => {
     await client.invalidateQueries({ queryKey: key })
     renderWorking('/working', { client })
     expect(screen.getByText('Loading stages and last outputs…')).toBeTruthy()
-    expect(dial()).toBeNull()
+    expect(dial()?.querySelector('.flight-unstaged')).toBeTruthy()
     expect(document.querySelector('[data-slot="flight-stage"]')).toBeNull()
     const before = client.getQueryState(key)!.dataUpdatedAt
     vi.spyOn(Date, 'now').mockReturnValue(before - 3_600_000)
     client.setQueryData(key, SNAPSHOT)
     expect(client.getQueryState(key)!.dataUpdatedAt).toBe(before - 3_600_000)
-    await waitFor(() => expect(dial()).toBeTruthy())
-    expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-slot="flight-stage"]')).toBeTruthy())
+    expect(dial()).toBeTruthy()
   })
 
   it('shows the cached scope immediately on an ordinary remount', async () => {
@@ -877,11 +918,13 @@ describe('In flight scope and group address', () => {
     expect((screen.getByLabelText(/Search working tasks/) as HTMLInputElement).value).toBe('')
   })
 
-  it('does not draw a scope without live data even when there is room', async () => {
+  it('puts known workspace tasks on the dashed ring without activity', async () => {
     pageWidth(1440)
     serve({ capabilities: WITHOUT_ACTIVITY })
     renderWorking('/working', { health: WITHOUT_ACTIVITY })
     await screen.findByRole('link', { name: A1.title })
-    expect(screen.queryByRole('group', { name: 'Tasks in flight' })).toBeNull()
+    const dial = screen.getByRole('group', { name: 'Tasks in flight' })
+    expect(dial.querySelector('.flight-unstaged')).toBeTruthy()
+    expect(within(dial).getAllByRole('button', { name: /No stage/ })).toHaveLength(2)
   })
 })

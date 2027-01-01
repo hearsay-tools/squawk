@@ -71,6 +71,7 @@ it('counts one list: the heading and the bar its decisions, the project switch i
   const place = ([projectId, runId, rowId, , hostId]: unknown[]) => JSON.stringify([projectId, runId, rowId, ...(hostId ? [hostId] : [])])
   expect(data.decisions.map(({ key }) => key).sort()).toEqual(keys(counted).map(place).sort())
   expect(data.counts.needsYou).toBe(4)
+  expect(data.counts.inMotion).toBe(1)
 
   // build-box has one task with two decisions. attic is offline and slow is not confirmed.
   const tasks = waitingTasks(data.decisions)

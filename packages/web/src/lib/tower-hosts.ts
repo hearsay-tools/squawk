@@ -1,14 +1,15 @@
 import type { HostProjectsEntry, HostRunIndexEntry, HostsRunsIndexResponse, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { runSignalCategory } from '@open-mercato/cezar-api-client/contract/project-signal'
 
+import { deriveHostSignals } from '@/lib/host-signals'
 import { hostStatePresentation, orderHosts } from '@/lib/host-state'
 import type { StationData } from '@/lib/station-data'
 import { towerDecisions } from '@/lib/station-model'
 
 /**
- * The decisions of the saved hosts in Tower on All projects
+ * The decisions and In flight totals of the saved hosts in Tower
  * (`.ai/specs/2026-12-30-one-cockpit-many-hosts.md`, First delivery). Pure: the caller supplies the
- * saved hosts and the hosts runs index, which All projects reads already.
+ * saved hosts and the hosts runs index, which the shell reads already.
  */
 
 /**
@@ -26,6 +27,8 @@ export interface TowerHost {
   label: string
   state: HostState
   phase: TowerHostPhase
+  /** Live roots in flight, including tasks with optional decisions. */
+  inFlight: number
   /** The tasks of the host that need the user, as the host last said. */
   runs: readonly HostRunIndexEntry[]
   /** Null while the host has not told its projects. */
@@ -41,6 +44,7 @@ function phaseOf(state: HostState, { previousState }: HostProjectsEntry, index: 
 /** The saved hosts with what Tower knows of each, in the one order of every host list.
  *  `failed`: the index could not be read, so no rows are on their way. */
 export function towerHosts(saved: readonly HostProjectsEntry[], index: HostsRunsIndexResponse | undefined, failed = false): TowerHost[] {
+  const inFlight = index && deriveHostSignals(index).inFlight
   const runs = new Map<string, HostRunIndexEntry[]>()
   for (const run of index?.runs ?? []) {
     if (runSignalCategory(run) !== 'needsYou') continue
@@ -52,14 +56,13 @@ export function towerHosts(saved: readonly HostProjectsEntry[], index: HostsRuns
     const entry = index?.hosts.find(({ id }) => id === host.id)
     const state = entry?.state ?? host.state
     const phase = phaseOf(state, host, entry)
-    return { id: host.id, label: host.label, state, phase: failed && phase === 'loading' ? 'unconfirmed' : phase, runs: runs.get(host.id) ?? [], projects: host.projects }
+    return { id: host.id, label: host.label, state, inFlight: inFlight?.get(host.id) ?? 0, phase: failed && phase === 'loading' ? 'unconfirmed' : phase, runs: runs.get(host.id) ?? [], projects: host.projects }
   })
 }
 
 const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, at) => item === b[at])
 
-/** `towerHosts` with the previous array while nothing in it changed, so the events of tasks that do
- *  not need the user redraw nothing. */
+/** Keep the same array across events that change neither decisions, host details nor flight counts. */
 export function stableTowerHosts(saved: readonly HostProjectsEntry[]): (index: HostsRunsIndexResponse | undefined, failed?: boolean) => TowerHost[] {
   let previous: TowerHost[] | undefined
   return (index, failed) => {
@@ -85,9 +88,8 @@ export function hostFact({ phase, state }: Pick<TowerHost, 'phase' | 'state'>): 
 }
 
 /**
- * The data of All projects with the decisions of every live host: THE list that the heading, the bar,
- * the phone tab and the project switch count. Its other counts stay those of this server, because
- * only Tower lists the tasks of all hosts.
+ * The workspace data with the decisions of every live host: THE list that the heading, the bar,
+ * the phone tab and the project switch count. In flight counts the same hosts.
  */
 export function withTowerHosts(data: StationData | undefined, hosts: readonly TowerHost[]): StationData | undefined {
   if (!data || hosts.length === 0) return data
@@ -95,7 +97,7 @@ export function withTowerHosts(data: StationData | undefined, hosts: readonly To
   const decisions = [...data.decisions, ...live.flatMap(({ runs, label }) => towerDecisions(runs).map((decision) => ({ ...decision, hostLabel: label })))]
   return {
     ...data, decisions,
-    counts: { ...data.counts, needsYou: decisions.length },
+    counts: { ...data.counts, needsYou: decisions.length, inMotion: live.reduce((sum, host) => sum + host.inFlight, data.counts.inMotion) },
     hosts: { live: live.map(({ id }) => id), pending: hosts.some(hostPending) },
   }
 }

@@ -1,5 +1,4 @@
 import type { MouseEvent } from 'react'
-import { Link } from 'react-router'
 import { openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
 import { SquawkCode } from '@/components/squawk-code'
@@ -7,7 +6,7 @@ import { StatusDot } from '@/components/status-dot'
 import { hostTaskHref } from '@/lib/host-context'
 import { runningWatchingPrNumber, watchingPrLabel } from '@/lib/pr-watch-display'
 import { TASK_STAGES } from '@/lib/task-stages'
-import { scopeTo } from '@/lib/project-router'
+import { Link, scopeTo } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { FLIGHT_GROUPS, stageName, waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
@@ -44,6 +43,7 @@ function Title({ row }: { row: FlightRow }) {
   const { run, projectId, global } = row
   const title = runTitle(run)
   const props = { 'data-slot': 'flight-title', className: 'min-w-0 truncate font-semibold hover:underline', title }
+  if (global?.hostStale) return <span data-slot="flight-title" className="min-w-0 truncate font-semibold" title={title}>{title}</span>
   if (global?.hostId) return <a {...props} href={hostTaskHref(global.hostId, projectId, run.id)}>{title}</a>
   const actions = openCardCountOf(run)
   const watch = runningWatchingPrNumber(run)
@@ -63,6 +63,7 @@ function Title({ row }: { row: FlightRow }) {
 interface Interactive { selection?: FlightSelection | undefined }
 
 function rowEvents(row: FlightRow, selection?: FlightSelection) {
+  if (row.global?.hostStale) return { 'aria-disabled': true }
   const local = !row.global?.hostId
   return {
     'data-flight-key': local ? row.key : undefined,
@@ -70,7 +71,7 @@ function rowEvents(row: FlightRow, selection?: FlightSelection) {
     'aria-current': selection?.selectedKey === row.key ? true : undefined,
     'data-highlighted': selection?.hover === row.key,
     onClick: (event: MouseEvent<HTMLLIElement>) => activateRow(event, row, selection),
-    onMouseEnter: () => selection?.setHover(local ? row.key : null),
+    onMouseEnter: () => selection?.setHover(row.key),
     onMouseLeave: () => selection?.setHover(null),
   }
 }
@@ -105,8 +106,8 @@ function Row({ row, dense, selection }: Interactive & { row: FlightRow; dense: b
   const remote = global?.hostId
   const project = remote ? `${global.hostLabel ?? remote} · ${global.projectName}` : global?.projectName
   return (
-    <li data-slot="flight-row" data-run-id={row.run.id} {...rowEvents(row, selection)}
-      className="flight-grid cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
+    <li data-slot="flight-row" data-run-id={row.run.id} data-host-id={remote} {...rowEvents(row, selection)}
+      className="flight-grid aria-disabled:cursor-default cursor-pointer border-b border-border hover:bg-muted focus-within:bg-muted data-[highlighted=true]:bg-muted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
       <StatusDot role="img" aria-label={state} tone="running" shape={row.run.status === 'running' ? 'filled' : 'ring'} />
       <SquawkCode code={row.run.squawkCode} tone="running" className="flight-code" />
       <div className="flight-name flex min-w-0 items-baseline gap-2 text-sm">
@@ -114,7 +115,7 @@ function Row({ row, dense, selection }: Interactive & { row: FlightRow; dense: b
         <Title row={row} />
       </div>
       {!dense && <Detail row={row} project={project} />}
-      {live && !remote && <Stage stage={live.stage} holding={row.group === 'Holding'} />}
+      {live && <Stage stage={live.stage} holding={row.group === 'Holding'} />}
       <Last row={row} />
     </li>
   )
@@ -127,7 +128,7 @@ function Group({ rows, group, dense, selection }: Interactive & { rows: FlightRo
   return (
     <section data-slot="flight-group">
       <div className="flight-grid border-b border-border font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {group !== 'On other hosts' && <StatusDot aria-hidden="true" tone="running" shape={group === 'Running' ? 'filled' : 'ring'} />}
+        {group !== 'Last known' && <StatusDot aria-hidden="true" tone="running" shape={group === 'Running' ? 'filled' : 'ring'} />}
         <span className="flight-code" aria-hidden="true">Squawk</span>
         <h2 className="flight-name truncate text-foreground">{group} · {rows.length}</h2>
         {hasLive && <span className="col-start-4" aria-hidden="true">Stage</span>}
