@@ -186,6 +186,17 @@ describe('the counts for each server and route (hearsay-tools/squawk#4882)', () 
 describe('the chip of a pushed screen', () => {
   const chip = () => slot('others-waiting')
 
+  it('keeps the single-server task bar compact', () => {
+    show('/p/x/tasks/open', { mobileProjects: switchNav({ projects: OPEN }) })
+    expect(slot('mobile-task-scope')).toBeNull()
+  })
+
+  it('identifies a remote task before the host list loads', () => {
+    initHostContext({ pathname: '/h/lab/p/x/tasks/open' })
+    show('/p/x/tasks/open', { mobileProjects: switchNav({ projects: OPEN }) })
+    expect(slot('mobile-task-scope')?.textContent).toBe('lab/parcel-pilot')
+  })
+
   it('counts tasks, not decisions: one other task that asks for two decisions gives a diamond and 1', () => {
     show('/p/x/tasks/open', { stationData: TWO_WAIT })
     expect([chip()?.textContent, chip()?.querySelector('[data-glyph="diamond"]') !== null]).toEqual(['1', true])

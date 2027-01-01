@@ -27,12 +27,12 @@ export interface BarHost {
 }
 
 /** Both names can be long. In a narrow bar the project can use a second line. */
-export function ScopeName({ host, name }: { host: string | null; name: string }) {
+export function ScopeName({ host, name, singleLine }: { host: string | null; name: string; singleLine?: boolean }) {
   const Icon = host === null ? LayersIcon : ServerIcon
   return (
     <>
       <Icon aria-hidden="true" className="size-[1.15em] shrink-0 text-accent-text" />
-      <span className="flex min-w-0 items-center gap-x-2 text-start flex-wrap leading-4 max-md:gap-x-1 group-data-[drop~=host]/bar:gap-x-1">
+      <span className={cn('flex min-w-0 items-center gap-x-2 text-start leading-4 max-md:gap-x-1 group-data-[drop~=host]/bar:gap-x-1', !singleLine && 'flex-wrap')}>
         {host === null ? null : (
           <span className="flex min-w-0 items-center gap-2 max-md:gap-1 group-data-[drop~=host]/bar:gap-1">
             <span data-slot="project-switch-host" className="max-w-40 truncate text-accent-text">{host}</span>

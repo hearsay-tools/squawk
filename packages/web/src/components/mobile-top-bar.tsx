@@ -72,8 +72,8 @@ export function PushedTopBar({ project, scopeHost, onSlot, othersWaiting }: {
   return (
     <header data-slot="mobile-top-bar" data-mode="task" className={BAR_CLASS}>
       {project && scopeHost ? (
-        <span data-slot="mobile-task-scope" className="flex min-w-0 items-center gap-1.5 px-3 [padding-block-start:0.375rem] text-xs font-medium text-muted-foreground">
-          <ScopeName host={scopeHost} name={project.name} />
+        <span data-slot="mobile-task-scope" className="flex min-w-0 items-center gap-1.5 px-3 [padding-block-start:0.25rem] text-xs font-medium text-muted-foreground">
+          <ScopeName host={scopeHost} name={project.name} singleLine />
         </span>
       ) : null}
       {/* At least 56px: a two-line title and its status pill grow the bar and keep 8px above and below. */}

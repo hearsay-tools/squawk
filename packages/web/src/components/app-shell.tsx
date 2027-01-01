@@ -118,11 +118,16 @@ function needsYouOfWorkspace(nav: AppShellProps['mobileProjects']): NavCounts | 
 }
 
 /** Null means that the switch represents the combined workspace, not a single server. */
-function scopeHostOf(projects: MobileProjectNav | null, combined: boolean): string | null {
+function scopeHosts(projects: MobileProjectNav | null, combined: boolean) {
   const hostId = getActiveHostId()
   const hosts = projects?.hostsData?.hosts ?? []
-  if (hostId !== null) return hosts.find(({ id }) => id === hostId)?.label ?? hostId
-  return combined && hosts.length > 0 ? null : localHostLabel()
+  if (hostId !== null) {
+    const label = hosts.find(({ id }) => id === hostId)?.label ?? hostId
+    return { scopeHost: label, pushedHost: label }
+  }
+  const label = localHostLabel()
+  // The phone's task bar needs a second row only when the server can vary.
+  return { scopeHost: combined && hosts.length > 0 ? null : label, pushedHost: hosts.length ? label : null }
 }
 
 function barScope({ mobileProjects: projects = null, repo = null, hasProjects = true }: AppShellProps, pathname: string, search: string) {
@@ -130,11 +135,12 @@ function barScope({ mobileProjects: projects = null, repo = null, hasProjects = 
   const globalRoute = currentProjectId === null && pathname !== '/'
   const workspace = globalRoute || !hasProjects
   const local = workspace && localWorkspace(search)
-  const scopeHost = scopeHostOf(projects, workspace && !local)
+  const { scopeHost, pushedHost } = scopeHosts(projects, workspace && !local)
   const project = workspace ? null : barProject(currentProjectId, projects, repo)
   return {
     currentProjectId: workspace ? null : currentProjectId, globalRoute, workspace, project, projects, local,
     scopeHost,
+    pushedHost,
     scopeName: scopeHost === null ? 'All hosts' : workspace ? 'All projects' : project?.name ?? null,
     elsewhere: local ? null : elsewhereSignal(projects, project?.id ?? null),
   }
@@ -264,7 +270,7 @@ export function AppShell(props: AppShellProps) {
           {desktop && taskList && isTaskPathname(pathname) ? <ThreadTaskList taskId={taskPathnameId(pathname)}>{taskList}</ThreadTaskList> : null}
           <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
             {pushed ? (
-              <PushedTopBar project={nav.project} scopeHost={nav.scopeHost} onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
+              <PushedTopBar project={nav.project} scopeHost={nav.pushedHost} onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
             ) : (
               <MobileTopBar
                 project={nav.project} scopeHost={nav.scopeHost} elsewhere={nav.elsewhere}

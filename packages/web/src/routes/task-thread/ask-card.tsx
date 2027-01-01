@@ -692,7 +692,7 @@ function OpenPendingAsk({
 
       <div
         data-slot="ask-footer"
-        className="flex shrink-0 flex-col gap-2 border-t border-border/70 px-3 py-2"
+        className={cn('flex shrink-0 flex-col gap-2 border-t border-border/70 px-3', compact ? 'py-1' : 'py-2')}
       >
         <PendingAskFooter
           state={state}
