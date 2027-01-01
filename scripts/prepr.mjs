@@ -296,7 +296,7 @@ function batchFailed(res, ignore, checkLint = true) {
   const gap = discoveryGap(selection, res.status);
   if (gap && (gap.kind === 'unsynced' || gap.kind === 'unlisted')) return false;
   const files = (selection.testFiles ?? []).filter(f => !ignore(f.path));
-  if (files.some(isCurrentFailedFile)) return true;
+  if (selection.verdict?.failures?.setups || files.some(isCurrentFailedFile)) return true;
   const lint = checkLint ? lintOf(res.status) : undefined;
   return Boolean(lint && lint.failing > 0 && !lint.unfinished);
 }

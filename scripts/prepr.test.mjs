@@ -1891,4 +1891,48 @@ for (const mode of ['all', 'tests']) {
     assert.match(r.report, /failing test files: f0\.test\.ts/);
     assert.doesNotMatch(r.report, /stopped waiting after a failing batch/);
   });
+
+  test(`${mode}: a synced setup failure stops early while an unsynced setup failure keeps waiting`, async () => {
+    for (const unsynced of [false, true]) {
+      let now = 0;
+      const io = fakeIo({
+        files: 'src/a.ts\0',
+        direct: () => ['f0.test.ts'],
+        responses: {
+          squeal: () => {
+            if (now < 15_000) {
+              return {
+                code: 3,
+                out: JSON.stringify({
+                  available: true,
+                  daemon: { state: 'alive' },
+                  selection: {
+                    ...(unsynced ? { result: 'none', reason: 'unsynced' } : {}),
+                    testFiles: [cpuQueued('f0.test.ts')],
+                    verdict: { failures: { setups: 1 } },
+                  },
+                  lint: doneLint,
+                }),
+                err: '',
+              };
+            }
+            return ok(live([file('f0.test.ts', 'current', 'pass')], doneLint));
+          },
+        },
+      });
+      io.now = () => now;
+      const run = io.run;
+      io.run = async (cmd, args, opts) => {
+        if (cmd === 'squeal' && args.includes('--wait') && opts?.signal) {
+          return new Promise(resolve => opts.signal.addEventListener('abort', () => resolve(ok(''))));
+        }
+        return run(cmd, args, opts);
+      };
+      io.delay = async ms => { now += ms; };
+      const r = await prepr({ io, mode });
+      assert.equal(r.failed, !unsynced, r.report);
+      assert.equal(io.now(), unsynced ? 20_000 : 5000);
+      if (!unsynced) assert.match(r.report, /stopped waiting after a failing batch/);
+    }
+  });
 }
