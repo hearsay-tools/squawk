@@ -5,15 +5,19 @@ import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/qu
 import { isProjectListUnavailable } from '@/api/queries-workspace'
 import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
+import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { Button } from '@/components/ui/button'
-import { decisionKey, decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { RefusedNotes } from '@/lib/refused-notes'
 import { indexRuns } from '@/lib/station-data'
 import { usePageWidth } from '@/lib/use-page-width'
+import { hostPending, type TowerHost } from '@/lib/tower-hosts'
+import { useTowerHosts, type TowerHosts } from '@/lib/use-tower-hosts'
 import { TowerSide } from './tower-side'
 import { BackToTask, type Project } from './calm'
-import { DecisionList, type Decision } from './decision-list'
+import { DecisionList } from './decision-list'
+import { towerList, type Decision } from './tower-decisions'
+import { hasHostNotes, TowerHostNotes } from './tower-host-parts'
 import { useSelection } from './use-selection'
 
 interface PageProps {
@@ -22,8 +26,12 @@ interface PageProps {
   unread?: string[]
   /** The shell's banner says so and offers Retry. Without the list, Tower does not say that it is clear. */
   projectListUnavailable?: boolean
+  /** All projects: the saved hosts, whose decisions are in the same list. */
+  tower?: Omit<TowerHosts, 'refresh'>
   refresh: () => void
 }
+
+const NO_HOSTS: Omit<TowerHosts, 'refresh'> = { hosts: [], pending: false, failed: false }
 
 type Read<T> = Pick<ReturnType<typeof useRuns>, 'isFetching' | 'isFetchedAfterMount' | 'dataUpdatedAt'> & { data: T | undefined }
 
@@ -63,11 +71,11 @@ export function ProjectNeedsYouRoute() {
     projectListUnavailable={projectListUnavailable} refresh={refresh} />
 }
 
-function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
+function ReadErrorNotice({ refresh, unread, what = 'decisions' }: { refresh: () => void; unread?: string[]; what?: string }) {
   // Every project was read: the page is incomplete for a reason that the shell shows.
   if (unread?.length === 0) return null
   return <div role="alert" className="flex max-w-[var(--measure)] flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
-    <span>{unread ? `Could not read ${unread.length} ${unread.length === 1 ? 'project' : 'projects'}: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
+    <span>{unread ? `Could not read ${unread.length} ${unread.length === 1 ? 'project' : 'projects'}: ${unread.join(', ')}` : `Could not load ${what}.`}</span>
     <Button variant="outline" onClick={refresh}>Retry</Button>
   </div>
 }
@@ -78,52 +86,52 @@ function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[]
   </TablePage>
 }
 
-function decisions({ id, name, runs }: Project): Decision[] {
-  return needsYouGroups(runs).flatMap(group => group.rows.map(row => {
-    const since = decisionSince(group.run, row)
-    return {
-      key: JSON.stringify([id, group.run.id, row.id, decisionKey(group.run, row)]),
-      projectId: id, projectName: name, group, row, since,
-    }
-  }))
-}
-
-export function NeedsYouPage({ projects, workspace = false, unread = [], projectListUnavailable = false, refresh }: PageProps) {
+export function NeedsYouPage({ projects, workspace = false, unread = [], projectListUnavailable = false, tower = NO_HOSTS, refresh }: PageProps) {
   const page = usePageWidth()
-  const items = projects.flatMap(decisions)
+  const { hosts } = tower
+  const items = towerList(projects, hosts)
   const complete = unread.length === 0 && !projectListUnavailable
+  const waits = tower.pending || hosts.some(hostPending)
   const header = useStationPageHeading({
     station: 'needs-you',
-    loadFailed: !complete,
+    loadFailed: !complete || tower.failed,
     scope: workspace ? 'All projects' : undefined,
   })
   return (
     <div ref={page.ref} className="tower-page"><TablePage
       route="needs-you"
       density={pageShellDensity(items.length)}
-      header={header}
+      header={hasHostNotes(hosts) ? { ...header, subtitle: <>{header.subtitle} <TowerHostNotes hosts={hosts} decisions={items} /></> } : header}
     >
       <div data-slot="needs-you-page" className="flex w-full flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
+        {tower.failed ? <ReadErrorNotice refresh={refresh} what="the decisions of other hosts" /> : null}
         <RefusedNotes />
         <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-          projects={projects} wide={page.width >= 1100} complete={complete} />
+          projects={projects} hosts={hosts} wide={page.width >= 1100} complete={complete} clear={complete && !tower.failed && !waits} waits={waits} />
       </div>
     </TablePage></div>
   )
 }
 
-function DecisionQueue({ items, workspace, refresh, projects, wide, complete }: {
-  items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; wide: boolean; complete: boolean
+function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, complete, clear, waits }: {
+  items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; hosts: readonly TowerHost[]; wide: boolean
+  /** Every project of this server was read. */
+  complete: boolean
+  /** An empty list means that nothing waits: every connected host answered too. */
+  clear: boolean
+  /** A host still has to answer. */
+  waits: boolean
 }) {
   const selection = useSelection(items, 'tower')
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
-    if (item) setAnswered({ projectId: item.projectId, runId: item.group.run.id })
+    // The task of another host is never the last one opened here, also when the ids are the same.
+    if (item) setAnswered(item.host ? undefined : { projectId: item.projectId, runId: item.group.run.id })
     selection.resolve(key, recurring)
   }
-  const calm = complete && !selection.visible.length && !selection.stale
+  const calm = clear && !selection.visible.length && !selection.stale
   const end = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
@@ -131,9 +139,10 @@ function DecisionQueue({ items, workspace, refresh, projects, wide, complete }: 
   return <div className="tower-columns" data-calm={calm}
     {...(calm ? { ref: end, tabIndex: -1, role: 'region', 'aria-label': 'No remaining decisions' } : {})}>
     {!calm ? <div className="flex min-w-0 flex-col gap-3">
-      <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
+      <DecisionList selection={{ ...selection, resolve }} workspace={workspace} hosts={hosts} refresh={refresh} />
+      {waits && !selection.visible.length ? <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div> : null}
     </div> : null}
-    {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace}
+    {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace} otherHosts={hosts.some(({ state }) => state === 'connected')}
       calm={calm ? <BackToTask projects={projects} answered={answered} /> : null} /> : null}
   </div>
 }
@@ -142,7 +151,8 @@ export function WorkspaceNeedsYouRoute() {
   const registry = useProjects()
   const index = useRunsIndex()
   const config = useWorkspaceConfig()
-  const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch() }
+  const tower = useTowerHosts()
+  const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch(); tower.refresh() }
   if (index.isError || (registry.isError && !registry.data) || config.isError) return <ReadError refresh={refresh} />
   if (!index.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
@@ -155,5 +165,5 @@ export function WorkspaceNeedsYouRoute() {
   }
   const projects = Array.from(names, ([id, name]) => ({ id, name, runs: byProject.get(id) ?? [] }))
   const unread = (index.data.unread ?? []).map(id => names.get(id) ?? id)
-  return <NeedsYouPage workspace projects={projects} unread={unread} refresh={refresh} />
+  return <NeedsYouPage workspace projects={projects} unread={unread} tower={tower} refresh={refresh} />
 }

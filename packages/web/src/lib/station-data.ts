@@ -66,6 +66,9 @@ export interface StationData {
   decisions: readonly TowerDecision[]
   /** The tasks that need the user: the unit of the project switch, where Tower counts decisions. */
   waitingTaskIds: readonly string[]
+  /** All projects with a saved host (`withTowerHosts`): the hosts whose decisions are in `decisions`,
+   *  and whether a host still has to answer. */
+  hosts?: { live: readonly string[]; pending: boolean } | undefined
 }
 
 export function stationData<Run extends RunSummary>(runs: readonly Run[], ownsWorker?: OwnsOpenWorker<Run>): StationData {

@@ -67,6 +67,7 @@ The sentence on Tower depends on what waits:
 - Nothing that the header shows today is lost. The project name goes beside the station name.
 - On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter.
 - On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
+- On All projects, Tower counts the decisions of this server and of every connected host whose index is current. After the sentence, the page names each other saved host: "3 more on build-box, offline.", "Tasks of build-box are not counted: paused." or "Loading tasks of build-box." While a connected host has not answered, the heading is "Needs you" instead of "No action needed". An offline host does not hold it.
 - While a project could not be read, the heading has no sentence. The notice with Retry stands directly under the heading and takes its place. When no known decision waits, the heading is "Tower is not complete".
 - The parts of the other pages below the heading do not change.
 
@@ -80,7 +81,8 @@ The sentence on Tower depends on what waits:
 - **After an answer** the next decision opens in place. The route and the scroll position do not change.
 - **Typed text stays** with its decision while the user moves to another row and back, until the browser page closes or the decision ends. A new wait or failure on the same task starts empty. When a card changes, keep only the edits that still fit its fields. A confirmed archive clears the text, including a read from another window. An archive that may still fail does not. A failed send after a move names the decision without moving focus.
 - **All projects:** the same column; the second line starts with the project name. On a phone the name can take its own line. Keep the kind in full, shorten the wait to “5m” and cut only the card title.
-- On All projects the order stays as it is today: project by project.
+- On All projects all decisions are in one order, over every project and every connected host: required first, then the longest wait (owner, 2027-01-01). The last known decisions of a host that is not connected come last and take no answer ([one cockpit, many hosts](2026-12-30-one-cockpit-many-hosts.md)).
+- A decision of another host has a tag with the name of the host, in the row and in the frame. Its squawk code has no copy action, because the code names another task on this server. **Open task** opens the page of that host.
 
 ### 3. The frame of the open decision
 
@@ -105,7 +107,7 @@ Show the position only for two or more decisions. The Needs you tab of a thread 
 
 From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits. On wide screens, balance the outer margins and limit the width of the scope so the decision column gets the extra space.
 
-- **The scope** uses the rules of [In flight §3](2026-12-28-in-flight-page.md) at 304 px, without permanent code labels. A dot opens its thread. A group opens In flight in the same project or All projects, filtered to its members. Show every task with live data, not a fixed number of places. Without live data Tower keeps the two counts and omits the dial. When the server connection is lost, show **Last known** above the counts, keep **Next** from the stored tasks and wait for fresh activity before drawing the dial again.
+- **The scope** uses the rules of [In flight §3](2026-12-28-in-flight-page.md) at 304 px, without permanent code labels. A dot opens its thread. A group opens In flight in the same project or All projects, filtered to its members. Show every task with live data, not a fixed number of places. Without live data Tower keeps the two counts and omits the dial. On All projects the scope, **Next** and **Today** cover this server only, and say "This server only" while another host is connected. When the server connection is lost, show **Last known** above the counts, keep **Next** from the stored tasks and wait for fresh activity before drawing the dial again.
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
 - **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one. It shows a number only when the data is complete.
 
@@ -115,7 +117,7 @@ The browser sends local calendar midnight in UTC. The server accepts times up to
 
 ### 6. Calm
 
-When no decision waits and every project was read:
+When no decision waits, every project was read and every connected host answered:
 
 - Center the heading and scope in a single column at every width. Show the Running and Holding counts and a "View In Flight" link for the current project or All projects. Do not repeat holding tasks in a list.
 - Under the scope, show one **return link** labelled "Back to last task" with the task title, without its state.

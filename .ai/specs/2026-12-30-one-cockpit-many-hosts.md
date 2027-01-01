@@ -73,7 +73,7 @@ A small server mark and the host name, in muted text.
 
 ### 4. Stations and the bar
 
-**One rule for every total:** a total counts only the tasks of hosts whose index is current: the host is connected, its index is loaded and the index is not `stale`. This is `known` in `getSignalsSnapshot` (`runs-index.ts`). A connected host can have a stale index, when the reader of its index ended. In this spec, "not confirmed" means every host with rows that are not current. When rows of another host are on the page, the line under the heading gives their number and names the host: "3 more on build-box, not confirmed". When a host has no loaded rows, the line says "night-owl is offline, so its tasks are not counted".
+**One rule for every total:** a total counts only the tasks of hosts whose index is current: the host is connected, its index is loaded and the index is not `stale`. This is `known` in `getSignalsSnapshot` (`runs-index.ts`). A connected host can have a stale index, when the reader of its index ended. In this spec, "not confirmed" means every host with rows that are not current. When rows of another host are on the page, the line under the heading gives their number and names the host: "3 more on build-box, not confirmed". When a host has no loaded rows, the line says "Tasks of night-owl are not counted: offline".
 
 | Part | Change |
 | --- | --- |

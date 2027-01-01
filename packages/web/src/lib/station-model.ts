@@ -3,6 +3,7 @@ import type { MobileProjectNav } from '@/components/mobile-projects'
 import type { NavCounts, NavItem } from '@/components/nav-items'
 import { isTaskPathname, shellRoute } from '@/lib/app-shell-route'
 import { shortAge } from '@/lib/format'
+import { getActiveHostId } from '@/lib/host-context'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { stripProjectPrefix } from '@/lib/project-router'
 import { scopedSignal } from '@/lib/signal-scope'
@@ -84,8 +85,12 @@ export function stationPathIn(station: StationId, project: { forge?: string | un
 
 /** One decision that waits for the user: one row of the Needs you page. */
 export interface TowerDecision {
-  /** Stable while the decision is open, also across projects. */
+  /** Stable while the decision is open, also across projects and hosts. */
   key: string
+  /** The task that asks: its project, its id and its host. Two decisions of one task share it. */
+  task: string
+  /** The name of the other host that the task is on. Absent: the open server. */
+  hostLabel?: string | undefined
   /** The title of the task that asks. */
   title: string
   /** The kind of decision in words: `Permission`, `Merge PR`. */
@@ -97,10 +102,16 @@ export interface TowerDecision {
 }
 
 /** The decisions of one scope. Their number is the Tower count (`needsYouDecisionCount`). */
-export function towerDecisions(runs: readonly (RunSummary & { projectId?: string })[]): TowerDecision[] {
-  const projects = new Map(runs.map((run) => [run, run.projectId]))
+export function towerDecisions(runs: readonly (RunSummary & { projectId?: string; hostId?: string })[]): TowerDecision[] {
+  const owners = new Map(runs.map((run) => [run, [run.projectId ?? null, run.id, run.hostId]]))
+  // Two hosts can have the same project and task ids.
+  const keyOf = (run: RunSummary, ...row: string[]) => {
+    const [projectId, id, hostId] = owners.get(run)!
+    return JSON.stringify([projectId, id, ...row, ...(hostId === undefined ? [] : [hostId])])
+  }
   return needsYouGroups(runs).flatMap(({ run, rows, since }) => rows.map((row) => ({
-    key: JSON.stringify([projects.get(run) ?? null, run.id, row.id]),
+    key: keyOf(run, row.id),
+    task: keyOf(run),
     title: runTitle(run),
     kind: cardKindLabel(row.kind),
     since,
@@ -220,12 +231,15 @@ export interface ElsewhereSignal {
 
 /**
  * The elsewhere chip. On a project: every other project and connected host. On All projects
- * (`projectId` null): the other hosts only, because the stations already count the open one.
+ * (`projectId` null): the other hosts only, because the stations already count the open one. Tower on
+ * All projects of this server counts the decisions of the hosts too, so there the chip has only
+ * their unread results.
  * Null when nothing there waits or is unread, and while activity is unknown.
  */
 export function elsewhereSignal(nav: MobileProjectNav | null | undefined, projectId: string | null): ElsewhereSignal | null {
   const signal = scopedSignal(nav, projectId === null ? { kind: 'otherHosts' } : { kind: 'elsewhere', except: projectId })
-  return signal && attentionCounts(signal)
+  if (!signal) return null
+  return attentionCounts(projectId === null && getActiveHostId() === null ? { ...signal, needsYou: 0 } : signal)
 }
 
 /** The counts the elsewhere chip and the project switch draw. Null when all are zero. */
@@ -244,6 +258,12 @@ export function elsewhereWords({ needsYou, failedUnread, finishedUnread }: Elsew
 /** Does the edge line show? Everywhere but on Tower (`isTowerPage`), while a decision waits. */
 export function edgeLineShows(onTower: boolean, decisions: readonly TowerDecision[] | undefined): boolean {
   return !onTower && (decisions?.length ?? 0) > 0
+}
+
+/** The scope of a `TowerSnapshot`: the project, or All projects with the hosts that count in it. A host
+ *  that comes or goes changes the scope, so the decisions it brings are not arrivals. */
+export function towerScope(projectId: string | null, liveHosts: readonly string[] = []): string | null {
+  return projectId === null && liveHosts.length > 0 ? JSON.stringify(liveHosts) : projectId
 }
 
 /** The decisions of one scope at one moment. `scope` is the project id, or null for All projects. */

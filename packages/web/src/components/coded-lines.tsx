@@ -22,16 +22,18 @@ export function CodedLines({ code, tone, title, facts, className }: {
   </span>
 }
 
-/** The top of an open panel. The code copies itself, before the title or, on a phone, at the end of the top line. */
-export function CodedHeading({ code, top, title, className }: {
+/** The top of an open panel. The code copies itself, before the title or, on a phone, at the end of the top line.
+ *  `foreign`: the code is of another host, where it means another task here, so it has no copy action. */
+export function CodedHeading({ code, foreign = false, top, title, className }: {
   code: string | undefined
+  foreign?: boolean | undefined
   top: ReactNode
   title: ReactNode
   className?: string
 }) {
   return <div className={cn('grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start', className)}>
     <div className="col-span-full row-start-1 min-w-0 self-center max-md:col-span-2">{top}</div>
-    <SquawkCode panel code={code} className="row-start-2 me-2 max-md:col-start-3 max-md:row-start-1 max-md:ms-2 max-md:me-0" />
+    <SquawkCode panel={!foreign} code={code} className="row-start-2 me-2 max-md:col-start-3 max-md:row-start-1 max-md:ms-2 max-md:me-0" />
     <div className="col-span-2 col-start-2 row-start-2 min-w-0 max-md:col-span-full max-md:col-start-1">{title}</div>
   </div>
 }

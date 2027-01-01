@@ -57,6 +57,10 @@ The main server installs its own Squawk version over SSH, opens a loopback tunne
 and forwards API calls through its gateway; the browser stays on one origin and opens remote
 projects under `/h/<hostId>/…`.
 
+**Tower** on **All projects** lists the decisions of every connected host in one list, and you answer
+them there. A tag names the host of each. While a host is not connected, its last known decisions
+stand last, take no answer and are not counted.
+
 ```bash
 hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]
 hsq host test <id>                                       # run SSH bootstrap once and print each step
