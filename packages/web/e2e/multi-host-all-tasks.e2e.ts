@@ -222,6 +222,19 @@ describe('Tower on All projects with a second remote host (hearsay-tools/squawk#
   }
   const askPermission = (origin: string, title: string) => ask(origin, title, { task: 'mock:approval', runner: 'opencode' })
 
+  /** The tests above leave a task of the first remote that waits. Ends it, so Tower starts with no decision. */
+  async function endWaitingTasks(): Promise<void> {
+    for (const { id, status } of await getJson<(Waiting & { id: string })[]>(runs(remoteOrigin))) {
+      if (status === 'waiting') expect((await fetch(`${runs(remoteOrigin, id)}/cancel`, { method: 'POST' })).status).toBe(200)
+    }
+    let last: unknown
+    await pollFor(async (signal) => {
+      const { hosts, runs: rows } = await pollJson<{ hosts: { id: string; loaded: boolean; stale: boolean }[]; runs: Waiting[] }>(`${mainOrigin}/api/v1/hosts/runs-index`, signal)
+      last = { hosts, rows: rows.map(({ status }) => status) }
+      return (hosts.length === 2 && hosts.every(({ loaded, stale }) => loaded && !stale) && rows.every(({ status }) => status !== 'waiting')) || undefined
+    }, () => `a remote task still waits: ${JSON.stringify(last)}`, { timeoutMs: 15_000 })
+  }
+
   const heading = (text: string) => browser.waitForFunction(`document.querySelector('h1')?.textContent === ${JSON.stringify(text)}`)
   const openTitle = (title: string) => browser.waitForFunction(`document.querySelector('${open} h2')?.textContent === ${JSON.stringify(title)}`)
   /** Waits for these rows, in this order: the title and the host of each. */
@@ -249,6 +262,7 @@ describe('Tower on All projects with a second remote host (hearsay-tools/squawk#
     } } }))
     expect((await fetch(`${mainOrigin}/api/v1/hosts`, json({ id: 'night-owl', label: 'night-owl', sshAlias: 'night-owl-ssh', port }))).status).toBe(201)
     await Promise.all(['remote-b', 'night-owl'].map((host) => waitForHostState(mainOrigin, host, 'connected')))
+    await endWaitingTasks()
     browser.setViewport(1440, 900)
   }, 60_000)
 
