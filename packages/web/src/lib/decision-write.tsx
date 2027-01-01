@@ -1,4 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useHostScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { toast } from '@/components/ui/toaster'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
 
@@ -36,7 +38,7 @@ function useWriteFocus(key: string, busy: boolean) {
 export function DecisionWrite({ identity, title, children, ownStatus }: { title: string; identity: string[]; ownStatus?: boolean; children: ReactNode }) {
   const [error, setError] = useState<{ key: string; message: string }>()
   const writes = useWrites()
-  const key = JSON.stringify(identity)
+  const key = JSON.stringify(hostScopedKey(useHostScope(), identity))
   const pending = () => writes.read('tower', key)
   const busy = useSyncExternalStore(writes.subscribe, pending, pending)
   const { fieldset, remember } = useWriteFocus(key, busy)

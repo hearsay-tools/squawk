@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { useHostScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { useDecisionDraft } from '@/lib/decision-drafts'
@@ -43,8 +45,9 @@ interface Refusal {
  * `start` is a new press. It takes over from an earlier refusal, so an accepted press leaves nothing
  * to move. When it fails for another reason (`refused` without a reason), the earlier one stands.
  */
-export function useRefusal({ identity, place, store: { draft, hold, release }, onlyText = false }: Refusal) {
+export function useRefusal({ identity: own, place, store: { draft, hold, release }, onlyText = false }: Refusal) {
   const notices = useStore()
+  const identity = hostScopedKey(useHostScope(), own)
   const stands = React.useRef(false)
   const pending = React.useRef<string>(undefined)
   const earlier = React.useRef<string>(undefined)

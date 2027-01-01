@@ -6,7 +6,9 @@ import {
   type RunnersResponse,
 } from '@open-mercato/cezar-api-client/contract/runners'
 
-import { cez, init, unwrapValidated, type ReadOptions } from './client'
+import { clientForHost, init, unwrapValidated, type ReadOptions } from './client-core'
+import { useHostScope } from './project-scope-context'
+import { hostScopedKey } from './query-keys'
 
 /**
  * The registered runners, from `GET /api/v1/runners` (spec 2026-11-18-runner-definitions,
@@ -18,19 +20,19 @@ import { cez, init, unwrapValidated, type ReadOptions } from './client'
 export const runnersQueryKey = ['workspace', 'runners'] as const
 
 export async function getRunners(opts?: ReadOptions): Promise<RunnersResponse> {
-  return unwrapValidated(await cez.api.v1.runners.$get({}, init(opts)), '/runners', runnersResponseSchema)
+  return unwrapValidated(await clientForHost(opts?.hostId).api.v1.runners.$get({}, init(opts)), '/runners', runnersResponseSchema)
 }
 
-const runnersQuery = {
-  queryKey: runnersQueryKey,
-  queryFn: ({ signal }: { signal: AbortSignal }) => getRunners({ signal }),
+const runnersQuery = (hostId: string | undefined) => ({
+  queryKey: hostScopedKey(hostId, runnersQueryKey),
+  queryFn: ({ signal }: { signal: AbortSignal }) => getRunners({ signal, hostId }),
   staleTime: Infinity,
-} as const
+})
 
 /** The registered runners. `data` is undefined until the server answers; runner pickers stay
  *  disabled until then. */
 export function useRunners() {
-  return useQuery(runnersQuery)
+  return useQuery(runnersQuery(useHostScope()))
 }
 
 /** The registered runners, in display order. Empty until the runners query answers. */

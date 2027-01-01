@@ -1,5 +1,7 @@
 import { useState, type ComponentPropsWithoutRef, type MouseEvent } from 'react'
 import { useHref, useInRouterContext, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router'
+import { useHostScope } from '@/api/project-scope-context'
+import { hostPrefixedHref } from '@/lib/host-context'
 import { pageEntryKey } from '@/lib/new-task-panel'
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { useSplitWorkbench, type SplitWorkbench } from './preview/preview-state'
@@ -11,7 +13,9 @@ const LINK = 'text-accent-text underline underline-offset-2'
 export function TaskLink({ href, children, internal, ...props }: Props) {
   const [open, setOpen] = useState(false)
   const routed = useInRouterContext()
+  const hostId = useHostScope()
   if (!href) return <span>{children}</span>
+  if (internal && hostId !== undefined) return <a {...props} href={hostPrefixedHref(hostId, href)} data-streamdown="link" className={LINK}>{children}</a>
   if (internal) return routed ? <RoutedLink {...props} href={href}>{children}</RoutedLink> : <a {...props} href={href} data-streamdown="link" className={LINK}>{children}</a>
   return <>
     <a {...props} href={href} data-streamdown="link" className={`cursor-pointer ${LINK}`} onClick={event => { event.preventDefault(); setOpen(true) }}>{children}</a>

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Runner } from '@open-mercato/cezar-api-client'
-import { useQueryScope } from './project-scope-context'
+import { useHostScope, useQueryScope } from './project-scope-context'
 import { getRunnerSkills } from './client'
+import { hostScopedKey } from './query-keys'
 import { queryKeys, useConfig, useHealth } from './queries'
 import { useResolvedRunner } from './runners'
 
@@ -15,10 +16,11 @@ export function useRunnerSkills(runner?: Runner, account?: string | null, enable
   // Hosted routes allow the project's account selection, but no explicit account.
   const selectedAccount = health.data?.capabilities?.localHandoff === false ? null : account
   const own = useQueryScope()
+  const hostId = useHostScope()
   const scope = projectId ?? own
   const query = useQuery({
-    queryKey: queryKeys.runnerSkills(selected, selectedAccount, scope),
-    queryFn: ({ signal }) => getRunnerSkills(selected, selectedAccount, { signal, projectId: scope }),
+    queryKey: hostScopedKey(hostId, queryKeys.runnerSkills(selected, selectedAccount, scope)),
+    queryFn: ({ signal }) => getRunnerSkills(selected, selectedAccount, { signal, projectId: scope, hostId }),
     enabled: enabled && ready && (runner !== undefined || !config.isPending) && (!account || !health.isPending),
     retry: false,
   })

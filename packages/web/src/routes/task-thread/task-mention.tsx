@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useContext } from 'react'
 
 import { lookupSquawkCodes } from '@/api/client'
+import { useHostScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { projectAddress, type ProjectAddress } from '@/api/run-address'
 import { SquawkCode } from '@/components/squawk-code'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -96,9 +98,10 @@ async function lookup(address: ProjectAddress, code: string) {
 
 export function TaskMention({ code, sentAt, inlineCode = false }: { code: string; sentAt: string; inlineCode?: boolean | undefined }) {
   const projectId = useContext(TaskFileContext)?.projectId
-  const address = projectAddress({ projectId })
+  const hostId = useHostScope()
+  const address = projectAddress({ projectId, hostId })
   const { data } = useQuery({
-    queryKey: [address.projectId, 'runs', 'squawk', code],
+    queryKey: hostScopedKey(hostId, [address.projectId, 'runs', 'squawk', code]),
     queryFn: () => lookup(address, code),
     retry: false,
   })

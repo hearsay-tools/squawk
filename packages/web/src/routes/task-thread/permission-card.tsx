@@ -1,6 +1,6 @@
 import { useDecisionBusy, useStartDecisionWrite } from '@/lib/decision-write'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
-import { ApiError } from '@/api/client'
+import { ApiError, formatApiError } from '@/api/client'
 import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
 import { usePermissionDecision } from '@/api/permissions'
 import { Button } from '@/components/ui/button'
@@ -70,7 +70,7 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
         setState('expired')
         onStale?.()
       } else {
-        failure = cause instanceof Error ? cause.message : String(cause)
+        failure = formatApiError(cause)
         setErrorState({
           message: failure,
           clearOnHostRecovery: isHostConnectionError(cause),

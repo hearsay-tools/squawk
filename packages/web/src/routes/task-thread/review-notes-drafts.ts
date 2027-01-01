@@ -38,7 +38,8 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-export function reviewDraftKey(runId: string, projectId: string | null | undefined) {
+export function reviewDraftKey(runId: string, projectId: string | null | undefined, hostId?: string) {
+  if (hostId !== undefined) return JSON.stringify(['host', hostId, projectId, runId])
   return projectId ? JSON.stringify([projectId, runId]) : runId
 }
 

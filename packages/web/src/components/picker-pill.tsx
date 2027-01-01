@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Link as RouterLink } from 'react-router'
+import { HostLink } from '@/lib/project-router'
 import { agentCardPath } from '@/lib/agents-settings-path'
 import { runnerDisplayName, runnerEntries, useRunners } from '@/api/runners'
 
@@ -579,14 +579,14 @@ export function UnavailableRunnerLinks({ uninstalled, signedOut }: { uninstalled
       <DropdownMenuSeparator />
       {entries.map((entry) => (
         <DropdownMenuItem key={entry.id} asChild className="gap-2.5 ps-8">
-          <RouterLink to={agentCardPath(entry.id)} data-slot="runner-install-link" data-runner={entry.id}>
+          <HostLink to={agentCardPath(entry.id)} data-slot="runner-install-link" data-runner={entry.id}>
             <span className="flex min-w-0 flex-col">
               <span className="text-[13px] font-medium text-muted-foreground">{entry.name}</span>
               <span className="text-xs text-muted-foreground">
                 {entry.state} · <span className="font-medium text-accent-text">{entry.action}</span>
               </span>
             </span>
-          </RouterLink>
+          </HostLink>
         </DropdownMenuItem>
       ))}
     </>

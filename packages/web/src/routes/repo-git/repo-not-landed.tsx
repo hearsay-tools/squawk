@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { ApiError, createRunPr, deleteRepoBranches } from '@/api/client'
 import { queryKeys, useProjectRepoBase, useRepoBranches, useRuns } from '@/api/queries'
+import { runAddress } from '@/api/run-address'
 import type { RepoBranchEntry } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Sha } from '@/components/data-primitives'
@@ -245,7 +246,7 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
   const canCreatePr = !orphan && entry.runId !== null && !openPr
 
   const draftPr = useMutation({
-    mutationFn: () => createRunPr(entry.runId!),
+    mutationFn: () => createRunPr(runAddress(entry.runId!)),
     onSuccess: (result) => {
       toast(`Draft PR created — ${result.url}`)
       void queryClient.invalidateQueries({ queryKey: queryKeys.repoBranches })

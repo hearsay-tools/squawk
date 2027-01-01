@@ -7,7 +7,9 @@ import { isLiveStatus } from '@open-mercato/cezar-api-client/contract/run-predic
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError, getRunHistoryContext } from '@/api/client'
+import { useHostScope } from '@/api/project-scope-context'
 import { useProjectRun } from '@/api/queries'
+import { hostScopedKey } from '@/api/query-keys'
 import { cardViewFor, resolveCardFields, StandaloneAskView } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
@@ -22,6 +24,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { ActionView } from '@/routes/task-thread/action-view'
 import { DecisionWrite } from '@/lib/decision-write'
 import { useDecisionDelivery } from './decision-delivery'
+import { REMOTE_TASK_REFRESH_MS } from './remote-refresh'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 
 export interface CardDecisionProps {
@@ -78,7 +81,9 @@ function showsSavedCopy(run: ApiRun, { runId, cardId, rowVersion, quick }: RowPr
 
 function DecisionRow(props: RowProps) {
   const { projectId, runId, cardId, onResolved, onStale } = props
-  const query = useProjectRun(projectId, runId, true, { staleTime: 0, refetchOnMount: 'always' })
+  const query = useProjectRun(projectId, runId, true, {
+    staleTime: 0, refetchOnMount: 'always', ...(props.quick ? {} : { remoteRefreshMs: REMOTE_TASK_REFRESH_MS }),
+  })
   // The card mutation writes through to run detail before the list refresh removes this row.
   const [closed, setClosed] = useState(false)
   const settle = () => {
@@ -221,10 +226,11 @@ function standaloneAsk(events: RunEvent[]): ThreadAsk | undefined {
 
 function StandaloneDecision({ run, synced, projectId, onResolved, onStale }: CardDecisionProps & { run: ApiRun; synced: boolean }) {
   const sequences = run.waits?.flatMap(wait => wait.kind === 'human' && questionWaits({ waits: [wait] }) ? [wait.askSeq] : [])
+  const hostId = useHostScope()
   const history = useQuery({
-    queryKey: [projectId, 'runs', 'standalone-ask', run.id, sequences],
+    queryKey: hostScopedKey(hostId, [projectId, 'runs', 'standalone-ask', run.id, sequences]),
     // Keep the question only: a saved history can be large. `null` says that none is open.
-    queryFn: async ({ signal }) => standaloneAsk((await getRunHistoryContext(run.id, { projectId, signal })).contextEvents as RunEvent[]) ?? null,
+    queryFn: async ({ signal }) => standaloneAsk((await getRunHistoryContext(run.id, { projectId, hostId, signal })).contextEvents as RunEvent[]) ?? null,
     staleTime: 0, refetchOnMount: 'always',
   })
   const loading = <DecisionSkeleton label="Loading question…" />

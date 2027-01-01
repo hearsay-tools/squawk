@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 
 import { ApiError, formatApiError } from '@/api/client'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
+import { useHostScope } from '@/api/project-scope-context'
 import { useContinueRun, useSendMessage } from '@/api/queries'
 import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
@@ -122,9 +123,11 @@ export interface AskAnswerDelivery {
  * same reason the card does — a task parked at `review` has no live session, and a prompt that
  * only worked on a running task would be offered exactly when it could not be taken.
  */
-export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): AskAnswerDelivery {
+export function useAskAnswer(run: ApiRun, projectId?: string, host?: string): AskAnswerDelivery {
+  const scopeHost = useHostScope()
+  const hostId = host ?? scopeHost
   // `projectId` only from a surface standing OUTSIDE the run's project — the global Tasks page.
-  // `hostId` routes delivery through a remote host's gateway; provider logins are host-owned, so
+  // `host`, or the host of the scope, routes delivery through a remote host's gateway; provider logins are host-owned, so
   // the main server's local provider availability never blocks a remote host's run.
   const sendMessage = useSendMessage(run.id, projectId, hostId)
   const resume = useContinueRun(run.id, projectId, hostId)

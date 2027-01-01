@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 
 import type { ApiRun, RunSummary } from '@open-mercato/cezar-api-client'
 import { getRuns } from '@/api/client'
+import { useHostScope } from '@/api/project-scope-context'
 import { queryKeys, useRunRelationships } from '@/api/queries'
+import { hostScopedKey } from '@/api/query-keys'
 import { projectAddress } from '@/api/run-address'
 import { useActiveProjectId } from '@/lib/project-router'
 
@@ -19,9 +21,10 @@ const selectThreadRuns = (runs: RunSummary[]) => ({
  *  the Activity tab read the same maps. */
 export function useThreadTaskMetadata(run: ApiRun, projectId?: string): { taskTitles: TaskTitleMap; recipientBackends: RecipientBackendMap } {
   useActiveProjectId()
+  const hostId = useHostScope()
   const runs = useQuery({
-    queryKey: queryKeys.runs.list(projectId),
-    queryFn: ({ signal }) => getRuns(projectAddress({ projectId }), { signal }),
+    queryKey: hostScopedKey(hostId, queryKeys.runs.list(projectId)),
+    queryFn: ({ signal }) => getRuns(projectAddress({ projectId, hostId }), { signal }),
     select: selectThreadRuns,
   })
   const delegated = run.delegation?.role === 'root' || run.delegation?.role === 'worker'

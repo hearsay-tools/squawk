@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
+import type { QueryClient } from '@tanstack/react-query'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 
-import { dropDraftsWhenAnswered } from './answered-draft-drop'
-import { createRunDraftStore, pageDraftStore } from './run-draft-store'
+import { useProjectScope } from '@/api/project-scope-context'
+import { observeDecisionRuns } from '@/lib/decision-drafts'
+import { freshDecisionRun } from '@/lib/fresh-decision-run'
+import { dropDraftsWhenAnswered, rowQuestionWaits } from './answered-draft-drop'
+import { createRunDraftStore, pageDraftStore, type RunDraftStore } from './run-draft-store'
 
 export type AskMode = 'options' | 'reply'
 
@@ -99,6 +104,42 @@ export function answerDraftUnsent(draft: AnswerDraft): boolean {
   )
 }
 
+/** The slot of the drafts for tasks of other hosts. A run id holds no such character. */
+const OTHER_HOSTS = '@hosts'
+
+/**
+ * Where a draft is: under its task, as always, or for a task of another host under one shared slot.
+ * Two hosts can have the same task and question ids, so that key names the host and the project.
+ */
+function useDraftPlace<Id extends string | undefined>(runId: string, askId: Id): readonly [string, Id | string] {
+  const { hostId, projectId } = useProjectScope()
+  return hostId === undefined || askId === undefined
+    ? [runId, askId]
+    : [OTHER_HOSTS, JSON.stringify([hostId, projectId, runId, askId])]
+}
+
+/**
+ * Drops the draft of a question of another host that was answered elsewhere. The index can be older
+ * than the draft, so it is only the reason to ask that host, and a draft that changed since stays.
+ */
+function dropAnsweredElsewhere(client: QueryClient, store: RunDraftStore<AnswerDraft>) {
+  const asking = new Set<string>()
+  observeDecisionRuns(client, lookup => {
+    for (const key of store.keys(OTHER_HOSTS)) {
+      const [hostId, projectId, runId, askId] = JSON.parse(key) as [string, string, string, string]
+      const run = lookup(projectId, runId, hostId)
+      if (asking.has(key) || run === undefined || (run && rowQuestionWaits(run, askId))) continue
+      asking.add(key)
+      const draft = store.read(OTHER_HOSTS, key)
+      void freshDecisionRun({ projectId, runId, hostId }).then(task => {
+        asking.delete(key)
+        const open = task === undefined || (task && rowQuestionWaits(toRunSummary(task), askId))
+        if (!open && store.read(OTHER_HOSTS, key) === draft) store.drop(OTHER_HOSTS, key)
+      })
+    }
+  })
+}
+
 /**
  * The store also follows the page's run lists, so a task whose questions all closed while no view
  * of its run is mounted drops its drafts and the reload guard's holds (`dropDraftsWhenAnswered`,
@@ -113,6 +154,7 @@ const useAnswerDraftStore = pageDraftStore((client) => {
       for (const id of closedIds) store.drop(runId, id)
     },
   )
+  dropAnsweredElsewhere(client, store)
   return store
 })
 
@@ -122,14 +164,15 @@ const useAnswerDraftStore = pageDraftStore((client) => {
  */
 export function useAnswerDraft(runId: string, askId: string | undefined) {
   const store = useAnswerDraftStore()
-  const snapshot = () => (askId === undefined ? EMPTY_ANSWER_DRAFT : store.read(runId, askId))
+  const [owner, key] = useDraftPlace(runId, askId)
+  const snapshot = () => (key === undefined ? EMPTY_ANSWER_DRAFT : store.read(owner, key))
   const draft = useSyncExternalStore(store.subscribe, snapshot, snapshot)
   const update = useCallback((next: (previous: AnswerDraft) => AnswerDraft) => {
-    if (askId !== undefined) store.write(runId, askId, next)
-  }, [store, runId, askId])
+    if (key !== undefined) store.write(owner, key, next)
+  }, [store, owner, key])
   const clear = useCallback(() => {
-    if (askId !== undefined) store.drop(runId, askId)
-  }, [store, runId, askId])
+    if (key !== undefined) store.drop(owner, key)
+  }, [store, owner, key])
   return { draft, update, clear }
 }
 
@@ -149,7 +192,8 @@ export function useDropAnsweredDraft(runId: string, openOrPending: ReadonlySet<s
 /** Drop the draft of a question that is answered or closed. */
 export function useDropAnswerDraft(runId: string, askId: string, answered: boolean) {
   const store = useAnswerDraftStore()
+  const [owner, key] = useDraftPlace(runId, askId)
   useEffect(() => {
-    if (answered) store.drop(runId, askId)
-  }, [store, runId, askId, answered])
+    if (answered) store.drop(owner, key)
+  }, [store, owner, key, answered])
 }

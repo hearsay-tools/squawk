@@ -2,11 +2,31 @@ import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contrac
 import { getActiveHostId } from '@/lib/host-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { Runner } from '@open-mercato/cezar-api-client'
+import type { RunAddress } from './run-address'
 import { RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
+
+/**
+ * A cache key that a decision of another host shares with this server's own tasks. Two hosts can
+ * have the same project, task and account ids, so the host leads the key. Without a host the key
+ * stays as it is.
+ */
+export function hostScopedKey<const Key extends readonly unknown[]>(
+  hostId: string | undefined,
+  key: Key,
+): Key | readonly ['host', string, ...Key] {
+  return hostId === undefined ? key : ['host', hostId, ...key]
+}
 
 /** Exact query/mutation key for one remote host's run detail (`useProjectRun` with `hostId`). */
 export const hostRunDetailKey = (hostId: string, projectId: string, runId: string) =>
   ['host', hostId, projectId, 'runs', 'detail', runId] as const
+
+/**
+ * Options of a write to a task of another host. The key belongs to one address, so a write that is
+ * on its way keeps its own address when its component goes on to another task, also for a retry.
+ */
+export const remoteWrite = ({ hostId, projectId, runId }: RunAddress) =>
+  hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId, runId) }
 
 /**
  * Shared hierarchical query keys, prefixed by the current project scope at access time. Stream

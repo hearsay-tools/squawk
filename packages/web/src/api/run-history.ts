@@ -9,7 +9,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { RunEvent, RunHistoryContext, RunHistoryPage } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getRunHistory, getRunHistoryContext } from './client'
+import { useHostScope } from './project-scope-context'
+import { hostScopedKey } from './query-keys'
+import { projectAddress, type ProjectAddress } from './run-address'
 import { openItemSnapshots, orderedUnique, useRunEvents } from './run-events'
 
 export const MAX_HISTORY_PAGES = 20
@@ -19,6 +23,8 @@ const MAX_STAGED_PAGES = 16
 const MAX_CONNECTING_READS = 3
 const COMPACT_LIVE_AT_EVENTS = 200
 const MAX_LIVE_EVENTS = 5_000
+/** How often the open session of a task of another host is read again. */
+const REMOTE_REFRESH_MS = 2_000
 
 const pageByteSizes = new WeakMap<RunHistoryPage, number>()
 const stagedPagesByClient = new WeakMap<QueryClient, Map<string, Promise<RunHistoryPage>>>()
@@ -55,8 +61,15 @@ function trimToByteBudget(queryClient: QueryClient, key: readonly unknown[]): vo
   queryClient.setQueryData<HistoryData>(key, (current) => current && trimWindow(current, 'newest', 2))
 }
 
-function stageCacheKey(scope: string, runId: string, cursor: string): string {
-  return `${scope}\0${runId}\0${cursor}`
+/** The cache entries of one task's session. Those of a task of another host name the host. */
+const sessionKeys = ({ projectId, hostId }: ProjectAddress, runId: string | undefined) => ({
+  history: hostScopedKey(hostId, ['run-history', projectId, runId]),
+  tail: hostScopedKey(hostId, ['run-history-tail', projectId, runId]),
+  context: hostScopedKey(hostId, ['run-history-context', projectId, runId]),
+})
+
+function stageCacheKey({ projectId, hostId }: ProjectAddress, runId: string, cursor: string): string {
+  return `${hostId ?? ''}\0${projectId}\0${runId}\0${cursor}`
 }
 
 function clientStagedPages(queryClient: QueryClient): Map<string, Promise<RunHistoryPage>> {
@@ -70,14 +83,14 @@ function clientStagedPages(queryClient: QueryClient): Map<string, Promise<RunHis
 
 function stageOlderPage(
   queryClient: QueryClient,
-  scope: string,
+  address: ProjectAddress,
   runId: string,
   cursor: string,
 ): void {
   const staged = clientStagedPages(queryClient)
-  const key = stageCacheKey(scope, runId, cursor)
+  const key = stageCacheKey(address, runId, cursor)
   if (staged.has(key)) return
-  const promise = getRunHistory(runId, cursor, { projectId: scope })
+  const promise = getRunHistory(runId, cursor, address)
   staged.set(key, promise)
   if (staged.size > MAX_STAGED_PAGES) {
     const oldest = staged.keys().next().value
@@ -90,13 +103,13 @@ function stageOlderPage(
 
 function takeStagedPage(
   queryClient: QueryClient,
-  scope: string,
+  address: ProjectAddress,
   runId: string,
   cursor: string,
 ): Promise<RunHistoryPage> | undefined {
   const staged = stagedPagesByClient.get(queryClient)
   if (!staged) return undefined
-  const key = stageCacheKey(scope, runId, cursor)
+  const key = stageCacheKey(address, runId, cursor)
   const promise = staged.get(key)
   if (promise !== undefined) staged.delete(key)
   return promise
@@ -277,15 +290,43 @@ function currentHistoryComplete(fallback: boolean, replayComplete: boolean, cont
 }
 
 /**
+ * The run to stream, or none. The live stream names a task by its project and run id, which another
+ * host can have too, so a task of another host has no stream.
+ */
+function streamedRun(address: ProjectAddress, runId: string | undefined): string | undefined {
+  return address.hostId === undefined ? runId : undefined
+}
+
+/** In place of a stream: the newest page and context of a task of another host, read on a timer. */
+function useRemoteRefresh(
+  address: ProjectAddress,
+  runId: string | undefined,
+  ready: boolean,
+  refreshNewest: (signal?: AbortSignal) => Promise<RunHistoryPage>,
+): void {
+  useQuery({
+    queryKey: [...sessionKeys(address, runId).history, 'refresh'],
+    enabled: address.hostId !== undefined && runId !== undefined && ready,
+    queryFn: async ({ signal }) => (await refreshNewest(signal)).asOfSeq,
+    refetchInterval: liveRefetchInterval(REMOTE_REFRESH_MS),
+    // The newest page is fresh when this starts, so the first read is the first tick.
+    initialData: 0,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/**
  * Bounded transcript hydration: newest page and compact current-state context load in parallel,
  * then one cursor-resumed SSE carries live frames. Any optimized-path failure switches once to
  * the protected full-replay hook so a missing optimization never makes a session unreadable.
  */
 export function useRunHistory(runId: string | undefined, scope = queryScope()): RunHistoryState {
   const queryClient = useQueryClient()
-  const historyKey = ['run-history', scope, runId] as const
-  const tailKey = ['run-history-tail', scope, runId] as const
-  const contextKey = ['run-history-context', scope, runId] as const
+  const hostId = useHostScope()
+  const address = useMemo(() => projectAddress({ projectId: scope, hostId }), [scope, hostId])
+  const { history: historyKey, tail: tailKey, context: contextKey } = sessionKeys(address, runId)
 
   const history = useInfiniteQuery({
     queryKey: historyKey,
@@ -295,10 +336,10 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       if (pageParam !== undefined) {
-        const staged = takeStagedPage(queryClient, scope, runId!, pageParam)
+        const staged = takeStagedPage(queryClient, address, runId!, pageParam)
         if (staged !== undefined) return staged
       }
-      const result = await getRunHistory(runId!, pageParam, { signal, projectId: scope })
+      const result = await getRunHistory(runId!, pageParam, { ...address, signal })
       if (pageParam === undefined && result.newerCursor === undefined) {
         setPinnedTail(queryClient, tailKey, historyKey, result)
       }
@@ -322,7 +363,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     enabled: runId !== undefined,
     // A refetch that started before a newer write must not put the older snapshot back.
     queryFn: async ({ signal }) => {
-      const fresh = await getRunHistoryContext(runId!, { signal, projectId: scope })
+      const fresh = await getRunHistoryContext(runId!, { ...address, signal })
       return newerContext(queryClient.getQueryData(contextKey), fresh)
     },
     retry: 1,
@@ -332,17 +373,17 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   // a new page drops the live frames before it, and a context older than those frames would leave
   // them out of the current state until a reload (hearsay-tools/cezarion#2588).
   const refreshNewest = useCallback(async (signal?: AbortSignal) => {
-    const options = { signal, projectId: scope }
+    const options = { ...address, signal }
     // The page first: the context read after it reaches it (`contextReachesPage`).
     const latest = await getRunHistory(runId!, undefined, options)
     const current = await getRunHistoryContext(runId!, options)
-    const currentHistoryKey = ['run-history', scope, runId] as const
+    const keys = sessionKeys(address, runId)
     const fresh = [latest]
     let connecting = true
     for (;;) {
-      await historyFetchSettled(queryClient, currentHistoryKey)
+      await historyFetchSettled(queryClient, keys.history)
       signal?.throwIfAborted()
-      const cursor = connecting ? connectingCursor(queryClient.getQueryData<HistoryData>(currentHistoryKey), fresh) : undefined
+      const cursor = connecting ? connectingCursor(queryClient.getQueryData<HistoryData>(keys.history), fresh) : undefined
       if (cursor === undefined) break
       try {
         fresh.unshift(await getRunHistory(runId!, cursor, options))
@@ -352,12 +393,11 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
       }
     }
     // No await from the last check to these writes: the tail and the window change together.
-    const currentTailKey = ['run-history-tail', scope, runId] as const
-    setPinnedTail(queryClient, currentTailKey, currentHistoryKey, latest)
-    mergeNewestPages(queryClient, currentHistoryKey, fresh)
-    queryClient.setQueryData<RunHistoryContext>(['run-history-context', scope, runId], (cached) => newerContext(cached, current))
+    setPinnedTail(queryClient, keys.tail, keys.history, latest)
+    mergeNewestPages(queryClient, keys.history, fresh)
+    queryClient.setQueryData<RunHistoryContext>(keys.context, (cached) => newerContext(cached, current))
     return latest
-  }, [queryClient, runId, scope])
+  }, [address, queryClient, runId])
 
   const recoverLive = useCallback(async (_reason: string, signal: AbortSignal) => {
     if (runId === undefined) return
@@ -371,7 +411,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     fallbackReplayReset()
     return recoverLive(reason, signal)
   }, [fallbackReplayReset, recoverLive])
-  const fallbackEvents = useRunEvents(fallback ? runId : undefined, {
+  const fallbackEvents = useRunEvents(fallback ? streamedRun(address, runId) : undefined, {
     projectId: scope,
     onReset: recoverFallbackLive,
     onReplayComplete: fallbackReplayCompleted,
@@ -401,7 +441,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   // first, keep the cached one on screen meanwhile, and open the stream from the fresh page.
   // Decided while rendering, so the stream never opens at the stale cursor before the refresh.
   const hasCachedHistory = (id: string | undefined) =>
-    id !== undefined && queryClient.getQueryData(['run-history', scope, id]) !== undefined
+    id !== undefined && queryClient.getQueryData(sessionKeys(address, id).history) !== undefined
   const [refresh, setRefresh] = useState(() => ({ runId, pending: hasCachedHistory(runId) }))
   let refreshPending = refresh.pending
   if (refresh.runId !== runId) {
@@ -424,6 +464,9 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     }
   }, [refreshNewest, refreshPending, runId])
 
+  const live = !fallback && pinnedTail !== undefined && !refreshPending
+  useRemoteRefresh(address, runId, live, refreshNewest)
+
   const pagedEvents = useMemo(
     () => orderedUnique(...pages.map((page) => page.events as RunEvent[])),
     [pages],
@@ -444,7 +487,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     const { current, previous } = paged.current
     return openItemSnapshots(orderedUnique(previous, current, live), live)
   }, [])
-  const liveEvents = useRunEvents(!fallback && pinnedTail && !refreshPending ? runId : undefined, {
+  const liveEvents = useRunEvents(live ? streamedRun(address, runId) : undefined, {
     projectId: scope,
     cursor: pinnedTail?.liveCursor,
     afterSeq: pinnedTail?.asOfSeq,
@@ -481,21 +524,20 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
 
   const loadOlder = useCallback(async () => {
     await history.fetchPreviousPage()
-    if (runId !== undefined) trimToByteBudget(queryClient, ['run-history', scope, runId])
-  }, [history.fetchPreviousPage, queryClient, runId, scope])
+    if (runId !== undefined) trimToByteBudget(queryClient, sessionKeys(address, runId).history)
+  }, [address, history.fetchPreviousPage, queryClient, runId])
 
   const oldestCursor = pages[0]?.olderCursor
   const isFetchingOlder = history.isFetchingPreviousPage
   const prefetchOlder = useCallback(() => {
     if (fallback || runId === undefined || oldestCursor === undefined || isFetchingOlder) return
-    stageOlderPage(queryClient, scope, runId, oldestCursor)
-  }, [fallback, isFetchingOlder, oldestCursor, queryClient, runId, scope])
+    stageOlderPage(queryClient, address, runId, oldestCursor)
+  }, [address, fallback, isFetchingOlder, oldestCursor, queryClient, runId])
 
   const jumpToLatest = useCallback(async () => {
     // Full replay already includes the tail and remains subscribed to live SSE.
     if (fallback || runId === undefined) return
-    const currentHistoryKey = ['run-history', scope, runId] as const
-    const currentTailKey = ['run-history-tail', scope, runId] as const
+    const { history: currentHistoryKey, tail: currentTailKey, context: currentContextKey } = sessionKeys(address, runId)
     if (queryClient.isFetching({ queryKey: currentHistoryKey, exact: true }) > 0) {
       await queryClient.cancelQueries({ queryKey: currentHistoryKey, exact: true })
     }
@@ -508,12 +550,12 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     }
     // Defensive fallback if the pinned tail entry was evicted independently: replace in place
     // without calling resetQueries, so the thread never unmounts into ThreadLoading.
-    const latest = await getRunHistory(runId, undefined, { projectId: scope })
-    const currentContext = await getRunHistoryContext(runId, { projectId: scope })
+    const latest = await getRunHistory(runId, undefined, address)
+    const currentContext = await getRunHistoryContext(runId, address)
     setPinnedTail(queryClient, currentTailKey, currentHistoryKey, latest)
     queryClient.setQueryData<HistoryData>(currentHistoryKey, { pages: [latest], pageParams: [undefined] })
-    queryClient.setQueryData<RunHistoryContext>(['run-history-context', scope, runId], (cached) => newerContext(cached, currentContext))
-  }, [fallback, queryClient, runId, scope])
+    queryClient.setQueryData<RunHistoryContext>(currentContextKey, (cached) => newerContext(cached, currentContext))
+  }, [address, fallback, queryClient, runId])
 
   return {
     visibleEvents,

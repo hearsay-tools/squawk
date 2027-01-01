@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ApiError, decidePermission } from './client'
+import { runAddress } from './run-address'
 import { setApiTransport, type ApiTransport } from './transport'
 afterEach(() => { setApiScope(null) })
 
@@ -10,7 +11,7 @@ describe('native permission API', () => {
     setApiScope(scope)
     const fetchMock = vi.fn<ApiTransport>().mockResolvedValue(new Response(JSON.stringify({ delivered: true }), { status: 200 }))
     setApiTransport(fetchMock)
-    await expect(decidePermission('r1', { requestId: 'request-a', optionId: 'once' })).resolves.toEqual({ delivered: true })
+    await expect(decidePermission(runAddress('r1'), { requestId: 'request-a', optionId: 'once' })).resolves.toEqual({ delivered: true })
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe(scope ? '/api/v1/p/project-b/runs/r1/permissions' : '/api/v1/runs/r1/permissions')
     expect(init.method).toBe('POST')
@@ -20,7 +21,7 @@ describe('native permission API', () => {
   it('surfaces stale approval 409 without sending text or starting a new turn', async () => {
     const fetchMock = vi.fn<ApiTransport>().mockResolvedValue(new Response(JSON.stringify({ error: 'Approval expired' }), { status: 409 }))
     setApiTransport(fetchMock)
-    await expect(decidePermission('r1', { requestId: 'stale', optionId: 'once' })).rejects.toMatchObject({ status: 409, message: 'Approval expired' } satisfies Partial<ApiError>)
+    await expect(decidePermission(runAddress('r1'), { requestId: 'stale', optionId: 'once' })).rejects.toMatchObject({ status: 409, message: 'Approval expired' } satisfies Partial<ApiError>)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

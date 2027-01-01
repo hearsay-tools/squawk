@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
 import {
+  createPath,
   Link as RouterLink,
   matchPath,
   NavLink as RouterNavLink,
@@ -15,6 +16,7 @@ import {
 } from 'react-router'
 
 import { useProjectScope } from '@/api/project-scope-context'
+import { hostPrefixedHref } from './host-context'
 
 /**
  * Scope-aware navigation (multi-project spec, step 3.2): every cockpit route lives under
@@ -118,10 +120,29 @@ export function useProjectMatch(pattern: string): ReturnType<typeof matchPath> {
   return useMemo(() => matchPath(pattern, stripProjectPrefix(pathname)), [pattern, pathname])
 }
 
+type AnyLinkProps = LinkProps & { ref?: React.Ref<HTMLAnchorElement> }
+
+/** The address of a page of `hostId` in this browser. The page of another host is a new load. */
+export function hostPageHref(hostId: string, to: To): string {
+  return hostPrefixedHref(hostId, typeof to === 'string' ? to : createPath(to))
+}
+
+/**
+ * `react-router`'s `Link`, for a target that already names its project. In a part that belongs to
+ * another host (a decision of it on Tower) the target is that host's page, so it is a full page load.
+ */
+export function HostLink({ to, ...props }: AnyLinkProps) {
+  const { hostId } = useProjectScope()
+  if (hostId === undefined) return <RouterLink {...props} to={to} />
+  const { reloadDocument: _r, replace: _p, state: _s, preventScrollReset: _c, relative: _l, viewTransition: _v, discover: _d, prefetch: _f, ...anchor } =
+    props as typeof props & { prefetch?: unknown }
+  return <a {...anchor} href={hostPageHref(hostId, to)} />
+}
+
 /** Drop-in `react-router` `Link` that keeps the target inside the active project. */
-export function Link({ to, ...props }: LinkProps & { ref?: React.Ref<HTMLAnchorElement> }) {
+export function Link({ to, ...props }: AnyLinkProps) {
   const toScoped = useProjectPath()
-  return <RouterLink {...props} to={toScoped(to)} />
+  return <HostLink {...props} to={toScoped(to)} />
 }
 
 /** Drop-in `NavLink` — the scoped `to` also keeps its own active matching correct. */
