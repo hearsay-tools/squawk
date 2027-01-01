@@ -33,9 +33,12 @@ installWindowsIdentityStore();
 async function initWorkspace(repoRoot: string | undefined, home: Home): Promise<string | undefined> {
   try {
     const { runMigrations } = await import('./workspace/migrations.ts');
-    const { registerProject, shouldRegisterProject } = await import('./workspace/projects.ts');
+    const { registerProject, removedFromWorkspace, shouldRegisterProject } = await import('./workspace/projects.ts');
     await runMigrations({ bootRepoRoot: repoRoot ?? null, home });
-    if (repoRoot !== undefined && (await shouldRegisterProject(repoRoot))) return (await registerProject(repoRoot, 'local', home)).id;
+    // A headless run also enters here; running a task is not a request to add the project back.
+    if (repoRoot !== undefined && await shouldRegisterProject(repoRoot) && !await removedFromWorkspace(repoRoot, home)) {
+      return (await registerProject(repoRoot, 'local', home)).id;
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[hsq] workspace registry unavailable (${message}) — continuing without it`);

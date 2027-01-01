@@ -111,6 +111,14 @@ export async function shouldRegisterProject(repoRoot: string): Promise<boolean> 
   return real !== home;
 }
 
+/** Starting in a removed folder behaves like `--no-project`, before any store opens. */
+export async function removedFromWorkspace(root: string, home: Home): Promise<boolean> {
+  const { removedProjects } = await loadWorkspaceConfig(home.workspaceConfig);
+  if (!removedProjects?.length) return false;
+  const real = await normalizeRoot(root);
+  return removedProjects.some(project => project.root === real);
+}
+
 /**
  * Register `root` in the workspace registry (idempotent). Known root (by
  * realpath) → bump its `lastOpenedAt` and return the existing entry, id and
@@ -127,14 +135,20 @@ export async function registerProject(
   const now = new Date().toISOString();
   let entry: WorkspaceProject | undefined;
   await mergeWriteWorkspaceConfig((config) => {
+    const removed = config.removedProjects?.find(project => project.root === real);
+    if (removed) {
+      config.removedProjects = config.removedProjects?.filter(project => project.root !== real);
+      if (!config.removedProjects?.length) delete config.removedProjects;
+    }
     const existing = config.projects.find((p) => p.root === real);
     if (existing) {
       existing.lastOpenedAt = now;
       entry = existing;
       return;
     }
+    const taken = [...config.projects, ...(config.removedProjects ?? [])].map(project => project.id);
     entry = {
-      id: allocateProjectSlug(real, config.projects.map((p) => p.id)),
+      id: removed && !taken.includes(removed.id) && !RESERVED_PROJECT_IDS.has(removed.id) ? removed.id : allocateProjectSlug(real, taken),
       root: real,
       name: basename(real),
       addedAt: now,
@@ -327,18 +341,17 @@ export async function listProjects(home: Home, onLate?: LateListener): Promise<P
 /**
  * Remove `id` from the registry. Returns false when no such entry exists.
  * Pure unregistration: nothing inside the repo (worktrees, `.ai/cezar/`,
- * run history) is touched — re-registering the same root later gets a fresh
- * slug but finds all its state intact.
+ * run history) is touched. Remember only the root and slug, not project settings or secrets.
  */
-export async function removeProject(id: string, home: Home): Promise<boolean> {
-  let removed = false;
+export async function removeProject(id: string, home: Home, expectedRoot?: string): Promise<boolean> {
   let removedRoot: string | undefined;
   await mergeWriteWorkspaceConfig((config) => {
-    removedRoot = config.projects.find((p) => p.id === id)?.root;
-    const next = config.projects.filter((p) => p.id !== id);
-    removed = next.length !== config.projects.length;
-    config.projects = next;
+    const entry = config.projects.find((p) => p.id === id);
+    if (!entry || (expectedRoot !== undefined && entry.root !== expectedRoot)) return;
+    removedRoot = entry.root;
+    config.projects = config.projects.filter((p) => p.id !== id);
+    (config.removedProjects ??= []).push({ id, root: entry.root });
   }, home);
   if (removedRoot) invalidateProjectProbe(removedRoot);
-  return removed;
+  return removedRoot !== undefined;
 }

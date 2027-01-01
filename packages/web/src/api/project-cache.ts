@@ -18,3 +18,18 @@ export function projectCacheScopes(client: QueryClient, project: string): string
   if (getApiScope() !== null) return [canonical]
   return boot && (project === boot || project === 'default') ? [boot, 'default'] : [project]
 }
+
+/** Both the DELETE response and the stream can arrive first. Clear the active host’s aliases
+ * before navigation, without touching a different host that happens to use the same slug. */
+export function dropProjectFromCache(client: QueryClient, id: string): void {
+  client.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, current => current && ({
+    ...current,
+    bootProject: current.bootProject === id ? null : current.bootProject,
+    projects: current.projects.filter(project => project.id !== id),
+  }))
+  client.setQueryData<HealthResponse>(queryKeys.health, current => current && ({
+    ...current,
+    ...(current.bootProject === id ? { bootProject: null, repoRoot: null, repo: null, forge: null } : {}),
+    projects: current.projects?.filter(project => project.id !== id),
+  }))
+}

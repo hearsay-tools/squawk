@@ -1,4 +1,5 @@
 import './built-in-wait-kinds.testkit.ts';
+import { registerProject, removeProject } from './workspace/projects.ts';
 import { projectPaths } from './project-paths.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -420,6 +421,29 @@ describe('serveCommand', () => {
     pending.effects.checkForUpdate.mockReturnValue(new Promise(() => {}));
     await pending.run();
     expect(pending.effects.printServeBanner).toHaveBeenCalledOnce();
+  });
+
+  it('skips a removed startup root before claim and recovery, even when a service repeats --repo', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'removed-boot-'));
+    try {
+      const home = Home.sandbox(join(root, 'home'));
+      const boot = await registerProject(root, 'local', home);
+      await removeProject(boot.id, home);
+      const f = fixture();
+      await serveCommand(home, root, 0, false, undefined, f.deps);
+      expect(f.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(undefined, home);
+      expect(f.effects.prepareProject).not.toHaveBeenCalled();
+      expect(f.ownership.acquire).not.toHaveBeenCalled();
+      expect(f.effects.openBootStore).not.toHaveBeenCalled();
+      expect(f.effects.recoverServeProject).not.toHaveBeenCalled();
+      expect(f.effects.printServeBanner).toHaveBeenCalledWith('1.2.3', undefined, null, [], 'http://127.0.0.1:4322');
+      await registerProject(root, 'local', home);
+      const restored = fixture();
+      await serveCommand(home, root, 0, false, undefined, restored.deps);
+      expect(restored.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(root, home);
+      expect(restored.effects.openBootStore).toHaveBeenCalledWith(root);
+      expect(restored.effects.recoverServeProject).toHaveBeenCalledOnce();
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it('starts cleanly with no boot project when repoRoot is undefined', async () => {

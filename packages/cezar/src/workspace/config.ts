@@ -236,6 +236,11 @@ export const workspaceConfigSchema = z
     disabledProviders: disabledProvidersSchema,
     /** Machine-wide agent/model defaults for repos that set none of their own. */
     agentDefaults: agentDefaultsSchema.default(() => ({})).catch(() => ({})),
+    /** Explicitly removed projects do not reopen at startup or lend their old links to another root. */
+    removedProjects: z.array(z.object({
+      id: z.string().regex(PROJECT_ID_RE),
+      root: workspaceProjectSchema.shape.root,
+    }).optional().catch(undefined)).transform(rows => rows.filter(row => row !== undefined)).optional().catch(undefined),
     /** Per-entry salvage: a corrupt entry is dropped, the rest of the registry
      *  survives (a whole-array `.catch([])` would evict every project over one
      *  bad row). */
@@ -288,8 +293,7 @@ function parseWorkspaceConfig(raw: string): WorkspaceConfig | null {
   }
 }
 
-/** The snapshot is only worth restoring while it still holds projects — an
- *  empty one carries no information the defaults do not already have. */
+/** After removing the last project the snapshot still records which roots not to open. */
 function loadWorkspaceConfigBackup(path: string, recovery?: { base?: Buffer }, read = readHomeFile): WorkspaceConfig | null {
   let raw: string;
   try {
@@ -298,8 +302,9 @@ function loadWorkspaceConfigBackup(path: string, recovery?: { base?: Buffer }, r
     return null;
   }
   const parsed = parseWorkspaceConfig(raw);
-  if (recovery && parsed && parsed.projects.length > 0) recovery.base = Buffer.from(raw);
-  return parsed && parsed.projects.length > 0 ? parsed : null;
+  if (!parsed || (!parsed.projects.length && !parsed.removedProjects?.length)) return null;
+  if (recovery) recovery.base = Buffer.from(raw);
+  return parsed;
 }
 
 /**

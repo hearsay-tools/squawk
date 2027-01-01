@@ -108,9 +108,10 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   const archiveDeps: import('./archive-on-merge.ts').ArchiveOnMergeDeps = prepareBeforeTicks({ ownership: deps.ownership, homes: [deps.home] }, {
     projects: async () => {
       const registered = await registeredProjects();
-      if (deps.repoRoot === undefined || bootProjectId === undefined) return registered;
-      const boot = { id: bootProjectId, root: deps.repoRoot, status: 'ok' as const };
-      return [boot, ...registered.filter(project => project.id !== bootProjectId && project.root !== deps.repoRoot)];
+      const boot = workspaceProjects.boot;
+      if (!boot) return registered;
+      return [{ id: boot.id, root: boot.root, status: 'ok' as const },
+        ...registered.filter(project => project.id !== boot.id && project.root !== boot.root)];
     },
     enabled: async project => resolveArchiveOnMerge(await loadConfig(project.root, deps.home), await loadWorkspaceConfig(deps.home.workspaceConfig)).enabled,
     repository: async project => {
@@ -122,8 +123,9 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
       return repository.status === 'resolved' ? `https://${forge.remote.host}/${repository.handle.owner}/${repository.handle.name}` : undefined;
     },
     withStore: (project, work) => withProjectAdmission(projectPaths(project.root).write, function admittedStore() {
-      if (deps.repoRoot !== undefined && deps.store && deps.manager && project.root === deps.repoRoot) {
-        return work(deps.store, id => deps.manager?.isActive?.(id) ?? false, () => server.listening);
+      const boot = workspaceProjects.boot;
+      if (boot && project.root === boot.root) {
+        return work(boot.store, id => boot.manager.isActive?.(id) ?? false, () => server.listening && workspaceProjects.boot === boot);
       }
       return sharedContexts.withMaintenanceStore(project.id, (store, valid) =>
         work(store, id => sharedContexts.peek(project.id)?.manager.isActive(id) ?? false, valid));
@@ -141,8 +143,8 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
     lookup: archiveDeps.lookup,
     projects: archiveDeps.projects,
     withStore: (project, work) => archiveDeps.withStore(project, (store, _active, valid) => work(store, valid)),
-    activeManager: (project) => (deps.repoRoot !== undefined && deps.manager && project.root === deps.repoRoot
-      ? deps.manager
+    activeManager: (project) => (project.root === workspaceProjects.boot?.root
+      ? workspaceProjects.boot?.manager
       : sharedContexts.peek(project.id)?.manager),
     forge: (project) => createCoreCardForgeServices(project.root, projectLogins(project.root, deps.home), projectForge),
   });
@@ -188,8 +190,9 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   });
   const startBackgroundServices = () => {
     void registeredProjects().then(async (projects) => {
-      const all = deps.repoRoot === undefined || projects.some((project) => project.root === deps.repoRoot)
-        ? projects : [{ id: bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
+      const boot = workspaceProjects.boot;
+      const all = !boot || projects.some((project) => project.root === boot.root)
+        ? projects : [{ id: boot.id, root: boot.root, status: 'ok' as const }, ...projects];
       await prepareProjects(all, { ownership: deps.ownership, homes: [deps.home], stopped: lifecycle.stopped }); // before any touch below
       if (!lifecycle.stopped()) { archiveOnMerge.start(); completionActions.start(); cardAutoClear.start(); }
       // #667: build every other project's context now, so the first click on one does not pay
@@ -197,9 +200,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
       // Not after a close that landed while the registry was being read: `disposeAll` has run, and
       // a warm-up started now would build contexts nothing will ever dispose.
       if (projectWarmupEnabled() && server.listening) {
-        const targets = deps.repoRoot === undefined
-          ? all
-          : all.filter((project) => project.id !== bootProjectId && project.root !== deps.repoRoot);
+        const targets = !boot ? all : all.filter((project) => project.id !== boot.id && project.root !== boot.root);
         void sharedContexts.warmAll(targets).catch(() => undefined);
       }
       resolveProjectsReady(all);
@@ -222,7 +223,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
     lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop();
     const pluginsStopped = appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
-    deps.store?.persistence.flush();
+    workspaceProjects.boot?.store.persistence.flush();
     socketHub.close();
     // A plugin's processes (Preview dev servers) run in their own process groups: they outlive
     // Squawk unless stopped here. A failed close never aborts the restart halfway.
@@ -236,7 +237,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
     });
     // Last, with no request left to serve: write what is still pending and release every claim,
     // so the replacement process finds the live runs nobody's, as a clean stop leaves them (#779).
-    deps.store?.close();
+    workspaceProjects.boot?.store.close();
   };
   // Thread links and `HSQ_COCKPIT_URL` name the port the listener BOUND (#594 review): `--port 0`
   // asks for an ephemeral one, so the requested number is not an address. Server hooks that need

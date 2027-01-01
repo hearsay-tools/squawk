@@ -21,11 +21,7 @@ import { Path } from '@/components/data-primitives'
  * so the wording is load-bearing and belongs in ONE file — the confirm title, the body, the path
  * it names and the success toast all insist on the same fact: this DEREGISTERS.
  * `DELETE /api/v1/projects/:id` is a registry filter and touches nothing under the root (see the
- * route), and opening the folder again re-registers it with its tasks and worktrees intact.
- *
- * The refusals stay the server's: a project with running tasks and the boot project both answer
- * 409, whose message is toasted verbatim. Callers that can know about the boot project up front
- * (both of them) disable the trigger instead, so the explanation arrives before the click.
+ * route). The server refuses projects with active tasks; show its 409 message verbatim.
  */
 
 /** The deregistration itself, with the wording every caller shares. `onRemoved` runs only after
@@ -63,13 +59,13 @@ export function RemoveProjectDialog({
   return (
     <AlertDialog open={project !== null} onOpenChange={onOpenChange}>
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="min-w-0 break-words">
           <AlertDialogTitle>Remove {project?.name} from the workspace?</AlertDialogTitle>
           <AlertDialogDescription>
             This only unregisters the project — <strong>nothing on disk is deleted</strong>. The
-            folder, its git history and its task history all stay exactly where they are, and
-            opening it again re-registers it with everything intact.
-            {project ? <Path value={project.root} bases={bases} className="mt-1 text-xs text-foreground" /> : null}
+            folder, Git history and task history stay intact. Restarting Squawk in this folder
+            won’t add it back. Use Add project to register it again.
+            {project ? <Path value={project.root} bases={bases} wrap className="mt-1 block text-xs text-foreground" /> : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

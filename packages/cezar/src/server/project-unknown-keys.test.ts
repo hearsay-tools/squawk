@@ -75,20 +75,21 @@ it('sends no saved project key that Squawk does not know', async () => {
     registerAgain: await send('POST', '/projects', { root: otherRoot }),
     edit: await send('PATCH', `/projects/${otherId}`, { name: 'Renamed', tags: ['web'], maxParallel: 2 }),
     editBoot: await send('PATCH', '/projects/default', { tags: ['boot'] }),
-    removeBoot: await send('DELETE', '/projects/default'),
   };
   expect(Object.fromEntries(Object.entries(answers).map(([name, { status }]) => [name, status]))).toEqual({
-    list: 200, health: 200, config: 200, runs: 200, search: 200, registerAgain: 409, edit: 200, editBoot: 200, removeBoot: 409,
+    list: 200, health: 200, config: 200, runs: 200, search: 200, registerAgain: 409, edit: 200, editBoot: 200,
   });
   expect(answers.edit.text).toContain('Renamed');
   // The token was there to leak all the time, also after the edits.
   expect(readFileSync(testHome().workspaceConfig, 'utf8').split(TOKEN)).toHaveLength(7);
   // The notice for saved webhooks knows the number of projects and nothing else (ADR 0088 § 5).
   expect(healthResponseSchema.parse(JSON.parse(answers.health.text)).savedWebhookProjects).toBe(2);
+  const removeBoot = await send('DELETE', '/projects/default');
+  expect(removeBoot.status).toBe(200);
   const remove = await send('DELETE', `/projects/${otherId}`);
   expect(remove.status).toBe(200);
   expect(events.length).toBeGreaterThan(0);
-  for (const [name, sent] of Object.entries({ ...answers, remove, events: JSON.stringify(events) })) {
+  for (const [name, sent] of Object.entries({ ...answers, removeBoot, remove, events: JSON.stringify(events) })) {
     expect(JSON.stringify(sent), name).not.toMatch(/pluginHooks|\bwebhooks?\b|Private name|bot\.example|unknown-key-token/);
   }
 });

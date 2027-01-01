@@ -269,13 +269,13 @@ describe('the General page', () => {
     })
   })
 
-  it('refuses to remove the boot project before the click, with the reason', async () => {
+  it('leaves the startup project after removing it instead of navigating back to it', async () => {
     renderAt('/p/boot/settings')
-    const remove = await screen.findByRole('button', { name: /^Remove cezar from the workspace/ })
-    expect(remove.hasAttribute('disabled')).toBe(true)
-    expect(document.querySelector('[data-slot="project-general-remove-boot"]')?.textContent).toContain(
-      're-registers itself',
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove cezar from the workspace/ }))
+    expect((await screen.findByRole('alertdialog')).textContent).toContain(BOOT_ROOT)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from list' }))
+    await waitFor(() => expect(requests.some(r => r.method === 'DELETE' && r.url === '/api/v1/projects/boot')).toBe(true))
+    await waitFor(() => expect(document.querySelector('[data-route="settings"]')).toBeNull())
   })
 
   it('is the project area only — global settings has no project to describe', async () => {
@@ -299,8 +299,8 @@ describe('the General page', () => {
     expect(status.textContent).toContain('remove it below')
   })
 
-  it('allows removing the last project when bootProject is null and navigates to / while the registry refetch is still pending', async () => {
-    const client = seededClient({ registry: [project('demo')], bootProject: null })
+  it.each([null, 'demo'])('leaves the last project before registry refetch with bootProject %s', async (bootProject) => {
+    const client = seededClient({ registry: [project('demo')], bootProject })
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/p/demo/settings']}>

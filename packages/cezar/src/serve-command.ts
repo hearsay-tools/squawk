@@ -1,5 +1,6 @@
 import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
+import { removedFromWorkspace } from './workspace/projects.ts';
 import { projectPaths } from './project-paths.ts';
 import { npxCommand } from './home/identity.ts';
 import { once } from 'node:events';
@@ -87,7 +88,9 @@ export async function serveCommand(
   deps.process.once('exit', () => ownership.releaseAll());
   const stop = installServeStop(deps);
   try {
-    await bootServe(home, repoRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop, startClaim, startToken);
+    // A service may repeat --repo on every start. Only Add project undoes a removal.
+    const bootRoot = repoRoot !== undefined && await removedFromWorkspace(repoRoot, home) ? undefined : repoRoot;
+    await bootServe(home, bootRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop, startClaim, startToken);
   } catch (error) {
     // A stop closes the store under a boot step; that step's failure is not the boot's.
     if (!stop.stopping) {
@@ -262,9 +265,10 @@ async function bootServe(
     buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge, cachedProjectForge)),
   });
   parts.sessionController = sessionController;
+  let detachBootSession: (() => void) | undefined;
   if (repoRoot !== undefined && bootProject) {
     const projectId = bootProjectId ?? 'default';
-    sessionController.attachProject({
+    detachBootSession = sessionController.attachProject({
       id: projectId,
       root: repoRoot,
       dataDir: projectPaths(repoRoot).write,
@@ -309,7 +313,7 @@ async function bootServe(
     ownership,
     sessionController,
     ...(repoRoot !== undefined && bootProject
-      ? { repoRoot, store: bootProject.store, manager: bootProject.manager, bootProjectId }
+      ? { repoRoot, store: bootProject.store, manager: bootProject.manager, bootProjectId, detachBootSession }
       : {}),
     version,
     update,

@@ -114,6 +114,8 @@ export interface ServerDeps {
    *  from `initWorkspace` in src/index.ts. Optional: legacy callers/tests get
    *  a lazy registry lookup by `repoRoot`, falling back to the repo's slug. */
   bootProjectId?: string | undefined;
+  /** Release startup-only session state when the operator removes the boot project. */
+  detachBootSession?: (() => void) | undefined;
   /** Per-project context map (multi-project spec, step 2.2). Non-boot
    *  `/api/p/:projectId/*` requests resolve their `{store, manager, …}` here,
    *  built lazily on first touch. Optional so legacy callers change nothing —
@@ -273,7 +275,6 @@ export function createApp(deps: ServerDeps): AppType {
   // from `c.get('project')` — a bare `store`/`repoRoot` in a
   // handler body would silently pin it to the boot project, which the rename
   // turns into a compile error instead.
-  const bootRoot = deps.repoRoot;
   // The host-wide services and the provider closures built on them live in `./server-deps.ts`.
   const { skillCatalog, modelCatalog, providerAuth, workspaceConfig, openTerminal, openFile, openApp, detectEnvironment } = resolveServerDeps(deps);
   const { providerStatus, providerActionError, invalidateHostModels } =
@@ -282,7 +283,7 @@ export function createApp(deps: ServerDeps): AppType {
   // Workspace-level SSE bus (step 2.8) — the registry mutators and the
   // checkout flow (Phase 4) emit here; /api/workspace/events relays.
   const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
-  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot, bootProjectId, home: deps.home, workspaceEvents });
+  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId, home: deps.home, workspaceEvents });
   const { resolveBootProject } = workspaceProjects;
   // Health's workspace garnish: id+name ONLY — never `root` (#431, see the
   // health route). Reads only the registry file; no per-root status probes,
@@ -433,6 +434,8 @@ export function createApp(deps: ServerDeps): AppType {
 
   // Register project routes once; mount them under scoped and boot-alias prefixes.
   // Resolve default and boot ids to the boot context; context failures map through projectFailure.
+  // A launch may be awaiting a provider or worktree before its first run exists.
+  const writes = new WeakMap<ProjectContext, number>();
   const resolveProjectScope = async (c: Context<ProjectApiEnv>, next: Next): Promise<Response | void> => {
     const raw = c.req.param('projectId');
     // `v1` mounts on `/api/v1` ahead of `workspaceV1`, so this middleware also runs on workspace
@@ -452,7 +455,14 @@ export function createApp(deps: ServerDeps): AppType {
     // routes answer with why rather than as an empty project.
     if (project.store.unavailable && servesProjectRoute(c)) return c.json({ error: project.store.unavailable.message }, 409);
     c.set('project', project);
-    return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
+    if (!servesProjectRoute(c)) return next();
+    const writing = MUTATING_METHODS.has(c.req.method);
+    if (writing) writes.set(project, (writes.get(project) ?? 0) + 1);
+    try {
+      return await withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409));
+    } finally {
+      if (writing) writes.set(project, writes.get(project)! - 1);
+    }
   };
   // Capture the global API guards before mounting route families.
   const settingsMiddleware = new Set<unknown>(app.routes.map(route => route.handler));
@@ -551,6 +561,7 @@ export function createApp(deps: ServerDeps): AppType {
   const trimHealthRepo = (repo: RepoInfo | null, localHandoff: boolean, fullRoot?: string): RepoInfo | null =>
     repo ? { ...repo, root: localHandoff ? (fullRoot ?? repo.root) : basename(repo.root) } : null;
   const healthSnapshot = async () => {
+    const bootRoot = workspaceProjects.boot?.root;
     const [checks, repo, config, workspace] = await Promise.all([
       backendChecks.read(),
       bootRoot !== undefined ? getRepoInfo(bootRoot) : Promise.resolve(null),
@@ -604,6 +615,7 @@ export function createApp(deps: ServerDeps): AppType {
   // snapshot cached in local mode must not send them once the cockpit is hosted.
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
+    const bootRoot = workspaceProjects.boot?.root;
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
     return {
       ...cockpitPlaces.overlayHealth(payload),
@@ -671,7 +683,14 @@ export function createApp(deps: ServerDeps): AppType {
   // app in tests does not, so tests never spawn the probes here): the cache
   // fills while the browser is still downloading the bundle, so its first
   // `GET /api/health` reads a warm value instead of the cold ~1 s compute.
-  if (deps.socketHub) void refreshHealth();
+  if (deps.socketHub) {
+    void refreshHealth();
+    workspaceEvents.on((event) => {
+      if (event !== 'project-removed' && event !== 'project-added') return;
+      healthCache.invalidate();
+      void refreshHealth().catch(() => {});
+    });
+  }
   // Same gate as `refreshHealth`, same reason (startServer injects the hub; a bare app in tests does
   // not, so tests never spawn probes here). Fire-and-forget: a probe that fails leaves that row
   // cold, which is exactly the state every reader already handles.
@@ -689,7 +708,7 @@ export function createApp(deps: ServerDeps): AppType {
   };
 
   const providersRoutes = createProvidersRoutes({
-    bootRoot,
+    get bootRoot() { return workspaceProjects.boot?.root; },
     capabilities,
     modelCatalog,
     providerAuth,
@@ -703,7 +722,7 @@ export function createApp(deps: ServerDeps): AppType {
 
   const agentProfilesRoutes = createAgentProfilesRoutes({
     workspaceEvents,
-    bootRoot,
+    get bootRoot() { return workspaceProjects.boot?.root; },
     home: deps.home,
     capabilities,
     providerAuth,
@@ -729,6 +748,14 @@ export function createApp(deps: ServerDeps): AppType {
     workspaceProjects,
     workspaceEvents,
     checkoutProgress,
+    isWriting: project => Boolean(writes.get(project)),
+    disposeBoot: project => {
+      // As in ProjectContexts.disposeBuilt, a failing subscriber must not keep the store open.
+      try { disposeProject(project); } catch { /* continue teardown */ }
+      deps.detachBootSession?.();
+      project.manager.dispose?.();
+      project.store.close();
+    },
     semaphore: deps.semaphore,
     cloneRunner: deps.cloneRunner,
     projectCommandRunner: deps.projectCommandRunner,
@@ -777,7 +804,7 @@ export function createApp(deps: ServerDeps): AppType {
     serverHooks: deps.serverHooks,
     context: {
       home: deps.home,
-      bootProjectId: bootContext ? (deps.bootProjectId ?? 'default') : undefined,
+      get bootProjectId() { return workspaceProjects.boot?.id; },
       cockpitOrigin: deps.cockpitOrigin ?? Promise.resolve(''),
       capabilities,
       modelCatalog,
@@ -799,7 +826,7 @@ export function createApp(deps: ServerDeps): AppType {
         });
       },
       projects: {
-        boot: bootContext,
+        get boot() { return workspaceProjects.boot; },
         list: () => workspaceProjects.listProjects(),
         peek: (projectId) => contexts.peek(projectId),
         ids: () => contexts.ids(),
@@ -830,10 +857,11 @@ export function createApp(deps: ServerDeps): AppType {
     serverPluginHost.runOnProjectStoreOpened(project);
     serverPluginHost.runOnProjectContextBuilt(project);
   });
-  contexts.onContextDisposed((project) => {
+  const disposeProject = (project: ProjectContext) => {
     taskTabWatches.disposeProject(project);
     serverPluginHost.runOnProjectContextDisposed(project);
-  });
+  };
+  contexts.onContextDisposed(disposeProject);
 
   const runsRoutes = createRunsRoutes({
     servesCockpitLink: path => servesCockpitLink(path),
