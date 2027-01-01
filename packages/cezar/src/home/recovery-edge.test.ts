@@ -1,8 +1,9 @@
 import { homeFileLocation } from './file-location.ts';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { listBackups } from '../workspace/backups.ts';
 import { restoreBackup } from '../workspace/backup-cli.ts';
 import { Home } from './home.ts';
 import { HomeStore } from './store.ts';
@@ -87,7 +88,7 @@ it('recognizes a saved last removal but not a later loss with the same removal h
   expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
 });
 
-it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback', 'pruned rollback', 'repeated version'])('checks later writes behind an old removal warning: %s', mode => {
+it.each(['inspect', 'retry', 'direct restore', 'pruned removals', 'clock rollback', 'pruned rollback', 'repeated version'])('checks later writes behind an old removal warning: %s', mode => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);
   const project = { id: 'one', root: '/one' };
@@ -118,6 +119,21 @@ it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback', 'prun
     expect(store.recovery(home.workspaceConfig)).toBeUndefined();
     return;
   }
+  if (mode === 'retry') {
+    const newest = listBackups('config.json', home).find(entry => entry.path.endsWith('.json'))!.path;
+    const good = readFileSync(newest);
+    rmSync(newest);
+    mkdirSync(newest); // The rotation name is present, but reading it fails.
+    expect(getHomeRecovery(home).files).toMatchObject([{ canRestore: false }]);
+    expect(log.reset()).toEqual(original);
+    rmSync(newest, { recursive: true });
+    writeFileSync(newest, 'corrupt');
+    expect(getHomeRecovery(home).files).toMatchObject([{ canRestore: false }]);
+    expect(() => store.restoreRecovery(home.workspaceConfig)).toThrow('--at');
+    expect(log.reset()).toEqual(original);
+    writeFileSync(newest, good);
+    expect(getHomeRecovery(home).files).toMatchObject([{ canRestore: true }]);
+  }
   if (mode === 'inspect') expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
   store.restoreRecovery(home.workspaceConfig);
   expect(JSON.parse(readFileSync(home.workspaceConfig, 'utf8'))).toEqual(later);
@@ -142,7 +158,7 @@ it('recovers a re-registered project after pruning removes the original removal 
   expect(readFileSync(home.workspaceConfig)).toEqual(later);
 });
 
-it.each(['repeat removal', 'lost again'])('never restores an accepted daily snapshot after pruning: %s', mode => {
+it.each(['repeat removal', 'corrupt recent', 'lost again'])('never restores an accepted daily snapshot after pruning: %s', mode => {
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     vi.setSystemTime(new Date('2026-11-01T10:00:00Z'));
@@ -150,7 +166,7 @@ it.each(['repeat removal', 'lost again'])('never restores an accepted daily snap
     const store = new HomeStore(home);
     const path = home.workspaceConfig;
     const project = { id: 'one', root: '/one' };
-    const removedProjects = mode === 'repeat removal' ? [project] : [];
+    const removedProjects = mode === 'lost again' ? [] : [project];
     Home.seed(home, path, { projects: [{ id: 'old', root: '/old' }], removedProjects });
     store.writeJson(path, { projects: [], removedProjects });
     store.acceptRecovery(path);
@@ -166,6 +182,11 @@ it.each(['repeat removal', 'lost again'])('never restores an accepted daily snap
     }
     for (let setting = 0; setting < 21; setting++) store.writeJson(path, { projects: [], removedProjects, setting });
     log.setRecord('RESET', warning); // Older writer retained the removal warning.
+    if (mode === 'corrupt recent') {
+      const recent = listBackups('config.json', home).filter(entry => entry.path.endsWith('.json'));
+      expect(recent).toHaveLength(21);
+      writeFileSync(recent[10]!.path, 'corrupt');
+    }
     if (mode === 'repeat removal') expect(store.recovery(path)).toBeUndefined();
     else {
       const live = readFileSync(path);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { listBackups, RECENT_ROTATIONS } from '../workspace/backups.ts';
+import { listBackups, registryRotations } from '../workspace/backups.ts';
 import type { Home } from './home.ts';
 import { digest, type OutsideWrite, type VersionLog } from './version-log.ts';
 
@@ -26,14 +26,13 @@ export function flagResetFromBackup(log: VersionLog, bytes: Buffer | null, home:
  * Walk newest first: rotations stay ordered across clock changes, and a restore
  * can repeat identical bytes. Stop at the removal pair, not an earlier copy. */
 function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null, removed: Buffer): Buffer | null | undefined {
-  const rotations = listBackups('config.json', home).filter(entry => !entry.path.endsWith('.bak'));
   let next = current;
-  for (const [index, entry] of rotations.entries()) {
-    const daily = index >= RECENT_ROTATIONS;
+  for (const entry of registryRotations(home)) {
+    const daily = entry.daily;
     // Rotation names advance monotonically even across clock rollback. A daily
     // sample before the removal day can belong to an already accepted loss.
     if (daily && entry.time.slice(0, 10) < reset.detectedAt.slice(0, 10)) break;
-    const previous = readFileSync(entry.path);
+    const previous = entry.read();
     if (next && registryCount('config.json', next) === 0 && (registryCount('config.json', previous) ?? 0) > 0) {
       if (!daily && digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return;
       // Daily samples can contradict a deliberate removal but cannot prove
@@ -55,7 +54,7 @@ export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Ho
   if (!removed) return;
   let lost: Buffer | null | undefined;
   try { lost = laterLoss(home, reset, bytes, removed); }
-  catch { lost = null; } // Unreadable history cannot establish a safe target.
+  catch { log.retryRecovery = true; return; } // Refuse this attempt without changing the pinned incident.
   if (lost === null) log.setRecord('RESET', { ...reset, ambiguous: true });
   else log.resolveRemoval(bytes, lost);
 }

@@ -202,7 +202,7 @@ export class HomeStore {
   }
 
   /** Bounded flag reads; outside inspection still owns the normal per-file lock. */
-  recovery(path: string): { reason: 'outside-write' | 'reset'; detectedAt: string; canRestore: boolean; restoreHash: string | null } | undefined {
+  recovery(path: string): { reason: 'outside-write' | 'reset'; detectedAt: string; canRestore: boolean; retry?: boolean; restoreHash: string | null } | undefined {
     if (!this.canJournal()) return;
     this.assertBoundary([path]);
     // Observing a never-created optional file must not create its first journal.
@@ -218,7 +218,7 @@ export class HomeStore {
       const flag = outside ?? log.reset();
       let canRestore = true;
       if (flag) try { log.recoveryBytes(flag); } catch { canRestore = false; }
-      return flag ? { reason: outside ? 'outside-write' as const : 'reset' as const, detectedAt: flag.detectedAt, canRestore, restoreHash: flag.restoreHash } : undefined;
+      return flag ? { ...(log.retryRecovery ? { retry: true } : {}), reason: outside ? 'outside-write' as const : 'reset' as const, detectedAt: flag.detectedAt, canRestore, restoreHash: flag.restoreHash } : undefined;
     }, [path], true);
   }
 

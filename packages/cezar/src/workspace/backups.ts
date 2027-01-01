@@ -25,7 +25,7 @@ function readInside(root: string): ReadGuard {
 }
 
 /** Names are sortable UTC times, with colons replaced for Windows. */
-function entries(home: string | Home, file: BackupFile, directory = join(backupRoot(home), file), readable = readAny): BackupEntry[] {
+function rotations(file: BackupFile, directory: string, readable: ReadGuard) {
   const dir = directory;
   if (!readable(dir)) return [];
   let names: string[];
@@ -38,12 +38,30 @@ function entries(home: string | Home, file: BackupFile, directory = join(backupR
     if (!match) return [];
     const path = join(dir, name);
     if (!readable(path)) return [];
-    try {
-      if (createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 8) !== match[2]) return [];
-    } catch { return []; }
     const time = match[1]!.replace(/T(\d\d)-(\d\d)-(\d\d)/, 'T$1:$2:$3');
-    return [{ file, time, path }];
+    return [{ file, time, path, hash: match[2]! }];
   }).sort((a, b) => b.time.localeCompare(a.time) || b.path.localeCompare(a.path));
+}
+
+function verifiedBytes(entry: BackupEntry & { hash: string }): Buffer {
+  const bytes = readFileSync(entry.path);
+  if (createHash('sha256').update(bytes).digest('hex').slice(0, 8) !== entry.hash) throw new Error('Corrupt backup');
+  return bytes;
+}
+
+function entries(home: string | Home, file: BackupFile, directory = join(backupRoot(home), file), readable = readAny): BackupEntry[] {
+  return rotations(file, directory, readable).flatMap(entry => {
+    try { verifiedBytes(entry); } catch { return []; }
+    return [{ file, time: entry.time, path: entry.path }];
+  });
+}
+
+/** Unlike the public listing, a history scan cannot skip a broken link. */
+export function* registryRotations(home: string | Home) {
+  const history = rotations('config.json', join(backupRoot(home), 'config.json'), readAny);
+  for (const [index, entry] of history.entries()) {
+    yield { daily: index >= RECENT_ROTATIONS, time: entry.time, read: () => verifiedBytes(entry) };
+  }
 }
 
 /** Discover backup keys even after the live file was removed. Never recurse into snapshots. */
@@ -98,7 +116,7 @@ export function listBackups(file: BackupFile | undefined, home: string | Home, {
 }
 
 /** Only this prefix is retained without gaps by daily pruning. */
-export const RECENT_ROTATIONS = 20;
+const RECENT_ROTATIONS = 20;
 
 function prune(home: string | Home, file: BackupFile, now: Date): void {
   const days = new Set<string>();

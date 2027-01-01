@@ -29,6 +29,8 @@ export function digest(bytes: Buffer | null): Hash {
 /** A journal belongs to the root that owns the live file, independent of runtime/env paths. */
 export class VersionLog {
   readonly directory: string;
+  /** Transaction-local: a failed rotation read is not durable evidence of a gap. */
+  retryRecovery = false;
   /** Report-only journals run the same interpretation and keep every record change in memory. */
   private readonly overlay: Map<string, Buffer | null> | undefined;
   constructor(readonly root: string, readonly relativePath: string, private readonly privacy: PrivateFileOptions = {}, reportOnly = false) {
@@ -202,7 +204,7 @@ export class VersionLog {
   }
 
   recoveryBytes(flag: OutsideWrite): Buffer | null {
-    if ('ambiguous' in flag && flag.ambiguous) {
+    if (this.retryRecovery || ('ambiguous' in flag && flag.ambiguous)) {
       throw new Error('No safe automatic restore point. Select a dated backup with --at.');
     }
     return this.pinnedBytes(flag.restoreHash);

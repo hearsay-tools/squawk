@@ -153,7 +153,7 @@ const policies = {
       if (!removed) return;
       let lost;
       try { lost = laterLoss(home, reset, bytes, removed); }
-      catch { lost = null; }
+      catch { log.retryRecovery = true; return; }
       if (lost === null) log.setRecord('RESET', { ...reset, ambiguous: true });
       else log.resolveRemoval(bytes, lost);
     }`,

@@ -60,7 +60,8 @@ export function getHomeRecovery(home: Home): HomeRecovery {
         const recovery = store.recovery(path);
         const state = recovery ? { file, reason: recovery.reason, detectedAt: recovery.detectedAt, canRestore: recovery.canRestore } : undefined;
         entry = { fingerprint, state, pinnedPath: recovery?.restoreHash ? join(journal, recovery.restoreHash) : undefined };
-        cache.set(file, entry);
+        if (recovery?.retry) cache.delete(file); // In-place repair need not change the directory stamp.
+        else cache.set(file, entry);
       } catch { /* Read-only or corrupt auxiliary state leaves the cockpit available. Retry next demand. */ }
     }
     if (entry?.state) files.push(entry.state);
