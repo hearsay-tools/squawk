@@ -1,3 +1,4 @@
+import { RunnerModelLabel } from '@/components/runner-icon'
 import { useServerOffline } from '@/api/server-connection'
 import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -174,7 +175,7 @@ function Rows({ decision, run, thread, currentThread, currentComplete, ownStage 
     usage: <UsageSection run={run} identity={identity} activity={activity} {...disclosure('usage')} />,
     workspace: <WorkspaceSection run={run} column {...scope} conflicts={activity.conflicts} onResume={onResume} {...disclosure('workspace')} />,
   }
-  const agent = [identity.runner, identity.model, activity.cost].filter(Boolean).join(' · ')
+  const agent = <><RunnerModelLabel {...identity} />{activity.cost && ` · ${activity.cost}`}</>
   const extras = <>
     {capacity ? <CapacityNote capacity={capacity} /> : null}
     <AgentExtras run={run} rows={rows} workspace={workspace} />

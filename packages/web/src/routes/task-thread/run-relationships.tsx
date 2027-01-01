@@ -1,3 +1,4 @@
+import { RegisteredRunnerModel } from '@/components/runner-icon'
 import { CodedTitle } from '@/components/squawk-code'
 import { useState } from 'react'
 import { ArrowUpRightIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, CircleSlashIcon, CircleXIcon, GitBranchIcon, Trash2Icon } from '@/components/design-icons'
@@ -47,10 +48,11 @@ export function supervisedBy(worker: WorkerInspection, runId: string): boolean {
 }
 
 /** `codex · gpt-6.1 · high`, and that the worker shares this task's worktree. */
-export function workerAgentLine(worker: WorkerInspection): string | undefined {
-  const parts = [worker.backend, worker.model, worker.effort, ownsDirectory(worker.workspace) ? undefined : 'shared worktree']
-    .filter((part): part is string => typeof part === 'string' && part !== '')
-  return parts.length > 0 ? parts.join(' · ') : undefined
+export function workerAgentLine(worker: WorkerInspection) {
+  const { backend, model, effort, workspace } = worker
+  const suffix = [effort, ownsDirectory(workspace) ? undefined : 'shared worktree'].filter(Boolean).join(' · ')
+  if (!backend || !model) return [backend, model, suffix].filter(Boolean).join(' · ') || undefined
+  return <><RegisteredRunnerModel id={backend} model={model} />{suffix && ` · ${suffix}`}</>
 }
 
 /** A related run's title from the run list or the relationships answer, which names the runs the

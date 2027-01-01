@@ -8,6 +8,11 @@ export const PI_DISPLAY = {
   pickerLabel: 'pi',
   pickerDescription: 'pi CLI (provider/model)',
   icon: 'bot',
+  // Monochrome mark from https://pi.dev/favicon.svg
+  logo: {
+    viewBox: [-32, -32, 624, 624],
+    path: 'M420 280H280V140H0V0H420V280Z M560 560H420V280H560V560Z M140 560H0V140H140V280H280V420H140V560Z',
+  },
   installHint: 'https://github.com/badlogic/pi-mono',
   loginCommand: 'pi /login',
   accountFolderExample: '~/.pi-second/agent',

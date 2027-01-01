@@ -1,3 +1,4 @@
+import { TaskRunnerModel } from '@/components/runner-icon'
 import type { ReactNode } from 'react'
 import { BanIcon, CheckIcon, XIcon } from 'lucide-react'
 import { CodedLines } from '@/components/coded-lines'
@@ -84,6 +85,6 @@ export function FrameFacts({ row, showCost }: { row: TaskRowModel; showCost: boo
   const { diffStat } = row
   return <Facts data-slot="result-details" className="mt-3" items={[
     row.projectName, row.hostLabel, diffStat && <DiffStat stat={diffStat} />,
-    pullRequestFact(row), row.runnerModel, row.branch, showCost && formatCost(row.run.costUsd),
+    pullRequestFact(row), row.runnerModel && <TaskRunnerModel row={row} />, row.branch, showCost && formatCost(row.run.costUsd),
   ]} />
 }

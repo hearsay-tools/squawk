@@ -1,10 +1,12 @@
+import { RunnerModelLabel } from '@/components/runner-icon'
+import { removedRunnerLabel } from '@open-mercato/cezar-api-client/contract/runner'
 import { useServerOffline } from '@/api/server-connection'
 import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 import { rungNeedsYou } from '@open-mercato/cezar-api-client/contract/attention'
-import { runnerDisplayName, useRunners } from '@/api/runners'
+import { runnerDisplayName, runnerEntry, useRunners } from '@/api/runners'
 import { formatFullTime } from '@/components/data-primitives'
 import { CodedHeading } from '@/components/coded-lines'
 import { Button } from '@/components/ui/button'
@@ -48,11 +50,12 @@ function Requests({ row, project }: { row: FlightRow; project: ActivityProject |
 }
 
 function Agent({ row }: { row: FlightRow }) {
-  const runners = useRunners()
+  const runners = useRunners(row.global?.hostId)
   const runner = row.live?.runner ?? row.run.runner
   if (!runner) return null
   const model = row.live?.model ?? row.run.model
-  return <Fact label="Agent">{[runnerDisplayName(runners.data, runner), model].filter(Boolean).join(' · ')}</Fact>
+  if (row.run.removedRunner) return <Fact label="Agent">{removedRunnerLabel(row.run.removedRunner)}{model && ` · ${model}`}</Fact>
+  return <Fact label="Agent"><RunnerModelLabel runner={runnerDisplayName(runners.data, runner)} logo={runnerEntry(runners.data, runner)?.logo} model={model} /></Fact>
 }
 
 function Outputs({ row }: { row: FlightRow }) {

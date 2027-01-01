@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import {
   BotIcon,
   BoxesIcon,
@@ -84,6 +85,13 @@ const OPEN_IN_ICONS: Record<string, LucideIcon> = {
 /** The icon component for a target — `target.icon` when it's one the UI knows, else the
  *  same generic glyph the trigger button itself uses. An agent CLI target takes the icon key of
  *  its runner's entry in the runners list, so it shows the generic glyph until that list answers. */
+export function OpenInTargetIcon({ target, runners }: { target: OpenTarget; runners: RunnersResponse | undefined }) {
+  const runner = cliTargetRunner(target.id)
+  const logo = runner && runnerEntry(runners, runner)?.logo
+  const Icon = openInIcon(target, runners)
+  return logo ? <RunnerIcon logo={logo} className="me-0" /> : <Icon aria-hidden="true" />
+}
+
 export function openInIcon(target: OpenTarget, runners?: RunnersResponse): LucideIcon {
   const runner = cliTargetRunner(target.id)
   const key = runner === undefined ? target.icon : runnerEntry(runners, runner)?.icon
@@ -145,7 +153,6 @@ export function OpenInMenu({
         {leading}
         {leading && choices.length > 0 ? <DropdownMenuSeparator /> : null}
         {choices.map(({ target, suffix, title: itemTitle }) => {
-          const Icon = openInIcon(target, runners)
           return (
             <DropdownMenuItem
               key={target.id}
@@ -153,7 +160,7 @@ export function OpenInMenu({
               title={itemTitle}
               onSelect={() => onPick(target.id)}
             >
-              <Icon aria-hidden="true" />
+              <OpenInTargetIcon target={target} runners={runners} />
               {target.label}
               {suffix ?? ''}
             </DropdownMenuItem>

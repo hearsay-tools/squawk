@@ -5,6 +5,8 @@ import {
   MAX_COCKPIT_TASK_ROW_LABELS,
 } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { UNFAMILIAR_RUNNER } from '@/test/runners.testkit'
+import { getRunners } from './runners'
 import { projectAddress, runAddress } from './run-address'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -897,4 +899,19 @@ describe('place payload validation at the boundary (hearsay-tools/squawk#5498)',
     expect(indexError.status).toBe(200)
     expect(indexError.message).toBe('the Squawk server answered /workspace/runs-index with an unexpected body')
   })
+})
+
+it.each([true, false])('uses only validated marks when CSS path support is %s', async supported => {
+  const logo = { viewBox: [0, 0, 16, 16], path: 'M0 0L16 16Z' }
+  reply({ runners: [
+    { ...UNFAMILIAR_RUNNER, logo },
+    { ...UNFAMILIAR_RUNNER, id: 'invalid', logo: { ...logo, path: 'MZ' } },
+  ] })
+  vi.stubGlobal('CSS', { supports: (_key: string, value: string) => supported && !value.includes('MZ') })
+  try {
+    const { runners } = await getRunners()
+    expect(runners.map(runner => runner.logo)).toEqual([supported ? logo : undefined, undefined])
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

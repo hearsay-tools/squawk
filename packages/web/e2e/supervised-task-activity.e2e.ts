@@ -157,6 +157,17 @@ function sheetFacts() {
   })()`) as { path: string; text: string; meta: string; composerInView: boolean; openTask: string | null; overflow: boolean }
 }
 
+const workerLabel = 'Claude Code · claude-sonnet-4-6 · high'
+
+function expectWorkerLabel(selector: string) {
+  // innerText inserts a line break after the visually hidden runner name.
+  const text = browser.waitForValue(`(() => {
+    const row = document.querySelector(${JSON.stringify(selector)})
+    return row?.querySelector('[data-slot="runner-icon"] path') ? row.textContent : null
+  })()`)
+  expect(text).toContain(workerLabel)
+}
+
 const cases = [
   { name: '1440 px, side pane off: the whole page', width: 1440, sidePane: false, start: '/overview' },
   { name: '1440 px, side pane on: beside Session', width: 1440, sidePane: true, start: '' },
@@ -170,7 +181,7 @@ describe('supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641
       browser.waitForFunction(`document.querySelector(${JSON.stringify(row(taskId))}) !== null && document.querySelector('[aria-label="Task relationships"] [data-slot="worker-agent"]') !== null`)
       expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(subId))}).getAttribute('href')`)).toBe(route(subId))
       expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(taskId))}).getAttribute('href')`)).toBe(route(taskId))
-      expect(browser.text(row(taskId))).toContain('claude · claude-sonnet-4-6 · high')
+      expectWorkerLabel(row(taskId))
       if (mode.width === 1440 && !mode.sidePane) {
         browser.screenshot(join(artifacts, `roster-inline-model-${theme}.png`), { viewport: true })
       }
@@ -181,7 +192,7 @@ describe('supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641
       const facts = sheetFacts()
       expect(facts.path).toBe(route(parentId, mode.start))
       expect(facts.text).toContain('Audit the parser grammar')
-      expect(facts.meta).toContain('claude · claude-sonnet-4-6 · high')
+      expect(facts.meta).toContain(workerLabel)
       expect(facts.composerInView).toBe(false)
       expect(facts.openTask).toBe(route(taskId))
       expect(facts.overflow).toBe(false)
@@ -211,7 +222,7 @@ describe('supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641
     const popoverRow = `[data-slot="run-activity-popover"] ${row(taskId)}`
     browser.waitForFunction(`document.querySelector(${JSON.stringify(popoverRow)}) !== null && document.querySelector('[data-slot="run-activity-popover"] [data-slot="worker-agent"]') !== null`)
     expect(browser.evaluate(`document.querySelector(${JSON.stringify(popoverRow)}).getAttribute('href')`)).toBe(route(taskId))
-    expect(browser.text(popoverRow)).toContain('claude · claude-sonnet-4-6 · high')
+    expectWorkerLabel(popoverRow)
     clickOnScreen(popoverRow)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId))} && document.querySelector('[data-slot="run-activity-popover"]') === null`)
   }, 120_000)

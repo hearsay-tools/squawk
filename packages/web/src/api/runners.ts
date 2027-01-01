@@ -20,7 +20,14 @@ import { hostScopedKey } from './query-keys'
 export const runnersQueryKey = ['workspace', 'runners'] as const
 
 export async function getRunners(opts?: ReadOptions): Promise<RunnersResponse> {
-  return unwrapValidated(await clientForHost(opts?.hostId).api.v1.runners.$get({}, init(opts)), '/runners', runnersResponseSchema)
+  const registry = await unwrapValidated(await clientForHost(opts?.hostId).api.v1.runners.$get({}, init(opts)), '/runners', runnersResponseSchema)
+  // Ask the browser's path parser once per registration, not once per task row.
+  const canValidate = typeof CSS !== 'undefined' && CSS.supports?.('d', 'path("M0 0Z")')
+  for (const entry of registry.runners) {
+    if (!entry.logo) continue
+    if (!canValidate || !CSS.supports('d', `path("${entry.logo.path.replace(/\s+/g, ' ')}")`)) delete entry.logo
+  }
+  return registry
 }
 
 const runnersQuery = (hostId: string | undefined) => ({
@@ -31,8 +38,9 @@ const runnersQuery = (hostId: string | undefined) => ({
 
 /** The registered runners. `data` is undefined until the server answers; runner pickers stay
  *  disabled until then. */
-export function useRunners() {
-  return useQuery(runnersQuery(useHostScope()))
+export function useRunners(hostId?: string) {
+  const scope = useHostScope()
+  return useQuery(runnersQuery(hostId ?? scope))
 }
 
 /** The registered runners, in display order. Empty until the runners query answers. */

@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
@@ -386,7 +387,7 @@ export function ProviderSettings() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-[13px] font-semibold text-foreground">{provider.displayName}</h3>
+                    <h3 className="text-[13px] font-semibold text-foreground"><RunnerIcon logo={provider.logo} />{provider.displayName}</h3>
                     <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <StatusDot tone={presentation.tone} pulse={status.isPending} />
                       {incidents.length > 0 && !recovering ? <span>Default:</span> : null}

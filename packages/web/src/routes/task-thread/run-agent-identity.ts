@@ -3,7 +3,8 @@ import type { AgentProfile } from '@open-mercato/cezar-api-client/contract/agent
 import type { ApiRun, Runner } from '@open-mercato/cezar-api-client'
 import { removedRunnerLabel } from '@open-mercato/cezar-api-client/contract/runner'
 
-import { useRunners, runnerDisplayName } from '@/api/runners'
+import type { RunnerEntry } from '@open-mercato/cezar-api-client/contract/runners'
+import { useRunners, runnerDisplayName, runnerEntry } from '@/api/runners'
 import { hasAccountChoice, useAgentAccounts } from '@/api/agent-accounts'
 import type { RunnerAccountChoice } from '@/components/picker-pill'
 import { useAgentProfiles, useConfig } from '@/api/queries'
@@ -13,6 +14,7 @@ import { useAgentProfiles, useConfig } from '@/api/queries'
  *  Usage & agent row (hearsay-tools/cezarion#1333), and before that by the header's agent badge. */
 export interface AgentIdentity {
   runner: string
+  logo?: RunnerEntry['logo']
   account?: string
   model: string
   effort: string
@@ -113,6 +115,7 @@ export function useAgentIdentity(run: ApiRun): AgentIdentity {
   return {
     // A task saved on a runner Squawk no longer ships names it, marked removed (hearsay-tools/squawk#3715).
     runner: run.removedRunner !== undefined ? removedRunnerLabel(run.removedRunner) : runnerDisplayName(registered.data, runner),
+    logo: run.removedRunner === undefined ? runnerEntry(registered.data, runner)?.logo : undefined,
     ...(account ? { account } : {}),
     model,
     effort,

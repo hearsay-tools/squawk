@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import { ChevronDownIcon, SearchIcon } from '@/components/design-icons'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
@@ -15,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { HostLink } from '@/lib/project-router'
 import { agentCardPath } from '@/lib/agents-settings-path'
-import { runnerDisplayName, runnerEntries, useRunners } from '@/api/runners'
+import { runnerDisplayName, runnerEntries, runnerEntry, useRunners } from '@/api/runners'
 
 /**
  * The composer's single-choice pill, factored out of new-task.tsx (#401) so the follow-up
@@ -213,7 +214,7 @@ function pillFullLabel({ fieldLabel, ariaLabel, label, options, value }: {
   fieldLabel?: boolean | undefined
   ariaLabel: string
   label: ReactNode
-  options: ReadonlyArray<{ value: string; label: string; desc?: string }>
+  options: ReadonlyArray<{ value: string; label: string; desc?: string; icon?: ReactNode }>
   value: string
 }): string {
   return fieldLabel
@@ -281,7 +282,7 @@ export function PickerPill({
   icon?: ReactNode | undefined
   fieldLabel?: boolean | undefined
   value: string
-  options: ReadonlyArray<{ value: string; label: string; desc?: string }>
+  options: ReadonlyArray<{ value: string; label: string; desc?: string; icon?: ReactNode }>
   onPick: (value: string) => void
   disabled?: boolean
   /** The menu opens, but its choices cannot be picked; only the footer's links work. */
@@ -415,7 +416,7 @@ export function PickerPill({
               }}
             >
               <span className="flex min-w-0 flex-col">
-                <span className="text-[13px] font-medium">{option.label}</span>
+                <span className="text-[13px] font-medium">{option.icon}{option.label}</span>
                 {option.desc ? (
                   <span className="text-xs text-muted-foreground">{option.desc}</span>
                 ) : null}
@@ -522,10 +523,12 @@ export function RunnerPill({
     const logins = accounts.filter((entry) => entry.provider === runner.id)
     // The last healthy login must remain an explicit choice when a sibling fails.
     const name = runner.displayName
-    if (logins.length < 2 && !logins[0]?.hasAlternatives) return [{ value: choiceValue(runner.id, null), label: name, desc: runner.pickerDescription }]
+    const mark = <RunnerIcon logo={runner.logo} />
+    if (logins.length < 2 && !logins[0]?.hasAlternatives) return [{ value: choiceValue(runner.id, null), label: name, icon: mark, desc: runner.pickerDescription }]
     return logins.map((login) => ({
       value: choiceValue(runner.id, login.id),
       label: `${name} · ${login.label}`,
+      icon: mark,
       // The folder when available (omitted on a non-admin remote cockpit).
       ...(login.configDir ? { desc: login.configDir } : {}),
     }))
@@ -540,11 +543,12 @@ export function RunnerPill({
   const plain = choiceValue(value, null)
   const current = options.find(option => option.value === selectedLogin || option.value === plain)
   const unavailable = signedOut.includes(value) || available.some(runner => runner.id === value)
+  const logo = runnerEntry(registered, value)?.logo
   const fallback = runnerDisplayName(registered, value) + (unavailable ? ' · Not connected' : '')
 
   return (
     <PickerPill
-      icon={icon}
+      icon={logo ? <RunnerIcon logo={logo} className="me-0" /> : icon}
       fieldLabel={fieldLabel}
       slot="runner-pill"
       ariaLabel="Runner"
@@ -581,7 +585,7 @@ export function UnavailableRunnerLinks({ uninstalled, signedOut }: { uninstalled
         <DropdownMenuItem key={entry.id} asChild className="gap-2.5 ps-8">
           <HostLink to={agentCardPath(entry.id)} data-slot="runner-install-link" data-runner={entry.id}>
             <span className="flex min-w-0 flex-col">
-              <span className="text-[13px] font-medium text-muted-foreground">{entry.name}</span>
+              <span className="text-[13px] font-medium text-muted-foreground"><RunnerIcon logo={runnerEntry(registered, entry.id)?.logo} />{entry.name}</span>
               <span className="text-xs text-muted-foreground">
                 {entry.state} · <span className="font-medium text-accent-text">{entry.action}</span>
               </span>

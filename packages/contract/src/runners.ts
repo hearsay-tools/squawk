@@ -49,6 +49,12 @@ export const runnerAgentConfigSchema = z.object({
 });
 export type RunnerAgentConfig = z.infer<typeof runnerAgentConfigSchema>;
 
+/** One monochrome, even-odd SVG path. No document, external resources or style from a plugin. */
+export const runnerLogoSchema = z.object({
+  viewBox: z.tuple([z.number(), z.number(), z.number().positive(), z.number().positive()]).readonly(),
+  path: z.string().max(8192).regex(/^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+., \t\n\r-]+$/),
+});
+
 /** One registered runner as the cockpit shows it: the parts of its definition the cockpit reads. */
 export const runnerEntrySchema = z.object({
   id: runnerSchema,
@@ -63,6 +69,8 @@ export const runnerEntrySchema = z.object({
   pickerDescription: z.string(),
   /** A key for the cockpit's icon set. An unknown key shows the generic runner icon. */
   icon: z.string(),
+  /** Optional brand mark. A malformed mark must not hide the rest of the registry. */
+  logo: runnerLogoSchema.optional().catch(undefined),
   /** What the accounts pane says when the CLI is not installed. */
   installHint: z.string(),
   /** The command that logs the CLI in, as a terminal runs it. */

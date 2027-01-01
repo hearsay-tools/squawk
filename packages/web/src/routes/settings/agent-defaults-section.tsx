@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import { OptionSelect } from '@/components/option-select'
 import { WAKE_LIMIT_HELP, WAKE_LIMIT_TITLE, WakeLimitSelect } from '@/components/wake-limit-control'
 import { WAKE_LIMIT_DEFAULT } from '@open-mercato/cezar-api-client/contract/task-options'
@@ -180,7 +181,7 @@ function AgentsForm({
       // starts at the control column's left edge, under the Default runner picker above it
       // (hearsay-tools/squawk#5159).
       <div key={runner.id} data-slot="agents-model-row" className={MODEL_ROW_CLASS}>
-        <h3 className="text-sm text-foreground">{runner.displayName}</h3>
+        <h3 className="text-sm text-foreground"><RunnerIcon logo={runner.logo} />{runner.displayName}</h3>
         {config.modelsLocked ? (
           <output
             aria-label={`Default model for ${runner.pickerLabel}`}
