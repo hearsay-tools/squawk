@@ -8,7 +8,9 @@ import { assertNoCrossings, deadTickets, attemptSchema, packageRoots, ticket, tr
 const ports = new WeakMap<object, number>();
 export function setAdmissionPort(store: object, origin: string | undefined): void {
   ports.delete(store);
-  if (origin && URL.canParse(origin)) ports.set(store, Number(new URL(origin).port));
+  if (!origin || !URL.canParse(origin)) return;
+  const { protocol, port } = new URL(origin);
+  if (protocol === 'http:' || protocol === 'https:') ports.set(store, port ? Number(port) : protocol === 'https:' ? 443 : 80);
 }
 
 type Target = { home: Home; store: object };

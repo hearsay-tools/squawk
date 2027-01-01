@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
 import { closeMaintenance, reopenMaintenance, maintenanceAttempt, dispatchPermit, setAdmissionPort } from './maintenance-admission.ts';
@@ -74,4 +75,43 @@ it('refuses corrupt coordination state instead of manufacturing an idle result',
   expect(() => maintenanceAttempt(home)).toThrow();
   expect(() => reopenMaintenance(home, attempt)).toThrow();
   expect(() => close(home)).toThrow();
+});
+
+it('never reaps malformed package claims or a failed process probe', () => {
+  const home = Home.sandbox(storeRoot());
+  beginPackageActivity(home);
+  const db = new DatabaseSync(join(home.config, '.maintenance', 'gate.db'));
+  try {
+    const body = String(db.prepare('SELECT body FROM tickets').get()!.body);
+    for (const patch of [{ port: 4102 }, { startToken: '' }, { pid: 4294967297 }]) {
+      db.prepare('UPDATE tickets SET body=?').run(JSON.stringify({ ...JSON.parse(body), ...patch }));
+      expect(() => close(home)).toThrow(/invalid|unknown|too big|too small/i);
+    }
+    db.prepare('UPDATE tickets SET body=?').run(body);
+    const probe = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error(), { code: 'EINVAL' }); });
+    try { expect(() => close(home)).toThrow(/package activity/); } finally { probe.mockRestore(); }
+  } finally { db.close(); }
+});
+
+it('routes default listener ports and treats unknown routing as a crossing', () => {
+  const home = Home.sandbox(storeRoot());
+  const target = { home, store: {} };
+  for (const [origin, port] of [['http://localhost:80', 80], ['https://localhost:443', 443]] as const) {
+    setAdmissionPort(target.store, origin);
+    const sibling = close(home);
+    dispatchPermit(target)!.release();
+    reopenMaintenance(home, sibling);
+    const gate = closeMaintenance(home, port, 'default');
+    expect(dispatchPermit(target)).toBeUndefined();
+    setAdmissionPort(target.store, 'unknown://listener:4102');
+    expect(dispatchPermit(target)).toBeUndefined();
+    reopenMaintenance(home, gate);
+  }
+});
+
+it('does not reinitialize missing state protection as first use', () => {
+  const home = Home.sandbox(storeRoot());
+  close(home);
+  rmSync(join(home.state, '.maintenance'), { recursive: true });
+  expect(() => dispatchPermit({ home, store: {} })).toThrow();
 });

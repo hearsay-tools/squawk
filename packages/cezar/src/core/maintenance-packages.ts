@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -7,7 +7,7 @@ import { assertHomePath } from '../home/boundary.ts';
 import type { Home } from '../home/home.ts';
 import { privateDirectory, syncDirectory } from '../home/private-files.ts';
 import { ownProcessStartToken } from '../home/process-identity.ts';
-import { recordedProcessLive } from './process-stat.ts';
+
 
 type PackageHome = Pick<Home, 'pluginsManifest' | 'installedPlugins'>;
 export const attemptSchema = z.strictObject({
@@ -16,9 +16,9 @@ export const attemptSchema = z.strictObject({
 });
 export type MaintenanceAttempt = z.infer<typeof attemptSchema>;
 const ticketSchema = z.strictObject({
-  token: z.uuid(), pid: z.number().int().positive(), startToken: z.string().optional(),
-  port: z.number().int().nonnegative(), kind: z.enum(['package', 'task']),
-});
+  token: z.uuid(), pid: z.number().int().positive().max(2147483647), startToken: z.string().trim().min(1).optional(),
+  port: z.number().int().nonnegative().max(65535), kind: z.enum(['package', 'task']),
+}).refine(row => row.kind !== 'package' || !row.port, 'Invalid package ticket');
 export interface Permit { release(): void }
 
 // Publish a complete, private rollback-journal database or nothing. Once the directory exists,
@@ -26,7 +26,11 @@ export interface Permit { release(): void }
 function database(root: string): string {
   const dir = join(assertHomePath(root, root), '.maintenance');
   const path = join(dir, 'gate.db');
+  // A sibling witness survives deletion of the database directory. Publish it before
+  // any ticket or fence, including on first-use races between separate processes.
+  const witness = `${dir}-initialized`;
   if (!lstatSync(dir, { throwIfNoEntry: false })) {
+    if (lstatSync(witness, { throwIfNoEntry: false }) && !lstatSync(dir, { throwIfNoEntry: false })) throw new Error('Missing maintenance database');
     privateDirectory(dirname(dir));
     const stage = mkdtempSync(`${dir}-`);
     try {
@@ -45,6 +49,11 @@ function database(root: string): string {
     } finally { rmSync(stage, { recursive: true, force: true }); }
   }
   if (!lstatSync(dir).isDirectory() || !lstatSync(path).isFile()) throw new Error('Invalid maintenance database');
+  if (!lstatSync(witness, { throwIfNoEntry: false })) {
+    mkdirSync(witness, { recursive: true, mode: 0o700 });
+    syncDirectory(root);
+  }
+  if (!lstatSync(witness).isDirectory()) throw new Error('Invalid maintenance witness');
   return path;
 }
 
@@ -86,7 +95,7 @@ export function packageRoots(home: PackageHome): string[] {
   return [dirname(home.pluginsManifest), dirname(home.installedPlugins)];
 }
 
-// A macOS incarnation probe can invoke ps. Never do that in the write transaction.
+// Only ESRCH proves absence. A reused PID may delay maintenance, never permit a takeover.
 // Compare the entire claim again before reaping: an arrival during the probe wins.
 export function deadTickets(roots: string[]): Set<string> {
   const rows = transaction(roots, gates => gates.flatMap(({ db, schema }) =>
@@ -94,7 +103,8 @@ export function deadTickets(roots: string[]): Set<string> {
   const dead = new Set<string>();
   for (const { body } of rows) {
     const claim = ticketSchema.parse(JSON.parse(String(body)));
-    if (!recordedProcessLive(claim)) dead.add(String(body));
+    try { process.kill(claim.pid, 0); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') dead.add(String(body)); }
   }
   return dead;
 }

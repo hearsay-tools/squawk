@@ -508,12 +508,46 @@ export function directPackages(files) {
   decisions(files.get('server/plugin-marketplace-routes.ts'), target);
 }
 
-export const writerFiles = ['plugin/cli.ts', 'plugin/installer.ts', 'plugin/inspection.ts', 'plugin/sources.ts', 'plugin-marketplace/manage/command.ts', 'plugin-marketplace/manage/management.ts'];
+export const writerFiles = ['plugin/cli.ts', 'plugin/installer.ts', 'plugin/inspection.ts', 'plugin/sources.ts', 'plugin-marketplace/manage/command.ts', 'plugin-marketplace/manage/management.ts', 'core/maintenance-packages.ts'];
 
 // The entry-bound inspection owns the lock (including its directory and lock
 // file) but stages in tmpdir. It may neither activate a release nor commit a
 // manifest. Prove this before classifying that single lock as a non-writer.
 export function packageWriters(files) {
+  decisions(files.get('core/maintenance-packages.ts'), `function packageRoots(home: PackageHome): string[] {
+  return [dirname(home.pluginsManifest), dirname(home.installedPlugins)];
+}
+
+function ticket(kind: 'package' | 'task', port = 0) {
+  const claim = { token: randomUUID(), pid: process.pid, startToken: ownProcessStartToken(), port, kind };
+  return {
+    acquire({ db, schema }: Gate) {
+      db.prepare(\`INSERT INTO \${schema}.tickets VALUES(?,?)\`).run(claim.token, JSON.stringify(claim));
+    },
+    release({ db, schema }: Gate) {
+      if (!db.prepare(\`DELETE FROM \${schema}.tickets WHERE token=?\`).run(claim.token).changes) throw new Error('Lost maintenance ticket');
+    },
+  };
+}
+
+/** A shared permit, not the CLI writer mutex. A cockpit and its child each hold one. */
+function beginPackageActivity(home: PackageHome): Permit {
+  const roots = [...new Set(packageRoots(home))];
+  const activity = ticket('package');
+  transaction(roots, gates => {
+    for (const gate of gates) {
+      if (gate.attempt) throw new Error('Maintenance in progress. Try again after the restart.');
+      activity.acquire(gate);
+    }
+  });
+  return { release: () => transaction(roots, gates => gates.forEach(activity.release)) };
+}
+
+function restoreWithPackagePermit<T>(home: Home, file: string, restore: () => T): T {
+  const permit = file === 'plugins.json' ? beginPackageActivity(home) : undefined;
+  try { return restore(); } finally { permit?.release(); }
+}
+`);
   const manage = files.get('plugin-marketplace/manage/management.ts');
   linked(manage, '../../core/maintenance-packages.ts', 'beginPackageActivity');
   const management = parseSource('policy.ts', `class PluginManagement {

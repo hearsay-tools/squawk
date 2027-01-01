@@ -21,7 +21,11 @@ function guard(inputs, check, changes) {
 test('pending package sites still require exclusion before work and release after completion', () => {
   const cli = 'plugin/installer.ts';
   const manage = 'plugin-marketplace/manage/management.ts';
+  const helper = 'core/maintenance-packages.ts';
   guard(writerFiles, packageWriters, [
+    [helper, 'const permit = file', 'return restore(); const permit = file'],
+    [helper, 'const activity = ticket', 'return { release() {} }; const activity = ticket'],
+    [helper, 'activity.acquire(gate);', 'void gate;'],
     [cli, 'beginPackageActivity(home)', 'bypass(home)'],
     [cli, 'return await operation()', 'return operation()'],
     [cli, 'privateDirectory(home.installedPlugins);', 'activity.release(); privateDirectory(home.installedPlugins);'],
