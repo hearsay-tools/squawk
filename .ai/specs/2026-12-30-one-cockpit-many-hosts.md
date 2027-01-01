@@ -163,6 +163,25 @@ Before part a starts:
 
 With part a, amend nothing. With part b, amend ADR 0077 §1 and ADR 0029. With part c, amend ADR 0077 §1 and ADR 0027. Each part updates `docs/remote-access.md` and `docs/mobile.md` where they describe its pages.
 
+## First delivery (2027-01-01)
+
+The owner approved two parts of this spec on 2027-01-01. They ship before the plan above and do not change it. The rest of this spec is still a draft.
+
+**The rule for hosts (owner, 2027-01-01):** a project is always on one host. Only **All projects** of the server that is open in the browser mixes hosts, and there each task of another host names its host.
+
+| Issue | In scope | Not in scope |
+| --- | --- | --- |
+| hearsay-tools/squawk#6323 | Tower on **All projects** lists the decisions of all connected hosts, and the user answers them there. §3 for the host tag on a decision, and the totals rule of §4 for Tower, the bar and the **All projects** row of this server in the project switch. Each other host keeps its own row, which reads "All projects on build-box" | One list on In flight and Hangar, a task of another host without a page load (§6), its live transcript (§7), notifications. The radar and the Today line cover this server only and say so |
+| hearsay-tools/squawk#6324 | The project picker of **New task** on this server lists each repository once, over this server and all connected hosts. Copies are one row by the same Git remote, as in §1 | **Run on** as a setting without a page load (§5), files that move with the draft (hearsay-tools/squawk#4642), **Add it there** |
+
+How a decision of another host is addressed in this delivery:
+
+- The part of the page that shows the decision has the host in its project scope. Every read and write, cache key, draft key and link in that part takes the host from there. Without a host, an address means the active host, as today. §6 makes the host a required part of the address later.
+- A cache key of another host starts with `host` and the host id. The keys of this server do not change, so saved drafts stay.
+- The live stream names a task by project and run id only. So an open task of another host is read on a timer and never through the stream.
+
+**Open decisions:** H1 stays the direction of the owner, but no part of it ships here: a project page still shows one host. H5 is used by the picker in hearsay-tools/squawk#6324 and stays proposed for project pages. H6 stays proposed, and nothing here depends on it.
+
 ## Case tables
 
 ### State of a host and what the pages show
