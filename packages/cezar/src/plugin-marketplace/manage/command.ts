@@ -11,16 +11,17 @@ export const REVIEW_TIMEOUT_MS = 3 * MINUTE;
 export const CHANGE_TIMEOUT_MS = 10 * MINUTE;
 
 const named = (name: string | undefined) => name === undefined ? [] : ['--name', name];
+const expected = (revision: string | undefined) => revision === undefined ? [] : ['--expect-entry', revision];
 const accepted = (digest: string) => ['--yes', '--expect-digest', digest];
 
 /** The arguments of the command, each one list element. The request schema admits no value that starts with `-`. */
 export function commandArguments(request: PluginOperationRequest): string[] {
   switch (request.action) {
     case 'review-install': return ['plugins', 'inspect', request.source, ...named(request.name), '--json'];
-    case 'review-update': return ['plugins', 'inspect', '--update', request.id, '--json'];
+    case 'review-update': return ['plugins', 'inspect', '--update', request.id, ...expected(request.expectEntry), '--json'];
     case 'install': return ['plugins', 'install', request.source, ...named(request.name), ...accepted(request.expectDigest), '--json'];
-    case 'update': return ['plugins', 'update', request.id, ...accepted(request.expectDigest), '--json'];
-    case 'remove': return ['plugins', 'remove', request.id, '--json'];
+    case 'update': return ['plugins', 'update', request.id, ...expected(request.expectEntry), ...accepted(request.expectDigest), '--json'];
+    case 'remove': return ['plugins', 'remove', request.id, ...expected(request.expectEntry), '--json'];
   }
 }
 

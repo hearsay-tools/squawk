@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { useActiveHostStatus } from '@/api/hosts'
+import { usePackageTarget } from '@/api/package-target'
 import { usePluginsInstalled } from '@/api/plugin-management'
 import { useHealth } from '@/api/queries'
 import { renderPluginError } from '@/components/skipped-plugins-banner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getActiveHostId } from '@/lib/host-context'
 import { productCommand } from '@/lib/product-name'
-import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice } from '../remote-settings-notice'
+import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from '../remote-settings-notice'
 import { reviewRequest } from './changes-state'
 import { InstallCommand } from './install-command'
 import { InstalledTab } from './installed-list'
@@ -37,6 +38,7 @@ function RemoteHostPlugins() {
       <p className="text-[13px] text-foreground">
         <strong className="font-semibold">{host}</strong> manages its own plugins. To install a plugin there, run this command in a terminal on {host}, then restart <code>{productCommand()} serve</code>.
       </p>
+      <a className="underline" href={`/hosts#host-${getActiveHostId()}`}>Manage plugins on {host} in Hosts</a>
       <InstallCommand command={`${productCommand()} plugins install <source>`} copyLabel="Copy the install command" />
       <p className="text-[13px] text-muted-foreground"><code>&lt;source&gt;</code> is the name of an npm package or the URL of a GitHub repository.</p>
     </>
@@ -67,10 +69,23 @@ function useReturnFocus() {
 function HostPlugins() {
   const [tab, showTab] = usePluginsTab()
   const admin = useHealth().data?.capabilities?.settingsAdmin
+  const installed = usePluginsInstalled(tab === 'installed')
+  const refreshAdmin = useSettingsAdminRefresh()
+  return <PackageTabs {...{ installed, tab, showTab, admin, refreshAdmin }} />
+}
+
+export function PackageTabs({ installed, tab, showTab, admin, refreshAdmin }: {
+  installed: Pick<ReturnType<typeof usePluginsInstalled>, 'data' | 'error' | 'isFetching' | 'refetch'>
+  tab: PluginsTab
+  showTab: (tab: PluginsTab) => void
+  admin: boolean | undefined
+  refreshAdmin: () => void
+}) {
+  const target = usePackageTarget()
+  const entry = (plugin: InstalledPlugin | null) => target && plugin?.entryRevision ? { expectEntry: plugin.entryRevision } : {}
   const allowed = admin === true
   const readOnly = admin === false
-  const installed = usePluginsInstalled(tab === 'installed')
-  const { state, failure, busy, running, request, open, close } = usePluginChanges(admin)
+  const { state, failure, busy, running, inaccessible, request, open, close } = usePluginChanges(admin, refreshAdmin)
   const [removing, setRemoving] = useState<InstalledPlugin | null>(null)
   const search = useMarketplaceSearch()
   const { panel, remember, returnFocus } = useReturnFocus()
@@ -78,13 +93,13 @@ function HostPlugins() {
   const canChange = allowed && manifestError === undefined
   const blocked = { running, damaged: manifestError ?? null }
   const off = busy || !canChange
-  if (removing && !allowed) setRemoving(null)
+  if (removing && (!allowed || inaccessible)) setRemoving(null)
   const plugins = installed.data?.plugins ?? []
 
   return (
     <>
-      <RemoteSettingsNotice risk="Plugins run inside Squawk with all of its file access and agent logins" />
-      {readOnly ? <NoGrant /> : null}
+      {!target && <RemoteSettingsNotice risk="Plugins run inside Squawk with all of its file access and agent logins" />}
+      {!target && readOnly ? <NoGrant /> : null}
       {manifestError === undefined ? null : <ManifestError text={manifestError} />}
       {allowed ? <OperationStatus state={state} failure={failure} plugins={plugins} onOpen={() => { remember(); open() }} /> : null}
       <Tabs value={tab} onValueChange={value => showTab(value as PluginsTab)} className="gap-5">
@@ -96,7 +111,7 @@ function HostPlugins() {
           {tab === 'installed'
             ? <InstalledTab installed={installed} readOnly={readOnly} onRetry={() => { remember(); void installed.refetch() }} onBrowse={() => showTab('marketplace')} changes={canChange ? {
               busy,
-              onUpdate: plugin => { remember(); request({ action: 'review-update', id: plugin.id }) },
+              onUpdate: plugin => { remember(); request({ action: 'review-update', id: plugin.id, ...entry(plugin) }) },
               onRemove: plugin => { remember(); setRemoving(plugin) },
             } : undefined} />
             : <Marketplace state={search} readOnly={readOnly} installed={plugins}
@@ -106,7 +121,7 @@ function HostPlugins() {
       {allowed && state.flow ? (
         <ReviewDialog flow={state.flow} plugins={plugins} busy={off} blocked={blocked} onRequest={request} onClose={close} returnFocus={returnFocus} />
       ) : null}
-      <RemovePluginDialog plugin={removing} busy={off} blocked={blocked} onClose={() => setRemoving(null)} onRemove={id => request({ action: 'remove', id })}
+      <RemovePluginDialog plugin={removing} busy={off} blocked={blocked} onClose={() => setRemoving(null)} onRemove={id => request({ action: 'remove', id, ...entry(removing) })}
         returnFocus={returnFocus} />
     </>
   )

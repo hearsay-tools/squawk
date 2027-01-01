@@ -40,6 +40,11 @@ describe('the request', () => {
     { action: 'install', source: 'notes', expectDigest: DIGEST }, { action: 'install', source: 'notes', name: 'my-notes', expectDigest: DIGEST },
     { action: 'update', id: 'notes', expectDigest: DIGEST }, { action: 'remove', id: 'notes' },
   ];
+  it.each(REQUESTS)('binds only installed actions to an entry: %j', request => {
+    expect(pluginOperationRequestSchema.safeParse({ ...request, expectEntry: DIGEST }).success).toBe('id' in request);
+    expect(pluginOperationRequestSchema.safeParse({ ...request, expectEntry: 'sha256:abc' }).success).toBe(false);
+  });
+
   it.each(REQUESTS)('accepts %j and refuses a field more', request => {
     expect(pluginOperationRequestSchema.parse(request)).toEqual(request);
     expect(pluginOperationRequestSchema.safeParse({ ...request, yes: true }).success).toBe(false);

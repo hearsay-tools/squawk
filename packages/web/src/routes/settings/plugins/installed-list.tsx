@@ -14,7 +14,7 @@ import { useLoadFailure } from './use-load-failure'
 
 /** Every plugin of this server: the installed ones first, the bundled ones folded at the end. */
 export function InstalledTab({ installed, changes, readOnly, onRetry, onBrowse }: {
-  installed: ReturnType<typeof usePluginsInstalled>
+  installed: Pick<ReturnType<typeof usePluginsInstalled>, 'data' | 'error' | 'isFetching'>
   changes: RowChanges | undefined
   /** The host operator allows no plugin changes here. */
   readOnly: boolean

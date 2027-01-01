@@ -1,11 +1,17 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PluginMarketplaceResponse } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { cez, init, unwrap, type ReadOptions } from './client-core'
+import { mainOptions, packages, remoteBinding, usePackageTarget, type PackageTarget } from './package-target'
+import { mainCez, cez, init, unwrap, type ReadOptions } from './client-core'
 
 /** The plugin list of this server (spec 2026-12-25-plugin-marketplace § HTTP routes). */
-async function getPluginMarketplace(query: string, refresh: boolean, opts?: ReadOptions): Promise<PluginMarketplaceResponse> {
-  const search = { ...(query === '' ? {} : { q: query }), ...(refresh ? { refresh: '1' } : {}) }
+async function getPluginMarketplace(query: string, refresh: boolean, target: PackageTarget | null, opts?: ReadOptions): Promise<PluginMarketplaceResponse> {
+  const search = { ...(query === '' ? {} : { q: query }), ...(refresh ? { refresh: '1' as const } : {}) }
+  if (target?.host.id === 'local') return unwrap(await mainCez.api.v1.plugins.marketplace.$get({ query: search }, mainOptions(target.generation, opts?.signal)), '/plugins/marketplace')
+  if (target) {
+    const { param, query: binding } = remoteBinding(target)
+    return unwrap(await packages.marketplace.$get({ param, query: { ...binding, ...search } }, init(opts)), '/packages/marketplace')
+  }
   return unwrap(await cez.api.v1.plugins.marketplace.$get({ query: search }, init(opts)), '/plugins/marketplace')
 }
 
@@ -25,13 +31,15 @@ export function marketplacePollDelay(answer: PluginMarketplaceResponse | undefin
   return tries.length === 0 ? false : Math.max(RETRY_POLL_MIN_MS, Math.min(...tries))
 }
 
-const marketplaceKey = (query: string) => ['workspace', 'plugins', 'marketplace', query] as const
+const marketplaceKey = (query: string, target: PackageTarget | null) => [...(target?.key ?? ['workspace', 'plugins']), 'marketplace', query] as const
 
 /** The list for one query. The list of the query before it stays until the answer arrives. */
 export function usePluginMarketplace(query: string) {
+  const target = usePackageTarget()
   return useQuery({
-    queryKey: marketplaceKey(query),
-    queryFn: ({ signal }) => getPluginMarketplace(query, false, { signal }),
+    ...(target && { gcTime: 0, retry: false }),
+    queryKey: marketplaceKey(query, target),
+    queryFn: ({ signal }) => getPluginMarketplace(query, false, target, { signal }),
     // The server holds the saved answers and knows their age.
     staleTime: 0,
     placeholderData: keepPreviousData,
@@ -42,8 +50,13 @@ export function usePluginMarketplace(query: string) {
 /** Read both sources again now. A source with a rate limit stays paused. */
 export function useRetryPluginMarketplace() {
   const client = useQueryClient()
+  const target = usePackageTarget()
   return useMutation({
-    mutationFn: (query: string) => getPluginMarketplace(query, true),
-    onSuccess: (answer, query) => { client.setQueryData(marketplaceKey(query), answer) },
+    ...(target && { gcTime: 0, networkMode: 'always' }),
+    mutationFn: (query: string) => getPluginMarketplace(query, true, target),
+    onSuccess: (answer, query) => {
+      const key = marketplaceKey(query, target)
+      if (!target || client.getQueryState(key)) client.setQueryData(key, answer)
+    },
   })
 }

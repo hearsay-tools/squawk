@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PluginOperation, PluginOperationRequest } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { liveRefetchInterval } from '@/lib/live-refetch'
+import { readOperation, startOperation, usePackageTarget } from './package-target'
 import { cez, init, unwrap } from './client-core'
 
 /** The installed plugins of this server and the operation that changes them (spec 2026-12-25-plugin-marketplace § HTTP routes). */
@@ -28,10 +29,12 @@ export function usePluginsInstalled(watch: boolean) {
 
 /** The running or last operation of the server, null when there is none. No event carries it. */
 export function usePluginOperation(enabled: boolean) {
+  const target = usePackageTarget()
   return useQuery({
-    queryKey: OPERATION_KEY,
+    queryKey: target ? [...target.key, 'operation'] : OPERATION_KEY,
+    ...(target && { gcTime: 0 }),
     queryFn: async ({ signal }): Promise<PluginOperation | null> =>
-      unwrap(await cez.api.v1.plugins.operations.current.$get({}, init({ signal })), '/plugins/operations/current'),
+      target ? readOperation(target, signal) : unwrap(await cez.api.v1.plugins.operations.current.$get({}, init({ signal })), '/plugins/operations/current'),
     enabled,
     staleTime: 0,
     retry: false,
@@ -46,21 +49,25 @@ export function useStartPluginOperation({ onStarted, onRefused }: {
   onRefused: (error: Error) => void
 }) {
   const client = useQueryClient()
-  const dropReads = () => client.cancelQueries({ queryKey: OPERATION_KEY })
+  const target = usePackageTarget()
+  const key = target ? [...target.key, 'operation'] : OPERATION_KEY
+  const dropReads = () => client.cancelQueries({ queryKey: key })
   return useMutation({
     mutationFn: async (request: PluginOperationRequest): Promise<PluginOperation> =>
-      unwrap(await cez.api.v1.plugins.operations.$post({ json: request }), '/plugins/operations'),
+      target ? startOperation(target, request) : unwrap(await cez.api.v1.plugins.operations.$post({ json: request }), '/plugins/operations'),
     // A request that waits for the network would run later, unseen.
     networkMode: 'always',
+    retry: false,
+    ...(target && { gcTime: 0 }),
     onMutate: dropReads,
     onSuccess: async operation => {
       await dropReads()
       onStarted(operation)
-      client.setQueryData(OPERATION_KEY, operation)
+      if (!target || client.getQueryState(key)) client.setQueryData(key, operation)
     },
     onError: error => {
       onRefused(error)
-      void client.invalidateQueries({ queryKey: OPERATION_KEY })
+      void client.invalidateQueries({ queryKey: key })
     },
   })
 }
@@ -68,5 +75,7 @@ export function useStartPluginOperation({ onStarted, onRefused }: {
 /** Reads the installed list again. A read from before the change never lands after it. */
 export function useRefreshPluginsInstalled(): () => void {
   const client = useQueryClient()
+  const target = usePackageTarget()
+  if (target) return target.refresh
   return () => { void client.cancelQueries({ queryKey: INSTALLED_KEY }).then(() => client.invalidateQueries({ queryKey: INSTALLED_KEY })) }
 }

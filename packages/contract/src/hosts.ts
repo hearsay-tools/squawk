@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { packageRequestSchema, packageTargetSchema, pluginsInstalledResponseSchema } from './plugin-management.ts';
+import { MARKETPLACE_QUERY_MAX } from './plugin-marketplace.ts';
+export { packageTargetSchema, parsePluginInstallSource, pluginIdSchema, pluginOperationSchema, pluginsInstalledResponseSchema } from './plugin-management.ts';
+export { pluginMarketplaceResponseSchema } from './plugin-marketplace.ts';
 import { projectSignalSchema } from './project-signal.ts';
 import { projectListEntrySchema } from './projects.ts';
 import {
@@ -159,6 +163,7 @@ export const hostSummarySchema = z.object({
   /** Admin-only concurrency token for If-Match, and the current supervisor connection. */
   revision: z.string().optional(),
   remoteVersion: z.string().optional(),
+  connectionId: z.uuid().optional(),
   connectedAt: z.string().optional(),
   reason: z.string().optional(),
   kind: z.literal('ssh').optional(),
@@ -640,3 +645,19 @@ export const hostUsageEventSchema = z.object({
   usage: z.record(z.string(), processUsageSchema),
 });
 export type HostUsageEvent = z.infer<typeof hostUsageEventSchema>;
+
+/** The first read pins the process. Every subsequent request names it. */
+export const hostPackagesQuerySchema = z.strictObject({
+  revision: z.string().regex(/^"[0-9a-f]{64}"$/), connectionId: z.uuid(), generation: z.uuid().optional(),
+});
+export const hostPackageBindingSchema = hostPackagesQuerySchema.required();
+export const hostMarketplaceQuerySchema = hostPackageBindingSchema.extend({
+  q: z.string().max(MARKETPLACE_QUERY_MAX).optional(), refresh: z.literal('1').optional(),
+});
+export const hostPackageStartSchema = hostPackageBindingSchema.extend({ request: packageRequestSchema });
+export const hostPackagesResponseSchema = pluginsInstalledResponseSchema.extend({ target: packageTargetSchema });
+export type HostPackagesQuery = z.infer<typeof hostPackagesQuerySchema>;
+export type HostPackageBinding = z.infer<typeof hostPackageBindingSchema>;
+export type HostMarketplaceQuery = z.infer<typeof hostMarketplaceQuerySchema>;
+export type HostPackageStart = z.infer<typeof hostPackageStartSchema>;
+export type HostPackagesResponse = z.infer<typeof hostPackagesResponseSchema>;

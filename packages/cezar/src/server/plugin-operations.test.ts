@@ -1,3 +1,4 @@
+// real-clock: the two install times distinguish manifest entries and are never compared to the clock.
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { once } from 'node:events';
@@ -15,7 +16,8 @@ import type { runPluginCommand } from '../plugin-marketplace/manage/child-proces
 import { PluginManagement, type PluginManagementOptions } from '../plugin-marketplace/manage/management.ts';
 import { NpmRegistry } from '../plugin-marketplace/manage/npm-registry.testkit.ts';
 import { OfficialProof } from '../plugin-marketplace/manage/official-proof.ts';
-import { git, gitEnv, gitRepository, gitServer, installFixtures, manifestOf, packFolder, terminal, work, writePlugin, type PluginFiles } from '../plugin/installer.testkit.ts';
+import { installPlugin, type PluginCommandContext } from '../plugin/installer.ts';
+import { context, homeSnapshot, git, gitEnv, gitRepository, gitServer, installFixtures, manifestOf, packFolder, terminal, work, writePlugin, type PluginFiles } from '../plugin/installer.testkit.ts';
 import { PLUGIN_FAILURE_TEXT } from '../plugin/loader.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -86,13 +88,15 @@ async function completed(app: App, id: string): Promise<PluginOperation> {
 const COMMANDS_MS = 180_000;
 
 /** The `hsq plugins` command in this process, with its real arguments, output, exit code and environment. */
-const inProcess: typeof runPluginCommand = async ([command, ...argv]) => {
+const inProcess: typeof runPluginCommand = args => runCli(args);
+
+async function runCli([command, ...argv]: readonly string[], overrides: Partial<PluginCommandContext> = {}) {
   expect(command).toBe('plugins');
   const { runPluginsCommand } = await import('../plugin/cli.ts');
   const io = terminal();
-  const code = await runPluginsCommand(argv, process.env, console, { home: () => home, context: { io } });
-  return { kind: 'exited', code, stdout: io.lines.out.join('\n') };
-};
+  const code = await runPluginsCommand(argv, process.env, console, { home: () => home, context: { io, ...overrides } });
+  return { kind: 'exited' as const, code, stdout: io.lines.out.join('\n') };
+}
 
 /** A manager without a server and without a start of `hsq`. */
 function manager(options: Partial<PluginManagementOptions> = {}) {
@@ -104,7 +108,7 @@ function manager(options: Partial<PluginManagementOptions> = {}) {
     await vi.waitFor(() => { expect(management.current(view)!.state).not.toBe('running'); }, { timeout: 60_000 });
     return pluginOperationSchema.parse(management.current(view));
   };
-  return { run, review: async (request: PluginOperationRequest) => reviewOf(await run(request)), installed: () => pluginsInstalledResponseSchema.parse(management.installed(view)).plugins };
+  return { management, run, review: async (request: PluginOperationRequest) => reviewOf(await run(request)), installed: () => pluginsInstalledResponseSchema.parse(management.installed(view)).plugins };
 }
 
 function reviewOf(operation: PluginOperation) {
@@ -136,9 +140,62 @@ it('the routes review and install a plugin with the real command, whose work run
   }
 });
 
+describe('the entry between admission and the cold command', () => {
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const entry = {
+    id: 'notes', packageName: NAME, version: '1.0.0', entry: 'index.mjs', squawkEngine: '*',
+    source: { kind: 'npm', spec: NAME, resolvedName: NAME, integrity: 'sha512-AAAA' },
+    releaseDir: `releases/${'a'.repeat(16)}`, digest, installedAt: '2026-12-24T10:00:00.000Z',
+  };
+  const seed = (target: Home, notes = entry) => Home.seed(target, target.pluginsManifest, { schemaVersion: 1, plugins: { notes } });
+  const requests: PluginOperationRequest[] = [
+    { action: 'review-update', id: 'notes' }, { action: 'update', id: 'notes', expectDigest: digest }, { action: 'remove', id: 'notes' },
+  ];
+
+  it.each(requests)('rejects a replacement before fetching or removing: %j', async request => {
+    seed(home);
+    const fetch = vi.fn(async () => { throw new Error('unexpected fetch'); });
+    const { run } = manager({ run: args => {
+      seed(home, { ...entry, installedAt: '2026-12-25T10:00:00.000Z' });
+      return runCli(args, { run: fetch });
+    } });
+    expect(await run(request)).toMatchObject({ state: 'failed', error: { code: 'digest-mismatch' } });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(manifestOf(home).notes?.installedAt).toBe('2026-12-25T10:00:00.000Z');
+  });
+
+  it('refuses removal if the manifest becomes unreadable after admission', async () => {
+    seed(home);
+    const { run } = manager({ run: args => {
+      Home.seedBytes(home, home.pluginsManifest, Buffer.from('{'));
+      return runCli(args);
+    } });
+    expect(await run({ action: 'remove', id: 'notes' })).toMatchObject({ state: 'failed', error: { code: 'manifest-invalid' } });
+    expect(readFileSync(home.pluginsManifest, 'utf8')).toBe('{');
+  });
+
+  it('keeps a prompt exclusive in its home and removes only from the selected home', async () => {
+    const other = Home.sandbox(storeRoot());
+    seed(home);
+    seed(other);
+    const io = terminal({ isTTY: true, answer: async () => {
+      const busy = manager({ run: args => runCli(args, { lockTimeoutMs: 0 }) });
+      for (const request of requests) expect(await busy.run(request)).toMatchObject({ state: 'failed', error: { code: 'locked' } });
+      return false;
+    } });
+    await expect(installPlugin(writePlugin(join(work, 'other')), {}, context(home, { io }))).rejects.toMatchObject({ code: 'declined' });
+    const before = homeSnapshot(other);
+    const { installed, run } = manager();
+    const expectEntry = installed()[0]!.entryRevision;
+    expect(await run({ action: 'remove', id: 'notes', expectEntry })).toMatchObject({ state: 'succeeded' });
+    expect(installed()).toEqual([]);
+    expect(homeSnapshot(other)).toEqual(before);
+  });
+});
+
 describe('a plugin from npm', () => {
   it('is reviewed, installed, updated and removed with only the reviewed files', { timeout: COMMANDS_MS }, async () => {
-    const { run, review, installed } = manager();
+    const { management, run, review, installed } = manager();
     publish('1.0.0');
     const first = await review({ action: 'review-install', source: NAME, name: 'my-notes' });
     expect(first).toMatchObject({
@@ -162,7 +219,7 @@ describe('a plugin from npm', () => {
 
     expect(await run({ action: 'remove', id: 'my-notes' })).toMatchObject({ state: 'succeeded', result: { kind: 'removed', id: 'my-notes' } });
     expect(installed()).toEqual([]);
-    expect(await run({ action: 'update', id: 'my-notes', expectDigest: same.digest })).toMatchObject({ state: 'failed', error: { code: 'not-installed' } });
+    expect(management.start({ action: 'update', id: 'my-notes', expectDigest: same.digest }, { hostDetails: false })).toMatchObject({ ok: false, error: expect.stringMatching(/not installed/) });
   });
 
   it('is updated to a new version', { timeout: COMMANDS_MS }, async () => {

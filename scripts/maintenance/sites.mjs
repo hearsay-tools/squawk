@@ -70,6 +70,7 @@ export const sites = {
     'updateCommand:updatePlugins',
     'removeCommand:removePlugin',
   ],
+  'package:plugin/inspection.ts': ['inspectUpdate:withPluginsLock'],
   'package:plugin/installer.ts': [
     'tryTakeLock:replacePrivate',
     'releaseLock:rmSync',
@@ -77,7 +78,7 @@ export const sites = {
     'withPluginsLock:tryTakeLock',
     'withPluginsLock:operation',
     'withPluginsLock:releaseLock',
-    'commitManifest:new HomeStore(home).writeJson',
+    'commitManifest:store.writeJson',
     'removeTree:rmSync',
     'cleanOrphanStages:removeTree',
     'removeIfEmpty:rmdirSync',

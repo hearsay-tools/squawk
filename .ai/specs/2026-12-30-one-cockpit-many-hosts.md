@@ -144,6 +144,24 @@ The host becomes part of the project address. It is never taken from the page.
 - While a host waits for its update it is cut off (ADR 0077 §3), and after the restart of the main server its rows are not loaded. The page and the stations say this. This spec does not solve it.
 - Settings that differ for each host (runners and accounts, plugins, limits, projects) have the same **Host** picker as §2. Appearance and notifications have none.
 
+### 9. Packages on one host (hearsay-tools/squawk#6343)
+
+**Plugins** expands one administrator row, including **This server**. Use the
+[marketplace review](2026-12-25-plugin-marketplace.md#http-routes), not a host-prefixed client.
+The host label and ID stay in the review and confirmation. A change is sent only to that server,
+but servers sharing its home share installed packages. The page names the server to restart.
+
+| State or event | Result |
+| --- | --- |
+| Closed, or no main grant | No package reads. No controls without the main grant. |
+| Open | Check the selected connection and process independently of capacity polling. |
+| Target grant absent | Browse only. Show the enable command with the actual listener port. |
+| Granted | Review an npm or GitHub source. Confirm the reviewed digest or explicitly confirm removal. |
+| Unknown, absent, incompatible, disconnected, restarted or replaced | No fallback. Drop pending confirmations and ignore late answers. |
+| Refused before start | No ownership of an operation. Check grants and installed state again. |
+| Reply lost after submission | Report unknown. Read status and installed state again. Never replay. |
+| Reopened or reloaded | Check again. Do not recover confirmation or ownership from another tab or storage. |
+
 ## Plan
 
 Five parts, in this order. Each can ship alone.

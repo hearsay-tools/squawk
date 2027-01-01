@@ -1,4 +1,5 @@
 import { recoveryDispatch, recoveryFiles } from './recovery.mjs';
+import { packageWriters, writerFiles } from './packages.mjs';
 import { sites } from './sites.mjs';
 import { matches, name, property, resolveAlias } from './source.mjs';
 
@@ -79,7 +80,7 @@ function observed(source) {
     const lock = parents.some(p => p.type === 'CallExpression' && name(p.callee) === 'withPluginsLock' && parents.includes(p.arguments[1]));
     const callee = source.code(node.callee);
     const id = `${kind}:${source.file}:${owner}:${callee}${lock ? '@plugins-lock' : ''}`;
-    edges.push({ id, unguarded: direct.has(method) || direct.has(callee) });
+    edges.push({ id, node, unguarded: direct.has(method) || direct.has(callee) });
   }
   return edges;
 }
@@ -104,15 +105,13 @@ function commands(source) {
 // Bridge the child-process and computed verb dispatch that a call-name scan
 // alone cannot connect to installPlugin, updatePlugins and removePlugin.
 function packageDispatch(files) {
-  const installer = files.get('plugin/installer.ts');
-  const manifest = installer.calls.find(({ node, owner }) => owner === 'commitManifest' && name(node.callee) === 'writeJson');
-  if (!matches(manifest?.node, 'new HomeStore(home).writeJson(home.pluginsManifest, next)')) {
-    throw new Error('package manifest writer changed');
-  }
+  const inspectionLock = packageWriters(files);
   const manage = files.get('plugin-marketplace/manage/management.ts');
   const child = files.get('plugin-marketplace/manage/child-process.ts');
   const cli = files.get('plugin/cli.ts');
   if (!commands(files.get('plugin-marketplace/manage/command.ts')) ||
+    !manage.calls.some(({owner, node}) => owner === 'start' && matches(node, 'this.finish(operation, command)')) ||
+    !manage.calls.some(({owner, node}) => owner === 'finish' && matches(node, 'this.outcome(command)')) ||
     !manage.assignments.some(node => matches(node, 'this.run = options.run ?? runPluginCommand')) ||
     !manage.calls.some(({node}) => matches(node, 'this.run(commandArguments(request), commandTimeout(request), this.stopping.signal)')) ||
     !child.calls.some(({node}) => name(node.callee) === 'startOwnedGroup' && matches(node.arguments[1], '[...entry, ...args]')) ||
@@ -120,9 +119,10 @@ function packageDispatch(files) {
     !cli.calls.some(({node}) => matches(node, 'MANAGEMENT[args.verb](args, context)'))) {
     throw new Error('package dispatch changed: cockpit -> plugins command -> CLI writer');
   }
+  return inspectionLock;
 }
 
-export function reviewSites(sources, policy) {
+export function reviewSites(sources, policy, verifyInspection = () => undefined) {
   const expected = new Map();
   for (const [prefix, paths] of Object.entries(policy)) {
     for (const path of paths) {
@@ -130,19 +130,23 @@ export function reviewSites(sources, policy) {
       expected.set(key, (expected.get(key) ?? 0) + 1);
     }
   }
-  const missing = [];
+  const boundaries = [];
   const counts = { task: 0, package: 0 };
   for (const source of sources) {
-    for (const { id, unguarded } of observed(source)) {
+    for (const { id, node, unguarded } of observed(source)) {
       const remaining = expected.get(id);
       if (!remaining) throw new Error(`unreviewed admission site: ${id}`);
       if (remaining === 1) expected.delete(id);
       else expected.set(id, remaining - 1);
       counts[id.split(':')[0]]++;
-      if (unguarded) missing.push(id);
+      if (unguarded) boundaries.push({ id, node });
     }
   }
   if (expected.size) throw new Error(`missing admission site: ${expected.keys().next().value}`);
+  // Classify only the exact lock call proved to stage an inspection. The
+  // inventory and all other direct admissions remain mandatory.
+  const inspection = verifyInspection();
+  const missing = boundaries.filter(edge => edge.id !== 'package:plugin/inspection.ts:inspectUpdate:withPluginsLock' || edge.node !== inspection).map(edge => edge.id);
   return { summary: `${counts.task} task and ${counts.package} package call sites`, missing };
 }
 
@@ -150,12 +154,11 @@ export function admission(sources) {
   const files = new Map();
   function* collect() {
     for (const source of sources) {
-      if (recoveryFiles.includes(source.file) || source.file.startsWith('plugin-marketplace/manage/') || ['plugin/cli.ts', 'plugin/installer.ts'].includes(source.file)) files.set(source.file, source);
+      if (recoveryFiles.includes(source.file) || source.file.startsWith('plugin-marketplace/manage/') || writerFiles.includes(source.file)) files.set(source.file, source);
       yield source;
     }
   }
-  const result = reviewSites(collect(), sites);
-  packageDispatch(files);
+  const result = reviewSites(collect(), sites, () => packageDispatch(files));
   recoveryDispatch(files);
   return result;
 }

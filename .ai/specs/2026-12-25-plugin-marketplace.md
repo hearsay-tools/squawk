@@ -112,9 +112,13 @@ hsq plugins update <id> [--yes] [--expect-digest <sha256:64hex>] [--json]
 
 **`inspect`** fetches the source, runs every check that `install` runs (tree, manifest, `engines.squawk`,
 dependencies, id collisions) and prints the result. It stages in a private `mkdtemp` folder under the system
-temporary folder and removes it. It takes no plugin lock and writes nothing under the Squawk home, so
-`cleanOrphanStages()` cannot touch it, and a slow fetch blocks no other command. It runs cold and no plugin
-code runs. It works in a Squawk task, because it changes nothing.
+temporary folder and removes it. `cleanOrphanStages()` cannot touch it. Ordinary inspection takes no
+plugin lock and writes nothing under the Squawk home, so a slow fetch blocks no other command. It runs
+cold and no plugin code runs. Ordinary inspection works in a Squawk task because it changes nothing.
+
+For a cockpit update review the child receives `inspect --update <id> --expect-entry <revision>`.
+This bound inspection takes the plugin writer lock, checks the installed entry before and after the
+fetch, and releases the lock before the user confirms. Other writers can be busy during this fetch.
 
 ```json
 {
@@ -288,7 +292,21 @@ local cockpit also gets the message of the command.
 
 **Remote hosts.** The gateway answers 404 for every `/api/v1/plugins/*` path before it connects, with the
 path check that `isCockpitAssetPath()` uses. For a selected remote host the page names the host and shows the
-`hsq plugins` command, and makes no request.
+`hsq plugins` command and a link to the matching Hosts row. Remote Settings makes no package request.
+
+**Hosts** (hearsay-tools/squawk#6343). Four dedicated main routes under `/api/v1/hosts/:id/packages`
+map GET `installed`, `marketplace`, `operations/current` and POST `operations` to that direct peer.
+None accepts a destination URL. No redirects, upgrades, raw headers, private command output or
+remote UI cross the boundary. The installed read pins the process and reports the verified listen
+port and grant. Every request needs main settings administration. Both operations routes need
+target administration too. This server uses the main client and also pins the process.
+
+Hosts requires `expectEntry` for review-update, update and remove. This is the revision of the
+selected installed record, not the candidate tree digest. The server checks it before admission.
+The child checks it again under the home-wide writer lock before fetching or removing. A review
+releases that lock before cockpit confirmation. CLI prompts keep it. The final manifest read,
+comparison and write share one HomeStore transaction with respect to backup and recovery writers.
+The plugin lock stays held through rollback and pruning. A review never reserves a release.
 
 ### Child process
 

@@ -267,6 +267,9 @@ export function parseGatewayTarget(
  * same decoded segments Hono's router matches (catching `%68osts`, `%61pi`, `v%31`, mixed-case hex).
  */
 export function isNestedGatewayPath(normalizedPath: string): boolean {
+  // The direct management routes must not turn a remote server into a second gateway.
+  const path = comparedApiSegments(normalizedPath).join('/').replaceAll('\\', '/');
+  if (/^hosts\/+[^/]+\/+packages(?:\/|$)/.test(path)) return true;
   let resolvedPath: string;
   try {
     resolvedPath = new URL(`http://127.0.0.1${normalizedPath}`).pathname;

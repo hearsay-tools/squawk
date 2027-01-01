@@ -31,7 +31,7 @@ function manager(options: { home?: Home; report?: PluginLoadReport; proof?: () =
   const run = vi.fn((_args: readonly string[], _timeoutMs: number, _stop: AbortSignal) => new Promise<CommandEnd>(resolve => { ends.push(resolve); }));
   const proof = { check: vi.fn(options.proof ?? (async () => 'not-claimed' as const)), close: vi.fn() };
   const management = new PluginManagement({
-    home: options.home ?? Home.sandbox(storeRoot()), loadReport: () => options.report ?? { folders: [], loaded: [], failed: [] }, failureText, proof, run,
+    home: options.home ?? seedPlugins(NPM), loadReport: () => options.report ?? { folders: [], loaded: [], failed: [] }, failureText, proof, run,
   });
   const settled = async (end: CommandEnd, view = LOCAL) => {
     ends.shift()!(end);
@@ -58,7 +58,9 @@ describe('the one operation', () => {
     const first = management.start(REMOVE, LOCAL);
     expect(first).toEqual({ ok: true, operation: { state: 'running', id: expect.any(String), request: REMOVE, startedAt: expect.any(String) } });
     expect(first).toEqual({ ok: true, operation: management.current(LOCAL) });
-    expect(run.mock.calls[0]!.slice(0, 2)).toEqual([['plugins', 'remove', 'notes', '--json'], 600_000]);
+    const revision = pluginsInstalledResponseSchema.parse(management.installed(HOSTED)).plugins[0]!.entryRevision;
+    expect(revision).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(run.mock.calls[0]!.slice(0, 2)).toEqual([['plugins', 'remove', 'notes', '--expect-entry', revision, '--json'], 600_000]);
     const ended = await settled(exited(0, { id: 'notes', kept: [] }));
     expect(ended).toMatchObject({ state: 'succeeded', id: first.ok && first.operation.id, request: REMOVE, result: { kind: 'removed', id: 'notes' } });
     expect(management.start(REVIEW, LOCAL)).toMatchObject({ ok: true, operation: { state: 'running', request: REVIEW } });
@@ -131,6 +133,7 @@ describe('a server stop', () => {
 
 describe('an update of a source that the cockpit does not fetch', () => {
   it.each<InstalledPluginSource>([
+    { ...NPM, spec: 'https://github.com/ann/notes' }, { kind: 'git', url: 'notes', commit: 'a'.repeat(40) },
     { kind: 'folder', spec: '/srv/notes' }, { kind: 'tarball', spec: '/srv/notes.tgz', integrity: 'sha512-AAAA' }, { ...NPM, spec: 'notes@..' } as InstalledPluginSource,
     { kind: 'git', url: 'https://git.example/notes', commit: 'a'.repeat(40) }, { kind: 'git', url: 'ssh://git@github.com/ann/notes', commit: 'a'.repeat(40) },
   ])('starts nothing for %j and names the command', source => {
@@ -143,11 +146,25 @@ describe('an update of a source that the cockpit does not fetch', () => {
     expect(management.start(REMOVE, HOSTED).ok).toBe(true);
   });
 
-  it('starts the command for npm, for GitHub and for an id that the command must refuse', () => {
+  it('starts only for an installed id with an accepted source', () => {
     const github: InstalledPluginSource = { kind: 'git', url: 'https://github.com/ann/notes', ref: 'main', commit: 'a'.repeat(40) };
-    for (const [source, id] of [[NPM, 'notes'], [github, 'notes'], [NPM, 'other'], [NPM, 'constructor']] as const) {
-      expect(manager({ home: seedPlugins(source) }).management.start({ action: 'review-update', id }, LOCAL).ok).toBe(true);
+    for (const source of [NPM, github]) {
+      const { management } = manager({ home: seedPlugins(source) });
+      for (const id of ['other', 'constructor']) expect(management.start({ action: 'review-update', id }, LOCAL).ok).toBe(false);
+      expect(management.start({ action: 'review-update', id: 'notes' }, LOCAL).ok).toBe(true);
     }
+  });
+
+  it('refuses a revised or damaged entry before starting an operation', () => {
+    const home = seedPlugins(NPM);
+    const { management, run } = manager({ home });
+    const expectEntry = management.installed(HOSTED).plugins[0]!.entryRevision;
+    seedPlugins({ ...NPM, spec: 'notes@latest' }, home);
+    expect(management.start({ ...REMOVE, expectEntry }, HOSTED).ok).toBe(false);
+    Home.seedBytes(home, home.pluginsManifest, Buffer.from('{'));
+    expect(management.start(REMOVE, LOCAL).ok).toBe(false);
+    expect(management.current(LOCAL)).toBeNull();
+    expect(run).not.toHaveBeenCalled();
   });
 });
 
@@ -190,7 +207,7 @@ describe('a hosted cockpit', () => {
       folders: [`/srv/${MARK}`], loaded: [{ name: 'tool', source: 'host', path: `/srv/${MARK}/tool`, contributions: {} }],
       failed: [{ name: 'broken', source: 'host', path: `/srv/${MARK}/broken`, reason: 'import', error: `at /srv/${MARK}` }],
     } as unknown as PluginLoadReport;
-    const { management } = manager({ report });
+    const { management } = manager({ report, home: Home.sandbox(storeRoot()) });
     const hosted = pluginsInstalledResponseSchema.parse(management.installed(HOSTED));
     expect(JSON.stringify(hosted)).not.toContain(MARK);
     expect(hosted.plugins).toMatchObject([{ id: 'tool', source: { kind: 'folder' }, skipReason: null }, { id: 'broken', state: 'skipped', skipReason: 'text of import' }]);

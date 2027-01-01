@@ -32,6 +32,7 @@ import {
   hasTrustRecord,
   installedReleasePath,
   livePluginReleases,
+  pluginEntryRevision,
   pluginTreeDigest,
   pruneStalePluginLeases,
   readPluginsManifest,
@@ -189,13 +190,28 @@ export function readManifestForMutation(home: Home): PluginsManifest {
 
 /** Re-read plugins.json, apply `change`, and write it through HomeStore (the `<config>` lock). */
 function commitManifest(home: Home, change: (current: PluginsManifest) => PluginsManifest): void {
-  const next = change(readManifestForMutation(home));
-  new HomeStore(home).writeJson(home.pluginsManifest, next);
+  // Backup restore and pinned recovery take this lock, not the plugin writer lock.
+  // writeJson reenters it on the same thread. Neither lock is released between check and write.
+  const store = new HomeStore(home);
+  store.transaction(() => {
+    const next = change(readManifestForMutation(home));
+    store.writeJson(home.pluginsManifest, next);
+  }, [home.pluginsManifest]);
 }
 
 /** The entry of `id`. Reads own keys only, so an id such as `constructor` never names an inherited property. */
 export function installedEntry(manifest: PluginsManifest, id: string): InstalledPluginEntry | undefined {
   return Object.hasOwn(manifest.plugins, id) ? manifest.plugins[id] : undefined;
+}
+
+/** Check the entry the cockpit admitted before using its source or changing it. */
+export function checkedEntry(context: PluginCommandContext, manifest: PluginsManifest, id: string, verb: 'update' | 'remove', expected?: string): InstalledPluginEntry {
+  const entry = installedEntry(manifest, id);
+  if (!entry) throw notInstalled(context, id, verb);
+  if (expected !== undefined && pluginEntryRevision(entry) !== expected) {
+    throw new PluginCommandError(`Installed plugin "${id}" changed. Review it again.`, 'digest-mismatch');
+  }
+  return entry;
 }
 
 function withEntry(manifest: PluginsManifest, entry: InstalledPluginEntry): PluginsManifest {
@@ -734,6 +750,7 @@ export async function installPlugin(sourceText: string, options: InstallOptions,
 }
 
 export interface UpdateOptions {
+  readonly expectEntry?: string;
   readonly yes?: boolean;
   /** The tree digest of the reviewed package. The CLI takes it only with one id. */
   readonly expectDigest?: string;
@@ -765,7 +782,7 @@ async function updateCandidate(context: PluginCommandContext, previous: Installe
   await decideTrust(context, yes, id, candidate, previous, repaired);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
     const now = installedEntry(current, id);
-    if (!now || now.releaseDir !== previous.releaseDir || now.digest !== previous.digest) {
+    if (!now || pluginEntryRevision(now) !== pluginEntryRevision(previous)) {
       throw new PluginCommandError(`Plugin "${id}" changed while this command ran; nothing changed.`, 'failed');
     }
     return withEntry(current, { ...next, installedAt: previous.installedAt });
@@ -804,10 +821,10 @@ export async function updatePlugins(id: string | undefined, options: UpdateOptio
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
-    if (id !== undefined && !installedEntry(manifest, id)) throw notInstalled(context, id, 'update');
+    const entries = id !== undefined ? [checkedEntry(context, manifest, id, 'update', options.expectEntry)]
+      : Object.values(manifest.plugins).sort((a, b) => (a.id < b.id ? -1 : 1));
     const warn = warnOnce(context);
     cleanBeforeCommand(context, warn);
-    const entries = id !== undefined ? [installedEntry(manifest, id)!] : Object.values(manifest.plugins).sort((a, b) => (a.id < b.id ? -1 : 1));
     const results: UpdateResult[] = [];
     for (const entry of entries) results.push(await updateOne(context, entry, options));
     if (results.some(result => result.outcome === 'updated')) prunePluginReleases(context.home, warn);
@@ -828,14 +845,17 @@ export interface RemoveResult {
  * the entry, then prune releases no live lease holds and `<data>/plugins/<id>/` once empty. It
  * never touches project data, runs.db or saved artifacts.
  */
-export async function removePlugin(id: string, context: PluginCommandContext): Promise<RemoveResult> {
+export async function removePlugin(id: string, context: PluginCommandContext, expectEntry?: string): Promise<RemoveResult> {
   assertNotInTaskContext(context.env, 'remove');
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
-    if (!installedEntry(manifest, id)) throw notInstalled(context, id, 'remove');
+    const previous = checkedEntry(context, manifest, id, 'remove', expectEntry);
     cleanOrphanStages(context.home);
-    commitManifest(context.home, current => withoutEntry(current, id));
+    commitManifest(context.home, current => {
+      checkedEntry(context, current, id, 'remove', pluginEntryRevision(previous));
+      return withoutEntry(current, id);
+    });
     const pruned = prunePluginReleases(context.home, line => context.io.err(line));
     return { id, kept: pruned.kept.filter(key => key.startsWith(`${id}/`)), pruneSkipped: pruned.skipped };
   });

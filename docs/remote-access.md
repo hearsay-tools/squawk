@@ -71,6 +71,14 @@ Squawk detect it. **Try again** respects the connection cooldown and does not re
 paused server. **Remove** forgets the connection, even offline. It leaves the remote
 server, tasks and data alone. If a save loses its response, check the list before trying again.
 
+Choose **Plugins** to [manage packages](plugins.md#change-plugins-on-a-connected-server) on one row.
+The selected server must also grant settings administration for changes. Its operator runs
+`hsq remote-settings enable --port <port>` on that server. Use the listen port shown in the
+panel, not the SSH port or a port on the main server. This grants settings administration to
+**everyone who can use that cockpit**, not just permission to change plugins. Use
+`hsq remote-settings disable --port <port>` to withdraw the grant. It does not stop work already
+accepted. An offline or incompatible server cannot accept a confirmation from Hosts.
+
 The page shows administrators the In flight count, projects and CPU and memory use.
 **Unknown** is not zero. **Container** marks a reading relative to a container limit.
 The page requests readings every three seconds while visible and marks them stale at six

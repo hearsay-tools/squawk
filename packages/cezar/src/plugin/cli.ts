@@ -295,6 +295,7 @@ interface ManagementArgs {
   readonly json: boolean;
   readonly name: string | undefined;
   readonly expectDigest: string | undefined;
+  readonly expectEntry: string | undefined;
 }
 
 /** The verbs that take each option. Every management verb takes `--json`. */
@@ -302,6 +303,7 @@ const OPTION_VERBS = {
   yes: ['install', 'update'],
   name: ['install', 'inspect'],
   'expect-digest': ['install', 'update'],
+  'expect-entry': ['inspect', 'update', 'remove'],
   update: ['inspect'],
 } as const satisfies Record<string, readonly ManagementVerb[]>;
 
@@ -313,10 +315,10 @@ function assertOptionVerbs(verb: ManagementVerb, values: Readonly<Record<string,
   }
 }
 
-function assertExpectDigest(digest: string | undefined, target: string | undefined): void {
+function assertDigest(option: string, digest: string | undefined, target: string | undefined): void {
   if (digest === undefined) return;
-  if (!PLUGIN_DIGEST_PATTERN.test(digest)) throw new Error(`--expect-digest ${JSON.stringify(digest)} is not a digest: use sha256: and 64 lowercase hex characters`);
-  if (target === undefined) throw new Error('--expect-digest needs the <id> of one plugin');
+  if (!PLUGIN_DIGEST_PATTERN.test(digest)) throw new Error(`--${option} ${JSON.stringify(digest)} is not a digest: use sha256: and 64 lowercase hex characters`);
+  if (target === undefined) throw new Error(`--${option} needs the <id> of one plugin`);
 }
 
 function parseManagement(argv: string[]): ManagementArgs {
@@ -324,7 +326,7 @@ function parseManagement(argv: string[]): ManagementArgs {
     args: argv, allowPositionals: true, strict: true,
     options: {
       yes: { type: 'boolean', short: 'y' }, name: { type: 'string' }, json: { type: 'boolean' },
-      update: { type: 'string' }, 'expect-digest': { type: 'string' },
+      update: { type: 'string' }, 'expect-digest': { type: 'string' }, 'expect-entry': { type: 'string' },
     },
   });
   const verb = positionals[0] as ManagementVerb;
@@ -334,10 +336,11 @@ function parseManagement(argv: string[]): ManagementArgs {
   if (values.update !== undefined && (positional !== undefined || values.name !== undefined)) throw new Error('--update <id> takes no <source> and no --name');
   const target = positional ?? values.update;
   if (target === undefined && verb !== 'update') throw new Error(`hsq plugins ${verb} needs ${TARGET_TEXT[verb]}`);
-  assertExpectDigest(values['expect-digest'], target);
+  assertDigest('expect-digest', values['expect-digest'], target);
+  assertDigest('expect-entry', values['expect-entry'], verb === 'inspect' ? values.update : target);
   return {
     verb, target, inspectUpdate: values.update !== undefined, yes: values.yes === true, json: values.json === true,
-    name: values.name, expectDigest: values['expect-digest'],
+    name: values.name, expectDigest: values['expect-digest'], expectEntry: values['expect-entry'],
   };
 }
 
@@ -356,7 +359,7 @@ interface ManagementResult { readonly value: unknown; readonly exitCode: number;
 
 async function inspectCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
   const { inspectSource, inspectUpdate, inspectionLines } = await import('./inspection.ts');
-  const value = args.inspectUpdate ? await inspectUpdate(args.target!, context) : await inspectSource(args.target!, nameOption(args), context);
+  const value = args.inspectUpdate ? await inspectUpdate(args.target!, context, args.expectEntry) : await inspectSource(args.target!, nameOption(args), context);
   return { value, exitCode: 0, print: () => { for (const line of inspectionLines(value, context, args.name)) context.io.out(line); } };
 }
 
@@ -371,7 +374,8 @@ async function installCommand(args: ManagementArgs, context: PluginCommandContex
 
 async function updateCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
   const { updatePlugins } = await import('./installer.ts');
-  const value = await updatePlugins(args.target, trustOptions(args), context);
+  const entry = args.expectEntry === undefined ? {} : { expectEntry: args.expectEntry };
+  const value = await updatePlugins(args.target, { ...trustOptions(args), ...entry }, context);
   const failed = value.find(result => result.outcome === 'failed');
   return { value, exitCode: failed?.outcome === 'failed' ? failed.exitCode : 0, print: () => {
     if (value.length === 0) context.io.out('No installed plugin to update.');
@@ -381,7 +385,7 @@ async function updateCommand(args: ManagementArgs, context: PluginCommandContext
 
 async function removeCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
   const { removePlugin } = await import('./installer.ts');
-  const value = await removePlugin(args.target!, context);
+  const value = await removePlugin(args.target!, context, args.expectEntry);
   return { value, exitCode: 0, print: () => {
     context.io.out(`Removed plugin "${value.id}". Restart \`hsq serve\` to unload it.`);
     for (const key of value.kept) context.io.out(`Kept ${key}: a running Squawk process uses it. The next \`hsq plugins\` install, update or remove after it exits removes it.`);

@@ -195,3 +195,40 @@ describe('the mounted route', () => {
     expect(statuses).toEqual([200, 200, 404, 404]);
   });
 });
+
+describe('process-bound plugin changes', () => {
+  it('drops the reply if the grant changes during marketplace discovery', async () => {
+    const { management, browse } = routes();
+    const peer = { installId: OPERATION.id, port: 4321, version: '1.0' };
+    let release!: () => void;
+    let enter!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    let allowed = true;
+    browse.mockImplementation(async () => { enter(); await gate; return EMPTY; });
+    const app = createPluginMarketplaceRoutes({ management, discovery: { browse }, settingsAdmin: () => allowed,
+      localHandoff: () => false, identity: () => ({ ...peer, generation: OPERATION.id }),
+    });
+    const reply = app.request(ROUTE, { headers: { 'x-hsq-package-peer': JSON.stringify(peer), 'x-hsq-package-generation': OPERATION.id } });
+    await entered;
+    allowed = false;
+    release();
+    expect((await reply).status).toBe(409);
+  });
+
+  it('refuses a stale local confirmation and rechecks the grant after parsing', async () => {
+    const { management, browse } = routes();
+    const generation = OPERATION.id;
+    const grant = vi.fn(() => true);
+    const app = createPluginMarketplaceRoutes({ management, discovery: { browse }, settingsAdmin: grant,
+      localHandoff: () => true, identity: () => ({ generation }),
+    });
+    const request = { action: 'review-install', source: 'notes' };
+    const change = (id: string) => app.request('/plugins/operations', post({ generation: id, request }));
+    expect((await change('c459ebce-b582-47ce-b56e-c59e1aa054cc')).status).toBe(409);
+    grant.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    expect((await change(generation)).status).toBe(409);
+    expect(management.start).not.toHaveBeenCalled();
+    expect((await change(generation)).status).toBe(202);
+  });
+});

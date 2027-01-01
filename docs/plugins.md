@@ -147,6 +147,21 @@ The cockpit installs from npm and `https://github.com` only. For another source,
 change runs at a time on a server, and every open cockpit tab shows it. On a hosted cockpit without
 `hsq remote-settings enable`, the page shows the commands and changes nothing.
 
+### Change plugins on a connected server
+
+With settings administration on the main server, open **Ground → Hosts**. Choose **Plugins** on
+**This server** or on one connected host. Check the name and ID in the review or removal dialog.
+The selected server fetches the package. Its operator must allow changes before you can fetch a
+review, see operation details or change files. Without this grant you can still browse **Installed**
+and **Marketplace**. The page shows the command to run on the selected server.
+
+New commands use the change immediately. Restart the named server yourself to load it. Servers
+that share its Squawk home share the installed files and also need a restart. No other home changes.
+
+If the connection changes, reopen **Plugins**. Check **Installed** and any running operation before
+you try again. A change that the server accepted can finish even if you lost its reply. Squawk does
+not repeat the request. If the installed entry changed, review the new entry before you confirm.
+
 ### Review a package before you install it
 
 `hsq plugins inspect <source>` fetches a package and runs the checks of `install`. It shows the package,

@@ -46,7 +46,11 @@ beside the name: tasks that need you, failed results and finished results.
 
 Tap **Manage hosts** in the switch or **Ground → Hosts** to return to the main server.
 Each host has a row. With settings administration, compare CPU and memory side by side,
-add a host or use the actions under its details. **Remove** forgets the connection only.
+add a host or use the actions under its details. **Remove** on the host row forgets the connection only.
+Tap **Plugins** to expand one server. Check its name and ID at the top of the review sheet.
+**Remove** inside this panel asks before deleting a plugin. If the connection changes, reopen
+the panel and check what is installed. [Restart the named server](plugins.md#change-plugins-on-a-connected-server)
+to load changes.
 
 The tab bar has the pages of your tasks, with one count at most on each tab:
 

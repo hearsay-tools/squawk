@@ -8,11 +8,11 @@ export type PluginSubject = WithoutDigest<PluginOperationRequest>
 
 export function subjectOf(request: PluginOperationRequest): PluginSubject {
   switch (request.action) {
+    case 'update':
     case 'install': {
       const { expectDigest: _digest, ...subject } = request
       return subject
     }
-    case 'update': return { action: 'update', id: request.id }
     default: return request
   }
 }
@@ -47,24 +47,26 @@ export const offReason = (label: string, { running, damaged }: Blocked): string 
   damaged ?? (running === null ? null : `${label} is off until this ends: ${running}.`)
 
 /** What a change means for the commands and for this cockpit. */
-const afterChange = () => `New \`${productCommand()}\` commands use this change now. This cockpit uses it after you restart \`${productCommand()} serve\`.`
+const afterChange = (host?: string) => host
+  ? `New commands use this change now. Restart ${host} and any other servers sharing its Squawk home to load it.`
+  : `New \`${productCommand()}\` commands use this change now. This cockpit uses it after you restart \`${productCommand()} serve\`.`
 
-export function resultText(result: PluginOperationResult, subject: PluginSubject): string {
+export function resultText(result: PluginOperationResult, subject: PluginSubject, host?: string): string {
   switch (result.kind) {
     case 'review': return `The review of ${subjectName(subject)} is ready.`
-    case 'installed': return `Installed ${result.id} ${result.version}. ${afterChange()}`
-    case 'updated': return `Updated ${result.id} from ${result.previousVersion} to ${result.version}. ${afterChange()}`
+    case 'installed': return `Installed ${result.id} ${result.version}. ${afterChange(host)}`
+    case 'updated': return `Updated ${result.id} from ${result.previousVersion} to ${result.version}. ${afterChange(host)}`
     case 'unchanged': return `${result.id} ${result.version} is up to date. Nothing changed.`
-    case 'removed': return `Removed ${result.id}. ${afterChange()}`
+    case 'removed': return `Removed ${result.id}. ${afterChange(host)}`
   }
 }
 
 /** The state of an operation. Backticks mark commands. */
-export function operationText(operation: PluginOperation, plugins: readonly InstalledPlugin[]): string {
+export function operationText(operation: PluginOperation, plugins: readonly InstalledPlugin[], host?: string): string {
   const subject = subjectOf(operation.request)
   switch (operation.state) {
     case 'running': return `${progressText(subject)}…`
-    case 'succeeded': return resultText(operation.result, subject)
+    case 'succeeded': return resultText(operation.result, subject, host)
     case 'failed': return `${progressText(subject)} failed. ${failureText(operation, plugins).text}`
   }
 }

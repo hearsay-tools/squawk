@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HomeStore } from '../home/store.ts';
 import { Home } from '../home/home.ts';
 import { childEnv, storeRoot } from '../home/store.testkit.ts';
 import { PluginCommandError } from './command-error.ts';
@@ -18,7 +19,7 @@ import {
   context, gitEnv, gitRepository, installFixtures, listing, manifestOf, markerPackage, NOW, packFolder, releasePath, sourceForms, terminal, work, writePlugin,
   type Terminal,
 } from './installer.testkit.ts';
-import { pluginLeasesDir, pluginTreeDigest } from './trust-store.ts';
+import { pluginEntryRevision, pluginLeasesDir, pluginTreeDigest } from './trust-store.ts';
 import type { CommandRunner } from './sources.ts';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -336,6 +337,32 @@ describe('hsq plugins update', () => {
     await installPlugin(folder, { yes: true }, context(home));
     return { folder, entry: manifestOf(home).greeter! };
   }
+
+  it.each(['update', 'remove'])('preserves a restore that acquires the manifest lock just before %s commits', async action => {
+    const home = Home.sandbox(storeRoot());
+    const { entry, folder } = await installed(home);
+    const expectEntry = pluginEntryRevision(entry);
+    const restored = { ...entry, trustedAt: '2026-12-01T00:00:00.000Z' };
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, plugins: { greeter: restored } }));
+    const files = listing(home.installedPlugins);
+    writePlugin(folder, { version: '2.0.0' });
+    // The competing restore finishes before this writer acquires the config lock.
+    const original = HomeStore.prototype.transaction;
+    const acquire = vi.spyOn(HomeStore.prototype, 'transaction').mockImplementationOnce(function (this: HomeStore, run, paths, readOnly) {
+      expect(paths).toEqual([home.pluginsManifest]);
+      new HomeStore(home).restoreFile(home.pluginsManifest, bytes);
+      return original.call(this, run, paths, readOnly);
+    });
+    try {
+      if (action === 'update') {
+        expect(await updatePlugins('greeter', { yes: true, expectEntry }, context(home))).toMatchObject([{ outcome: 'failed', error: /changed/ }]);
+      } else {
+        await expect(removePlugin('greeter', context(home), expectEntry)).rejects.toMatchObject({ code: 'digest-mismatch' });
+      }
+      expect(readFileSync(home.pluginsManifest)).toEqual(bytes);
+      expect(listing(home.installedPlugins)).toEqual(files);
+    } finally { acquire.mockRestore(); }
+  });
 
   it('changes nothing when the digest is unchanged: no prompt, no plugins.json write, no release change', async () => {
     const home = Home.sandbox(storeRoot());

@@ -35,8 +35,8 @@ export function installedPlugins(input: InstalledStateInput): InstalledRow[] {
 
 /** Whether the cockpit may fetch a recorded source again. A host folder, an archive or another git host needs the command line. */
 export function cockpitUpdates(source: InstalledPluginSource): boolean {
-  if (source.kind === 'npm') return parsePluginInstallSource(source.spec) !== null;
-  return source.kind === 'git' && parsePluginInstallSource(source.ref === undefined ? source.url : `${source.url}#${source.ref}`) !== null;
+  if (source.kind === 'npm') return parsePluginInstallSource(source.spec)?.kind === 'npm';
+  return source.kind === 'git' && parsePluginInstallSource(source.ref === undefined ? source.url : `${source.url}#${source.ref}`)?.kind === 'github';
 }
 
 type ReportedPlugin = LoadedPlugin | FailedPlugin;

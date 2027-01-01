@@ -1,6 +1,6 @@
 import type { InstalledPlugin, PluginOperation, PluginOperationErrorCode, PluginOperationRequest, PluginOperationResult, PluginReview, PluginsInstalledResponse, PluginSource } from '@open-mercato/cezar-contract/plugin-management';
 import type { PluginFailureReason } from '../../plugin/loader.ts';
-import type { InstalledPluginSource, PluginsManifestRead } from '../../plugin/trust-store.ts';
+import { pluginEntryRevision, type InstalledPluginSource, type PluginsManifestRead } from '../../plugin/trust-store.ts';
 import { secureGithubRepository } from '../discovery/provenance.ts';
 import type { CommandFailure, Inspection } from './command.ts';
 import type { InstalledRow } from './installed-state.ts';
@@ -108,6 +108,7 @@ function rowAnswer({ id, origin, tier, state, loadedVersion, actions, entry, fol
   const source = folder === undefined ? entry?.source : { kind: 'folder' as const, spec: folder };
   return {
     id, origin, tier, state, loadedVersion, actions,
+    ...(entry ? { entryRevision: pluginEntryRevision(entry) } : {}),
     packageName: entry?.packageName ?? null,
     version: entry?.version ?? loadedVersion,
     source: source ? sourceAnswer(source, view) : null,
