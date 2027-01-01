@@ -1,5 +1,5 @@
 import { sites } from './sites.mjs';
-import { matches, name, property } from './source.mjs';
+import { matches, name, property, resolveAlias } from './source.mjs';
 
 const tasks = new Set(`startTask startOperatorRun startSupervisedTask commitSupervisedRun createTaskFromCard
   launchAutomationRun launchScheduledRun startClaimedRun launchRun startRun startRunIdempotent
@@ -19,11 +19,15 @@ function isTask(source, node, method) {
   return method === 'request' && node.arguments[1]?.value === '/runs' && !!property(node.arguments[2], 'body');
 }
 
-function packagePath(source, arg) {
-  const target = arg.type === 'Identifier' ? source.bindings.get(arg.name) ?? arg : arg;
+function packagePath(source, arg, seen = new Set()) {
+  const target = resolveAlias(source, arg);
+  if (!target || seen.has(target)) return false;
+  seen.add(target);
   if (['pluginsManifest', 'installedPlugins'].includes(name(target))) return true;
   if (target.type === 'StringLiteral') return target.value.endsWith('plugins.json');
-  return target.type === 'CallExpression' && target.arguments.some(value => value.value === 'plugins.json' || name(value) === 'installedPlugins');
+  if (target.type === 'ArrayExpression') return target.elements.some(value => packagePath(source, value, seen));
+  if (target.type === 'TemplateLiteral') return target.quasis.some(part => part.value.cooked?.endsWith('plugins.json'));
+  return target.type === 'CallExpression' && target.arguments.some(value => packagePath(source, value, seen));
 }
 
 function isPackage(source, node, method) {
@@ -36,15 +40,13 @@ function isPackage(source, node, method) {
   return /^(write|append|rename|copy|rm|unlink|replace|mkdir|truncate|open|createWriteStream|atomicWrite)/i.test(method) && node.arguments.some(arg => packagePath(source, arg));
 }
 
-function resolve(source, callee) {
-  const method = name(callee);
+function resolve(source, target, callee) {
+  const method = name(target) ?? name(callee);
   if (tasks.has(method) || packages.has(method)) return method;
-  if (callee.computed && callee.property.type === 'Identifier') return name(source.bindings.get(callee.property.name));
-  if (['call', 'apply'].includes(method) && callee.object) return resolve(source, callee.object);
-  if (callee.type !== 'Identifier') return method;
-  const binding = source.bindings.get(method);
-  if (binding?.type === 'MemberExpression' || binding?.type === 'Identifier') return name(binding);
-  return source.imports.get(method)?.imported ?? source.aliases.get(method) ?? method;
+  if (target.computed && target.property.type === 'Identifier') return name(resolveAlias(source, target.property));
+  if (['call', 'apply'].includes(method) && target.object) return name(resolveAlias(source, target.object));
+  if (target.type === 'Identifier') return source.imports.get(method)?.imported ?? method;
+  return method;
 }
 
 // There is no shared maintenance gate at 1A. These direct admission and dispatch
@@ -58,8 +60,11 @@ const direct = new Set([
 function observed(source) {
   const edges = [];
   for (const { node, owner, parents } of source.calls) {
-    const method = resolve(source, node.callee);
-    const kind = isTask(source, node, method) ? 'task' : isPackage(source, node, method) ? 'package' : null;
+    const bound = [];
+    const target = resolveAlias(source, node.callee, bound);
+    const method = resolve(source, target, node.callee);
+    const call = { callee: target, arguments: [...bound, ...node.arguments] };
+    const kind = isTask(source, call, method) ? 'task' : isPackage(source, call, method) ? 'package' : null;
     if (!kind) continue;
     const lock = parents.some(p => p.type === 'CallExpression' && name(p.callee) === 'withPluginsLock' && parents.includes(p.arguments[1]));
     const callee = source.code(node.callee);

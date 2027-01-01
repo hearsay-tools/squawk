@@ -27,23 +27,73 @@ export function name(node) {
   return node?.name;
 }
 
+// Keep each local's initializer in its own block: an unrelated declaration in
+// another function must not erase a tracked reference. Destructuring names the
+// original property, including renamed fields and defaults.
+function bind(scope, pattern, value) {
+  if (pattern.type === 'Identifier') scope.set(pattern.name, value);
+  if (pattern.type === 'AssignmentPattern') bind(scope, pattern.left, value);
+  if (pattern.type === 'ObjectPattern') {
+    for (const prop of pattern.properties) {
+      if (prop.value) bind(scope, prop.value, { type: 'MemberExpression', object: value, property: prop.key, computed: prop.computed });
+    }
+  }
+}
+
+export function resolveAlias(source, node, bound = [], seen = new Set()) {
+  if (!node || seen.has(node)) return node;
+  seen.add(node);
+  if (node.type === 'Identifier') {
+    const target = source.lookup(node);
+    if (target) return resolveAlias(source, target, bound, seen);
+  }
+  if (node.type.startsWith('TS') && node.expression) return resolveAlias(source, node.expression, bound, seen);
+  if (node.type.endsWith('CallExpression') && name(node.callee) === 'bind' && node.callee.object) {
+    bound.unshift(...node.arguments.slice(1));
+    return resolveAlias(source, node.callee.object, bound, seen);
+  }
+  return node;
+}
+
 export function parseSource(file, text) {
   const calls = [];
   const bindings = new Map();
   const functions = new Map();
   const imports = new Map();
-  const aliases = new Map();
   const assignments = [];
-  const references = new Set();
+  const references = new Map();
+  const parentOf = new WeakMap();
+  const scopes = new WeakMap();
+  function record(node, parent, parents) {
+    if (parent) parentOf.set(node, parent);
+    if (node.type === 'Identifier' || (node.type === 'StringLiteral' && ['CallExpression', 'MemberExpression', 'ObjectProperty'].includes(parent?.type))) {
+      const key = name(node);
+      if (!references.has(key)) references.set(key, []);
+      references.get(key).push(node);
+    }
+    if (node.params && (node.type.endsWith('Method') || node.type.includes('Function'))) {
+      const local = new Map();
+      for (const param of node.params) bind(local, param, undefined);
+      scopes.set(node, local);
+    }
+    if (node.type === 'VariableDeclarator') {
+      const scope = parents.findLast(p => p.type === 'BlockStatement' || p.type === 'Program');
+      if (!scopes.has(scope)) scopes.set(scope, new Map());
+      bind(scopes.get(scope), node.id, node.init);
+    }
+  }
+  function lookup(node) {
+    for (let p = parentOf.get(node); p; p = parentOf.get(p)) {
+      const declarations = scopes.get(p);
+      if (declarations?.has(node.name)) return declarations.get(node.name);
+    }
+  }
   function collect(node, owner, parent) {
     if (node.type === 'VariableDeclarator' && node.id.name) bindings.set(node.id.name, node.init);
     if (node.type === 'ImportDeclaration') {
       for (const spec of node.specifiers) imports.set(spec.local.name, { from: node.source.value, imported: name(spec.imported) });
     }
     if (node.type === 'AssignmentExpression') assignments.push(node);
-    if (node.type === 'VariableDeclarator' && node.id.type === 'ObjectPattern') {
-      for (const p of node.id.properties) if (p.value?.name) aliases.set(p.value.name, name(p.key));
-    }
     if (node.type === 'FunctionDeclaration' || node.type.endsWith('Method')) {
       owner = name(node.id ?? node.key);
       functions.set(owner, node);
@@ -53,8 +103,7 @@ export function parseSource(file, text) {
   }
   function visit(node, owner, parents) {
     if (!node?.type) return;
-    if (node.type === 'Identifier') references.add(node.name);
-    if (node.type === 'StringLiteral' && ['CallExpression', 'MemberExpression', 'ObjectProperty'].includes(parents.at(-1)?.type)) references.add(node.value);
+    record(node, parents.at(-1), parents);
     owner = collect(node, owner, parents.at(-1));
     if (node.type.endsWith('CallExpression')) calls.push({ node, owner, parents: [...parents] });
     parents.push(node);
@@ -70,7 +119,7 @@ export function parseSource(file, text) {
   } catch (error) {
     throw new Error(`${file}: ${error.message}`);
   }
-  return { file, calls, bindings, functions, imports, aliases, assignments, references, code: node => text.slice(node.start, node.end) };
+  return { file, calls, bindings, functions, imports, assignments, references, parentOf, lookup, code: node => text.slice(node.start, node.end) };
 }
 
 export function property(object, key) {

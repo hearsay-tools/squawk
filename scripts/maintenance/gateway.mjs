@@ -1,4 +1,4 @@
-import { matches, name, parseSource, same } from './source.mjs';
+import { matches, name, parseSource, resolveAlias, same } from './source.mjs';
 
 // Order is significant. No exception, tunnel lookup or early dispatch may precede
 // these exits. Ignore denial text but require an unconditional error return.
@@ -37,6 +37,16 @@ function gatewayDispatch(body) {
 
 // Compare predicate bodies as parsed trees. A call to a weakened helper is not a guard.
 const predicates = `
+function forwardToConnectedHost() {
+  const headers = new Headers(options.headers);
+  const request = new Request(\`http://127.0.0.1\${upstreamPath}\`, {
+    method: 'GET', headers, ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  });
+  return forwardOverLoopback(request, localPort, upstreamPath, {
+    uploadIdleTimeoutMs: GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
+    responseHeadersTimeoutMs: options.readHeadersTimeoutMs ?? GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  });
+}
 function decodeSegmentStrict() { try { return decodeURIComponent(segment); } catch { return null; } }
 function parseGatewayTarget() {
   let parsed;
@@ -134,4 +144,56 @@ export function gatewayPolicy(source) {
     !matches(sinks[0].node.arguments[0], `{ hostname: '127.0.0.1', port: localPort, method: request.method, path: upstreamPath,
       headers: prepared.headers, agent: false }`)) errors.push('gateway dispatch sites changed');
   return errors;
+}
+
+// The GET helper is passed as a default dependency, not called directly. Check
+// every reference as well as each subsequent dispatch via the injected fetcher.
+export const readAdapters = ['features/hosts/runs-index.ts', 'features/hosts/runs-search.ts'];
+const indexTargets = {
+  runReaderLoop: '/api/v1/workspace/events?runs=summary',
+  fetchHostSnapshot: '/api/v1/workspace/runs-index',
+};
+function indexReads(source, calls) {
+  return calls.length === 2 && Object.entries(indexTargets).every(([id, path]) => {
+    const call = calls.find(({ owner }) => owner === id)?.node;
+    return matches(call?.callee, 'this.opts.fetchHost') && call.arguments[1]?.value === path &&
+      matches(resolveAlias(source, call.arguments[0]), 'this.checkAdmissionForRequest(tracked, reader.localPort)');
+  });
+}
+
+function searchReads(source, calls) {
+  const search = source.calls.filter(({ node }) => name(node.callee) === 'searchSingleHost');
+  const build = parseSource('policy.ts', `function build() {
+    const params = new URLSearchParams();
+    params.set('q', query.q);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    return \`/api/v1/workspace/runs-search?\${params.toString()}\`;
+  }`).functions.get('build');
+  return search.length === 1 && matches(resolveAlias(source, search[0].node.arguments[1]), 'buildSearchUpstreamPath(query)') &&
+    same(source.functions.get('buildSearchUpstreamPath')?.body, build.body) && calls.length === 1 &&
+    calls[0].owner === 'searchSingleHost' && matches(calls[0].node.callee, 'deps.fetchHost') &&
+    matches(calls[0].node.arguments[0], 'tunnelPort') && matches(calls[0].node.arguments[1], 'upstreamPath');
+}
+
+export function connectedReads(source) {
+  const helper = 'forwardToConnectedHost';
+  const refs = source.references.get(helper) ?? [];
+  const uses = refs.map(node => source.parentOf.get(node)).filter(p => p.type !== 'ImportSpecifier');
+  const calls = source.calls.filter(({ node }) => name(node.callee) === 'fetchHost' || name(resolveAlias(source, node.callee)) === 'fetchHost');
+  if (!readAdapters.includes(source.file)) {
+    if (source.file === 'features/hosts/gateway.ts' && refs.length === 1 && uses[0]?.type === 'FunctionDeclaration' && !calls.length) return [];
+    return refs.length || calls.length ? [`${source.file}: unreviewed gateway helper use`] : [];
+  }
+  return checkAdapter(source, uses, calls);
+}
+
+function checkAdapter(source, uses, calls) {
+  const index = source.file === readAdapters[0];
+  const expected = index ? 'options.fetchHost ?? forwardToConnectedHost' : 'deps.fetchHost ?? forwardToConnectedHost';
+  const imported = source.imports.get('forwardToConnectedHost');
+  const placement = source.parentOf.get(uses[0]);
+  const field = index ? placement?.key : placement?.id;
+  if (field?.name !== 'fetchHost' || imported?.from !== './gateway.ts' || imported.imported !== 'forwardToConnectedHost' || uses.length !== 1 || !matches(uses[0], expected) ||
+    !(index ? indexReads(source, calls) : searchReads(source, calls))) return [`${source.file}: gateway read dispatch changed`];
+  return [];
 }

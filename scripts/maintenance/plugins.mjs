@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { compare, matches, name, property, returned } from './source.mjs';
+import { compare, matches, name, property, resolveAlias, returned } from './source.mjs';
 
 // Closed list of first-party registrations, including handler routes outside the
 // typed project manifest. Resolve imports and factories before applying the policy.
@@ -74,9 +74,9 @@ function checkMounts(server, adapter) {
 }
 
 export function registersRoute(source, node) {
-  const id = name(node.callee);
-  return id === 'registerHttpRoute' || source.aliases.get(id) === 'registerHttpRoute' ||
-    source.imports.get(id)?.imported === 'registerHttpRoute' || name(source.bindings.get(id)) === 'registerHttpRoute';
+  const target = resolveAlias(source, node.callee);
+  const id = name(target);
+  return id === 'registerHttpRoute' || source.imports.get(id)?.imported === 'registerHttpRoute';
 }
 
 export function plugins(files) {

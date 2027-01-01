@@ -5,6 +5,7 @@ import { check } from './check-maintenance.mjs';
 import { reconcile } from './maintenance/baseline.mjs';
 import { parseSource } from './maintenance/source.mjs';
 import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, routePolicy } from './maintenance/routes.mjs';
+import { connectedReads } from './maintenance/gateway.mjs';
 import { describe, registersRoute } from './maintenance/plugins.mjs';
 import { sites } from './maintenance/sites.mjs';
 import { admissionSites, reviewSites } from './maintenance/admission.mjs';
@@ -36,6 +37,20 @@ test('a named route needs both middleware in front of its handler, not decoys', 
   assert.match(checkRoutes(routes('requireSettingsAdmin, apply, requireChannel'), policy).join(), /requireChannel/);
   assert.match(checkRoutes(routes('requireSettingsAdmin, requireChannel, apply'), {}).join(), /unreviewed/);
   assert.throws(() => registrations(source('const app = new Hono(); app.post(unknown, apply)')), /path/);
+});
+
+test('a mounted router alias cannot hide a new entry behind a path variable', () => {
+  const file = 'server/workspace-routes.ts';
+  const inspect = text => {
+    const parsed = source(text, file);
+    return routePolicy(parsed, registrations(parsed));
+  };
+  const text = production(file);
+  assert.deepEqual(inspect(text), []);
+  const extra = `function more(app) { const endpoint = '/extra'; const mounted = app; const alias = mounted;`;
+  for (const call of ['alias.post(endpoint, apply)', 'const post = alias.post.bind(alias); post(endpoint, apply)']) {
+    assert.match(inspect(`${text}\n${extra} ${call}; }`).join(), /unreviewed/);
+  }
 });
 
 test('Hosts retry checks admin before entry and again on the same saved connection', () => {
@@ -80,11 +95,27 @@ test('gateway rules reject both weakened predicates and a new early forward even
   const inspect = code => gatewayPolicy(source(code, file));
   assert.deepEqual(inspect(text), []);
   for (const code of [
+    text.replace("method: 'GET',", "method: 'POST',"),
     text.replace('if (isPluginRoutePath(', 'if (false && isPluginRoutePath('),
     text.replace("normalizedDecoded[1] !== 'api'", 'false'),
     text.replace('return /^plugins', 'return /^other'),
     text.replace('if (isCockpitAssetPath', 'if (request.method === "POST") return forwardOverLoopback(request, 42, target.upstreamPath, {}); if (isCockpitAssetPath'),
   ]) assert.match(inspect(code).join(), /gateway/);
+});
+
+test('only the two connected read adapters can use the GET helper, with three reviewed targets', () => {
+  const inspect = (name, change = code => code) => {
+    const file = `features/hosts/${name}.ts`;
+    return connectedReads(source(change(production(file)), file));
+  };
+  for (const name of ['runs-index', 'runs-search', 'routes']) assert.deepEqual(inspect(name), []);
+  assert.match(inspect('runs-index', code => code.replace("'/api/v1/workspace/runs-index'", "'/api/v1/plugins'")).join(), /gateway/);
+  assert.match(inspect('runs-search', code => code.replaceAll('/api/v1/workspace/runs-search?', '/api/v1/plugins?')).join(), /gateway/);
+  assert.match(inspect('runs-search', code => code.replace('const settled =', `fetchHost(1, '/api/v1/plugins'); const settled =`)).join(), /gateway/);
+  for (const extra of ['forwardToConnectedHost(123, path)', 'const f = forwardToConnectedHost; f(123, path)',
+    'import { forwardToConnectedHost as read } from "./gateway.ts"; read(123, path)']) {
+    assert.match(inspect('routes', code => `${code}\n${extra}`).join(), /gateway/);
+  }
 });
 
 test('task and writer sites are independent and count extra calls in a known file', () => {
@@ -112,6 +143,23 @@ test('an extra task start fails even in the reviewed startRun function', () => {
   const start = 'const run = this.context.store.createRun';
   assert.throws(() => inspect(text.replace(start, `this.context.store.createRun(input); ${start}`)), /unreviewed admission site: task/);
   assert.throws(() => inspect(`${text}\nconst { startRun: begin } = manager; begin(input);`), /unreviewed admission site: task/);
+});
+
+test('aliases of starts, writers and manifest destinations remain visible to the admission comparison', () => {
+  const task = 'workflows/run/run-control.ts';
+  const writer = 'plugin/installer.ts';
+  for (const call of ['const begin = manager.startRun.bind(manager); begin(input)',
+    'const {startRun: start} = manager; const invoke = start.bind(manager); invoke(input)',
+    'const begin = manager.startRun; const again = begin; again(input)']) {
+    assert.throws(() => reviewFile('task', task, `${production(task)}\nfunction extra(){ ${call} }`), /unreviewed admission site: task/);
+  }
+  for (const call of ['const {pluginsManifest: dest} = home; writeFileSync(dest, data)',
+    'const {installedPlugins: dir} = home; const target = join(dir, id); rmSync(target)',
+    'const save = writeFileSync.bind(null, home.pluginsManifest); save(data)',
+    'const save = store.writeJson.bind(store); save(home.pluginsManifest, next)',
+    'const install = installer.installPlugin.bind(installer); install(input)']) {
+    assert.throws(() => reviewFile('package', writer, `${production(writer)}\nfunction extra(){ ${call} }`), /unreviewed admission site: package/);
+  }
 });
 
 test('a second manifest write and an out-of-lock activation each fail independently', () => {

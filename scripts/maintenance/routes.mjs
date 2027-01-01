@@ -1,7 +1,7 @@
-import { gatewayPolicy } from './gateway.mjs';
+import { connectedReads, gatewayPolicy, readAdapters } from './gateway.mjs';
 import { surface } from './policy.mjs';
 import { plugins, registersRoute } from './plugins.mjs';
-import { compare, matches, name, parseSource, property, same } from './source.mjs';
+import { compare, matches, name, parseSource, property, resolveAlias, same } from './source.mjs';
 
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'all', 'on', 'use', 'route', 'mount', 'head', 'options', 'basePath']);
 function rootOf(node) {
@@ -15,9 +15,9 @@ function isRoute(source, node) {
   const root = rootOf(node);
   const base = name(root?.callee) ?? name(root);
   if (['Hono', 'createWorkspaceRoutes', 'createProjectRoutes', 'app', 'routed', 'v1', 'workspaceV1'].includes(base)) return true;
-  const binding = source.bindings.get(base);
-  if (binding && name(rootOf(binding)?.callee) === 'Hono') return true;
-  const path = node.arguments[0]?.value;
+  const binding = rootOf(resolveAlias(source, root));
+  if (['app', 'routed', 'v1', 'workspaceV1'].includes(name(binding)) || name(binding?.callee) === 'Hono') return true;
+  const path = resolveAlias(source, node.arguments[0])?.value;
   return typeof path === 'string' && path.startsWith('/') && node.arguments.length > 1;
 }
 
@@ -33,9 +33,12 @@ function literal(source, node, seen = new Set()) {
 export function registrations(source) {
   const entries = [];
   for (const { node, owner, parents } of source.calls) {
-    if (!isRoute(source, node)) continue;
-    const [path, ...handlers] = node.arguments;
-    const method = name(node.callee)?.toUpperCase();
+    const bound = [];
+    const callee = resolveAlias(source, node.callee, bound);
+    const args = [...bound, ...node.arguments];
+    if (!isRoute(source, { ...node, callee, arguments: args })) continue;
+    const [path, ...handlers] = args;
+    const method = name(callee)?.toUpperCase();
     if (!method) throw new Error(`${source.file}: unresolved route method`);
     const root = rootOf(node);
     const binding = parents.findLast(p => p.type === 'VariableDeclarator')?.id.name;
@@ -131,7 +134,7 @@ export function routePolicy(source, entries) {
   const expected = surface[file] ?? {};
   const errors = compare(Object.keys(groups), Object.keys(expected), `${file} router`);
   if (entries.length) {
-    for (const ref of source.references) {
+    for (const ref of source.references.keys()) {
       if (/^(?:\w*Channel|channel|HSQ_ENABLE_DEV_CHANNEL|(?:select|apply|change|set)Version|(?:update|restart)Server)$/.test(ref)) {
         errors.push(`${file}: unreviewed channel or maintenance operation: ${ref}`);
       }
@@ -154,14 +157,14 @@ export function routes(sources) {
   let count = 0;
   for (const source of sources) {
     const entries = registrations(source);
-    errors.push(...routePolicy(source, entries));
+    errors.push(...routePolicy(source, entries), ...connectedReads(source));
     if (source.file === 'features/hosts/routes.ts') errors.push(...hostPolicy(source, entries));
     if (source.file === 'features/hosts/gateway.ts') errors.push(...gatewayPolicy(source));
     if (entries.length || source.file.startsWith('features/') || source.file.startsWith('plugins/') ||
       source.calls.some(({node}) => registersRoute(source, node))) files.set(source.file, source);
     count += entries.length;
   }
-  for (const file of [...Object.keys(surface), 'features/hosts/gateway.ts']) if (!files.has(file)) errors.push(`missing ${file}`);
+  for (const file of [...Object.keys(surface), ...readAdapters, 'features/hosts/gateway.ts']) if (!files.has(file)) errors.push(`missing ${file}`);
   if (errors.length) throw new Error(errors.join('\n'));
   errors.push(...packagePolicy(files.get('server/server.ts'), files.get('server/plugin-marketplace-routes.ts')));
   if (errors.length) throw new Error(errors.join('\n'));
