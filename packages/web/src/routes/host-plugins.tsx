@@ -9,11 +9,13 @@ import { productCommand } from '@/lib/product-name'
 import { PackageTabs } from './settings/plugins/plugins-section'
 import type { PluginsTab } from './settings/plugins/plugins-tab'
 
+// Only a cache namespace, never a credential. Hosts can also run on an HTTP origin.
+let nextPanel = 0
 export const packageName = (host: HostSummary) => `${host.label} (${host.id})`
 
 /** One panel lifetime pins one process. A failed read cannot silently switch it to another. */
 export function HostPlugins({ host, version }: { host: HostSummary; version: string | undefined }) {
-  const [session] = useState(() => crypto.randomUUID())
+  const [session] = useState(() => String(++nextPanel))
   const [tab, showTab] = useState<PluginsTab>('installed')
   const [notice, setNotice] = useState('')
   const [epoch, setEpoch] = useState(0)
@@ -46,7 +48,7 @@ export function HostPlugins({ host, version }: { host: HostSummary; version: str
         <Button size="sm" variant="outline" onClick={refresh}>Check again</Button>
       </div> : !target ? <p role="status">Checking access to {name}…</p> : (
         <PackageContext.Provider key={`${epoch}:${target.settingsAdmin}`} value={{ host, name, version, generation: target.generation,
-          key: [...scope, target.generation, String(epoch), String(target.settingsAdmin)], refresh, refused }}>
+          key: [...scope, target.generation, String(epoch), String(target.settingsAdmin)], refresh, refused, submitted: () => setNotice('') }}>
           {target.settingsAdmin ? <p role="note">Plugins run with all of Squawk’s file access and agent logins on {name}.</p> : (
             <p role="note">Read only. To allow changes on {name}, run <code>{productCommand()} remote-settings enable --port {target.port}</code> on that server.</p>
           )}

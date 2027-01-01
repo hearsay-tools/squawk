@@ -12,6 +12,7 @@ export interface PackageTarget {
   generation: string
   key: readonly string[]
   refresh: () => void
+  submitted: () => void
   refused: (error: Error) => void
 }
 export const PackageContext = createContext<PackageTarget | null>(null)

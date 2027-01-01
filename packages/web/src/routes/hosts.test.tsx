@@ -1,3 +1,4 @@
+// real-clock: operation timestamps are payloads; the assertions do not depend on their age.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -229,6 +230,7 @@ it('reads packages only for the open host and uses the verified listener when re
   try {
     const button = screen.getByRole('button', { name: 'Plugins on Lab (lab)' })
     expect(send).not.toHaveBeenCalled()
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => { throw new Error('insecure context') })
     fireEvent.click(button)
     await screen.findByText(/remote-settings enable --port 4567/)
     expect(screen.queryByRole('button', { name: 'Remove notes' })).toBeNull()
@@ -283,6 +285,18 @@ it('reads back the same host after a lost removal reply without replaying the ch
     expect(posts).toHaveLength(1)
     expect(JSON.parse(String(posts[0]![1]?.body))).toEqual({ revision: connected.revision, generation, connectionId, request: { action: 'remove', id: 'notes', expectEntry: digestOf('b') } })
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    const running = { state: 'running', id: generation, startedAt: '2026-12-30T00:00:00.000Z', request: { action: 'remove', id: 'notes', expectEntry: digestOf('b') } }
+    const finished = { ...running, state: 'succeeded', endedAt: '2026-12-30T00:00:01.000Z', result: { kind: 'removed', id: 'notes' } }
+    send.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') return Response.json(running, { status: 202 })
+      return url.includes('operations/current') ? Response.json(finished) : installed(true)
+    })
+    const retry = await screen.findByRole('button', { name: 'Remove notes' })
+    await waitFor(() => expect(retry.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(retry)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
+    await screen.findByText(/Restart Lab \(lab\) and any other servers/)
+    expect(screen.queryByText(/Outcome unknown/)).toBeNull()
   } finally { restore() }
 })
 
@@ -317,15 +331,16 @@ it('ignores a late response from a closed host even if the labels match', async 
   await screen.findByText('Lab')
   list.mockResolvedValue({ hosts: [connected, { ...connected, id: 'other', connectionId: generation }], sshSuggestions: [] })
   await act(() => queryClient.invalidateQueries())
-  const late = Promise.withResolvers<Response>()
-  const send = vi.fn(async (url: string) => url.includes('/lab/') ? late.promise : installed(false))
+  let release!: (response: Response) => void
+  const late = new Promise<Response>(resolve => { release = resolve })
+  const send = vi.fn(async (url: string) => url.includes('/lab/') ? late : installed(false))
   const restore = setApiTransport(send)
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (lab)' }))
     await screen.findByText('Checking access to Lab (lab)…')
     fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (other)' }))
     await screen.findByText(/allow changes on Lab \(other\)/)
-    await act(async () => { late.resolve(installed(true)); await late.promise })
+    await act(async () => { release(installed(true)); await late })
     expect(screen.queryByRole('button', { name: 'Remove notes' })).toBeNull()
     expect(send.mock.calls).toHaveLength(2)
   } finally { restore() }

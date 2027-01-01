@@ -77,6 +77,7 @@ export function usePluginChanges(admin: boolean | undefined, refreshAdmin: () =>
     request: (request: PluginOperationRequest) => {
       if (start.isPending || submitting.current || !active.current) return
       submitting.current = true
+      target?.submitted()
       apply({ type: 'requested', request })
       start.mutate(request)
     },
