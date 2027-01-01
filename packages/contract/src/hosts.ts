@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { packageRequestSchema, packageTargetSchema, pluginsInstalledResponseSchema } from './plugin-management.ts';
 import { MARKETPLACE_QUERY_MAX } from './plugin-marketplace.ts';
-export { packageTargetSchema, pluginOperationSchema, pluginsInstalledResponseSchema } from './plugin-management.ts';
+export { packageTargetSchema, parsePluginInstallSource, pluginIdSchema, pluginOperationSchema, pluginsInstalledResponseSchema } from './plugin-management.ts';
 export { pluginMarketplaceResponseSchema } from './plugin-marketplace.ts';
 import { projectSignalSchema } from './project-signal.ts';
 import { projectListEntrySchema } from './projects.ts';

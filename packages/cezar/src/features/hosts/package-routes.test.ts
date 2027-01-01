@@ -112,6 +112,46 @@ describe('direct host packages', () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it('allows only public package links and matching install commands in read-only discovery', async () => {
+    const { live, app, send, bound } = fixture();
+    live.allowed = false;
+    const source = { state: 'ok', syncedAt: null, refreshing: false, retryAt: null };
+    const entry = {
+      name: 'notes', id: 'npm:notes', description: null, version: null, tier: 'third-party', format: 'npm', compatible: true,
+      squawkEngine: '*', deprecated: null, npm: { name: 'notes', url: 'https://www.npmjs.com/package/notes', integrity: null }, github: null,
+      installSource: 'notes', installCommand: 'hsq plugins install notes',
+    };
+    const browse = async (item: unknown) => {
+      const target = { generation: live.generation, settingsAdmin: false, port: live.port };
+      send.mockResolvedValueOnce(Response.json({ entries: [item], sources: { npm: source, github: source } }, {
+        headers: { 'x-hsq-package-target': JSON.stringify(target) },
+      }));
+      return app.request(`${path}marketplace?${new URLSearchParams({ ...bound, q: 'a&b', refresh: '1' })}`);
+    };
+    expect((await browse(entry)).status).toBe(200);
+    expect(send.mock.calls[0]![0].url).toBe('http://127.0.0.1:12345/api/v1/plugins/marketplace?q=a%26b&refresh=1');
+    for (const invalid of [
+      { ...entry, npm: { ...entry.npm, url: 'https://private.example/notes' } },
+      { ...entry, github: { fullName: 'org/notes', stars: 0, url: 'file:///private' } },
+      { ...entry, installSource: 'file:private' }, { ...entry, installCommand: 'hsq plugins install other' },
+    ]) expect((await browse(invalid)).status).toBe(502);
+  });
+
+  it('refuses before dispatch if the probe fails and treats a partial start reply as unknown', async () => {
+    const { send, submit, start } = fixture();
+    send.mockRejectedValueOnce(new Error('unavailable'));
+    expect((await submit()).status).toBe(409);
+    expect(start).not.toHaveBeenCalled();
+    const dispatch = send.getMockImplementation()!;
+    send.mockImplementation(async request => {
+      const answer = await dispatch(request);
+      if (request.method !== 'POST') return answer;
+      return new Response('{', { status: 202, headers: answer.headers });
+    });
+    expect((await submit()).status).toBe(502);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects unsupported, redirected or malformed answers without relaying private response fields', async () => {
     const { app, send, query } = fixture();
     for (const response of [Response.json({ plugins: [] }), Response.redirect('https://example.com'), new Response('{')]) {

@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { createWorkspaceRoutes, jsonZodValidator, paramZodValidator, queryZodValidator, type RouteContext } from '@hearsay-tools/squawk/plugin/feature';
 import {
   hostMarketplaceQuerySchema, hostPackageBindingSchema, hostPackagesQuerySchema, hostPackageStartSchema,
-  hostRouteParamsSchema, packageTargetSchema, pluginMarketplaceResponseSchema, pluginOperationSchema,
+  hostRouteParamsSchema, packageTargetSchema, parsePluginInstallSource, pluginIdSchema, pluginMarketplaceResponseSchema, pluginOperationSchema,
   pluginsInstalledResponseSchema, type HostMarketplaceQuery, type HostPackagesQuery, type HostPackageStart,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
+import { productIdentity } from '../../home/identity.ts';
 import { readResponseTextBounded, resolveConnectedHostTunnel } from './admission.ts';
 import { isGatewayUpgradeRequest } from './gateway.ts';
 import { getHostById, hostRevision } from './registry.ts';
@@ -74,8 +75,10 @@ async function exchange(c: RouteContext, deps: HostsRouteDeps, call: Call) {
   if (call.path === 'operations') {
     // Verify the live grant and peer before sending the reviewed request, even on a reused port.
     const probe = { path: 'installed', binding: call.binding } as const;
-    const proof = await readReply(await send(packageRequest(first, probe, signal)), probe, first);
-    if (!proof?.target.settingsAdmin || !pluginsInstalledResponseSchema.safeParse(proof.data).success || !sameConnection(first, check())) return;
+    try {
+      const proof = await readReply(await send(packageRequest(first, probe, signal)), probe, first);
+      if (!proof?.target.settingsAdmin || !pluginsInstalledResponseSchema.safeParse(proof.data).success || !sameConnection(first, check())) return;
+    } catch { return; } // No POST has left this server yet.
   }
   const response = await send(packageRequest(first, call, signal));
   const reply = await readReply(response, call, first);
@@ -90,6 +93,20 @@ async function exchange(c: RouteContext, deps: HostsRouteDeps, call: Call) {
 
 function publicSource(source: { kind: string; url?: string | null; path?: string | undefined } | null) {
   return !source || (source.path === undefined && (!source.url || /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(source.url)));
+}
+
+/** The main cockpit must not offer a remote-supplied link or shell command on the strength of its shape alone. */
+function publicListing({ npm, github, installSource, installCommand }: ReturnType<typeof pluginMarketplaceResponseSchema.parse>['entries'][number]) {
+  if (npm) {
+    const parsed = parsePluginInstallSource(npm.name);
+    if (parsed?.kind !== 'npm' || parsed.name !== npm.name || npm.url !== `https://www.npmjs.com/package/${npm.name}`) return false;
+  }
+  if (github && (github.url !== `https://github.com/${github.fullName}` || github.fullName.includes('#') || !parsePluginInstallSource(github.url))) return false;
+  if (!installSource || !installCommand) return installSource === null && installCommand === null;
+  if (installSource !== (npm?.name ?? github?.url)) return false;
+  const command = `${productIdentity().command} plugins install ${installSource}`;
+  const named = `${command} --name `;
+  return installCommand === command || (installCommand.startsWith(named) && pluginIdSchema.safeParse(installCommand.slice(named.length)).success);
 }
 
 function publicOperation(data: unknown) {
@@ -127,7 +144,9 @@ export function createPackageRoutes(deps: HostsRouteDeps) {
       try {
         const reply = await exchange(c, deps, { path: 'marketplace', binding: c.req.valid('query') });
         if (!reply) return c.json(CHANGED, 409);
-        return c.json(pluginMarketplaceResponseSchema.parse(reply.data), 200);
+        const listing = pluginMarketplaceResponseSchema.parse(reply.data);
+        if (!listing.entries.every(publicListing)) return c.json(UNKNOWN, 502);
+        return c.json(listing, 200);
       } catch { return c.json(UNKNOWN, 502); }
     })
     .get(`${ROOT}/operations/current`, paramZodValidator(hostRouteParamsSchema), queryZodValidator(hostPackageBindingSchema), async c => {
