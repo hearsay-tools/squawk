@@ -756,7 +756,7 @@ describe('project switch wiring', () => {
     })
     renderShell('/p/cezar/')
 
-    await waitFor(() => expect(bar().getByRole('button', { name: `Build Box ${label}` })).toBeTruthy())
+    await waitFor(() => expect(bar().getByRole('link', { name: `Build Box ${label}` }).getAttribute('href')).toBe('/hosts#host-remote-b'))
   })
 
   it('opens only the project the user chooses', async () => {
