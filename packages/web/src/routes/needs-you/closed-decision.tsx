@@ -1,4 +1,5 @@
 import { DecisionDiamond, DecisionTime } from '@/components/decision-frame'
+import { HostTag } from '@/components/host-tag'
 import { CodedLines } from '@/components/coded-lines'
 import { buttonVariants } from '@/components/ui/button'
 import { cardKindLabel } from '@/lib/supervisor-cards'
@@ -6,7 +7,7 @@ import { runTitle } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 import { CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { CardQuickAction, type CardDecisionProps } from './card-decision'
-import type { Decision } from './decision-list'
+import type { Decision } from './tower-decisions'
 
 export function ClosedDecision({ item, workspace, open, cardProps }: {
   item: Decision
@@ -16,8 +17,9 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
 }) {
   const { group, row } = item
   const failed = row.kind === 'failed'
-  const quick = row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
-  const label = row.kind === 'permission' || row.kind === 'review' ? 'Review' : 'Open'
+  const away = item.host?.phase === 'away'
+  const quick = !away && row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
+  const label = !away && (row.kind === 'permission' || row.kind === 'review') ? 'Review' : 'Open'
   return (
     <div className="group relative flex min-w-0 items-center gap-x-2 max-md:flex-wrap rounded-xl border border-border pe-3 pointer-hover:border-accent-strong/50">
       <button type="button" aria-expanded={false} onClick={open} data-action="open-decision"
@@ -26,7 +28,10 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
         <CodedLines code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} className="gap-y-1"
           title={<span data-slot="needs-you-headline" className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{runTitle(group.run)}</span>}
           facts={<span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            {workspace ? <span data-slot="decision-project" className="max-w-full wrap-anywhere max-md:basis-full">{item.projectName}</span> : null}
+            {workspace ? <span data-slot="decision-project" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 wrap-anywhere max-md:basis-full">
+              {item.projectName}
+              {item.host ? <HostTag label={item.host.label} host={item.host} /> : null}
+            </span> : null}
             <span className="flex min-w-0 grow basis-[22rem] items-center gap-x-1">
               <span data-slot="decision-kind" className="max-w-full shrink-0 wrap-anywhere">{cardKindLabel(row.kind)}</span>
               {row.card ? <span className="min-w-0 truncate">· {row.title}</span> : null}

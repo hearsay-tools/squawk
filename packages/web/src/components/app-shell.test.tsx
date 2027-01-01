@@ -56,7 +56,7 @@ function MountedStationHeading({ station }: { station: 'needs-you' | 'working' |
 
 describe('AppShell', () => {
   it.each([
-    ['needs-you', 'needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
+    ['needs-you', 'needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', task: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', task: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
     ['working', 'working', { counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }, '3 tasks in flight'],
     ['finished', 'finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }, '2 unread results'],
     ['finished failed', 'finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }, '1 failed result to read'],
@@ -87,7 +87,7 @@ describe('AppShell', () => {
   })
 
   it.each([
-    ['needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
+    ['needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', task: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', task: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
     ['working', { counts: { needsYou: 0, inMotion: 4, failedUnread: 0, finishedUnread: 0 } }, '4 tasks in flight'],
     ['finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }, '1 failed result to read'],
   ] as const)('matches counts on All projects for %s', (station, data, heading) => {
@@ -102,7 +102,7 @@ describe('AppShell', () => {
     [
       'known decision from a readable project',
       false,
-      { counts: { needsYou: 1, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] },
+      { counts: { needsYou: 1, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', task: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] },
       '1 decision needs you',
     ],
     ['no known decision from a readable project', false, { counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [] }, 'Tower is not complete'],

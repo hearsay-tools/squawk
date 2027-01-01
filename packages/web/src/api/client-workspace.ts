@@ -61,6 +61,7 @@ async function unwrapHealth(
 
 /** Version, update check, repo/branch, and the tool probes behind the Tools menu. */
 export async function getHealth(opts?: ReadOptions): Promise<HealthResponse> {
+  if (opts?.hostId !== undefined) return getHostHealth(opts.hostId, opts)
   return unwrapHealth(await cez.api.v1.health.$get({}, init(opts)), '/health')
 }
 
@@ -80,7 +81,7 @@ export async function getProviderStatus(
 ): Promise<ProviderStatusResponse> {
   return parseProviderStatusResponse(
     await unwrap(
-      await cez.api.v1.providers.status.$get(
+      await clientForHost(opts?.hostId).api.v1.providers.status.$get(
         { query: refresh ? { refresh: '1' } : {} },
         init(opts),
       ),
@@ -96,7 +97,7 @@ export async function getProviderStatus(
  *  server's handler, and `ProjectsResponse` here is an assertion that the inferred type still
  *  matches the DTO rather than the source of it. */
 export async function getProjects(opts?: ReadOptions): Promise<ProjectsResponse> {
-  return unwrap(await cez.api.v1.projects.$get({}, init(opts)), '/projects')
+  return unwrap(await clientForHost(opts?.hostId).api.v1.projects.$get({}, init(opts)), '/projects')
 }
 
 /** One directory listing for the folder picker (`GET /api/fs/browse`, step 4.1). `path`
@@ -344,7 +345,7 @@ export async function getWorkspaceConfig(opts?: ReadOptions): Promise<WorkspaceC
  */
 export async function getAgentProfiles(opts?: ReadOptions): Promise<AgentProfilesResponse> {
   const answer = await unwrap(
-    await cez.api.v1.workspace['agent-profiles'].$get({}, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.workspace['agent-profiles'].$get({}, init(opts)),
     '/workspace/agent-profiles',
   )
   return {
@@ -374,7 +375,7 @@ export async function getAgentAccountStatus(
   opts?: ReadOptions & { refresh?: boolean },
 ): Promise<AgentAccountStatusResponse> {
   return unwrap(
-    await cez.api.v1.workspace['agent-profiles'][':id'].status.$get(
+    await clientForHost(opts?.hostId).api.v1.workspace['agent-profiles'][':id'].status.$get(
       {
         param: { id: encodeURIComponent(routeId) },
         query: opts?.refresh ? { refresh: '1' } : {},

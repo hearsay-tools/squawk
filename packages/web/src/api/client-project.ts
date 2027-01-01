@@ -57,7 +57,7 @@ import {
 
 export async function getUiState(opts?: ReadOptions, scope = queryScope()): Promise<UiState> {
   return unwrap(
-    await cez.api.v1.p[':projectId']['ui-state'].$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId']['ui-state'].$get(
       { param: { projectId: scope } },
       init(opts),
     ),
@@ -66,9 +66,9 @@ export async function getUiState(opts?: ReadOptions, scope = queryScope()): Prom
 }
 
 /** Merges server-side (the stored object spread under the patch) and answers the merged state. */
-export async function putUiState(patch: UiState, scope = queryScope()): Promise<UiState> {
+export async function putUiState(patch: UiState, scope = queryScope(), hostId?: string): Promise<UiState> {
   return unwrap(
-    await cez.api.v1.p[':projectId']['ui-state'].$put({
+    await clientForHost(hostId).api.v1.p[':projectId']['ui-state'].$put({
       param: { projectId: scope },
       json: patch,
     }),
@@ -92,7 +92,7 @@ export async function getRunnerSkills(
   opts?: ReadOptions & { refresh?: boolean },
 ): Promise<RunnerSkillList> {
   return unwrap(
-    await cez.api.v1.p[':projectId']['runner-skills'].$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId']['runner-skills'].$get(
       { param: { projectId: opts?.projectId ?? queryScope() }, query: {
         runner, ...(account ? { account } : {}), ...(opts?.refresh ? { refresh: '1' as const } : {}),
       } },
@@ -108,7 +108,7 @@ export async function getRepo(
   projectId?: string,
 ): Promise<RepoResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].repo.$get({ param: { projectId: projectId ?? queryScope() } }, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].repo.$get({ param: { projectId: projectId ?? queryScope() } }, init(opts)),
     '/repo',
   )
 }
@@ -203,7 +203,7 @@ export async function createRepoBranch(
  *  ApiError with the reason) when the server runs outside a git repository. */
 export async function getRepoChanges(opts?: ReadOptions): Promise<ChangesPayload> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].repo.changes.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].repo.changes.$get(
       { param: { projectId: opts?.projectId ?? queryScope() } },
       init(opts),
     ),
@@ -245,7 +245,7 @@ export async function getRepoCommitFile(sha: string, path: string, opts?: ReadOp
 /** The Settings → Agent defaults knobs in one read (`GET /api/config`, additive R6 route). */
 export async function getConfig(opts?: ReadOptions): Promise<ConfigResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].config.$get({ param: { projectId: opts?.projectId ?? queryScope() } }, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].config.$get({ param: { projectId: opts?.projectId ?? queryScope() } }, init(opts)),
     '/config',
   )
 }

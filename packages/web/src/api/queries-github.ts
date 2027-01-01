@@ -7,7 +7,7 @@ import type { GithubChecksData, GithubData, GithubRefStatusData } from '@open-me
 import { isCockpitE2e } from '@/lib/e2e-mode'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { subscribeLiveRead, useLiveRead } from './live-reads'
-import { useProjectScope } from './project-scope-context'
+import { useHostScope, useProjectScope } from './project-scope-context'
 import {
   refStatusKey,
   useReferenceLookup,
@@ -21,7 +21,7 @@ import {
   reconcileGithubHead,
   type GithubPageParam,
 } from './github-pages'
-import { queryKeys } from './query-keys'
+import { hostScopedKey, queryKeys } from './query-keys'
 import { useHealth } from './queries-workspace'
 import {
   ApiError,
@@ -375,9 +375,10 @@ export function useGithubPrChanges(number: number | undefined) {
 
 /** The live facts of a merge card. A read after an invalidation bypasses the server's cache. */
 export function useGithubPrFacts(number: number | undefined, projectId?: string | undefined) {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: queryKeys.githubPrFacts(number ?? 0, projectId),
-    queryFn: ({ signal, client, queryKey }) => getGithubPrFacts(number!, { projectId, refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
+    queryKey: hostScopedKey(hostId, queryKeys.githubPrFacts(number ?? 0, projectId)),
+    queryFn: ({ signal, client, queryKey }) => getGithubPrFacts(number!, { projectId, refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal, hostId }),
     enabled: number !== undefined,
     staleTime: 20_000,
     refetchInterval: githubPoll,

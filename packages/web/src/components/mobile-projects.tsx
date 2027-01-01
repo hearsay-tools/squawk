@@ -21,6 +21,9 @@ export type MobileProjectNav = {
   workerParents?: ReadonlyMap<string, number | null> | undefined
   /** The projects whose tasks the server could not read: their counts are unknown, not zero. */
   unread?: readonly string[] | undefined
+  /** How many tasks are behind the decisions of Tower on All projects, with those of the other hosts.
+   *  Undefined without a saved host: the sum of `signals` is then the same. */
+  towerTasks?: number | undefined
   /** Saved remote hosts from the main server, when any exist. */
   hostsData?: HostsData | undefined
 }

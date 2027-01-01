@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { Link } from 'react-router'
+import { HostLink } from '@/lib/project-router'
 
 import { useArtifactMetadata } from '@/api/queries'
 import { ArrowUpRightIcon } from '@/components/design-icons'
@@ -65,7 +65,7 @@ function ReportCard({ reference, messageKey }: { reference: ReportReference; mes
   const context = useContext(TaskFileContext)
   const metadata = useArtifactMetadata(runId, artifactId)
   // The link carries the title the card shows, so the notice for a deleted report can name it.
-  if (metadata.isError) return <Link id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={reportTabHref(reference)} state={reportLinkState(label)}>{label}</Link>
+  if (metadata.isError) return <HostLink id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={reportTabHref(reference)} state={reportLinkState(label)}>{label}</HostLink>
   const artifact = metadata.data?.artifact
   if (artifact && !isHtmlPath(artifact.name)) return null
   const title = artifact ? reportTitle(artifact) : label
@@ -74,11 +74,11 @@ function ReportCard({ reference, messageKey }: { reference: ReportReference; mes
   return <section data-slot="report-card" data-artifact-id={artifactId} data-report-run-id={runId} aria-busy={metadata.isPending} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 text-foreground">
     <h3 className="break-words text-sm font-medium">{title}</h3>
     <p className="text-xs text-soft-foreground">HTML report</p>
-    <Link id={reportButtonId(messageKey, artifactId)} to={reportTabHref(reference)} state={reportLinkState(title)}
+    <HostLink id={reportButtonId(messageKey, artifactId)} to={reportTabHref(reference)} state={reportLinkState(title)}
       aria-label={elsewhere ? 'Read report in its task' : undefined}
       className={`inline-flex min-h-tap min-w-tap items-center gap-1 self-start rounded-md border border-border px-3 text-sm active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${metadata.isPending ? 'text-soft-foreground' : 'text-accent-text'}`}>
       Read report
       {elsewhere ? <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0" /> : null}
-    </Link>
+    </HostLink>
   </section>
 }

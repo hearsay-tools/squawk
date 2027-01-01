@@ -67,13 +67,13 @@ function AttachmentBody({ attachment, projectId }: { attachment: CardAttachment;
 /** The published artifact behind an attachment. `gone`: the server answered that it holds no such
  *  file; `unread`: the read failed, so the file can still exist. */
 function useAttachedArtifact(artifact: CardArtifactRef, cardProjectId: string | undefined) {
-  const scope = useProjectScope().projectId
+  const { projectId: scope, hostId } = useProjectScope()
   const projectId = cardProjectId ?? scope ?? undefined
   const metadata = useArtifactMetadata(artifact.runId, artifact.artifactId, projectId)
   const gone = metadata.error instanceof ApiError && metadata.error.status === 404
   const href = `${projectId ? `/p/${encodeURIComponent(projectId)}` : ''}/tasks/${artifact.runId}/report?artifact=${artifact.artifactId}`
   return {
-    projectId, href,
+    projectId, hostId, href,
     state: metadata.isSuccess ? 'ready' as const : gone ? 'gone' as const : metadata.isError ? 'unread' as const : 'pending' as const,
     retry: () => void metadata.refetch(),
   }
@@ -111,7 +111,7 @@ function ImageAttachment({ artifact, alt, projectId }: { artifact: CardArtifactR
     <figure className="flex min-w-0 flex-col items-start gap-1">
       {file.state === 'pending' ? <Skeleton className="h-40 w-full max-w-sm" /> : (
         <ZoomableImage
-          src={artifactUrl(artifact.runId, artifact.artifactId, 'image', file.projectId)}
+          src={artifactUrl(artifact.runId, artifact.artifactId, 'image', file.projectId, file.hostId)}
           alt={alt}
           onError={() => { setFailed(true); file.retry() }}
           className="max-h-80 max-w-full rounded-lg border border-border object-contain"

@@ -53,7 +53,8 @@ function stationTitle(station: StationId, context: StationPageContextValue): Rea
 
 function needsYouTitle(count: number | undefined, context: StationPageContextValue): string {
   if (context.incomplete && (count === undefined || count === 0)) return 'Tower is not complete'
-  if (count === undefined) return STATION_NAMES['needs-you'].plain
+  // A host that has not answered can still have a decision.
+  if (count === undefined || (count === 0 && context.data?.hosts?.pending)) return STATION_NAMES['needs-you'].plain
   return count === 0 ? 'No action needed' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
 }
 
@@ -97,6 +98,7 @@ function towerSubtitle(context: StationPageContextValue, now: number): ReactNode
     if (age) return count === 1 ? `It waits ${shortAge(age, now)}.` : `The oldest waits ${shortAge(age, now)}.`
     return undefined
   }
+  if (context.data?.hosts?.pending) return undefined
   return 'We’ll notify you when a task needs your attention.'
 }
 

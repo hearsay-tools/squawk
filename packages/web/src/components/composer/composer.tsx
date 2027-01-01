@@ -18,7 +18,8 @@ import {
 import { runAddress } from '@/api/run-address'
 import { ensureSquawkCode, putUiState } from '@/api/client'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
-import { useQueryScope } from '@/api/project-scope-context'
+import { useHostScope, useQueryScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { useRunnerSkills, useUiState } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { toast } from '@/components/ui/toaster'
@@ -465,6 +466,7 @@ export function Composer(props: ComposerProps) {
   const skills = useRunnerSkills(skillRunner, skillAccount, autocompleteSkills && skillsWanted)
   const uiState = useUiState()
   const projectId = useQueryScope()
+  const hostId = useHostScope()
   const queryClient = useQueryClient()
   const projectIdRef = useRef(projectId)
   projectIdRef.current = projectId
@@ -531,7 +533,7 @@ export function Composer(props: ComposerProps) {
     const request = ++selection.current
     let insert = candidate.insert
     if (candidate.task?.archived && !insert) {
-      const address = runAddress(candidate.task.id, { projectId })
+      const address = runAddress(candidate.task.id, { projectId, hostId })
       const draft = element.value
       try {
         insert = await ensureSquawkCode(address)
@@ -548,8 +550,8 @@ export function Composer(props: ComposerProps) {
     // so bumping off an unresolved/errored ui-state query would send a one-entry map and wipe
     // every accumulated count. Fire-and-forget; a lost bump costs one count, nothing more.
     if (trigger.trigger === '/' && uiState.data !== undefined) {
-      putUiState({ skillUsage: bumpSkillUsage(uiState.data.skillUsage, candidate.insert) }, projectId)
-        .then(() => queryClient.invalidateQueries({ queryKey: [projectId, 'ui-state'] }))
+      putUiState({ skillUsage: bumpSkillUsage(uiState.data.skillUsage, candidate.insert) }, projectId, hostId)
+        .then(() => queryClient.invalidateQueries({ queryKey: hostScopedKey(hostId, [projectId, 'ui-state']) }))
         .catch(() => {})
     }
     setText(next.text)

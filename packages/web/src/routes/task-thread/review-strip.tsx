@@ -1,6 +1,6 @@
 import { useDecisionMutation, useMutationErrorToast } from '@/lib/decision-write'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
-import { runAddress } from '@/api/run-address'
+import { runAddress, type RunAddress } from '@/api/run-address'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerUpLeftIcon, ExternalLinkIcon, EyeIcon } from 'lucide-react'
 import { CheckIcon, CopyIcon, GitPullRequestIcon } from '@/components/design-icons'
@@ -10,16 +10,17 @@ import { observedResult } from '@open-mercato/cezar-api-client/contract/run-pred
 import { ApiError, continueRun, createRunPr } from '@/api/client'
 import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
+import { useHostScope } from '@/api/project-scope-context'
 import { queryKeys, useProjectForge } from '@/api/queries'
+import { remoteWrite } from '@/api/query-keys'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { DiffStat } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
-import { Link as RouterLink } from 'react-router'
 import { draftPrForgeReason } from '@/lib/git-actions'
 import { prNumber } from '@/lib/tasks-table'
-import { Link, useActiveProjectId } from '@/lib/project-router'
+import { HostLink, Link, useActiveProjectId } from '@/lib/project-router'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
@@ -92,7 +93,6 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   const mutate = useDecisionMutation()
   const reportError = useMutationErrorToast()
   const writer = useRunCacheWriter()
-  const queryClient = useQueryClient()
   const notesRef = useRef<HTMLTextAreaElement>(null)
   // The notes box stays folded until Send back asks for it: one empty text box (the composer)
   // on screen, not two competing ones. The open box and its notes outlive this panel, which
@@ -114,22 +114,25 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   const continuation = useContinuationProvider(run, null, projectId)
   // The task's own project forge, the same input the Changes toolbar reads (hearsay-tools/squawk#4684).
   const draftPrReason = draftPrForgeReason(useProjectForge(projectId).forge)
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+  const hostId = useHostScope()
+  const address = runAddress(run.id, { projectId, hostId })
+  const refreshTask = useRefreshAfterPr(address)
 
   // Legacy send-back semantics verbatim (web/app.js `data-action="send-back"`): the notes go
   // back into the SAME session via continue, prefixed `Review feedback:` — the run leaves
   // `review`, works, and gates again. On success the status flip unmounts this panel.
   const sendBack = useMutation({
+    ...remoteWrite(address),
     mutationFn: async ({ text, expectedResult }: { text: string; expectedResult: string }) => {
       if (!continuation.canContinue) return null
-      return namingStaleTask(runTitle(run), continueRun(runAddress(run.id, { projectId }), {
+      return namingStaleTask(runTitle(run), continueRun(address, {
         expectedResult,
         text: `Review feedback:\n${text}`,
         runner: continuation.runnerOverride,
       }))
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
-    onMutate: () => runAddress(run.id, { projectId }),
+    onMutate: () => address,
     onSuccess: (result, { text }, address) => {
       if (result === null) return
       // Notes typed while the request ran are a new draft: only the notes that were sent clear.
@@ -145,11 +148,13 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   })
 
   const draftPr = useMutation({
-    mutationFn: () => createRunPr(run.id, projectId),
+    ...remoteWrite(address),
+    mutationFn: () => createRunPr(address),
     onSuccess: (result) => {
       toast(`Draft PR created — ${result.url}`)
       clearDraft()
-      invalidate() // the run completed as done with `pullRequestUrl` — refetch shows PR ↗
+      // the run completed as done with `pullRequestUrl` — refetch shows PR ↗
+      void refreshTask()
       onResolved?.()
     },
     onError: (error: Error) => {
@@ -203,7 +208,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       <div className="flex flex-wrap items-center gap-2 [&_button:not([data-button-size])]:min-h-tap [&_a:not([data-button-size])]:min-h-tap">
         {reviewLink ? <Button asChild variant="outline" size="sm">
           {projectId ? (
-            <RouterLink to={`/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(run.id)}/changes`}><EyeIcon aria-hidden="true" />Review changes</RouterLink>
+            <HostLink to={`/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(run.id)}/changes`}><EyeIcon aria-hidden="true" />Review changes</HostLink>
           ) : (
             <Link to={`/tasks/${run.id}/changes`}><EyeIcon aria-hidden="true" />Review changes</Link>
           )}
@@ -371,7 +376,15 @@ function ManualMergeLine({ command }: { command: string }) {
   )
 }
 
+function useRefreshAfterPr(address: RunAddress) {
+  const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
+  return () => address.hostId === undefined
+    ? queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+    : writer.invalidateAfter('runs', address)
+}
+
 function useReviewDraftKey(runId: string, projectId: string | undefined) {
   const activeProjectId = useActiveProjectId()
-  return reviewDraftKey(runId, projectId ?? activeProjectId)
+  return reviewDraftKey(runId, projectId ?? activeProjectId, useHostScope())
 }

@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { getRepoChanges } from '@/api/client'
-import { useQueryScope } from '@/api/project-scope-context'
+import { useHostScope, useQueryScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { useArchivedRuns, useRunRelationships, useRuns } from '@/api/queries'
 import { fuzzyMatch } from '@/lib/skills'
 import { runTitle } from '@/lib/task-groups'
@@ -79,9 +80,10 @@ export function useMentions(trigger: TriggerState | null, enabled: boolean, getF
   useEffect(() => { if (!open) setFilter('All') }, [open])
   const { tasks, loading } = useTaskResults(query, open && current !== 'Files')
   const projectId = useQueryScope()
+  const hostId = useHostScope()
   const changes = useQuery({
-    queryKey: [projectId, 'repo', 'changes'] as const,
-    queryFn: ({ signal }) => getRepoChanges({ signal, projectId }),
+    queryKey: hostScopedKey(hostId, [projectId, 'repo', 'changes']),
+    queryFn: ({ signal }) => getRepoChanges({ signal, projectId, hostId }),
     enabled: open && current !== 'Tasks' && !getFiles,
     retry: false,
   })

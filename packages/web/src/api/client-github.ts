@@ -36,7 +36,7 @@ export async function getGithub(
   opts?: ReadOptions,
 ): Promise<GithubData> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].github.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].github.$get(
       {
         param: { projectId: params.projectId ?? queryScope() },
         // `refresh: false` sends nothing at all — the server tests `=== '1'`, and a parameter we
@@ -217,7 +217,7 @@ export async function getGithubPrFacts(
   opts?: ReadOptions,
 ): Promise<GithubPrFactsResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].github.prs[':number'].facts.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].github.prs[':number'].facts.$get(
       {
         param: { projectId: params.projectId ?? queryScope(), number: String(number) },
         query: { refresh: params.refresh ? '1' : undefined },

@@ -18,6 +18,7 @@ import {
   hostsProjectsResponseSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
+  type HostsChangedEvent,
 } from '@open-mercato/cezar-contract/hosts';
 import { acquireCiResources } from '../../ci-wait/resources.ts';
 import { createRunner } from '../../core/runner-registry.ts';
@@ -30,12 +31,65 @@ import { RunManager } from '../../workflows/run.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { runProjectsCommand } from '../../workspace/projects-cli.ts';
 import { invalidateProjectProbe, registerProject } from '../../workspace/projects.ts';
+import { forwardToConnectedHost } from './gateway.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import { GatewayTestRig, waitForProjectDetails } from './gateway.testkit.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost } from './registry.ts';
-import { getHostRunsIndexManager } from './runs-index.ts';
+import { getHostRunsIndexManager, type HostIndexFetcher } from './runs-index.ts';
 import { FakeReactiveSupervisor, openTestWorkspaceSse } from './runs-index.testkit.ts';
+
+type WorkspaceSse = Awaited<ReturnType<typeof openTestWorkspaceSse>>;
+
+/** Real host requests, except that the first task snapshot waits for `release`. */
+function holdFirstSnapshot() {
+  let markRequested!: () => void;
+  let release!: () => void;
+  const requested = new Promise<void>((resolve) => { markRequested = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const fetchHost: HostIndexFetcher = async (port, path, options) => {
+    const response = await forwardToConnectedHost(port, path, options);
+    if (path === '/api/v1/workspace/runs-index') {
+      markRequested();
+      await released;
+    }
+    return response;
+  };
+  return { fetchHost, requested, release };
+}
+
+/** A project event can arrive before the first snapshot. It must not count as the load. */
+async function waitForFirstLoad(
+  feed: WorkspaceSse,
+  mainOrigin: string,
+  remote: { port: number; projectId: string },
+  snapshot: ReturnType<typeof holdFirstSnapshot>,
+  connect: () => void,
+): Promise<void> {
+  const isChange = (matches: (event: HostsChangedEvent) => boolean) => (frame: WorkspaceSse['frames'][number]) => {
+    if (frame.event !== HOSTS_CHANGED_EVENT) return false;
+    const event = hostsChangedEventSchema.parse(JSON.parse(frame.data));
+    return event.hostIds.includes('remote-b') && matches(event);
+  };
+  const isLoad = isChange((event) => event.indexChanged && !event.stateChanged);
+  try {
+    connect();
+    await snapshot.requested;
+    const origin = `http://127.0.0.1:${remote.port}`;
+    const renamed = await fetch(`${origin}/api/v1/projects/${remote.projectId}`, {
+      method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Before load' }),
+    });
+    expect(renamed.status).toBe(200);
+    await renamed.body?.cancel();
+    await feed.waitFor(isChange((event) => event.projectsChanged === true));
+    const response = await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`);
+    expect(hostsRunsIndexResponseSchema.parse(await response.json()).hosts[0]).toMatchObject({ id: 'remote-b', loaded: false });
+    expect(feed.frames.filter(isLoad), 'a project event counted as the first load').toEqual([]);
+  } finally {
+    snapshot.release();
+  }
+  await feed.waitFor(isLoad);
+}
 
 /** No task rows change, so only a project notification can prompt these reads. */
 async function checkProjectEvents(mainOrigin: string, remotePort: number, root: string): Promise<void> {
@@ -110,6 +164,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
       addHost(mainHome, { id: 'remote-b', sshAlias: 'remote-b.internal', label: 'Remote B' });
       const supervisor = new FakeReactiveSupervisor(mainHome);
       const workspaceBus = new WorkspaceEventBus();
+      const firstSnapshot = holdFirstSnapshot();
 
       const mainServer = startServer(
         {
@@ -126,7 +181,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
           ],
           serverHooks: [{
             id: 'hosts-s5a-integration',
-            onAppCreated: (ctx) => { getHostRunsIndexManager(ctx, { supervisor, coalesceMs: 50 }); },
+            onAppCreated: (ctx) => { getHostRunsIndexManager(ctx, { supervisor, coalesceMs: 50, fetchHost: firstSnapshot.fetchHost }); },
             onServerStart: (ctx) => { getHostRunsIndexManager(ctx).start(); },
             onServerStop: (ctx) => { getHostRunsIndexManager(ctx).stop(); },
           }],
@@ -139,15 +194,14 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
       const mainOrigin = `http://127.0.0.1:${(mainServer.address() as AddressInfo).port}`;
 
       const summarySse = await openTestWorkspaceSse(mainOrigin, true);
-      let legacySse: Awaited<ReturnType<typeof openTestWorkspaceSse>> | undefined;
+      let legacySse: WorkspaceSse | undefined;
       try {
         legacySse = await openTestWorkspaceSse(mainOrigin, false);
         // Connect remote-b and wait on its `hosts-changed` fresh-load event (zero polling).
-        const loadedEvent = summarySse.waitFor(
-          (f) => f.event === HOSTS_CHANGED_EVENT && !hostsChangedEventSchema.parse(JSON.parse(f.data)).stateChanged,
+        await waitForFirstLoad(
+          summarySse, mainOrigin, { port: remotePort, projectId: remoteProject.id }, firstSnapshot,
+          () => supervisor.setState('remote-b', 'connected', { localPort: remotePort }),
         );
-        supervisor.setState('remote-b', 'connected', { localPort: remotePort });
-        await loadedEvent;
 
         const initSnap = hostsRunsIndexResponseSchema.parse(
           await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),

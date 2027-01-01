@@ -79,7 +79,7 @@ describe('station page headings', () => {
   })
 
   it('keeps a known Tower count when another project is unread', () => {
-    render(<Fixture value={{ ...data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since: '1970-01-01T00:00:00.000Z', askedAt: '1970-01-01T00:00:00.000Z' }] }), incomplete: true }} station="needs-you" />)
+    render(<Fixture value={{ ...data({ decisions: [{ key: 'one', task: 'one', title: 'Task', kind: 'Question', since: '1970-01-01T00:00:00.000Z', askedAt: '1970-01-01T00:00:00.000Z' }] }), incomplete: true }} station="needs-you" />)
     expect(screen.getByRole('heading', { level: 1, name: '1 decision needs you' })).toBeTruthy()
     expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
   })
@@ -116,7 +116,7 @@ describe('station page headings', () => {
 
   it('counts the seconds of a Tower wait shorter than a minute', () => {
     const since = new Date(-56_000).toISOString()
-    render(<Fixture value={data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station="needs-you" />)
+    render(<Fixture value={data({ decisions: [{ key: 'one', task: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station="needs-you" />)
     expect(screen.getByText('It waits 56s.')).toBeTruthy()
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(screen.getByText('It waits 57s.')).toBeTruthy()
@@ -124,13 +124,13 @@ describe('station page headings', () => {
 
   it.each(['working', 'finished', 'github'] as const)('starts no clock on %s while a Tower decision waits', (station) => {
     const since = new Date(-56_000).toISOString()
-    render(<Fixture value={data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station={station} />)
+    render(<Fixture value={data({ decisions: [{ key: 'one', task: 'one', title: 'Task', kind: 'Question', since, askedAt: since }] })} station={station} />)
     expect(vi.getTimerCount()).toBe(0)
   })
 
   it('uses each Tower sentence state', () => {
     const since = '1970-01-01T00:00:00.000Z'
-    const decision = { key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }
+    const decision = { key: 'one', task: 'one', title: 'Task', kind: 'Question', since, askedAt: since }
     render(<Fixture value={{ ...data({ decisions: [decision] }) }} station="needs-you" />)
     expect(screen.getByText(/^It waits /)).toBeTruthy()
     cleanup()

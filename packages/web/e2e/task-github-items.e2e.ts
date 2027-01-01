@@ -11,7 +11,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { openSessionActivityRow } from './session-activity'
-import { NEW_TASK_PANEL, station } from './desktop-bar.testkit'
+import { BAR, NEW_TASK_PANEL, station } from './desktop-bar.testkit'
 import { openItemPanel, PANEL_PROMPT, waitForPanel } from './new-task-panel.testkit'
 // fixture-server starts: 1
 
@@ -175,6 +175,9 @@ describe('task GitHub item tabs against the dry-run mock', () => {
       if (view === 'page after Intake') {
         // Client navigation keeps Intake's detail stylesheet loaded on the task page.
         browser.waitForFunction(`document.querySelector('[data-slot="gh-description-card"]') !== null`)
+        // The age and the chip mount after the stations, and each moves Intake to the right.
+        browser.waitForFunction(`document.querySelector('${station('needs-you')} [data-slot="station-age"]') !== null
+          && document.querySelector('${BAR} [data-slot="elsewhere-chip"]') !== null`)
         browser.click(station('github'))
         browser.waitForFunction(`document.querySelector('[data-route="github"]') !== null`)
         browser.evaluate('history.back()')

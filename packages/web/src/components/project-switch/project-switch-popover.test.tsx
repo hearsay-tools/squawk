@@ -87,7 +87,7 @@ describe('the list', () => {
     show()
     open()
     expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'Unread results', 'This server', 'Attic', 'Lab'])
-    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'beta', 'gamma', 'All projects', 'lost', 'All projects', 'far', 'All projects'])
+    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'beta', 'gamma', 'All projects', 'lost', 'All projects on Attic', 'far', 'All projects on Lab'])
   })
 
   it('names the host of a project in the Need you group, its count and its wait', () => {
@@ -146,8 +146,8 @@ describe('the list', () => {
     open()
     expect(allRows().map((entry) => [entry.getAttribute('href'), entry.textContent])).toEqual([
       ['/needs-you', expect.stringContaining('1 task needs you · This server · you are here')],
-      ['/h/h2/needs-you', expect.stringMatching(/Attic.*counts unknown/)],
-      ['/h/h1/needs-you', expect.stringContaining('1 failed result unread · Lab')],
+      ['/h/h2/needs-you', expect.stringMatching(/^All projects on Attic.*counts unknown/)],
+      ['/h/h1/needs-you', 'All projects on Lab1 failed result unread1'],
     ])
   })
 
@@ -184,7 +184,7 @@ describe('the search and the keys', () => {
     open()
     expect(document.activeElement).toBe(field())
     fireEvent.change(field(), { target: { value: 'lab' } })
-    expect(names()).toEqual(['far', 'far', 'All projects'])
+    expect(names()).toEqual(['far', 'far', 'All projects on Lab'])
     fireEvent.change(field(), { target: { value: 'zzz' } })
     expect([names(), within(panel()!).getByRole('status').textContent]).toEqual([[], 'Nothing matches.'])
   })

@@ -4,9 +4,13 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { observedResult } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { archiveRun, formatApiError } from '@/api/client'
+import { hostLabelFor } from '@/api/client-core'
 import { onLiveReconcile } from '@/api/live-coordinator'
+import { useHostScope } from '@/api/project-scope-context'
 import { queryKeys, useProjectRun } from '@/api/queries'
+import { hostScopedKey, remoteWrite } from '@/api/query-keys'
 import { runAddress } from '@/api/run-address'
+import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { dropFinishVerdict } from '@/api/run-detail-refresh'
 import { ArchiveIcon } from '@/components/design-icons'
 import { DecisionSkeleton } from '@/components/decision-skeleton'
@@ -23,6 +27,7 @@ import { isStaleResult, namingStaleTask } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
 import { ContinueForm } from '@/routes/hangar/continue-form'
 import { useDecisionDelivery } from './decision-delivery'
+import { REMOTE_TASK_REFRESH_MS } from './remote-refresh'
 import { stateVersion } from '@/lib/decision-drafts'
 
 function Reply({
@@ -39,10 +44,11 @@ function Reply({
   onResolved: () => void
 }) {
   const mutate = useDecisionMutation()
+  const hostId = useHostScope()
   const delivery = useDecisionDelivery(run, projectId)
   const store = useDecisionDraft(projectId, run.id, 'reply', version)
   const { draft, update, clear } = store
-  const refusal = useRefusal({ identity: [projectId, run.id, 'reply', version], place: placeOf([projectName, run.squawkCode]), store })
+  const refusal = useRefusal({ identity: [projectId, run.id, 'reply', version], place: placeOf([hostId && hostLabelFor(hostId), projectName, run.squawkCode]), store })
   const finish = useFinishRun(run.id, { projectId, onSuccess: () => { refusal.end(); clear(); onResolved() } })
   const text = draft.text
   const submit = async () => {
@@ -106,26 +112,31 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
   onResolved: () => void
 }) {
   const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
   const mutate = useDecisionMutation()
+  const hostId = useHostScope()
+  const address = runAddress(run.id, { projectId, hostId })
   const store = useDecisionDraft(projectId, run.id, 'failed', version)
-  const refusal = useRefusal({ identity: [projectId, run.id, 'failed', version], place: placeOf([projectName, run.squawkCode]), store })
+  const refusal = useRefusal({ identity: [projectId, run.id, 'failed', version], place: placeOf([hostId && hostLabelFor(hostId), projectName, run.squawkCode]), store })
   const done = (words: string) => {
     store.clear()
     toast(words)
     onResolved()
   }
   const archive = useMutation({
-    mutationFn: (expectedResult: string) => namingStaleTask(runTitle(run), archiveRun(runAddress(run.id, { projectId }), true, { expectedResult })),
+    ...remoteWrite(address),
+    mutationFn: (expectedResult: string) => namingStaleTask(runTitle(run), archiveRun(address, true, { expectedResult })),
     onMutate: refusal.start,
     onError: error => {
       const stale = isStaleResult(error)
       refusal.refused(stale ? formatApiError(error) : undefined)
-      if (stale) void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
+      if (stale) void writer.invalidateAfter('runs', address)
     },
     onSettled: (_answer, _error, _expected, settled) => settled?.(),
     onSuccess: () => {
       done('Failed task archived.')
-      void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
+      if (hostId !== undefined) void writer.invalidateAfter('runs', address)
+      else void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(projectId) })
     },
   })
   return <div data-slot="failed-triage" className="flex flex-col gap-3">
@@ -133,7 +144,7 @@ function Failure({ run, projectId, projectName, title, version, onResolved }: {
       <p className="text-xs font-semibold text-signal-word-red">Failure details</p>
       <pre className="mt-2 overflow-x-auto font-mono text-xs whitespace-pre-wrap text-foreground">{run.error}</pre>
     </div> : null}
-    <ContinueForm run={run} address={{ projectId }} draft={store} action="Retry task" onSent={() => done('Task resumed.')}
+    <ContinueForm run={run} address={address} draft={store} action="Retry task" onSent={() => done('Task resumed.')}
       onSend={refusal.start} onRefused={(reason, stale) => refusal.refused(stale ? reason : undefined)}>
       <Button type="button" variant="outline" disabled={archive.isPending} onClick={() => mutate(archive, observedResult(run))}>
         <ArchiveIcon aria-hidden="true" className="size-3.5" /> Archive
@@ -167,12 +178,13 @@ export function StateDecision({ projectId, projectName, runId, row, version, onR
   onResolved: () => void
 }) {
   const client = useQueryClient()
-  const detail = useProjectRun(projectId, runId, true, { staleTime: 0, refetchOnMount: 'always' })
+  const hostId = useHostScope()
+  const detail = useProjectRun(projectId, runId, true, { staleTime: 0, refetchOnMount: 'always', remoteRefreshMs: REMOTE_TASK_REFRESH_MS })
   useEffect(() => onLiveReconcile(() => {
-    const queryKey = queryKeys.runs.detail(runId, projectId)
+    const queryKey = hostScopedKey(hostId, queryKeys.runs.detail(runId, projectId))
     dropFinishVerdict(client, queryKey)
     return client.invalidateQueries({ queryKey, exact: true })
-  }), [client, projectId, runId])
+  }), [client, hostId, projectId, runId])
   if (detail.isError) {
     return <div role="alert">Could not load task details. <Button variant="outline" onClick={() => void detail.refetch()}>Retry</Button></div>
   }
