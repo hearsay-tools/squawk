@@ -235,13 +235,19 @@ export class HomeStore {
     }, [path]);
   }
 
+  /** A direct host action need not have been preceded by a cockpit snapshot. */
+  private inspectRecovery(log: VersionLog, path: string): OutsideWrite | undefined {
+    const bytes = readBytes(path);
+    const outside = log.inspect(bytes);
+    if (!outside) reconcileRemoval(log, bytes, this.home);
+    return outside;
+  }
+
   restoreRecovery(path: string, detectedAt?: string): string | undefined {
     this.assertBoundary([path], true);
     return this.transaction(() => {
       const log = this.journal(path);
-      const bytes = readBytes(path);
-      const outside = log.inspect(bytes);
-      if (!outside) reconcileRemoval(log, bytes, this.home);
+      const outside = this.inspectRecovery(log, path);
       const reset = log.reset();
       const flag = outside ?? reset;
       if (!flag) return;
@@ -257,9 +263,7 @@ export class HomeStore {
     this.assertBoundary([path]);
     this.transaction(() => {
       const log = this.journal(path);
-      const bytes = readBytes(path);
-      const outside = log.inspect(bytes);
-      if (!outside) reconcileRemoval(log, bytes, this.home);
+      const outside = this.inspectRecovery(log, path);
       const flag = outside ?? log.reset();
       if (!flag) return;
       assertRecoveryIncident(flag, detectedAt);
