@@ -38,7 +38,7 @@ export { nativeMockPath } from '../core/native-mock.ts';
 export { skillPathPlugin, skillPathScope } from '../core/skill-path-scope.ts';
 export { formatModelIdentity, parseModelIdentity } from '../core/model-identity.ts';
 export { spawnModelProbe } from '../core/model-probe-spawn.ts';
-export { modelProbeTeardown } from '../core/model-probe-teardown.ts';
+export { collectProbeStdout, modelProbeTeardown } from '../core/model-probe-teardown.ts';
 export { normalizedLines } from '../core/login-output.ts';
 export { BrowserSignInStartError, redactBrowserSignInDetails } from '../core/browser-sign-in-error.ts';
 export { effortLevelSchema, parseEffort } from '@open-mercato/cezar-contract/effort';

@@ -17,3 +17,19 @@ export function modelProbeTeardown(child: ChildProcessWithoutNullStreams, graceM
     escalation.unref?.();
   };
 }
+
+/** Collect a probe's stdout up to `maxChars`, then report the overflow once and keep no more. Drains stderr. */
+export function collectProbeStdout(child: ChildProcessWithoutNullStreams, maxChars: number, onOverflow: () => void): () => string {
+  let stdout = '';
+  let overflowed = false;
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    if (overflowed) return;
+    stdout += chunk;
+    if (stdout.length <= maxChars) return;
+    overflowed = true;
+    onOverflow();
+  });
+  child.stderr.resume();
+  return () => stdout;
+}

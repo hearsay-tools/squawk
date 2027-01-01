@@ -1,4 +1,4 @@
-import { modelProbeTeardown, spawnModelProbe } from '@hearsay-tools/squawk/plugin/runtime';
+import { collectProbeStdout, modelProbeTeardown, spawnModelProbe } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type ModelDiscoveryOptions, type ModelOption, type ModelProbeSpawnImpl } from '@hearsay-tools/squawk/plugin';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { effortLevelSchema } from '@hearsay-tools/squawk/plugin/runtime';
@@ -107,7 +107,6 @@ async function collectPiOutput(
   let timeout: NodeJS.Timeout | undefined;
   try {
     return await new Promise<string>((resolve, reject) => {
-      let stdout = '';
       let settled = false;
       const fail = (message: string) => {
         if (settled) return;
@@ -118,13 +117,7 @@ async function collectPiOutput(
 
       timeout = setTimeout(() => fail(`${label} timed out`), timeoutMs);
       timeout.unref?.();
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => {
-        if (settled) return;
-        stdout += chunk;
-        if (stdout.length > MAX_OUTPUT_CHARS) fail(`${label} exceeded the output limit`);
-      });
-      child.stderr.resume();
+      const stdout = collectProbeStdout(child, MAX_OUTPUT_CHARS, () => fail(`${label} exceeded the output limit`));
       child.stdin.once('error', () => fail(`${label} stdin failed`));
       child.once('error', () => fail(`${label} child failed`));
       child.once('close', (code) => {
@@ -134,7 +127,7 @@ async function collectPiOutput(
           return;
         }
         settled = true;
-        resolve(stdout);
+        resolve(stdout());
       });
     });
   } finally {
