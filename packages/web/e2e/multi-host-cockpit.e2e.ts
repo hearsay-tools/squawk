@@ -1,9 +1,12 @@
-import { type ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { NpmRegistry } from '../../cezar/src/plugin-marketplace/manage/npm-registry.testkit.ts'
+import { marketplace } from '../src/routes/settings/plugins/marketplace.testkit'
+import { clickOperation, NAME, publishPackage } from './plugin-operations.testkit'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
@@ -11,6 +14,8 @@ import { pathShown, urlShown } from './route-shown'
 import { BAR_NEW_TASK, BAR_SWITCH, openSwitchPanel, station, SWITCH_PANEL, switchAllProjects, switchRow, waitForBar } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
+let registry: NpmRegistry
+let remoteEnv: NodeJS.ProcessEnv
 let root: string
 let mainServer: ChildProcess
 let remoteServer: ChildProcess
@@ -33,7 +38,11 @@ beforeAll(async () => {
   initFixtureGitRepo(mainRepo, 'Main Server Project')
 
   // Server B: remote hosted server with preview enabled so we prove preview still hides under /h/<id>.
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_PREVIEW: '1', HSQ_AUTONAME: '0' })
+  registry = await new NpmRegistry().start()
+  remoteEnv = fixtureServeEnv(remoteData, {
+    HSQ_REMOTE: '1', HSQ_PREVIEW: '1', HSQ_AUTONAME: '0',
+    npm_config_registry: registry.origin, npm_config_offline: 'false', npm_config_cache: join(root, 'npm-cache'), npm_config_userconfig: join(root, 'no-npmrc'),
+  })
   // Hosted mode restricts POST /api/v1/projects to folders inside the server's HOME.
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'remote-repo')
   mkdirSync(remoteRepo, { recursive: true })
@@ -107,6 +116,7 @@ afterAll(async () => {
   browser?.close()
   await stopFixtureServer(mainServer)
   await stopFixtureServer(remoteServer)
+  await registry?.stop()
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
@@ -249,4 +259,59 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     // Back reaches step 5's page, not /preview: read without leaving the page (`history.length` stops at 50).
     expect(browser.evaluate('new URL(navigation.entries()[navigation.currentEntry.index - 1].url).pathname')).toBe('/h/no-such-host/p/any/')
   }, 120_000)
+})
+
+const panel = '[data-slot="host-plugins"]'
+const remoteButton = '#host-remote-b [data-action="host-plugins"]'
+const dialog = '[data-slot="plugin-review-dialog"]'
+const panelText = (selector: string, text: string) => browser.waitForValue(`document.querySelector('${selector}')?.textContent`,
+  value => typeof value === 'string' && value.includes(text))
+
+function grant(command: 'enable' | 'disable') {
+  execFileSync(process.execPath, [squawkCli, 'remote-settings', command, '--port', new URL(remoteOrigin).port], { env: remoteEnv, stdio: 'ignore' })
+}
+
+async function confirmRemote(version: string) {
+  expect(panelText(dialog, `Version${version}`)).toContain('Remote Lab (remote-b)')
+  browser.click('[data-slot="plugin-trust"]')
+  await clickOperation(browser, remoteOrigin, '[data-action="plugin-change"]')
+  expect(panelText('#plugin-operation-status', `Restart Remote Lab (remote-b)`)).toContain(version)
+}
+
+it('reviews and changes only the selected remote home through the direct package handlers', { timeout: 180_000 }, async () => {
+  const local = `${mainOrigin}/api/v1/plugins/installed`
+  const before = await getJson(local)
+  const listing = '*/api/v1/hosts/remote-b/packages/marketplace*'
+  browser.routeJson(listing, marketplace([]))
+  browser.goto(`${mainOrigin}/hosts`)
+  browser.click(remoteButton)
+  expect(panelText(panel, `remote-settings enable --port ${new URL(remoteOrigin).port}`)).toContain('Read only')
+  browser.click(remoteButton)
+  grant('enable')
+  try {
+    publishPackage(root, registry, '1.0.0')
+    browser.click(remoteButton)
+    browser.click(`${panel} [role="tab"]:last-child`)
+    browser.click('[data-slot="plugin-direct-source"] button')
+    browser.fill('[data-slot="plugin-direct-field"]', NAME)
+    await clickOperation(browser, remoteOrigin, '[data-slot="plugin-direct-source"] button[type="submit"]')
+    await confirmRemote('1.0.0')
+    browser.click(`${panel} [role="tab"]:first-child`)
+    panelText('[data-plugin="notes"]', 'Version 1.0.0')
+    expect(await getJson(local)).toEqual(before)
+    publishPackage(root, registry, '1.1.0')
+    await clickOperation(browser, remoteOrigin, '[data-action="plugin-update"]')
+    await confirmRemote('1.1.0')
+    panelText('[data-plugin="notes"]', 'Version 1.1.0')
+    expect(await getJson(local)).toEqual(before)
+    browser.click('[data-action="plugin-remove"]')
+    panelText('[data-slot="plugin-remove-dialog"]', 'Remote Lab (remote-b)')
+    await clickOperation(browser, remoteOrigin, '[data-action="plugin-confirm-remove"]')
+    panelText('#plugin-operation-status', 'Removed notes.')
+    panelText(panel, 'No plugins installed')
+    expect(await getJson(local)).toEqual(before)
+  } finally {
+    grant('disable')
+    browser.unroute(listing)
+  }
 })

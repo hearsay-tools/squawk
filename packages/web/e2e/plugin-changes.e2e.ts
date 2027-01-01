@@ -1,5 +1,5 @@
 import { execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { NpmRegistry } from '../../cezar/src/plugin-marketplace/manage/npm-regis
 import { marketplace } from '../src/routes/settings/plugins/marketplace.testkit'
 import { AgentBrowser, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
-import { pollFor } from './poll'
+import { clickOperation, NAME, publishPackage } from './plugin-operations.testkit'
 // fixture-server starts: 1
 
 /**
@@ -15,7 +15,6 @@ import { pollFor } from './poll'
  * registry on loopback (spec 2026-12-25-plugin-marketplace § The page).
  */
 
-const NAME = '@fixture/notes'
 const LIST_ROUTE = '*/api/v1/plugins/marketplace'
 
 let root: string
@@ -37,16 +36,7 @@ async function restart() {
   await serve()
 }
 
-/** Make `version` the latest one of the package. */
-function publish(version: string) {
-  const parent = mkdtempSync(join(root, 'package-'))
-  mkdirSync(join(parent, 'package'))
-  writeFileSync(join(parent, 'package/package.json'), JSON.stringify({ name: NAME, version, type: 'module', main: './index.mjs', engines: { squawk: '*' } }))
-  writeFileSync(join(parent, 'package/index.mjs'), 'export default function setup() {}\n')
-  const archive = join(parent, 'package.tgz')
-  execFileSync('tar', ['-czf', archive, '-C', parent, 'package'])
-  registry.publish(NAME, version, archive)
-}
+const publish = (version: string) => publishPackage(root, registry, version)
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'hsq-plugin-changes-'))
@@ -80,20 +70,7 @@ const row = () => browser.waitForValue(`(() => {
   return row && [row.dataset.state, row.querySelector('[data-slot="installed-version"]').textContent]
 })()`, value => Array.isArray(value))
 
-let lastOperation: string | undefined
-
-/**
- * Click `selector` and wait until the operation that it starts ends. A browser command blocks this
- * process, and with it the registry, so npm gets its answers only during this wait.
- */
-async function runOperation(selector: string) {
-  browser.click(selector)
-  let operation: { id: string; state: string } | null = null
-  lastOperation = await pollFor(async signal => {
-    operation = await (await fetch(`${url}/api/v1/plugins/operations/current`, { signal })).json() as typeof operation
-    return operation && operation.id !== lastOperation && operation.state !== 'running' ? operation.id : undefined
-  }, () => `no operation ended after a click on ${selector}; the last one: ${JSON.stringify(operation)}`, { tries: Infinity, timeoutMs: 60_000 })
-}
+const runOperation = (selector: string) => clickOperation(browser, url, selector)
 
 /** Read the review, give the consent, and run the change. */
 async function acceptReview(version: string) {
@@ -139,6 +116,23 @@ describe('plugin changes', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="installed-plugin"][data-plugin="notes"]')?.dataset.state === 'pending-remove'`)
     await restart()
     browser.goto(`${url}/settings/global/plugins`)
+    waitForText('[data-slot="centered-state"] h2', 'No plugins installed')
+  })
+
+  it('uses the pinned local process for a phone review and cancels without installing', { timeout: 90_000 }, async () => {
+    publish('1.3.0')
+    browser.setViewport(390, 844)
+    browser.goto(`${url}/hosts`)
+    browser.click('#host-local [data-action="host-plugins"]')
+    browser.click('[data-slot="host-plugins"] [role="tab"]:last-child')
+    browser.click('[data-slot="plugin-direct-source"] button')
+    browser.fill('[data-slot="plugin-direct-field"]', NAME)
+    await runOperation('[data-slot="plugin-direct-source"] button[type="submit"]')
+    waitForText(DIALOG, 'Version1.3.0')
+    expect(browser.text(DIALOG)).toContain('This server (local)')
+    browser.press('Escape')
+    browser.waitForFunction(`!document.querySelector('${DIALOG}')`)
+    browser.click('[data-slot="host-plugins"] [role="tab"]:first-child')
     waitForText('[data-slot="centered-state"] h2', 'No plugins installed')
   })
 })
