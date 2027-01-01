@@ -56,12 +56,10 @@ describe('modelConflictsWithRunner', () => {
     expect(runnerDefinition('opencode').models.known).toEqual([]);
   });
 
-  it('treats omp like pi: no hard-coded presets, every provider-qualified id accepted', () => {
-    expect(runnerDefinition('omp').models.known).toEqual([]);
-    for (const runner of ['pi', 'omp'] as const) {
-      expect(modelConflictsWithRunner('anthropic/claude-sonnet-5', runner)).toBe(false);
-      expect(modelConflictsWithRunner('openai/gpt-5.4', runner)).toBe(false);
-      expect(modelConflictsWithRunner('opus', runner)).toBe(true);
-    }
+  it('gives pi no hard-coded presets and accepts every provider-qualified id', () => {
+    expect(runnerDefinition('pi').models.known).toEqual([]);
+    expect(modelConflictsWithRunner('anthropic/claude-sonnet-5', 'pi')).toBe(false);
+    expect(modelConflictsWithRunner('openai/gpt-5.4', 'pi')).toBe(false);
+    expect(modelConflictsWithRunner('opus', 'pi')).toBe(true);
   });
 });

@@ -233,8 +233,8 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
     });
 
     // hearsay-tools/squawk#2702: the public route to an owed timer at the cap. Its wake is admitted
-    // and the session refuses it; the budget is then spent and the human answers. Claude, Pi and
-    // OMP report the answer's turn inside the write (`turnStart`), the other wires later: the
+    // and the session refuses it; the budget is then spent and the human answers. Claude and Pi
+    // report the answer's turn inside the write (`turnStart`), the other wires later: the
     // answer's flush decides the same on both. hearsay-tools/squawk#5226: the answer submits the
     // question card by its askSeq, and its wake carries the answer.
     it(`${runner} U7b an answer to a question card at the spent budget cancels a refused owed timer with the same notes`, async () => {

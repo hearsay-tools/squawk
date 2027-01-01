@@ -88,16 +88,6 @@ export const RUNNERS_RESPONSE: RunnersResponse = {
         ],
       },
     },
-    {
-      id: 'omp', displayName: 'OMP', modelListName: 'OMP', modelIdScope: 'provider-spanning',
-      pickerLabel: 'OMP', pickerDescription: 'Oh My Pi CLI (provider/model)', icon: 'bot',
-      installHint: 'https://omp.sh', loginCommand: 'omp login',
-      models: auto('Use your OMP default model'),
-      agentConfig: {
-        label: 'OMP', note: EDITOR_PLUS_COMMIT,
-        groups: [GROUPS[0], { ...GROUPS[1], note: 'A dedicated mcp.json (key: mcpServers) at ~/.omp/agent and in the project’s .omp/ folder.' }, GROUPS[2]],
-      },
-    },
   ],
 }
 

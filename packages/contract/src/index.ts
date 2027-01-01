@@ -31,6 +31,7 @@ export * from './projects.ts';
 export * from './project-limits.ts';
 export * from './resource-limits.ts';
 export * from './project-signal.ts';
+export * from './saved-omp-notice.ts';
 export * from './saved-webhooks-notice.ts';
 export * from './workspace.ts';
 export * from './model-choices.ts';

@@ -173,5 +173,8 @@ export const healthResponseSchema = z.object({
   /** How many projects have saved webhooks while no plugin sends to them. Absent when no notice is
    *  due. Only the number is sent, never a URL, a name or a token: health is CORS-open. */
   savedWebhookProjects: z.number().int().positive().optional(),
+  /** How many projects use the OMP runner while no plugin gives it, and the installed OMP plugin that
+   *  needs an update. Absent when no notice is due. */
+  savedOmp: z.object({ projects: z.number().int().positive(), updatePlugin: z.string().optional() }).optional(),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;

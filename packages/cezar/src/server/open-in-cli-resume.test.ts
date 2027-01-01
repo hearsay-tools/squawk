@@ -5,7 +5,8 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
+import { FIXTURE_BIN_ENV } from '../runners/fixture/data.testkit.ts';
+import { configuredFixtureRunner } from '../runners/fixture/definition.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -25,9 +26,9 @@ import type { RunManager } from '../workflows/run.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner, antigravityRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, configuredFixtureRunner, antigravityRunner);
 
-// The cases span the Claude, Codex, OpenCode and OMP take-over commands.
+// The cases span the Claude, Codex and OpenCode take-over commands, and the fixture's configured executable.
 
 // The terminal launcher actually spawns a process (osascript/cmd/x-terminal-emulator) — mocked
 // so this suite exercises only the command construction, never a real terminal window.
@@ -40,7 +41,6 @@ const { createApp } = await import('./server.ts');
 const providerAuth = (disconnected: ProviderId[] = []) => new ProviderAuthService({
   platform: 'linux',
   runCommand: async (executable) => {
-    if (executable === (process.env.HSQ_OMP_BIN ?? 'omp')) return { stdout: '{"models":[{"provider":"xai","id":"grok"}]}', stderr: '', exitCode: 0 };
     const provider = executable === 'claude'
       ? 'claude'
       : executable === 'codex'
@@ -207,15 +207,15 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
     expect(await response.json()).toEqual({ opened: true, command: 'claude --resume sess-1' });
   });
 
-  it.each(['omp'] as const)('open-in-cli refuses an unusable %s executable on a fresh launch', async (backend) => {
-    vi.stubEnv('HSQ_OMP_BIN', 'invalid\nexecutable');
+  it('open-in-cli refuses an unusable configured executable on a fresh launch', async () => {
+    vi.stubEnv(FIXTURE_BIN_ENV, 'invalid\nexecutable');
     try {
-      const run = makeRun(backend, 'sess-1');
+      const run = makeRun('fixture', 'sess-1');
       setRunStatus(store, run.id, RUN_STATUS.running);
       const response = await openInCli(run.id);
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual({
-        error: 'the configured OMP executable cannot be used in a terminal command',
+        error: 'the configured Fixture executable cannot be used in a terminal command',
       });
       expect(mockOpenInTerminal).not.toHaveBeenCalled();
     } finally {
@@ -241,17 +241,17 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
     expect(await foreign.json()).toMatchObject({ command: runner });
   });
 
-  it('exposes the configured OMP resume command, quoting a HSQ_OMP_BIN override', async () => {
-    vi.stubEnv('HSQ_OMP_BIN', '/opt/Oh My Pi/omp');
+  it('exposes a configured resume command, quoting an override with spaces', async () => {
+    vi.stubEnv(FIXTURE_BIN_ENV, '/opt/Fixture Agent/bin');
     try {
-      const run = makeRun('omp', 'sess-1');
+      const run = makeRun('fixture', 'sess-1');
       const response = await apiRequest(app(), `/api/v1/runs/${run.id}`);
-      expect(await response.json()).toMatchObject({ cliResumeCommand: "'/opt/Oh My Pi/omp' --resume sess-1" });
-      const res = await openIn(run.id, 'cli:omp');
-      expect(((await res.json()) as { command: string }).command).toBe("'/opt/Oh My Pi/omp' --resume sess-1");
+      expect(await response.json()).toMatchObject({ cliResumeCommand: "'/opt/Fixture Agent/bin' --resume sess-1" });
+      const res = await openIn(run.id, 'cli:fixture');
+      expect(((await res.json()) as { command: string }).command).toBe("'/opt/Fixture Agent/bin' --resume sess-1");
       // A fresh launch (no session of its own to resume) uses the same configured binary.
-      const fresh = await openIn(makeRun('claude', 'sess-2').id, 'cli:omp');
-      expect(((await fresh.json()) as { command: string }).command).toBe("'/opt/Oh My Pi/omp'");
+      const fresh = await openIn(makeRun('claude', 'sess-2').id, 'cli:fixture');
+      expect(((await fresh.json()) as { command: string }).command).toBe("'/opt/Fixture Agent/bin'");
     } finally {
       vi.unstubAllEnvs();
     }

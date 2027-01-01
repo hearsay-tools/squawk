@@ -264,7 +264,7 @@ function* steerTool(context) {
   yield { kind: 'hold', ms: Number(process.env.HSQ_MOCK_STEER_MS ?? 600) };
   yield { kind: 'toolEnd', call };
   yield { kind: 'readSteers', receive: texts => { admitted = texts ?? []; } };
-  // Both versions are pinned: Claude/Codex/fixture echo steers; pi/OMP finish in plain text.
+  // Both versions are pinned: Claude/Codex/fixture echo steers; pi finishes in plain text.
   const echoes = context.runner === 'claude' || context.runner === 'codex' || context.runner === 'fixture';
   yield text(['steer tool done', ...(echoes ? admitted.map(value => `saw: ${value}`) : [])].join('\n'));
   yield end();

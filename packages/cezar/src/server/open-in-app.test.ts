@@ -294,18 +294,17 @@ describe('agent CLI open targets', () => {
 
   it('keeps the built-in CLI targets: ids, labels, icons and order', () => {
     allOnPath();
-    const builtIn = ['cli:claude', 'cli:codex', 'cli:opencode', 'cli:pi', 'cli:omp'];
+    const builtIn = ['cli:claude', 'cli:codex', 'cli:opencode', 'cli:pi'];
     expect(cliTargets().filter((target) => builtIn.includes(target.id))).toEqual([
       { id: 'cli:claude', label: 'Claude CLI', icon: 'claude' },
       { id: 'cli:codex', label: 'Codex CLI', icon: 'codex' },
       { id: 'cli:opencode', label: 'OpenCode', icon: 'opencode' },
       { id: 'cli:pi', label: 'pi CLI', icon: 'pi' },
-      { id: 'cli:omp', label: 'OMP CLI', icon: 'omp' },
     ]);
   });
 
   it.each([
-    ['claude', 'CLAUDE_BIN'], ['codex', 'CODEX_BIN'], ['opencode', 'OPENCODE_BIN'], ['pi', 'PI_BIN'], ['omp', 'OMP_BIN'],
+    ['claude', 'CLAUDE_BIN'], ['codex', 'CODEX_BIN'], ['opencode', 'OPENCODE_BIN'], ['pi', 'PI_BIN'],
   ].flatMap(([runner, suffix]) => ['HSQ_', 'HSQ_'].map((prefix) => [runner!, `${prefix}${suffix}`] as const)))(
     'finds the %s CLI off PATH through %s', (runner, name) => {
       vi.stubEnv(name, stub(join(stubDir, 'elsewhere')));

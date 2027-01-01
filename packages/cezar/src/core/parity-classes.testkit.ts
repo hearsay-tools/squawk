@@ -284,7 +284,7 @@ export const SCENARIO_CLASSES: Readonly<Record<ScenarioName, readonly [ScenarioC
   'provider-credit': ['runner-code', OWN_ERROR],
   'post-success-refusal': ['runner-code', 'each runner maps its own model refusal after a successful turn'],
   'skill-warning': ['runner-code', 'each wire reports skill diagnostics its own way'],
-  'auto-resumed': ['runner-code', 'only the OMP wire reports restored history at start'],
+  'auto-resumed': ['runner-code', 'no built-in wire reports restored history at start; a runner that does declares implicitAutoResume'],
   'multi-pr-refs': ['runner-code', 'each mapper keeps markers inside tool results and reasoning out of the run'],
   'missing-binary': ['runner-code', PROCESS],
   'serve-start-exit': ['runner-code', PROCESS],

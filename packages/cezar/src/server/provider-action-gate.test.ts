@@ -69,10 +69,10 @@ describe('provider action gate', () => {
     }, accounts)).not.toBeNull();
   });
 
-  it('names OMP the way every other surface does', () => {
-    expect(unavailableProviderMessage(['omp'], {
-      providers: [{ provider: 'omp', status: 'connected', enabled: false }],
-    })).toBe('OMP is disabled. Enable it in Settings → Agent defaults → Providers.');
+  it('names Antigravity the way every other surface does', () => {
+    expect(unavailableProviderMessage(['antigravity'], {
+      providers: [{ provider: 'antigravity', status: 'connected', enabled: false }],
+    })).toBe('Antigravity is disabled. Enable it in Settings → Agent defaults → Providers.');
   });
 
   it('reports unavailable credentials when the provider status row is missing', () => {

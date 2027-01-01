@@ -52,7 +52,6 @@
       "packages/cezar/scripts/mock-env-record.mjs",
       "packages/cezar/scripts/mock-multi-pr.mjs",
       "packages/cezar/scripts/mock-nudge.mjs",
-      "packages/cezar/scripts/mock-omp-rpc.mjs",
       "packages/cezar/scripts/mock-opencode-serve.mjs",
       "packages/cezar/scripts/mock-pi-rpc.mjs",
       "packages/cezar/scripts/mock-provider-failures.mjs",

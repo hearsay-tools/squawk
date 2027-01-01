@@ -21,6 +21,7 @@ import { cockpitOriginFor, WorkspaceEventBus } from './server/server.ts';
 import { ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import { checkForUpdate } from './update-check.ts';
 import { WorkspaceSemaphore } from './workspace/semaphore.ts';
+import { terminalOmpNotice } from './workspace/saved-omp-notice.ts';
 import { terminalWebhooksNotice } from './workspace/saved-webhooks-notice.ts';
 import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, sweepServeGithubApps, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
@@ -209,6 +210,13 @@ async function openBrowserWhenHealthy(openBrowser: boolean, url: string, deps: S
   if (healthy) deps.openUrl(url);
 }
 
+/** Tell the user about saved data that needs a plugin Squawk bundled before. */
+async function printPluginNotices(home: Home, deps: Pick<ServeDeps, 'console'>): Promise<void> {
+  for (const notice of [await terminalWebhooksNotice(home), await terminalOmpNotice(home)]) {
+    if (notice !== undefined) deps.console.log(`\n  ${notice}\n`);
+  }
+}
+
 async function bootServe(
   home: Home,
   repoRoot: string | undefined,
@@ -335,8 +343,7 @@ async function bootServe(
   ownership.publishUrl(url);
 
   deps.printServeBanner(version, repoRoot, repo, checks, url);
-  const webhooksNotice = await terminalWebhooksNotice(home);
-  if (webhooksNotice !== undefined) deps.console.log(`\n  ${webhooksNotice}\n`);
+  await printPluginNotices(home, deps);
 
   // Open the browser only once the server actually answers, so the first
   // paint is the cockpit and never a connection error.

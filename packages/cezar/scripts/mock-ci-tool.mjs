@@ -12,12 +12,12 @@ export async function probeCiTool(backend, wire, pr = process.env.HSQ_MOCK_CI_PR
   return probeSquawkTool(backend, wire, 'squawk_wait', { kind: 'pr', pr });
 }
 
-// Calls one Squawk tool the way the real harness would: through the wired MCP server (or Pi/OMP extension),
+// Calls one Squawk tool the way the real harness would: through the wired MCP server (or Pi extension),
 // or directly over the private tool IPC socket for the test-only fixture runner.
 export async function probeSquawkTool(backend, wire, name, args, record = true, caller = callerOf(backend, false)) {
   const result = backend === 'fixture'
     ? await probeFixtureSocketTool(name, args)
-    : backend === 'pi' || backend === 'omp'
+    : backend === 'pi'
       ? await probeExtensionTool(backend, wire, name, args, caller)
       : await probeMcpTool(mcpServerOf(backend, wire), name, args, caller);
   if (record && process.env.HSQ_MOCK_CI_RESULT) publishFile(process.env.HSQ_MOCK_CI_RESULT, JSON.stringify(result));
@@ -66,7 +66,7 @@ async function probeFixtureSocketTool(name, args) {
   return { names: [], response };
 }
 
-/** Pi and OMP load the tools as an extension the mock imports and calls in process. */
+/** Pi loads the tools as an extension the mock imports and calls in process. */
 async function probeExtensionTool(backend, wire, name, args, caller) {
   const extensions = wire.flatMap((arg, index) => arg === '--extension' ? [wire[index + 1]] : []);
   const path = extensions.find(path => basename(path) === `${backend}-ci-wait.mjs`);
@@ -88,7 +88,7 @@ async function probeExtensionTool(backend, wire, name, args, caller) {
 const PARENT = 'session-parent';
 const CHILD = 'session-child';
 /** How each CLI names the caller of a tool call to Squawk's adapter (hearsay-tools/squawk#5865), recorded
- *  from Codex 0.179.0, Claude 2.1.355, Antigravity CLI 1.6.1 and OMP 19.8.7. The other CLIs send nothing. */
+ *  from Codex 0.179.0, Claude 2.1.355 and Antigravity CLI 1.6.1. The other CLIs send nothing. */
 const CALLERS = {
   codex: child => ({
     'x-codex-turn-metadata': child
@@ -102,7 +102,6 @@ const CALLERS = {
     ...(child ? { 'antigravity.google/parent_conversation_id': PARENT } : {}),
   }),
   claude: () => ({ 'claudecode/toolUseId': `toolu_${randomUUID()}` }),
-  omp: child => ({ agent: child ? { kind: 'sub', id: 'Child', name: 'task', depth: 1, parentId: 'Main' } : { kind: 'main', id: 'Main', name: 'main', depth: 0 } }),
 };
 const callerOf = (backend, child) => CALLERS[backend]?.(child);
 

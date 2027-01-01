@@ -75,10 +75,10 @@ describe.each(runnersWhere(facts => facts.inputDelivery.acknowledgement === 'res
     });
     if (failing) {
       expectFailure(observation);
-      // Pi and OMP drain steering into another model call even after a provider error.
-      expect(consumed).toEqual(runner === 'pi' || runner === 'omp' ? ['unread-progress'] : []);
+      // Pi drains steering into another model call even after a provider error.
+      expect(consumed).toEqual(runner === 'pi' ? ['unread-progress'] : []);
       expect(observation.v1.filter(event => event.type === 'text').map(event => event.text).join('')).not.toContain('queued worker progress');
-      if (runner === 'pi' || runner === 'omp') expectFailedDrain(wire, runner);
+      if (runner === 'pi') expectFailedDrain(wire);
     } else {
       expectSuccess(observation);
       expect(consumed).toEqual(RUNNER_FACTS[runner]!.inputDelivery.consumption === 'unobservable' ? [] : ['unread-progress']);
@@ -86,25 +86,20 @@ describe.each(runnersWhere(facts => facts.inputDelivery.acknowledgement === 'res
   });
 });
 
-/** Native error follows the drained user message; OMP also owes every admitted prompt a result. */
-function expectFailedDrain(path: string, runner: 'pi' | 'omp') {
+/** Native error follows the drained user message. */
+function expectFailedDrain(path: string) {
   const records = readFileSync(path, 'utf8').trim().split('\n').map(line => {
     return JSON.parse(line) as { channel: string; data: string };
   });
   const frames = records.filter(row => row.channel === 'stdout').map(row => {
     return JSON.parse(row.data) as {
-      type: string; id?: string; status?: string;
+      type: string;
       message?: { role?: string; content?: { text?: string }[]; stopReason?: string };
     };
   });
   const drained = frames.findIndex(frame => frame.type === 'message_end' && frame.message?.role === 'user' && frame.message.content?.some(part => part.text === 'queued worker progress'));
   expect(drained).toBeGreaterThan(-1);
   expect(frames.slice(drained + 1).some(frame => frame.type === 'message_end' && frame.message?.stopReason === 'error')).toBe(true);
-  if (runner === 'omp') {
-    const results = frames.filter(frame => frame.type === 'prompt_result');
-    expect(results.map(frame => frame.status)).toEqual(['error', 'error']);
-    expect(new Set(results.map(frame => frame.id)).size).toBe(2);
-  }
 }
 
 describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {

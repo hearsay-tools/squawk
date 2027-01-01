@@ -19,7 +19,7 @@ export const PROVISION_ROWS = {
   accountRegistry: ['queued', 'restart', 'continue'].flatMap(mode => ['delete', 'repoint'].map(change => ({ mode: mode as 'queued' | 'restart' | 'continue', change }))),
   modelLock: ['queued', 'restart', 'continue'].flatMap(mode => [{ model: 'haiku' }, { effort: 'high' }].map(settings => ({ mode: mode as 'queued' | 'restart' | 'continue', settings }))),
   privateIdentity: ['queued', 'restart', 'continue'].flatMap(mode => ['missing', 'malformed'].map(damage => ({ mode: mode as 'queued' | 'restart' | 'continue', damage }))),
-  supportedHomes: ['codex', 'opencode', 'pi', 'omp'] as const,
+  supportedHomes: ['codex', 'opencode', 'pi'] as const,
   authorityRevocation: ['cancel', 'failed', 'done'] as const,
 } as const;
 

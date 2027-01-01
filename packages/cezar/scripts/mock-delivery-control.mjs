@@ -45,7 +45,7 @@ export function readDeliveryControl(supportedKinds) {
     throw new Error(`${ENV}: ${error.message}`, { cause: error });
   }
   // The variable reaches every mock a fixture starts, so a mixed-runner fixture (a Claude
-  // worker under an OMP parent) sees a kind its own wire cannot carry. Such a mock runs
+  // worker under a Pi parent) sees a kind its own wire cannot carry. Such a mock runs
   // unconfigured until an input matches; then it fails closed before it answers.
   const supported = supportedKinds.includes(config.kind);
   const matches = (kind, text) => {

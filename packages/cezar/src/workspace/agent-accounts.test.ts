@@ -3,7 +3,6 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -32,7 +31,7 @@ import {
   selectionFor,
 } from './agent-accounts.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner);
 
 /**
  * `~/.cezar/agent-accounts.json` (spec 2026-07-29-agent-profiles).
@@ -234,10 +233,10 @@ describe('agent accounts store', () => {
       expect(raw.selections).toEqual({ '/repo': { ghost: 'ghost-work', claude: 'work' }, '/other': { claude: 'work' } });
     });
 
-    it('keeps a pi account and drops an omp one — omp carries no named accounts', async () => {
+    it('keeps a pi account and drops an OpenCode one — OpenCode carries no named accounts', async () => {
       write({ accounts: [
         account('pi-work', { provider: 'pi', configDir: '~/.pi-work/agent' }),
-        account('omp-work', { provider: 'omp', configDir: '~/.omp/profiles/work' }),
+        account('opencode-work', { provider: 'opencode', configDir: '~/.config/opencode-work' }),
       ] });
       expect((await loadAgentAccounts(testHome())).accounts.map((a) => a.id)).toEqual(['pi-work']);
     });

@@ -42,7 +42,7 @@ export function withoutSessionContextParts(parts) {
 }
 
 const RAW = new WeakMap();
-/** Pi/OMP RPC: strip `command.message` for matching and keep the raw text for the recording. */
+/** Pi RPC: strip `command.message` for matching and keep the raw text for the recording. */
 export function stripCommandMessage(command) {
   if (command && typeof command.message === 'string') {
     RAW.set(command, command.message);
@@ -50,7 +50,7 @@ export function stripCommandMessage(command) {
   }
   return command;
 }
-/** The native text a Pi/OMP command arrived with, for the recording. */
+/** The native text a Pi command arrived with, for the recording. */
 export function rawMessage(command) {
   return RAW.has(command) ? RAW.get(command) : command.message;
 }

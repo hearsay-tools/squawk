@@ -10,24 +10,24 @@ import { runnerDefinition } from './runner-registry.ts';
 
 // DetectEnvironment probes every registered runner.
 
-const probeOmp = () => probeRunner('omp', runnerDefinition('omp').detection);
+const probePi = () => probeRunner('pi', runnerDefinition('pi').detection);
 
 const runnerSettings = (...ids: string[]) => ['HSQ_DRY_RUN', ...ids.map((id) => `HSQ_${id}_BIN`)];
 const clearRunnerSettings = (...ids: string[]) => { for (const key of runnerSettings(...ids)) vi.stubEnv(key, undefined); };
 
-describe('probeOmp', () => {
-  const saved = { dry: process.env.HSQ_DRY_RUN, omp: process.env.HSQ_OMP_BIN, pi: process.env.HSQ_PI_BIN };
+describe('probeRunner, over pi', () => {
+  const saved = { dry: process.env.HSQ_DRY_RUN, pi: process.env.HSQ_PI_BIN, opencode: process.env.HSQ_OPENCODE_BIN };
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'cez-probe-omp-'));
+    root = mkdtempSync(join(tmpdir(), 'cez-probe-pi-'));
     delete process.env.HSQ_DRY_RUN;
-    clearRunnerSettings('OMP', 'PI');
+    clearRunnerSettings('PI', 'OPENCODE');
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    for (const [key, value] of [['HSQ_DRY_RUN', saved.dry], ['HSQ_OMP_BIN', saved.omp], ['HSQ_PI_BIN', saved.pi]] as const) {
+    for (const [key, value] of [['HSQ_DRY_RUN', saved.dry], ['HSQ_PI_BIN', saved.pi], ['HSQ_OPENCODE_BIN', saved.opencode]] as const) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     rmSync(root, { recursive: true, force: true });
@@ -35,42 +35,42 @@ describe('probeOmp', () => {
 
   it('reports the mock as present under HSQ_DRY_RUN=1', async () => {
     process.env.HSQ_DRY_RUN = '1';
-    await expect(probeOmp()).resolves.toEqual({ name: 'omp', available: true, version: `mock (${productIdentity().envPrefix}DRY_RUN=1)` });
+    await expect(probePi()).resolves.toEqual({ name: 'pi', available: true, version: `mock (${productIdentity().envPrefix}DRY_RUN=1)` });
   });
 
-  it('reads the version from HSQ_OMP_BIN', async () => {
-    const bin = join(root, 'omp');
-    writeFileSync(bin, '#!/bin/sh\necho omp/18.4.11\n');
+  it('reads the version from HSQ_PI_BIN', async () => {
+    const bin = join(root, 'pi');
+    writeFileSync(bin, '#!/bin/sh\necho pi/18.4.11\n');
     chmodSync(bin, 0o755);
-    process.env.HSQ_OMP_BIN = bin;
-    await expect(probeOmp()).resolves.toMatchObject({ name: 'omp', available: true, version: 'omp/18.4.11' });
+    process.env.HSQ_PI_BIN = bin;
+    await expect(probePi()).resolves.toMatchObject({ name: 'pi', available: true, version: 'pi/18.4.11' });
   });
 
-  it('degrades to an optional-install hint when the binary is missing, and never spawns pi', async () => {
-    const piMarker = join(root, 'pi-was-spawned');
-    const pi = join(root, 'pi');
-    writeFileSync(pi, `#!/bin/sh\ntouch ${piMarker}\necho 1.0.0\n`);
-    chmodSync(pi, 0o755);
-    process.env.HSQ_PI_BIN = pi;
-    process.env.HSQ_OMP_BIN = join(root, 'nonexistent-omp');
-    await expect(probeOmp()).resolves.toEqual({
-      name: 'omp',
+  it('degrades to an optional-install hint when the binary is missing, and never spawns another runner', async () => {
+    const otherMarker = join(root, 'opencode-was-spawned');
+    const other = join(root, 'opencode');
+    writeFileSync(other, `#!/bin/sh\ntouch ${otherMarker}\necho 1.0.0\n`);
+    chmodSync(other, 0o755);
+    process.env.HSQ_OPENCODE_BIN = other;
+    process.env.HSQ_PI_BIN = join(root, 'nonexistent-pi');
+    await expect(probePi()).resolves.toEqual({
+      name: 'pi',
       available: false,
-      hint: 'optional: install OMP (omp.sh) and run `omp login` to use the OMP runner',
+      hint: 'optional: install the pi CLI and log in to use the pi runner',
     });
-    expect(existsSync(piMarker)).toBe(false);
+    expect(existsSync(otherMarker)).toBe(false);
   });
 
   it('is one of the rows detectEnvironment reports', async () => {
     process.env.HSQ_DRY_RUN = '1';
-    expect((await detectEnvironment()).find((row) => row.name === 'omp')).toMatchObject({ available: true });
+    expect((await detectEnvironment()).find((row) => row.name === 'pi')).toMatchObject({ available: true });
   });
 });
 
 // hearsay-tools/cezarion#1042: codex and opencode were the only agent probes that still spawned
 // their real CLI under HSQ_DRY_RUN=1, delaying every dry-run cockpit's banner by the slower of the two.
 describe('detectEnvironment: codex and opencode probes', () => {
-  const keys = ['HSQ_DRY_RUN', 'HSQ_CODEX_BIN', 'HSQ_OPENCODE_BIN', 'HSQ_CLAUDE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN', 'PATH'] as const;
+  const keys = ['HSQ_DRY_RUN', 'HSQ_CODEX_BIN', 'HSQ_OPENCODE_BIN', 'HSQ_CLAUDE_BIN', 'HSQ_PI_BIN', 'PATH'] as const;
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   let root: string;
 
@@ -86,11 +86,11 @@ describe('detectEnvironment: codex and opencode probes', () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-probe-agents-'));
     delete process.env.HSQ_DRY_RUN;
-    clearRunnerSettings('CODEX', 'OPENCODE', 'CLAUDE', 'PI', 'OMP');
+    clearRunnerSettings('CODEX', 'OPENCODE', 'CLAUDE', 'PI');
     process.env.HSQ_CODEX_BIN = fakeCli('codex', 'codex-cli 9.9.9');
     process.env.HSQ_OPENCODE_BIN = fakeCli('opencode', '8.8.8');
     // Keep the other agent probes off the host's real CLIs.
-    for (const key of ['HSQ_CLAUDE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN'] as const) {
+    for (const key of ['HSQ_CLAUDE_BIN', 'HSQ_PI_BIN'] as const) {
       process.env[key] = join(root, 'absent');
     }
   });

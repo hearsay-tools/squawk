@@ -111,7 +111,7 @@ describe('the brief read of a launch', () => {
   });
 
   it('waits a short time for the forge on a resume that can open a replacement session', async () => {
-    expect(replaces).toEqual(expect.arrayContaining(['antigravity', 'opencode', 'pi', 'omp']));
+    expect(replaces).toEqual(expect.arrayContaining(['antigravity', 'opencode', 'pi']));
     for (const id of replaces) {
       expect(await launched(id, { resume: true }), id).toEqual({ brief: 'BRIEF', reads: [{ forgeMs: 300, sent: undefined }] });
       vi.restoreAllMocks();

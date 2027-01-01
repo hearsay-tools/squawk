@@ -86,7 +86,7 @@ describe('shared mock scenario selection', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it.each(['pi', 'omp'] as const)('registers the %s lifecycle wait before deferred admission', async runner => {
+  it.each(['pi'] as const)('registers the %s lifecycle wait before deferred admission', async runner => {
     vi.useFakeTimers();
     try {
       const events: string[] = [];

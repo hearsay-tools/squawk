@@ -1,7 +1,9 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import './register-all-runners.testkit.ts';
 import { runnerGolden } from './runner-golden.testkit.ts';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FIXTURE_BIN_ENV } from '../runners/fixture/data.testkit.ts';
+import { configuredFixtureRunner } from '../runners/fixture/definition.testkit.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isSafeSessionId, resumeCommand, terminalExecutable } from './runner-cli.ts';
 import { runnerDefinition } from './runner-registry.ts';
 import { sessionId, unsafeSessionIds } from '../../test/fixtures/resume-commands.ts';
@@ -9,9 +11,6 @@ import { sessionId, unsafeSessionIds } from '../../test/fixtures/resume-commands
 // The golden take-over command of every runner is in its own folder (`runner-golden.testkit.ts`).
 
 describe('resume commands — shared golden parity across BUILT_IN_RUNNER_IDS', () => {
-  beforeEach(() => { vi.stubEnv('HSQ_OMP_BIN', undefined); });
-  afterEach(() => vi.unstubAllEnvs());
-
   it.each(BUILT_IN_RUNNER_IDS)('matches the golden take-over command for %s', (runner) => {
     expect(resumeCommand(runner, sessionId)).toBe(runnerGolden(runner, 'resumeCommand'));
   });
@@ -75,12 +74,15 @@ describe('terminalExecutable — PATH name or the configured executable', () => 
     }
   });
 
-  it.each(BUILT_IN_RUNNER_IDS.filter(runner => runnerDefinition(runner).cli.terminalExecutable.kind === 'configured'))(
-    'quotes the configured %s executable, and refuses one the platform cannot spell', (runner) => {
-      const variable = `HSQ_${runner.toUpperCase()}_BIN`;
-      vi.stubEnv(variable, '/opt/Some Agent/bin');
-      expect(terminalExecutable(runner, 'linux')).toBe("'/opt/Some Agent/bin'");
-      vi.stubEnv(variable, '/opt/a"b/bin');
-      expect(terminalExecutable(runner, 'win32')).toBeNull();
-    });
+  // No built-in runner declares a configured executable; the fixture stands for a plugin runner that does.
+  it('quotes a configured executable, and refuses one the platform cannot spell', async () => {
+    vi.resetModules();
+    const { sealTestRunners } = await import('./runner-registry.testkit.ts');
+    const { terminalExecutable: configuredExecutable } = await import('./runner-cli.ts');
+    sealTestRunners(configuredFixtureRunner);
+    vi.stubEnv(FIXTURE_BIN_ENV, '/opt/Some Agent/bin');
+    expect(configuredExecutable('fixture', 'linux')).toBe("'/opt/Some Agent/bin'");
+    vi.stubEnv(FIXTURE_BIN_ENV, '/opt/a"b/bin');
+    expect(configuredExecutable('fixture', 'win32')).toBeNull();
+  });
 });

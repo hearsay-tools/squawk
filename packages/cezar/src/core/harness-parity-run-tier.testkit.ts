@@ -169,7 +169,7 @@ const RUN_CELLS: Cells<typeof RUN_ROWS, RunCriterion> = {
   R3: {
     // Group 3 / #6, #473 — an ask has to reach the cockpit as exactly one card
     // and park the run for the user. The two wires differ underneath: codex and
-    // opencode have native asks their runners map; claude, pi, omp and cursor call
+    // opencode have native asks their runners map; claude, pi and cursor call
     // squawk_ask, whose question card `workflows/run/` opens (hearsay-tools/squawk#5226).
     // Above the seam that difference must be invisible.
     settled: (record) => record?.status === 'waiting' || TERMINAL.includes(record?.status ?? ''),

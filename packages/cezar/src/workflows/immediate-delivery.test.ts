@@ -4,7 +4,6 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { captureSessions } from './runner-session-capture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +17,7 @@ import { manager, parent, store, timeline, until, useWorkerWaitFixture, worker }
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner);
 
 /** One accumulating conversation per root, committed the way the delegation service does. */
 function conversation(rootId: string) {
@@ -194,7 +193,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   // hearsay-tools/squawk#3508: a clean close that aborts an acknowledgement in flight is a
   // retryable closed-session delivery failure, not a step failure.
   // Claude acknowledges with its own pipe write, which no harness can hold.
-  it.each(['opencode', 'codex', 'pi', 'omp'] as const)('%s requeues a message whose acknowledgement a clean close aborts, and counts one failed wake delivery', async runner => {
+  it.each(['opencode', 'codex', 'pi'] as const)('%s requeues a message whose acknowledgement a clean close aborts, and counts one failed wake delivery', async runner => {
     await withHeldAck(runner, async () => {
       const sessionOf = captureSessions();
       const retry = wakeRetryClock();

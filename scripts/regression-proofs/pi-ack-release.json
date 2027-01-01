@@ -1,0 +1,14 @@
+{
+  "description": "Pi releases a held human follow-up at its acknowledgement, before its native turn starts (94f056195, seam row S38).",
+  "fixedBy": "94f056195",
+  "break": [
+    {
+      "file": "packages/cezar/src/runners/pi/pi-runner.ts",
+      "find": "if (held && value.success === true && (!held.turnId || held.turnId !== piUi.turnId)) held.acked = true;",
+      "replace": "if (false) held.acked = true;"
+    }
+  ],
+  "tests": [
+    "packages/cezar/src/runners/pi/harness-pi-contract-parity.test.ts"
+  ]
+}

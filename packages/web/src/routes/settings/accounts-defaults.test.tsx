@@ -63,7 +63,6 @@ const PROVIDERS = {
     { provider: 'codex', status: 'connected', enabled: true },
     { provider: 'opencode', status: 'connected', enabled: true },
     { provider: 'pi', status: 'connected', enabled: true },
-    { provider: 'omp', status: 'connected', enabled: true },
   ],
 }
 

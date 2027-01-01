@@ -9,7 +9,7 @@ import { parkedOnWorkers, useWorkerCapacityFixture } from './worker-wait-capacit
 describe("worker waits through RunManager", { timeout: 30_000 }, () => {
   useWorkerCapacityFixture();
 
-it.each(['codex', 'opencode', 'pi', 'omp'].flatMap(backend => ['agent', 'check'].map(next => ({ backend: backend as 'codex' | 'opencode' | 'pi' | 'omp', next }))))(
+it.each(['codex', 'opencode', 'pi'].flatMap(backend => ['agent', 'check'].map(next => ({ backend: backend as 'codex' | 'opencode' | 'pi', next }))))(
     '$backend keeps a completed wake and following $next held until its real transport ACK at cap one', async ({ backend, next }) => {
       await withHeldAck(backend, async release => {
         process.env.HSQ_DRY_RUN = '0';

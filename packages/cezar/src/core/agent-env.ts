@@ -195,7 +195,7 @@ const BASE_ALLOW_PREFIXES: readonly string[] = [
 
 /** The provider credentials a backend that selects models as `provider/model` may need — it can
  *  be pointed at any of them, so none can be pruned without breaking a legitimate model id.
- *  Read by the `env` data of the OpenCode, pi and OMP definitions (`runners/<id>/env.ts`). */
+ *  Read by the `env` data of the OpenCode and pi definitions (`runners/<id>/env.ts`). */
 export const MULTI_PROVIDER_PREFIXES: readonly string[] = [
   'OPENAI_',
   'ANTHROPIC_',

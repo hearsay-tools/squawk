@@ -424,8 +424,8 @@ export const describeWorkflowFollowup = workflowFollowup({
             expect(mockLog(files)).toContain(KEEP);
             expect(['done', 'review']).toContain(store.getRun(runId)?.status);
             // Queueing wires (and Codex) must not start a follow-up turn after the DONE close.
-            // Pi/OMP acks land before turn-end, so a late native turn.started can trail end().
-            if (backend !== 'pi' && backend !== 'omp') assertCloseAfterLastTurn(events);
+            // Pi acks land before turn-end, so a late native turn.started can trail end().
+            if (backend !== 'pi') assertCloseAfterLastTurn(events);
           }, {
             env,
             during: async ({ manager, runId, store }) => {
@@ -439,7 +439,7 @@ export const describeWorkflowFollowup = workflowFollowup({
       if (row.id === 'H3' || lateStart) {
         // H4 holds the follow-up's native turn start past the 250 ms held-input recheck.
         // H5 also has the wire acknowledge it inside the running turn first, the
-        // `mock:steer-late` ordering: pi reads it as its next prompt, OMP before settling.
+        // `mock:steer-late` ordering: pi reads it as its next prompt.
         const followUp = row.id === 'H5' ? `${KEEP} ${DEFERRED_TURN_START_TOKEN}:late-ack`
           : row.id === 'H4' ? `${KEEP} ${DEFERRED_TURN_START_TOKEN}` : KEEP;
         const noNudge = async (context: { store: RunStore; manager: RunManager; runId: string }, startSeq = 0) => {

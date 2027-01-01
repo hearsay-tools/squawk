@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunner } from './core/agent-runner.ts';
 import { planChain } from './planner.ts';
-import { ompRunner } from './runners/omp/definition.ts';
+import { piRunner } from './runners/pi/definition.ts';
 
-sealTestRunners(ompRunner);
+sealTestRunners(piRunner);
 
 const run = vi.fn(async () => ({ text: '' }));
 async function runners(): Promise<AgentRunner> {
@@ -26,11 +26,11 @@ describe('planChain skill catalog', () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'cez-planner-account-home-')));
     repoRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-planner-account-repo-')));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    for (const key of ['OMP_PROFILE', 'PI_PROFILE', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) vi.stubEnv(key, undefined);
-    // The discovered omp home follows these, so the host's values must not reach the plan.
+    vi.stubEnv('PI_CODING_AGENT_DIR', undefined);
+    // The discovered pi home follows it, so the host's value must not reach the plan.
     vi.stubEnv('HOME', join(home, 'user'));
     mkdirSync(join(repoRoot, '.ai', 'squawk'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), JSON.stringify({ defaultRunner: 'omp' }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), JSON.stringify({ defaultRunner: 'pi' }), 'utf8');
     run.mockClear();
   });
 

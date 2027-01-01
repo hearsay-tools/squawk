@@ -2,7 +2,6 @@ import { sealTestRunners } from './runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -12,37 +11,29 @@ import { resolveCodexExecutable } from '../runners/codex/codex-app-server-transp
 import './created-runners.testkit.ts';
 import { driveSeam } from './harness-parity-core.testkit.ts';
 import { OpencodeServerRunner } from '../runners/opencode/opencode-server-runner.ts';
-import { OmpRunner } from '../runners/omp/omp-runner.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
 afterEach(() => vi.unstubAllEnvs());
-it('selects bundled Codex, OpenCode and OMP mocks in dry runs without host binaries', () => {
+it('selects bundled Codex and OpenCode mocks in dry runs without host binaries', () => {
   vi.stubEnv('HSQ_DRY_RUN', '1');
   vi.stubEnv('HSQ_CODEX_BIN', undefined);
   vi.stubEnv('HSQ_OPENCODE_BIN', undefined);
-  vi.stubEnv('HSQ_OMP_BIN', undefined);
   const codex = resolveCodexExecutable();
   const opencode = (new OpencodeServerRunner() as unknown as { bin: string }).bin;
-  const omp = (new OmpRunner() as unknown as { bin: string }).bin;
   expect(codex).toMatch(/scripts\/mock-codex-app-server\.mjs$/);
   expect(opencode).toMatch(/scripts\/mock-opencode-serve\.mjs$/);
-  expect(omp).toMatch(/scripts\/mock-omp-rpc\.mjs$/);
   expect(existsSync(codex)).toBe(true);
   expect(existsSync(opencode)).toBe(true);
-  expect(existsSync(omp)).toBe(true);
 });
 it('preserves explicit binary overrides during dry runs', () => {
   vi.stubEnv('HSQ_DRY_RUN', '1');
   vi.stubEnv('HSQ_CODEX_BIN', '/configured/codex');
   vi.stubEnv('HSQ_OPENCODE_BIN', '/configured/opencode');
-  vi.stubEnv('HSQ_OMP_BIN', '/configured/omp');
   expect(resolveCodexExecutable()).toBe('/configured/codex');
   expect(resolveCodexExecutable('/explicit/codex')).toBe('/explicit/codex');
   expect((new OpencodeServerRunner() as unknown as { bin: string }).bin).toBe('/configured/opencode');
   expect((new OpencodeServerRunner({ bin: '/explicit/opencode' }) as unknown as { bin: string }).bin).toBe('/explicit/opencode');
-  expect((new OmpRunner() as unknown as { bin: string }).bin).toBe('/configured/omp');
-  expect((new OmpRunner({ bin: '/explicit/omp' }) as unknown as { bin: string }).bin).toBe('/explicit/omp');
 });
 it('dry-run OpenCode Continue in the same cwd resumes without HSQ_MOCK_ARGS_FILE', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cez-dry-opencode-cwd-'));
