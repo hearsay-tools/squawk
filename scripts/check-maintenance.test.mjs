@@ -219,6 +219,16 @@ test('test evidence accepts the node:test default, but not a namespace, type-onl
   }
 });
 
+test('a test that calls a runtime skip through a member or local alias cannot close a gap', () => {
+  const record = { id, test: 'updates', file: 'scripts/update.test.ts' };
+  for (const callback of [`t => { t['skip'](); }`, `({ skip }) => { skip(); }`, `({skip: omit}) => { omit(); }`,
+    `t => { const { todo: later } = t; later(); }`, `t => { const omit = t.fixme.bind(t); omit(); }`,
+    `t => { const fn = t['skip']; fn.call(t); }`, `t => { const key = 'skip'; t[key](); }`]) {
+    const readTest = () => `import { test } from 'vitest'; test('updates', ${callback})`;
+    assert.throws(() => coverage(new Set([id]), [id], [record], readTest), /invalid test/, callback);
+  }
+});
+
 for (const scope of ['routes', 'admission', 'coverage']) {
   test(`${scope}: only reviewed future gaps can pass; 5C needs an empty ledger and inventory of missing checks`, () => {
     const gap = { scope, id: 'one', owner: 'Runtime', due: '2A' };

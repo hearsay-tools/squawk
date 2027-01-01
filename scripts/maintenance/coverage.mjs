@@ -1,4 +1,4 @@
-import { compare, parseSource } from './source.mjs';
+import { compare, name, parseSource, resolveAlias } from './source.mjs';
 
 // Translate the D0 case tables, not the list of gaps. A new, removed or renamed row
 // needs a reviewed mapping. The matrix covers activation; the additional rows cover
@@ -88,11 +88,25 @@ function testApi(api) {
   return ['node:test', 'vitest', '@playwright/test'].includes(api.from) && ['test', 'it'].includes(api.imported);
 }
 
+function runtimeSkip(source, callee) {
+  let target = resolveAlias(source, callee);
+  const seen = new Set();
+  while (target && !seen.has(target)) {
+    seen.add(target);
+    const method = target.computed ? name(resolveAlias(source, target.property)) : name(target);
+    if (['skip', 'todo', 'fixme'].includes(method)) return true;
+    if (!['call', 'apply'].includes(method)) return false;
+    target = resolveAlias(source, target.object);
+  }
+  return false;
+}
+
 // Credit literal, enabled registrations only, not a string, a .skip/.todo,
 // an unreachable declaration or a test hidden inside a conditional suite.
 function namedTest(file, title, text) {
   if (!/\.(?:test|e2e)\.[cm]?[jt]sx?$/.test(file) || typeof title !== 'string' || !title.trim()) return false;
-  const { calls, imports } = parseSource(file, text);
+  const source = parseSource(file, text);
+  const { calls, imports } = source;
   const matching = calls.filter(({ node, parents }) => {
     const [label, body] = node.arguments;
     const api = imports.get(node.callee.name);
@@ -102,7 +116,7 @@ function namedTest(file, title, text) {
   });
   if (matching.length !== 1) return false;
   const callback = matching[0].node.arguments[1];
-  return !calls.some(({ node, parents }) => parents.includes(callback) && ['skip', 'todo', 'fixme'].includes(node.callee.property?.name));
+  return !calls.some(({ node, parents }) => parents.includes(callback) && runtimeSkip(source, node.callee));
 }
 
 // A single signed record, not positive lines collected across different results.
