@@ -112,6 +112,32 @@ describe('direct host packages', () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it('allows transport time after the discovery wait and keeps read errors separate from unconfirmed changes', async () => {
+    const { app, live, send, bound, query } = fixture();
+    const source = { state: 'ok', syncedAt: null, refreshing: true, retryAt: null };
+    const listing = { entries: [], sources: { npm: source, github: source } };
+    const target = { generation: live.generation, settingsAdmin: true, port: live.port };
+    // Simulate delivery just after discovery returns its ten-second snapshot, without sleeping.
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms <= 10_000 ? AbortSignal.abort() : new AbortController().signal);
+    try {
+      for (const refresh of ['', '&refresh=1']) {
+        send.mockImplementationOnce(async request => {
+          request.signal.throwIfAborted();
+          return Response.json(listing, { headers: { 'x-hsq-package-target': JSON.stringify(target) } });
+        });
+        const response = await app.request(`${path}marketplace?${new URLSearchParams(bound)}${refresh}`);
+        expect(await response.json()).toEqual(listing);
+      }
+      expect(deadline).toHaveBeenCalledTimes(2);
+    } finally { deadline.mockRestore(); }
+    for (const suffix of [`installed?${query}`, `operations/current?${new URLSearchParams(bound)}`, `marketplace?${new URLSearchParams(bound)}`]) {
+      send.mockRejectedValueOnce(new Error('private'));
+      const answer = await app.request(path + suffix);
+      expect(answer.status).toBe(502);
+      expect(await answer.json()).toEqual({ error: 'Could not read package information from the selected host. Try again.' });
+    }
+  });
+
   it('allows only public package links and matching install commands in read-only discovery', async () => {
     const { live, app, send, bound } = fixture();
     live.allowed = false;

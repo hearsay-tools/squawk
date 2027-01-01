@@ -11,6 +11,7 @@ import { getHostById, hostRevision } from './registry.ts';
 import type { HostsRouteDeps } from './routes.ts';
 
 const CHANGED = { error: 'Check the selected host and permissions again.' };
+const READ_FAILED = { error: 'Could not read package information from the selected host. Try again.' };
 const UNKNOWN = { error: 'The host did not confirm the result. Check installed plugins before trying again.' };
 const ROOT = '/hosts/:id/packages';
 type Call = { path: 'installed' | 'operations/current'; binding: HostPackagesQuery }
@@ -69,7 +70,9 @@ async function exchange(c: RouteContext, deps: HostsRouteDeps, call: Call) {
   const check = () => admit(deps, id, call.binding);
   const first = check();
   if (!first) return;
-  const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(10_000)]);
+  // Cold discovery and manual refresh can spend ten seconds on the target before returning partial results.
+  const timeout = call.path === 'marketplace' ? 15_000 : 10_000;
+  const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(timeout)]);
   const send = deps.packageFetch ?? fetch;
   if (call.path === 'operations') {
     // Verify the live grant and peer before sending the reviewed request, even on a reused port.
@@ -135,25 +138,25 @@ export function createPackageRoutes(deps: HostsRouteDeps, cli: string) {
         const reply = await exchange(c, deps, { path: 'installed', binding: c.req.valid('query') });
         if (!reply) return c.json(CHANGED, 409);
         const installed = pluginsInstalledResponseSchema.parse(reply.data);
-        if (!installed.plugins.every(row => publicSource(row.source))) return c.json(UNKNOWN, 502);
+        if (!installed.plugins.every(row => publicSource(row.source))) return c.json(READ_FAILED, 502);
         return c.json({ ...installed, target: reply.target }, 200);
-      } catch { return c.json(UNKNOWN, 502); }
+      } catch { return c.json(READ_FAILED, 502); }
     })
     .get(`${ROOT}/marketplace`, paramZodValidator(hostRouteParamsSchema), queryZodValidator(hostMarketplaceQuerySchema), async c => {
       try {
         const reply = await exchange(c, deps, { path: 'marketplace', binding: c.req.valid('query') });
         if (!reply) return c.json(CHANGED, 409);
         const listing = pluginMarketplaceResponseSchema.parse(reply.data);
-        if (!listing.entries.every(entry => publicListing(entry, cli))) return c.json(UNKNOWN, 502);
+        if (!listing.entries.every(entry => publicListing(entry, cli))) return c.json(READ_FAILED, 502);
         return c.json(listing, 200);
-      } catch { return c.json(UNKNOWN, 502); }
+      } catch { return c.json(READ_FAILED, 502); }
     })
     .get(`${ROOT}/operations/current`, paramZodValidator(hostRouteParamsSchema), queryZodValidator(hostPackageBindingSchema), async c => {
       try {
         const reply = await exchange(c, deps, { path: 'operations/current', binding: c.req.valid('query') });
         if (!reply) return c.json(CHANGED, 409);
         return c.json(reply.data === null ? null : publicOperation(reply.data), 200);
-      } catch { return c.json(UNKNOWN, 502); }
+      } catch { return c.json(READ_FAILED, 502); }
     })
     .post(`${ROOT}/operations`, paramZodValidator(hostRouteParamsSchema), jsonZodValidator(hostPackageStartSchema), async c => {
       try {
