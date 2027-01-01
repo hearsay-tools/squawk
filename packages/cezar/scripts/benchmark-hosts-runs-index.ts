@@ -291,6 +291,7 @@ if (isTunnel && forwardSpec) {
     runtimeEntry: '/tmp/bench-data/runtime/' + entry.version + '/dist/hsq.js',
     runtimeInstalled: true,
     installId: entry.installId,
+    serverClaim: null,
   }) + '\\n');
 } else if (command.includes('host-server') && command.includes('ensure')) {
   process.stdout.write(JSON.stringify({
