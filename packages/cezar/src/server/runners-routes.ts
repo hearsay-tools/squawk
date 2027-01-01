@@ -1,8 +1,14 @@
 import { Hono } from 'hono';
-import type { RunnersResponse } from '@open-mercato/cezar-contract/runners';
+import { runnerLogoSchema, type RunnersResponse } from '@open-mercato/cezar-contract/runners';
+import type { RunnerDisplay } from '../core/runner-definition.ts';
 import { registeredRunners } from '../core/runner-registry.ts';
 import type { Home } from '../home/home.ts';
 import { createRunnerInstallRoutes } from './runner-install-routes.ts';
+
+function displayFields({ logo, ...display }: RunnerDisplay) {
+  const mark = runnerLogoSchema.safeParse(logo);
+  return mark.success ? { ...display, logo: mark.data } : display;
+}
 
 /**
  * `GET /api/v1/runners` (spec 2026-11-18-runner-definitions, decision 2): the registered runners in
@@ -14,7 +20,7 @@ export function readRunners(): RunnersResponse {
   return {
     runners: registeredRunners().map(({ id, display, models, configFiles, login, cli, loadBrowserSignIn }) => ({
       id,
-      ...display,
+      ...displayFields(display),
       ...(login.loginArgs === null ? { terminalLogin: false } : {}),
       ...(loadBrowserSignIn ? { browserLogin: true } : {}),
       ...(cli.installSource && 'managed' in cli.installSource ? { managedInstall: true as const } : {}),

@@ -1,3 +1,4 @@
+import { RunnerIcon, RunnerModelLabel } from '@/components/runner-icon'
 import { latestSessionStep, observedResult, sessionRunner, workerContinuationStep } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import type { RunAddress } from '@/api/run-address'
@@ -10,7 +11,8 @@ import { ApiError, continueRun } from '@/api/client'
 import { namingStaleTask } from '@/lib/stale-result'
 import { runTitle } from '@/lib/task-groups'
 import { useConfig, useHealth, useRunnerModels } from '@/api/queries'
-import { runnerDisplayName, useRunners } from '@/api/runners'
+import type { RunnerEntry } from '@open-mercato/cezar-api-client/contract/runners'
+import { runnerDisplayName, runnerEntry, useRunners } from '@/api/runners'
 import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import type { ApiRun, ContinueResponse, AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
@@ -219,6 +221,7 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
     },
   })
 
+  const logo = runnerEntry(registered.data, runner)?.logo
   const isWorker = run.delegation?.role === 'worker'
   const desktop = useIsDesktop()
   return {
@@ -233,7 +236,7 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
       <EngineControls
         key={pickScope}
         compact={compact || !desktop || run.status === 'review'}
-        summary={`${runnerDisplayName(registered.data, runner)} · ${modelLabel} · ${effortLabel}`}
+        runner={runnerDisplayName(registered.data, runner)} logo={logo} model={modelLabel} effort={effortLabel}
       >
 <PickerPillGroup>
         {/* Shown when there is a choice to make, or a signed-out runner to point at its Settings card
@@ -255,7 +258,7 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
           />
         ) : (
           <PickerPill
-            icon={<TerminalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />}
+            icon={logo ? <RunnerIcon logo={logo} className="me-0" /> : <TerminalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />}
             fieldLabel
             readOnly
             disabledHint={isWorker ? 'Owned workers keep their runner; change model or effort instead.' : undefined}
@@ -314,7 +317,9 @@ export function useContinueAction(run: ApiRun, address: RunAddress, compact = fa
  * the same way in every state, and again when its composer returns to rest, so the composer stays
  * short (hearsay-tools/squawk#4583).
  */
-function EngineControls({ compact, summary, children }: { compact: boolean; summary: string; children: ReactNode }) {
+function EngineControls({ compact, runner, logo, model, effort, children }: {
+  compact: boolean; runner: string; logo: RunnerEntry['logo']; model: string; effort: string; children: ReactNode
+}) {
   const [open, setOpen] = useState(false)
   // A phone composer that returns to rest folds the opened pickers back into the summary, which
   // names the values picked. Desktop never rests, so the review gate keeps them open as today.
@@ -343,13 +348,13 @@ function EngineControls({ compact, summary, children }: { compact: boolean; summ
         <button
           type="button"
           data-slot="follow-up-engine-summary"
-          aria-label={`Agent settings: ${summary}`}
+          aria-label={`Agent settings: ${runner} · ${model} · ${effort}`}
           title="Change the runner, model or effort"
           onClick={() => setOpen(true)}
           className="inline-flex min-h-tap max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          <TerminalIcon aria-hidden="true" className="size-4 shrink-0 text-accent-text" />
-          <span className="min-w-0 truncate">{summary}</span>
+          {!logo && <TerminalIcon aria-hidden="true" className="size-4 shrink-0 text-accent-text" />}
+          <span className="min-w-0 truncate"><RunnerModelLabel runner={runner} logo={logo} model={model} /> · {effort}</span>
           <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" />
         </button>
       ) : children}

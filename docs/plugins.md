@@ -790,6 +790,14 @@ A runner plugin folder is self-contained and needs no `npm install` or `node_mod
   folders are copied into `<config>/plugins/` with no `node_modules` ancestor
   (`packages/cezar/test/e2e/runner-copy-out.test.ts`).
 
+#### Runner logos
+
+Set `display.logo` on each runner you register. Keep `display.icon` for menus on older hosts.
+For example, `logo: { viewBox: [0, 0, 16, 16], path: 'M8 0L16 8L8 16L0 8Z' }` draws a diamond.
+Use one SVG path (up to 8192 characters) with the even-odd fill rule. Squawk supplies the text
+color and size. Do not send an SVG document or URL. Without a logo the cockpit keeps the runner
+name beside the model. The logo identifies the runner, not the model provider.
+
 #### ACP runners
 
 `@hearsay-tools/squawk/plugin/acp` has the parts of a runner whose CLI speaks the Agent Client

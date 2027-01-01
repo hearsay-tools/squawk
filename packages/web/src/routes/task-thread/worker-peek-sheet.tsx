@@ -60,7 +60,7 @@ function WorkerPeekBody({ workerId, worker, shown, title, agent, onNavigate }: {
   worker: WorkerInspection | undefined
   shown: ShownWorkerStatus | undefined
   title: ReactNode
-  agent: string | undefined
+  agent: ReactNode
   onNavigate: () => void
 }) {
   const run = useRun(workerId)
@@ -73,10 +73,7 @@ function WorkerPeekBody({ workerId, worker, shown, title, agent, onNavigate }: {
   const active = run.data?.status === 'running'
   const thread = useMemo(() => reduceThreadOnce(history.visibleEvents, active), [history.visibleEvents, active])
   const currentThread = useMemo(() => reduceThreadOnce(history.currentEvents, active), [history.currentEvents, active])
-  const subtitle = [
-    effectiveShown ? workerStatusLabel(effectiveShown).toLowerCase() : undefined,
-    agent,
-  ].filter(Boolean).join(' · ')
+  const statusLabel = effectiveShown && workerStatusLabel(effectiveShown).toLowerCase()
 
   return (
     <>
@@ -85,8 +82,8 @@ function WorkerPeekBody({ workerId, worker, shown, title, agent, onNavigate }: {
           <WorkerGlyph status={effectiveShown} />
           <div className="min-w-0 flex-1">
             <SheetTitle className="truncate text-sm font-medium">{heading}</SheetTitle>
-            {subtitle ? (
-              <p data-slot="worker-peek-meta" className="truncate text-xs text-muted-foreground">{subtitle}</p>
+            {statusLabel || agent ? (
+              <p data-slot="worker-peek-meta" className="truncate text-xs text-muted-foreground">{statusLabel}{statusLabel && agent ? ' · ' : null}{agent}</p>
             ) : null}
           </div>
         </div>

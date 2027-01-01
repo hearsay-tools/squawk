@@ -8,7 +8,7 @@ import { useOpenTargets, useTaskRepoBase, useProviderStatus, useReferenceProject
 import { useRunners } from '@/api/runners'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CopyIcon, XIcon } from '@/components/design-icons'
-import { OpenInMenu, openInIcon, type OpenInChoice } from '@/components/open-in-menu'
+import { OpenInMenu, OpenInTargetIcon, type OpenInChoice } from '@/components/open-in-menu'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ResolveConflictsButton } from '@/components/reference-conflict-action'
 import { Button } from '@/components/ui/button'
@@ -157,8 +157,7 @@ export function OpenInTargets({ run, canResume, onResume }: { run: ApiRun; canRe
         <div className="task-open-targets flex flex-wrap gap-3">
           {canResumeHere ? <Button variant="outline" data-target="terminal-resume" onClick={onResume}><SquareTerminalIcon />Terminal (resume session)</Button> : null}
           {choices.map(({ target, suffix, title }) => {
-            const Icon = openInIcon(target, registered)
-            return <Button variant="outline" key={target.id} data-target={target.id} title={title} disabled={open.isPending} onClick={() => open.mutate(target.id)}><Icon aria-hidden="true" />{target.label}{suffix ?? ''}</Button>
+            return <Button variant="outline" key={target.id} data-target={target.id} title={title} disabled={open.isPending} onClick={() => open.mutate(target.id)}><OpenInTargetIcon target={target} runners={registered} />{target.label}{suffix ?? ''}</Button>
           })}
           {run.worktreePath ? <Button variant="outline" onClick={copyPath}><CopyIcon />Copy worktree path</Button> : null}
         </div>

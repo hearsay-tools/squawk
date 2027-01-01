@@ -1,3 +1,4 @@
+import { TaskRunnerModel } from '@/components/runner-icon'
 import { SquawkCode } from '@/components/squawk-code'
 import * as React from 'react'
 import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon } from 'lucide-react'
@@ -373,7 +374,7 @@ function RowMetaLine({ model, showCode = false, showProject, showRowLabelsOnMeta
       {runnerModel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span aria-hidden="true" className="max-md:hidden">·</span>
-          <span data-slot="task-runner-model" title={runnerModel} className="min-w-0 truncate">{runnerModel}</span>
+          <span data-slot="task-runner-model" title={runnerModel} className="min-w-0 truncate"><TaskRunnerModel row={model} /></span>
         </span>
       ) : null}
       {model.run.status === 'queued' && queuePosition !== null ? (
@@ -543,7 +544,7 @@ function TableCell({
     case 'runner':
       return (
         <div role="cell" data-column-id="runner" className="min-w-0 truncate text-xs text-muted-foreground" title={model.runnerModel}>
-          {model.runnerModel ?? <span className="text-soft-foreground">—</span>}
+          {model.runnerModel ? <TaskRunnerModel row={model} /> : <span className="text-soft-foreground">—</span>}
         </div>
       )
     case 'workflow':
@@ -617,6 +618,7 @@ function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
     a.projectName === b.projectName &&
     a.projectHref === b.projectHref &&
     a.runnerModel === b.runnerModel &&
+    a.runnerEntry === b.runnerEntry &&
     a.usageSummary === b.usageSummary &&
     a.queuePosition === b.queuePosition &&
     a.pendingFinish === b.pendingFinish &&

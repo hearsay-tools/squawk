@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import type { AgentProfile, ProviderStatus, ProviderStatusResponse, Runner } from '@open-mercato/cezar-api-client'
 import type { RunnerEntry, RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { cn } from '@/lib/utils'
@@ -123,7 +124,7 @@ export function DefaultAgentPicker({
         'gap-0.5 rounded-md border border-border bg-card p-0.5',
         // Stacked once accounts are in play: `claude · Klaudiusz` beside its folder does not fit a
         // segmented strip, and the folder is the part that says WHICH login this is.
-        stacked ? 'flex max-w-md flex-col' : 'inline-flex w-fit',
+        stacked ? 'flex max-w-md flex-col' : 'inline-flex max-w-full flex-wrap',
       )}
     >
       {rows.map((row) => {
@@ -148,7 +149,7 @@ export function DefaultAgentPicker({
               checked ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {row.label}
+            <RunnerIcon logo={row.runner.logo} />{row.label}
             {stacked ? (
               <span
                 data-slot={row.missing ? 'agents-account-missing' : 'agents-account-dir'}

@@ -1,3 +1,4 @@
+import { RunnerModelLabel } from '@/components/runner-icon'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChartColumnIcon, LoaderCircleIcon } from 'lucide-react'
 import {
@@ -421,8 +422,8 @@ function FoldedSummary({
   // into what the step leaves and drops its own items. When even that is too much, the status
   // shortens too. Each keeps its glyph and two characters, so nothing runs past the card's edge.
   const items: SummaryItem[] = [
-    { id: 'runner', priority: 2, content: identity.runner },
-    { id: 'model', priority: 4, content: identity.model },
+    ...(identity.logo ? [] : [{ id: 'runner', priority: 2, content: identity.runner }]),
+    { id: 'model', priority: 4, content: identity.logo ? <RunnerModelLabel {...identity} /> : identity.model },
     { id: 'effort', priority: 3, content: identity.effort },
     ...(cost ? [{ id: 'cost', priority: 1, content: <span data-slot="run-activity-cost">{cost}</span> }] : []),
     ...(summaryReferences.length || conflicts.length ? [{ id: 'chips', priority: 0, content: <>

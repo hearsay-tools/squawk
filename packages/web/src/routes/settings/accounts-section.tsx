@@ -1,3 +1,4 @@
+import { RunnerIcon } from '@/components/runner-icon'
 import { OptionSelect, type SelectOption } from '@/components/option-select'
 import { IdCardIcon } from 'lucide-react'
 import { CpuIcon } from '@/components/design-icons'
@@ -367,7 +368,7 @@ function SummaryLine({ items }: { items: ReactNode[] }) {
 /** The card's top row: name and inline summary on the left, compact actions on the right. */
 function AgentHead({ titleId, title, summary, actions }: {
   titleId: string
-  title: string
+  title: ReactNode
   summary: ReactNode[]
   actions: ReactNode
 }) {
@@ -441,7 +442,7 @@ function AgentCard({
       data-provider={provider}
       className="settings-agent-card flex flex-col rounded-lg border border-border bg-card"
     >
-      <AgentHead titleId={titleId} title={title} summary={facts} actions={addButton} />
+      <AgentHead titleId={titleId} title={<><RunnerIcon logo={entry.logo} />{title}</>} summary={facts} actions={addButton} />
       {managed ? <ManagedCli runner={provider} /> : null}
       {accounts.length > 0 ? (
         <ul className="settings-agent-accounts">

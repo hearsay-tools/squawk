@@ -11,7 +11,8 @@ import type {
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
-import { runnerDisplayName } from '@/api/runners'
+import { removedRunnerLabel } from '@open-mercato/cezar-api-client/contract/runner'
+import { runnerDisplayName, runnerEntry } from '@/api/runners'
 import { deriveAttention, needsYou, type Attention } from '@/lib/attention'
 import { compactTokens } from '@/lib/format'
 import type { GlobalTask } from '@/lib/global-tasks'
@@ -85,6 +86,7 @@ export interface TaskRowModel {
   rowLabels: readonly CockpitTaskRowLabel[]
   /** Canonical Runner · Model metadata line. */
   runnerModel?: string | undefined
+  runnerEntry?: RunnersResponse['runners'][number] | undefined
   /** Concise 1-line preview for urgent (`Needs you`) or failed runs. */
   statePreview?: RunStatePreview | undefined
   workflow: string
@@ -131,10 +133,10 @@ export function resolveStatePreview(run: RunSummary, attention: Attention): RunS
 
 /** Canonical `Runner · Model` string, reading display names from `useRunners()` metadata. */
 export function formatRunnerModel(
-  run: Pick<RunSummary, 'runner' | 'model'>,
+  run: Pick<RunSummary, 'runner' | 'model' | 'removedRunner'>,
   runners: RunnersResponse | undefined,
 ): string | undefined {
-  const runner = run.runner ? runnerDisplayName(runners, run.runner) : undefined
+  const runner = run.removedRunner ? removedRunnerLabel(run.removedRunner) : run.runner && runnerDisplayName(runners, run.runner)
   const model = run.model?.trim() || undefined
   if (runner && model) return `${runner} · ${model}`
   return runner ?? model
@@ -228,6 +230,7 @@ export function projectRunToTaskModel({
     queuePosition,
     rowLabels: run.cockpitRowLabels?.filter(label => !label.sidebarOnly) ?? [],
     runnerModel: formatRunnerModel(run, runners),
+    runnerEntry: run.runner && !run.removedRunner ? runnerEntry(runners, run.runner) : undefined,
     statePreview: resolveStatePreview(run, attention),
     workflow: workflowLabel(run),
     branch: run.branch,
@@ -322,7 +325,7 @@ export function globalTaskToTaskModel({
   const base = projectRunToTaskModel({
     run,
     queuePosition,
-    runners,
+    runners: task.hostId === undefined ? runners : undefined,
     repoBase: task.project?.repoUrl,
     now: effectiveNow,
     showTokens,

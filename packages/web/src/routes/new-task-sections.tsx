@@ -1,3 +1,4 @@
+import { RunnerModelLabel } from '@/components/runner-icon'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode, type RefObject } from 'react'
@@ -7,7 +8,7 @@ import { Link } from '@/lib/project-router'
 
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
-import { runnerDisplayName, useRunners } from '@/api/runners'
+import { runnerDisplayName, runnerEntry, useRunners } from '@/api/runners'
 import { useQueryScope } from '@/api/project-scope-context'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
@@ -202,8 +203,8 @@ export function ExecutionSettings({
         <SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />
         <span className="font-medium text-foreground">Execution settings</span>
         <span data-slot="execution-summary" className="order-last min-w-0 basis-full truncate pl-12">
-          {runnerDisplayName(registered, displayRunner)}
-          {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL}
+          <RunnerModelLabel runner={runnerDisplayName(registered, displayRunner)} logo={runnerEntry(registered, displayRunner)?.logo}
+            model={engine.models.find((item) => item.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL} />
           {hasGit && !runMode.worktree ? ' · no worktree' : ''}
           {runMode.autonomous ? ' · autonomous' : ''}
         </span>

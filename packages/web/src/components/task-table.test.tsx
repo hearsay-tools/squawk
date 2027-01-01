@@ -8,7 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { normalizeExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel, projectRunToTaskModel } from '@/lib/task-model'
-import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { RUNNERS_RESPONSE, UNFAMILIAR_RUNNER } from '@/test/runners.testkit'
 import { TaskStatePreview, TaskTable } from './task-table'
 import { UNREAD_ROW_CLASS } from './unread-mark'
 
@@ -284,12 +284,25 @@ describe('TaskTable', () => {
     expect(pill.querySelector('svg')).not.toBeNull()
   })
 
+  it.each(['table', 'card'] as const)('uses the plugin mark and retains the spoken runner in a %s row', (density) => {
+    const logo = { viewBox: [0, 0, 16, 16] as const, path: 'M8 0L16 8L8 16L0 8Z' }
+    const runner = { ...UNFAMILIAR_RUNNER, logo }
+    const item = projectRunToTaskModel({ run: makeRun({ runner: runner.id }), runners: { runners: [runner] }, now })
+    const { container } = renderWithRouter(<TaskTable items={[item]} density={density} now={now} liveUsageSource="snapshot" />)
+    const icon = container.querySelector('[data-slot="runner-icon"]')
+    expect(icon?.querySelector('path')?.getAttribute('d')).toBe(logo.path)
+    expect(icon?.getAttribute('aria-hidden')).toBe('true')
+    expect(icon?.parentElement?.title).toBe(`${runner.displayName} · opus-4.6`)
+    expect(icon?.parentElement?.querySelector('.sr-only')?.textContent).toContain(runner.displayName)
+  })
+
   it('names the full runner and model on hover when the single-line meta line truncates it (hearsay-tools/squawk#5028)', () => {
     const item = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
     const { container } = renderWithRouter(<TaskTable items={[item]} density="table" now={now} liveUsageSource="snapshot" />)
     const model = container.querySelector('[data-slot="task-runner-model"]') as HTMLElement
     expect(model.getAttribute('title')).toBe(model.textContent)
     expect(model.textContent).toContain('opus-4.6')
+    expect(model.querySelector('svg')).toBeNull()
   })
 
   it.each(['table', 'card'] as const)('marks an unread finished %s row with the neutral bar, never a second status dot (hearsay-tools/squawk#5028)', (density) => {

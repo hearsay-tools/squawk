@@ -8,6 +8,11 @@ export const OPENCODE_DISPLAY = {
   pickerLabel: 'opencode',
   pickerDescription: 'OpenCode (serve)',
   icon: 'bot',
+  // Monochrome mark from https://opencode.ai/favicon.svg
+  logo: {
+    viewBox: [96, 96, 320, 320],
+    path: 'M384 416H128V96H384V416ZM320 160H192V352H320V160Z',
+  },
   installHint: 'https://opencode.ai',
   loginCommand: 'opencode auth login',
 } as const satisfies RunnerDisplay;

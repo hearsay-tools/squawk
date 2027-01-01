@@ -43,6 +43,7 @@ it('GET /api/v1/runners lists the registered runners in display order with their
   const body: unknown = await response.json();
   expect(runnersResponseSchema.parse(body)).toEqual(body);
   const { runners } = runnersResponseSchema.parse(body);
+  expect(new Set(runners.map(entry => entry.logo?.path)).size).toBe(runners.length);
   expect(runners.map(({ id, displayName, modelListName, modelIdScope }) => ({ id, displayName, modelListName, modelIdScope }))).toEqual(BUILT_IN_DISPLAY);
   expect(runners.map((entry) => ({
     id: entry.id, pickerLabel: entry.pickerLabel, pickerDescription: entry.pickerDescription, icon: entry.icon, installHint: entry.installHint,
@@ -56,7 +57,7 @@ it('GET /api/v1/runners lists the registered runners in display order with their
 it('sends plain JSON only: no function, RegExp or other part a JSON round trip changes', () => {
   const runners = readRunners();
   expect(JSON.parse(JSON.stringify(runners))).toEqual(runners);
-  for (const entry of runners.runners) expect(Object.keys(entry).sort()).toEqual(['accountFolderExample', 'agentConfig', ...(entry.browserLogin ? ['browserLogin'] : []), 'displayName', 'icon', 'id', 'installHint', 'loginCommand', ...(entry.managedInstall ? ['managedInstall'] : []), 'modelIdScope', 'modelListName', 'models', 'pickerDescription', 'pickerLabel', ...(entry.terminalLogin === false ? ['terminalLogin'] : [])].filter((key) => key !== 'accountFolderExample' || entry.accountFolderExample !== undefined));
+  for (const entry of runners.runners) expect(Object.keys(entry).sort()).toEqual(['accountFolderExample', 'agentConfig', ...(entry.browserLogin ? ['browserLogin'] : []), 'displayName', 'icon', 'id', 'installHint', 'loginCommand', 'logo', ...(entry.managedInstall ? ['managedInstall'] : []), 'modelIdScope', 'modelListName', 'models', 'pickerDescription', 'pickerLabel', ...(entry.terminalLogin === false ? ['terminalLogin'] : [])].filter((key) => key !== 'accountFolderExample' || entry.accountFolderExample !== undefined));
 });
 
 it('sends each runner’s Agent config pane: three groups, the MCP note, and who shows the user-level MCP listing or an empty state', () => {
@@ -70,4 +71,12 @@ it('sends each runner’s Agent config pane: three groups, the MCP note, and who
   expect([...panes].flatMap(([id, pane]) => pane.groups.filter((group) => group.empty !== undefined).map((group) => `${id}:${group.id}`))).toEqual(entries.flatMap(({ id, emptyGroups }) => emptyGroups.map((group) => `${id}:${group}`)));
   expect(panes.get('codex')?.groups.find((group) => group.id === 'settings')?.note).toMatch(/MCP/);
   expect(panes.get('opencode')?.groups.find((group) => group.id === 'settings')?.note).toMatch(/MCP/);
+});
+
+it('keeps runners with missing or invalid plugin marks alongside marked runners', () => {
+  const entry = readRunners().runners[0]!;
+  const logos = [undefined, { viewBox: [0, 0, 0, 16], path: 'M0 0Z' },
+    { viewBox: [0, 0, 16, 16], path: '<svg/>' }, { viewBox: [0, 0, 16, 16], path: 'M' + '1'.repeat(8192) }, entry.logo];
+  const { runners } = runnersResponseSchema.parse({ runners: logos.map(logo => ({ ...entry, logo })) });
+  expect(runners.map(runner => runner.logo)).toEqual([undefined, undefined, undefined, undefined, entry.logo]);
 });
