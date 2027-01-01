@@ -8,7 +8,8 @@ import { Link } from '@/lib/project-router'
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
-import { useQueryScope } from '@/api/project-scope-context'
+import { useHostScope, useQueryScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
@@ -368,10 +369,13 @@ function BaseBranchRow({ repo, worktree, locked, onPick }: { repo: RepoResponse 
 function BaseBranchPill({ repo, disabled, onPick }: { repo: RepoResponse; disabled: boolean; onPick: () => void }) {
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
+  const hostId = useHostScope()
+  const repoKey = hostScopedKey(hostId, [projectId, 'repo'])
   const mutation = useMutation({
-    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId),
+    mutationKey: repoKey,
+    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId, hostId),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: [projectId, 'repo'] })
+      void queryClient.invalidateQueries({ queryKey: repoKey })
       toast(
         result.baseBranch
           ? `New tasks will branch off "${result.baseBranch}" (PRs target it too).`

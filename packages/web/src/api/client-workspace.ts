@@ -324,7 +324,7 @@ export async function getWorkspaceResources(opts?: ReadOptions): Promise<Workspa
  */
 export async function getWorkspaceConfig(opts?: ReadOptions): Promise<WorkspaceConfigResponse> {
   const answer = await unwrap(
-    await cez.api.v1.workspace.config.$get({}, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.workspace.config.$get({}, init(opts)),
     '/workspace/config',
   )
   return { ...answer, agentDefaults: answer.agentDefaults ?? {} }

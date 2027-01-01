@@ -695,9 +695,10 @@ export function useWorkspaceUiState(enabled = true) {
 /** The global settings slice of `~/.cezar/config.json` — Settings → Resources (step 3.5) and
  *  the Projects pane's checkout root (step 4.4). Not scope-led: one workspace, one answer. */
 export function useWorkspaceConfig() {
+  const hostId = useHostScope()
   return useQuery({
-    queryKey: workspaceQueryKeys.config,
-    queryFn: ({ signal }) => getWorkspaceConfig({ signal }),
+    queryKey: hostScopedKey(hostId, workspaceQueryKeys.config),
+    queryFn: ({ signal }) => getWorkspaceConfig({ signal, hostId }),
   })
 }
 
