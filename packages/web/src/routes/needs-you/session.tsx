@@ -5,9 +5,13 @@ import { subscribeLive, onLiveReconcile } from '@/api/live-coordinator'
 import { useQuery } from '@tanstack/react-query'
 import type { RunEvent } from '@open-mercato/cezar-api-client'
 import { getRunHistoryContext } from '@/api/client'
+import { useHostScope } from '@/api/project-scope-context'
 import { useProjectRun } from '@/api/queries'
+import { hostScopedKey } from '@/api/query-keys'
 import { DecisionSkeleton } from '@/components/decision-skeleton'
 import { Button } from '@/components/ui/button'
+import { liveRefetchInterval } from '@/lib/live-refetch'
+import { REMOTE_SESSION_REFRESH_MS, REMOTE_TASK_REFRESH_MS } from './remote-refresh'
 import { PermissionCard } from '../task-thread/permission-card'
 import { hasLiveSession } from '../task-thread/run-actions'
 import { reduceThreadOnce } from '../task-thread/shared-thread'
@@ -16,16 +20,19 @@ import type { ThreadPermission } from '../task-thread/thread-state'
 type Session = { projectId: string; runId: string }
 
 function usePermissionContext(projectId: string, runId: string) {
+  const hostId = useHostScope()
   const context = useQuery({
-    queryKey: [projectId, 'runs', 'permissions', runId],
-    queryFn: ({ signal }) => getRunHistoryContext(runId, { projectId, signal }),
+    queryKey: hostScopedKey(hostId, [projectId, 'runs', 'permissions', runId]),
+    queryFn: ({ signal }) => getRunHistoryContext(runId, { projectId, hostId, signal }),
     gcTime: 0,
     refetchOnMount: 'always',
+    // The live stream names a task by its project and run id, which this server can have too.
+    ...(hostId === undefined ? {} : { refetchInterval: liveRefetchInterval(REMOTE_SESSION_REFRESH_MS) }),
   })
   const { refetch } = context
   const afterSeq = context.data?.asOfSeq
   useEffect(() => {
-    if (afterSeq === undefined) return
+    if (hostId !== undefined || afterSeq === undefined) return
     const refresh = () => { void refetch() }
     const release = subscribeLive({ kind: 'run', projectId, runId, afterSeq }, {
       frame: frame => {
@@ -35,7 +42,7 @@ function usePermissionContext(projectId: string, runId: string) {
     })
     const detach = onLiveReconcile(refresh)
     return () => { release(); detach() }
-  }, [afterSeq, projectId, runId, refetch])
+  }, [afterSeq, hostId, projectId, runId, refetch])
   return context
 }
 
@@ -49,7 +56,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
   onResolved: () => void
   onStale: () => void
 }) {
-  const run = useProjectRun(projectId, runId, true, { refetchOnMount: 'always' })
+  const run = useProjectRun(projectId, runId, true, { refetchOnMount: 'always', remoteRefreshMs: REMOTE_TASK_REFRESH_MS })
   const context = usePermissionContext(projectId, runId)
   const [sending, setSending] = useState<string>()
   const decisionRef = useRef<{ requestId?: string; settled: boolean }>({ settled: false })

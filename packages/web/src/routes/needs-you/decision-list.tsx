@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react'
+import { BesideProjectScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
 import { stateVersion } from '@/lib/decision-drafts'
 import { DecisionFrame } from '@/components/decision-frame'
 import { Button } from '@/components/ui/button'
@@ -13,6 +16,8 @@ import { StateDecision } from './state-decision'
 export interface Decision {
   since: string | undefined
   key: string
+  /** The other host that the task is on. Absent: the active host. */
+  hostId?: string | undefined
   projectId: string
   projectName: string
   group: NeedsYouGroup
@@ -37,6 +42,14 @@ function ExpandedBody({ item, cardProps, selection }: {
   )
 }
 
+/**
+ * Everything drawn in here reads from, writes to and links to the host of the decision. A decision of
+ * the active host stands in the page's own scope, as always.
+ */
+function DecisionHost({ hostId, projectId, children }: Pick<Decision, 'hostId' | 'projectId'> & { children: ReactNode }) {
+  return hostId === undefined ? children : <BesideProjectScope hostId={hostId} projectId={projectId}>{children}</BesideProjectScope>
+}
+
 function DecisionRow({ item, selection, refresh, workspace }: Controls & { item: Decision; workspace: boolean }) {
   const { projectId, group, row } = item
   const active = selection.open?.key === item.key
@@ -49,14 +62,14 @@ function DecisionRow({ item, selection, refresh, workspace }: Controls & { item:
   }
   return (
     <div data-slot="needs-you-row" data-kind={row.kind} data-active={active || undefined} data-required={row.required || undefined}>
-      {active ? (
+      <DecisionHost hostId={item.hostId} projectId={projectId}>{active ? (
       <DecisionFrame task={runTitle(group.run)} title={row.kind === 'permission' ? undefined : row.title} kind={cardKindLabel(row.kind)} since={item.since}
         runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.visible.length}
         tower={{ projectId, code: group.run.squawkCode, focus: selection.focus !== undefined, failed: row.kind === 'failed', project: workspace ? item.projectName : undefined }}>
         {row.kind === 'review_threads' ? <p className="text-sm text-muted-foreground">{row.card?.preview}</p> : null}
         <ExpandedBody selection={selection} item={item} cardProps={cardProps} />
       </DecisionFrame>
-      ) : <ClosedDecision item={item} workspace={workspace} open={() => selection.select(item.key)} cardProps={cardProps} />}
+      ) : <ClosedDecision item={item} workspace={workspace} open={() => selection.select(item.key)} cardProps={cardProps} />}</DecisionHost>
     </div>
   )
 }
@@ -80,7 +93,7 @@ export function DecisionList({ selection, workspace, refresh }: Controls & { wor
       {entries.map((items) => {
         const first = items[0]!
         return (
-          <section key={JSON.stringify([first.projectId, first.group.run.id])} className="min-w-0 space-y-3">
+          <section key={JSON.stringify(hostScopedKey(first.hostId, [first.projectId, first.group.run.id]))} className="min-w-0 space-y-3">
             <div data-slot="needs-you-group" data-run-id={first.group.run.id} className="min-w-0 space-y-3">
               {items.map(item => <DecisionRow key={item.key} item={item} selection={selection} refresh={refresh} workspace={workspace} />)}
             </div>

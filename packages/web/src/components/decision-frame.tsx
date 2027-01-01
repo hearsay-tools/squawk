@@ -1,12 +1,11 @@
 import './decision-frame.css'
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
 import { useProjectScope } from '@/api/project-scope-context'
 import { CodedHeading } from '@/components/coded-lines'
 import { RelativeTime } from '@/components/data-primitives'
 import { ArrowUpRightIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
-import { scopeTo } from '@/lib/project-router'
+import { HostLink, scopeTo } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 import { PeekSession } from './peek-session'
 import { SyncMark } from './sync-mark'
@@ -60,9 +59,9 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
       {children}
       {fold ? null : <footer className="flex flex-wrap items-center justify-between gap-2">
         {projectId ? <PeekSession projectId={projectId} runId={runId} /> : null}
-        {tower ? <Button asChild size="sm" variant="ghost"><Link to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
+        {tower ? <Button asChild size="sm" variant="ghost"><HostLink to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
           Open task <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
-        </Link></Button> : null}
+        </HostLink></Button> : null}
       </footer>}
     </section>
   )
