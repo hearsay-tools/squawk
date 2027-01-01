@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createWorkspaceRoutes, jsonZodValidator, paramZodValidator, queryZodValidator, type RouteContext } from '@hearsay-tools/squawk/plugin/feature';
 import {
   hostMarketplaceQuerySchema, hostPackageBindingSchema, hostPackagesQuerySchema, hostPackageStartSchema,
@@ -78,8 +79,12 @@ async function exchange(c: RouteContext, deps: HostsRouteDeps, call: Call) {
   }
   const response = await send(packageRequest(first, call, signal));
   const reply = await readReply(response, call, first);
-  if (!sameConnection(first, check())) return;
+  if (!sameConnection(first, check())) throw new Error('Connection changed after dispatch');
   if (!reply && response.status !== 409) throw new Error('Unconfirmed package response');
+  if (!reply && call.path === 'operations') {
+    const proof = packageTargetSchema.parse(JSON.parse(response.headers.get('x-hsq-package-target') ?? 'null'));
+    if (proof.generation !== call.binding.generation || proof.port !== first.peer.port) throw new Error('Unconfirmed refusal');
+  }
   return reply;
 }
 
@@ -132,7 +137,9 @@ export function createPackageRoutes(deps: HostsRouteDeps) {
       try {
         const reply = await exchange(c, deps, { path: 'operations', binding: c.req.valid('json') });
         if (!reply) return c.json(CHANGED, 409);
-        return c.json(publicOperation(reply.data), 202);
+        const operation = publicOperation(reply.data);
+        if (operation.state !== 'running' || !isDeepStrictEqual(operation.request, c.req.valid('json').request)) return c.json(UNKNOWN, 502);
+        return c.json(operation, 202);
       } catch { return c.json(UNKNOWN, 502); }
     });
 }

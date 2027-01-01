@@ -95,7 +95,20 @@ describe('direct host packages', () => {
       if (request.method === 'POST') live.admin = false;
       return answer;
     });
-    expect((await submit()).ok).toBe(false);
+    const result = await submit();
+    expect(result.status).toBe(502);
+    expect(await result.text()).toContain('did not confirm');
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trust an unbound refusal after dispatch', async () => {
+    const { send, submit, start } = fixture();
+    const dispatch = send.getMockImplementation()!;
+    send.mockImplementation(async request => {
+      const answer = await dispatch(request);
+      return request.method === 'POST' ? Response.json({ error: 'private' }, { status: 409 }) : answer;
+    });
+    expect((await submit()).status).toBe(502);
     expect(start).toHaveBeenCalledTimes(1);
   });
 

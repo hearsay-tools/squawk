@@ -197,6 +197,23 @@ describe('the mounted route', () => {
 });
 
 describe('process-bound plugin changes', () => {
+  it('drops the reply if the grant changes during marketplace discovery', async () => {
+    const { management, browse } = routes();
+    const peer = { installId: OPERATION.id, port: 4321, version: '1.0' };
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let allowed = true;
+    browse.mockImplementation(async () => { entered.resolve(); await gate.promise; return EMPTY; });
+    const app = createPluginMarketplaceRoutes({ management, discovery: { browse }, settingsAdmin: () => allowed,
+      localHandoff: () => false, identity: () => ({ ...peer, generation: OPERATION.id }),
+    });
+    const reply = app.request(ROUTE, { headers: { 'x-hsq-package-peer': JSON.stringify(peer), 'x-hsq-package-generation': OPERATION.id } });
+    await entered.promise;
+    allowed = false;
+    gate.resolve();
+    expect((await reply).status).toBe(409);
+  });
+
   it('refuses a stale local confirmation and rechecks the grant after parsing', async () => {
     const { management, browse } = routes();
     const generation = OPERATION.id;

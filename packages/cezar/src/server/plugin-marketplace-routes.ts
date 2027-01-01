@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { packagePeerSchema, pluginStartSchema } from '@open-mercato/cezar-contract/plugin-management';
 import { pluginMarketplaceQuerySchema } from '@open-mercato/cezar-contract/plugin-marketplace';
 import type { PluginDiscovery } from '../plugin-marketplace/discovery/discovery.ts';
@@ -29,27 +29,35 @@ export function createPluginMarketplaceRoutes({ discovery, management, settingsA
     return parsed.success && live && !localHandoff() && live.port === parsed.data.port
       && live.version === parsed.data.version && live.installId === parsed.data.installId ? live : undefined;
   };
+  function proof(c: Context) {
+    const exchange = c.req.header('x-hsq-package-peer');
+    const expected = c.req.header('x-hsq-package-generation');
+    if (exchange === undefined) {
+      const live = currentIdentity();
+      if (!live || !settingsAdmin() || (expected && expected !== live.generation)) return;
+      return { header: 'x-hsq-package-generation', value: live.generation };
+    }
+    let peer: unknown;
+    try { peer = JSON.parse(exchange); } catch { return; }
+    const live = matchesPeer(peer);
+    if (!live || (expected !== undefined && expected !== live.generation)) return;
+    const value = JSON.stringify({ generation: live.generation, port: live.port, settingsAdmin: settingsAdmin() });
+    return { header: 'x-hsq-package-target', value };
+  }
   const view = () => ({ hostDetails: localHandoff() });
   const app = new Hono();
   for (const path of ['/plugins/marketplace', '/plugins/installed', ...OPERATION_PATHS]) {
     app.use(path, async (c, next) => {
       c.header('Cache-Control', 'no-store');
-      const exchange = c.req.header('x-hsq-package-peer');
-      if (exchange !== undefined) {
-        let peer: unknown;
-        try { peer = JSON.parse(exchange); } catch { return c.json({ error: 'Invalid package target.' }, 400); }
-        const live = matchesPeer(peer);
-        const expected = c.req.header('x-hsq-package-generation');
-        if (!live || (expected !== undefined && expected !== live.generation)) return c.json({ error: 'Package target changed.' }, 409);
-        c.header('x-hsq-package-target', JSON.stringify({ generation: live.generation, port: live.port, settingsAdmin: settingsAdmin() }));
-      } else if (c.req.header('x-hsq-package-main') === '1') {
-        const live = currentIdentity();
-        if (!live || !settingsAdmin() || (c.req.header('x-hsq-package-generation') ?? live.generation) !== live.generation) {
-          return c.json({ error: 'Check this server again.' }, 409);
-        }
-        c.header('x-hsq-package-generation', live.generation);
-      }
+      if (!c.req.raw.headers.has('x-hsq-package-peer') && !c.req.raw.headers.has('x-hsq-package-main')) return next();
+      const before = proof(c);
+      if (!before) return c.json({ error: 'Check the package target again.' }, 409);
       await next();
+      if (before.value !== proof(c)?.value) {
+        c.res = c.json({ error: 'The package target changed.' }, c.req.method === 'POST' ? 502 : 409);
+        return;
+      }
+      c.header(before.header, before.value);
     });
   }
   // Exact paths: `/plugins/<id>/…` belongs to the plugin with that id.
