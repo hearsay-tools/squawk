@@ -26,6 +26,7 @@ import {
   pinnedThreadAsk,
   type TranscriptSection,
 } from './session-transcript'
+import { BesideProjectScope } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { orderedUnique, type RunHistoryState } from '@/api/run-history'
@@ -291,6 +292,21 @@ describe('worker message body replay and live updates', () => {
     fireEvent.click(foldToggle(cards()[0]!))
     view.rerender(transcript([delivered]))
     expect(foldToggle(cards()[0]!).getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('keeps the opened cards of two hosts apart when they share a project and a task id', () => {
+    const on = (hostId?: string) => render(<MemoryRouter><BesideProjectScope projectId="acme" hostId={hostId}>
+      <SessionTranscript projectId="acme" runId="r1" viewId="main" mode="document" sections={[{ id: 'turn', entries: [tool('t1', { output: 'ok' })] }]} />
+    </BesideProjectScope></MemoryRouter>)
+    const state = () => document.querySelector('[data-slot="tool-card"]')!.getAttribute('data-state')
+    on('lab')
+    fireEvent.click(document.querySelector('[data-slot="disclosure-trigger"]')!)
+    expect(state()).toBe('open')
+    for (const [hostId, expected] of [['build-box', 'closed'], [undefined, 'closed'], ['lab', 'open']] as const) {
+      cleanup()
+      on(hostId)
+      expect([hostId, state()]).toEqual([hostId, expected])
+    }
   })
 
   it('restores an opened or closed body after row unmount, without opening the worker copy', () => {

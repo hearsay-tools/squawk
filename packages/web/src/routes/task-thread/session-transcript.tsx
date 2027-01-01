@@ -38,6 +38,7 @@ import { PENDING_ASK_SECTION_ID } from './pending-ask-navigation'
 import type { ThreadAsk, ThreadPermission, ThreadEntry, ThreadPreviewServer, ThreadState } from './thread-state'
 import { usePreviewPane } from './preview/preview-state'
 import { PreviewServerCard } from './preview/server-card'
+import { useHostScope } from '@/api/project-scope-context'
 import { useHealth } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
 import { pinnedAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
@@ -526,6 +527,7 @@ export function SessionTranscript({
   recipientBackends,
   parentRunId,
 }: SessionTranscriptProps) {
+  const hostId = useHostScope()
   const rowModels = useMemo(() => buildTranscriptRows(sections, runId), [sections, runId])
   const internalScroll = useThreadScroll(`${runId}:${viewId}`, { surface: mode })
   const controls = scrollControls ?? internalScroll
@@ -568,7 +570,7 @@ export function SessionTranscript({
 
   return (
     <TaskFileScope runId={runId} projectId={projectId}>
-    <ThreadCardCache runId={projectId ? `${projectId}/${runId}` : runId}>
+    <ThreadCardCache runId={[hostId, projectId, runId].filter(Boolean).join('/')}>
       <ConversationNavigation.Provider value={navigation}>
       <ConversationViewerParent.Provider value={parentRunId}>
       {mode === 'panel' ? (
