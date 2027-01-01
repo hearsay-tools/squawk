@@ -3,14 +3,12 @@ import { CARD_CLOSED_RETENTION_LIMIT, pruneClosedCards } from '@open-mercato/cez
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeTimerWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { submitAsShown } from './run/submit-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { historyPaths } from '../runs/history-file.ts';
 import { readPersistedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { WaitEngine } from './run/wait-engine.ts';
 import { RunManager } from './run.ts';
@@ -19,7 +17,7 @@ import { toPastedContent } from './pasted-content.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { controlledWire, eventCheckpoint, manager, restart, root, semaphore, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { controlledWire, eventCheckpoint, manager, restart, root, semaphore, stopCheckpoint, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
 afterEach(() => { vi.restoreAllMocks(); });
@@ -85,18 +83,8 @@ function restoreForDelivery(id: string, next: string) {
   if (next === 'restore then archive') store.archive.setArchived(id, true);
 }
 
-function answerCheckpoint() {
-  const events = eventCheckpoint();
-  store.transcriptFacts.index.flush();
-  for (const id of store.queries.listRunIds()) {
-    const { facts } = historyPaths(join(root, '.ai/squawk'), id);
-    events.set(facts, readFileSync(facts, 'utf8'));
-  }
-  return events;
-}
-
 async function reload() {
-  const events = answerCheckpoint();
+  const events = stopCheckpoint();
   await restart(false, readPersistedRuns(join(root, '.ai/squawk')), events);
 }
 
@@ -240,7 +228,7 @@ describe('message answer interrupted before card close', () => {
     const stop = stopBeforeProjection();
     expect(() => manager.answerPendingQuestion(id, input)).toThrow('card saved');
     stop.mockRestore();
-    const events = answerCheckpoint();
+    const events = stopCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
     expect(disk[0].cards[0]).toMatchObject({ phase: 'submitted', outcomeData: { retryId: input.answerInputId } });
     await until(() => wire.inputs().includes('human-answer'));
@@ -274,7 +262,7 @@ describe('message answer interrupted before card close', () => {
       if (next === 'independent timer') saved[0].waits.push(makeTimerWait({ phase: WAIT_PHASE.resolved }));
       if (next === 'open timer') saved[0].waits.push(makeTimerWait({ deadline: new Date(0).toISOString() }));
       if (next === 'new outcome') saved[0].waits[0].outcomes.push({ ...saved[0].waits[0].outcomes[0], cardId: randomUUID(), title: 'Later approval' });
-      await restart(false, saved, answerCheckpoint());
+      await restart(false, saved, stopCheckpoint());
       await until(() => store.getRun(id)?.agentInputs?.some(input => input.text.includes('Approve schema') && !!input.deliveredAt) === true);
       expect(resume).toHaveBeenCalledTimes(1);
       expect(store.getRun(id)?.agentInputs?.filter(input => input.text.includes('Approve schema'))).toHaveLength(1);
@@ -322,7 +310,7 @@ describe('message answer interrupted before card close', () => {
         saved[0].cards = pruneClosedCards([...run.cards!, ...newer], barrierReferencedCardIds(run));
         expect(saved[0].cards).not.toContainEqual(expect.objectContaining({ id: card.id }));
       }
-      await restart(false, saved, answerCheckpoint());
+      await restart(false, saved, stopCheckpoint());
       expect(store.getRun(id)).toMatchObject({ archived: true, waits: [{ phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }] });
       expect(store.eventLog.readEvents(id).filter(e => e.type === 'question-answer-barrier-held')).toHaveLength(1);
       expect(resume).not.toHaveBeenCalled();
@@ -414,7 +402,7 @@ describe('message answer interrupted before card close', () => {
     const input = { source: 'user' as const, text: answer, images, askSeq };
     expect(manager.answerPendingQuestion(id, { ...input, continueWith: { runner: 'claude' } }).ok).toBe(false);
     expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
-    await restart(false, interrupted, answerCheckpoint());
+    await restart(false, interrupted, stopCheckpoint());
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
@@ -457,7 +445,7 @@ describe('message answer interrupted before card close', () => {
     const { id, disk, wire, input, siblingId, waitId } = await interruptedAnswer(phase);
     disk[0].status = RUN_STATUS.failed;
     const resume = vi.spyOn(RunManager.prototype, 'continueRun');
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       const run = store.getRun(id)!;
@@ -494,9 +482,9 @@ describe('message answer interrupted before card close', () => {
       resolve.apply(this, args);
       if (args[1] !== waitId) return;
       checkpoint = readPersistedRuns(join(root, '.ai/squawk'));
-      events = answerCheckpoint();
+      events = stopCheckpoint();
     });
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     spy.mockRestore();
     expect(checkpoint).toMatchObject([{ cards: [{ phase: 'submitting' }, { phase: 'submitted' }], waits: [{ phase: WAIT_PHASE.resolved }] }]);
     await restart(false, checkpoint, events);
@@ -512,7 +500,7 @@ describe('message answer interrupted before card close', () => {
     const { id, disk, siblingId } = await interruptedAnswer('submitting', true);
     disk[0].status = RUN_STATUS.failed;
     const resume = vi.spyOn(RunManager.prototype, 'continueRun');
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     await reload();
     expect(store.getRun(id)).toMatchObject({ archived: true, status: RUN_STATUS.failed,
       waits: [{ phase: WAIT_PHASE.resolved, outcomes: [{ cardId: siblingId }] }] });
@@ -526,7 +514,7 @@ describe('message answer interrupted before card close', () => {
     const values = disk[0].cards[0].submittedValues;
     if (proof === 'missing') delete values.acceptedMessage;
     else values.messageBinding = randomUUID();
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     expect(store.getRun(id)?.cards?.[0]?.phase).toBe('open');
     expect(store.getRun(id)?.waits ?? []).toEqual([]);
     expect(store.eventLog.readEvents(id).filter(e => e.type === 'human-input-delivered')).toEqual([]);
@@ -535,7 +523,7 @@ describe('message answer interrupted before card close', () => {
 
   it.each([true, false])('delivers only the sibling on restored retry (matching ID: %s)', async matching => {
     const { id, disk, wire, input } = await interruptedAnswer('submitting', true);
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     controlledWire({ replay: true });
     const resume = vi.spyOn(manager, 'continueRun');
     store.archive.setArchived(id, false);
@@ -554,7 +542,7 @@ describe('message answer interrupted before card close', () => {
     const { id, askSeq, wire } = await ask();
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
     disk[0].status = RUN_STATUS.failed;
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     expect(manager.continueRun(id, { text: 'Resume beside the question' }).ok).toBe(true);
     await until(() => wire.inputs().split('\n').filter(line => line.includes(`task=${id} line`)).length === 2, wire.inputs);
     const stop = stopBeforeProjection();
@@ -573,7 +561,7 @@ describe('message answer interrupted before card close', () => {
     const stop = stopBeforeProjection();
     expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('card saved');
     stop.mockRestore();
-    const events = answerCheckpoint();
+    const events = stopCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
     expect(openCardBarrierWait(disk[0])?.cardIds).toContain(disk[0].cards[0].id);
     disk[0].status = RUN_STATUS.failed;
@@ -604,7 +592,7 @@ describe('message answer interrupted before card close', () => {
     await until(() => wire.inputs().includes('human-answer'));
     const disk = readPersistedRuns(join(root, '.ai/squawk'));
     disk[0].status = RUN_STATUS.failed;
-    await restart(false, disk, answerCheckpoint());
+    await restart(false, disk, stopCheckpoint());
     for (let pass = 0; pass < 2; pass++) {
       if (pass) await reload();
       expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);

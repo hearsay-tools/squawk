@@ -1,6 +1,7 @@
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeTimerWait, WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -10,24 +11,35 @@ import { toPastedContent } from './pasted-content.ts';
 import { openCardBarrierWait } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { questionNoticeId } from './run/worker-questions.ts';
-import { controlledWire, delegatingParent, eventCheckpoint, manager, restart, root, semaphore, store, until, useWorkerWaitFixture, work, worker } from './worker-wait-claude.testkit.ts';
+import { controlledWire, crashCheckpoint, delegatingParent, manager, restart, root, semaphore, stopCheckpoint, store, toolGenerationOf, until, useWorkerWaitFixture, work, worker } from './worker-wait-claude.testkit.ts';
 
 sealTestRunners(claudeRunner);
 afterEach(() => { vi.restoreAllMocks(); });
 
-function snapshot() {
+/** The saved state now: as a clean stop leaves it, or with `crashCheckpoint` as a crash does. */
+function snapshot(checkpoint = stopCheckpoint) {
   store.persistence.flush();
-  return { disk: readPersistedRuns(join(root, '.ai/squawk')), events: eventCheckpoint() };
+  return { disk: readPersistedRuns(join(root, '.ai/squawk')), events: checkpoint() };
 }
 
 /** Snapshot the real card and inbox writes without stopping the wire or changing the answer. */
 async function interruptedWorker(boundary: string) {
-  const wire = controlledWire({ humanAnswerGate: join(root, randomUUID()), replay: true });
-  const { p, close } = await delegatingParent({ permissions: ['spawn', 'wait', 'steer'] });
+  controlledWire({ replay: true });
+  const { p, close } = await delegatingParent({ permissions: ['spawn', 'wait', 'steer'], worktree: false });
   await until(() => store.getRun(p.id)?.status === RUN_STATUS.waiting);
   vi.spyOn([...work.liveSessions][0]!, 'sendAgentMessage').mockReturnValue(false);
-  const { id } = await worker(p.id, 'mock:cezar-ask');
+  // The worker asks during its first turn, which the gate holds open. The ask handler runs in process:
+  // worker-questions-routing.test.ts covers the same question over the session's MCP server.
+  const firstResultGate = join(root, randomUUID());
+  const wire = controlledWire({ firstResultGate, humanAnswerGate: join(root, randomUUID()), replay: true });
+  const { id } = await worker(p.id);
   manager.enqueueOwnedRun(id);
+  await until(() => wire.inputs().includes(`task=${id} line`) && !!store.getRun(id)?.steps[0]?.sessionId, wire.inputs);
+  expect(await manager.squawkToolHandlers(id, toolGenerationOf(id)).ask({
+    context: 'A choice is needed before I continue.',
+    questions: [{ header: 'Choice', question: 'Which framework?', options: [{ label: 'Vitest' }, { label: 'Other' }] }],
+  }, new AbortController().signal)).toMatchObject({ ok: true });
+  writeFileSync(firstResultGate, '');
   await until(() => store.getRun(id)?.status === RUN_STATUS.waiting && store.eventLog.readEvents(id).some(e => e.type === 'supervisor-question-notified'));
   const card = store.getRun(id)!.cards!.find(c => c.kind === 'question')!;
   const askSeq = questionCardAskSeq(card)!;
@@ -38,15 +50,15 @@ async function interruptedWorker(boundary: string) {
   const update = store.updateRun.bind(store);
   const spy = vi.spyOn(store, 'updateRun').mockImplementation((runId, patch) => {
     const next = runId === id && patch.cards?.find(c => c.id === card.id);
-    if (next && !saved && boundary === 'unproven' && next.submittedValues?.acceptedMessage) saved = snapshot();
+    if (next && !saved && boundary === 'unproven' && next.submittedValues?.acceptedMessage) saved = snapshot(crashCheckpoint);
     const result = update(runId, patch);
-    if (next && !saved && (boundary === 'submitted' ? next.phase === 'submitted' : boundary === 'receipt' && next.submittedValues?.acceptedMessage)) saved = snapshot();
+    if (next && !saved && (boundary === 'submitted' ? next.phase === 'submitted' : boundary === 'receipt' && next.submittedValues?.acceptedMessage)) saved = snapshot(crashCheckpoint);
     return result;
   });
   const images = [toPastedContent({ mediaType: 'image/png', data: 'cG5n' })];
   expect(manager.answerPendingQuestion(id, { source: 'user', text: 'human answer mock:hold', images, askSeq })).toMatchObject({ ok: true, state: 'delivered' });
   spy.mockRestore();
-  if (boundary === 'normal') saved = snapshot();
+  if (boundary === 'normal') saved = snapshot(crashCheckpoint);
   const row = saved!.disk.find(run => run.id === id);
   expect(row.status).toBe(RUN_STATUS.running);
   const answer = row.cards[0];
