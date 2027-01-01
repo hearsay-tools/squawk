@@ -167,7 +167,7 @@ export function parsePluginSource(text: string, cwd: string): PluginSourceReques
   const npm = NPM_SPEC.exec(text);
   if (npm && isPackageName(npm[1])) {
     if (npm[2] !== undefined && !NPM_REGISTRY_SELECTOR.test(npm[2])) {
-      throw new PluginSourceError(`"${text}" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag`);
+      throw new PluginSourceError('Invalid registry npm spec: npm sources name a package and, optionally, a version, range or tag');
     }
     return { kind: 'npm', spec: text };
   }

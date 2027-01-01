@@ -57,7 +57,7 @@ records plugin changes in the cockpit and the Marketplace.
   - Installing or updating without an explicit answer. On the command line, `--yes` is required without a
     terminal. A cockpit request must hold the digest of the reviewed files.
   - Accidental changes by a cooperating task agent. `hsq plugins install`, `update`, `remove`, and
-    `hsq backup restore` or `import` of `plugins.json` refuse when `HSQ_TASK_ID` is nonblank.
+    `hsq backup restore plugins.json` refuse when `HSQ_TASK_ID` is nonblank.
   - Storing or printing credentials in a git source URL (Squawk refuses them without printing the
     URL).
   - Changing plugins from a hosted cockpit (`HSQ_REMOTE=1`) that the host operator did not allow:
@@ -76,10 +76,13 @@ records plugin changes in the cockpit and the Marketplace.
     and no check, and `<config>/plugins.json` is an unsigned file using a public digest algorithm.
   - Sandboxing plugin code once it loads. Every loaded plugin runs with Squawk's permissions and
     logins, and its cockpit screens run in the cockpit browser origin.
-- If `plugins.json` changed outside Squawk, the only way to resolve the change is to run
+- If the live `plugins.json` changed outside Squawk, the only way to resolve the change is to run
   `hsq backup restore plugins.json` on the host outside a task. This restores the previous version.
   Squawk cannot accept the edited file because it could grant trust you never confirmed.
   Then use `hsq plugins install`, `update` or `remove` to make the changes you want. Restart `hsq serve`.
+- If the **old home** changes after migration, run `hsq backup ignore plugins.json` on the host
+  to keep the live file. Squawk refuses `hsq backup import plugins.json` even outside tasks:
+  old-home edits could add trust records without your confirmation.
 - The HTTP API of a local cockpit, or of a hosted one with the grant, can also review, install, update
   and remove plugins (`/api/v1/plugins/operations`). It takes only an npm package or
   `https://github.com/<owner>/<repo>[#ref]`, and it installs only the files that the review showed.

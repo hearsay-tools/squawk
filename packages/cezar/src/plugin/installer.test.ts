@@ -281,9 +281,9 @@ describe('hsq plugins install: refusals', () => {
   });
 
   it.each([
-    ['an npm alias', 'greeter@npm:other@1.0.0', '"greeter@npm:other@1.0.0" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
-    ['an npm git spec', 'greeter@github:org/greeter', '"greeter@github:org/greeter" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
-    ['an npm tarball URL', 'greeter@https://example.invalid/greeter-1.0.0.tgz', '"greeter@https://example.invalid/greeter-1.0.0.tgz" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['an npm alias', 'greeter@npm:other@1.0.0', 'Invalid registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['an npm git spec', 'greeter@github:org/greeter', 'Invalid registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['an npm tarball URL', 'greeter@https://example.invalid/greeter-1.0.0.tgz', 'Invalid registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
     ['a local git transport', 'git+file:///srv/greeter#main', '"git+file:///srv/greeter#main" is not a remote git URL: git sources use https, ssh or git://; install a local repository as a folder (hsq plugins install <path>)'],
     ['a file URL', 'file:///srv/greeter', '"file:///srv/greeter" is a file URL: install a local folder or .tgz by its path (hsq plugins install <path>)'],
   ])('refuses %s as a source, with exit 1, before any fetch', async (_label, source, message) => {

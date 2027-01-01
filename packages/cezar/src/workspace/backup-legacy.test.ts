@@ -67,3 +67,18 @@ it.each([['import'], ['ignore', 'remote-settings/4321.json', '--at', '2026-11-07
   expect(await runBackupCommand(argv, {}, home)).toBe(1);
   expect(readFileSync(target)).toEqual(before);
 });
+
+it('keeps live plugin trust when the old home changes, even for the host operator', async () => {
+  const legacy = Home.sandbox(storeRoot(), { layout: 'legacy' });
+  const home = Home.sandbox(storeRoot(), { layout: 'split' });
+  Home.seed(legacy, legacy.workspaceConfig, { projects: [] });
+  Home.seed(legacy, legacy.pluginsManifest, { schemaVersion: 1, plugins: {} });
+  migrateLegacyHome(legacy, home);
+  const before = readFileSync(home.pluginsManifest);
+  writeFileSync(legacy.pluginsManifest, JSON.stringify({ schemaVersion: 1, plugins: { edited: {} } }));
+  expect(await runBackupCommand(['import', 'plugins.json'], {}, home)).toBe(1);
+  expect(getHomeRecovery(home).files).toContainEqual(expect.objectContaining({ file: 'plugins.json', reason: 'legacy-change', canImport: false }));
+  expect(await runBackupCommand(['ignore', 'plugins.json'], {}, home)).toBe(0);
+  expect(getHomeRecovery(home).files).toEqual([]);
+  expect(readFileSync(home.pluginsManifest)).toEqual(before);
+});

@@ -19,7 +19,6 @@ function PluginRecovery({ file }: { file: HomeRecoveryFile }) {
   const command = productCommand()
   if (file.reason === 'legacy-change') return <>
     plugins.json changed in the old home. On the host outside a task, run{' '}
-    {file.canImport && <><code>{command} backup import plugins.json</code> to merge changes or </>}
     <code>{command} backup ignore plugins.json</code> to keep the live file.
   </>
   return <>
