@@ -113,6 +113,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     manager.start();
 
     const connectedSnap = await waitForHostState(manager, 'box', (s) => s.state === 'connected');
+    expect(connectedSnap.connectionId).toBeTypeOf('string');
     const firstPort = connectedSnap.localPort!;
     expect(events).toMatchObject([
       { hostId: 'box', previousState: 'unreachable', state: 'connecting' },
@@ -128,7 +129,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     await expect.poll(() => harness.calls.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(calls + 2);
     const routes = createHostsRoutes({ home: mainHome, capabilities: () => ({ settingsAdmin: true }), supervisorManager: manager });
     const list = hostsListResponseSchema.parse(await (await routes.request('/hosts')).json());
-    expect(list.hosts[0]).toMatchObject({ connectedAt: connectedSnap.updatedAt, remoteVersion: '0.19.0-test' });
+    expect(list.hosts[0]).toMatchObject({ connectionId: connectedSnap.connectionId, connectedAt: connectedSnap.updatedAt, remoteVersion: '0.19.0-test' });
 
     // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
     let unreachableAt = 0;
@@ -152,6 +153,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(unreachableAt).toBeGreaterThan(0);
     expect(retryingAt - unreachableAt).toBeGreaterThanOrEqual(180);
     expect(retryPreviousState).toBe('unreachable');
+    expect(reconnected.connectionId).not.toBe(connectedSnap.connectionId);
     expect(reconnected.localPort).not.toBe(firstPort);
     expect(reconnected.updatedAt).not.toBe(connectedSnap.updatedAt);
 

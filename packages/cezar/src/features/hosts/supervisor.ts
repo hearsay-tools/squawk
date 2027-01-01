@@ -19,6 +19,7 @@
  * - Decision 10: on a normal stop of the main server, local tunnel children end with it; it never
  *   stops a remote Squawk server.
  */
+import { randomUUID } from 'node:crypto';
 import {
   HOST_NOT_CONNECTED_REASON,
   type HostEntry,
@@ -65,6 +66,7 @@ export interface HostRuntimeSnapshot {
   /** The last stable state before a retry; present only while connecting after a failed try. */
   readonly previousState?: HostState | undefined;
   readonly reason?: string | undefined;
+  readonly connectionId?: string;
   readonly localPort?: number | undefined;
   readonly remotePort?: number | undefined;
   readonly ownership?: 'managed' | 'unmanaged' | undefined;
@@ -437,6 +439,7 @@ export class HostSupervisor {
     this.transition({
       state: 'connected',
       reason: undefined,
+      connectionId: randomUUID(),
       localPort: tunnel.localPort,
       remotePort: result.remotePort,
       ownership: result.ownership,

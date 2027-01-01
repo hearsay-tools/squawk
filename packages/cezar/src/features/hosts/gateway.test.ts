@@ -121,6 +121,8 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   it.each([
+    { label: 'nested package change', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/packages/operations' },
+    { label: 'encoded package read', path: '/api/v1/hosts/host-a/api/v1/%68osts/host-b/%70ackages/installed' },
     { label: 'plain nested', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1/health' },
     { label: 'nested root', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1' },
     { label: 'encoded %68osts', path: '/api/v1/hosts/host-a/api/v1/%68osts/host-b/api/v1/x' },

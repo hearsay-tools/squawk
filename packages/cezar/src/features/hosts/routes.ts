@@ -129,7 +129,7 @@ function toHostSummary(
     ...base,
     revision: hostRevision(entry),
     ...(runtime?.remoteVersion ? { remoteVersion: runtime.remoteVersion } : {}),
-    ...(runtime?.state === 'connected' ? { connectedAt: runtime.updatedAt } : {}),
+    ...(runtime?.state === 'connected' ? { connectedAt: runtime.updatedAt, connectionId: runtime.connectionId } : {}),
     ...(reason !== undefined ? { reason } : {}),
     kind: entry.kind,
     sshAlias: entry.sshAlias,
