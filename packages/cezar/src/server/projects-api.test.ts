@@ -5,6 +5,7 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
+import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { execFileSync } from 'node:child_process';
 import {
@@ -43,7 +44,7 @@ import {
   type ServerDeps,
   type UpdateProjectResponse,
 } from './server.ts';
-import { setRunStatus, seedRuns } from '../runs/run-store.testkit.ts';
+import { setRunStatus, seedRuns, seedWaits } from '../runs/run-store.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { createRunManager } from './engine-run-manager.testkit.ts';
 
@@ -622,10 +623,11 @@ exec '${git}' "$@"
       expect((await getProjects()).projects.map(p => p.id)).toEqual([boot.id]);
     });
 
-    it('keeps the boot project while a failed task still has an automatic resume scheduled', async () => {
+    it('keeps the boot project while a failed task still has an open timer', async () => {
       const boot = await registerProject(repoRoot, undefined, testHome());
       const run = store.createRun({ title: 'held', workflow: 'quick-task', task: 'x', steps: [] });
-      setRunStatus(store, run.id, RUN_STATUS.failed, { autoResumeAt: run.createdAt });
+      setRunStatus(store, run.id, RUN_STATUS.failed);
+      seedWaits(store, run.id, { waits: [makeTimerWait()] });
       expect(await del(boot.id)).toMatchObject({ status: 409, body: { runningTasks: 1 } });
       expect((await getProjects()).projects.map(p => p.id)).toEqual([boot.id]);
     });
