@@ -11,7 +11,7 @@ const route = z.strictObject({
   path: z.string().regex(/^\/api\/v1(?:\/[a-zA-Z0-9_-]+)+$/),
 });
 export const RESERVED_SCREEN_SEGMENTS = [
-  'api', 'finished', 'git', 'github', 'needs-you', 'new', 'settings', 'skills', 'tasks', 'tools', 'workflows', 'working',
+  'api', 'finished', 'git', 'github', 'hosts', 'needs-you', 'new', 'settings', 'skills', 'tasks', 'tools', 'workflows', 'working',
 ] as const;
 const reserved = new RegExp(`^\\/(?:${RESERVED_SCREEN_SEGMENTS.join('|')})(?:\\/|$)`);
 export const MAX_COCKPIT_SCREEN_SUB_ROUTES = 16;

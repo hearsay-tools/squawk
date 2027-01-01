@@ -106,7 +106,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   // With forge, automations, and reports absent, these are the views left, as stations and Ground rows.
   expect(navigationLabels(browser)).toEqual({
     stations: ['needs-you', 'working', 'finished'],
-    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Global settings']],
+    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Hosts', 'Global settings']],
   })
 
   browser.click(BAR_SEARCH)

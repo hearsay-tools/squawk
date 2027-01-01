@@ -56,7 +56,7 @@ describe('the rows', () => {
   it('has each plugin item in the group of its scope, by order', () => {
     expect(groupsAt('/').map(({ label, items }) => [label, ...items.map((item) => item.label)])).toEqual([
       ['parcel-pilot', 'Git', 'early', 'Skills', 'late', 'Workflows', 'Settings'],
-      ['Workspace', 'usage', 'Tools', 'Global settings', 'costs', 'manual'],
+      ['Workspace', 'usage', 'Tools', 'Hosts', 'Global settings', 'costs', 'manual'],
     ])
   })
 
@@ -155,6 +155,6 @@ describe('the Tools row', () => {
 it('has the same rows outside a menu', () => {
   render(<ThemeProvider><MemoryRouter initialEntries={['/p/x/git']}><GroundList groups={groupsAt('/p/x/git')} toolsProblem={null} version={null} latestVersion={null} /></MemoryRouter></ThemeProvider>)
   const workspace = screen.getByRole('group', { name: 'Workspace' })
-  expect(within(workspace).getAllByRole('link').map((link) => link.textContent)).toEqual(['usage', 'Tools', 'Global settings', 'costs', 'manual'])
+  expect(within(workspace).getAllByRole('link').map((link) => link.textContent)).toEqual(['usage', 'Tools', 'Hosts', 'Global settings', 'costs', 'manual'])
   expect(slot('version-chip')).toBeNull()
 })

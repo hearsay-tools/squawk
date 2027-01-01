@@ -508,3 +508,46 @@ export function useActiveHostStatus(): ActiveHostStatus | null {
     gatewayCode: connection.gatewayCode,
   }
 }
+
+/** Page-only reads have no retained admin snapshot on re-entry. Keep directory reads
+ * under the existing list prefix so hosts-changed also refreshes this view. */
+export function useHostManagement() {
+  const active = usePageActive()
+  const options = {
+    enabled: active, staleTime: 0, gcTime: 0, retry: false,
+    refetchInterval: liveRefetchInterval<number | false>(active ? 3000 : false),
+  }
+  const directory = useQuery({
+    ...options, queryKey: [...mainQueryKeys.hosts, 'manage'],
+    queryFn: ({ signal }) => getMainHosts({ signal: bounded(signal) }),
+  })
+  const health = useQuery({
+    ...options, queryKey: [...mainQueryKeys.health, 'manage'],
+    queryFn: ({ signal }) => getMainHealth({ signal: bounded(signal) }),
+  })
+  const allowed = health.isSuccess ? health.data.capabilities?.settingsAdmin === true : undefined
+  const detailed = directory.isSuccess ? !!directory.data.sshSuggestions : undefined
+  const admin = allowed === true && detailed === true && !directory.data?.warning
+  const polling = admin && active
+  const connections = admin ? directory.data?.hosts.map(h => [h.id, h.revision, h.state, h.connectedAt]) : null
+  const projects = useQuery({
+    ...options, enabled: polling, queryKey: [...mainQueryKeys.hostsProjects, 'manage', connections],
+    queryFn: ({ signal }) => getMainHostsProjects({ signal: bounded(signal) }),
+    refetchInterval: liveRefetchInterval(polling ? HOSTS_REFRESH_MS : false),
+  })
+  const signals = useQuery({
+    ...options, enabled: polling, queryKey: [...mainQueryKeys.hostsSignals, 'manage', connections],
+    queryFn: ({ signal }) => getMainHostsSignals({ signal: bounded(signal) }),
+    refetchInterval: liveRefetchInterval(polling ? HOSTS_SIGNALS_REFRESH_MS : false),
+  })
+  return {
+    directory, admin, version: health.data?.version,
+    denied: allowed === false || detailed === false,
+    projects: projects.isSuccess ? projects.data : undefined,
+    signals: signals.isSuccess ? signals.data : undefined,
+  }
+}
+
+function bounded(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(6000)])
+}

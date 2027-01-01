@@ -51,6 +51,7 @@ const WORKSPACE_ITEMS: NavItem[] = [
   WORKING,
   FINISHED,
   { id: 'tools', order: 30, to: '/tools', label: 'Tools', icon: WrenchIcon, match: ['/tools'] },
+  { id: 'hosts', order: 35, to: '/hosts', label: 'Hosts', icon: NetworkIcon, match: ['/hosts'] },
   { id: 'settings', order: 90, to: '/settings/global/appearance', label: 'Global settings', icon: Settings2Icon, match: ['/settings/global'] },
 ]
 

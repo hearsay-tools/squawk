@@ -45,9 +45,9 @@ beforeAll(async () => {
       decisions: base,
       calm: { ...base, counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 0 }, decisions: [], elsewhere: null },
       failed: { ...base, ...failed, decisions: [], elsewhere: { needsYou: 0, failedUnread: 1, finishedUnread: 0 } },
-      full: { ...base, ...failed, elsewhere: { needsYou: 2, failedUnread: 1, finishedUnread: 4 }, host: { name: 'night-owl', health: 'offline' } },
+      full: { ...base, ...failed, elsewhere: { needsYou: 2, failedUnread: 1, finishedUnread: 4 }, host: { id: 'night-owl', name: 'night-owl', health: 'offline' } },
       long: { ...base, ...failed, project: { id: 'x', name: 'a-project-with-a-name-that-does-not-fit-anywhere' }, elsewhere: { needsYou: 12, failedUnread: 11, finishedUnread: 14 },
-        counts: { needsYou: 0, inMotion: 128, failedUnread: 42, finishedUnread: 3 }, host: { name: 'a-host-with-a-long-name', health: 'degraded' } },
+        counts: { needsYou: 0, inMotion: 128, failedUnread: 42, finishedUnread: 3 }, host: { id: 'night-owl', name: 'a-host-with-a-long-name', health: 'degraded' } },
       workspace: { ...base, project: null, items: workspaceNavItems(undefined), place: 'ground', elsewhere: { needsYou: 2, failedUnread: 0, finishedUnread: 0 } },
     };
     const view = new URLSearchParams(location.search).get('view');

@@ -51,6 +51,7 @@ const WorkspaceWorkingRoute = lazy(() => import('./routes/working/workspace-work
 const ProjectFinishedRoute = lazy(() => import('./routes/tasks-overview').then((m) => ({ default: m.ProjectFinishedRoute })))
 const WorkspaceFinishedRoute = lazy(() => import('./routes/global-tasks').then((m) => ({ default: m.WorkspaceFinishedRoute })))
 const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((m) => ({ default: m.WorkspaceToolsRoute })))
+const HostsRoute = lazy(() => import('./routes/hosts').then((m) => ({ default: m.HostsRoute })))
 const SettingsIndexRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsIndexRoute })))
 const SettingsSectionRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsSectionRoute })))
 
@@ -702,6 +703,7 @@ export function appRouteTree(settings?: ReturnType<typeof useSettingsSections>) 
       <Route path="/needs-you" element={<Suspense fallback={<StationTableLoading route="needs-you" />}><WorkspaceNeedsYouRoute /></Suspense>} />
       <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
       <Route path="/finished" element={<Suspense fallback={<StationTableLoading route="global-finished" />}><WorkspaceFinishedRoute /></Suspense>} />
+      <Route path="/hosts" element={<Suspense fallback={<p role="status">Loading hosts…</p>}><HostsRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
 
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}

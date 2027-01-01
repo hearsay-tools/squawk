@@ -889,6 +889,7 @@ describe('reserved plugin screen routes match static cockpit routes', () => {
     const tree = createRoutesFromElements(appRouteTree().props.children)
     const segments = staticSegments(tree)
     expect(segments).toContain('needs-you')
+    expect(cockpitScreenSchema.shape.route.safeParse('/hosts-extra').success).toBe(true)
     for (const segment of segments) {
       expect(cockpitScreenSchema.shape.route.safeParse(`/${segment}`).success, `/${segment} must be reserved`).toBe(false)
       expect(cockpitScreenSchema.shape.route.safeParse(`/${segment}/sub`).success, `/${segment}/sub must be reserved`).toBe(false)

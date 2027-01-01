@@ -123,6 +123,13 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(connectedSnap.previousState).toBeUndefined();
     unsub();
 
+    // A second status poll proves the first completed without changing the connection identity.
+    const calls = harness.calls.length;
+    await expect.poll(() => harness.calls.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(calls + 2);
+    const routes = createHostsRoutes({ home: mainHome, capabilities: () => ({ settingsAdmin: true }), supervisorManager: manager });
+    const list = hostsListResponseSchema.parse(await (await routes.request('/hosts')).json());
+    expect(list.hosts[0]).toMatchObject({ connectedAt: connectedSnap.updatedAt, remoteVersion: '0.19.0-test' });
+
     // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
     let unreachableAt = 0;
     let retryingAt = 0;
@@ -146,6 +153,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(retryingAt - unreachableAt).toBeGreaterThanOrEqual(180);
     expect(retryPreviousState).toBe('unreachable');
     expect(reconnected.localPort).not.toBe(firstPort);
+    expect(reconnected.updatedAt).not.toBe(connectedSnap.updatedAt);
 
     // Remote server stops while SSH tunnel stays open -> connected status poll detects stopped and reconnects.
     const secondPort = reconnected.localPort!;

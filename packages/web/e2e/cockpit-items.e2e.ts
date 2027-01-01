@@ -65,7 +65,7 @@ async function start(cli: string, origin?: string) {
 }
 
 /** The stations, then the labels of the project and workspace groups of Ground. */
-const desktopNav = (project: string[]) => ({ stations: ['needs-you', 'working', 'finished'], ground: [project, ['Tools', 'Global settings']] })
+const desktopNav = (project: string[]) => ({ stations: ['needs-you', 'working', 'finished'], ground: [project, ['Tools', 'Hosts', 'Global settings']] })
 
 it.each(['default', 'disabled'])('keeps desktop, phone and automation history consistent: %s', async mode => {
   const enabled = mode === 'default'
@@ -78,7 +78,7 @@ it.each(['default', 'disabled'])('keeps desktop, phone and automation history co
   openGroundSheet(browser)
   expect(browser.waitForValue(`['/working', '/finished'].map(tab => document.querySelectorAll('[data-slot="mobile-tab-bar"] a[data-tab="' + tab + '"]').length)`)).toEqual([1, 1])
   expect(browser.evaluate(`[...document.querySelectorAll('${GROUND_SHEET} [data-slot="ground-group"] a')].map(a => a.textContent.trim())`))
-    .toEqual(['Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings', 'Tools', 'Global settings'])
+    .toEqual(['Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings', 'Tools', 'Hosts', 'Global settings'])
 
   browser.setViewport(1440, 900)
   browser.goto(`${project}/tasks/${runId}`)

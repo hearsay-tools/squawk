@@ -14,9 +14,8 @@ import { edgeLineShows, oldestDecisionSince, stationsOf, towerScope, type BarPla
 import { useAgeNow } from '@/lib/use-now'
 import { useTowerArrival } from '@/lib/use-tower-arrival'
 
-/** What a control of the bar opens: the project switch panel, the same panel at its hosts, or the
- *  Ground menu. */
-export type BarPanel = 'projects' | 'hosts' | 'ground'
+/** What a control of the bar opens: the project switch or Ground menu. */
+export type BarPanel = 'projects' | 'ground'
 
 export interface StationBarProps {
   /** The open project, or null for All projects. The counts, the line and the note follow it.
@@ -90,7 +89,7 @@ export function StationBar({
     'project-switch': () => onOpenPanel('projects'),
   })
   useBarDrops(row)
-  const projectSwitch = project === undefined ? null : <ProjectSwitch project={project} scopeHost={scopeHost} elsewhere={elsewhere} open={openPanel === 'projects' || openPanel === 'hosts'} onClick={toggle('projects')} />
+  const projectSwitch = project === undefined ? null : <ProjectSwitch project={project} scopeHost={scopeHost} elsewhere={elsewhere} open={openPanel === 'projects'} onClick={toggle('projects')} />
   const ground = <GroundButton current={place === 'ground'} open={openPanel === 'ground'} onClick={wrapGround ? undefined : toggle('ground')} />
 
   return (
@@ -106,7 +105,7 @@ export function StationBar({
             ))}
           </nav>
           <div className="min-w-0 flex-1" />
-          {host ? <HostChip host={host} open={openPanel === 'hosts'} onClick={toggle('hosts')} /> : null}
+          {host ? <HostChip host={host} /> : null}
           <SearchField />
           {canCreateTask ? <NewTaskLink current={creatingTask} /> : null}
           {wrapGround ? wrapGround(ground) : ground}

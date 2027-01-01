@@ -56,7 +56,7 @@ function expectedNavigation() {
     stations: ['needs-you', 'working', 'finished', ...(forgeAvailable ? ['github'] : [])],
     ground: [
       ['Git', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings'],
-      ['Tools', 'Global settings'],
+      ['Tools', 'Hosts', 'Global settings'],
     ],
   }
 }

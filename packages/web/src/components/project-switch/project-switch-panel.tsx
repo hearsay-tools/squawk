@@ -1,9 +1,10 @@
-import { ExternalLinkIcon, ServerIcon } from 'lucide-react'
+import { ServerIcon } from 'lucide-react'
 import * as React from 'react'
 import { useLocation } from 'react-router'
 
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
+import { CockpitLink } from '@/components/cockpit-link'
 import { SearchIcon } from '@/components/design-icons'
 import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
@@ -17,9 +18,6 @@ import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type Swi
 import { stationOfPathname, type StationId } from '@/lib/station-model'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
-
-/** The cockpit has no page for hosts: `hsq host` manages them, and the guide says how. */
-const MANAGE_HOSTS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs/remote-access.md#remote-execution-hosts-hsq-host'
 
 const HEADING_CLASS = 'flex min-h-8 items-center gap-2 px-2 text-xs font-medium text-soft-foreground'
 const FOOTER_CLASS = 'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:h-tap'
@@ -37,8 +35,6 @@ export interface ProjectSwitchPanelProps {
   onSwitchProject: (projectId: string) => void
   /** Writes the whole project order. Undefined while it cannot be written (`canReorder`). */
   onReorder?: ((ids: readonly string[]) => void) | undefined
-  /** Scroll to this host: the panel was opened from the host chip. */
-  atHost?: string | null | undefined
   /** The user chose a project. */
   onClose: () => void
   className?: string | undefined
@@ -49,7 +45,7 @@ export interface ProjectSwitchPanelProps {
  * container (a popover, a sheet) focuses the search field, closes on Escape and returns the focus.
  * The rows are links, visited with the arrow keys from the field.
  */
-export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwitchProject, onReorder, atHost, onClose, className }: ProjectSwitchPanelProps) {
+export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwitchProject, onReorder, onClose, className }: ProjectSwitchPanelProps) {
   const now = useNow(30_000)
   const { pathname, search } = useLocation()
   const here = stationOfPathname(pathname)
@@ -60,16 +56,6 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
   const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
   const leadHost = lead ? undefined : leadAllProjects(list?.hosts ?? [])
-
-  React.useEffect(() => {
-    if (!atHost) return
-    // The container limits the height only after it has placed the panel.
-    const frame = requestAnimationFrame(() => {
-      const groups = [...panel.current?.querySelectorAll<HTMLElement>('[data-slot="switch-host"]') ?? []]
-      groups.find((group) => group.dataset.hostId === atHost)?.scrollIntoView({ block: 'nearest' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [atHost])
 
   const renderRow = (row: SwitchProject, station?: SwitchStation, sort?: ProjectSort) => (
     <SwitchRow
@@ -119,10 +105,9 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
         <AddProjectMenu className={FOOTER_CLASS} iconClassName="size-3.5" />
-        <a href={MANAGE_HOSTS_URL} target="_blank" rel="noreferrer" data-slot="manage-hosts" aria-label="Manage hosts: open the guide in a new tab" title="Open the guide in a new tab" className={FOOTER_CLASS}>
+        <CockpitLink workspace to="/hosts" data-slot="manage-hosts" className={FOOTER_CLASS} onClick={onClose}>
           Manage hosts
-          <ExternalLinkIcon aria-hidden="true" className="size-3" />
-        </a>
+        </CockpitLink>
         <span aria-hidden="true" className="ms-auto px-2 text-xs text-soft-foreground max-md:hidden">↑ ↓ move · Enter open</span>
       </div>
     </div>

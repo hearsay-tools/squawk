@@ -1,5 +1,7 @@
+import { workspaceCapacitySchema, type WorkspaceCapacity } from '@open-mercato/cezar-api-client/contract/workspace'
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import {
+  hostResponseSchema, removeHostResponseSchema, type CreateHostInput, type UpdateHostInput,
   hostsListResponseSchema,
   hostsProjectsResponseSchema,
   hostsRunsIndexResponseSchema,
@@ -16,7 +18,7 @@ import type {
   SetWorkspaceUiStateInput,
   WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
-import { init, mainCez, unwrap, unwrapValidated, type ReadOptions } from './client-core'
+import { clientForHost, init, mainCez, unwrap, unwrapValidated, type ReadOptions } from './client-core'
 
 /**
  * Main-server API calls that always address the cockpit's main server regardless of any active
@@ -99,4 +101,34 @@ export async function putMainWorkspaceUiState(
     ),
     '/workspace/ui-state',
   )
+}
+
+export async function getCapacity(hostId: string | undefined, signal: AbortSignal): Promise<WorkspaceCapacity> {
+  const workspace = hostId ? clientForHost(hostId).api.v1.workspace : mainCez.api.v1.workspace
+  return unwrapValidated(await workspace.capacity.$get({}, init({ signal })), '/workspace/capacity', workspaceCapacitySchema)
+}
+
+const connections = mainCez.api.v1.hosts
+const writeOptions = (revision?: string) => ({
+  init: { signal: AbortSignal.timeout(30_000) },
+  headers: revision ? { 'If-Match': revision } : {},
+})
+
+export async function addMainHost(json: CreateHostInput) {
+  return unwrapValidated(await connections.$post({ json }, writeOptions()), '/hosts', hostResponseSchema)
+}
+
+export async function updateMainHost(id: string, revision: string, json: UpdateHostInput) {
+  const response = await connections[':id'].$patch({ param: { id }, json }, writeOptions(revision))
+  return unwrapValidated(response, '/hosts/:id', hostResponseSchema)
+}
+
+export async function removeMainHost(id: string, revision: string) {
+  const response = await connections[':id'].$delete({ param: { id } }, writeOptions(revision))
+  return unwrapValidated(response, '/hosts/:id', removeHostResponseSchema)
+}
+
+export async function retryMainHost(id: string, revision: string) {
+  const response = await connections[':id'].retry.$post({ param: { id } }, writeOptions(revision))
+  return unwrapValidated(response, '/hosts/:id/retry', hostResponseSchema)
 }

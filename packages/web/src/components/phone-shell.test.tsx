@@ -425,6 +425,6 @@ describe('every page that the drawer and the More sheet had', () => {
     show(entry, { hasProjects: false, mobileProjects: switchNav({ projects: [] }) })
     expect(tabs()).toEqual(['/needs-you', '/working', '/finished', 'ground'])
     expect(within(bar()).queryByRole('link', { name: 'New task' })).toBeNull()
-    expect(openGround().getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/tools', '/settings/global/appearance'])
+    expect(openGround().getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/tools', '/hosts', '/settings/global/appearance'])
   })
 })
