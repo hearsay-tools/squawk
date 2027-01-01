@@ -8,7 +8,7 @@ import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 export interface TowerHosts {
   /** Empty without a saved host, and on the pages of another host. */
   hosts: readonly TowerHost[]
-  /** The saved hosts have not loaded, so it is not known if another host has a decision. */
+  /** The saved hosts or their tasks have not loaded, so it is not known if another host has a decision. */
   pending: boolean
   /** The saved hosts or their tasks could not be read. */
   failed: boolean
@@ -23,7 +23,7 @@ export function useTowerHosts(): TowerHosts {
   const hosts = useMemo(() => index.data ?? select(undefined), [index.data, select])
   return {
     hosts,
-    pending: !isHostPrefixed() && awaitingFirstAnswer(mainHostsProjects),
+    pending: !isHostPrefixed() && (awaitingFirstAnswer(mainHostsProjects) || (hasHosts && awaitingFirstAnswer(index))),
     failed: (mainHostsProjects.isError && !mainHostsProjects.data) || (hasHosts && index.isError && !index.data),
     refresh: () => {
       if (mainHostsProjects.isError) void mainHostsProjects.refetch()

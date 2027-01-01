@@ -159,6 +159,20 @@ it('says that nothing needs the user only after every connected host answered; a
   expect([heading(), notes(), document.querySelector('[data-slot="tower-side-scope"]')]).toEqual(['No action needed', undefined, null])
 })
 
+it('shows no loading rows for a host that has not confirmed that it has none', async () => {
+  mount({ hosts: { lab: { stale: true } }, local: [] })
+  await waitFor(() => expect(notes()).toBe('Tasks of lab are not counted: not confirmed.'))
+  expect(heading()).toBe('Needs you')
+  expect(screen.queryByText('Loading decisions…')).toBeNull()
+  expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
+})
+
+it('opens the first decision of all hosts when the page loads', async () => {
+  mount({ hosts: { lab: {} }, runs: [LAB] })
+  await waitFor(() => expect(listed()).toHaveLength(2))
+  expect(active().textContent).toContain('On lab')
+})
+
 it('does not say that a decision ended when its host only lost its rows', async () => {
   const page = mount({ hosts: { lab: {} }, runs: [LAB], local: [] })
   await waitFor(() => expect(heading()).toBe('1 decision needs you'))

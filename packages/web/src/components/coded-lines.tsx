@@ -33,7 +33,7 @@ export function CodedHeading({ code, foreign = false, top, title, className }: {
 }) {
   return <div className={cn('grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start', className)}>
     <div className="col-span-full row-start-1 min-w-0 self-center max-md:col-span-2">{top}</div>
-    <SquawkCode panel={!foreign} code={code} className="row-start-2 me-2 max-md:col-start-3 max-md:row-start-1 max-md:ms-2 max-md:me-0" />
+    <SquawkCode panel={!foreign} code={code} className={cn('row-start-2 me-2 max-md:col-start-3 max-md:row-start-1 max-md:ms-2 max-md:me-0', foreign && 'md:mbs-1')} />
     <div className="col-span-2 col-start-2 row-start-2 min-w-0 max-md:col-span-full max-md:col-start-1">{title}</div>
   </div>
 }

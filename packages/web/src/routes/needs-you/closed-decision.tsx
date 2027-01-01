@@ -17,8 +17,9 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
 }) {
   const { group, row } = item
   const failed = row.kind === 'failed'
-  const quick = item.host?.phase !== 'away' && row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
-  const label = row.kind === 'permission' || row.kind === 'review' ? 'Review' : 'Open'
+  const away = item.host?.phase === 'away'
+  const quick = !away && row.card && (row.kind === 'manual' || row.kind === 'merge_pr') ? row.card : undefined
+  const label = !away && (row.kind === 'permission' || row.kind === 'review') ? 'Review' : 'Open'
   return (
     <div className="group relative flex min-w-0 items-center gap-x-2 max-md:flex-wrap rounded-xl border border-border pe-3 pointer-hover:border-accent-strong/50">
       <button type="button" aria-expanded={false} onClick={open} data-action="open-decision"

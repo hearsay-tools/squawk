@@ -6,6 +6,9 @@ type Item = { key: string }
 type Focus = 'move' | 'advance'
 type Cursor<T> = { selected?: T | undefined; expired?: T; advance?: string; focus?: Focus }
 
+/** Nobody chose, settled or lost the open item yet. */
+const isUntouched = <T,>({ focus, advance, expired }: Cursor<T>) => focus === undefined && advance === undefined && !expired
+
 function successor<T extends Item>(visible: readonly T[], order: string[], key: string) {
   const remaining = visible.filter(item => item.key !== key)
   const index = order.indexOf(key)
@@ -17,15 +20,22 @@ function successor<T extends Item>(visible: readonly T[], order: string[], key: 
  *  and ignores late settles from an older selection.
  *
  *  `all` has the items that a filter hides too. An open item that is only hidden gives its place to
- *  the first item, without the focus. One that is not in `all` is `stale`. */
-export function useSelection<T extends Item>(items: readonly T[], scope: 'tower' | 'hangar', all: readonly T[] = items) {
+ *  the first item, without the focus. One that is not in `all` is `stale`.
+ *
+ *  Until the list has `loaded`, the open item is the first one, unless the user chose another. */
+export function useSelection<T extends Item>(items: readonly T[], scope: 'tower' | 'hangar', all: readonly T[] = items, loaded = true) {
   const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: items[0] }))
   const [detailStale, setDetailStale] = useState(false)
+  const [loading, setLoading] = useState(!loaded)
   const [settled, setSettled] = useState<string[]>([])
   const [order, setOrder] = useState(() => items.map(item => item.key))
   const visible = items.filter(item => !settled.includes(item.key))
   const open = visible.find(item => item.key === cursor.selected?.key)
   const hidden = !cursor.expired && !open && all.some(item => item.key === cursor.selected?.key && !settled.includes(item.key))
+  if (loading && loaded) {
+    setLoading(false)
+    if (isUntouched(cursor)) setCursor({ selected: visible[0] })
+  }
   const stale = cursor.expired ?? (open || hidden ? undefined : cursor.selected)
   if (settled.some(key => !all.some(item => item.key === key))) {
     setSettled(settled.filter(key => all.some(item => item.key === key)))

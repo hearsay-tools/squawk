@@ -91,7 +91,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
   const { hosts } = tower
   const items = towerList(projects, hosts)
   const complete = unread.length === 0 && !projectListUnavailable
-  const waits = tower.pending || hosts.some(hostPending)
+  const rowsComing = tower.pending || hosts.some(({ phase }) => phase === 'loading')
   const header = useStationPageHeading({
     station: 'needs-you',
     loadFailed: !complete || tower.failed,
@@ -108,22 +108,25 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
         {tower.failed ? <ReadErrorNotice refresh={refresh} what="the decisions of other hosts" /> : null}
         <RefusedNotes />
         <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-          projects={projects} hosts={hosts} wide={page.width >= 1100} complete={complete} clear={complete && !tower.failed && !waits} waits={waits} />
+          projects={projects} hosts={hosts} wide={page.width >= 1100} complete={complete} clear={complete && !tower.failed && !tower.pending && !hosts.some(hostPending)}
+          loaded={!tower.pending} rowsComing={rowsComing} />
       </div>
     </TablePage></div>
   )
 }
 
-function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, complete, clear, waits }: {
+function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, complete, clear, loaded, rowsComing }: {
   items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; hosts: readonly TowerHost[]; wide: boolean
   /** Every project of this server was read. */
   complete: boolean
   /** An empty list means that nothing waits: every connected host answered too. */
   clear: boolean
-  /** A host still has to answer. */
-  waits: boolean
+  /** The list of every host was read once. */
+  loaded: boolean
+  /** The rows of a host are on their way. */
+  rowsComing: boolean
 }) {
-  const selection = useSelection(items, 'tower')
+  const selection = useSelection(items, 'tower', items, loaded)
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
@@ -140,7 +143,7 @@ function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, compl
     {...(calm ? { ref: end, tabIndex: -1, role: 'region', 'aria-label': 'No remaining decisions' } : {})}>
     {!calm ? <div className="flex min-w-0 flex-col gap-3">
       <DecisionList selection={{ ...selection, resolve }} workspace={workspace} hosts={hosts} refresh={refresh} />
-      {waits && !selection.visible.length ? <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div> : null}
+      {rowsComing && !selection.visible.length ? <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div> : null}
     </div> : null}
     {complete && (calm || wide) ? <TowerSide projects={projects} workspace={workspace} otherHosts={hosts.some(({ state }) => state === 'connected')}
       calm={calm ? <BackToTask projects={projects} answered={answered} /> : null} /> : null}

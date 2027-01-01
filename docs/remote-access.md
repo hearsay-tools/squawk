@@ -57,10 +57,6 @@ The main server installs its own Squawk version over SSH, opens a loopback tunne
 and forwards API calls through its gateway; the browser stays on one origin and opens remote
 projects under `/h/<hostId>/…`.
 
-**Tower** on **All projects** lists the decisions of every connected host in one list, and you answer
-them there. A tag names the host of each. While a host is not connected, its last known decisions
-stand last, take no answer and are not counted.
-
 ```bash
 hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]
 hsq host test <id>                                       # run SSH bootstrap once and print each step
@@ -76,6 +72,10 @@ stays paused. An update that is interrupted can leave the host paused too; `hsq 
 starts it. The update refuses a host with a newer version, also with `--now`: update this server
 instead. To run this server's older version on such a host on purpose, run `hsq host stop <id>` and
 then `hsq host start <id>`. An older version may not open the tasks of a newer one.
+
+**Tower** on **All projects** lists the decisions of every connected host in one list, and you answer
+them there. A tag names the host of each. While a host is not connected, its last known decisions
+stand last, take no answer and are not counted.
 
 Adding, editing, or removing hosts from the cockpit requires `settingsAdmin`
 ([ADR 0055](adr/0055-grant-remote-settings-administration-from-the-host.md)). Remote servers run

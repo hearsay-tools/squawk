@@ -63,7 +63,7 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
       {children}
       {fold ? null : <footer className="flex flex-wrap items-center justify-between gap-2">
         {projectId && tower?.host?.phase !== 'away' ? <PeekSession projectId={projectId} runId={runId} /> : null}
-        {tower ? <Button asChild size="sm" variant="ghost"><HostLink to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
+        {tower ? <Button asChild size="sm" variant="ghost" className="ms-auto"><HostLink to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
           Open task <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
         </HostLink></Button> : null}
       </footer>}
