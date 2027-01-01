@@ -38,7 +38,14 @@ Squawk searches npm for the keyword `squawk-plugin` and GitHub for the topic `sq
 
 ### 6. Limits that stay
 
-- Remote hosts: the gateway refuses every plugin route. Each host manages its own plugins.
+- The general gateway still refuses plugin routes and nested package management. The main server can
+  ask a directly connected server for installed packages, marketplace listings, the current operation
+  or a new operation (hearsay-tools/squawk#6343). It forwards no plugin code or plugin-defined routes.
+  These four handlers require main `settingsAdmin`. Only the first two work without the target grant.
+  Each server checks its own grant. An operation is bound to the selected connection and server process.
+  A target change expires the confirmation. An uncertain reply never triggers a second submission.
+- A package change belongs to one Squawk home, not a project or a private server copy. Servers that
+  share the home share installed packages. The cockpit neither restarts them nor loads a change live.
 - `/api/v1/home/recovery/*` refuses `plugins.json`.
 - The cockpit installs from npm and `https://github.com/` only. The CLI keeps all sources.
 - A running `hsq serve` loads a change after a restart. New `hsq` commands load it at once. The cockpit says both.
