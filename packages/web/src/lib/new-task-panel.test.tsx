@@ -16,6 +16,8 @@ import type { NewTaskItem } from '@/lib/new-task-item'
 import { Link, Redirect } from '@/lib/project-router'
 
 vi.mock('@/api/queries', () => ({ useHealth: vi.fn(), useProjects: vi.fn() }))
+const directory = vi.hoisted(() => ({ hasHosts: false }))
+vi.mock('@/api/hosts', () => ({ useRootHostsDirectory: () => directory }))
 
 const registry = (bootProject: string, ...ids: string[]) => ({
   data: { bootProject, projects: ids.map((id) => ({ id, name: id, root: `/${id}`, status: 'ok' })) },
@@ -68,6 +70,7 @@ function start(at: string, state: unknown = null) {
 }
 
 beforeEach(() => {
+  directory.hasHosts = false
   vi.mocked(useProjects).mockReturnValue(registry('a', 'a', 'b') as unknown as ReturnType<typeof useProjects>)
   vi.mocked(useHealth).mockReturnValue({ data: undefined } as ReturnType<typeof useHealth>)
   showNewTaskForm('form', focus)
@@ -79,6 +82,16 @@ afterEach(() => {
 })
 
 describe('opening and closing', () => {
+  it('opens the general panel on All hosts without any local project or a boot alias', async () => {
+    directory.hasHosts = true
+    vi.mocked(useProjects).mockReturnValue({ data: { bootProject: null, projects: [] } } as unknown as ReturnType<typeof useProjects>)
+    start('/working')
+    await step(() => go('/new'))
+    expect(view()).toBe('/working | :hosts')
+    await travel(() => panel.close())
+    expect(view()).toBe('/working | closed')
+  })
+
   it('New task opens the panel beside the page', async () => {
     start('/p/a/needs-you?x=1#h')
     await step(() => go('/p/a/new'))

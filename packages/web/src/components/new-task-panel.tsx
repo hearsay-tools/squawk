@@ -1,6 +1,9 @@
 import { FocusScope } from 'radix-ui/internal'
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType, type RefObject } from 'react'
 
+import { useRootHostsDirectory } from '@/api/hosts'
+import { isHostPrefixed } from '@/lib/host-context'
+import { HOSTS_DRAFT } from '@/lib/default-new-task-project'
 import { useHealth, useProjects } from '@/api/queries'
 import { BesideProjectScope } from '@/api/project-scope-context'
 import { Button } from '@/components/ui/button'
@@ -64,6 +67,7 @@ function OpenPanel({ form: Form, allProjects, project, item, heldFocus, onClose,
   const beside = useNewTaskPanelBeside()
   const panel = useRef<HTMLElement>(null)
   // A failed list is not read again here: the page would go while it loads (routes.tsx, ProjectScopeRoute).
+  const { hasHosts } = useRootHostsDirectory(isHostPrefixed())
   const name = useProjects({ retryOnMount: false }).data?.projects.find(({ id }) => id === project)?.name ?? project
   // On a phone the panel ends above the keyboard, so that Start can scroll into view.
   useKeyboardInsetVar()
@@ -89,7 +93,7 @@ function OpenPanel({ form: Form, allProjects, project, item, heldFocus, onClose,
           <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-lg font-semibold">
-                New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
+                New task{allProjects && !hasHosts && project !== HOSTS_DRAFT ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
               </h2>
               {item ? (
                 <p data-slot="new-task-item" className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">

@@ -1,9 +1,8 @@
 import { ServerIcon } from 'lucide-react'
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 
 import type { HostProjectsEntry, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { hostLabelFor } from '@/api/client-core'
-import { useMainHosts, useRootHostsDirectory } from '@/api/hosts'
+import { useMainHosts } from '@/api/hosts'
 import { HostStatePill } from '@/components/host-state-pill'
 import { PickerPill } from '@/components/picker-pill'
 import {
@@ -18,34 +17,16 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { hostNewTaskHref, isHostPrefixed } from '@/lib/host-context'
+import { localHostLabel } from '@/lib/host-context'
 import { orderHosts } from '@/lib/host-state'
 
-import { hasCheckout, type RemoteCheckout } from './new-task-projects'
+import type { RemoteCheckout } from './new-task-projects'
 import type { PendingHostArrival } from './new-task-controller'
 import {
-  persistDraft,
-  readDraft,
   readFreshDraft,
-  writeVerifiedHostDraftHandoff,
+  type TaskDestination,
   type HostDraftHandoffMode,
 } from './new-task-draft'
-import type { DraftTaskSource as TaskSource } from './new-task-form'
-
-/**
- * "Run on" host picker for the root new-task composer (spec § Architecture 5,
- * hearsay-tools/squawk#4542).
- *
- * Matches saved connected hosts whose projects carry the exact same server-computed
- * `repoIdentity` string as the selected local project. Under a host prefix, with zero saved
- * hosts, when the local project has no `repoIdentity`, or when no connected host matches, the
- * control does not render and the composer DOM stays unchanged.
- *
- * Ownership rule: the root only writes the one-shot handoff and navigates (never clearing its own
- * draft or reading any host's draft key). The host composer on arrival owns merging into its own
- * draft key and clears the root draft only after the host draft is durably stored.
- */
-
 export interface RunOnTarget extends RemoteCheckout {
   /** Composite menu value (`<encodedHostId>:<encodedProjectId>`). */
   value: string
@@ -61,22 +42,10 @@ export interface RunOnTargets {
   visible: boolean
 }
 
-/** Run on requires a matching local repository. The project picker also offers other repositories. */
-function stillAvailable(target: RemoteCheckout | RunOnTarget, hosts: readonly HostProjectsEntry[], targets: RunOnTargets) {
-  if ('value' in target) {
-    return targets.connected.some(entry => entry.value === target.value && entry.project.repoIdentity === target.project.repoIdentity)
-  }
-  return hasCheckout(hosts, target)
-}
-
 const EMPTY_TARGETS: RunOnTargets = {
   connected: [],
   unavailable: [],
   visible: false,
-}
-
-let hostNavigator: (href: string) => void = (href) => {
-  window.location.assign(href)
 }
 
 let hostBackNavigator: (fallbackHref: string) => void = (fallbackHref) => {
@@ -87,21 +56,9 @@ let hostBackNavigator: (fallbackHref: string) => void = (fallbackHref) => {
   }
 }
 
-/** Perform a full-page navigation to a remote host URL (overridable in unit tests). */
-export function navigateToHost(href: string): void {
-  hostNavigator(href)
-}
-
 /** Return to the root composer after cancelling a host arrival dialog (overridable in unit tests). */
 export function navigateBackToRoot(fallbackHref: string): void {
   hostBackNavigator(fallbackHref)
-}
-
-/** Test seam for observing full-page host navigations without triggering jsdom navigation errors. */
-export function setHostNavigatorForTests(fn: ((href: string) => void) | null): void {
-  hostNavigator = fn ?? ((href) => {
-    window.location.assign(href)
-  })
 }
 
 /** Test seam for observing back navigations from the host arrival dialog. */
@@ -125,7 +82,7 @@ export function runOnOptionValue(hostId: string, projectId: string): string {
  * Connected hosts whose projects could not be read (`projects === null`) are omitted.
  */
 export function resolveRunOnTargets(
-  currentProject: ProjectListEntry | undefined,
+  currentProject: Pick<ProjectListEntry, 'repoIdentity'> | undefined,
   savedHosts: readonly HostProjectsEntry[],
 ): RunOnTargets {
   const identity = currentProject?.repoIdentity
@@ -177,105 +134,32 @@ function targetOptionDesc(target: RunOnTarget): string | undefined {
   return target.project.branch
 }
 
-/** Controller for the root composer's Run on picker and draft-handoff start. */
-export function useRunOnHost(input: {
-  draftId: string | null
-  urlProjectId: string | undefined
-  localProjects: readonly ProjectListEntry[]
-  bootProject: string | null | undefined
-  draftText: string
-  draftSource: TaskSource | null
-  attachmentCount: number
-  submissionPending: RefObject<boolean>
-}) {
-  const hostPrefixed = isHostPrefixed()
-  const { savedHosts, mainHostsProjects } = useRootHostsDirectory(hostPrefixed)
-  const [pendingLeaveBehind, setPendingLeaveBehind] = useState<RemoteCheckout | null>(null)
-  const [moveError, setMoveError] = useState<string | null>(null)
-  const clearMoveError = useCallback(() => setMoveError(null), [])
+export function checkoutDestination(project: ProjectListEntry, hostId: string | null, hostLabel: string): TaskDestination {
+  return { hostId, hostLabel, projectId: project.id, name: project.name, repoIdentity: project.repoIdentity ?? null }
+}
 
-  const activeProjectId = input.urlProjectId ?? input.bootProject ?? mainHostsProjects.data?.local.bootProject ?? undefined
-  const localPool = input.localProjects.length > 0
-    ? input.localProjects
-    : (mainHostsProjects.data?.local.projects ?? [])
-  const currentProject = useMemo(
-    () => (activeProjectId ? localPool.find((project) => project.id === activeProjectId) : undefined),
-    [activeProjectId, localPool],
-  )
-  const targets = useMemo(
-    () => (hostPrefixed ? EMPTY_TARGETS : resolveRunOnTargets(currentProject, savedHosts)),
-    [hostPrefixed, currentProject, savedHosts],
-  )
+function matchesTarget(project: ProjectListEntry | undefined, target: TaskDestination) {
+  return project && project.status !== 'missing' && (target.repoIdentity === null || project.repoIdentity === target.repoIdentity)
+}
 
-  // Live refs so confirmLeaveBehind reads the current text (including dictation added while the
-  // dialog was open) and re-resolves the target against current host data.
-  const draftTextRef = useRef(input.draftText)
-  draftTextRef.current = input.draftText
-  const directory = useRef({ savedHosts, targets })
-  directory.current = { savedHosts, targets }
-  const { draftId, urlProjectId, submissionPending } = input
+function localCopy(projects: readonly ProjectListEntry[], origin: string | undefined, identity: string | null | undefined) {
+  if (!identity) return undefined
+  const matches = projects.filter(entry => entry.status !== 'missing' && entry.repoIdentity === identity)
+  return matches.length === 1 ? matches[0] : matches.find(entry => entry.id === origin)
+}
 
-  const executeMove = useCallback(
-    (target: RemoteCheckout) => {
-      if (submissionPending.current) return
-      if (!stillAvailable(target, directory.current.savedHosts, directory.current.targets)) {
-        setMoveError(`Could not open ${target.hostLabel} — the host is no longer connected or no longer has a matching project.`)
-        return
-      }
-      setMoveError(null)
-      const text = draftTextRef.current
-      if (text.trim() !== '') {
-        const rootStored = persistDraft({ ...readDraft(draftId), text }, draftId)
-        const persisted = rootStored && writeVerifiedHostDraftHandoff(target.hostId, target.project.id, {
-          text,
-          rootProjectId: draftId,
-          rootUrlProjectId: urlProjectId ?? null,
-        })
-        if (!persisted) {
-          setMoveError(
-            `Could not move your draft to ${target.hostLabel} — browser storage is unavailable or full. Your draft was kept here.`,
-          )
-          return
-        }
-      }
-      navigateToHost(hostNewTaskHref(target.hostId, target.project.id))
-    },
-    [draftId, submissionPending, urlProjectId],
-  )
-
-  const selectHost = useCallback(
-    (target: RemoteCheckout) => {
-      if (submissionPending.current) return
-      if (input.attachmentCount > 0 || input.draftSource !== null) {
-        setPendingLeaveBehind(target)
-        return
-      }
-      executeMove(target)
-    },
-    [executeMove, input.attachmentCount, input.draftSource, submissionPending],
-  )
-
-  const confirmLeaveBehind = useCallback(() => {
-    if (!pendingLeaveBehind) return
-    setPendingLeaveBehind(null)
-    executeMove(pendingLeaveBehind)
-  }, [executeMove, pendingLeaveBehind])
-
-  const cancelLeaveBehind = useCallback(() => {
-    setPendingLeaveBehind(null)
-  }, [])
-
-  return {
-    currentProject,
-    savedHosts,
-    targets,
-    pendingLeaveBehind,
-    moveError,
-    clearMoveError,
-    selectHost,
-    confirmLeaveBehind,
-    cancelLeaveBehind,
-  }
+/** A host refresh can disable the selected checkout, never choose another in its place. */
+export function runOnSelection(projects: readonly ProjectListEntry[], hosts: readonly HostProjectsEntry[], origin: string | undefined, target?: TaskDestination | null) {
+  const host = hosts.find(entry => entry.id === target?.hostId)
+  const remote = target?.hostId != null
+  const pool = remote ? host?.projects : projects
+  const project = pool?.find(entry => entry.id === (target?.projectId ?? origin))
+  const available = !target || (!!matchesTarget(project, target) && (!remote || host?.state === 'connected'))
+  const identity = target?.repoIdentity ?? project?.repoIdentity
+  const local = remote ? localCopy(projects, origin, identity) : project
+  const targets = resolveRunOnTargets(identity ? { repoIdentity: identity } : undefined, hosts)
+  const label = remote ? host?.label ?? target.hostLabel : localHostLabel()
+  return { project, label, local, targets, available, remote, target }
 }
 
 /** Disconnected saved hosts listed below a separator with their `HostStatePill`, never selectable. */
@@ -303,28 +187,19 @@ function UnavailableHostRows({ hosts }: { hosts: readonly HostProjectsEntry[] })
   )
 }
 
-/** The shared `PickerPill` host selector in the root composer's `AgentOptions` row. */
-export function RunOnPill({
-  targets,
-  currentProject,
-  disabled = false,
-  onSelectHost,
-}: {
-  targets: RunOnTargets
-  currentProject: ProjectListEntry | undefined
-  disabled?: boolean
-  onSelectHost: (target: RunOnTarget) => void
+export function RunOnPill({ selection, disabled, onSelect }: {
+  selection: ReturnType<typeof runOnSelection>
+  disabled: boolean
+  onSelect: (target: TaskDestination) => void
 }) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  if (!targets.visible && !menuOpen) return null
-
-  const localDesc = projectOptionDesc(currentProject)
+  const { local, targets, target, label } = selection
+  const localDesc = projectOptionDesc(local)
   const options = [
-    {
+    ...(local ? [{
       value: 'local',
-      label: 'This server',
+      label: localHostLabel(),
       ...(localDesc ? { desc: localDesc } : {}),
-    },
+    }] : []),
     ...targets.connected.map((target) => {
       const desc = targetOptionDesc(target)
       return {
@@ -338,91 +213,20 @@ export function RunOnPill({
   return (
     <PickerPill
       icon={<ServerIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />}
-      fieldLabel
       slot="run-on-pill"
       ariaLabel="Run on"
-      label="This server"
-      value="local"
+      label={label}
+      value={target?.hostId != null ? runOnOptionValue(target.hostId, target.projectId) : 'local'}
       disabled={disabled}
+      readOnly={options.length === 0}
       options={options}
-      onOpenChange={setMenuOpen}
       onPick={(next) => {
-        if (next === 'local') return
+        if (next === 'local' && local) return onSelect(checkoutDestination(local, null, localHostLabel()))
         const target = targets.connected.find((entry) => entry.value === next)
-        if (target) onSelectHost(target)
+        if (target) onSelect(checkoutDestination(target.project, target.hostId, target.hostLabel))
       }}
       footer={<UnavailableHostRows hosts={targets.unavailable} />}
     />
-  )
-}
-
-function leaveBehindSentence(
-  hostLabel: string,
-  attachmentCount: number,
-  draftSource: TaskSource | null,
-): string {
-  const files = attachmentCount === 1 ? '1 attached file does' : `${attachmentCount} attached files do`
-  if (attachmentCount > 0 && draftSource !== null) {
-    return `Only the text moves. ${files} not move and the chosen ${draftSource.source} stays here; attach the files and choose the ${draftSource.source} again on ${hostLabel}.`
-  }
-  if (attachmentCount > 0) {
-    return `Only the text moves. ${files} not move and must be attached again on ${hostLabel}.`
-  }
-  return `Only the text moves. The chosen ${draftSource?.source ?? 'skill or workflow'} stays here; choose it again on ${hostLabel}.`
-}
-
-/** Root-side dialog shown only when attached files or a chosen skill/workflow would stay behind. */
-export function RunOnLeaveBehindDialog({
-  pending,
-  draftText,
-  attachmentCount,
-  draftSource,
-  onCancel,
-  onConfirm,
-}: {
-  pending: RemoteCheckout | null
-  draftText: string
-  attachmentCount: number
-  draftSource: TaskSource | null
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  if (!pending) return null
-  const hasText = draftText.trim() !== ''
-  return (
-    <AlertDialog open onOpenChange={(open) => { if (!open) onCancel() }}>
-      <AlertDialogContent data-slot="run-on-leave-behind-dialog">
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {hasText ? `Move draft text to ${pending.hostLabel}?` : `Open ${pending.hostLabel}?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="flex flex-col gap-2.5 text-sm text-muted-foreground">
-              <p>
-                {hasText
-                  ? `Your draft text will move to ${pending.hostLabel} (${pending.project.name}).`
-                  : `Opening ${pending.hostLabel} (${pending.project.name}).`}
-              </p>
-              <p>{leaveBehindSentence(pending.hostLabel, attachmentCount, draftSource)}</p>
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel data-slot="run-on-cancel">
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            data-slot="run-on-move"
-            onClick={(event) => {
-              event.preventDefault()
-              onConfirm()
-            }}
-          >
-            {hasText ? 'Move draft' : `Open ${pending.hostLabel}`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }
 

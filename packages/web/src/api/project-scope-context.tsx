@@ -71,7 +71,7 @@ export function ProjectScopeProvider({
 }
 
 /** The scope of a part that stands beside the page. The module scope stays that of the page. */
-export function BesideProjectScope({ projectId, hostId, children }: { projectId: string; hostId?: string | undefined; children: ReactNode }) {
+export function BesideProjectScope({ projectId, hostId, children }: { projectId: string | null; hostId?: string | undefined; children: ReactNode }) {
   return <ProjectScopeContext.Provider value={useScopeOf(projectId, hostId)}>{children}</ProjectScopeContext.Provider>
 }
 

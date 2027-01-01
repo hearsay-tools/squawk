@@ -182,6 +182,12 @@ How a decision of another host is addressed in this delivery:
 
 **Open decisions:** H1 stays the direction of the owner, but no part of it ships here: a project page still shows one host. H5 is used by the picker in hearsay-tools/squawk#6324 and stays proposed for project pages. H6 stays proposed, and nothing here depends on it.
 
+### Follow-up: scopes, radar and in-place starts
+
+- **All hosts** is the combined station when hosts are configured. **All projects** is per server (`?scope=local` for the main server, `/h/<id>/` for another). The switch names the server beside the project. Omit the main server section when it has no projects. An idle startup project can be unregistered permanently without deleting its files or history.
+- Both radars join current tasks to activity by host, project and task. Show unknown stages on the outer ring. Keep unconfirmed rows out of live totals. Today stays local.
+- Project and Run on switch the destination of the open form in place. The draft stays with the opening form, including when a server has no local projects. Keep attachments in memory, reset checkout-specific options and never substitute another host for an unavailable choice. Start links to the remote task without redirecting. This does not merge drafts by repository or change project page addresses.
+
 ## Case tables
 
 ### State of a host and what the pages show

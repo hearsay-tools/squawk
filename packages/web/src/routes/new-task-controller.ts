@@ -8,7 +8,6 @@ import { planRunner, runnerIds, useResolvedRunner, useRunners } from '@/api/runn
 import {
   useConfig,
   useProviderStatus,
-  useProjects,
   useRunnerModels,
   useRunnerSkills,
   useAgentProfiles,
@@ -19,7 +18,9 @@ import {
 import type { AttachmentInput, RepoResponse, Runner, WakeLimit, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { isRunListed } from '@/api/project-runs'
 import { useOnHostRecover } from '@/api/host-connection'
-import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
+import { mainQueryKeys } from '@/api/hosts'
+import { hostScopedKey } from '@/api/query-keys'
+import { useHostScope, useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
 import {
   autoApplyText,
@@ -28,7 +29,7 @@ import {
 } from '@/lib/prompt-templates'
 import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
 import { MAX_ATTACHMENTS, type PendingAttachment } from '@/components/composer/composer-attachments'
-import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
+import { getActiveHostId, hostNewTaskHref, hostTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import {
   addNewTaskAttachment,
@@ -56,6 +57,7 @@ import {
   clearForeignHostDraftHandoffs,
   clearHostDraftHandoff,
   clearRootDraftIfUnchanged,
+  resetCheckout,
   clearSentText,
   draftRevision,
   draftStored,
@@ -71,6 +73,7 @@ import {
   type HostDraftHandoff,
   type HostDraftHandoffMode,
   type NewTaskDraft,
+  type TaskDestination,
 } from './new-task-draft'
 import {
   clearSentDraft,
@@ -247,6 +250,7 @@ function resolveInitialArrival(
   return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival, discardArrival: null }
 }
 
+/** An account name or skill path on one host need not mean the same thing on another. */
 function applyDeepLinkOverlay(
   base: NewTaskDraft,
   deepLink: NewTaskParams,
@@ -255,6 +259,7 @@ function applyDeepLinkOverlay(
   const runner = deepLink.runner ?? linkedRunner
   return {
     ...base,
+    ...(hasLink(deepLink) && base.destination ? resetCheckout(null) : {}),
     ...(runner !== undefined ? linkedRunnerPatch(runner, deepLink.account, base.runner) : {}),
     ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
     ...(deepLink.skill !== ''
@@ -304,12 +309,13 @@ export function useNewTaskDraft(
   /** The request that is on its way for this draft, from this form or an earlier one. */
   { running, emptied }: NewTaskContent,
   replacingOpenForm: boolean,
+  first?: TaskDestination,
 ) {
   const { id: draftProjectId, item, contentKey } = form
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
     initialDraft(form, urlProjectId, deepLink),
   )
-  const [draft, setDraft] = useState<NewTaskDraft>(initial)
+  const [draft, setDraft] = useState<NewTaskDraft>(() => first && !initial.destination ? { ...initial, destination: first } : initial)
   const [pendingArrival, setPendingArrival] = useState<PendingHostArrival | null>(initialArrival)
   const [arrivalError, setArrivalError] = useState<string | null>(null)
   const [submittingDraft, setSubmittingDraft] = useState(false)
@@ -410,6 +416,7 @@ export function useNewTaskDraft(
     if (!mounted.current || submissionPending.current) return
     userEdited.current = true
     if (byUser) edits.current = withEdit(edits.current, patch)
+    if (patch.destination !== undefined) runnerPending.current = false
     const next = { ...currentDraft.current, ...patch }
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
@@ -422,6 +429,13 @@ export function useNewTaskDraft(
     }
     setDraft(next)
   }
+  // On a cold reload the host directory may arrive after the draft. Never replace a saved choice.
+  useEffect(() => {
+    if (!first || currentDraft.current.destination || submissionPending.current) return
+    const next = { ...currentDraft.current, destination: first }
+    currentDraft.current = next
+    setDraft(next)
+  }, [first])
   const runnerPending = useRef(deepLink.runner === undefined)
   useEffect(() => {
     if (!runnerPending.current || linkedRunner === undefined) return
@@ -729,11 +743,8 @@ function reconcileChoices(values: ReadonlyMap<string, Choice>, options: OptionDe
 }
 
 /** Choices belong to the content of one form, never to the saved draft. */
-export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean, item: NewTaskItem | null = null) {
-  const { contentKey } = useFormDraft(urlProjectId, item)
-  // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
-  // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
-  const projects = useProjects({ retryOnMount: false })
+export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean, ownerKey?: string) {
+  const contentKey = ownerKey ?? newTaskContentKey(urlProjectId ?? null)
   const discovery = useNewTaskOptions(urlProjectId)
   const { options, ready, errored, failed, retry } = discovery
   const chosen = useNewTaskContent(contentKey).options
@@ -764,8 +775,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
     return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
   }
   const switchedOn = rows.filter(row => row.on && !row.disabled)
-  return { rows, switchedOn, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
-    projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
+  return { rows, switchedOn, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst } }
 }
 
 async function copyEarlierText(text: string) {
@@ -859,7 +869,7 @@ export function providerUnavailableReason(providers: Pick<ProviderStatusQuery, '
  * and float it to the top of the picker next time (recency sort) — fire-and-forget: a failed
  * write only costs the convenience.
  */
-function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, queryClient: QueryClient, projectId: string) {
+function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, queryClient: QueryClient, projectId: string, hostId?: string) {
   void putUiState({
     // `null` when nothing was picked — an honest record of a plain run, and the value that
     // stops an older cockpit (which still preselects `lastTask`) restoring a stale skill.
@@ -875,8 +885,8 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     ...(source?.source === 'skill' && uiState.data !== undefined
       ? { skillUsage: bumpSkillUsage(uiState.data.skillUsage, source.ref) }
       : {}),
-  }, projectId)
-    .then(() => queryClient.invalidateQueries({ queryKey: [projectId, 'ui-state'] }))
+  }, projectId, hostId)
+    .then(() => queryClient.invalidateQueries({ queryKey: hostScopedKey(hostId, [projectId, 'ui-state']) }))
     .catch(() => {})
 }
 
@@ -952,6 +962,7 @@ export function useNewTaskSubmit(input: {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
+  const hostId = useHostScope()
   const panel = useNewTaskPanelNavigation()
   const { form, draft, engine, mounted } = input
   const { contentKey, id: draftId, item } = form
@@ -973,13 +984,16 @@ export function useNewTaskSubmit(input: {
     allowMessaging: draft.allowMessaging,
     wakeLimit: draft.wakeLimit,
   }
-  const openForm = { label: 'Open New task', onAction: () => item && panel ? panel.open(projectId, item) : void navigate('/new') }
+  const owner = form.projectId ?? projectId
+  const openForm = { label: 'Open New task', onAction: () => panel && input.surface === 'panel' ? panel.open(owner, item) : void navigate(hostNewTaskHref(null, owner)) }
 
   const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: SentTask, late: boolean) => {
-    void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
-    if (item !== null) void keepStartedTask(queryClient, projectId, sent, created.id)
+    void queryClient.invalidateQueries({ queryKey: hostScopedKey(hostId, [projectId, 'runs']) })
+    if (hostId) void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsRunsIndex })
+    if (!hostId && item !== null) void keepStartedTask(queryClient, projectId, sent, created.id)
     const thread = startedRunPath(created)
-    const notice = () => toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
+    const onAction = () => hostId ? window.location.assign(hostTaskHref(hostId, projectId, created.id)) : void navigate(thread)
+    const notice = () => toast(hostId ? `Task started on ${draft.destination?.hostLabel ?? hostId}` : 'Task started', { action: { label: 'Open task', onAction } })
     if (late) {
       // The user has the form back. The answer closes nothing and opens no page.
       if (holdsOnlySent(form, sent)) {
@@ -994,8 +1008,8 @@ export function useNewTaskSubmit(input: {
     if (item === null) clearSentText(draftId, sent.text)
     clearSentAttachments(contentKey, sent.images)
     updateNewTaskContent(contentKey, { task: readNewTaskContent(contentKey).task + 1, options: new Map() })
-    if (input.surface === 'page' && mounted.current) return void navigate(thread)
-    panel?.close({ project: projectId, item })
+    if (!hostId && input.surface === 'page' && mounted.current) return void navigate(thread)
+    if (input.surface === 'panel') panel?.close({ project: owner, item })
     notice()
   }
 
@@ -1041,18 +1055,18 @@ export function useNewTaskSubmit(input: {
           ...accessOptions,
         }),
         input.pluginOptions(),
-      ), projectId)
+      ), projectId, hostId)
     try {
       await (kind === 'plan'
         ? runRequest(contentKey, kind, {
-            send: () => postPlan(text, projectId, engine.planAccount),
+            send: () => postPlan(text, projectId, engine.planAccount, hostId),
             land: (answer, late) => planned(sent, answer, late),
             refusedLate,
           })
         : runRequest(contentKey, kind, {
             send: start,
             land: (created, late) => {
-              recordStartedSource(input.source, input.uiState, queryClient, projectId)
+              recordStartedSource(input.source, input.uiState, queryClient, projectId, hostId)
               started(created, submittedRevision, sent, late)
             },
             refusedLate,
@@ -1087,7 +1101,7 @@ export function useNewTaskSubmit(input: {
             ...accessOptions,
           }),
           input.pluginOptions(),
-        ), projectId),
+        ), projectId, hostId),
         land: (created, late) => started(created, submittedRevision, sent, late),
         refusedLate: (error) => refusedNotice('start', plan.task, error),
       })

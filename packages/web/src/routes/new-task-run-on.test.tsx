@@ -21,9 +21,10 @@ import {
 } from './new-task-draft'
 import { CHECK_IN_FLIGHT } from './new-task-request'
 import {
+  checkoutDestination,
+  runOnSelection,
   resolveRunOnTargets,
   setHostBackNavigatorForTests,
-  setHostNavigatorForTests,
 } from './new-task-run-on'
 import {
   handoffKeysInSession,
@@ -43,7 +44,6 @@ import { heldJson, pillReady, PROVIDERS_NONE, sourcePill, textarea, WORKFLOWS } 
 beforeEach(() => {
   resetDraft()
   resetHostContextForTests()
-  setHostNavigatorForTests(null)
   setHostBackNavigatorForTests(null)
   vi.stubGlobal(
     'ResizeObserver',
@@ -60,10 +60,21 @@ afterEach(() => {
   resetToasts()
   resetDraft()
   resetHostContextForTests()
-  setHostNavigatorForTests(null)
   setHostBackNavigatorForTests(null)
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+it('offers other copies of a selected repository without silently moving a disconnected draft', () => {
+  const local = makeProject('reports', 'Reports')
+  const remote = makeProject('remote', 'Reports')
+  const another = makeHost('lab', 'Lab', 'connected', [remote])
+  const target = checkoutDestination(remote, 'away', 'Away')
+  const selection = runOnSelection([local], [another], 'unrelated', target)
+  expect(selection.available).toBe(false)
+  expect(selection.local).toBe(local)
+  expect(selection.targets.connected.map(option => option.hostId)).toEqual(['lab'])
+  expect(selection.label).toBe('Away')
 })
 
 describe('resolveRunOnTargets', () => {
@@ -151,9 +162,7 @@ describe('Run on at the root composer', () => {
     expect(handoffKeysInSession()).toEqual([])
   })
 
-  it('lists matching connected hosts and disabled offline hosts, writes handoff without clearing root, and navigates', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
+  it('lists matching connected hosts and disabled offline hosts, keeps the editor mounted and stores the destination', async () => {
     serveRunOn({
       hosts: [
         makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote', { branch: 'feat/run-on' })]),
@@ -169,7 +178,7 @@ describe('Run on at the root composer', () => {
     const menu = await openRunOnMenu()
     const options = await screen.findAllByRole('menuitemradio')
     expect(options.map((o) => o.textContent)).toEqual([
-      expect.stringContaining('This server'),
+      expect.stringContaining(location.host),
       expect.stringContaining('Remote Lab'),
     ])
     const offlineRow = menu.querySelector<HTMLElement>('[data-slot="run-on-host-unavailable"][data-host-id="offline-box"]')
@@ -177,20 +186,15 @@ describe('Run on at the root composer', () => {
     expect(offlineRow?.querySelector('[data-slot="host-state-pill"]')?.textContent).toBe('Offline')
 
     fireEvent.click(options[1]!)
-    expect(navigated).toEqual(['/h/remote-b/p/remote-proj/new'])
-    expect(navigated[0]).not.toContain('?')
-    // Root keeps its draft until the host durably stores it.
-    expect(readDraft().text).toBe(longDraft)
-    expect(peekHostDraftHandoff('remote-b', 'remote-proj')).toEqual({
-      text: longDraft,
-      rootProjectId: null,
-      rootUrlProjectId: 'local-app',
-    })
+    expect(textarea().value).toBe(longDraft)
+    expect(readDraft().destination).toMatchObject({ hostId: 'remote-b', projectId: 'remote-proj' })
+    expect(handoffKeysInSession()).toEqual([])
+    await pickRunOnOption(location.host)
+    expect(readDraft().destination?.hostId).toBeNull()
+    expect(textarea().value).toBe(longDraft)
   })
 
-  it('keeps root draft, skips navigation, and alerts when sessionStorage fails', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
+  it('keeps the draft and switches in memory even if browser storage fails', async () => {
     serveRunOn({ hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote')])] })
 
     renderComposerAt('/p/local-app/new')
@@ -203,29 +207,29 @@ describe('Run on at the root composer', () => {
     await pickRunOnOption('Remote Lab')
     setSpy.mockRestore()
 
-    expect(navigated).toEqual([])
     expect(readDraft().text).toBe('Must not be lost')
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not move your draft to Remote Lab')
+    expect(readDraft().destination?.hostId).toBe('remote-b')
   })
 
-  it('stays enabled with no local provider and skips handoff when draft is empty or whitespace-only', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
-    serveRunOn({
+  it('starts only at the chosen checkout even without a local provider', async () => {
+    const requests = serveRunOn({
       providerStatus: PROVIDERS_NONE,
       hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote')])],
+      onCreateRun: async () => Response.json({ id: 'remote-run', status: RUN_STATUS.queued }, { status: 201 }),
     })
     renderComposerAt('/p/local-app/new')
-    const pill = await waitForRunOnPill()
-    expect((pill as HTMLButtonElement).disabled).toBe(false)
     await pickRunOnOption('Remote Lab')
-    expect(navigated).toEqual(['/h/remote-b/p/remote-proj/new'])
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    await pillReady()
+    fireEvent.change(textarea(), { target: { value: 'Remote only' } })
+    expect(requests.filter(r => r.method === 'POST')).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Start on Remote Lab' }))
+    await screen.findByText('Task started on Remote Lab')
+    expect(requests.filter(r => r.method === 'POST').map(r => r.url)).toEqual(['/api/v1/hosts/remote-b/api/v1/p/remote-proj/runs'])
     expect(handoffKeysInSession()).toEqual([])
   })
 
-  it('warns when attachments or a skill stay behind, reads live text on confirm, and re-resolves disconnected targets', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
+  it('keeps attachments when the target disconnects and never falls back to local', async () => {
     let hosts: HostProjectsEntry[] = [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote')])]
     serveRunOn({ getHosts: () => hosts })
     const { client } = renderComposerAt('/p/local-app/new')
@@ -237,42 +241,25 @@ describe('Run on at the root composer', () => {
     await screen.findByRole('button', { name: 'Remove notes.txt' })
 
     await pickRunOnOption('Remote Lab')
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog.textContent).toContain('1 attached file does not move and must be attached again on Remote Lab')
-    expect(document.activeElement).toBe(dialog.querySelector('[data-slot="run-on-cancel"]'))
-
-    // Cancel keeps text and files intact.
-    fireEvent.click(dialog.querySelector('[data-slot="run-on-cancel"]')!)
-    expect(navigated).toEqual([])
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).not.toBeNull()
-
-    // Open again, then host disconnects before confirm -> refuses navigation and shows composer error.
-    await pickRunOnOption('Remote Lab')
-    const secondDialog = await screen.findByRole('alertdialog')
     hosts = [makeHost('remote-b', 'Remote Lab', 'unreachable', null)]
     await client.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
     await waitFor(() => expect(client.getQueryData<{ hosts: HostProjectsEntry[] }>(mainQueryKeys.hostsProjects)?.hosts[0]?.state).toBe('unreachable'))
-    fireEvent.click(secondDialog.querySelector('[data-slot="run-on-move"]')!)
-    expect(navigated).toEqual([])
-    expect((await screen.findByRole('alert')).textContent).toContain('no longer connected')
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start on Remote Lab' }).disabled).toBe(true))
+    expect(textarea().value).toBe('Initial text')
+    expect(screen.getByRole('button', { name: 'Remove notes.txt' })).not.toBeNull()
+    expect(readDraft().destination?.hostId).toBe('remote-b')
   })
 
-  it('warns when a skill is chosen at the root and moves live text written while the dialog is open', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
-    seedDraftStorage(null, null, { text: 'Start', source: { source: 'skill', ref: 'om-fix' } })
+  it('clears host-specific choices and preserves the same editor', async () => {
+    seedDraftStorage(null, null, { text: 'Start', source: { source: 'skill', ref: 'om-fix' }, model: 'old', agentProfile: 'old' })
     serveRunOn({ hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote')])] })
     renderComposerAt('/p/local-app/new')
-    await waitFor(() => expect(textarea().disabled).toBe(false))
-
+    const editor = textarea()
     await pickRunOnOption('Remote Lab')
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog.textContent).toContain('Only the text moves. The chosen skill stays here; choose it again on Remote Lab.')
-
-    fireEvent.change(textarea(), { target: { value: 'Start plus live dictation' } })
-    fireEvent.click(dialog.querySelector('[data-slot="run-on-move"]')!)
-    expect(navigated).toEqual(['/h/remote-b/p/remote-proj/new'])
-    expect(peekHostDraftHandoff('remote-b', 'remote-proj')?.text).toBe('Start plus live dictation')
+    expect(textarea()).toBe(editor)
+    expect(readDraft()).toMatchObject({ text: 'Start', source: null, model: null, agentProfile: null })
   })
 
   it('disables Run on while a Start task request is in flight (S1)', async () => {
@@ -287,7 +274,7 @@ describe('Run on at the root composer', () => {
     const pill = await waitForRunOnPill()
     expect((pill as HTMLButtonElement).disabled).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Start on / }))
     await waitFor(() => expect((document.querySelector('[data-slot="run-on-pill"]') as HTMLButtonElement).disabled).toBe(true))
     expect(handoffKeysInSession()).toEqual([])
     resolveRun(new Response(JSON.stringify({ id: 'run-1', status: RUN_STATUS.queued }), { status: 201 }))
@@ -307,7 +294,8 @@ describe('Run on at the root composer', () => {
     expect(screen.getByTestId('run-on-pill-menu')).not.toBeNull()
 
     fireEvent.keyDown(screen.getByTestId('run-on-pill-menu'), { key: 'Escape' })
-    await waitFor(() => expect(document.querySelector('[data-slot="run-on-pill"]')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('run-on-pill-menu')).toBeNull())
+    expect((await waitForRunOnPill()).textContent).toContain(location.host)
   })
 })
 
@@ -506,31 +494,6 @@ describe('Run on arrival at the host composer', () => {
     expect(readDraftStorage('remote-b', 'remote-proj')?.text).toBe('Deep link prompt')
   })
 
-  it('refuses a move with a storage error when root localStorage cannot persist the draft', async () => {
-    const navigated: string[] = []
-    setHostNavigatorForTests((href) => navigated.push(href))
-    const local = makeProject('local-app', 'squawk')
-    const remote = makeProject('remote-proj', 'squawk-remote')
-    serveRunOn({ localProjects: [local], hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [remote])] })
-
-    renderComposerAt('/p/local-app/new')
-    const origSetItem = Storage.prototype.setItem
-    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
-      if (this === localStorage) throw new DOMException('Quota exceeded', 'QuotaExceededError')
-      origSetItem.call(this, key, value)
-    })
-    fireEvent.change(textarea(), { target: { value: 'Unsaved root text' } })
-    const pill = await screen.findByRole('button', { name: /Run on/ })
-    fireEvent.pointerDown(pill)
-    fireEvent.click(pill)
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Remote Lab/ }))
-    setSpy.mockRestore()
-
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not move your draft to Remote Lab')
-    expect(navigated).toEqual([])
-    expect(handoffKeysInSession()).toEqual([])
-    expect(textarea().value).toBe('Unsaved root text')
-  })
 })
 
 describe('other hosts in the New task project picker', () => {
@@ -548,8 +511,6 @@ describe('other hosts in the New task project picker', () => {
   }
 
   it('finds a joined local row by host and moves text to a remote-only project with the same id', async () => {
-    const navigate = vi.fn()
-    setHostNavigatorForTests(navigate)
     serveRunOn({ hosts: [build, makeHost('lab', 'Lab', 'connected', [makeProject('copy', 'Copy')])] })
     renderComposerAt('/p/local-app/new')
     await waitFor(() => expect(textarea().disabled).toBe(false))
@@ -560,13 +521,11 @@ describe('other hosts in the New task project picker', () => {
     expect(screen.getByRole('option').textContent).toContain('squawk')
     fireEvent.change(search, { target: { value: 'build' } })
     fireEvent.click(screen.getByRole('option', { name: /Reports.*Build box/ }))
-    expect(navigate).toHaveBeenCalledWith('/h/build/p/local-app/new')
-    expect(peekHostDraftHandoff('build', 'local-app')?.text).toBe('Count invoices')
+    expect(readDraft().destination).toMatchObject({ hostId: 'build', projectId: 'local-app' })
+    expect(textarea().value).toBe('Count invoices')
   })
 
   it('lets the user go back and choose a different checkout by keyboard', async () => {
-    const navigate = vi.fn()
-    setHostNavigatorForTests(navigate)
     serveRunOn({ hosts: [build, makeHost('lab', 'Lab', 'connected', [{ ...remote, id: 'report-copy' }])] })
     renderComposerAt('/p/local-app/new')
     const search = await openProjects()
@@ -580,12 +539,10 @@ describe('other hosts in the New task project picker', () => {
     fireEvent.keyDown(first, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Lab' }))
     fireEvent.click(document.activeElement!)
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('/h/lab/p/report-copy/new')
+    expect(readDraft().destination).toMatchObject({ hostId: 'lab', projectId: 'report-copy' })
   })
 
-  it('keeps the draft and file when a host disconnects before confirmation', async () => {
-    const navigate = vi.fn()
-    setHostNavigatorForTests(navigate)
+  it('keeps the draft and file when a host disconnects before Start', async () => {
     let hosts = [build]
     serveRunOn({ getHosts: () => hosts })
     const { client } = renderComposerAt('/p/local-app/new')
@@ -595,23 +552,18 @@ describe('other hosts in the New task project picker', () => {
     await screen.findByRole('button', { name: 'Remove log.txt' })
     await openProjects()
     fireEvent.click(screen.getByRole('option', { name: /Reports/ }))
-    const dialog = await screen.findByRole('alertdialog')
-    expect(dialog.textContent).toContain('1 attached file does not move')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     hosts = [{ ...build, state: 'unreachable' }]
     await client.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
     await waitFor(() => expect(client.getQueryData<{ hosts: HostProjectsEntry[] }>(mainQueryKeys.hostsProjects)?.hosts[0]?.state).toBe('unreachable'))
-    fireEvent.click(screen.getByRole('button', { name: 'Move draft' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('no longer connected')
+    await waitFor(() => expect(textarea().disabled).toBe(true))
     expect(textarea().value).toBe('Please keep this')
     expect(screen.getByRole('button', { name: 'Remove log.txt' })).toBeTruthy()
     await openProjects()
     expect(screen.getByRole('option', { name: /Reports.*Build box.*Offline/ }).getAttribute('aria-disabled')).toBe('true')
-    expect(navigate).not.toHaveBeenCalled()
   })
 
-  it('refuses to leave when the browser cannot store the draft', async () => {
-    const navigate = vi.fn()
-    setHostNavigatorForTests(navigate)
+  it('lets the user select another project even when browser storage is full', async () => {
     serveRunOn({ hosts: [build] })
     renderComposerAt('/p/local-app/new')
     await waitFor(() => expect(textarea().disabled).toBe(false))
@@ -619,8 +571,7 @@ describe('other hosts in the New task project picker', () => {
     await openProjects()
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
     fireEvent.click(screen.getByRole('option', { name: /Reports/ }))
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not move your draft to Build box')
+    expect(readDraft().destination?.hostId).toBe('build')
     expect(textarea().value).toBe('Keep me')
-    expect(navigate).not.toHaveBeenCalled()
   })
 })
