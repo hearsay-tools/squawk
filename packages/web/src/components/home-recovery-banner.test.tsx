@@ -177,3 +177,13 @@ it.each(['reset', 'outside-write', 'legacy-change'] as const)('shows only host c
   expect(plugins!.textContent).toContain(`${productCommand()} backup ${reason === 'legacy-change' ? 'ignore' : 'restore'} plugins.json`)
   expect(within(config!).getByRole('button', { name: 'Restore' })).toBeTruthy()
 })
+
+it.each(['reset', 'outside-write'] as const)('guides plugin recovery without a pinned version (%s)', reason => {
+  state([file('plugins.json', reason, false)])
+  render(<HomeRecoveryBanner />)
+  const row = screen.getByRole('status')
+  expect(row.textContent).toContain('pinned version is unavailable')
+  expect(row.textContent).toContain(`${productCommand()} backup list plugins.json`)
+  expect(row.textContent).toContain(`${productCommand()} backup restore plugins.json --at <time>`)
+  expect(within(row).queryAllByRole('button')).toHaveLength(0)
+})

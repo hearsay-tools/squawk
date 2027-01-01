@@ -23,7 +23,10 @@ function PluginRecovery({ file }: { file: HomeRecoveryFile }) {
   </>
   return <>
     {file.reason === 'outside-write' ? 'plugins.json changed outside Squawk.' : 'Squawk reset plugins.json.'}{' '}
-    On the host outside a task, run <code>{command} backup restore plugins.json</code>.
+    {file.canRestore ? <>On the host outside a task, run <code>{command} backup restore plugins.json</code>.</> : <>
+      The pinned version is unavailable. On the host outside a task, run <code>{command} backup list plugins.json</code>.{' '}
+      If you find a trusted backup, use its UTC time with <code>{command} backup restore plugins.json --at &lt;time&gt;</code>.
+    </>}
   </>
 }
 
