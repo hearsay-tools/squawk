@@ -19,10 +19,6 @@ import {
 import { isAbsoluteHostPath } from '../core/host-path.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
-import { projectLiveTasks } from '../runs/live-tasks.ts';
-import { projectLiveTasksOffline } from '../project-migration/live.ts';
-import { projectPaths } from '../project-paths.ts';
-import { ownedByAnotherCockpit, projectAdmissionRefusal } from './cockpit-ownership.ts';
 import {
   defaultWorkspaceConfig,
   loadWorkspaceConfig,
@@ -42,7 +38,7 @@ import { checkoutRepo, type CloneRunner } from './checkout.ts';
 import type { CheckoutProgressCache } from './checkout-progress.ts';
 import { createProject, listGithubOwners, type CommandRunner } from './create-project.ts';
 import { isInsideBrowseRoot, isLexicallyInsideBrowseRoot, resolveBrowseRoot } from './fs-browse.ts';
-import type { ProjectContext, ProjectContexts } from './project-context.ts';
+import { projectRemovalTaskCount, type ProjectContext, type ProjectContexts } from './project-context.ts';
 import {
   writeErrorMessage,
   type ProjectApiEnv,
@@ -54,22 +50,6 @@ import type { WorkspaceProjects } from './workspace-projects.ts';
 
 const HOSTED_GITHUB_CREATE_REFUSAL = 'Creating GitHub repositories is available from a local cockpit only';
 const HOSTED_GITHUB_OWNERS_REASON = 'GitHub repositories can be created from a local cockpit only';
-// Use the same live-work definition as migration, including waits, auto-resumes and foreign
-// claims. Inspect a cold project without opening a manager or recovering its queued tasks.
-function activeRunCount(root: string, project: ProjectContext | undefined): number | undefined {
-  try {
-    const dataDir = projectPaths(root).write;
-    if (project?.store.unavailable || projectAdmissionRefusal(dataDir) || ownedByAnotherCockpit(dataDir)) return undefined;
-    if (!project) return projectLiveTasksOffline(root).length;
-    const live = new Set(projectLiveTasks(project.store).map(task => task.id));
-    for (const id of project.store.queries.heldIds()) {
-      if (project.manager.isActive?.(id)) live.add(id);
-    }
-    return live.size;
-  } catch {
-    return undefined;
-  }
-}
 
 export interface ProjectsRouteDeps {
   home: Home;
@@ -235,7 +215,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       const boot = id === bootId ? workspaceProjects.boot : undefined;
       const project = boot ?? contexts.peek(id);
       if (project && deps.isWriting(project)) return c.json({ error: `${entry.name} has a change in progress. Try again when it finishes.` }, 409);
-      const active = activeRunCount(entry.root, project);
+      const active = projectRemovalTaskCount(entry.root, project);
       if (active === undefined) return c.json({ error: `Cannot verify that ${entry.name} is idle. Check its task store and try again.` }, 409);
       if (active > 0) {
         return c.json(
