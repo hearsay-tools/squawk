@@ -66,13 +66,12 @@ async function waitForFirstLoad(
   snapshot: ReturnType<typeof holdFirstSnapshot>,
   connect: () => void,
 ): Promise<void> {
-  const waitForChange = (matches: (event: HostsChangedEvent) => boolean) => feed.waitFor((frame) => {
+  const isChange = (matches: (event: HostsChangedEvent) => boolean) => (frame: WorkspaceSse['frames'][number]) => {
     if (frame.event !== HOSTS_CHANGED_EVENT) return false;
     const event = hostsChangedEventSchema.parse(JSON.parse(frame.data));
     return event.hostIds.includes('remote-b') && matches(event);
-  });
-  let loaded = false;
-  const loadedEvent = waitForChange((event) => event.indexChanged && !event.stateChanged).then(() => { loaded = true; });
+  };
+  const isLoad = isChange((event) => event.indexChanged && !event.stateChanged);
   try {
     connect();
     await snapshot.requested;
@@ -82,14 +81,14 @@ async function waitForFirstLoad(
     });
     expect(renamed.status).toBe(200);
     await renamed.body?.cancel();
-    await waitForChange((event) => event.projectsChanged === true);
+    await feed.waitFor(isChange((event) => event.projectsChanged === true));
     const response = await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`);
     expect(hostsRunsIndexResponseSchema.parse(await response.json()).hosts[0]).toMatchObject({ id: 'remote-b', loaded: false });
-    expect(loaded, 'a project event counted as the first load').toBe(false);
+    expect(feed.frames.filter(isLoad), 'a project event counted as the first load').toEqual([]);
   } finally {
     snapshot.release();
   }
-  await loadedEvent;
+  await feed.waitFor(isLoad);
 }
 
 /** No task rows change, so only a project notification can prompt these reads. */
