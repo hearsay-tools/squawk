@@ -396,7 +396,7 @@ describe('reasoning text survives persist → replay (#528)', () => {
 
 
 it('persists one omp skill item for live and replay transcript readers', () => {
-  const events = JSON.parse(readFileSync(join(HERE, '../runners/omp/__fixtures__/skill-trigger.expected.json'), 'utf8')) as UiEvent[];
+  const events = JSON.parse(readFileSync(join(HERE, '../core/__fixtures__/omp-plugin/skill-trigger.expected.json'), 'utf8')) as UiEvent[];
   const { sink, persisted, wire } = recorder();
   for (const event of events) sink.handle(event);
   sink.flushAll();

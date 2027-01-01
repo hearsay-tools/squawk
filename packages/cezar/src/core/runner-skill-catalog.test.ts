@@ -79,6 +79,6 @@ describe('runner skill cache', () => {
     now = 11;
     expect((await catalog.get(query)).source).toBe('live');
     expect(discover).toHaveBeenCalledTimes(2);
-    expect((await catalog.get({ ...query, runner: 'omp' })).source).toBe('unavailable');
+    expect((await catalog.get({ ...query, runner: 'pi' })).source).toBe('unavailable');
   });
 });

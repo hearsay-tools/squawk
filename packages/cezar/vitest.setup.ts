@@ -12,7 +12,7 @@ import { strictRunExits, throwRunExitViolations } from './src/runs/run-exits.ts'
 import { installOutboundGuard, throwOutboundRefusals } from './src/test-outbound-guard.testkit.ts'
 import { installLaunchGuard, throwLaunchRefusals } from './src/test-launch-guard.testkit.ts'
 
-import { createTestSandbox, hideHostCommands, linkSharedOmpNatives, osTempRoot, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
+import { createTestSandbox, hideHostCommands, osTempRoot, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
 
 // Squawk task worktrees pin TMPDIR under the repo (`.ai/squawk/tmp/<runId>`). That
 // makes `os.tmpdir()` land inside a git worktree, so suites that mkdtemp a
@@ -96,12 +96,6 @@ if (process.platform !== 'win32') {
 // Both homes live inside `sandboxTemp`, so its exit, signal and dead-owner cleanup removes them too.
 const sandboxUserHome = mkdtempSync(join(sandboxTemp, 'cez-vitest-user-home-'))
 const sandboxHome = mkdtempSync(join(sandboxUserHome, 'cez-vitest-home-'))
-// A test that starts the real omp would unpack its 373 MB native addon into this
-// home. Select the shared cache before the XDG sandbox pins below.
-// Every sandbox home reads it from one shared cache instead
-// (hearsay-tools/cezarion#1911); without that cache omp unpacks here, as before.
-linkSharedOmpNatives(sandboxUserHome)
-
 
 const testHome = configureTestHome({ userHome: sandboxUserHome, squawkHome: sandboxHome })
 
@@ -113,8 +107,8 @@ const pinSandboxHome = testHome.pinHome
 // variable, so two tests passed locally only because `~/.pi/agent` and `~/.omp/agent`
 // existed, and failed on a fresh CI runner. Every worker gets an empty user home, the
 // variables that move an agent home are cleared, and both are restored around every test.
-// A test that needs a populated home sets its own in its `beforeEach` (see the omp block
-// in `src/server/agent-profiles-api.test.ts`): this hook runs before theirs.
+// A test that needs a populated home sets its own in its `beforeEach` (see
+// `src/server/agent-profiles-api.test.ts`): this hook runs before theirs.
 
 const pinSandboxUserHome = testHome.pinUserHome
 
@@ -127,7 +121,6 @@ const HOST_BIN_AND_MODE_KEYS = [
   'HSQ_CODEX_BIN', // Use the default Codex executable, not the host wrapper.
   'HSQ_OPENCODE_BIN', // Use the default OpenCode executable, not the host wrapper.
   'HSQ_PI_BIN', // Use the default Pi executable, not the host wrapper.
-  'HSQ_OMP_BIN', // Use the default OMP executable, not the host wrapper.
   'HSQ_REMOTE', // Keep local-mode capabilities unless the test opts into hosted mode.
   'HSQ_AUTOMATIONS', // Restore default-on automations unless the test opts out.
   'HSQ_PREVIEW', // Restore default-on Preview unless the test opts out.

@@ -205,7 +205,7 @@ export function bypassAllowlistRunners(runners: readonly string[] = BUILT_IN_RUN
 export function registerCiNativeTools(tools: readonly string[]) {
 // U0 (hearsay-tools/cezarion#1233): `squawk_wait` and `squawk_cancel_wait` are admitted on each
 // runner's own tool list and reach this session's handlers through its native wire, fresh and
-// resumed, through the real bundled adapter (or the Pi/OMP extension).
+// resumed, through the real bundled adapter (or the Pi extension).
 describe('U0 wait tools on every native wire', () => {
   const wait = { id: '11111111-1111-4111-8111-111111111111', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, generation: 'gen', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: WAIT_PHASE.open };
   const openWaits = [{ wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, summary: 'CI for owner/repo#1' }];

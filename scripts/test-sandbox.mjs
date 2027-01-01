@@ -325,38 +325,3 @@ export function hideHostCommands(names, mirrorRoot, path = process.env.PATH ?? '
     return mirror
   }).join(delimiter)
 }
-
-/** The one omp natives cache that every sandbox home shares: `<XDG_CACHE_HOME or ~/.cache>/cez/
- *  test-omp-natives`, in the account's real home, never a sandbox's. Undefined when the account
- *  has no home to read. */
-export function sharedOmpNativesCache(env = process.env) {
-  try {
-    const cacheHome = env.XDG_CACHE_HOME && isAbsolute(env.XDG_CACHE_HOME)
-      ? env.XDG_CACHE_HOME
-      : join(userInfo().homedir, '.cache')
-    return join(cacheHome, 'cez', 'test-omp-natives')
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Point `<home>/.omp/natives` at the shared cache (hearsay-tools/cezarion#1911). The compiled
- * omp unpacks its 373 MB native addon into `~/.omp/natives/<version>` when that file is
- * missing, so every sandbox home that ran omp held its own copy. omp writes each file under a
- * private temporary name and renames it into place, so two workers that unpack at once each
- * publish a whole file. Removing a sandbox removes the link, not the cache. Returns the cache,
- * or undefined when the link could not be made: omp then unpacks into the sandbox as before.
- */
-export function linkSharedOmpNatives(home, cache = sharedOmpNativesCache()) {
-  if (!cache) return undefined
-  try {
-    mkdirSync(cache, { recursive: true, mode: 0o700 })
-    mkdirSync(join(home, '.omp'), { recursive: true })
-    // 'junction' needs no privilege on Windows; other platforms ignore the type.
-    symlinkSync(cache, join(home, '.omp', 'natives'), 'junction')
-    return cache
-  } catch {
-    return undefined
-  }
-}

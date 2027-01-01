@@ -12,8 +12,7 @@ import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
  * cover one — a named row fails here.
  *
  * `BACKENDS` lists every backend that owns a wire mapper. Pi uses its documented
- * RPC protocol and therefore has its own wire-faithful fixture set; so does OMP, whose RPC
- * extends Pi's with its own turn boundary and sub-agent frames.
+ * RPC protocol and therefore has its own wire-faithful fixture set.
  *
  * This file is one of TWO parity matrices, and they split by axis: this one asks
  * what a mapper EMITS, over the golden fixtures. Its sibling

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { captures } from './mock-skill-list-data.mjs';
 
 export const MOCK_SKILLS_FILE = '.mock-runner-skills.json';
@@ -29,13 +29,6 @@ export function skillListFixtures(skills, problems = []) {
       source: skill.scope === 'user' ? 'auto' : 'extension:pi-project-skills.mjs',
       scope: skill.scope === 'user' ? 'user' : 'project' },
   }));
-  replies.omp.skills = skills.map(skill => ({
-    ...captures.omp.skills[0], name: skill.id ?? skill.name, description: skill.description ?? '',
-    filePath: fixturePath(skill), baseDir: dirname(fixturePath(skill)),
-    source: skill.scope === 'user' ? 'agents:user' : 'native:project',
-  }));
-  replies.omp.warnings = problems.map(problem => ({ message: problem.message,
-    ...(problem.path ? { skillPath: problem.path } : {}) }));
   replies.antigravity.command.data.skills = skills.map(skill => ({
     name: skill.id ?? skill.name,
     description: skill.description ?? '',

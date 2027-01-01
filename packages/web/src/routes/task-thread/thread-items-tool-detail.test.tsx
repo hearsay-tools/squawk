@@ -7,7 +7,7 @@ import type { UiToolItem } from '@open-mercato/cezar-api-client'
 import claudeBackgroundAgent from '../../../../cezar/src/runners/claude/__fixtures__/background-agent.expected.json'
 import claudeTask from '../../../../cezar/src/runners/claude/__fixtures__/subagent-task.expected.json'
 import codexCollab from '../../../../cezar/src/runners/codex/__fixtures__/collab-agent-tool-call.expected.json'
-import ompSubagents from '../../../../cezar/src/runners/omp/__fixtures__/rpc-subagents.expected.json'
+import ompSubagents from '../../../../cezar/src/core/__fixtures__/omp-plugin/rpc-subagents.expected.json'
 import opencodeSubtask from '../../../../cezar/src/runners/opencode/__fixtures__/subtask-nested.expected.json'
 import { ToolCard } from './thread-items'
 

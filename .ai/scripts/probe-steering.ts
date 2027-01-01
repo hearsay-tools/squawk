@@ -3,7 +3,7 @@
 //
 // Spends ONE paid session on the named backend. Never run by CI or `npm test`, and
 // never packed (it lives outside packages/). Usage, from the repo root:
-//   node_modules/.bin/tsx .ai/scripts/probe-steering.ts <claude|codex|pi|opencode|omp> [model]
+//   node_modules/.bin/tsx .ai/scripts/probe-steering.ts <claude|codex|pi|opencode> [model]
 // Expected on a steer runner: ACK ~instantly after SENT, CONSUMED after tool-result and
 // before turn-end, a single turn-end, and RESULT.textHasToken true.
 import { execFileSync } from 'node:child_process';

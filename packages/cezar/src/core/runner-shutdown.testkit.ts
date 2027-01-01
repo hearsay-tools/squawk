@@ -146,7 +146,7 @@ function denyExitEvidence(child: ChildProcess, psFailure: 'unavailable' | 'timeo
     return Reflect.apply(exec, childProcess, args);
   }) as typeof exec);
 }
-const [outsideSignal, endEscalation, outputFailure, ownGroup, stopGroup, endGroup, /* S29: omp-input-pipe.test.ts */, ownExit, outsideKill, lateOutsideSignal, unknownOutsideSignal] = SHUTDOWN_CRITERIA;
+const [outsideSignal, endEscalation, outputFailure, ownGroup, stopGroup, endGroup, /* S29: native-input-pipe.test.ts */, ownExit, outsideKill, lateOutsideSignal, unknownOutsideSignal] = SHUTDOWN_CRITERIA;
 
 function outsideSignalCells(backend: string, it: typeof registerTest = registerTest): void {
 

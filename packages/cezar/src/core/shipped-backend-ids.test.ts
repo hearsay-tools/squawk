@@ -11,7 +11,6 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { describe, expect, it } from 'vitest';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
@@ -20,12 +19,13 @@ import { workflowStepSchema } from '../workflows/types.ts';
 
 import { createRunner } from './runner-registry.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner);
 
 /**
  * Every backend id that shipped, with the runner it resolves to. Add a new id; never remove an
  * entry or change its runner. `satisfies` fails to compile when `string` gains an id this
- * map lacks, loses one it names, or a runner id it resolves to is gone.
+ * map lacks, loses one it names, or a runner id it resolves to is gone. `omp` shipped too, and its
+ * runner is now the plugin's: `saved-omp-run.test.ts` covers the runs it saved.
  */
 const SHIPPED_BACKEND_IDS = {
   claude: 'claude',
@@ -33,7 +33,6 @@ const SHIPPED_BACKEND_IDS = {
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
-  omp: 'omp',
 } as const satisfies Record<string, string>;
 
 const shipped = Object.entries(SHIPPED_BACKEND_IDS) as Array<[string, string]>;

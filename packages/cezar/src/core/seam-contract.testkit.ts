@@ -533,7 +533,7 @@ function assertTurnStart({ backend, timeline, at }: ContractObservation): void {
 const HELD_VARIANTS = {
   // The follow-up arrives while the turn runs; its native turn starts late.
   'mid-turn': `${FOLLOW_UP} ${DEFERRED_TURN_START}`,
-  // H5's ordering: Pi and OMP acknowledge the steer inside the running turn, after its last model call.
+  // H5's ordering: Pi acknowledges the steer inside the running turn, after its last model call.
   'late-ack': `${FOLLOW_UP} ${DEFERRED_TURN_START}:late-ack`,
   // The turn already ended: the follow-up opens the next turn, whose native start is late.
   idle: `${FOLLOW_UP} ${DEFERRED_TURN_START}`,

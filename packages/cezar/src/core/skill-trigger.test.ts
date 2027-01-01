@@ -8,7 +8,7 @@ import { createOpencodeUiState, mapOpencodeEvent } from '../runners/opencode/ope
 import { createPiUiState, mapPiRpcMessage } from '../runners/pi/pi-ui-mapper.ts';
 import { createAntigravityUiState, mapAntigravityFrame } from '../runners/antigravity/antigravity-ui-mapper.ts';
 import type { UiEvent } from './ui-events.ts';
-import { matchesSkillPrompt } from './pi-rpc-wire.ts';
+import { matchesSkillPrompt, ompSkillPrompt } from './pi-rpc-wire.ts';
 import { openingContent, openingInput, slashSkillPrompt, validSkillMessage } from './skill-trigger.ts';
 import { UNSET_TOOL_GRANT } from './tool-grant.testkit.ts';
 
@@ -71,7 +71,7 @@ describe('openingInput and openingContent resumeFallbackContextPrefix', () => {
 });
 
 /** These native user echoes must stay out of the UI: Squawk already saved the human input.
- * Omp emits a display item instead; the transcript's full-history tests reconcile that item. */
+ * The OMP plugin emits a display item instead; the transcript's full-history tests reconcile that item. */
 function mappedSkillEcho<State>(runner: string, state: State, map: (value: unknown, state: State) => { state: State; events: UiEvent[] }): UiEvent[] {
   const frames = JSON.parse(readFileSync(new URL(`../runners/${runner}/__fixtures__/skill-trigger.json`, import.meta.url), 'utf8')) as unknown[];
   return frames.flatMap(frame => {
@@ -97,4 +97,15 @@ it.each(['', 'trailing spaces  ', 'literal </skill> args  '])('binds pi native e
   const content = `<skill name="probe-project" location="/tmp/SKILL.md">body</skill>\n\n${args.trim()}`;
   expect(matchesSkillPrompt({ role: 'user', content }, prompt)).toBe(true);
   expect(matchesSkillPrompt({ role: 'assistant', content }, prompt)).toBe(false);
+});
+
+// The OMP plugin reads its wire through these kit functions, and no built-in runner sends this message.
+it('binds the OMP custom skill message to its prompt, and ignores other custom messages', () => {
+  const message = { role: 'custom', customType: 'skill-prompt', details: { prompt: '/skill:probe-project fixture arguments' } };
+  expect(ompSkillPrompt(message)).toBe('/skill:probe-project fixture arguments');
+  expect(matchesSkillPrompt(message, '/skill:probe-project fixture arguments  ')).toBe(true);
+  expect(matchesSkillPrompt(message, '/skill:probe-project other')).toBe(false);
+  for (const other of [{ ...message, role: 'user' }, { ...message, customType: 'note' }, { ...message, details: undefined }, { ...message, details: { prompt: 1 } }]) {
+    expect(ompSkillPrompt(other)).toBeUndefined();
+  }
 });

@@ -1,4 +1,4 @@
-import { buildChildEnv, modelProbeTeardown } from '@hearsay-tools/squawk/plugin/runtime';
+import { buildChildEnv, collectProbeStdout, modelProbeTeardown } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type ModelDiscoveryOptions, type ModelOption } from '@hearsay-tools/squawk/plugin';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { effortLevelSchema } from '@hearsay-tools/squawk/plugin/runtime';
@@ -69,7 +69,6 @@ async function runOpencodeProbe(
   let timeout: NodeJS.Timeout | undefined;
   try {
     const result = new Promise<ModelOption[]>((resolve, reject) => {
-      let stdout = '';
       let settled = false;
       const fail = (error: Error) => {
         if (settled) return;
@@ -83,15 +82,8 @@ async function runOpencodeProbe(
         Math.max(1, deadline - Date.now()),
       );
       timeout.unref?.();
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => {
-        if (settled) return;
-        stdout += chunk;
-        if (stdout.length > MAX_OUTPUT_CHARS) {
-          fail(new Error('OpenCode model discovery exceeded the output limit'));
-        }
-      });
-      child.stderr.resume();
+      const stdout = collectProbeStdout(child, MAX_OUTPUT_CHARS, () =>
+        fail(new Error('OpenCode model discovery exceeded the output limit')));
       child.stdin.once('error', () => fail(new Error('OpenCode model discovery stdin failed')));
       child.once('error', () => fail(new Error('OpenCode model discovery child failed')));
       child.once('close', (code) => {
@@ -101,7 +93,7 @@ async function runOpencodeProbe(
           return;
         }
         try {
-          const models = parseOpencodeModels(stdout);
+          const models = parseOpencodeModels(stdout());
           settled = true;
           resolve(models);
         } catch (error) {

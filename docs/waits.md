@@ -420,7 +420,7 @@ does not identify counts as the task's own agent:
 | Codex | `parent_thread_id` in the MCP request's `x-codex-turn-metadata` |
 | Claude | The MCP request has only the tool call's ID. Squawk refuses it when the session's stream has already shown that ID in a subagent's message. Claude writes that message first, but nothing makes Squawk read it first, so a call that arrives earlier is accepted. A typed command that runs as a fork is the only agent of its turn, so it can finish the task |
 | Antigravity | `antigravity.google/parent_conversation_id` in the MCP request |
-| OMP | `agent.parentId` in the tool call's context |
+| OMP (plugin) | `agent.parentId` in the tool call's context |
 | OpenCode | The MCP request has no caller. Squawk's OpenCode plugin refuses the call before the request when the calling session has a parent session. If OpenCode cannot look that session up, the call is accepted |
 | Pi | Pi starts no native subagents. A Pi extension can add them, and Pi does not tell Squawk about those |
 
@@ -498,6 +498,6 @@ call `squawk_wait` with `kind: "pr"` instead. `kind: "ci"` itself was replaced b
 the new spelling.
 
 The adapters are bundled for Claude (including `claude-cli`), Codex, OpenCode,
-Pi, OMP and Antigravity (through its private `squawk` MCP bridge). Internal socket/capability environment values are runtime wiring,
+Pi and Antigravity (through its private `squawk` MCP bridge). Internal socket/capability environment values are runtime wiring,
 not settings to create or share. If the tool is unavailable or denied, its error
 is surfaced while ordinary tasks continue.

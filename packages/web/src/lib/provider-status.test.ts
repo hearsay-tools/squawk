@@ -27,13 +27,9 @@ const CONNECTED: ProviderStatusResponse = {
 }
 
 describe('provider-status runner order', () => {
-  it('lists OMP last and accepts its SSE rows', () => {
-    const rows = ['omp', 'claude', 'pi'].map((provider) => ({ provider, status: 'connected' as const, enabled: true }))
-    expect(usableRunners({ providers: rows as ProviderStatusResponse['providers'] }, RUNNERS_RESPONSE)).toEqual(['claude', 'pi', 'omp'])
-    expect(parseProviderStatusEventRow({ provider: 'omp', status: 'disconnected' })).toEqual({
-      provider: 'omp',
-      status: 'disconnected',
-    })
+  it('lists usable runners in runner order, whatever order the rows come in', () => {
+    const rows = ['pi', 'claude', 'opencode'].map((provider) => ({ provider, status: 'connected' as const, enabled: true }))
+    expect(usableRunners({ providers: rows as ProviderStatusResponse['providers'] }, RUNNERS_RESPONSE)).toEqual(['claude', 'opencode', 'pi'])
   })
 })
 

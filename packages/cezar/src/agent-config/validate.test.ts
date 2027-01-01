@@ -58,7 +58,7 @@ describe('validateConfig', () => {
     const bad = validateConfig('tools: [unclosed', 'yaml');
     expect(bad.ok).toBe(false);
     expect(bad.error).toBeTruthy();
-    // duplicate keys are a parse error in the `yaml` library, and would be in OMP's loader too
+    // duplicate keys are a parse error in the `yaml` library
     expect(validateConfig('a: 1\na: 2\n', 'yaml').ok).toBe(false);
   });
 

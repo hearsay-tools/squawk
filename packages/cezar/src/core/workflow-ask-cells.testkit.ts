@@ -21,7 +21,7 @@ const STEP_TIMEOUT_MS = 2_000;
 /** Keep the authored deadline independent of native-process startup and expire it after the ask. */
 function holdStepDeadline() {
   const now = Date.now;
-  // OMP computes its remaining delay from Date; fix the clock only until that timer is armed.
+  // A runner can compute its remaining delay from Date; fix the clock only until that timer is armed.
   const startupClock = vi.spyOn(Date, 'now').mockReturnValue(now());
   const schedule = globalThis.setTimeout;
   const deadlines: Array<() => void> = [];

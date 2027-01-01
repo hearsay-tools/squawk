@@ -36,7 +36,7 @@ cannot be turned off or replaced.
 | Continue on another runner or account, or without a saved session | Yes, when an earlier session did work |
 | A parent resumes a worker that has no session | Yes, when the worker did work |
 | A native resume | No |
-| A fresh session that replaces a missing one (Antigravity, OpenCode, pi, OMP) | Yes |
+| A fresh session that replaces a missing one (Antigravity, OpenCode, pi) | Yes |
 
 An earlier session did work when it called a tool or wrote text other than a provider's error.
 Claude and Codex fail a resume whose session is missing, so they open no replacement session, and
@@ -226,7 +226,7 @@ Project vision:
 When the opening message starts with a slash command (`/name`), the launch gets no context, so
 that the backend still sees the command at the start. On a task that did work before, the system prompt says: "This task did work before
 this session. Run `hsq task brief <id>` before you act." A resumed launch gives that line to the
-replacement session only. pi and OMP send one system prompt to a resumed and to a replacement session, so
+replacement session only. pi sends one system prompt to a resumed and to a replacement session, so
 there the line starts with "If this conversation has no earlier messages:".
 
 ## Errors and reports

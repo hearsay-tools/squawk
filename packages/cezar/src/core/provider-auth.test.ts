@@ -1,7 +1,4 @@
 import './register-all-runners.testkit.ts';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ProviderAuthService,
@@ -23,9 +20,6 @@ const ROSTER = PROVIDER_IDS.length;
 /** Each runner's status command and its recorded connected output are in its own folder (`runner-golden.testkit.ts`). */
 const goldens = Object.fromEntries(PROVIDER_IDS.map(id => [id, runnerGolden(id, 'providerAuth')]));
 const connectedResults: Record<string, ProviderCommandResult> = Object.fromEntries(PROVIDER_IDS.map(id => [id, goldens[id]!.connected]));
-
-/** Recorded from the real binary with no credentials: exit 0, an empty `models` array. */
-const ompUnauthenticated: ProviderCommandResult = { stdout: '{"models":[]}\n', stderr: '', exitCode: 0 };
 
 const originalEnv = {
   HSQ_AGENT_MODELS_LOCKED: process.env.HSQ_AGENT_MODELS_LOCKED,
@@ -499,74 +493,6 @@ describe('provider auth parsers', () => {
     });
 
     await expect(statuses(service)).resolves.toMatchObject({ pi: { status: 'unknown' } });
-  });
-});
-
-describe('omp provider status (omp models --json)', () => {
-  const onlyOmp = (result: ProviderCommandResult) => new ProviderAuthService({
-    runCommand: runner((executable) => executable === 'omp'
-      ? result
-      : { stdout: 'unrecognized', stderr: '', exitCode: 0 }),
-  });
-
-  it('is connected when the models list is non-empty', async () => {
-    await expect(statuses(onlyOmp(connectedResults.omp!))).resolves.toMatchObject({ omp: { status: 'connected' } });
-  });
-
-  it('is disconnected when the unauthenticated binary prints an empty models array', async () => {
-    await expect(statuses(onlyOmp(ompUnauthenticated))).resolves.toMatchObject({ omp: { status: 'disconnected' } });
-  });
-
-  it.each([
-    ['a non-zero exit', { stdout: '{"models":[]}', stderr: '', exitCode: 1 }],
-    ['unparseable output', { stdout: 'No models available. Use /login.', stderr: '', exitCode: 0 }],
-    ['a bare array (the shape the plan assumed, not what v18.4.11 prints)', { stdout: '[]', stderr: '', exitCode: 0 }],
-    ['an object without a models array', { stdout: '{"models":"none"}', stderr: '', exitCode: 0 }],
-    ['empty output', { stdout: '', stderr: '', exitCode: 0 }],
-  ] satisfies Array<[string, ProviderCommandResult]>)('does not guess from %s', async (_label, result) => {
-    await expect(statuses(onlyOmp(result))).resolves.toMatchObject({ omp: { status: 'unknown' } });
-  });
-
-  // Final review #1: `omp models --json` prints ~350 bytes per model, so a user with a few
-  // provider keys (OpenRouter alone lists 561 models on v18.4.11) overflowed execFile's 256 KiB
-  // default and the probe answered `unknown`, hiding a logged-in OMP from every picker. This runs
-  // the REAL default command seam against a fake binary, because the buffer lives there.
-  it.skipIf(process.platform === 'win32')('reads a models list larger than 256 KiB through the real command seam', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cez-omp-status-'));
-    const bin = join(dir, 'omp');
-    writeFileSync(bin, [
-      '#!/usr/bin/env node',
-      "const models = Array.from({ length: 1200 }, (_, i) => ({ provider: 'openrouter', id: `vendor/model-${i}`, name: 'x'.repeat(280) }));",
-      "process.stdout.write(JSON.stringify({ models }) + '\\n');",
-    ].join('\n'));
-    chmodSync(bin, 0o755);
-    const keys = ['HSQ_CLAUDE_BIN', 'HSQ_CODEX_BIN', 'HSQ_OPENCODE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN'] as const;
-    const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-    try {
-      // Every other provider points at a path that cannot exist, so this case never spawns a
-      // real CLI from the developer's PATH.
-      for (const key of keys) process.env[key] = join(dir, 'missing', key);
-      process.env.HSQ_OMP_BIN = bin;
-      const service = new ProviderAuthService();
-      await expect(statuses(service)).resolves.toMatchObject({ omp: { status: 'connected' } });
-    } finally {
-      for (const key of keys) {
-        if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
-      }
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('builds its login command from HSQ_OMP_BIN and the `login` subcommand', () => {
-    const previous = process.env.HSQ_OMP_BIN;
-    try {
-      delete process.env.HSQ_OMP_BIN;
-      expect(new ProviderAuthService({ platform: 'linux' }).loginCommand('omp')).toBe("'omp' login");
-      process.env.HSQ_OMP_BIN = '/tools/omp custom';
-      expect(new ProviderAuthService({ platform: 'linux' }).loginCommand('omp')).toBe("'/tools/omp custom' login");
-    } finally {
-      if (previous === undefined) delete process.env.HSQ_OMP_BIN; else process.env.HSQ_OMP_BIN = previous;
-    }
   });
 });
 
@@ -1704,10 +1630,9 @@ describe('ProviderAuthService', () => {
         .toBe("export PI_CODING_AGENT_DIR='/home/u/.pi-work/agent'; 'pi' /login");
     });
 
-    it('adds nothing for OpenCode and omp, which carry no named accounts', () => {
+    it('adds nothing for OpenCode, which carries no named accounts', () => {
       const posix = new ProviderAuthService({ platform: 'linux' });
       expect(posix.loginCommand('opencode', '/oc-work')).toBe("'opencode' auth login");
-      expect(posix.loginCommand('omp', '/home/u/.omp/profiles/work')).toBe("'omp' login");
     });
   });
 });

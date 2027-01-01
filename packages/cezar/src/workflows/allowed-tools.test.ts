@@ -79,7 +79,7 @@ describe('stepToolGrant (hearsay-tools/cezarion#1810)', () => {
   it('resolves a written list to explicit, an empty one and a copy of the default included', () => {
     expect(stepToolGrant(undefined, { allowedTools: [] }, 'pi')).toEqual({ kind: 'explicit', tools: [] });
     expect(stepToolGrant(undefined, { allowedTools: [...PI_DEFAULT] }, 'pi')).toEqual({ kind: 'explicit', tools: PI_DEFAULT });
-    expect(stepToolGrant(undefined, { allowedTools: ['Read'], bashAllowlist: [] }, 'omp'))
+    expect(stepToolGrant(undefined, { allowedTools: ['Read'], bashAllowlist: [] }, 'codex'))
       .toEqual({ kind: 'explicit', tools: ['Read'], bashAllowlist: [] });
   });
 
@@ -91,8 +91,8 @@ describe('stepToolGrant (hearsay-tools/cezarion#1810)', () => {
   });
 
   it('resolves pinned grants without a list to unset, keeping their bashAllowlist', () => {
-    expect(stepToolGrant({}, { allowedTools: ['Read'] }, 'omp')).toEqual({ kind: 'unset' });
-    expect(stepToolGrant({ bashAllowlist: ['git status'] }, undefined, 'omp')).toEqual({ kind: 'unset', bashAllowlist: ['git status'] });
+    expect(stepToolGrant({}, { allowedTools: ['Read'] }, 'codex')).toEqual({ kind: 'unset' });
+    expect(stepToolGrant({ bashAllowlist: ['git status'] }, undefined, 'codex')).toEqual({ kind: 'unset', bashAllowlist: ['git status'] });
   });
 
   it('copies every list it hands out', () => {

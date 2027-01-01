@@ -1,26 +1,25 @@
-// Manual real-harness probe for hearsay-tools/cezarion#1307: what does pi or omp load at startup
+// Manual real-harness probe for hearsay-tools/cezarion#1307: what does pi load at startup
 // when Squawk starts it? Prints the skills and commands the runner lists, the system prompt of its
 // first model request, the marker files the fixture's extensions and MCP servers wrote, and the
 // trust.json state.
 //
 // Spends NO paid session: a spy model provider on 127.0.0.1 answers every request. Never run by CI
 // or `npm test`, and never packed (it lives outside packages/). Usage, from the repo root:
-//   node_modules/.bin/tsx .ai/scripts/probe-startup.ts <pi|omp> [fixture-dir] [-- extra args]
+//   node_modules/.bin/tsx .ai/scripts/probe-startup.ts <pi> [fixture-dir] [-- extra args]
 // Extra args go after Squawk's argv, e.g. `-- --approve` for pi in a folder trusted for this run.
-// HSQ_PI_BIN and HSQ_OMP_BIN pick the binary, as they do for Squawk.
+// HSQ_PI_BIN picks the binary, as it does for Squawk.
 //
 // Isolation: everything lives in one scratch root (printed first), with home/, the agent dir
-// home/.pi/agent or home/.omp/agent, and project/. The child env holds only PATH, LANG, TERM,
+// home/.pi/agent, and project/. The child env holds only PATH, LANG, TERM,
 // TMPDIR, the scratch HOME, PI_CODING_AGENT_DIR and PI_OFFLINE=1: no provider keys, no XDG_* and no
 // OMP_PROFILE, PI_PROFILE or PI_CONFIG_DIR. The probe refuses to start when Squawk's own
-// agentHomeDir() resolves the agent dir outside the scratch root. pi and omp also search every
-// ancestor of project/ (pi for context files such as AGENTS.md, omp for .omp/agents,
-// .claude/agents and more), so the scratch root never sits under the real home: when TMPDIR does,
-// the probe uses /tmp. A run therefore reads and writes nothing under the real ~/.pi or ~/.omp.
+// agentHomeDir() resolves the agent dir outside the scratch root. pi also searches every
+// ancestor of project/ for context files such as AGENTS.md, so the scratch root never sits under the real home: when TMPDIR does,
+// the probe uses /tmp. A run therefore reads and writes nothing under the real ~/.pi.
 // The ancestor-context record lists every context file pi still finds above project/.
 //
-// The argv is Squawk's: buildPiArgs or buildOmpArgs on a spec with the shipped default tools
-// (allowedToolsForStep), model spy/spy-model and PROBE_SYSTEM_PROMPT. pi also gets --offline.
+// The argv is Squawk's: buildPiArgs on a spec with the shipped default tools
+// (allowedToolsForStep), model spy/spy-model and PROBE_SYSTEM_PROMPT, with --offline.
 //
 // Fixture: a project directory, copied into project/ (git init runs there when it has no .git),
 // so the fixture itself never changes. Without fixture-dir the probe writes the built-in fixture
@@ -28,10 +27,8 @@
 //   .agents/skills/<name>/SKILL.md   shared skills (pi offers an untrusted folder's through
 //                                    Squawk's pi-project-skills extension)
 //   .pi/skills/<name>/SKILL.md       pi skills
-//   .omp/skills/<name>/SKILL.md      omp skills
 //   .pi/extensions/*.ts              pi extensions (trust-gated in pi)
-//   .omp/extensions/*.ts             omp extensions
-//   .pi/mcp.json, .omp/mcp.json      MCP servers ({"mcpServers": {...}}; trust-gated in pi)
+//   .pi/mcp.json                     MCP servers ({"mcpServers": {...}}; trust-gated in pi)
 //
 // Markers: an extension or MCP server shows it ran by writing a file into its working directory,
 // the project root. The built-in ones write PROBE-MARKER-<source>. The probe reports every file
@@ -53,7 +50,6 @@ import { allowedToolsForStep } from '../../packages/cezar/src/workflows/types.ts
 import { installPluginResolveHook } from '../../packages/cezar/src/plugin/resolve-hook.ts';
 
 installPluginResolveHook();
-const { buildOmpArgs } = await import('../../packages/cezar/src/runners/omp/omp-runner.ts');
 const { buildPiArgs } = await import('../../packages/cezar/src/runners/pi/pi-runner.ts');
 const { loadBundledRunners } = await import('../../packages/cezar/src/plugin/loader.ts');
 const { sealRunners } = await import('../../packages/cezar/src/core/runner-registry.ts');
@@ -76,25 +72,10 @@ const RUNNERS = {
     agentDir: (home: string) => join(home, '.pi', 'agent'),
     argv: (spec: AgentRunSpec) => [...buildPiArgs(spec), '--offline'],
     // pi 1.0.4 answers get_commands with its full list once resources_discover has run.
-    listsCommands: 'rpc',
     settled: 'agent_settled',
     writeProvider: (agentDir: string, baseUrl: string) => writeFileSync(join(agentDir, 'models.json'), JSON.stringify({
       providers: { spy: { baseUrl, api: 'openai-completions', apiKey: SPY_KEY, models: [{ id: 'spy-model' }] } },
     }, null, 2)),
-  },
-  omp: {
-    bin: process.env.HSQ_OMP_BIN ?? 'omp',
-    agentDir: (home: string) => join(home, '.omp', 'agent'),
-    argv: (spec: AgentRunSpec) => buildOmpArgs(spec),
-    // omp 18.8.0 answers get_commands with "Unknown command" and pushes available_commands_update.
-    listsCommands: 'event',
-    settled: 'session_settled',
-    writeProvider: (agentDir: string, baseUrl: string) => writeFileSync(join(agentDir, 'models.yml'), [
-      'providers:', '  spy:', `    baseUrl: ${baseUrl}`, '    api: openai-completions', `    apiKey: ${SPY_KEY}`, '    models:',
-      '      - id: spy-model', '        name: spy-model', '        reasoning: false', '        input: [text]',
-      '        contextWindow: 128000', '        maxTokens: 4096',
-      '        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }', '',
-    ].join('\n')),
   },
 } as const;
 type RunnerName = keyof typeof RUNNERS;
@@ -111,11 +92,8 @@ const mcpFile = (source: string) => JSON.stringify({
 const BUILTIN_FIXTURE: Record<string, string> = {
   '.agents/skills/probe-agents-skill/SKILL.md': skillFile('probe-agents-skill', '.agents/skills'),
   '.pi/skills/probe-pi-skill/SKILL.md': skillFile('probe-pi-skill', '.pi/skills'),
-  '.omp/skills/probe-omp-skill/SKILL.md': skillFile('probe-omp-skill', '.omp/skills'),
   '.pi/extensions/probe-marker.ts': extensionFile('pi-extension'),
-  '.omp/extensions/probe-marker.ts': extensionFile('omp-extension'),
   '.pi/mcp.json': mcpFile('pi-mcp'),
-  '.omp/mcp.json': mcpFile('omp-mcp'),
 };
 
 const rec = (kind: string, detail: unknown) => console.log(JSON.stringify({ kind, detail }));
@@ -123,8 +101,8 @@ const rec = (kind: string, detail: unknown) => console.log(JSON.stringify({ kind
 function parseArgs(argv: string[]): { runner: RunnerName; fixture?: string; extra: string[] } {
   const split = argv.indexOf('--');
   const [runner, fixture, ...rest] = split < 0 ? argv : argv.slice(0, split);
-  if (!(runner === 'pi' || runner === 'omp') || rest.length > 0) {
-    console.error('usage: probe-startup.ts <pi|omp> [fixture-dir] [-- extra runner args]');
+  if (runner !== 'pi' || rest.length > 0) {
+    console.error('usage: probe-startup.ts <pi> [fixture-dir] [-- extra runner args]');
     process.exit(2);
   }
   return { runner, ...(fixture !== undefined ? { fixture: fixture && resolve(fixture) } : {}), extra: split < 0 ? [] : argv.slice(split + 1) };
@@ -205,7 +183,7 @@ function systemPromptOf(body: Frame): string {
 
 /**
  * One line per listed entry, `<source>:<name> [scope] path`. pi lists `{name, source, sourceInfo:
- * {path, scope}}` and names a skill `skill:<name>`; omp lists `{name, source}` with no path.
+ * {path, scope}}` and names a skill `skill:<name>`.
  */
 function describeCommands(commands: unknown): { skills: string[]; commands: string[] } {
   const list = (Array.isArray(commands) ? commands : []) as Frame[];
@@ -294,8 +272,7 @@ function finish(why: string): void {
 
 function onFrame(frame: Frame): void {
   if (finished) return;
-  if (frame.type === 'available_commands_update') listed = frame.commands;
-  else if (frame.type === 'response' && frame.success === false) {
+  if (frame.type === 'response' && frame.success === false) {
     rec('rpc-error', frame);
     // A failed listing must not read as a settled probe that found no commands.
     if (frame.command === 'get_commands') finish('get_commands failed');
@@ -305,14 +282,13 @@ function onFrame(frame: Frame): void {
   } else if (frame.type === 'extension_error' || frame.type === 'extension_ui_request') {
     rec(String(frame.type), frame);
   } else if (frame.type === runner.settled) {
-    if (runner.listsCommands === 'rpc') write({ id: 'probe-commands', type: 'get_commands' });
-    else finish('settled');
+    write({ id: 'probe-commands', type: 'get_commands' });
   }
 }
 
 createInterface({ input: child.stdout }).on('line', (line) => {
   let frame: Frame;
-  try { frame = JSON.parse(line) as Frame; } catch { return; } // a non-JSON line is pi or omp logging
+  try { frame = JSON.parse(line) as Frame; } catch { return; } // a non-JSON line is pi logging
   onFrame(frame);
 });
 // A runner that exits at once fails the probe's stdin writes with EPIPE; 'close' reports that exit

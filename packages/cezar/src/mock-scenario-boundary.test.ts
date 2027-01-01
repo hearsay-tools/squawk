@@ -119,7 +119,7 @@ describe('shared scenario boundary', () => {
 
   it.each([
     'mock-claude.mjs', 'mock-codex-app-server.mjs', 'mock-opencode-serve.mjs',
-    'mock-pi-rpc.mjs', 'mock-omp-rpc.mjs',
+    'mock-pi-rpc.mjs',
   ])('requires the scenario import in %s', mock => {
     const required = `packages/cezar/scripts/${mock}`;
     expect(checkRule(rule, required, "console.log('ordinary');")).toEqual([

@@ -27,5 +27,3 @@ export declare function stopSandboxProcesses(
   options?: { graceMs?: number; find?: (paths: readonly string[]) => number[] },
 ): number[];
 export declare function hideHostCommands(names: readonly string[], mirrorRoot: string, path?: string): string;
-export declare function sharedOmpNativesCache(env?: NodeJS.ProcessEnv): string | undefined;
-export declare function linkSharedOmpNatives(home: string, cache?: string): string | undefined;

@@ -5,7 +5,7 @@ import type { AgentEvent, ContentBlock } from './agent-runner.ts';
 
 /**
  * Wire helpers that the Pi-family RPC runners share: pi (`pi-runner.ts`) and its fork omp
- * (`omp-runner.ts`) speak the same prompt, message and tool-result shapes
+ * (hearsay-tools/squawk-plugin-omp) speak the same prompt, message and tool-result shapes
  * (hearsay-tools/cezarion#2006).
  */
 

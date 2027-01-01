@@ -20,11 +20,9 @@ describe('profileEnvVar', () => {
     expect(profileEnvVar('pi')).toBe('PI_CODING_AGENT_DIR');
   });
 
-  it('leaves OpenCode and omp unsupported — no folder variable moves their login', () => {
+  it('leaves OpenCode unsupported — no folder variable moves their login', () => {
     expect(profileEnvVar('opencode')).toBeNull();
-    expect(profileEnvVar('omp')).toBeNull();
     expect(supportsProfiles('opencode')).toBe(false);
-    expect(supportsProfiles('omp')).toBe(false);
     expect(profileCapableProviders()).toEqual(['claude', 'codex', 'pi', 'antigravity']);
   });
 
@@ -53,7 +51,6 @@ describe('profileEnv', () => {
 
   it('adds nothing for a provider with no home variable, even given a dir', () => {
     expect(profileEnv('opencode', '/home/u/.config/opencode-work')).toEqual({});
-    expect(profileEnv('omp', '/home/u/.omp/profiles/work')).toEqual({});
   });
 
   it('can never emit another provider\'s variable', () => {
@@ -84,11 +81,6 @@ describe('looksLikeProfileDir', () => {
   it('recognises a pi agent dir', () => {
     expect(looksLikeProfileDir('pi', ['auth.json', 'sessions'])).toBe(true);
     expect(looksLikeProfileDir('pi', ['settings.json'])).toBe(true);
-  });
-
-  it('recognises the discovered omp agent dir, not a profile folder', () => {
-    expect(looksLikeProfileDir('omp', ['agent.db', 'config.yml', 'sessions'])).toBe(true);
-    expect(looksLikeProfileDir('omp', ['agent', 'logs', 'run', 'cache'])).toBe(false);
   });
 
   it('says no for an unrelated directory — advisory, so the caller still accepts it', () => {

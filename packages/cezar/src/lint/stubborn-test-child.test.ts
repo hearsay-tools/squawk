@@ -40,7 +40,7 @@ describe('cez/stubborn-test-child scope', () => {
     ['packages/web/src/test/fixture-server-stop.test.ts', true],
     ['packages/cezar/src/features/github/ci-wait/__fixtures__/gh.mjs', true],
     ['packages/cezar/src/features/preview/__fixtures__/fake-dev-server.mjs', true],
-    ['packages/cezar/scripts/mock-omp-rpc.mjs', true],
+    ['packages/cezar/scripts/mock-pi-rpc.mjs', true],
     ['scripts/qa-fixture.test.mjs', true],
     ['packages/cezar/src/stubborn-child.testkit.ts', false],
     ['packages/web/src/test/stubborn-child.ts', false],

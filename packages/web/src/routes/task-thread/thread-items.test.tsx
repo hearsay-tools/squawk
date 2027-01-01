@@ -94,7 +94,6 @@ describe('ProviderAuthRequiredCard', () => {
     ['codex', 'Codex'],
     ['opencode', 'OpenCode'],
     ['pi', 'Pi'],
-    ['omp', 'OMP'],
   ] as const)('renders accessible fixed recovery guidance for %s', (provider, label) => {
     render(
       <QueryClientProvider client={seedRunners(createQueryClient())}>

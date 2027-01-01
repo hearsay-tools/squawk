@@ -24,13 +24,12 @@ type Extension = (api: { registerTool(tool: RegisteredTool): void }) => Promise<
 
 // Application types resolve from src at compile time. The bootstrap supplies only
 // installed runtime modules; this probe has no application value imports.
-export async function probe({ Client, StdioClientTransport, CiToolController, createRunner, piExtensionUrl, ompExtensionUrl }: {
+export async function probe({ Client, StdioClientTransport, CiToolController, createRunner, piExtensionUrl }: {
   Client: typeof McpClient;
   StdioClientTransport: typeof McpTransport;
   CiToolController: typeof Controller;
   createRunner: typeof RunnerFactory;
   piExtensionUrl: string;
-  ompExtensionUrl: string;
 }, scenario: CiProbeScenario): Promise<void> {
   assert.deepEqual(process.execArgv, []);
   assert.equal(process.env.NODE_OPTIONS, '');
@@ -104,23 +103,15 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
    const piResult = await registered[0]!.execute('pi-call', {kind:scenario.kind, pr:wait.prUrl});
    assert.notEqual(piResult.isError, true);
    assert.equal(count, 2);
-   const { default: ompExtension } = await import(ompExtensionUrl) as { default: Extension };
-   const ompRegistered: RegisteredTool[] = [];
-   await ompExtension({ registerTool(tool) { ompRegistered.push(tool); } });
-   assert.deepEqual(ompRegistered.map(tool => tool.name), defaultTools);
-   const ompResult = await ompRegistered[0]!.execute('omp-call', {kind:scenario.kind, pr:wait.prUrl});
-   assert.notEqual(ompResult.isError, true);
-   assert.equal(count, 3);
    process.env.HSQ_DRY_RUN = '1';
    delete process.env.HSQ_CODEX_BIN;
    delete process.env.HSQ_OPENCODE_BIN;
-   delete process.env.HSQ_OMP_BIN;
-   for (const backend of ['codex', 'opencode', 'omp'] as const) {
+   for (const backend of ['codex', 'opencode'] as const) {
      const events: AgentEvent[] = [];
      await (await createRunner(backend)).run({ cwd:process.cwd(), userPrompt:'mock:ci-wait ' + wait.prUrl, toolGrant:{kind:'unset'}, squawkTools:session.descriptor, env:session.env, timeoutMs:10_000 }, event => events.push(event));
      assert.ok(!events.some(event => event.type === 'error'), JSON.stringify(events));
    }
-   assert.equal(count, 6);
+   assert.equal(count, 4);
    console.log('installed CI adapters passed');
   } finally { await client.close(); await controller.close(); }
 }

@@ -138,7 +138,6 @@ function serve({
       { provider: 'codex', status: 'connected', enabled: true },
       { provider: 'opencode', status: 'connected', enabled: true },
       { provider: 'pi', status: 'connected', enabled: true },
-      { provider: 'omp', status: 'connected', enabled: true },
     ],
   },
   providerStatusCode = 200,
@@ -428,7 +427,6 @@ describe('the agent defaults form', () => {
           { provider: 'codex', status: 'disconnected', enabled: true },
           { provider: 'opencode', status: 'not-installed', enabled: true },
           { provider: 'pi', status: 'connected', enabled: false },
-          { provider: 'omp', status: 'connected', enabled: true },
         ],
       },
     })
@@ -446,13 +444,11 @@ describe('the agent defaults form', () => {
       ['pi', 'disabled'],
     ]))
     expect(states.map(([runner]) => runner)).not.toContain('claude')
-    expect(states.map(([runner]) => runner)).not.toContain('omp')
     // No select and no per-runner note for a grouped runner; connected runners keep their select.
     expect(screen.queryByLabelText('Default model for codex')).toBeNull()
     expect(screen.queryByLabelText('Default model for opencode')).toBeNull()
     expect(screen.queryByLabelText('Default model for pi')).toBeNull()
     expect(screen.getByLabelText('Default model for claude')).not.toBeNull()
-    expect(screen.getByLabelText('Default model for OMP')).not.toBeNull()
     expect(document.querySelector('[data-slot="agents-model-setup"]')).toBeNull()
     expect(group.textContent).toContain('Enable disabled runners in Provider connections below.')
 
@@ -474,7 +470,6 @@ describe('the agent defaults form', () => {
           { provider: 'codex', status: 'connected', enabled: true },
           { provider: 'opencode', status: 'not-installed', enabled: true },
           { provider: 'pi', status: 'connected', enabled: true },
-          { provider: 'omp', status: 'connected', enabled: true },
         ],
       },
     })
@@ -908,7 +903,7 @@ describe('the agent defaults form', () => {
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
       renderAt('/p/boot/settings/agent-defaults')
 
-      await waitFor(() => expect(rows()).toHaveLength(6))
+      await waitFor(() => expect(rows()).toHaveLength(RUNNER_IDS.length + 1))
       expect(rows().map((r) => `${r.getAttribute('data-value')}:${r.getAttribute('data-account')}`)).toEqual([
         'claude:',
         'claude:klaudiusz',
@@ -936,7 +931,7 @@ describe('the agent defaults form', () => {
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
       renderAt('/p/boot/settings/agent-defaults')
 
-      await waitFor(() => expect(rows()).toHaveLength(6))
+      await waitFor(() => expect(rows()).toHaveLength(RUNNER_IDS.length + 1))
       fireEvent.click(rowFor('claude', 'klaudiusz')!)
 
       await waitFor(() => expect(selections()).toHaveLength(1))
@@ -961,7 +956,7 @@ describe('the agent defaults form', () => {
 
       // Wait for the SPLIT state: until the accounts land, claude is one plain row, and clicking
       // that one writes no selection — which is correct, and would make this pass for no reason.
-      await waitFor(() => expect(rows()).toHaveLength(6))
+      await waitFor(() => expect(rows()).toHaveLength(RUNNER_IDS.length + 1))
       fireEvent.click(rowFor('claude', '')!)
 
       await waitFor(() => expect(selections()).toHaveLength(1))
@@ -976,7 +971,7 @@ describe('the agent defaults form', () => {
       serve({ agentProfiles: WITH_WORK_ACCOUNT })
       renderAt('/p/boot/settings/agent-defaults')
 
-      await waitFor(() => expect(rows()).toHaveLength(6))
+      await waitFor(() => expect(rows()).toHaveLength(RUNNER_IDS.length + 1))
       fireEvent.click(rowFor('codex')!)
 
       await waitFor(() => expect(puts()).toHaveLength(1))
