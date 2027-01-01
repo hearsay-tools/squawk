@@ -86,7 +86,7 @@ it('recognizes a saved last removal but not a later loss with the same removal h
   expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
 });
 
-it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback'])('checks later writes behind an old removal warning: %s', mode => {
+it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback', 'pruned rollback', 'repeated version'])('checks later writes behind an old removal warning: %s', mode => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);
   const project = { id: 'one', root: '/one' };
@@ -94,15 +94,24 @@ it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback'])('che
   const later = { ...empty, projects: [{ id: 'two', root: '/two' }] };
   Home.seed(home, home.workspaceConfig, { projects: [project] });
   const previous = readFileSync(home.workspaceConfig);
+  if (mode === 'repeated version') {
+    store.writeJson(home.workspaceConfig, { projects: [{ id: 'old', root: '/old' }] });
+    store.writeJson(home.workspaceConfig, { projects: [] });
+    store.restoreFile(home.workspaceConfig, previous);
+  }
   store.writeJson(home.workspaceConfig, empty);
   const log = new VersionLog(home.config, 'config.json');
   log.flagReset(previous, readFileSync(home.workspaceConfig));
   const original = log.reset()!;
+  if (mode === 'pruned rollback') {
+    // Push the original rotation out of the newest 20 before losing the later project.
+    for (let i = 0; i < 21; i++) store.writeJson(home.workspaceConfig, { ...empty, setting: i });
+  }
   store.writeJson(home.workspaceConfig, later);
   // Model retained daily snapshots with two intervening removals and no intermediate rotation.
   const pruned = { projects: [], removedProjects: [project, ...later.projects, { id: 'three', root: '/three' }] };
   store.writeJson(home.workspaceConfig, mode === 'pruned removals' ? pruned : empty);
-  if (mode === 'clock rollback') original.detectedAt = '2099-01-01T00:00:00.000Z';
+  if (mode.endsWith('rollback')) original.detectedAt = '2099-01-01T00:00:00.000Z';
   log.setRecord('RESET', original); // Old writers retained this first warning throughout.
   if (mode === 'pruned removals') {
     expect(store.recovery(home.workspaceConfig)).toBeUndefined();

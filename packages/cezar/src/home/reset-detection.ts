@@ -4,7 +4,7 @@ import { listBackups } from '../workspace/backups.ts';
 import type { Home } from './home.ts';
 import { digest, type OutsideWrite, type VersionLog } from './version-log.ts';
 
-import { registryCount, removedLastProject } from './registry-content.ts';
+import { recordsRemoval, registryCount, removedLastProject } from './registry-content.ts';
 
 export function flagResetOnWrite(log: VersionLog, previous: Buffer | null, next: Buffer | null): void {
   if (previous && (registryCount(log.relativePath, previous) ?? 0) > 0 && registryCount(log.relativePath, next) === 0) {
@@ -22,31 +22,34 @@ export function flagResetFromBackup(log: VersionLog, bytes: Buffer | null, home:
   if ((registryCount(basename(log.relativePath), previous) ?? 0) > 0) log.flagReset(previous, bytes);
 }
 
-/** Rotations advance monotonically even when the clock moves back. Prefer the pinned
- * pre-removal version to wall time. Daily pruning may have dropped that version. */
-function afterRemoval(home: Home | string, reset: OutsideWrite): Buffer[] {
-  const history = listBackups('config.json', home).filter(entry => !entry.path.endsWith('.bak')).reverse();
-  const snapshots = history.map(entry => readFileSync(entry.path));
-  const anchor = snapshots.findIndex(bytes => digest(bytes) === reset.restoreHash);
-  if (anchor !== -1) return snapshots.slice(anchor + 1);
-  return snapshots.filter((_, index) => history[index]!.time >= reset.detectedAt);
-}
-
-/** Old writers kept the first RESET even across later additions and losses. */
-function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null): Buffer | undefined {
-  let previous: Buffer | undefined;
-  for (const next of [...afterRemoval(home, reset), current]) {
-    if (previous && next && registryCount('config.json', next) === 0 && !removedLastProject(previous, next, 'rotations')) return previous;
-    previous = next && (registryCount('config.json', next) ?? 0) > 0 ? next : undefined;
+/** Older writers kept a removal warning even across later additions and losses.
+ * Walk newest first: rotations stay ordered across clock changes, and a restore
+ * can repeat identical bytes. Stop at the removal pair, not an earlier copy. */
+function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null, removed: Buffer): Buffer | undefined {
+  let next = current;
+  let loss: Buffer | undefined;
+  for (const entry of listBackups('config.json', home)) {
+    if (entry.path.endsWith('.bak')) continue; // Live mirror, not a rotation.
+    const previous = readFileSync(entry.path);
+    if (next && registryCount('config.json', next) === 0 && (registryCount('config.json', previous) ?? 0) > 0) {
+      if (digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return loss;
+      if (!loss && !removedLastProject(previous, next, 'rotations')) loss = previous;
+    }
+    // If pruning dropped the pair, a retained removal record still places later
+    // snapshots after the removal. Never replay an unrelated older incident.
+    if (loss && recordsRemoval(removed, previous)) return loss;
+    next = previous;
   }
 }
 
 export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Home | string): void {
   if (log.relativePath !== 'config.json') return;
   const reset = log.reset();
-  if (!reset || !log.isProjectRemoval(reset)) return;
+  if (!reset) return;
+  const removed = log.removalBase(reset);
+  if (!removed) return;
   let lost: Buffer | undefined;
-  try { lost = laterLoss(home, reset, bytes); }
+  try { lost = laterLoss(home, reset, bytes, removed); }
   catch { return; } // Leave the warning intact when history cannot be checked.
   log.resolveRemoval(bytes, lost);
 }

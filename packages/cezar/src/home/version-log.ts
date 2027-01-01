@@ -144,12 +144,12 @@ export class VersionLog {
     return reset;
   }
 
-  isProjectRemoval(reset: OutsideWrite): boolean {
+  removalBase(reset: OutsideWrite): Buffer | undefined {
     try {
       const previous = this.recoveryBytes(reset);
       const observed = this.pinnedBytes(reset.observedHash);
-      return previous !== null && observed !== null && removedLastProject(previous, observed);
-    } catch { return false; } // Missing or malformed evidence must leave recovery available.
+      if (previous && observed && removedLastProject(previous, observed)) return previous;
+    } catch { return; } // Missing or malformed evidence must leave recovery available.
   }
 
   resolveRemoval(bytes: Buffer | null, lost: Buffer | undefined): void {

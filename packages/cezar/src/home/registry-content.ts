@@ -32,3 +32,10 @@ export function removedLastProject(previous: Buffer, observed: Buffer, source: '
   for (const old of removedProjects) added.delete(key(old));
   return projects.every(project => added.delete(key(project)));
 }
+
+/** A retained snapshot can establish the order even when the removal rotation was pruned. */
+export function recordsRemoval(removed: Buffer, snapshot: Buffer): boolean {
+  const [project] = beforeRemoval.parse(JSON.parse(removed.toString('utf8'))).projects;
+  const rows = z.object({ removedProjects: z.array(identity) }).safeParse(JSON.parse(snapshot.toString('utf8')));
+  return rows.success && rows.data.removedProjects.some(row => isDeepStrictEqual(row, project));
+}
