@@ -1,0 +1,510 @@
+// Reviewed first-party HTTP surface through H1. Each block is a source and its router or
+// factory, in registration order. ROUTE edges show project and workspace mounts.
+// Keys without a maintenance rule grant no new maintenance operation.
+export const surface = {
+  'ci-wait/controller.ts': {
+    app: [
+      'USE /api/v1/tools',
+      'USE /api/v1/tools/*',
+      'USE /api/v1/tools/*',
+      'GET /api/v1/tools',
+      'GET /api/v1/tools/ci-wait',
+      'POST /api/v1/tools/:name',
+    ],
+  },
+  'core/session-controller.ts': {
+    app: [
+      'ROUTE / featureRoutes',
+      'ROUTE / buildRoutes',
+      'ALL *',
+    ],
+    transport: [
+      'MOUNT /api/v1/p/:projectId',
+      'MOUNT /api/v1',
+    ],
+  },
+  'core/session-transport.ts': {
+    next: [
+      'ROUTE :prefix routes',
+    ],
+  },
+  'features/activity/routes.ts': {
+    createActivityRoutes: [
+      'GET /workspace/activity',
+    ],
+  },
+  'features/automations/automations-routes.ts': {
+    automationsRoutes: [
+      'USE /automations',
+      'USE /automations/*',
+      'USE /automation-log',
+      'USE /automation-log/*',
+      'GET /automations',
+      'POST /automations',
+      'GET /automations/:id',
+      'PUT /automations/:id',
+      'DELETE /automations/:id',
+      'POST /automations/:id/enable',
+      'POST /automations/:id/pause',
+      'POST /automations/:id/cancel',
+      'POST /automations/:id/run',
+      'POST /automations/:id/check',
+      'GET /automation-log',
+      'POST /automation-log/:receiptId/retry',
+    ],
+    automationChecksRoutes: [
+      'USE /automation-checks/*',
+      'GET /automation-checks/:checkId',
+    ],
+  },
+  'features/conversations/routes.ts': {
+    createConversationsRoutes: [
+      'POST /send',
+      'POST /follow-up',
+      'POST /reply',
+      'POST /conversation',
+      'POST /inbox',
+      'POST /inbox/ack',
+      'POST /inbox/release',
+      'POST /cancel-request',
+      'POST /wait',
+      'POST /cancel-wait',
+      'POST /tasks',
+    ],
+  },
+  'features/hosts/routes.ts': {
+    createHostsRoutes: [
+      'GET /hosts',
+      'GET /hosts/projects',
+      'GET /hosts/signals',
+      'GET /hosts/runs-index',
+      'GET /hosts/runs-search',
+      'POST /hosts',
+      'POST /hosts/:id/retry',
+      'PATCH /hosts/:id',
+      'DELETE /hosts/:id',
+    ],
+  },
+  'server/brand-file-routes.ts': {
+    app: [
+      'GET /cezarion-lockup-light.svg',
+      'GET /cezarion-lockup-dark.svg',
+      'GET /cezarion-mark-light.svg',
+      'GET /cezarion-mark-dark.svg',
+      'GET /app-icon.png',
+      'GET /manifest.webmanifest',
+    ],
+  },
+  'server/card-routes.ts': {
+    createCardRoutes: [
+      'POST /runs/:id/cards/:cardId/submit',
+      'POST /runs/:id/cards/:cardId/dismiss',
+    ],
+  },
+  'server/cockpit-items-routes.ts': {
+    createCockpitItemsRoutes: [
+      'GET /cockpit/new-task-options',
+      'GET /runs/:id/cockpit-items',
+      'POST /runs/:id/cockpit-actions/:actionId',
+      'GET /cockpit/screen-entity',
+    ],
+  },
+  'server/cockpit-screen-serve.ts': {
+    createCockpitScreenRoutes: [
+      'GET /cockpit/screens/:id/:asset',
+      'GET /cockpit/components/:id/:asset',
+    ],
+  },
+  'server/forge-routes.ts': {
+    createForgeRoutes: [
+      'GET /github',
+      'GET /github/comments/:kind/:number',
+      'GET /github/items/:kind/:number',
+      'GET /github/checks',
+      'GET /github/comment-counts',
+      'GET /github/search',
+      'GET /github/ref-status',
+      'GET /github/prs/:number/merge-state',
+      'GET /github/prs/:number/facts',
+      'GET /runs/:id/cards/:cardId/threads',
+      'POST /github/prs/:number/merge',
+      'GET /github/prs/:number/changes',
+    ],
+  },
+  'server/github-login-routes.ts': {
+    createGithubLoginRoutes: [
+      'GET /github/login',
+      'PUT /github/login',
+      'GET /github/login/app-registrations',
+      'POST /github/login/app-registrations',
+      'POST /github/login/app-registrations/finish',
+      'POST /github/login/apps/:appId/finish',
+      'DELETE /github/login/apps/:appId',
+      'GET /github/login/apps/:appId/permissions',
+    ],
+  },
+  'server/home-recovery-routes.ts': {
+    createHomeRecoveryRoutes: [
+      'GET /home/recovery',
+      'USE /home/recovery/*',
+      'USE /home/recovery/*',
+      'POST /home/recovery/restore',
+      'POST /home/recovery/import',
+      'POST /home/recovery/accept',
+    ],
+  },
+  'server/live-routes.ts': {
+    createLiveRoutes: [
+      'POST /workspace/run-event-batches',
+      'POST /workspace/run-events',
+    ],
+  },
+  'server/models-routes.ts': {
+    createModelsRoutes: [
+      'GET /models',
+    ],
+  },
+  'server/plugin-http-routes.ts': {
+    v1: [
+      'ROUTE / subApp',
+    ],
+    workspaceV1: [
+      'ROUTE / subApp',
+    ],
+    routed: [
+      'ALL route.path handler',
+      'ON route.method route.path handler',
+    ],
+  },
+  'server/plugin-marketplace-routes.ts': {
+    app: [
+      'USE listing',
+      'USE OPERATION_PATHS',
+      'GET /plugins/marketplace',
+      'GET /plugins/installed',
+      'GET /plugins/operations/current',
+      'POST /plugins/operations',
+    ],
+  },
+  'server/project-settings-routes.ts': {
+    createSkillsRoutes: [
+      'GET /runner-skills',
+    ],
+    createUiStateRoutes: [
+      'GET /ui-state',
+      'USE /ui-state',
+      'PUT /ui-state',
+    ],
+    createWorkflowsRoutes: [
+      'GET /workflows',
+      'POST /workflows',
+      'DELETE /workflows/:name',
+      'POST /workflows/parse',
+    ],
+    createPlanRoutes: [
+      'POST /plan',
+    ],
+    createConfigRoutes: [
+      'GET /config',
+      'PUT /config',
+    ],
+    createAgentConfigRoutes: [
+      'GET /agent-config',
+      'GET /agent-config/:id',
+      'PUT /agent-config/:id',
+    ],
+    createSseRoutes: [
+      'GET /runs/:id/events',
+      'GET /events',
+    ],
+  },
+  'server/projects-routes.ts': {
+    createProjectsRoutes: [
+      'GET /projects',
+      'POST /projects',
+      'DELETE /projects/:projectId',
+      'PATCH /projects/:projectId',
+      'GET /projects/checkout/:checkoutId/progress',
+      'POST /projects/checkout',
+      'GET /projects/github-owners',
+      'POST /projects/create',
+    ],
+  },
+  'server/provider-sign-in-routes.ts': {
+    createProviderSignInRoutes: [
+      'USE /providers/sign-in/*',
+      'POST /providers/sign-in/start',
+      'GET /providers/sign-in/:id',
+      'POST /providers/sign-in/:id/redirect',
+      'DELETE /providers/sign-in/:id',
+    ],
+  },
+  'server/providers-routes.ts': {
+    createProvidersRoutes: [
+      'GET /providers/status',
+      'PUT /providers/:provider/enabled',
+      'POST /providers/:provider/retry',
+      'POST /providers/connect',
+    ],
+    createAgentProfilesRoutes: [
+      'GET /workspace/agent-profiles',
+      'POST /workspace/agent-profiles',
+      'PATCH /workspace/agent-profiles/:id',
+      'GET /workspace/agent-profiles/:id/status',
+      'PUT /workspace/agent-profiles/selection',
+      'DELETE /workspace/agent-profiles/:id',
+    ],
+  },
+  'server/repo-routes.ts': {
+    createOpenTargetsRoutes: [
+      'GET /open-targets',
+      'POST /open-in',
+    ],
+    createWorktreesRoutes: [
+      'GET /worktrees',
+      'POST /worktrees/reclaim',
+      'POST /worktrees/:runId/reclaim',
+    ],
+    createRepoRoutes: [
+      'GET /repo',
+      'GET /repo/branches',
+      'GET /repo/branches/counts',
+      'POST /repo/branches/delete',
+      'GET /repo/diff',
+      'GET /repo/commit/:sha',
+      'GET /repo/commit/:sha/file',
+      'GET /repo/files',
+      'GET /repo/changes',
+      'GET /repo/pull',
+      'POST /repo/pull',
+      'POST /repo/branch',
+    ],
+  },
+  'server/runner-install-routes.ts': {
+    createRunnerInstallRoutes: [
+      'USE /runner-install/*',
+      'GET /runner-install/:runner',
+      'POST /runner-install/:runner',
+    ],
+  },
+  'server/runners-routes.ts': {
+    createRunnersRoutes: [
+      'GET /runners',
+      'ROUTE / createRunnerInstallRoutes',
+    ],
+  },
+  'server/runs-bulk-routes.ts': {
+    createRunBulkRoutes: [
+      'POST /runs/archive-finished',
+      'POST /runs/read-all',
+    ],
+  },
+  'server/runs-routes.ts': {
+    createRunsRoutes: [
+      'POST /runs/wait',
+      'USE /runs/:id',
+      'USE /runs/:id/*',
+      'GET /runs',
+      'GET /run-summaries',
+      'GET /run-summaries/archived',
+      'ROUTE / createCockpitItemsRoutes',
+      'GET /runs/:id/queue-reason',
+      'GET /runs/:id/relationships',
+      'POST /runs/:id/worker-destroy',
+      'ROUTE / createRunBulkRoutes',
+      'POST /runs/:id/archive',
+      'POST /runs/:id/pin',
+      'DELETE /runs/:id/auto-resume',
+      'POST /runs/:id/waits/:waitId/actions',
+      'POST /runs/:id/read',
+      'POST /runs/:id/unread',
+      'POST /runs',
+      'ROUTE / createSquawkCodeRoutes',
+      'GET /runs/:id',
+      'GET /runs/:id/history',
+      'GET /runs/:id/history-context',
+      'PATCH /runs/:id',
+      'POST /runs/:id/cancel',
+      'POST /runs/:id/permissions',
+      'POST /runs/:id/messages',
+      'PATCH /runs/:id/queued-messages/:msgId',
+      'DELETE /runs/:id/queued-messages/:msgId',
+      'POST /runs/:id/finish',
+      'POST /runs/:id/continue',
+      'ROUTE / createCardRoutes',
+      'POST /runs/:id/open-in-cli',
+      'POST /runs/:id/open-in',
+      'GET /runs/:id/brief',
+      'GET /runs/:id/report-changes',
+      'GET /runs/:id/images/:file',
+      'GET /runs/:id/result',
+      'GET /runs/:id/summary',
+      'GET /runs/:id/diff',
+      'GET /runs/:id/changes',
+      'GET /runs/:id/commits',
+      'GET /runs/:id/commit/:sha',
+      'GET /runs/:id/commit/:sha/file',
+      'GET /runs/:id/file-link',
+      'GET /runs/:id/artifacts',
+      'GET /runs/:id/artifacts/:artifactId',
+      'GET /runs/:id/artifacts/:artifactId/metadata',
+      'GET /runs/:id/artifacts/:artifactId/download',
+      'GET /runs/:id/artifacts/:artifactId/image',
+      'GET /runs/:id/files',
+      'POST /runs/:id/git/commit',
+      'POST /runs/:id/git/push',
+      'POST /runs/:id/pr',
+      'POST /runs/:id/remove-worktree',
+      'DELETE /runs/:id',
+    ],
+  },
+  'server/server.ts': {
+    app: [
+      'USE *',
+      'USE *',
+      'USE /api/*',
+      'GET /live-worker.js',
+      'GET /assets/:file',
+      'USE /api/v1/health',
+      'ROUTE /api/v1/p/:projectId v1',
+      'ROUTE /api/v1 v1',
+      'ROUTE /api/v1 workspaceV1',
+    ],
+    healthRoutes: [
+      'GET /health',
+    ],
+    v1: [
+      'USE *',
+      'ROUTE / createSkillsRoutes',
+      'ROUTE / createUiStateRoutes',
+      'ROUTE / createWorkflowsRoutes',
+      'ROUTE / createPlanRoutes',
+      'ROUTE / createRunsRoutes',
+      'ROUTE / createOpenTargetsRoutes',
+      'ROUTE / createWorktreesRoutes',
+      'ROUTE / createSseRoutes',
+      'ROUTE / createForgeRoutes',
+      'ROUTE / createRepoRoutes',
+      'ROUTE / createConfigRoutes',
+      'ROUTE / createAgentConfigRoutes',
+      'ROUTE / createGithubLoginRoutes',
+      'ROUTE / createSessionContextRoutes',
+    ],
+    workspaceV1: [
+      'ROUTE / createCockpitScreenRoutes',
+      'ROUTE / createWorkspaceLiveRoutes',
+      'ROUTE / healthRoutes',
+      'ROUTE / createRunnersRoutes',
+      'ROUTE / createPluginMarketplaceRoutes',
+      'ROUTE / createModelsRoutes',
+      'ROUTE / createProvidersRoutes',
+      'ROUTE / createProviderSignInRoutes',
+      'ROUTE / createProjectsRoutes',
+      'ROUTE / createAgentProfilesRoutes',
+      'ROUTE / createWorkspaceConfigRoutes',
+      'ROUTE / createFsBrowseRoutes',
+      'ROUTE / createRunsIndexRoutes',
+      'ROUTE / createWorkspaceEventsRoutes',
+    ],
+    routed: [
+      'GET *',
+    ],
+  },
+  'server/session-context-routes.ts': {
+    createSessionContextRoutes: [
+      'GET /session-context',
+      'POST /session-context/preview',
+      'PUT /session-context',
+    ],
+  },
+  'server/session-runs-mount.ts': {
+    app: [
+      'ROUTE / createTaskActorRoutes',
+    ],
+  },
+  'server/squawk-codes.ts': {
+    createSquawkCodeRoutes: [
+      'POST /run-summaries/squawk',
+      'POST /runs/:id/squawk',
+      'GET /runs/:id/resolve',
+    ],
+  },
+  'server/task-actor-routes.ts': {
+    createTaskActorReadRoutes: [
+      'GET /runs',
+      'GET /run-summaries',
+      'GET /runs/:id',
+      'GET /runs/:id/history',
+      'GET /runs/:id/history-context',
+      'GET /runs/:id/result',
+      'GET /runs/:id/summary',
+      'GET /runs/:id/brief',
+      'GET /runs/:id/diff',
+      'GET /runs/:id/changes',
+    ],
+    createTaskActorWriteRoutes: [
+      'POST /runs/wait',
+      'POST /runs/cancel-wait',
+      'POST /runs',
+      'POST /runs/:id/cancel',
+      'POST /runs/:id/messages',
+      'POST /runs/:id/continue',
+      'POST /runs/:id/result/acknowledge',
+      'DELETE /runs/:id',
+    ],
+    createTaskActorCardRoutes: [
+      'POST /runs/:id/cards/:cardId/submit',
+      'POST /runs/:id/cards/:cardId/dismiss',
+    ],
+    createTaskActorResolveAndDiscoverRoutes: [
+      'GET /runs/:id/resolve',
+      'POST /discover',
+    ],
+    createTaskActorRoutes: [
+      'ROUTE / createTaskActorReadRoutes',
+      'ROUTE / createTaskActorWriteRoutes',
+      'ROUTE / createTaskActorCardRoutes',
+      'ROUTE / createTaskActorResolveAndDiscoverRoutes',
+    ],
+  },
+  'server/workspace-identity-routes.ts': {
+    createWorkspaceIdentityRoutes: [
+      'GET /workspace/identity',
+    ],
+  },
+  'server/workspace-live-routes.ts': {
+    createWorkspaceLiveRoutes: [
+      'ROUTE / createLiveRoutes',
+      'ROUTE / createHomeRecoveryRoutes',
+      'ROUTE / createWorkspaceIdentityRoutes',
+    ],
+  },
+  'server/workspace-routes.ts': {
+    createWorkspaceConfigRoutes: [
+      'GET /workspace/config',
+      'GET /workspace/capacity',
+      'GET /workspace/resources',
+      'PUT /workspace/config',
+      'GET /workspace/ui-state',
+      'USE /workspace/ui-state',
+      'PUT /workspace/ui-state',
+    ],
+    createFsBrowseRoutes: [
+      'GET /fs/browse',
+    ],
+    createWorkspaceEventsRoutes: [
+      'GET /workspace/events',
+    ],
+    createRunsIndexRoutes: [
+      'GET /workspace/finished-since',
+      'GET /workspace/runs-index',
+      'GET /workspace/runs-search',
+    ],
+  },
+  'plugins/reports/src/routes.ts': {
+    createReportsRoutes: [
+      'GET /reports/state',
+      'GET /reports',
+    ],
+  },
+};

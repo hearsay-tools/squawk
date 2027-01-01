@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { check } from './check-maintenance.mjs';
+import { reconcile } from './maintenance/baseline.mjs';
+import { parseSource } from './maintenance/source.mjs';
+import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, routePolicy } from './maintenance/routes.mjs';
+import { describe, registersRoute } from './maintenance/plugins.mjs';
+import { sites } from './maintenance/sites.mjs';
+import { admissionSites, reviewSites } from './maintenance/admission.mjs';
+import { coverage, requiredCases } from './maintenance/coverage.mjs';
+import { declared } from './maintenance/cases.mjs';
+
+const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const production = file => read(`packages/cezar/src/${file}`);
+const source = (text, file = 'fixture.ts') => parseSource(file, text);
+
+test('requires exactly one scope, reads fresh inputs and fails on unreadable or ambiguous input', () => {
+  for (const argv of [[], ['--scope', 'other'], ['routes'], ['--scope', 'routes', '--scope', 'coverage']]) {
+    assert.throws(() => check(argv), /scope/);
+  }
+  assert.throws(() => check(['--scope', 'coverage'], '/missing/checkout'), /ENOENT/);
+  assert.throws(() => source('app.post('), /fixture.ts/);
+  const args = ['--scope', 'coverage'];
+  assert.match(check(args), /5C/);
+  assert.throws(() => check(args, '/missing/checkout'), /ENOENT/);
+});
+
+test('a named route needs both middleware in front of its handler, not decoys', () => {
+  const routes = chain => registrations(source(`const app = new Hono();
+    // requireSettingsAdmin, requireChannel
+    app.post('/updates', ${chain});`));
+  const policy = { 'POST /updates': ['requireSettingsAdmin', 'requireChannel'] };
+  assert.deepEqual(checkRoutes(routes('requireSettingsAdmin, requireChannel, apply'), policy), []);
+  assert.match(checkRoutes(routes('requireChannel, apply'), policy).join(), /requireSettingsAdmin/);
+  assert.match(checkRoutes(routes('requireSettingsAdmin, apply, requireChannel'), policy).join(), /requireChannel/);
+  assert.match(checkRoutes(routes('requireSettingsAdmin, requireChannel, apply'), {}).join(), /unreviewed/);
+  assert.throws(() => registrations(source('const app = new Hono(); app.post(unknown, apply)')), /path/);
+});
+
+test('Hosts retry checks admin before entry and again on the same saved connection', () => {
+  const file = 'features/hosts/routes.ts';
+  const text = production(file);
+  function inspect(code) {
+    const parsed = source(code, file);
+    const entries = registrations(parsed);
+    return [...routePolicy(parsed, entries), ...hostPolicy(parsed, entries)];
+  }
+  assert.deepEqual(inspect(text), []);
+  assert.match(inspect(text.replace("'/hosts/:id/retry', requireSettingsAdmin,", "'/hosts/:id/retry',")).join(), /missing requireSettingsAdmin/);
+  assert.match(inspect(text.replace('if (!current || hostEntryFingerprint', 'if (!current && hostEntryFingerprint')).join(), /recheck/);
+  assert.match(inspect(text.replace('const runtime = await supervisorManager.ensureConnected', 'selectChannel(c); const runtime = await supervisorManager.ensureConnected')).join(), /unreviewed channel/);
+  assert.match(inspect(`${text}\nnew Hono().post('/hosts/:id/update', requireSettingsAdmin, apply);`).join(), /unreviewed/);
+});
+
+test('operations need a real admin guard on the mounted package paths', () => {
+  const server = source(production('server/server.ts'));
+  const text = production('server/plugin-marketplace-routes.ts');
+  assert.deepEqual(packagePolicy(server, source(text)), []);
+  for (const broken of [text.replace('settingsAdmin() ? next()', 'true ? next()'),
+    text.replace('for (const path of OPERATION_PATHS)', 'if (false) for (const path of OPERATION_PATHS)')]) {
+    assert.match(packagePolicy(server, source(broken)).join(), /settingsAdmin/);
+  }
+});
+
+test('gateway registration resolves the imported factory, including method, path and handler', () => {
+  const file = 'features/hosts/gateway-routes.ts';
+  const text = production(file);
+  const caller = source(production('features/hosts/index.ts'), 'features/hosts/index.ts');
+  const entry = caller.calls.find(({ node }) => registersRoute(caller, node) && node.arguments[0].name === 'hostGatewayHttpRoute');
+  const inspect = code => describe(new Map([[file, source(code, file)]]), caller, entry.node);
+  assert.match(inspect(text), /hosts-gateway ALL \/api\/v1\/hosts\/:hostId\/api\/v1\/\* handleHostGatewayRequest/);
+  assert.notEqual(inspect(text.replace("'ALL'", "'GET'")), inspect(text));
+  assert.throws(() => inspect(text.replace('return handleHostGatewayRequest', 'return forwardOverLoopback')), /gateway handler/);
+});
+
+test('gateway rules reject both weakened predicates and a new early forward even with the normal dispatch intact', () => {
+  const file = 'features/hosts/gateway.ts';
+  const text = production(file);
+  const inspect = code => gatewayPolicy(source(code, file));
+  assert.deepEqual(inspect(text), []);
+  for (const code of [
+    text.replace('if (isPluginRoutePath(', 'if (false && isPluginRoutePath('),
+    text.replace("normalizedDecoded[1] !== 'api'", 'false'),
+    text.replace('return /^plugins', 'return /^other'),
+    text.replace('if (isCockpitAssetPath', 'if (request.method === "POST") return forwardOverLoopback(request, 42, target.upstreamPath, {}); if (isCockpitAssetPath'),
+  ]) assert.match(inspect(code).join(), /gateway/);
+});
+
+test('task and writer sites are independent and count extra calls in a known file', () => {
+  const sites = code => admissionSites(source(`function startRun() { ${code} }`, 'workflows/run/run-control.ts'));
+  const start = 'this.context.store.createRun(input);';
+  const write = 'new HomeStore(home).writeJson(home.pluginsManifest, next);';
+  assert.deepEqual(sites(`// ${start}\n const text = '${write}';`), []);
+  assert.equal(sites(start + start).length, 2);
+  assert.match(sites('manager["startRun"]()').join(), /task.*startRun/);
+  assert.match(sites(`const method = 'startRun'; manager[method]()`).join(), /task.*method/);
+  assert.match(sites(write).join(), /package.*writeJson/);
+  assert.match(sites('commitManifest(home, change)').join(), /package.*commitManifest/);
+});
+
+function reviewFile(kind, file, text) {
+  const key = `${kind}:${file}`;
+  return reviewSites([source(text, file)], { [key]: sites[key] });
+}
+
+test('an extra task start fails even in the reviewed startRun function', () => {
+  const file = 'workflows/run/run-control.ts';
+  const text = production(file);
+  const inspect = code => reviewFile('task', file, code);
+  assert.ok(inspect(text).missing.some(id => id.endsWith('startRun:this.context.store.createRun')));
+  const start = 'const run = this.context.store.createRun';
+  assert.throws(() => inspect(text.replace(start, `this.context.store.createRun(input); ${start}`)), /unreviewed admission site: task/);
+  assert.throws(() => inspect(`${text}\nconst { startRun: begin } = manager; begin(input);`), /unreviewed admission site: task/);
+});
+
+test('a second manifest write and an out-of-lock activation each fail independently', () => {
+  const file = 'plugin/installer.ts';
+  const text = production(file);
+  const inspect = code => reviewFile('package', file, code);
+  assert.equal(inspect(text).missing.length, 3);
+  const write = 'new HomeStore(home).writeJson(home.pluginsManifest, next);';
+  for (const broken of [text.replace(write, write + write), `${text}\nactivateRelease(context, id, candidate);`,
+    `${text}\nconst path = home.pluginsManifest; writeFileSync(path, data);`,
+    text.replace('return withPluginsLock(context, async () => {', 'return asyncRun(context, async () => {')]) {
+    assert.throws(() => inspect(broken), /unreviewed admission site: package/);
+  }
+});
+
+const spec = read('.ai/specs/2027-01-01-cockpit-maintenance.md');
+const id = 'linux/service/hosted/update/dev';
+test('the declared matrix includes each applicable case and names unsupported pairings', () => {
+  const required = requiredCases(spec);
+  assert.ok(required.has(id));
+  assert.ok(required.has('windows/managed/ssh/restart/nightly'));
+  assert.ok(!required.has('linux/managed/direct/restart/stable'));
+  assert.deepEqual(new Set(declared), required);
+  assert.throws(() => requiredCases(spec.replace('terminal/service/managed', 'terminal/service/managed/container').replace('Install, update', 'Install')), /evidence/);
+  assert.throws(() => requiredCases(spec.replace('| Recovery interrupted again |', '| Unmapped |')), /case/);
+  assert.throws(() => coverage(required, declared.filter(item => item !== id), [], read), /omitted.*linux\/service/);
+});
+
+test('test declarations and native sign-off cannot stand in for one another', () => {
+  const inspect = (records, content) => coverage(new Set([id]), [id], records, file => content[file]);
+  const automated = { id, test: 'updates Dev', file: 'scripts/update.test.mjs' };
+  const native = { id, signedBy: 'Platform lead', file: 'docs/native.md' };
+  const content = {
+    [automated.file]: `import { test } from 'node:test'; test('updates Dev', () => { assert.ok(activated); });`,
+    [native.file]: `Case: ${id}\nResult: pass\nLog: activation.log\nSigned-off-by: Platform lead`,
+  };
+  assert.deepEqual(inspect([automated, native], content), []);
+  assert.deepEqual(inspect([native], content), [`test:${id}`]);
+  assert.deepEqual(inspect([automated], content), [`native:${id}`]);
+  for (const text of ["// test('updates Dev', () => {})", content[automated.file].replace('test(', 'test.skip('),
+    content[automated.file].replace('test(', 'if (false) test('), content[automated.file].replace('assert.ok', 't.skip(); assert.ok')]) {
+    assert.throws(() => inspect([automated], { [automated.file]: text }), /test/);
+  }
+  const signed = content[native.file];
+  for (const record of [signed.split('Signed')[0], signed.replace(id, 'other'), `${signed}\nResult: fail`, `${signed}\n${signed}`]) {
+    assert.throws(() => inspect([native], { [native.file]: record }), /native/);
+  }
+});
+
+for (const scope of ['routes', 'admission', 'coverage']) {
+  test(`${scope}: only reviewed future gaps can pass; 5C needs an empty ledger and inventory of missing checks`, () => {
+    const gap = { scope, id: 'one', owner: 'Runtime', due: '2A' };
+    const run = (step, records = [gap], missing = ['one']) => reconcile(scope, step, missing, [gap], records);
+    assert.match(run('1C'), /one.*Runtime.*2A/);
+    for (const step of ['2A', '2B', '5C', 'unknown']) assert.throws(() => run(step));
+    for (const records of [[], [gap, gap], [null], [{ ...gap, owner: 'Other' }], [{ ...gap, due: '5C' }], [{ ...gap, id: 'other' }]]) {
+      assert.throws(() => run('1A', records));
+    }
+    assert.throws(() => run('1A', [gap], []));
+    assert.throws(() => run('1A', [gap], ['one', 'new']));
+    assert.match(reconcile(scope, '5C', [], [], []), /0 gaps/);
+    assert.throws(() => reconcile(scope, '5C', ['one'], [], []));
+  });
+}
