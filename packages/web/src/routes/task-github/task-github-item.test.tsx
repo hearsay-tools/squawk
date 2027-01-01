@@ -398,6 +398,21 @@ describe('TaskGithubItemRoute', () => {
         expect(screen.getByText('gh auth token expired')).toBeTruthy()
       })
 
+      it('is not needed when a part of the page mounts one minute after the failure', async () => {
+        await renderUnavailable()
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.advanceTimersByTime(60_000)
+          fireEvent.click(document.querySelector('[data-slot="run-activity-trigger"]')!)
+          await waitFor(() => expect(requestOf('other', false)).toBeDefined())
+          requestOf('other', false)!.answer(named('hearsay-tools/squawk'))
+          await waitFor(() => expect(inRoute('[data-slot="gh-detail-inner"]')).not.toBeNull())
+          expect(nameRequests()).toHaveLength(2)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
       it('is not needed when the page opens again after the failure', async () => {
         await renderUnavailable()
         list = () => named('hearsay-tools/squawk')

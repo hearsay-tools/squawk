@@ -582,13 +582,17 @@ function newerRepoName(held: RepoName | undefined, next: RepoName): RepoName {
   return Date.parse(next.sync?.syncedAt ?? '') < Date.parse(held?.sync?.syncedAt ?? '') ? held! : next
 }
 
+/** A failure this recent still holds for a part of the page that mounts now. */
+const REPO_NAME_FAILURE_MS = 60_000
+
 /**
  * Parts of one page mount at different times. After a failed read, one that mounts while another shows
- * the failure shows it too; only a page opened again asks GitHub again by itself.
+ * the recent failure shows it too. An old failure is read again: not every page offers Retry.
  */
 function firstReaderRetries() {
   const retryOnMount = (query: Query<RepoName>): boolean =>
-    query.observers.every(({ options }) => options.enabled === false || options.retryOnMount === retryOnMount)
+    Date.now() - query.state.errorUpdatedAt >= REPO_NAME_FAILURE_MS
+    || query.observers.every(({ options }) => options.enabled === false || options.retryOnMount === retryOnMount)
   return retryOnMount
 }
 
