@@ -7,6 +7,14 @@ import { assertNoCrossings, deadTickets, attemptSchema, packageRoots, ticket, tr
 
 // The address routes an admission, never authorizes reopening. Unknown (including headless
 // and pre-listen recovery) observes any fence. A replacement on the same port stays fenced.
+const homes = new WeakMap<object, Home>();
+export function registerAdmission(store: object, home: Home): void { homes.set(store, home); }
+export function beginRegisteredArrival(store: object) {
+  const home = homes.get(store);
+  if (!home) throw new Error('Missing maintenance registration');
+  return beginArrival({ home, store });
+}
+
 const ports = new WeakMap<object, number>();
 export function setAdmissionPort(store: object, origin: string | undefined): void {
   ports.delete(store);
@@ -38,7 +46,11 @@ function verify(gate: Gate, expected: MaintenanceAttempt | undefined): void {
 }
 
 /** Recovery reads, then reconciles the exact attempt against its own durable intent and
- * process claims. Unknown intent or uncertain ownership must leave the fence closed. */
+ * process claims. Unknown intent or uncertain ownership must leave the fence closed.
+ * B verifies installation, starter, actual listener and incarnation independently. Reconcile
+ * all roots with the host record before stop or recovery: total root loss (including its
+ * witness) is locally indistinguishable from first use. Unwind only proven pre-intent
+ * refusals. After intent, keep this exact token through replacement and verified activation. */
 export function maintenanceAttempt(home: Home): MaintenanceAttempt | undefined {
   return transaction(roots(home), gates => {
     const attempt = gates[0]!.attempt;
@@ -55,16 +67,13 @@ export function reopenMaintenance(home: Home, owner: MaintenanceAttempt): void {
   });
 }
 
-export function dispatchPermit({ home, store }: Target, queuedId?: string): Permit | undefined {
+export function dispatchPermit({ home, store }: Target): Permit | undefined {
   const port = ports.get(store) ?? 0;
   const crossing = ticket('task', port);
   return transaction([home.state], ([gate]) => {
     if (gate!.attempt && (!port || gate!.attempt.port === port)) return;
     crossing.acquire(gate!);
-    return { release: () => transaction([home.state], ([current]) => {
-      if (queuedId) current!.db.prepare('DELETE FROM arrivals WHERE id=?').run(queuedId);
-      crossing.release(current!);
-    }) };
+    return { release: () => transaction([home.state], ([current]) => crossing.release(current!)) };
   });
 }
 
@@ -80,28 +89,37 @@ export function beginArrival({ home, store }: Target) {
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
   });
   let released = false;
+  let pending = false;
   return {
     closed: !!attempt,
+    checkpoint(id: string, commit: () => void) {
+      pending = true;
+      checkpointArrival(store, id, () => {
+        commit();
+        pending = false;
+        this.release();
+      });
+    },
     accepted(id: string, priorLive = false) {
       if (!attempt) return;
       transaction([home.state], ([gate]) => {
         // A refusal may already have reopened. A new attempt cannot close over this ticket.
         if (!gate!.attempt) return;
         verify(gate!, attempt);
-        gate!.db.prepare(`INSERT INTO arrivals VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET
-          prior=excluded.prior, boundary=excluded.boundary WHERE arrivals.boundary<>excluded.boundary`)
+        gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND boundary<>?').run(id, attempt.token);
+        gate!.db.prepare('INSERT OR IGNORE INTO arrivals(id,prior,boundary) VALUES(?,?,?)')
           .run(id, priorLive ? 'live' : null, attempt.token);
       });
     },
     release() {
-      if (released) return;
+      if (released || pending) return;
       transaction([home.state], ([gate]) => crossing.release(gate!));
       released = true;
     },
   };
 }
 
-type Inventory = { complete: boolean; stores: readonly { maintenanceRows(): { id: string; project: string; revision: number; live: boolean }[] }[] };
+type Inventory = { complete: boolean; stores: readonly { maintenance: { records(): { id: string; project: string; revision: number; live: boolean }[] } }[] };
 
 /** Target only. Supply every project, including detached and cold projects, or complete=false.
  * Recheck immediately before intent. Never reinterpret an exception as an empty cohort. */
@@ -109,7 +127,7 @@ export function readBlockers(home: Home, owner: MaintenanceAttempt, inventory: I
   const expected = attemptSchema.parse(owner);
   if (inventory.complete !== true || !inventory.stores.length) throw new Error('Incomplete maintenance inventory');
   const revision = inventoryFence(home, expected);
-  const rows = inventory.stores.flatMap(store => store.maintenanceRows());
+  const rows = inventory.stores.flatMap(store => store.maintenance.records());
   const arrivals = inventoryFence(home, expected, revision);
   const seen = new Set<string>();
   const blockers = rows.filter(row => {
@@ -147,11 +165,12 @@ function inventoryFence(home: Home, expected: MaintenanceAttempt, revision?: num
 
 /** A Continue can have an older creation time than every other arrival. Keep admission
  * order until dequeue, not just until reopen: another restart can interrupt the drain. */
-export function recoveryOrder(home: Home) {
+export function recoveryOrder(store: object) {
   const order = new Map<string, number>();
-  if (lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) {
+  const home = homes.get(store);
+  if (home && lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) {
     transaction([home.state], ([gate]) => {
-      for (const { id } of gate!.db.prepare('SELECT id FROM arrivals ORDER BY rowid').all()) order.set(String(id), order.size + 1);
+      for (const { id } of gate!.db.prepare('SELECT id FROM arrivals ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
   }
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) =>
@@ -161,11 +180,25 @@ export function recoveryOrder(home: Home) {
 // A throwing save leaves the normal row dirty. Neither a request replay nor the pump
 // may acknowledge that row until its owner has successfully retried the checkpoint.
 const uncommitted = new WeakMap<object, Map<string, () => void>>();
-export function checkpointArrival(store: object, id: string, commit: () => void): void {
+function checkpointArrival(store: object, id: string, commit: () => void): void {
   const pending = uncommitted.get(store) ?? new Map();
   uncommitted.set(store, pending);
   pending.set(id, commit);
-  confirmArrival(store, id);
+  try { confirmArrival(store, id); }
+  catch (error) {
+    retryCheckpoint(store, id, commit);
+    throw error;
+  }
+}
+
+// Even if cancellation removes the queue entry, retry this exact write until it succeeds.
+// A timer is not ownership evidence and must not keep an otherwise finished CLI alive.
+function retryCheckpoint(store: object, id: string, commit: () => void): void {
+  setTimeout(() => {
+    if (uncommitted.get(store)?.get(id) !== commit) return;
+    try { confirmArrival(store, id); }
+    catch { retryCheckpoint(store, id, commit); }
+  }, 1000).unref();
 }
 
 export function confirmArrival(store: object, id: string): void {
@@ -188,4 +221,18 @@ export async function awaitDispatch(target: Target, stopped: () => boolean) {
     const permit = dispatchPermit(target);
     if (permit) return permit;
   }
+}
+
+/** Cleanup is only a hint. Never discard order on a permit release, a deferred wake or
+ * a failed checkpoint. A later acceptance replaces stale metadata from older attempts. */
+export function retireArrival(target: Target & { store: { maintenance: { leftQueue(id: string): boolean } } }, id: string): void {
+  try {
+    if (!lstatSync(join(target.home.state, '.maintenance'), { throwIfNoEntry: false })) return;
+    confirmArrival(target.store, id);
+    const sequence = transaction([target.home.state], ([gate]) =>
+      gate!.db.prepare('SELECT sequence FROM arrivals WHERE id=?').get(id)?.sequence);
+    if (sequence === undefined || !target.store.maintenance.leftQueue(id)) return;
+    transaction([target.home.state], ([gate]) =>
+      gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND sequence=?').run(id, sequence));
+  } catch { /* Leave the marker in place on uncertain storage. */ }
 }

@@ -1,4 +1,4 @@
-import { beginArrival, checkpointArrival, confirmArrival } from '../../core/maintenance-admission.ts';
+import { beginArrival, confirmArrival, retireArrival } from '../../core/maintenance-admission.ts';
 import type { WorkerStopResult, WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { latestSessionStep } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -126,9 +126,9 @@ export class RunControl {
         if (!input.title?.trim()) void this.peers.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
       } finally {
         try {
-          checkpointArrival(this.context.store, run.id, () => {
-            arrival.accepted(run.id);
+          arrival.checkpoint(run.id, () => {
             this.context.store.persistence.commitIndex(new Map());
+            arrival.accepted(run.id);
           });
         } finally {
           this.peers.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));
@@ -303,6 +303,7 @@ export class RunControl {
     // The exit writes the cancellation's one lifecycle event; a queued run's says so (B12).
     this.context.store.move(runId, 'cancel', {}, { event: CANCELLED_WHILE_QUEUED });
     this.context.store.persistence.flush();
+    retireArrival(this.context, runId);
     this.peers.line.releaseSlot();
     if (this.peers.workerExecutions.admitted(runId) === false) void this.peers.workerExecutions.finishWorkerExecution(runId);
   }

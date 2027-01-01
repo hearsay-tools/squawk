@@ -295,9 +295,7 @@ export class RunLine {
       at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
       claim: () => {
         if (this.host.workerExecutionStopped(candidate)) { if (!this.host.cancel(candidate)) defer(); return; }
-        try { confirmArrival(this.context.store, candidate); }
-        catch { defer(); this.waitForMaintenance(); return; }
-        const permit = dispatchPermit(this.context, candidate);
+        const permit = this.claimAdmission(candidate);
         if (!permit) { defer(); this.waitForMaintenance(); return; }
         try {
           if (!this.checkpointQueuedWorker(candidate, next)) return;
@@ -307,7 +305,10 @@ export class RunLine {
           if (result === 'deferred') defer();
           if (result === 'handled') this.arrivals.delete(runId);
           if (result === 'none') this.launchQueuedRun(runId, forced);
-        } finally { permit.release(); }
+        } finally {
+          try { permit.release(); }
+          catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }
+        }
       },
     };
   }
@@ -483,6 +484,13 @@ export class RunLine {
     this.continuationArrival.delete(id);
     this.waiting.delete(id); this.monitoring.delete(id); this.waitWakeAdmitted.delete(id); this.removeWake(id);
   }
+  private claimAdmission(candidate: string) {
+    try {
+      confirmArrival(this.context.store, candidate);
+      return dispatchPermit(this.context);
+    } catch { return undefined; }
+  }
+
   private retry?: (() => void) | undefined;
 
   // Only blocked lines poll. Reopening may happen in another process; the ordinary pump

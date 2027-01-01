@@ -1,3 +1,6 @@
+import { proveCrossing } from '../core/maintenance-admission.testkit.ts';
+import { RunStore } from '../runs/store.ts';
+import { renameSync } from 'node:fs';
 import { createFixtureManager } from './fixture-manager.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { join } from 'node:path';
@@ -63,6 +66,7 @@ it('refuses closure during launch provisioning even after the queue releases its
   const preamble = sessionEvents.launchPreamble;
   const closed = vi.fn(close);
   vi.spyOn(sessionEvents, 'launchPreamble').mockImplementation((...args) => {
+    proveCrossing(testHome());
     expect(closed).toThrow(/task activity/);
     return preamble(...args);
   });
@@ -72,12 +76,16 @@ it('refuses closure during launch provisioning even after the queue releases its
   sessions[0]!.end();
 });
 
-it('refuses incomplete inventory and an uncommitted queue checkpoint', () => {
+it('refuses incomplete inventory and an uncommitted queue checkpoint', async () => {
   const gate = close();
   expect(() => readBlockers(testHome(), gate, { complete: false, stores: [] })).toThrow();
   vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
   expect(start).toThrow(/disk full/);
   expect(blockers).toThrow();
+  vi.restoreAllMocks();
+  f.store.maintenance.confirm(f.store.queries.listRuns()[0]!.id);
+  await f.semaphore.release();
+  expect(blockers()).toEqual([]);
 });
 
 it('keeps acceptance order across repeated recovery, even when the last arrival continues an older ID', async () => {
@@ -126,4 +134,70 @@ it('never acknowledges an idempotent retry until the dirty creation is durable',
   expect(replay.created).toBe(false);
   expect(saved(replay.run.id)).toMatchObject({ status: RUN_STATUS.queued });
   expect(blockers()).toEqual([]);
+});
+
+it('holds a failed checkpoint across reopen and counts it as prior once durable', async () => {
+  const gate = close();
+  const failure = vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
+  expect(start).toThrow(/disk full/);
+  const [created] = f.store.queries.listRuns();
+  reopenMaintenance(testHome(), gate);
+  try { expect(close).toThrow(/task activity/); } finally { failure.mockRestore(); }
+  await f.semaphore.release();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(created!.id));
+  expect(saved(created!.id)).toBeDefined();
+});
+
+it('leaves the queue intact on gate read errors and retries without another arrival', async () => {
+  const gate = close();
+  const run = start();
+  const path = join(testHome().state, '.maintenance', 'gate.db');
+  renameSync(path, path + '.unavailable');
+  try { await f.semaphore.release(); } finally { renameSync(path + '.unavailable', path); }
+  expect(sessions).toHaveLength(0);
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+});
+
+it('reconstructs the cancelled and reaccepted ID behind the next gate’s earlier work from fresh storage', async () => {
+  const first = close();
+  const cancelled = start();
+  expect(f.manager.cancel(cancelled.id)).toBe(true);
+  reopenMaintenance(testHome(), first);
+  const gate = close();
+  const next = start();
+  expect(f.manager.continueRun(cancelled.id, { text: 'retry' })).toEqual({ ok: true });
+  await f.semaphore.release();
+  f.manager.dispose();
+  f.store.close();
+  const fresh = RunStore.open(join(f.repoRoot, '.ai/squawk'), { keepLive: true });
+  const manager = createFixtureManager(fresh, f.repoRoot, { semaphore: f.semaphore });
+  await manager.recover();
+  await f.semaphore.release();
+  expect(sessions).toHaveLength(0);
+  reopenMaintenance(testHome(), gate);
+  for (const [i, id] of [next.id, cancelled.id].entries()) {
+    await waitForProduct(manager, fresh, () => sessions.length === i + 1);
+    await waitForProduct(manager, fresh, () => fresh.getRun(id)?.status === RUN_STATUS.running);
+    sessions[i]!.end();
+  }
+  await waitForProduct(manager, fresh, () => !manager.isActive(cancelled.id));
+});
+
+it('releases the failed creation ticket when cancellation is durable and nothing remains to pump', async () => {
+  const gate = close();
+  const failure = vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
+  expect(start).toThrow(/disk full/);
+  const id = f.store.queries.listRuns()[0]!.id;
+  failure.mockRestore();
+  expect(f.manager.cancel(id)).toBe(true);
+  await f.semaphore.release();
+  expect(saved(id)?.status).toBe(RUN_STATUS.cancelled);
+  try { expect(blockers()).toEqual([]); } finally { f.store.maintenance.confirm(id); }
+  reopenMaintenance(testHome(), gate);
+  close();
 });

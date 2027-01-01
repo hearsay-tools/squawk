@@ -1,3 +1,4 @@
+import { proveCrossing } from '../../core/maintenance-admission.testkit.ts';
 import { closeMaintenance, reopenMaintenance } from '../../core/maintenance-admission.ts';
 // real-clock: compares fixed trust times with nothing but the start of the manager
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -237,7 +238,7 @@ it('counts an inspection through child exit and refuses to publish a new operati
   const home = seedPlugins(NPM);
   const { management, settled, run } = manager({ home });
   expect(management.start(REVIEW, LOCAL).ok).toBe(true);
-  expect(() => closeMaintenance(home, 4101, 'review')).toThrow(/package activity/);
+  proveCrossing(home, 'package');
   await settled(exited(1, {}));
   const gate = closeMaintenance(home, 4101, 'review');
   expect(management.start(REVIEW, LOCAL)).toMatchObject({ ok: false });

@@ -1,3 +1,4 @@
+import { beginRegisteredArrival, confirmArrival } from '../core/maintenance-admission.ts';
 import { isLiveRecord } from './run-row.ts';
 import { initialRunOptions, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
 import type { RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
@@ -402,18 +403,28 @@ export class RunStore {
     return this.rows.unreadable.has(id) && !this.held.has(id) && !this.deleted.has(id);
   }
 
-  maintenanceRows() {
-    if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
-      throw new Error('Unknown or uncommitted maintenance inventory');
-    }
-    return this.db.listAll().map(row => {
-      const run = decodeRunRow(row.data)?.run;
-      if (!run || run.id !== row.id || run.status !== row.status || run.delegation?.role === 'invalid' || isLiveRecord(run) !== row.live) {
-        throw new Error('Unreadable maintenance record');
+  /** Strict read port: unlike a page query this cannot omit cold or invalid rows. */
+  readonly maintenance = {
+    begin: () => beginRegisteredArrival(this),
+    confirm: (id: string) => confirmArrival(this, id),
+    records: () => {
+      if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
+        throw new Error('Unknown or uncommitted maintenance inventory');
       }
-      return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live };
-    });
-  }
+      return this.db.listAll().map(row => {
+        const run = decodeRunRow(row.data)?.run;
+        if (!run || run.id !== row.id || run.status !== row.status || run.delegation?.role === 'invalid' || isLiveRecord(run) !== row.live) {
+          throw new Error('Unreadable maintenance record');
+        }
+        return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live };
+      });
+    },
+    leftQueue: (id: string) => {
+      if (!this.db || this.dirty.has(id) || this.quarantined.has(id)) return false;
+      const row = this.db.get(id);
+      return !row || row.status !== 'queued';
+    },
+  };
 
   createRun(input: Pick<RunRecord, 'allowWorkers' | 'allowMessaging' | 'wakeLimit'> & {
     title: string;

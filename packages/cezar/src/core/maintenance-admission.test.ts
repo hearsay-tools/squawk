@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
-import { closeMaintenance, reopenMaintenance, maintenanceAttempt, dispatchPermit, setAdmissionPort } from './maintenance-admission.ts';
+import { beginArrival, registerAdmission, recoveryOrder, retireArrival, closeMaintenance, reopenMaintenance, maintenanceAttempt, dispatchPermit, setAdmissionPort } from './maintenance-admission.ts';
 import { beginPackageActivity } from './maintenance-packages.ts';
 
 afterEach(cleanStoreRoots);
@@ -114,4 +114,27 @@ it('does not reinitialize missing state protection as first use', () => {
   close(home);
   rmSync(join(home.state, '.maintenance'), { recursive: true });
   expect(() => dispatchPermit({ home, store: {} })).toThrow();
+});
+
+it('keeps deferred order and never retires a replacement accepted during a stale queue read', () => {
+  const home = Home.sandbox(storeRoot());
+  const target = { home, store: {} };
+  registerAdmission(target.store, home);
+  const accept = (id: string) => {
+    const crossing = beginArrival(target);
+    try { crossing.accepted(id); } finally { crossing.release(); }
+  };
+  const gate = close(home);
+  accept('older');
+  accept('newer');
+  reopenMaintenance(home, gate);
+  dispatchPermit(target)!.release();
+  const order = () => ['newer', 'older'].map(id => ({ id, createdAt: '' })).sort(recoveryOrder(target.store)).map(row => row.id);
+  expect(order()).toEqual(['older', 'newer']);
+  retireArrival({ home, store: { maintenance: { leftQueue: () => {
+    close(home);
+    accept('older');
+    return true;
+  } } } }, 'older');
+  expect(order()).toEqual(['newer', 'older']);
 });

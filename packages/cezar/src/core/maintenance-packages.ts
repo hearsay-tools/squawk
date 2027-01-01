@@ -40,7 +40,7 @@ function database(root: string): string {
           CREATE TABLE gate(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, attempt TEXT, revision INTEGER NOT NULL) STRICT;
           INSERT INTO gate VALUES(1,1,NULL,0);
           CREATE TABLE tickets(token TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
-          CREATE TABLE arrivals(id TEXT PRIMARY KEY, prior TEXT, boundary TEXT NOT NULL) STRICT;
+          CREATE TABLE arrivals(sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, prior TEXT, boundary TEXT NOT NULL) STRICT;
           COMMIT;`);
       } finally { db.close(); }
       syncDirectory(stage);

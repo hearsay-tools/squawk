@@ -166,10 +166,32 @@ export function admission(sources) {
 
 const gateFile = 'core/maintenance-admission.ts';
 const acceptance = 'workflows/run/continuation-acceptance.ts';
-export const protectedFiles = [...new Set([gateFile, acceptance, 'workflows/run/compose.ts', ...taskGuards.map(([file]) => file)])];
+export const protectedFiles = [...new Set([gateFile, 'runs/store.ts', acceptance, 'workflows/run/compose.ts', ...taskGuards.map(([file]) => file)])];
 
 function requireGuard(ok, label) {
   if (!ok) throw new Error(`maintenance guard changed: ${label}`);
+}
+
+function verifyCheckpoint(owner, guarded, label) {
+  if (owner === 'startSupervisedTask') {
+    requireGuard(guarded[0].parents.at(-1).type === 'AwaitExpression' && guarded[0].parents.at(-2).type === 'ReturnStatement', label);
+    requireGuard(guarded.at(-1).parents.at(-1).type === 'AwaitExpression', label);
+  }
+  if (owner === 'startRun') {
+    const checkpoint = guarded[1];
+    requireGuard(matches(checkpoint.node, `arrival.checkpoint(run.id, () => {
+      this.context.store.persistence.commitIndex(new Map()); arrival.accepted(run.id);
+    })`), label);
+    requireGuard(checkpoint.parents.at(-1).type === 'ExpressionStatement' && checkpoint.parents.at(-2).type === 'BlockStatement' &&
+      checkpoint.parents.at(-2).body.length === 1 && checkpoint.parents.at(-3).type === 'TryStatement' &&
+      checkpoint.parents.at(-4).body.length === 1 && checkpoint.parents.at(-5).finalizer === checkpoint.parents.at(-4), label);
+  }
+}
+
+function verifyImport(source, owner, acquire, label) {
+  const link = source.imports.get(acquire.split('(')[0]);
+  const path = '../'.repeat(source.file.split('/').length - 1) || './';
+  if (!acquire.includes('.maintenance.') && owner !== 'offer') requireGuard(link?.from === path + gateFile && !link.typeOnly && link.imported === acquire.split('(')[0], label);
 }
 
 // A matching call anywhere in the function is not proof. Require the exact acquisition
@@ -180,15 +202,15 @@ function guardedCalls(source, owner, acquire, names, refusal) {
   const calls = source.calls.filter(call => call.owner === owner);
   const guarded = calls.filter(({node}) => names.includes(source.code(node.callee)));
   requireGuard(guarded.length === names.length && guarded.every(({node}, i) => source.code(node.callee) === names[i]), label);
-  const link = source.imports.get(acquire.split('(')[0]);
-  const path = '../'.repeat(source.file.split('/').length - 1) || './';
-  requireGuard(link?.from === path + gateFile && !link.typeOnly && link.imported === acquire.split('(')[0], label);
+  verifyImport(source, owner, acquire, label);
+  verifyCheckpoint(owner, guarded, label);
   const region = guarded[0].parents.findLast(p => p.type === 'TryStatement');
   const body = source.parentOf.get(region)?.body;
   const index = body?.indexOf(region);
   requireGuard(region && index >= 0 && guarded.every(call => call.parents.includes(region.block)), label);
   const prefix = `const ${variable} = ${acquire}; ${refusal ? `if (!permit) ${refusal}` : ''}`;
-  const policy = parseSource('policy.ts', `class Guard { #context; async check(){ while (true) { ${prefix} try {} finally { ${variable}.release(); } } } }`);
+  const cleanup = owner === 'offer' ? `try { permit.release(); } catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }` : `${variable}.release();`;
+  const policy = parseSource('policy.ts', `class Guard { #context; async check(){ while (true) { ${prefix} try {} finally { ${cleanup} } } } }`);
   const expected = policy.functions.get('check').body.body[0].body.body;
   const finalizer = expected.pop().finalizer;
   if (owner === 'runWorkflowSteps') requireGuard(body[index - 1].declarations?.[0]?.id.name === 'pending', label);
@@ -198,7 +220,33 @@ function guardedCalls(source, owner, acquire, names, refusal) {
   requireGuard(releases.length === (owner === 'runHeadless' ? 2 : 1) && releases[0].node.start > guarded.at(-1).node.end, label);
 }
 
+function receiptPorts(store) {
+  for (const [key, fn, expected] of [['begin', 'beginRegisteredArrival', '() => beginRegisteredArrival(this)'],
+    ['confirm', 'confirmArrival', '(id: string) => confirmArrival(this, id)']]) {
+    const link = store.imports.get(fn);
+    requireGuard(link?.from === '../' + gateFile && link.imported === fn && !link.typeOnly, fn);
+    const calls = store.calls.filter(c => name(c.node.callee) === fn);
+    const field = calls[0]?.parents.findLast(node => node.type === 'ClassProperty');
+    requireGuard(calls.length === 1 && name(field?.key) === 'maintenance' && matches(property(field.value, key), expected), fn);
+  }
+}
+
+function continueCheckpoint(admit) {
+  const block = admit.parents.findLast(p => p.type === 'BlockStatement');
+  const policy = parseSource('policy.ts', `class Guard { #store; run(){
+    if (result.ok) {
+      arrival.checkpoint(runId, () => {
+        this.#store.persistence.commitIndex(new Map());
+        arrival.accepted(runId, priorLive);
+      });
+    }
+    return result;
+  } }`);
+  requireGuard(same(block.body.slice(-2), policy.functions.get('run').body.body), 'Continue checkpoint');
+}
+
 export function taskProtection(files) {
+  receiptPorts(files.get('runs/store.ts'));
   for (const [file, ...rule] of taskGuards) guardedCalls(files.get(file), ...rule);
   const manager = files.get('workflows/run.ts');
   const continuation = files.get(acceptance);
@@ -214,23 +262,34 @@ export function taskProtection(files) {
   requireGuard(matches(branch.test, 'toLine') && matches(branch.consequent?.body.at(-1).argument, '{ ok: true }'), acceptance);
   const admit = manager.calls.find(c => c.owner === 'continueRun' && name(c.node.callee) === 'admitContinuation');
   requireGuard(matches(admit?.node.arguments[4], 'arrival.closed'), 'Continue');
+  continueCheckpoint(admit);
   const compose = files.get('workflows/run/compose.ts');
   expression(compose, 'composeRunModules', 'host.runContinuation', 'host.runContinuation(...args)');
   expression(compose, 'composeRunModules', 'runControlRef.get().launchQueuedRun', 'runControlRef.get().launchQueuedRun(id, job, continuation)');
+  const line = files.get('workflows/run/run-line.ts');
+  const claim = parseSource('policy.ts', `class Line { private claimAdmission(candidate: string) {
+    try { confirmArrival(this.context.store, candidate); return dispatchPermit(this.context); } catch { return undefined; }
+  } }`);
+  requireGuard(same(line.functions.get('claimAdmission'), claim.functions.get('claimAdmission')), 'queue claim');
+  const automation = files.get('features/automations/task-template.ts');
+  const confirmations = automation.calls.filter(c => name(c.node.callee) === 'confirm');
+  requireGuard(confirmations.length === 4 && confirmations.every(c => c.parents.at(-1).type === 'ExpressionStatement'), 'automation receipts');
   verifyGate(files.get(gateFile));
 }
 
 function verifyGate(source) {
-  const policy = parseSource('policy.ts', `export function dispatchPermit({ home, store }: Target, queuedId?: string): Permit | undefined {
+  const policy = parseSource('policy.ts', `export function beginRegisteredArrival(store: object) {
+  const home = homes.get(store);
+  if (!home) throw new Error('Missing maintenance registration');
+  return beginArrival({ home, store });
+}
+export function dispatchPermit({ home, store }: Target): Permit | undefined {
   const port = ports.get(store) ?? 0;
   const crossing = ticket('task', port);
   return transaction([home.state], ([gate]) => {
     if (gate!.attempt && (!port || gate!.attempt.port === port)) return;
     crossing.acquire(gate!);
-    return { release: () => transaction([home.state], ([current]) => {
-      if (queuedId) current!.db.prepare('DELETE FROM arrivals WHERE id=?').run(queuedId);
-      crossing.release(current!);
-    }) };
+    return { release: () => transaction([home.state], ([current]) => crossing.release(current!)) };
   });
 }
 
@@ -246,25 +305,51 @@ export function beginArrival({ home, store }: Target) {
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
   });
   let released = false;
+  let pending = false;
   return {
     closed: !!attempt,
+    checkpoint(id: string, commit: () => void) {
+      pending = true;
+      checkpointArrival(store, id, () => {
+        commit();
+        pending = false;
+        this.release();
+      });
+    },
     accepted(id: string, priorLive = false) {
       if (!attempt) return;
       transaction([home.state], ([gate]) => {
         // A refusal may already have reopened. A new attempt cannot close over this ticket.
         if (!gate!.attempt) return;
         verify(gate!, attempt);
-        gate!.db.prepare(\`INSERT INTO arrivals VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET
-          prior=excluded.prior, boundary=excluded.boundary WHERE arrivals.boundary<>excluded.boundary\`)
+        gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND boundary<>?').run(id, attempt.token);
+        gate!.db.prepare('INSERT OR IGNORE INTO arrivals(id,prior,boundary) VALUES(?,?,?)')
           .run(id, priorLive ? 'live' : null, attempt.token);
       });
     },
     release() {
-      if (released) return;
+      if (released || pending) return;
       transaction([home.state], ([gate]) => crossing.release(gate!));
       released = true;
     },
   };
+}
+
+function checkpointArrival(store: object, id: string, commit: () => void): void {
+  const pending = uncommitted.get(store) ?? new Map();
+  uncommitted.set(store, pending);
+  pending.set(id, commit);
+  try { confirmArrival(store, id); }
+  catch (error) {
+    retryCheckpoint(store, id, commit);
+    throw error;
+  }
+}
+
+export function confirmArrival(store: object, id: string): void {
+  const pending = uncommitted.get(store);
+  pending?.get(id)?.();
+  pending?.delete(id);
 }
 
 export async function awaitDispatch(target: Target, stopped: () => boolean) {
@@ -275,6 +360,7 @@ export async function awaitDispatch(target: Target, stopped: () => boolean) {
     if (permit) return permit;
   }
 }
+
 `);
   for (const [id, fn] of policy.functions) requireGuard(same(source.functions.get(id), fn), id);
 }

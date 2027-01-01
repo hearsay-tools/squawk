@@ -1,4 +1,4 @@
-import { beginArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
+import { beginArrival, registerAdmission, retireArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
@@ -181,6 +181,7 @@ export class RunManager {
     options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined; heldPullRequests?: HeldPullRequestReader | undefined; briefForge?: TaskBriefSources['resolveForge'] | undefined },
   ) {
     this.#store = store;
+    registerAdmission(store, options.home);
     this.#repoRoot = repoRoot;
     this.#dataDir = projectPaths(repoRoot).write;
     /** Quiet window before unread input is resubmitted or left unconfirmed (#505). */
@@ -255,7 +256,10 @@ export class RunManager {
         'run.deleted': ({ runId }) => this.#modules.familyReconciler.onRunDeleted(runId),
       }),
       this.#store.lifecycle.subscribe({
-        'run.status-changed': ({ run, from, to, exit }) => this.#onNonWorkerStatusChanged(run, from, to, exit),
+        'run.status-changed': ({ run, from, to, exit }) => {
+          if (from === 'queued') retireArrival(this.#context, run.id);
+          this.#onNonWorkerStatusChanged(run, from, to, exit);
+        },
         'run.execution-ended': ({ runId, run, revision, settled }) => {
           if (run && run.delegation?.role !== 'worker') {
             this.#rememberPublishedExecutionEnd(runId, { revision, settled });
@@ -700,13 +704,16 @@ export class RunManager {
       return { ok: false, error: this.#store.getRun(runId) ? this.#store.claims.writeRefusal(runId) ?? RUN_IN_USE_ELSEWHERE : 'not found' };
     }
     try {
+      this.#store.maintenance.confirm(runId);
       const arrival = beginArrival(this.#context);
       try {
         const priorLive = !!record && isLiveRecord(record);
         const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed);
         if (result.ok) {
-          this.#store.persistence.commitIndex(new Map());
-          arrival.accepted(runId, priorLive);
+          arrival.checkpoint(runId, () => {
+            this.#store.persistence.commitIndex(new Map());
+            arrival.accepted(runId, priorLive);
+          });
         }
         return result;
       } finally { arrival.release(); }

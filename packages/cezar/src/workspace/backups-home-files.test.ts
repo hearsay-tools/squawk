@@ -1,3 +1,4 @@
+import { proveCrossing } from '../core/maintenance-admission.testkit.ts';
 import { closeMaintenance, reopenMaintenance } from '../core/maintenance-admission.ts';
 import { createHash } from 'node:crypto';
 import { homeFileLocation } from '../home/file-location.ts';
@@ -156,6 +157,18 @@ it('protects both pinned and rotating plugin restores without blocking unrelated
   await expect(restoreBackup('plugins.json', listBackups('plugins.json', home)[0]!.time, home)).rejects.toThrow(/Maintenance/);
   await restoreBackup('ui-state.json', undefined, home);
   reopenMaintenance(home, gate);
+  const pinned = HomeStore.prototype.restoreRecovery;
+  const rotating = HomeStore.prototype.restoreFile;
+  const recovery = vi.spyOn(HomeStore.prototype, 'restoreRecovery').mockImplementation(function (this: HomeStore, ...args) {
+    proveCrossing(home, 'package');
+    return pinned.apply(this, args);
+  });
+  const restore = vi.spyOn(HomeStore.prototype, 'restoreFile').mockImplementation(function (this: HomeStore, ...args) {
+    proveCrossing(home, 'package');
+    return rotating.apply(this, args);
+  });
   await restoreBackup('plugins.json', undefined, home);
+  expect(recovery).toHaveBeenCalled();
+  expect(restore).toHaveBeenCalled();
   expect(JSON.parse(readFileSync(home.pluginsManifest, 'utf8'))).toEqual({ version: 1 });
 });

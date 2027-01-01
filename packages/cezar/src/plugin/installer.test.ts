@@ -1,3 +1,4 @@
+import { proveCrossing } from '../core/maintenance-admission.testkit.ts';
 import { closeMaintenance, reopenMaintenance } from '../core/maintenance-admission.ts';
 // real-clock: trust records hold a fixed ISO time from context.now; no check compares them with the clock.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -957,6 +958,7 @@ it('excludes maintenance across the trust prompt and refuses all writers while c
   const home = Home.sandbox(storeRoot());
   const folder = writePlugin(join(work, 'candidate'));
   const io = terminal({ isTTY: true, answer: async () => {
+    proveCrossing(home, 'package');
     expect(() => closeMaintenance(home, 4101, 'install')).toThrow(/package activity/);
     return false;
   } });

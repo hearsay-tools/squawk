@@ -187,7 +187,7 @@ export class RunRecovery {
         const live = this.context.store
           .queries.listRuns()
           .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
-          .sort(recoveryOrder(this.context.home));
+          .sort(recoveryOrder(this.context.store));
         recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);
         // Scratch cleanup discovers private evidence independently of the salvageable run index.
         // Terminal worker cleanup/retries and the generic orphan sweep share this boundary. An
