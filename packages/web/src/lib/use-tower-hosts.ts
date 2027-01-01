@@ -17,14 +17,16 @@ export interface TowerHosts {
 
 /** The saved hosts as Tower on All projects sees them, from the two reads that the shell has already. */
 export function useTowerHosts(): TowerHosts {
-  const { mainHostsProjects, savedHosts, hasHosts } = useRootHostsDirectory(isHostPrefixed())
+  const ofHost = isHostPrefixed()
+  const { mainHostsProjects, savedHosts, hasHosts } = useRootHostsDirectory(ofHost)
   const select = useMemo(() => stableTowerHosts(savedHosts), [savedHosts])
   const index = useHostsRunsIndex(hasHosts, select)
   const hosts = useMemo(() => index.data ?? select(undefined), [index.data, select])
   return {
     hosts,
-    pending: !isHostPrefixed() && (awaitingFirstAnswer(mainHostsProjects) || (hasHosts && awaitingFirstAnswer(index))),
-    failed: (mainHostsProjects.isError && !mainHostsProjects.data) || (hasHosts && index.isError && !index.data),
+    // The pages of another host share the cache of the saved hosts, but list only their own decisions.
+    pending: !ofHost && (awaitingFirstAnswer(mainHostsProjects) || (hasHosts && awaitingFirstAnswer(index))),
+    failed: !ofHost && ((mainHostsProjects.isError && !mainHostsProjects.data) || (hasHosts && index.isError && !index.data)),
     refresh: () => {
       if (mainHostsProjects.isError) void mainHostsProjects.refetch()
       if (hasHosts) void index.refetch()

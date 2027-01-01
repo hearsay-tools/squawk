@@ -110,8 +110,8 @@ function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'o
     // One gap leaves a sum known, as in `allProjectsKnown`. It must not say that nothing works.
     const workingUnknown = sum.workingUnknown && !sum.signal?.inMotion
     const ofHosts = (nav.towerTasks ?? 0) > (sum.signal?.needsYou ?? 0)
-    const signal = sum.signal && nav.towerTasks !== undefined ? { ...sum.signal, needsYou: nav.towerTasks } : sum.signal
-    return { ...row, ...(ofHosts ? { hostLabel: 'All connected hosts' } : {}), signal, workingUnknown, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+    const signal = nav.towerTasks !== undefined ? { ...sumSignals([]), ...sum.signal, needsYou: nav.towerTasks } : sum.signal
+    return { ...row, ...(ofHosts ? { hostLabel: 'All connected hosts' } : {}), signal, workingUnknown, known: ofHosts || allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
   }
   if (rows.length === 0) return null
   return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }

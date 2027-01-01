@@ -74,7 +74,7 @@ The sentence on Tower depends on what waits:
 ### 2. The column
 
 - **Which decisions, and their order,** do not change: required tiers first, then oldest first. Decisions of one task stay together.
-- **The first decision is open** at 768 px and wider. On a phone it is open too (today none is).
+- **The first decision is open** at 768 px and wider. On a phone it is open too (today none is). On All projects, while another host loads for the first time, the open decision is the first one known so far. It stays as soon as the user works in the list.
 - **A closed row** has the diamond, the task title, a second line with the kind, the title of the card and the wait, and one button. The squawk code follows [rule 5 of the shell](2026-12-18-four-stations-shell.md): before the title, or at the start of the second line on a phone. It keeps tasks with matching titles apart. If the card names a pull request, its number links to the pull request beside the button, or below the second line on a phone. Two decisions of one task are two rows.
 - A card without its own start time has no age in the row or frame. The task age is not the card age. This does not change order or draft keys.
 - **The button** does the work only when nothing is left to read: **Done** on a manual item with no required field, and **Merge** when the brief leaves nothing to decide, as today. Every other row has **Open** or **Review**, which opens it. A permission is never allowed from a closed row.

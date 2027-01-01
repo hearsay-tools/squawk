@@ -36,6 +36,8 @@ const directory = (hosts: Hosts) => makeHostsProjectsResponse({ localProjects: [
 const index = (hosts: Hosts, runs: HostRunIndexEntry[]) => makeHostsRunsIndexResponse({ hosts: Object.entries(hosts).map(([id, over]) => makeHostRunsIndexState(id, over)), runs })
 const away = (state: HostState) => ({ state, stale: true })
 
+const nextTask = () => new Promise(resolve => { setTimeout(resolve) }) // bound: the query cache tells its observers in the next task
+
 let routes: ReturnType<typeof installApiRoutes>
 function mount({ hosts = {}, runs = [], local = [LOCAL], first = [], width = 'desktop', path = '/needs-you' }: {
   hosts?: Hosts; runs?: HostRunIndexEntry[]; local?: (typeof LOCAL)[]; first?: FetchRoute<ApiRequest>[]; width?: 'desktop' | 'phone'; path?: string
@@ -62,7 +64,7 @@ function mount({ hosts = {}, runs = [], local = [LOCAL], first = [], width = 'de
   return { become: (next: Hosts, rows = runs) => act(async () => {
     client.setQueryData(mainQueryKeys.hostsProjects, directory(next))
     client.setQueryData(mainQueryKeys.hostsRunsIndex, index(next, rows))
-    await new Promise(resolve => { setTimeout(resolve) }) // bound: the query cache tells its observers in the next task
+    await nextTask()
   }) }
 }
 
@@ -167,10 +169,23 @@ it('shows no loading rows for a host that has not confirmed that it has none', a
   expect(screen.queryByRole('region', { name: 'No remaining decisions' })).toBeNull()
 })
 
-it('opens the first decision of all hosts when the page loads', async () => {
-  mount({ hosts: { lab: {} }, runs: [LAB] })
+it('opens the first decision of all hosts when the page loads, also when a host answers later', async () => {
+  const page = mount({ hosts: { lab: {}, 'build-box': { loaded: false, stale: true } }, runs: [LAB] })
   await waitFor(() => expect(listed()).toHaveLength(2))
   expect(active().textContent).toContain('On lab')
+  await page.become({ lab: {}, 'build-box': {} }, [LAB, BUILD_BOX])
+  expect(active().textContent).toContain('On build-box')
+})
+
+it('keeps the open decision under the hands of the user when a host answers later', async () => {
+  const page = mount({ hosts: { lab: {}, 'build-box': { loaded: false, stale: true } }, runs: [LAB] })
+  await waitFor(() => expect(listed()).toHaveLength(2))
+  fireEvent.input(await within(active()).findByLabelText('Reply to task'), { target: { value: 'Half' } })
+  await page.become({ lab: {}, 'build-box': {} }, [LAB, BUILD_BOX])
+  expect(listed()).toHaveLength(3)
+  expect(within(active()).getByLabelText('Reply to task')).toHaveProperty('value', 'Half')
+  expect(active().textContent).toContain('On lab')
+  fireEvent.input(within(active()).getByLabelText('Reply to task'), { target: { value: '' } })
 })
 
 it('does not say that a decision ended when its host only lost its rows', async () => {
@@ -201,6 +216,24 @@ it('does not take the answered task of another host for the last task opened her
   fireEvent.click(within(active()).getByRole('button', { name: /^(Send|Reply)/ }))
   await waitFor(() => expect(rows()).toHaveLength(0))
   expect(screen.getByRole('link', { name: /Back to last task/ }).getAttribute('href')).toBe('/p/acme/tasks/t')
+})
+
+it('says nothing of a failed read of other hosts under a host', async () => {
+  initHostContext({ pathname: '/h/lab/needs-you' })
+  const own: Record<string, unknown> = {
+    '/health': makeHealthResponse('acme'), '/projects': makeProjectsResponse([acme]), '/workspace/config': { resources: { maxParallel: 4 } },
+    '/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+  }
+  mount({ first: [
+    { path: /^\/api\/v1\/hosts\/lab\/api\/v1(\/[^?]*)/, respond: (_request, match) => own[match![1]!] === undefined ? undefined : jsonResponse(own[match![1]!]) },
+    { path: '/api/v1/hosts/projects', respond: () => jsonResponse({ error: 'broken' }, 404) }, // no retry: the failure is there at once
+  ] })
+  const read = () => routes.requests.filter(({ url }) => url === '/api/v1/hosts/projects').length
+  await waitFor(() => expect(read()).toBe(1))
+  await act(nextTask)
+  await waitFor(() => expect(heading()).toBe('No action needed'))
+  expect(screen.queryByText(/decisions of other hosts/)).toBeNull()
+  expect(screen.getByRole('region', { name: 'No remaining decisions' })).toBeTruthy()
 })
 
 it('asks for nothing of other hosts without a saved one, and never under a host', async () => {

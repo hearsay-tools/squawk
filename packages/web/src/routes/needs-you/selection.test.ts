@@ -157,19 +157,24 @@ it('keeps a stale notice still on J and K', () => {
   expect(result.current.open).toBeUndefined()
 })
 
-it('opens the first item of the whole list when a part of it comes later, unless the user chose one', () => {
-  const late = { key: 'late' }
-  const load = (choose: boolean) => {
-    const view = renderHook(({ items, loaded }) => useSelection(items, 'tower', items, loaded), { initialProps: { items: rows, loaded: false } })
-    expect(view.result.current.open).toBe(rows[0])
-    if (choose) act(() => view.result.current.select(rows[1]!.key))
-    view.rerender({ items: [late, ...rows], loaded: true })
-    return view
-  }
-  const { result, rerender } = load(false)
+it('follows the first item while parts of the list load, until the user acts', () => {
+  const [late, later, arrival] = ['late', 'later', 'arrival'].map(key => ({ key }))
+  const load = () => renderHook(({ items, loaded }) => useSelection(items, 'tower', items, loaded), { initialProps: { items: rows, loaded: false } })
+  const { result, rerender } = load()
+  expect(result.current.open).toBe(rows[0])
+  rerender({ items: [late!, ...rows], loaded: false })
   expect([result.current.open, result.current.focus]).toEqual([late, undefined])
-  // An arrival after that keeps the open one.
-  rerender({ items: [{ key: 'arrival' }, late, ...rows], loaded: true })
-  expect(result.current.open).toBe(late)
-  expect(load(true).result.current.open).toBe(rows[1])
+  rerender({ items: [later!, late!, ...rows], loaded: true })
+  expect(result.current.open).toBe(later)
+  // An arrival after the load keeps the open one.
+  rerender({ items: [arrival!, later!, late!, ...rows], loaded: true })
+  expect(result.current.open).toBe(later)
+
+  for (const act_ of ['select', 'hold'] as const) {
+    const view = load()
+    act(() => act_ === 'select' ? view.result.current.select(rows[1]!.key) : view.result.current.hold())
+    const chosen = view.result.current.open
+    view.rerender({ items: [late!, ...rows], loaded: true })
+    expect(view.result.current.open).toBe(chosen)
+  }
 })

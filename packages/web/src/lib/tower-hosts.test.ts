@@ -80,6 +80,10 @@ it('counts one list: the heading and the bar its decisions, the project switch i
   const [here, ...others] = switchList(nav, { currentProjectId: null, activeHostId: null }).hosts.map(({ allProjects }) => allProjects!)
   expect([projectFact(here!), here!.hostLabel]).toEqual(['3 tasks need you', 'All connected hosts'])
   expect(others.map(({ hostLabel }) => hostLabel)).toEqual(['attic', 'build-box', 'lab', 'slow'])
+  // No project of this server could be read, but the tasks of the other hosts are known.
+  const unread = { ...switchNav({ projects: [acme], signals: {}, hosts: HOSTS }), unread: ['acme'] }
+  const row = (towerTasks: number) => projectFact(switchList({ ...unread, towerTasks }, { currentProjectId: null, activeHostId: null }).hosts[0]!.allProjects!)
+  expect([row(2), row(0)]).toEqual(['2 tasks need you', 'counts unknown'])
 })
 
 it('changes nothing without a saved host', () => {

@@ -109,24 +109,22 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
         <RefusedNotes />
         <DecisionQueue items={items} workspace={workspace} refresh={refresh}
           projects={projects} hosts={hosts} wide={page.width >= 1100} complete={complete} clear={complete && !tower.failed && !tower.pending && !hosts.some(hostPending)}
-          loaded={!tower.pending} rowsComing={rowsComing} />
+          rowsComing={rowsComing} />
       </div>
     </TablePage></div>
   )
 }
 
-function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, complete, clear, loaded, rowsComing }: {
+function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, complete, clear, rowsComing }: {
   items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; hosts: readonly TowerHost[]; wide: boolean
   /** Every project of this server was read. */
   complete: boolean
   /** An empty list means that nothing waits: every connected host answered too. */
   clear: boolean
-  /** The list of every host was read once. */
-  loaded: boolean
   /** The rows of a host are on their way. */
   rowsComing: boolean
 }) {
-  const selection = useSelection(items, 'tower', items, loaded)
+  const selection = useSelection(items, 'tower', items, !rowsComing)
   const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
   function resolve(key: string, recurring?: boolean) {
     const item = items.find(row => row.key === key)
@@ -141,7 +139,7 @@ function DecisionQueue({ items, workspace, refresh, projects, hosts, wide, compl
   }, [calm, selection.focus, selection.open])
   return <div className="tower-columns" data-calm={calm}
     {...(calm ? { ref: end, tabIndex: -1, role: 'region', 'aria-label': 'No remaining decisions' } : {})}>
-    {!calm ? <div className="flex min-w-0 flex-col gap-3">
+    {!calm ? <div className="flex min-w-0 flex-col gap-3" onInputCapture={selection.hold} onKeyDownCapture={selection.hold} onPointerDownCapture={selection.hold}>
       <DecisionList selection={{ ...selection, resolve }} workspace={workspace} hosts={hosts} refresh={refresh} />
       {rowsComing && !selection.visible.length ? <div className="rounded-xl border border-border bg-card p-4 md:p-5"><DecisionSkeleton label="Loading decisions…" /></div> : null}
     </div> : null}
