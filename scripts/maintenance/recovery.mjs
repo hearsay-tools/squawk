@@ -75,14 +75,14 @@ const policies = {
       if (!entry) throw new Error(\`No backup for \${file}\${at ? \` at or before \${at}\` : ''}\`);
       const bytes = readFileSync(entry.path);
       const restored = restoreBytes(file, bytes);
-      store.restoreFile(homeFileLocation(home, file).path, restored);
+      restoreWithPackagePermit(home, file, () => store.restoreFile(homeFileLocation(home, file).path, restored));
       if (file === 'config.json') refreshSnapshot(store, home);
       return entry.time;
     }
     function restorePinnedRecovery(file, home, detectedAt?: string) {
       if (!isBackupFile(file)) throw new Error(\`Unsupported backup file: \${file}\`);
       const store = new HomeStore(home);
-      const recovered = store.restoreRecovery(homeFileLocation(home, file).path, detectedAt);
+      const recovered = restoreWithPackagePermit(home, file, () => store.restoreRecovery(homeFileLocation(home, file).path, detectedAt));
       if (recovered && file === 'config.json') refreshSnapshot(store, home);
       return recovered;
     }`,
@@ -252,6 +252,7 @@ function callers(files) {
   return backups?.length === 1 && backups[0].properties.every(p => p.type === 'ObjectProperty' && !p.computed) &&
     linked(files.get('home/store.ts'), './reset-detection.ts', 'reconcileRemoval') &&
     linked(files.get('home/store.ts'), './version-log.ts', 'readBytes') &&
+    linked(backup, '../core/maintenance-packages.ts', 'restoreWithPackagePermit') &&
     linked(backup, './backups.ts', 'restoreRequest', 'isBackupFile', 'restoreLimit') &&
     linked(backup, '../home/legacy-recovery.ts', 'resolveLegacyRecovery') &&
     linked(files.get('server/home-recovery-routes.ts'), '../home/recovery.ts', 'restoreHomeRecovery') &&

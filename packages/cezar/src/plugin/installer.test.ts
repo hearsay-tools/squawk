@@ -1,3 +1,4 @@
+import { closeMaintenance, reopenMaintenance } from '../core/maintenance-admission.ts';
 // real-clock: trust records hold a fixed ISO time from context.now; no check compares them with the clock.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -950,4 +951,19 @@ describe('repair locking and interleaved boot', () => {
     expect(pluginTreeDigest(target)).toBe(entry.digest);
     expect(stages(home)).toEqual([]);
   });
+});
+
+it('excludes maintenance across the trust prompt and refuses all writers while closed', async () => {
+  const home = Home.sandbox(storeRoot());
+  const folder = writePlugin(join(work, 'candidate'));
+  const io = terminal({ isTTY: true, answer: async () => {
+    expect(() => closeMaintenance(home, 4101, 'install')).toThrow(/package activity/);
+    return false;
+  } });
+  await expect(installPlugin(folder, {}, context(home, { io }))).rejects.toMatchObject({ code: 'declined' });
+  const gate = closeMaintenance(home, 4101, 'install');
+  await expect(installPlugin(folder, {}, context(home))).rejects.toThrow(/Maintenance/);
+  await expect(updatePlugins(undefined, {}, context(home))).rejects.toThrow(/Maintenance/);
+  await expect(removePlugin('candidate', context(home))).rejects.toThrow(/Maintenance/);
+  reopenMaintenance(home, gate);
 });
