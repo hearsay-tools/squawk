@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { hostScopedKey } from '@/api/query-keys'
+import { runnersQueryKey } from '@/api/runners'
 import { normalizeExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel, projectRunToTaskModel } from '@/lib/task-model'
 import { RUNNERS_RESPONSE, UNFAMILIAR_RUNNER } from '@/test/runners.testkit'
@@ -294,6 +296,19 @@ describe('TaskTable', () => {
     expect(icon?.getAttribute('aria-hidden')).toBe('true')
     expect(icon?.parentElement?.title).toBe(`${runner.displayName} · opus-4.6`)
     expect(icon?.parentElement?.querySelector('.sr-only')?.textContent).toContain(runner.displayName)
+  })
+
+  it('uses the remote display name even when the task has no model', () => {
+    const client = new QueryClient()
+    const hostId = 'studio'
+    const run = { ...makeRun({ model: '  ' }), projectId: 'squawk' }
+    const task = { hostId, run, project: undefined, projectName: 'squawk', tags: [] }
+    client.setQueryData(hostScopedKey(hostId, runnersQueryKey), { runners: [{ ...UNFAMILIAR_RUNNER, id: run.runner }] })
+    const item = globalTaskToTaskModel({ task, runners: RUNNERS_RESPONSE, now })
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <TaskTable items={[item]} density="table" now={now} liveUsageSource="snapshot" />
+    </MemoryRouter></QueryClientProvider>)
+    expect(screen.getByText(UNFAMILIAR_RUNNER.displayName)).toBeTruthy()
   })
 
   it('names the full runner and model on hover when the single-line meta line truncates it (hearsay-tools/squawk#5028)', () => {

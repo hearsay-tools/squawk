@@ -32,15 +32,17 @@ export function RunnerModelLabel({ runner, logo, model }: {
 }
 
 /** Remote rows share the host's query, never a same-id mark from the local registry. */
-export function RegisteredRunnerModel({ id, model, hostId }: { id: string; model: string; hostId?: string }) {
+export function RegisteredRunnerModel({ id, model, hostId }: { id: string; model: string | undefined; hostId?: string }) {
   const entry = runnerEntry(useRunners(hostId).data, id)
-  return <RunnerModelLabel runner={entry?.displayName ?? id} logo={entry?.logo} model={model} />
+  const runner = entry?.displayName ?? id
+  if (hostId && !model) return <span title={runner}>{runner}</span>
+  return <RunnerModelLabel runner={runner} logo={entry?.logo} model={model} />
 }
 
 export function TaskRunnerModel({ row }: { row: TaskRowModel }) {
   const { runner, model, removedRunner } = row.run
-  if (row.hostId && runner && model?.trim() && !removedRunner) {
-    return <RegisteredRunnerModel hostId={row.hostId} id={runner} model={model.trim()} />
+  if (row.hostId && runner && !removedRunner) {
+    return <RegisteredRunnerModel hostId={row.hostId} id={runner} model={model?.trim()} />
   }
   if (!row.runnerEntry?.logo) return row.runnerModel
   return <RunnerModelLabel runner={row.runnerEntry.displayName} logo={row.runnerEntry.logo} model={model?.trim()} />
