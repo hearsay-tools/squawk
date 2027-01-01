@@ -161,6 +161,8 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
       projects: null,
     });
     expect(unreadableEntry.projects).toBeNull();
+    const savedEntry = { ...hostEntry, projectsSaved: true };
+    expect(hostProjectsEntrySchema.parse(savedEntry)).toEqual(savedEntry);
     const retryingEntry = hostProjectsEntrySchema.parse({
       id: 'gpu-3',
       label: 'GPU 3',

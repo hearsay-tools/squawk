@@ -247,7 +247,7 @@ function hostProjectsSaver(home: Home): (entry: HostEntry) => (projects: Project
 
 /**
  * Turn the settled per-host reads into the response, with the saved list of each host that is not
- * connected. `reads[i]` is the read of `entries[i]`. Membership is rechecked
+ * connected or did not answer. `reads[i]` is the read of `entries[i]`. Membership is rechecked
  * once here, so a host removed or replaced (changed sshAlias, port, or addedAt) during the call is
  * omitted.
  */
@@ -258,7 +258,9 @@ function settleHostProjects(home: Home, entries: readonly HostEntry[], reads: re
   return reads.flatMap((read, index) => {
     const host = currentById.get(read.id);
     if (!host || hostEntryFingerprint(host) !== hostEntryFingerprint(entries[index]!)) return [];
-    return [read.state === 'connected' ? read : { ...read, projects: saved.get(read.id) ?? [] }];
+    const list = saved.get(read.id);
+    if (read.state !== 'connected') return [{ ...read, projects: list ?? [] }];
+    return [read.projects === null && list ? { ...read, projects: list, projectsSaved: true as const } : read];
   });
 }
 

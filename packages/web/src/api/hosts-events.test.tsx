@@ -145,12 +145,15 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     session.unsubscribe()
   })
 
-  it('retries a missing project list once and stops when the connected host answers', async () => {
+  it.each([
+    { name: 'missing', failed: makeHostProjectsEntry('h1', 'connected', null) },
+    { name: 'saved', failed: { ...makeHostProjectsEntry('h1', 'connected', [makeProject('p1')]), projectsSaved: true as const } },
+  ])('retries a $name project list once and stops when the connected host answers', async ({ failed }) => {
     const session = mountLiveTestSession()
     client = session.client
     let reads = 0
     stubFetchUrls(() => jsonResponse(makeHostsProjectsResponse({
-      hosts: [makeHostProjectsEntry('h1', 'connected', ++reads === 1 ? null : [])],
+      hosts: [++reads === 1 ? failed : makeHostProjectsEntry('h1', 'connected', [])],
     })))
     renderHook(() => useMainHostsProjects(), { wrapper })
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * HOSTS_REFRESH_MS + 100) })

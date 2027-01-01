@@ -151,6 +151,7 @@ describe('the host groups', () => {
   it.each([
     { name: 'connected without projects', host: makeHostProjectsEntry('h1', 'connected', []), remote: {}, note: 'No projects' },
     { name: 'connected without an answer', host: makeHostProjectsEntry('h1', 'connected', null), remote: {}, note: 'Could not load projects' },
+    { name: 'connected without an answer, and none when it was last read', host: { ...makeHostProjectsEntry('h1', 'connected', []), projectsSaved: true as const }, remote: {}, note: 'Could not load projects' },
     { name: 'offline and never seen', host: makeHostProjectsEntry('h1', 'unreachable', null), remote: {}, note: null },
   ])('says why a host lists no project: $name', ({ host, remote, note }) => {
     expect(switchList(switchNav({ projects: [A], hosts: [host], remote }), ROOT).hosts[1]?.note).toBe(note)

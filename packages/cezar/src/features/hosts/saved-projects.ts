@@ -19,6 +19,9 @@ import type { ProjectListEntry } from '@hearsay-tools/squawk/plugin/contract/pro
 
 export const SAVED_HOST_PROJECTS_FILE = 'host-projects.json';
 
+/** What `git` on the host answers about a project, late when it is slow (`detailsPending`). */
+const PROJECT_DETAILS = ['branch', 'forge', 'repoUrl', 'repoIdentity'] as const;
+
 /** The home's `<state>` folder, which holds the file. */
 interface StateHome {
   readonly state: string;
@@ -52,6 +55,22 @@ export function readSavedHostProjects(home: StateHome, hosts: readonly HostEntry
 }
 
 /**
+ * `projects` as the file keeps them after `saved`. While `git` on the host has not answered, a
+ * project keeps its last known details and is not marked pending, as in the host's own list: so
+ * they also last through the next pending answer. A saved project that was no repository has none.
+ */
+export function withSavedDetails(projects: ProjectListEntry[], saved: readonly ProjectListEntry[] = []): ProjectListEntry[] {
+  return projects.map((project) => {
+    if (!project.detailsPending) return project;
+    const last = saved.find(({ id, root }) => id === project.id && root === project.root);
+    if (last?.status !== 'ok' || last.detailsPending) return project;
+    const { detailsPending: _pending, ...listed } = project;
+    const details = PROJECT_DETAILS.flatMap((key) => (last[key] === undefined ? [] : [[key, last[key]] as const]));
+    return { ...Object.fromEntries(details), ...listed };
+  });
+}
+
+/**
  * The file after `reads`, without the lists of hosts not in `hosts`: `null` when no list is left, and
  * `undefined` when the file already says so.
  */
@@ -61,7 +80,7 @@ export function nextSavedHostProjects(
   reads: readonly HostProjectsRead[],
 ): HostProjectsFile | null | undefined {
   const lists = readSavedHostProjects(home, hosts);
-  for (const { entry, projects } of reads) lists.set(entry.id, projects);
+  for (const { entry, projects } of reads) lists.set(entry.id, withSavedDetails(projects, lists.get(entry.id)));
   const next: HostProjectsFile['hosts'] = {};
   for (const { id, addedAt } of hosts) {
     const projects = lists.get(id);

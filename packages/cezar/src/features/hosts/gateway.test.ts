@@ -16,6 +16,7 @@ import {
   type HostGatewayErrorCode,
   type HostState,
 } from '@open-mercato/cezar-contract/hosts';
+import type { ProjectListEntry } from '@open-mercato/cezar-contract/projects';
 import { CLONE_TIMEOUT_MS } from '../../server/checkout.ts';
 import { COMMAND_TIMEOUT_MS } from '../../server/create-project.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
@@ -703,8 +704,57 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       const projects = listed('api');
       await read(app);
       answer.body = body;
-      expect(await read(app)).toMatchObject([{ state: 'connected', projects: null }]);
-      expect(await read(restart('unreachable'))).toMatchObject([{ projects }]);
+      expect(await read(app)).toEqual([{ id: 'box-1', label: 'box-1', state: 'connected', projects, projectsSaved: true }]);
+      expect(await read(restart('unreachable'))).toEqual([{ id: 'box-1', label: 'box-1', state: 'unreachable', projects }]);
+    });
+
+    it('answers null for a connected host whose read fails while no list of it is saved, also when it was added again', async () => {
+      const { app, home, answer, listed, read, restart } = await savedListRig();
+      const unread = [{ id: 'box-1', label: 'box-1', state: 'connected', projects: null }];
+      answer.body = '{not json';
+      expect(await read(app)).toEqual(unread);
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
+      listed('api');
+      await read(app);
+      removeHost(home, 'box-1');
+      addHost(home, { id: 'box-1', sshAlias: 'box-1', label: 'box-1' });
+      answer.body = '{not json';
+      expect(await read(restart('connected'))).toEqual(unread);
+    });
+
+    describe('answers with pending details (hearsay-tools/squawk#6190)', () => {
+      const details = { branch: 'main', forge: 'github', repoUrl: 'https://github.com/acme/api', repoIdentity: 'github.com/acme/api' };
+      const known = { ...SAMPLE_REMOTE_PROJECT, ...details };
+      const pending = { ...SAMPLE_REMOTE_PROJECT, detailsPending: true as const };
+      /** The host sends each list in turn, then goes offline: its last live answer and its offline one. */
+      async function offlineAfter(...lists: ProjectListEntry[][]) {
+        const { app, answer, read, restart } = await savedListRig();
+        let live: ProjectListEntry[] | null | undefined;
+        for (const projects of lists) {
+          answer.body = JSON.stringify({ projects, bootProject: null, projectsDir: '/srv' });
+          live = (await read(app))[0]?.projects;
+        }
+        return { live, offline: (await read(restart('unreachable')))[0]?.projects };
+      }
+
+      it('keeps the saved details over every pending answer, with the new name, and answers the live list as it is', async () => {
+        const renamed = { ...pending, name: 'Renamed' };
+        expect(await offlineAfter([known], [pending], [renamed])).toEqual({ live: [renamed], offline: [{ ...known, name: 'Renamed' }] });
+      });
+
+      it('replaces every detail with a complete answer, also when a detail is gone', async () => {
+        const { branch: _gone, ...detached } = known;
+        expect((await offlineAfter([known], [pending], [detached])).offline).toEqual([detached]);
+      });
+
+      it.each([
+        { name: 'no list is saved', before: [] },
+        { name: 'the saved project has another root', before: [[{ ...known, root: '/srv/other' }]] },
+        { name: 'the saved project was not a repository', before: [[{ ...SAMPLE_REMOTE_PROJECT, status: 'not-git' as const }]] },
+        { name: 'the saved project was removed in between', before: [[known], []] },
+      ])('saves the pending answer as it is when $name', async ({ before }) => {
+        expect((await offlineAfter(...before, [pending])).offline).toEqual([pending]);
+      });
     });
 
     it('saves a list when it arrives, and an older read that ends later does not replace a newer one', async () => {

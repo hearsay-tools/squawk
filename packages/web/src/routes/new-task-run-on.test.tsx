@@ -74,6 +74,7 @@ describe('resolveRunOnTargets', () => {
     { key: 'local project without repoIdentity hides control', current: makeProject('local-only', 'local-only', { repoIdentity: undefined }), hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('p1', 'squawk')])], visible: false, connectedLabels: [], unavailableIds: [] },
     { key: 'only disconnected hosts hides control', current: local, hosts: [makeHost('offline-box', 'Offline Box', 'unreachable', null)], visible: false, connectedLabels: [], unavailableIds: [] },
     { key: 'connected host with unreadable projects (null) is omitted', current: local, hosts: [makeHost('bad-read', 'Bad Read', 'connected', null)], visible: false, connectedLabels: [], unavailableIds: [] },
+    { key: 'connected host with only its saved projects is listed', current: local, hosts: [{ ...makeHost('bad-read', 'Bad Read', 'connected', [makeProject('p1', 'squawk')]), projectsSaved: true as const }], visible: true, connectedLabels: ['Bad Read:p1'], unavailableIds: [] },
     { key: 'does not match by project id or folder name when repoIdentity differs', current: local, hosts: [makeHost('other', 'Other Box', 'connected', [makeProject('local-app', 'squawk', { repoIdentity: 'gitlab.example.com/other/squawk' })])], visible: false, connectedLabels: [], unavailableIds: [] },
     { key: 'omits missing checkouts on connected hosts', current: local, hosts: [makeHost('missing-box', 'Missing Box', 'connected', [makeProject('p1', 'squawk', { status: 'missing' })])], visible: false, connectedLabels: [], unavailableIds: [] },
     {

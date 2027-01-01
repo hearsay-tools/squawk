@@ -11,7 +11,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostSignalsEqual, hostSignalsFromResponse, type HostSignalsSnapshot } from '@/lib/host-signals'
-import { hostStateFromGatewayError } from '@/lib/host-state'
+import { hostStateFromGatewayError, projectsUnread } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
 import { registerHostLabels } from './client-core'
@@ -255,7 +255,7 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
       if (!enabled || !pageActive) return false
       const { data, status } = query.state
       if (!shouldRefreshHostsProjects(data, status === 'error')) return false
-      if (pushDriven && status !== 'error' && !data?.warning && !data?.hosts.some((h) => h.projects === null)) return false
+      if (pushDriven && status !== 'error' && !data?.warning && !data?.hosts.some(projectsUnread)) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })

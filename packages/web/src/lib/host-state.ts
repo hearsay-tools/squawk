@@ -1,4 +1,4 @@
-import type { HostGatewayErrorCode, HostState } from '@open-mercato/cezar-api-client'
+import type { HostGatewayErrorCode, HostProjectsEntry, HostState } from '@open-mercato/cezar-api-client'
 import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
 
 /**
@@ -137,6 +137,11 @@ export function hostOfflineMessage(opts: {
     case 'cannot-persist':
       return `${hostLabel} cannot keep a server running after SSH disconnects. Enable linger on the host. ${suffix}`
   }
+}
+
+/** Did the last read of this host's projects fail? Its list is then missing, or an earlier one. */
+export function projectsUnread({ projects, projectsSaved }: Pick<HostProjectsEntry, 'projects' | 'projectsSaved'>): boolean {
+  return projects === null || projectsSaved === true
 }
 
 /** Deterministic alphabetical order by host label (case-insensitive, tie-broken by host id). */
