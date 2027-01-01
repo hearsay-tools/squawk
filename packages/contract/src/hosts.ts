@@ -348,6 +348,8 @@ export const hostServerStopResultSchema = z.object({
     'owned-by-other-home',
     'unverifiable-process',
   ]).optional(),
+  /** Identity of the pause record this stop wrote. Absent when `--for-update` kept an earlier one. */
+  pausedAt: z.string().min(1).optional(),
 });
 export type HostServerStopResult = z.infer<typeof hostServerStopResultSchema>;
 
@@ -356,7 +358,8 @@ export const hostServerResumeResultSchema = z.object({
   ok: z.literal(true),
   action: z.literal('resume'),
   starterInstallId: hostStarterInstallIdSchema,
-  paused: z.literal(false),
+  /** True when `--paused-at` named another record than the current one, which stays. */
+  paused: z.boolean(),
   wasPaused: z.boolean(),
 });
 export type HostServerResumeResult = z.infer<typeof hostServerResumeResultSchema>;

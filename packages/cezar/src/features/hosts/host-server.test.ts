@@ -188,6 +188,15 @@ describe('hsq host-server ensure|status|stop|resume (hearsay-tools/squawk#4539)'
     expect(readHostServerState(home, 'main-a').claimLive).toBe(false);
   });
 
+  it('a stop for an update ends the server and names its pause record', async () => {
+    const spawned = await spawnContender(writeContenderScript(root), { TEST_HOLD_STARTING: '1' })({ starterInstallId: 'main-a', method: 'detached' });
+    await waitForStartingClaim(home, 'main-a');
+
+    const stopped = await stopHostServer(home, { starterInstallId: 'main-a', graceMs: 3_000, forUpdate: true });
+    expect(stopped).toMatchObject({ stopped: true, pid: spawned.child.pid });
+    expect(resumeHostServerAction(home, 'main-a', stopped.pausedAt)).toMatchObject({ paused: false, wasPaused: true });
+  });
+
   it('stop racing an automatic ensure from a second cockpit leaves no server in either order', async () => {
     const scriptPath = writeContenderScript(root);
     // Order A: claim commits first, then stop writes pause and signals it.
@@ -315,6 +324,18 @@ describe('hsq host-server ensure|status|stop|resume (hearsay-tools/squawk#4539)'
 
     const resumed = await runCli(['resume', '--starter-id', 'main-a', '--json']);
     expect(hostServerResumeResultSchema.parse(resumed.body)).toMatchObject({ ok: true, paused: false, wasPaused: true });
+
+    // An update names its own pause with --paused-at; a stop by the user in between keeps the host paused.
+    const updateStop = hostServerStopResultSchema.parse((await runCli(['stop', '--starter-id', 'main-a', '--for-update', '--json'])).body);
+    const userStop = hostServerStopResultSchema.parse((await runCli(['stop', '--starter-id', 'main-a', '--json'])).body);
+    const repeated = hostServerStopResultSchema.parse((await runCli(['stop', '--starter-id', 'main-a', '--for-update', '--json'])).body);
+    expect(repeated.pausedAt).toBeUndefined();
+    const kept = await runCli(['resume', '--starter-id', 'main-a', '--paused-at', updateStop.pausedAt!, '--json']);
+    expect(hostServerResumeResultSchema.parse(kept.body)).toMatchObject({ paused: true, wasPaused: true });
+    const emptyIdentity = await runCli(['resume', '--starter-id', 'main-a', '--paused-at', '', '--json']);
+    expect(hostServerResumeResultSchema.parse(emptyIdentity.body)).toMatchObject({ paused: true });
+    const cleared = await runCli(['resume', '--starter-id', 'main-a', '--paused-at', userStop.pausedAt!, '--json']);
+    expect(hostServerResumeResultSchema.parse(cleared.body)).toMatchObject({ paused: false, wasPaused: true });
 
     expect((await runCli(['ensure', '--json'])).code).toBe(64);
 

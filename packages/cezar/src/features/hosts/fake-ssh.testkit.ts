@@ -63,6 +63,8 @@ export interface FakeRemoteMachineConfig {
   onResumeCommitted?: (() => void) | undefined;
   /** Override installId reported by probe (e.g., `null` for a fresh wiped machine). */
   probeInstallId?: string | null | undefined;
+  /** Report no server claim in the probe (claim unreadable, or written after the probe). */
+  hideServerClaim?: boolean | undefined;
   /** Optional stdout banner emitted before probe JSON (simulates remote shell rc output). */
   probeBanner?: string | undefined;
   /** Force `host-server resume` to fail (for update stop->resume failure test). */
@@ -287,6 +289,7 @@ function handleProbeCommand(machine: FakeRemoteMachineConfig, mainVersion: strin
   }
   const runtimeDir = join(machine.home.data, 'runtime', mainVersion);
   const runtimeEntry = join(runtimeDir, 'dist', 'hsq.js');
+  const { claim } = readHostServerState(machine.home, undefined, { isProcessLive: () => false });
   const prefix = machine.probeBanner ? `${machine.probeBanner}\n` : '';
   return {
     code: 0,
@@ -301,6 +304,7 @@ function handleProbeCommand(machine: FakeRemoteMachineConfig, mainVersion: strin
       runtimeEntry,
       runtimeInstalled: machine.runtimeInstalled ?? true,
       installId: machine.probeInstallId === undefined ? machine.installId : machine.probeInstallId,
+      serverClaim: claim && !machine.hideServerClaim ? { version: claim.version, starterInstallId: claim.starterInstallId } : null,
     })}\n`,
     stderr: '',
   };
@@ -384,11 +388,13 @@ function handleFakeStatus(
 async function handleFakeStop(
   machine: FakeRemoteMachineConfig,
   starterId: string,
+  forUpdate: boolean,
   isProcessLive: () => boolean,
   killTunnelsForMachine: () => void,
 ) {
   if (machine.beforeStopCommit) await machine.beforeStopCommit();
-  const paused = pauseAndReadHostServerClaim(machine.home, starterId, { isProcessLive });
+  const paused = pauseAndReadHostServerClaim(machine.home, starterId, { isProcessLive }, { keepExisting: forUpdate });
+  const pausedAt = paused.pausedAt !== undefined ? { pausedAt: paused.pausedAt } : {};
   machine.onStopCommitted?.();
   if (!paused.ownedLiveClaim) {
     return jsonReply({
@@ -398,13 +404,14 @@ async function handleFakeStop(
       paused: true,
       stopped: false,
       reason: paused.claimLive && paused.claim ? 'owned-by-other-home' : 'no-managed-server',
+      ...pausedAt,
     });
   }
   const owned = paused.ownedLiveClaim;
   if (machine.stopSignalFailure) {
     return jsonReply({
       ok: true, action: 'stop', starterInstallId: starterId, paused: true, stopped: false,
-      pid: owned.pid, phase: owned.phase, port: owned.port, reason: machine.stopSignalFailure,
+      pid: owned.pid, phase: owned.phase, port: owned.port, reason: machine.stopSignalFailure, ...pausedAt,
     }, 1);
   }
   machine.managedRunning = false;
@@ -412,18 +419,18 @@ async function handleFakeStop(
   killTunnelsForMachine();
   return jsonReply({
     ok: true, action: 'stop', starterInstallId: starterId, paused: true, stopped: true,
-    pid: owned.pid, phase: owned.phase, port: owned.port, reason: 'stopped',
+    pid: owned.pid, phase: owned.phase, port: owned.port, reason: 'stopped', ...pausedAt,
   });
 }
 
-async function handleFakeResume(machine: FakeRemoteMachineConfig, starterId: string) {
+async function handleFakeResume(machine: FakeRemoteMachineConfig, starterId: string, pausedAt: string | undefined) {
   if (machine.beforeResumeCommit) await machine.beforeResumeCommit();
   if (machine.failResume) {
     return { code: 255, stdout: '', stderr: 'ssh: resume connection lost\n' };
   }
-  const resumed = resumeHostServer(machine.home, starterId);
+  const resumed = resumeHostServer(machine.home, starterId, pausedAt);
   machine.onResumeCommitted?.();
-  return jsonReply({ ok: true, action: 'resume', starterInstallId: starterId, paused: false, wasPaused: resumed.wasPaused });
+  return jsonReply({ ok: true, action: 'resume', starterInstallId: starterId, paused: resumed.paused, wasPaused: resumed.wasPaused });
 }
 
 function handleFakeActiveTasks(machine: FakeRemoteMachineConfig, pinnedPort: number | undefined) {
@@ -552,8 +559,8 @@ async function handleHostServerSubcommand(
   const isProcessLive = () => Boolean(machine.managedRunning || machine.holdStarting);
 
   if (action === 'status') return handleFakeStatus(machine, starterId, pinnedPort, mainVersion, isProcessLive);
-  if (action === 'stop') return handleFakeStop(machine, starterId, isProcessLive, killTunnelsForMachine);
-  if (action === 'resume') return handleFakeResume(machine, starterId);
+  if (action === 'stop') return handleFakeStop(machine, starterId, words.includes('--for-update'), isProcessLive, killTunnelsForMachine);
+  if (action === 'resume') return handleFakeResume(machine, starterId, argValue(words, '--paused-at'));
   if (action === 'active-tasks') return handleFakeActiveTasks(machine, pinnedPort);
   if (action === 'ensure') return handleFakeEnsure(machine, starterId, pinnedPort, mainVersion, isProcessLive);
   return { code: 1, stdout: '', stderr: `unknown fake host-server action: ${action}\n` };

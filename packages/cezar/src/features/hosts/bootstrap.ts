@@ -59,6 +59,8 @@ const remoteProbeOutputSchema = z.discriminatedUnion('ok', [
     runtimeEntry: z.string().min(1),
     runtimeInstalled: z.boolean(),
     installId: z.string().min(1).max(128).nullable(),
+    /** The start claim as recorded, live or not; null when there is none or it cannot be read. */
+    serverClaim: z.object({ version: z.string().min(1), starterInstallId: z.string().min(1) }).nullable(),
   }),
 ]);
 
@@ -184,15 +186,19 @@ const REMOTE_PROBE_JS = [
   'const v=process.argv[1],e=process.env,h=os.homedir(),p=process.platform;',
   "const ov=(e.HSQ_HOME||'').trim();",
   "if(!ov&&e.CEZ_HOME)throw Error('Set HSQ_HOME before connecting');",
-  'let cfg,dat;',
-  "if(ov){cfg=path.join(ov,'config');dat=path.join(ov,'data');}",
-  "else if(p==='darwin'){const s=path.join(h,'Library','Application Support','Hearsay Squawk');cfg=path.join(s,'config');dat=path.join(s,'data');}",
-  "else{const x=(k,f)=>path.join(e[k]&&path.isAbsolute(e[k])?e[k]:path.join(h,f),'hearsay-squawk');cfg=x('XDG_CONFIG_HOME','.config');dat=x('XDG_DATA_HOME','.local/share');}",
+  'let cfg,dat,st;',
+  "if(ov){cfg=path.join(ov,'config');dat=path.join(ov,'data');st=path.join(ov,'state');}",
+  "else if(p==='darwin'){const s=path.join(h,'Library','Application Support','Hearsay Squawk');cfg=path.join(s,'config');dat=path.join(s,'data');st=path.join(s,'state');}",
+  "else{const x=(k,f)=>path.join(e[k]&&path.isAbsolute(e[k])?e[k]:path.join(h,f),'hearsay-squawk');cfg=x('XDG_CONFIG_HOME','.config');dat=x('XDG_DATA_HOME','.local/share');st=x('XDG_STATE_HOME','.local/state');}",
   "const rd=path.join(dat,'runtime',v),re=path.join(rd,'dist','hsq.js');",
   "let ri=false;try{ri=JSON.parse(fs.readFileSync(path.join(rd,'package.json'),'utf8')).version===v&&fs.existsSync(re);}catch{}",
   "const rid=(d)=>{try{const m=JSON.parse(fs.readFileSync(path.join(d,'install.json'),'utf8'));return typeof m.installId==='string'&&m.installId?m.installId:null;}catch{return null;}};",
   'const id=rid(cfg);',
-  'console.log(JSON.stringify({ok:true,nodePath:process.execPath,nodeVersion:process.versions.node,platform:p,dataDir:dat,configDir:cfg,runtimeDir:rd,runtimeEntry:re,runtimeInstalled:ri,installId:id}));',
+  // The claim tells the server version before anything is installed. Read-only: it creates no file.
+  "let sc=null;try{const db=new(require('node:sqlite').DatabaseSync)(path.join(st,'host-server.db'),{readOnly:true});",
+  "try{db.exec('PRAGMA busy_timeout = 2000');const r=db.prepare('SELECT version, starter_install_id AS s FROM start_claim WHERE id = 1').get();",
+  "if(r&&typeof r.version==='string'&&r.version&&typeof r.s==='string'&&r.s)sc={version:r.version,starterInstallId:r.s};}finally{db.close();}}catch{}",
+  'console.log(JSON.stringify({ok:true,nodePath:process.execPath,nodeVersion:process.versions.node,platform:p,dataDir:dat,configDir:cfg,runtimeDir:rd,runtimeEntry:re,runtimeInstalled:ri,installId:id,serverClaim:sc}));',
 ].join('');
 
 function buildProbeRemoteCommand(expectedVersion: string): string {
@@ -271,7 +277,7 @@ export function parseJsonStdout<T>(
   return { ok: true, data: parsed.data };
 }
 
-/** Step 1: probe Node.js version, remote Squawk home paths, runtime presence, and install id. */
+/** Step 1: probe Node.js version, remote Squawk home paths, runtime presence, install id, and recorded server version. */
 export async function probeRemoteHost(
   sshAlias: string,
   deps: HostBootstrapDeps = {},

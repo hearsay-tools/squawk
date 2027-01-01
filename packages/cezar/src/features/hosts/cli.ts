@@ -35,7 +35,8 @@ export const HOST_CLI_USAGE = `usage:
   hsq host stop <id> [--json]
                             verify identity, pause the host, and stop a managed server
   hsq host update <id> [--now] [--json]
-                            replace a managed server with the main version (refuses while tasks run unless --now)`;
+                            replace a managed server with the main version (refuses while tasks run unless --now,
+                            and always refuses a host with a newer version)`;
 
 export interface LiveHostState {
   state: HostState;

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,10 +6,16 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
-import { readHostServerState } from '../../host-server-store.ts';
-import { bootstrapHost, satisfiesMinNodeVersion } from './bootstrap.ts';
+import {
+  claimHostServerStart,
+  hostServerDbPath,
+  pauseAndReadHostServerClaim,
+  readHostServerState,
+  resumeHostServer,
+} from '../../host-server-store.ts';
+import { bootstrapHost, probeRemoteHost, satisfiesMinNodeVersion } from './bootstrap.ts';
 import { runHostCommand } from './cli.ts';
-import { createFakeSshHarness, readRawHostsJson, startFakeRemoteHttpServer, type FakeSshHarness } from './fake-ssh.testkit.ts';
+import { createFakeSshHarness, readRawHostsJson, startFakeRemoteHttpServer, type FakeRemoteMachineConfig, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
 import { countActiveHostServerTasks } from './host-server.ts';
 import { addHost, getHostById, removeHost, updateHost } from './registry.ts';
@@ -376,5 +382,143 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     expect(updResumeFail.reason).toContain('hsq host start upd-fail');
     expect(mResumeFail.managedRunning).toBe(false);
     expect(readHostServerState(mResumeFail.home, mainInstallId).paused).toBe(true);
+  });
+
+  /** A saved host whose server this main server started. */
+  async function managedBox(options: { version?: string; runtimeInstalled?: boolean; starter?: string; port?: 'pinned' } = {}) {
+    const machine = await harness.createMachine({
+      version: options.version ?? '0.18.0',
+      managedStarterInstallId: options.starter ?? mainInstallId,
+      runtimeInstalled: options.runtimeInstalled ?? true,
+    });
+    harness.pointAlias('build-box', machine);
+    addHost(mainHome, { sshAlias: 'build-box', port: options.port === 'pinned' ? machine.server!.port : undefined });
+    return machine;
+  }
+  const update = (now = false) => updateRemoteHost(mainHome, 'build-box', { now }, harness.bootstrapDeps());
+  const pausedOnHost = (machine: FakeRemoteMachineConfig) => readHostServerState(machine.home, mainInstallId).paused;
+
+  it.each<[string, (machine: FakeRemoteMachineConfig, userPause: () => void) => void]>([
+    ['before the update', (_machine, userPause) => userPause()],
+    ['between the checks and the stop', (machine, userPause) => { machine.beforeStopCommit = async () => userPause(); }],
+    ['between the stop and the resume', (machine, userPause) => { machine.beforeResumeCommit = async () => userPause(); }],
+    ['between the resume and the start', (machine, userPause) => { machine.onResumeCommitted = userPause; }],
+  ])('update keeps a pause by the user %s and starts no server', async (_when, arrange) => {
+    const machine = await managedBox();
+    arrange(machine, () => { pauseAndReadHostServerClaim(machine.home, mainInstallId); });
+
+    expect(await update()).toMatchObject({ ok: true, code: 'paused', state: 'paused' });
+    expect(pausedOnHost(machine)).toBe(true);
+    expect(machine.managedRunning).toBe(false);
+    expect(machine.managedSpawnCount).toBeUndefined();
+  });
+
+  it('update connects when the user starts the host between its stop and its resume', async () => {
+    const machine = await managedBox();
+    machine.beforeResumeCommit = async () => { resumeHostServer(machine.home, mainInstallId); };
+
+    const updated = await update();
+    await updated.bootstrap?.tunnel?.close();
+    expect(updated).toMatchObject({ ok: true, code: 'updated', state: 'connected' });
+    expect(pausedOnHost(machine)).toBe(false);
+  });
+
+  it('an interrupted update leaves the host paused, a repeat keeps it paused, and host start starts it', async () => {
+    const machine = await managedBox();
+    machine.failResume = true;
+    expect((await update()).code).toBe('stopped_paused');
+    machine.failResume = false;
+
+    expect((await update()).code).toBe('paused');
+    expect(pausedOnHost(machine)).toBe(true);
+
+    const started = await startRemoteHost(mainHome, 'build-box', harness.bootstrapDeps());
+    await started.bootstrap?.tunnel?.close();
+    expect(started).toMatchObject({ ok: true, state: 'connected', wasPaused: true });
+  });
+
+  it.each([
+    ['a newer release', '0.20.0', '0.19.0'],
+    ['the release of this prerelease', '0.19.0', '0.19.0-test.1'],
+    ['a later prerelease', '0.19.0-test.10', '0.19.0-test.9'],
+  ])('update refuses %s before it installs anything, also with --now', async (_what, hostVersion, mainVersion) => {
+    await harness.cleanup();
+    harness = await createFakeSshHarness({ mainVersion });
+    const machine = await managedBox({ version: hostVersion, runtimeInstalled: false });
+
+    for (const now of [false, true]) {
+      harness.calls.length = 0;
+      const refused = await update(now);
+      expect(refused).toMatchObject({ ok: false, code: 'newer_version', previousVersion: hostVersion, version: mainVersion });
+      expect(refused.reason).toContain(`version ${hostVersion}, which is newer than this server (${mainVersion})`);
+      expect(harness.calls).toHaveLength(1); // the read-only probe
+    }
+    expect(machine).toMatchObject({ runtimeInstalled: false, managedRunning: true });
+    expect(pausedOnHost(machine)).toBe(false);
+  });
+
+  it.each([
+    ['an earlier prerelease', '0.19.0-test.9', '0.19.0-test.10', 'updated'],
+    ['a version that is not semver', 'dev-build', '0.19.0', 'updated'],
+    ['the same version', '0.19.0', '0.19.0', 'up_to_date'],
+  ])('update accepts %s', async (_what, hostVersion, mainVersion, code) => {
+    await harness.cleanup();
+    harness = await createFakeSshHarness({ mainVersion });
+    const machine = await managedBox({ version: hostVersion });
+
+    const updated = await update();
+    await updated.bootstrap?.tunnel?.close();
+    expect(updated).toMatchObject({ ok: true, code, state: 'connected' });
+    expect(machine.server!.version).toBe(mainVersion);
+  });
+
+  it('update stops nothing when only the status after the install shows a newer server', async () => {
+    const machine = await managedBox({ version: '0.20.0' });
+    machine.hideServerClaim = true;
+    expect((await update(true)).code).toBe('newer_version');
+    expect(machine.managedRunning).toBe(true);
+    expect(pausedOnHost(machine)).toBe(false);
+  });
+
+  it('stop and start install an older version on purpose, and the refusal names them only where they work', async () => {
+    const machine = await managedBox({ version: '0.20.0' });
+    expect((await update()).reason).toContain('`hsq host stop build-box` and then `hsq host start build-box`');
+    expect((await stopRemoteHost(mainHome, 'build-box', harness.bootstrapDeps())).code).toBe('stopped');
+    expect((await update()).code).toBe('newer_version'); // a stopped host keeps its version
+    const started = await startRemoteHost(mainHome, 'build-box', harness.bootstrapDeps());
+    await started.bootstrap?.tunnel?.close();
+    expect(started.state).toBe('connected');
+    expect(machine.server!.version).toBe(harness.mainVersion);
+
+    for (const options of [{ starter: 'other-home' }, { port: 'pinned' as const }]) {
+      removeHost(mainHome, 'build-box');
+      await managedBox({ version: '0.20.0', ...options });
+      const refused = await update();
+      expect(refused.code).toBe('newer_version');
+      expect(refused.reason).not.toContain('hsq host stop');
+    }
+  });
+
+  it('the probe reads the recorded server version from the host and writes nothing', async () => {
+    const remoteRoot = storeRoot();
+    const remote = Home.sandbox(remoteRoot);
+    // A stand-in for ssh that runs the remote command, its last argument, on this machine.
+    const localSsh = join(storeRoot(), 'ssh');
+    writeFileSync(localSsh, `#!/bin/sh\nfor last; do :; done\nHSQ_HOME='${remoteRoot}' exec sh -c "$last"\n`, 'utf8');
+    chmodSync(localSsh, 0o755);
+    const probeClaim = async () => {
+      const probed = await probeRemoteHost('build-box', { sshBin: localSsh, mainVersion: '0.19.0', requiredNode: '>=1.0.0' });
+      return probed.ok ? probed.probe.serverClaim : probed.reason;
+    };
+    const dbPath = hostServerDbPath(remote);
+
+    expect(await probeClaim()).toBeNull();
+    expect(existsSync(dbPath)).toBe(false);
+
+    claimHostServerStart(remote, { pid: 999_999, startToken: 'ended', version: '0.20.0', starterInstallId: mainInstallId });
+    expect(await probeClaim()).toEqual({ version: '0.20.0', starterInstallId: mainInstallId });
+
+    writeFileSync(dbPath, 'not a database');
+    expect(await probeClaim()).toBeNull();
   });
 });

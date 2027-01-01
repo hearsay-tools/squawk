@@ -8,6 +8,7 @@
  * transaction that reads, decides, and writes. A database that cannot be read throws
  * `HostServerStoreError('unreadable', dbPath)` and is never deleted or overwritten.
  */
+import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -97,11 +98,14 @@ export interface PauseAndReadResult {
   claim?: HostServerClaim | undefined;
   claimLive: boolean;
   ownedLiveClaim?: HostServerClaim | undefined;
+  /** Identity of the record this call wrote. Absent when it kept an earlier record. */
+  pausedAt?: string | undefined;
 }
 
 export interface ResumeHostServerResult {
   dbPath: string;
-  resumed: true;
+  /** A record of this starter remains, because it is not the one the caller named. */
+  paused: boolean;
   wasPaused: boolean;
 }
 
@@ -239,11 +243,28 @@ function selectClaim(db: DatabaseSync, dbPath: string): HostServerClaim | undefi
   return row === undefined ? undefined : parseClaimRow(dbPath, row);
 }
 
-function hasPauseRecord(db: DatabaseSync, starterInstallId: string): boolean {
+function selectPausedAt(db: DatabaseSync, starterInstallId: string): string | undefined {
   const row = db
-    .prepare('SELECT 1 AS paused FROM pause_records WHERE starter_install_id = ?')
+    .prepare('SELECT paused_at FROM pause_records WHERE starter_install_id = ?')
     .get(starterInstallId);
-  return row !== undefined;
+  return row === undefined ? undefined : String(row.paused_at);
+}
+
+function hasPauseRecord(db: DatabaseSync, starterInstallId: string): boolean {
+  return selectPausedAt(db, starterInstallId) !== undefined;
+}
+
+/**
+ * A new `paused_at`. The value is the identity of the record, so it never repeats the one it
+ * replaces. Six random digits below the millisecond (the most that `Date` reads) keep it apart
+ * from a removed one too, when the clock went back.
+ */
+function newPausedAt(now: Date, replaced: string | undefined): string {
+  let value: string;
+  do {
+    value = now.toISOString().replace('Z', `${String(randomInt(1e6)).padStart(6, '0')}Z`);
+  } while (value === replaced);
+  return value;
 }
 
 function listPausedStarters(db: DatabaseSync): string[] {
@@ -427,22 +448,30 @@ export function readHostServerState(
  * Atomic `stop` decision: write the pause record for `starterInstallId` and read the start claim
  * in one `BEGIN IMMEDIATE` transaction. Only a live claim whose `starterInstallId` matches is
  * returned as `ownedLiveClaim` to be signalled.
+ *
+ * A stop by the user always writes a new record. With `keepExisting` (a stop for an update) an
+ * earlier record stays as it is, and the result has no `pausedAt`.
  */
 export function pauseAndReadHostServerClaim(
   home: Pick<Home, 'state'>,
   starterInstallId: string,
   deps: HostServerStoreDeps = {},
+  options: { keepExisting?: boolean | undefined } = {},
 ): PauseAndReadResult {
   const dbPath = hostServerDbPath(home);
   const validStarter = validateStarterId(dbPath, starterInstallId);
-  const nowIso = (deps.now ?? (() => new Date()))().toISOString();
+  const now = (deps.now ?? (() => new Date()))();
 
   return runWriteTransaction(dbPath, (db) => {
-    db.prepare(`
-      INSERT INTO pause_records (starter_install_id, paused_at)
-      VALUES (?, ?)
-      ON CONFLICT (starter_install_id) DO UPDATE SET paused_at = excluded.paused_at
-    `).run(validStarter, nowIso);
+    const existing = selectPausedAt(db, validStarter);
+    const pausedAt = options.keepExisting && existing !== undefined ? undefined : newPausedAt(now, existing);
+    if (pausedAt !== undefined) {
+      db.prepare(`
+        INSERT INTO pause_records (starter_install_id, paused_at)
+        VALUES (?, ?)
+        ON CONFLICT (starter_install_id) DO UPDATE SET paused_at = excluded.paused_at
+      `).run(validStarter, pausedAt);
+    }
     const claim = selectClaim(db, dbPath);
     const live = isClaimLive(claim, deps);
     const ownedLiveClaim = live && claim && claim.starterInstallId === validStarter ? claim : undefined;
@@ -452,27 +481,31 @@ export function pauseAndReadHostServerClaim(
       ...(claim !== undefined ? { claim } : {}),
       claimLive: live,
       ...(ownedLiveClaim !== undefined ? { ownedLiveClaim } : {}),
+      ...(pausedAt !== undefined ? { pausedAt } : {}),
     };
   });
 }
 
 /**
  * Atomic `resume` decision: remove the pause record for `starterInstallId` in one
- * `BEGIN IMMEDIATE` transaction.
+ * `BEGIN IMMEDIATE` transaction. With `pausedAt` (an update) it removes only that record, so a
+ * pause that the user wrote since then stays.
  */
 export function resumeHostServer(
   home: Pick<Home, 'state'>,
   starterInstallId: string,
+  pausedAt?: string,
 ): ResumeHostServerResult {
   const dbPath = hostServerDbPath(home);
   const validStarter = validateStarterId(dbPath, starterInstallId);
 
   return runWriteTransaction(dbPath, (db) => {
-    const res = db.prepare('DELETE FROM pause_records WHERE starter_install_id = ?').run(validStarter);
-    return {
-      dbPath,
-      resumed: true as const,
-      wasPaused: Number(res.changes) > 0,
-    };
+    const wasPaused = hasPauseRecord(db, validStarter);
+    if (pausedAt === undefined) {
+      db.prepare('DELETE FROM pause_records WHERE starter_install_id = ?').run(validStarter);
+    } else {
+      db.prepare('DELETE FROM pause_records WHERE starter_install_id = ? AND paused_at = ?').run(validStarter, pausedAt);
+    }
+    return { dbPath, paused: hasPauseRecord(db, validStarter), wasPaused };
   });
 }

@@ -10,6 +10,8 @@
  *   signals only the process recorded in a live claim owned by this starter home (verified by pid
  *   and startToken, in phase `starting` or `running`). Unmanaged servers are never stopped.
  * - `resume` removes the pause record for this starter home in one `BEGIN IMMEDIATE` transaction.
+ * - An update stops with `forUpdate`, which never changes an earlier pause record, and resumes with
+ *   the `pausedAt` of the record it wrote, which never removes another one.
  */
 import { createConnection } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -493,6 +495,8 @@ async function signalVerifiedClaimProcess(
 export interface StopHostServerOptions {
   starterInstallId: string;
   graceMs?: number | undefined;
+  /** Stop for an update: keep a pause record that is already there. */
+  forUpdate?: boolean | undefined;
 }
 
 /**
@@ -506,7 +510,8 @@ export async function stopHostServer(
 ): Promise<HostServerStopResult> {
   const paused = pauseAndReadHostServerClaim(home, options.starterInstallId, {
     isProcessLive: deps.isProcessLive,
-  });
+  }, { keepExisting: options.forUpdate });
+  const pausedAt = paused.pausedAt !== undefined ? { pausedAt: paused.pausedAt } : {};
 
   if (!paused.ownedLiveClaim) {
     return {
@@ -516,6 +521,7 @@ export async function stopHostServer(
       paused: true,
       stopped: false,
       reason: paused.claimLive && paused.claim ? 'owned-by-other-home' : 'no-managed-server',
+      ...pausedAt,
     };
   }
 
@@ -531,20 +537,22 @@ export async function stopHostServer(
     phase: claim.phase,
     port: claim.port,
     reason: outcome,
+    ...pausedAt,
   };
 }
 
-/** `hsq host-server resume`: atomically remove the pause record for `starterInstallId`. */
+/** `hsq host-server resume`: atomically remove the pause record for `starterInstallId`, or only the one written at `pausedAt`. */
 export function resumeHostServerAction(
   home: Home,
   starterInstallId: string,
+  pausedAt?: string,
 ): HostServerResumeResult {
-  const result = resumeHostServer(home, starterInstallId);
+  const result = resumeHostServer(home, starterInstallId, pausedAt);
   return {
     ok: true,
     action: 'resume',
     starterInstallId,
-    paused: false,
+    paused: result.paused,
     wasPaused: result.wasPaused,
   };
 }

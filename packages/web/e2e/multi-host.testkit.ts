@@ -61,7 +61,7 @@ if (args.includes('-N') && args.includes('-L')) {
     console.log(JSON.stringify({
       ok: true, nodePath: process.execPath, nodeVersion: process.versions.node, platform: process.platform,
       dataDir: cfg.remoteHome, configDir: cfg.remoteHome, runtimeDir: cfg.remoteHome,
-      runtimeEntry: '/fake/hsq.js', runtimeInstalled: true, installId: cfg.remoteInstallId,
+      runtimeEntry: '/fake/hsq.js', runtimeInstalled: true, installId: cfg.remoteInstallId, serverClaim: null,
     }));
   } else if (cmd.includes('host-server') && cmd.includes('ensure') && isPaused) {
     console.log(JSON.stringify({ status: 'paused', starterInstallId: 'e2e-remote-starter', installId: cfg.remoteInstallId }));

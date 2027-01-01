@@ -18,6 +18,7 @@ export type { IndexedArtifact, ArtifactCursor } from '../runs/artifact-rows.ts';
 export type { RunSummary } from '@open-mercato/cezar-contract/runs';
 export { cockpitNoteEventSchema, runIdParamSchema, type CockpitNotePayload, type RunEvent } from '@open-mercato/cezar-contract/events';
 export { setTaskOption } from '../runs/task-options.ts';
+export { compareSemVer, parseSemVer, type SemVer } from './semver.ts';
 export { projectPluginData } from '../workspace/project-plugin-data.ts';
 export { matchesRunSearch, RUN_SEARCH_FIELDS, type RunSearchField } from '@open-mercato/cezar-contract/run-search';
 
