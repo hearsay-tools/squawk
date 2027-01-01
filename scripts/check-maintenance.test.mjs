@@ -209,6 +209,16 @@ test('test declarations and native sign-off cannot stand in for one another', ()
   }
 });
 
+test('test evidence accepts the node:test default, but not a namespace, type-only or unsupported default', () => {
+  const record = { id, test: 'updates', file: 'scripts/update.test.ts' };
+  const inspect = statement => coverage(new Set([id]), [id], [record], () => `${statement}; check('updates', () => { verify(); })`);
+  assert.deepEqual(inspect(`import check from 'node:test'`), [`native:${id}`]);
+  for (const statement of [`import * as check from 'node:test'`, `import check from 'vitest'`,
+    `import type check from 'node:test'`, `import { type test as check } from 'node:test'`]) {
+    assert.throws(() => inspect(statement), /invalid test/);
+  }
+});
+
 for (const scope of ['routes', 'admission', 'coverage']) {
   test(`${scope}: only reviewed future gaps can pass; 5C needs an empty ledger and inventory of missing checks`, () => {
     const gap = { scope, id: 'one', owner: 'Runtime', due: '2A' };

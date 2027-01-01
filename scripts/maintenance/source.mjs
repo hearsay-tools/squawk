@@ -91,7 +91,12 @@ export function parseSource(file, text) {
   function collect(node, owner, parent) {
     if (node.type === 'VariableDeclarator' && node.id.name) bindings.set(node.id.name, node.init);
     if (node.type === 'ImportDeclaration') {
-      for (const spec of node.specifiers) imports.set(spec.local.name, { from: node.source.value, imported: name(spec.imported) });
+      for (const spec of node.specifiers) {
+        imports.set(spec.local.name, {
+          from: node.source.value, imported: name(spec.imported), kind: spec.type,
+          typeOnly: node.importKind === 'type' || spec.importKind === 'type',
+        });
+      }
     }
     if (node.type === 'AssignmentExpression') assignments.push(node);
     if (node.type === 'FunctionDeclaration' || node.type.endsWith('Method')) {

@@ -82,6 +82,12 @@ export function requiredCases(text) {
   return required;
 }
 
+function testApi(api) {
+  if (!api || api.typeOnly) return false;
+  if (api.from === 'node:test' && api.kind === 'ImportDefaultSpecifier') return true;
+  return ['node:test', 'vitest', '@playwright/test'].includes(api.from) && ['test', 'it'].includes(api.imported);
+}
+
 // Credit literal, enabled registrations only, not a string, a .skip/.todo,
 // an unreachable declaration or a test hidden inside a conditional suite.
 function namedTest(file, title, text) {
@@ -90,8 +96,7 @@ function namedTest(file, title, text) {
   const matching = calls.filter(({ node, parents }) => {
     const [label, body] = node.arguments;
     const api = imports.get(node.callee.name);
-    if (!api || !['node:test', 'vitest', '@playwright/test'].includes(api.from)) return false;
-    if (!['test', 'it'].includes(api.imported) || label?.value !== title) return false;
+    if (!testApi(api) || label?.value !== title) return false;
     if (parents.length !== 2 || parents[1].type !== 'ExpressionStatement') return false;
     return ['ArrowFunctionExpression', 'FunctionExpression'].includes(body?.type) && body.body.body?.length > 0;
   });
