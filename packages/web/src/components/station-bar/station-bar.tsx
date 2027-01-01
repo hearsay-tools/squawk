@@ -10,7 +10,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { BARE_KEYS, useBareKeys, type BareKeyAction } from '@/lib/bare-keys'
 import { useIsOpen, useNavigate } from '@/lib/project-router'
 import type { OpenBarPanel } from '@/lib/use-bar-panels'
-import { edgeLineShows, oldestDecisionSince, stationsOf, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
+import { edgeLineShows, oldestDecisionSince, stationsOf, towerScope, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
 import { useAgeNow } from '@/lib/use-now'
 import { useTowerArrival } from '@/lib/use-tower-arrival'
 
@@ -32,6 +32,8 @@ export interface StationBarProps {
   counts: NavCounts | undefined
   /** `towerDecisions(…)` of the scope. Undefined until the tasks load. */
   decisions: readonly TowerDecision[] | undefined
+  /** The other hosts whose decisions are in `decisions`. */
+  liveHosts?: readonly string[] | undefined
   /** The tasks of the scope could not be read: the counts are unknown, not zero. */
   unread?: boolean | undefined
   /** `elsewhereSignal(…)`: null draws no chip. */
@@ -67,14 +69,14 @@ export interface StationBarProps {
  * It handles the bare keys `1` to `4` and `P`. It draws nothing below 768 px.
  */
 export function StationBar({
-  project, items, place, onTower, counts, decisions, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
+  project, items, place, onTower, counts, decisions, liveHosts, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
   openPanel, onOpenPanel, wrapSwitch, wrapGround,
 }: StationBarProps) {
   const now = useAgeNow(oldestDecisionSince(decisions ?? []))
   const row = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const isOpen = useIsOpen()
-  const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower })
+  const { note, glowing } = useTowerArrival({ scope: towerScope(project?.id ?? null, liveHosts), decisions, onTower })
   const stations = stationsOf({ items, counts, decisions, unread, now })
   const toggle = (panel: BarPanel) => (event: MouseEvent<HTMLButtonElement>) => onOpenPanel(openPanel === panel ? null : panel, event.currentTarget)
   const goTo = (index: number) => {

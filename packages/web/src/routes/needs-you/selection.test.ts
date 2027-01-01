@@ -156,3 +156,25 @@ it('keeps a stale notice still on J and K', () => {
   expect(result.current.stale?.key).toBe('a')
   expect(result.current.open).toBeUndefined()
 })
+
+it('follows the first item while parts of the list load, until the user acts', () => {
+  const [late, later, arrival] = ['late', 'later', 'arrival'].map(key => ({ key }))
+  const load = () => renderHook(({ items, loaded }) => useSelection(items, 'tower', items, loaded), { initialProps: { items: rows, loaded: false } })
+  const { result, rerender } = load()
+  expect(result.current.open).toBe(rows[0])
+  rerender({ items: [late!, ...rows], loaded: false })
+  expect([result.current.open, result.current.focus]).toEqual([late, undefined])
+  rerender({ items: [later!, late!, ...rows], loaded: true })
+  expect(result.current.open).toBe(later)
+  // An arrival after the load keeps the open one.
+  rerender({ items: [arrival!, later!, late!, ...rows], loaded: true })
+  expect(result.current.open).toBe(later)
+
+  for (const act_ of ['select', 'hold'] as const) {
+    const view = load()
+    act(() => act_ === 'select' ? view.result.current.select(rows[1]!.key) : view.result.current.hold())
+    const chosen = view.result.current.open
+    view.rerender({ items: [late!, ...rows], loaded: true })
+    expect(view.result.current.open).toBe(chosen)
+  }
+})

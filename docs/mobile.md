@@ -39,7 +39,8 @@ never runs a task again.
 
 The top bar has the project switch, search and **New task**, which opens over the page and keeps its text when you close it. Tap the project name
 to open the project switch: your projects and hosts, **All projects** for each
-server, and **Add project**. The projects that need you are first and open Tower. The projects
+server, and **Add project**. **All projects** of the server that you opened also
+counts the tasks of your connected hosts that need you. The projects that need you are first and open Tower. The projects
 with unread results are next and open Hangar. The counts of other projects are
 beside the name: tasks that need you, failed results and finished results.
 
@@ -47,7 +48,7 @@ The tab bar has the pages of your tasks, with one count at most on each tab:
 
 | Tab | Page | Count |
 | --- | --- | --- |
-| **Tower** | Needs you | The decisions that wait for you |
+| **Tower** | Needs you | The decisions that wait for you. In **All projects**, also those of your connected hosts |
 | **In flight** | Working | The tasks that run or hold |
 | **Hangar** | Finished | The unread failed results, or the unread finished ones when none failed |
 | **Intake** | GitHub, for a project on GitHub | None |

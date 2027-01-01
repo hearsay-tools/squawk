@@ -4,8 +4,10 @@ import { useProjectScope } from '@/api/project-scope-context'
 import { CodedHeading } from '@/components/coded-lines'
 import { RelativeTime } from '@/components/data-primitives'
 import { ArrowUpRightIcon } from '@/components/design-icons'
+import { HostTag } from '@/components/host-tag'
 import { Button } from '@/components/ui/button'
 import { HostLink, scopeTo } from '@/lib/project-router'
+import type { TowerHost } from '@/lib/tower-hosts'
 import { cn } from '@/lib/utils'
 import { PeekSession } from './peek-session'
 import { SyncMark } from './sync-mark'
@@ -20,7 +22,9 @@ export interface DecisionFrameProps {
   position: number
   count: number
   fold?: (() => void) | undefined
-  tower?: { projectId: string; code: string | undefined; focus: boolean | undefined; failed: boolean; project?: string | undefined } | undefined
+  tower?: { projectId: string; code: string | undefined; focus: boolean | undefined; failed: boolean; project?: string | undefined
+    /** The other host that the task is on. */
+    host?: TowerHost | undefined } | undefined
 }
 
 export function DecisionTime({ since, failed, compactRow }: { since: string | undefined; failed: boolean; compactRow?: boolean }) {
@@ -58,8 +62,8 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
       <FrameHeader {...{ runId, failed, fold, tower, kind, since, blocking, position, count, task, title }} />
       {children}
       {fold ? null : <footer className="flex flex-wrap items-center justify-between gap-2">
-        {projectId ? <PeekSession projectId={projectId} runId={runId} /> : null}
-        {tower ? <Button asChild size="sm" variant="ghost"><HostLink to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
+        {projectId && tower?.host?.phase !== 'away' ? <PeekSession projectId={projectId} runId={runId} /> : null}
+        {tower ? <Button asChild size="sm" variant="ghost" className="ms-auto"><HostLink to={scopeTo(tower.projectId, `/tasks/${encodeURIComponent(runId)}`)}>
           Open task <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
         </HostLink></Button> : null}
       </footer>}
@@ -67,18 +71,30 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
   )
 }
 
+/** A host that is away cannot be read, so its decision has no sync to report. */
+function TowerSync({ host, projectId, runId }: { host?: TowerHost | undefined; projectId: string; runId: string }) {
+  return host?.phase === 'away' ? null : <SyncMark projectId={projectId} runId={runId} />
+}
+
+function DecisionOrigin({ failed, project, host }: { failed: boolean; project?: string | undefined; host?: TowerHost | undefined }) {
+  return <>
+    <span className="flex min-w-0 items-baseline gap-2">
+      <DecisionDiamond failed={failed} />
+      {project ? <span>{project}</span> : null}
+    </span>
+    {host ? <HostTag label={host.label} host={host} /> : null}
+  </>
+}
+
 function FrameHeader({ runId, failed, fold, tower, kind, since, blocking, position, count, task, title }: DecisionFrameProps & { failed: boolean }) {
   return (
     <header data-slot="action-header" className={cn('flex min-w-0 flex-col gap-2 wrap-anywhere', fold && 'px-4')}>
-      <CodedHeading code={tower?.code} className="gap-y-2" top={<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <DecisionDiamond failed={failed} />
-          {tower?.project ? <span>{tower.project}</span> : null}
-        </span>
+      <CodedHeading code={tower?.code} foreign={tower?.host !== undefined} className="gap-y-2" top={<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <DecisionOrigin failed={failed} {...tower} />
         <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
         <DecisionTime since={since} failed={failed} />
         {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
-        {tower ? <SyncMark projectId={tower.projectId} runId={runId} /> : null}
+        {tower ? <TowerSync {...tower} runId={runId} /> : null}
         {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
         {fold ? <Button type="button" data-action="decision-fold" size="sm" variant="ghost" className={position > 0 && count > 1 ? undefined : 'ms-auto'} onClick={() => fold()}>Fold</Button> : null}
       </div>} title={fold ? null : <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>} />

@@ -17,7 +17,9 @@ import { resetReviewNotesDrafts } from '@/routes/task-thread/review-notes-drafts
 import { installApiRoutes, jsonResponse, type ApiRequest, type FetchRoute } from '@/test/fetch-routes'
 import { openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
-import { DecisionList, type Decision } from './decision-list'
+import type { TowerHost } from '@/lib/tower-hosts'
+import { DecisionList } from './decision-list'
+import type { Decision } from './tower-decisions'
 import { useSelection } from './use-selection'
 
 vi.mock('@/api/live-coordinator', async original => ({
@@ -80,9 +82,11 @@ function server(base: string, run: ApiRun, name: string) {
   ]
 }
 
+const hostOf = (id: string): TowerHost => ({ id, label: id, state: 'connected', phase: 'live', runs: [], projects: null })
+
 function decisionsOf(run: ApiRun, hostId?: string): Decision[] {
   return needsYouGroups([toRunSummary(run)]).flatMap(group => group.rows.map(row => ({
-    hostId, key: JSON.stringify([hostId, 'acme', group.run.id, row.id, decisionKey(group.run, row)]),
+    host: hostId === undefined ? undefined : hostOf(hostId), key: JSON.stringify([hostId, 'acme', group.run.id, row.id, decisionKey(group.run, row)]),
     projectId: 'acme', projectName: 'Acme', group, row, since: decisionSince(group.run, row),
   })))
 }

@@ -145,7 +145,7 @@ const closeOn = (onClose: () => void) => (event: MouseEvent) => { if (isPlainCli
 export function AllProjectsRow({ row, here, showHost, lead, onClose }: {
   row: SwitchAllProjects
   here: StationId | null
-  /** Name the server in the second line: the list has the same row for another server. */
+  /** Name this server in the second line: the list has the same row for another server. */
   showHost: boolean
   lead: boolean
   onClose: () => void
@@ -153,10 +153,12 @@ export function AllProjectsRow({ row, here, showHost, lead, onClose }: {
   const { hostId, current } = row
   const to = here ? stationPathIn(here, null) : '/needs-you'
   const link = { ...linkProps(lead, current), onClick: closeOn(onClose) }
+  // The open server can mix hosts in its row, so another host says in its name that it does not.
+  const named = hostId !== null && !row.open
   const body = (
     <RowBody
-      mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={0}
-      details={[showHost ? row.hostLabel : null, current ? 'you are here' : null]}
+      mark={<LayersIcon className="size-[14px]" />} name={named ? `All projects on ${row.hostLabel}` : 'All projects'} signal={row.signal} known={row.known} workingUnknown={row.workingUnknown} now={0}
+      details={[showHost && !named ? row.hostLabel : null, current ? 'you are here' : null]}
     />
   )
   return (

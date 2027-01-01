@@ -109,7 +109,9 @@ function allProjectsOf({ id, label, open }: Pick<SwitchHost, 'id' | 'label' | 'o
     const sum = withWorkerParents(scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined, nav.workerParents?.values() ?? [])
     // One gap leaves a sum known, as in `allProjectsKnown`. It must not say that nothing works.
     const workingUnknown = sum.workingUnknown && !sum.signal?.inMotion
-    return { ...row, ...sum, workingUnknown, known: allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
+    const ofHosts = (nav.towerTasks ?? 0) > (sum.signal?.needsYou ?? 0)
+    const signal = nav.towerTasks !== undefined ? { ...sumSignals([]), ...sum.signal, needsYou: nav.towerTasks } : sum.signal
+    return { ...row, ...(ofHosts ? { hostLabel: 'All connected hosts' } : {}), signal, workingUnknown, known: ofHosts || allProjectsKnown(nav, currentProjectId), current: currentProjectId === null }
   }
   if (rows.length === 0) return null
   return { ...row, signal: sumSignals(rows.map(({ signal }) => signal)), known: rows.every(({ known }) => known), current: false }
@@ -223,7 +225,7 @@ export function filterSwitchList({ needYou, results, hosts }: SwitchList, query:
     results: matching(results),
     hosts: hosts.map((host) => ({
       ...host, projects: matching(host.projects),
-      allProjects: matchesQuery(`All projects ${host.label}`, query) ? host.allProjects : null,
+      allProjects: matchesQuery(`All projects on ${host.label}`, query) ? host.allProjects : null,
     })).filter((host) => host.projects.length > 0 || host.allProjects !== null || matchesQuery(host.label, query)),
   }
 }

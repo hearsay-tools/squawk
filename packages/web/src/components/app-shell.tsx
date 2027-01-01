@@ -233,7 +233,7 @@ export function AppShell(props: AppShellProps) {
         {desktop ? (
           <DesktopBar
             project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
-            counts={stationData?.counts} decisions={stationData?.decisions} unread={countsUnread} elsewhere={nav.elsewhere}
+            data={stationData} unread={countsUnread} elsewhere={nav.elsewhere}
             canCreateTask={hasProjects} creatingTask={newTask}
             panels={panels} switchPanel={switchPanel} ground={{ groups: nav.ground, ...nav.about }}
           />

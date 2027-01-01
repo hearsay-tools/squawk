@@ -7,7 +7,7 @@ import { GLOW_MS, NOTE_MS, useTowerArrival } from '@/lib/use-tower-arrival'
 beforeEach(() => { vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 12) }) })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
-const ask = (key: string): TowerDecision => ({ key, title: key, kind: 'Question', since: '2026-12-25T12:00:00.000Z', askedAt: '2026-12-25T12:00:00.000Z' })
+const ask = (key: string): TowerDecision => ({ key, task: key, title: key, kind: 'Question', since: '2026-12-25T12:00:00.000Z', askedAt: '2026-12-25T12:00:00.000Z' })
 type Watch = Parameters<typeof useTowerArrival>[0]
 const watching = (keys: string[] | undefined, over: Partial<Watch> = {}): Watch => ({ scope: 'x', decisions: keys?.map(ask), onTower: false, ...over })
 

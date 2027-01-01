@@ -17,7 +17,7 @@ const data = (counts: Partial<ProjectSignal>, decisionMinutes: readonly number[]
   counts: signalOf(counts), signal: signalOf(counts), waitingTaskIds: [],
   decisions: decisionMinutes.map((minutes) => {
     const since = new Date(SWITCH_NOW - minutes * 60_000).toISOString()
-    return { key: String(minutes), title: 'Ask', kind: 'Permission', since, askedAt: since }
+    return { key: String(minutes), task: String(minutes), title: 'Ask', kind: 'Permission', since, askedAt: since }
   }),
 })
 

@@ -6,11 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createDeliveryControl } from '../../cezar/scripts/mock-delivery-control.mjs'
 import { dismissWithEscape, focusWithKeyboard } from './contrast'
+import { BAR, closeSwitchPanel, openSwitchPanel, station, switchAllProjects } from './desktop-bar.testkit'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pollFor, pollJson } from './poll'
-// fixture-server starts: 2
+// fixture-server starts: 3
 
 let root: string
 let mainServer: ChildProcess
@@ -20,6 +21,8 @@ let remoteOrigin: string
 let sharedProjectId: string
 let downFile: string
 let browser: AgentBrowser
+let firstRemote: Record<string, unknown>
+let fakeSshConfigPath: string
 const held = 'In flight remote fixture'
 let control: ReturnType<typeof createDeliveryControl>
 
@@ -45,7 +48,7 @@ beforeAll(async () => {
   const mainRepo = join(root, 'main', 'shared-application-with-long-project-name')
   const remoteData = join(root, 'remote-data')
   const fakeBinDir = join(root, 'fake-bin')
-  const fakeSshConfigPath = join(root, 'fake-ssh.json')
+  fakeSshConfigPath = join(root, 'fake-ssh.json')
   downFile = join(root, 'tunnel-down')
   mkdirSync(mainRepo, { recursive: true })
   mkdirSync(remoteData, { recursive: true })
@@ -65,10 +68,11 @@ beforeAll(async () => {
   expect(regRemote.status).toBe(200)
   const remoteProjectId = ((await regRemote.json()) as { project: { id: string } }).project.id
   const remoteIdentity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
-  writeFileSync(fakeSshConfigPath, JSON.stringify({
+  firstRemote = {
     remotePort, remotePid: remoteServer.pid ?? process.pid, remoteInstallId: remoteIdentity.installId,
     remoteVersion: remoteIdentity.version, remoteHome: join(remoteData, '.cez-home'), downFile,
-  }))
+  }
+  writeFileSync(fakeSshConfigPath, JSON.stringify(firstRemote))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
   const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
@@ -184,5 +188,135 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     browser.waitForFunction(`document.querySelector('${stale}') !== null`)
     rmSync(downFile, { force: true })
     browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="hangar-read-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
+  }, 120_000)
+})
+
+describe('Tower on All projects with a second remote host (hearsay-tools/squawk#6323)', () => {
+  const row = '[data-slot="needs-you-page"] [data-slot="needs-you-row"]'
+  const open = `${row}[data-active]`
+  let secondServer: ChildProcess
+  let secondOrigin: string
+
+  interface Waiting { status: string; hasPendingPermission?: boolean }
+  const json = (body: unknown, method = 'POST') => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const runs = (origin: string, id = '') => `${origin}/api/v1/p/${sharedProjectId}/runs${id && `/${id}`}`
+
+  async function waitForRun(origin: string, id: string, ready: (run: Waiting) => boolean): Promise<void> {
+    let last: string | undefined
+    await pollFor(async (signal) => {
+      const run = await pollJson<Waiting>(runs(origin, id), signal)
+      last = run.status
+      return ready(run) || undefined
+    }, () => `run ${id} on ${origin} stayed ${last}`, { timeoutMs: 30_000 })
+  }
+
+  /** Starts a task that waits for the user, and gives it a title to read in the list. */
+  async function ask(origin: string, title: string, over: { task: string; runner?: string } = { task: 'mock:cezar-ask mock:resume-cezar-done' }): Promise<string> {
+    const created = await fetch(runs(origin), json({ workflow: 'quick-task', ...over }))
+    const text = await created.text()
+    expect(created.status, text).toBe(201)
+    const { id } = JSON.parse(text) as { id: string }
+    await waitForRun(origin, id, (run) => run.status === 'waiting' || run.hasPendingPermission === true)
+    expect((await fetch(runs(origin, id), json({ title }, 'PATCH'))).status).toBe(200)
+    return id
+  }
+  const askPermission = (origin: string, title: string) => ask(origin, title, { task: 'mock:approval', runner: 'opencode' })
+
+  /** The tests above leave a task of the first remote that waits. Ends it, so Tower starts with no decision. */
+  async function endWaitingTasks(): Promise<void> {
+    for (const { id, status } of await getJson<(Waiting & { id: string })[]>(runs(remoteOrigin))) {
+      if (status === 'waiting') expect((await fetch(`${runs(remoteOrigin, id)}/cancel`, { method: 'POST' })).status).toBe(200)
+    }
+    let last: unknown
+    await pollFor(async (signal) => {
+      const { hosts, runs: rows } = await pollJson<{ hosts: { id: string; loaded: boolean; stale: boolean }[]; runs: Waiting[] }>(`${mainOrigin}/api/v1/hosts/runs-index`, signal)
+      last = { hosts, rows: rows.map(({ status }) => status) }
+      return (hosts.length === 2 && hosts.every(({ loaded, stale }) => loaded && !stale) && rows.every(({ status }) => status !== 'waiting')) || undefined
+    }, () => `a remote task still waits: ${JSON.stringify(last)}`, { timeoutMs: 15_000 })
+  }
+
+  const heading = (text: string) => browser.waitForFunction(`document.querySelector('h1')?.textContent === ${JSON.stringify(text)}`)
+  const openTitle = (title: string) => browser.waitForFunction(`document.querySelector('${open} h2')?.textContent === ${JSON.stringify(title)}`)
+  /** Waits for these rows, in this order: the title and the host of each. */
+  const list = (rows: [title: string, host: string][]) => browser.waitForFunction(`JSON.stringify([...document.querySelectorAll('${row}')].map((el) => [
+    (el.querySelector('[data-slot="needs-you-headline"]') ?? el.querySelector('h2'))?.textContent,
+    el.querySelector('[data-slot="host-tag"]')?.dataset.hostId ?? 'this server'])) === ${JSON.stringify(JSON.stringify(rows))}`)
+  const barCount = () => browser.text(`${station('needs-you')} [data-slot="station-count"]`)
+
+  beforeAll(async () => {
+    const data = join(root, 'second-data')
+    mkdirSync(data, { recursive: true })
+    const env = fixtureServeEnv(data, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
+    const repo = join(env.HOME!, 'projects', sharedProjectId)
+    mkdirSync(repo, { recursive: true })
+    initFixtureGitRepo(repo, 'Second Shared App')
+    secondServer = spawnFixtureServer([squawkCli, 'serve', '--no-project', '--port', '0', '--no-open'], { env, stdio: 'ignore' })
+    secondOrigin = await waitForFixtureServer(secondServer)
+    const added = await fetch(`${secondOrigin}/api/v1/projects`, json({ root: repo }))
+    expect(((await added.json()) as { project: { id: string } }).project.id).toBe(sharedProjectId)
+    const { installId, version } = await getJson<{ installId: string; version: string }>(`${secondOrigin}/api/v1/workspace/identity`)
+    const port = Number(new URL(secondOrigin).port)
+    writeFileSync(fakeSshConfigPath, JSON.stringify({ ...firstRemote, aliases: { 'night-owl-ssh': {
+      remotePort: port, remotePid: secondServer.pid ?? process.pid, remoteInstallId: installId,
+      remoteVersion: version, remoteHome: join(data, '.cez-home'), downFile: join(root, 'second-tunnel-down'),
+    } } }))
+    expect((await fetch(`${mainOrigin}/api/v1/hosts`, json({ id: 'night-owl', label: 'night-owl', sshAlias: 'night-owl-ssh', port }))).status).toBe(201)
+    await Promise.all(['remote-b', 'night-owl'].map((host) => waitForHostState(mainOrigin, host, 'connected')))
+    await endWaitingTasks()
+    browser.setViewport(1440, 900)
+  }, 60_000)
+
+  afterAll(() => stopFixtureServer(secondServer))
+
+  it('answers a question and a permission on the host that asked, and shows the last decision of an offline host without an answer', async () => {
+    const here = await ask(mainOrigin, 'Choose the library of the importer')
+    const question = await ask(secondOrigin, 'Choose the library of the exporter')
+    const permission = await askPermission(remoteOrigin, 'Print the release folder')
+
+    browser.goto(`${mainOrigin}/needs-you`)
+    heading('3 decisions need you')
+    list([['Print the release folder', 'remote-b'], ['Choose the library of the importer', 'this server'], ['Choose the library of the exporter', 'night-owl']])
+    openTitle('Print the release folder')
+    expect(barCount()).toMatch(/^3/)
+    openSwitchPanel(browser)
+    browser.waitForFunction(`document.querySelector('${switchAllProjects()}')?.textContent.includes('3 tasks need you') === true`)
+    expect(browser.text(switchAllProjects('night-owl'))).toMatch(/^All projects on night-owl\s*1 task needs you/)
+    closeSwitchPanel(browser)
+
+    // The permission goes to the first remote host. Both questions wait on.
+    browser.click(`${open} [data-slot="permission-card"][data-state="pending"] button:first-child`)
+    heading('2 decisions need you')
+    await waitForRun(remoteOrigin, permission, (run) => !run.hasPendingPermission)
+    openTitle('Choose the library of the importer')
+
+    // The question of night-owl has the project id and the words of the one on this server.
+    browser.press('j')
+    openTitle('Choose the library of the exporter')
+    browser.click(`${open} [data-slot="ask-options"] button`)
+    await waitForRun(secondOrigin, question, (run) => run.status !== 'waiting')
+    heading('1 decision needs you')
+    expect((await getJson<Waiting>(runs(mainOrigin, here))).status).toBe('waiting')
+    list([['Choose the library of the importer', 'this server']])
+
+    // The last known decision of a host that goes offline is last, not counted, and has no answer.
+    await askPermission(remoteOrigin, 'Delete the old release folder')
+    await ask(secondOrigin, 'Choose the region of the first rollout')
+    heading('3 decisions need you')
+    writeFileSync(downFile, 'down', 'utf8')
+    heading('2 decisions need you')
+    list([['Choose the library of the importer', 'this server'], ['Choose the region of the first rollout', 'night-owl'], ['Delete the old release folder', 'remote-b']])
+    expect(barCount()).toMatch(/^2/)
+    browser.click(`${row}:has([data-host-id="remote-b"]) [data-action="open-decision"]`)
+    browser.waitForFunction(`document.querySelector('${open} [data-slot="away-decision"]') !== null`)
+    expect(browser.evaluate(`document.querySelectorAll('${open} button, ${open} textarea').length`)).toBe(0)
+    // The long name of the host stays inside the phone.
+    browser.setViewport(390, 844)
+    browser.waitForFunction(`document.querySelector('${open} [data-slot="host-tag"]').getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth`)
+    browser.setViewport(1440, 900)
+
+    rmSync(downFile, { force: true })
+    heading('3 decisions need you')
+    browser.waitForFunction(`document.querySelector('${open} [data-slot="permission-card"][data-state="pending"]') !== null`)
+    expect(browser.count(`${BAR} [data-slot="host-chip"]`)).toBe(0)
   }, 120_000)
 })
