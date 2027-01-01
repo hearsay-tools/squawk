@@ -66,7 +66,7 @@ export function parseSource(file, text) {
   const scopes = new WeakMap();
   function record(node, parent, parents) {
     if (parent) parentOf.set(node, parent);
-    if (node.type === 'Identifier' || (node.type === 'StringLiteral' && ['CallExpression', 'MemberExpression', 'ObjectProperty'].includes(parent?.type))) {
+    if (node.type === 'Identifier' || (node.type === 'StringLiteral' && ['CallExpression', 'MemberExpression', 'OptionalMemberExpression', 'ObjectProperty'].includes(parent?.type))) {
       const key = name(node);
       if (!references.has(key)) references.set(key, []);
       references.get(key).push(node);

@@ -1,4 +1,4 @@
-import { matches, name, parseSource, resolveAlias, same } from './source.mjs';
+import { matches, name, parseSource, property, same } from './source.mjs';
 
 // Order is significant. No exception, tunnel lookup or early dispatch may precede
 // these exits. Ignore denial text but require an unconditional error return.
@@ -149,51 +149,195 @@ export function gatewayPolicy(source) {
 // The GET helper is passed as a default dependency, not called directly. Check
 // every reference as well as each subsequent dispatch via the injected fetcher.
 export const readAdapters = ['features/hosts/runs-index.ts', 'features/hosts/runs-search.ts'];
-const indexTargets = {
-  runReaderLoop: '/api/v1/workspace/events?runs=summary',
-  fetchHostSnapshot: '/api/v1/workspace/runs-index',
-};
-function indexReads(source, calls) {
-  return calls.length === 2 && Object.entries(indexTargets).every(([id, path]) => {
-    const call = calls.find(({ owner }) => owner === id)?.node;
-    return matches(call?.callee, 'this.opts.fetchHost') && call.arguments[1]?.value === path &&
-      matches(resolveAlias(source, call.arguments[0]), 'this.checkAdmissionForRequest(tracked, reader.localPort)');
+
+// A role is allowed only inside a matched tree, not elsewhere in the function.
+// This includes references which never appear as a callee (escape, reassignment,
+// destructuring, .call, .apply). Type signatures are not executable references.
+function closedRoles(source, roles, accepted) {
+  for (const role of roles) {
+    for (const node of source.references.get(role) ?? []) {
+      let p = source.parentOf.get(node);
+      if (['TSPropertySignature', 'TSFunctionType'].includes(p.type)) continue;
+      while (p && !accepted.has(p)) p = source.parentOf.get(p);
+      if (!p && !accepted.has(node)) return false;
+    }
+  }
+  return true;
+}
+
+function imported(source, accepted, id, from) {
+  const link = source.imports.get(id);
+  const specs = new Set(source.references.get(id)?.map(node => source.parentOf.get(node)).filter(p => p.type === 'ImportSpecifier'));
+  if (link?.from !== from || link.imported !== id || link.typeOnly || specs.size !== 1) return false;
+  accepted.add([...specs][0]);
+  return true;
+}
+
+// Compare only the statements carrying admission, defaults, targets and
+// requests. Timer setup and response handling cannot use the tracked values.
+function stage(accepted, statements, expected) {
+  const policy = parseSource('policy.ts', `async function check() { ${expected} }`);
+  if (!same(statements, policy.functions.get('check').body.body)) return false;
+  for (const statement of statements) accepted.add(statement);
+  return true;
+}
+
+function indexOwners(source, accepted) {
+  const methods = ['constructor', 'verifyAdmissionOrDrop', 'checkAdmissionForRequest', 'runReaderLoop', 'fetchHostSnapshot'];
+  const owner = source.parentOf.get(source.functions.get('constructor'));
+  if (source.parentOf.get(owner)?.id?.name !== 'HostRunsIndexManager') return false;
+  for (const id of methods) {
+    const fn = source.functions.get(id);
+    if (source.parentOf.get(fn) !== owner || fn.static || fn.computed) return false;
+    accepted.add(fn.key);
+  }
+  // The same verifier also handles a disconnected reader and a retry. Neither
+  // invocation may become a replacement definition or an escaped reference.
+  const other = source.calls.filter(({ owner, node }) => ['onReaderEndedWhileConnected', 'scheduleRetry'].includes(owner) &&
+    matches(node, 'this.verifyAdmissionOrDrop(tracked)'));
+  if (!same(other.map(call => call.owner), ['onReaderEndedWhileConnected', 'scheduleRetry'])) return false;
+  for (const call of other) accepted.add(call.node);
+  return true;
+}
+
+function indexAdmission(source, accepted) {
+  const verify = source.functions.get('verifyAdmissionOrDrop');
+  const check = source.functions.get('checkAdmissionForRequest');
+  return imported(source, accepted, 'verifySavedHostConnected', './admission.ts') &&
+    same(verify?.params.map(name), ['tracked']) && same(check?.params.map(name), ['tracked', 'expectedPort']) &&
+    stage(accepted, verify.body.body, `
+      const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
+      if (verified.ok) return { status: 'ok', localPort: verified.localPort };
+      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+        this.dropHost(tracked.id);
+        this.emitImmediately(tracked.id, true, true);
+        return { status: 'dropped' };
+      }
+      return { status: verified.reason };
+    `) && stage(accepted, check.body.body, `
+      const checked = this.verifyAdmissionOrDrop(tracked);
+      if (checked.status !== 'ok') return undefined;
+      if (expectedPort !== undefined && checked.localPort !== expectedPort) return undefined;
+      return checked.localPort;
+    `);
+}
+
+function indexDefaults(source, accepted) {
+  const ctor = source.functions.get('constructor');
+  const init = ctor?.body.body[2]?.expression;
+  if (init?.operator !== '=' || !matches(init.left, 'this.opts') || ctor.params[3]?.left?.name !== 'options' || !matches(ctor.params[3].right, '{}')) return false;
+  const field = property(init.right, 'fetchHost');
+  if (!matches(field, 'options.fetchHost ?? forwardToConnectedHost') ||
+    init.right.properties.some(p => p.type !== 'ObjectProperty' || p.computed)) return false;
+  accepted.add(source.parentOf.get(field));
+  // The options object must not be replaced or passed on to another caller.
+  return source.references.get('opts').every(node => {
+    const member = source.parentOf.get(node);
+    if (member.type === 'ClassProperty') return !member.value;
+    const access = source.parentOf.get(member);
+    return member === init.left || (access.type === 'MemberExpression' && access.object === member && !access.computed);
   });
 }
 
-function searchReads(source, calls) {
-  const search = source.calls.filter(({ node }) => name(node.callee) === 'searchSingleHost');
-  const build = parseSource('policy.ts', `function build() {
-    const params = new URLSearchParams();
-    params.set('q', query.q);
-    if (query.limit !== undefined) params.set('limit', String(query.limit));
-    return \`/api/v1/workspace/runs-search?\${params.toString()}\`;
-  }`).functions.get('build');
-  return search.length === 1 && matches(resolveAlias(source, search[0].node.arguments[1]), 'buildSearchUpstreamPath(query)') &&
-    same(source.functions.get('buildSearchUpstreamPath')?.body, build.body) && calls.length === 1 &&
-    calls[0].owner === 'searchSingleHost' && matches(calls[0].node.callee, 'deps.fetchHost') &&
-    matches(calls[0].node.arguments[0], 'tunnelPort') && matches(calls[0].node.arguments[1], 'upstreamPath');
+function indexReads(source, accepted) {
+  const loop = source.functions.get('runReaderLoop');
+  const snapshot = source.functions.get('fetchHostSnapshot');
+  const stream = loop?.body.body[2]?.block?.body;
+  const refresh = snapshot?.body.body;
+  const admit = 'const admittedPort = this.checkAdmissionForRequest(tracked, reader.localPort);';
+  return indexOwners(source, accepted) && indexDefaults(source, accepted) && indexAdmission(source, accepted) &&
+    [loop, snapshot].every(fn => same(fn.params.map(name), ['tracked', 'reader'])) &&
+    stage(accepted, stream?.slice(0, 2), `${admit} if (admittedPort === undefined) return;`) &&
+    stage(accepted, stream?.slice(3, 4), `const res = await this.opts.fetchHost(admittedPort, '/api/v1/workspace/events?runs=summary', {
+      signal: reader.abort.signal, headers: { accept: 'text/event-stream' },
+      readHeadersTimeoutMs: this.opts.streamReadyTimeoutMs > 0 ? this.opts.streamReadyTimeoutMs : undefined,
+    });`) &&
+    stage(accepted, refresh.slice(0, 2), `${admit} if (admittedPort === undefined) return undefined;`) &&
+    stage(accepted, refresh[4]?.block?.body.slice(1, 2), `const res = await this.opts.fetchHost(admittedPort, '/api/v1/workspace/runs-index', {
+      signal: timed.controller.signal, headers: { accept: 'application/json', ...(validator && { 'if-none-match': validator }) },
+      readHeadersTimeoutMs: this.opts.snapshotTimeoutMs,
+    });`) && closedRoles(source, ['admittedPort', 'checkAdmissionForRequest', 'verifyAdmissionOrDrop', 'verifySavedHostConnected'], accepted);
+}
+
+function searchPath(source, accepted) {
+  const build = source.functions.get('buildSearchUpstreamPath');
+  const search = source.functions.get('searchConnectedHosts');
+  if (!build?.id || !search?.id) return false;
+  accepted.add(build.id);
+  return same(build?.params.map(name), ['query']) && same(search?.params.map(name), ['query', 'deps']) &&
+    stage(accepted, build.body.body, `
+      const params = new URLSearchParams();
+      params.set('q', query.q);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      return \`/api/v1/workspace/runs-search?\${params.toString()}\`;
+    `) && stage(accepted, search.body.body.slice(0, 7), `
+      const loaded = readHostsRegistry(deps.home);
+      if (loaded.hosts.length === 0) {
+        return { runs: [], truncated: [], unanswered: [], ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}) };
+      }
+      const upstreamPath = buildSearchUpstreamPath(query);
+      const timeoutMs = deps.timeoutMs ?? HOST_RUNS_SEARCH_TIMEOUT_MS;
+      const maxResponseBytes = deps.maxResponseBytes ?? HOST_RUNS_SEARCH_MAX_RESPONSE_BYTES;
+      const fetchHost = deps.fetchHost ?? forwardToConnectedHost;
+      const settled = await Promise.all(loaded.hosts.map(entry => searchSingleHost(entry, upstreamPath, {
+        supervisorManager: deps.supervisorManager, requestSignal: deps.requestSignal, timeoutMs, maxResponseBytes, fetchHost,
+      })));
+    `);
+}
+
+function searchReads(source, accepted) {
+  const single = source.functions.get('searchSingleHost');
+  if (!single?.id || !same(single.params.map(name), ['entry', 'upstreamPath', 'deps'])) return false;
+  accepted.add(single.id);
+  accepted.add(single.params[1]);
+  const body = single.body.body;
+  return imported(source, accepted, 'resolveConnectedHostTunnel', './admission.ts') && searchPath(source, accepted) &&
+    stage(accepted, body.slice(0, 4), `
+      const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
+      if (!admitted.ok) {
+        return { kind: 'unanswered', entry,
+          unanswered: { hostId: entry.id, label: entry.label, state: admitted.state, reason: 'not-connected' } };
+      }
+      const state = 'connected';
+      const tunnelPort = admitted.localPort;
+    `) && stage(accepted, body.find(s => s.type === 'TryStatement')?.block.body.slice(0, 1), `
+      const res = await deps.fetchHost(tunnelPort, upstreamPath, {
+        signal: combinedController.signal, headers: { accept: 'application/json' }, readHeadersTimeoutMs: deps.timeoutMs,
+      });
+    `) && closedRoles(source, ['buildSearchUpstreamPath', 'searchSingleHost', 'upstreamPath', 'admitted', 'tunnelPort', 'resolveConnectedHostTunnel'], accepted) &&
+    source.references.get('deps').every(node => {
+      const p = source.parentOf.get(node);
+      return p.params?.includes(node) || (p.type === 'MemberExpression' && p.object === node && !p.computed);
+    });
+}
+
+function gatewayDefinition(source, refs) {
+  const fn = source.functions.get('forwardToConnectedHost');
+  if (refs.length !== 1 || refs[0] !== fn?.id || fn.params.length !== 3) return false;
+  const [port, path, options] = fn.params;
+  return port.name === 'localPort' && path.name === 'upstreamPath' && options.left?.name === 'options' && matches(options.right, '{}');
+}
+
+function approvedReads(source) {
+  const helper = 'forwardToConnectedHost';
+  const refs = source.references.get(helper) ?? [];
+  const fetchers = source.references.get('fetchHost') ?? [];
+  if (source.file === 'features/hosts/gateway.ts') return !fetchers.length && gatewayDefinition(source, refs);
+  if (readAdapters.includes(source.file)) {
+    const accepted = new Set();
+    const reads = source.file === readAdapters[0] ? indexReads : searchReads;
+    return imported(source, accepted, helper, './gateway.ts') && reads(source, accepted) &&
+      closedRoles(source, [helper, 'fetchHost'], accepted);
+  }
+  if (refs.length) return false;
+  if (source.file !== 'features/hosts/routes.ts') return !fetchers.length;
+  const field = source.parentOf.get(fetchers[0]);
+  const call = source.parentOf.get(source.parentOf.get(field));
+  return fetchers.length === 1 && matches(call, `searchConnectedHosts(query, {
+    home, supervisorManager, requestSignal: c.req.raw.signal, timeoutMs: hostSearchTimeoutMs, fetchHost: hostSearchFetch,
+  })`);
 }
 
 export function connectedReads(source) {
-  const helper = 'forwardToConnectedHost';
-  const refs = source.references.get(helper) ?? [];
-  const uses = refs.map(node => source.parentOf.get(node)).filter(p => p.type !== 'ImportSpecifier');
-  const calls = source.calls.filter(({ node }) => name(node.callee) === 'fetchHost' || name(resolveAlias(source, node.callee)) === 'fetchHost');
-  if (!readAdapters.includes(source.file)) {
-    if (source.file === 'features/hosts/gateway.ts' && refs.length === 1 && uses[0]?.type === 'FunctionDeclaration' && !calls.length) return [];
-    return refs.length || calls.length ? [`${source.file}: unreviewed gateway helper use`] : [];
-  }
-  return checkAdapter(source, uses, calls);
-}
-
-function checkAdapter(source, uses, calls) {
-  const index = source.file === readAdapters[0];
-  const expected = index ? 'options.fetchHost ?? forwardToConnectedHost' : 'deps.fetchHost ?? forwardToConnectedHost';
-  const imported = source.imports.get('forwardToConnectedHost');
-  const placement = source.parentOf.get(uses[0]);
-  const field = index ? placement?.key : placement?.id;
-  if (field?.name !== 'fetchHost' || imported?.from !== './gateway.ts' || imported.imported !== 'forwardToConnectedHost' || uses.length !== 1 || !matches(uses[0], expected) ||
-    !(index ? indexReads(source, calls) : searchReads(source, calls))) return [`${source.file}: gateway read dispatch changed`];
-  return [];
+  return approvedReads(source) ? [] : [`${source.file}: unreviewed gateway read dispatch`];
 }

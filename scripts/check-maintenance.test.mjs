@@ -132,6 +132,42 @@ test('only the two connected read adapters can use the GET helper, with three re
   }
 });
 
+test('connected reads reject every additional fetcher role and any change between admission and dispatch', () => {
+  function reject(adapter, variants) {
+    const file = `features/hosts/runs-${adapter}.ts`;
+    const text = production(file);
+    for (const [before, after] of variants) {
+      const changed = text.replace(before, after);
+      assert.ok(changed !== text, before);
+      assert.match(connectedReads(source(changed, file)).join(), /gateway/, after);
+    }
+  }
+  const dispatch = 'const res = await this.opts.fetchHost';
+  reject('index', [
+    ...['this.opts.fetchHost.call(this.opts, admittedPort, path, {})', 'this.opts.fetchHost.apply(this.opts, args)',
+      'register(this.opts.fetchHost)', 'const fetch = this.opts["fetchHost"]', 'const alias = this.opts; alias[key]()',
+      'this.opts = other', 'admittedPort = 123'].map(extra => [dispatch, `${extra}; ${dispatch}`]),
+    ['if (admittedPort === undefined) return;', 'if (false) return;'],
+    ['if (admittedPort === undefined) return undefined;', 'if (admittedPort !== undefined) return undefined;'],
+    ['checked.localPort !== expectedPort', 'false'], ['if (verified.ok)', 'if (true)'],
+    ['this.checkAdmissionForRequest(tracked, reader.localPort)', 'reader.localPort'],
+    ['options.fetchHost ?? forwardToConnectedHost', 'forwardToConnectedHost'],
+    ['this.home = home;', 'this.verifyAdmissionOrDrop = other; this.home = home;'],
+  ]);
+  const fetch = 'const res = await deps.fetchHost';
+  reject('search', [
+    ...['upstreamPath = "/api/v1/plugins/installed"', 'tunnelPort = 42', 'deps.fetchHost.apply(deps, args)',
+      'const copy = deps.fetchHost', 'deps = other', 'const unknown = deps[key]'].map(extra => [fetch, `${extra}; ${fetch}`]),
+    ['if (!admitted.ok)', 'if (admitted.ok)'], ['tunnelPort = admitted.localPort', 'tunnelPort = entry.port'],
+    ['resolveConnectedHostTunnel(entry, deps.supervisorManager)', 'cached(entry)'],
+    ['searchSingleHost(entry, upstreamPath,', 'searchSingleHost(entry, other,'],
+    ['upstreamPath: string,\n  deps:', 'path: string,\n  deps:'],
+    ['const settled =', 'use(searchSingleHost); const settled ='],
+    ['const admitted =', 'const resolveConnectedHostTunnel = other; const admitted ='],
+    ['const settled =', 'const settled = await other(); const unused ='],
+  ]);
+});
+
 test('task and writer sites are independent and count extra calls in a known file', () => {
   const sites = code => admissionSites(source(`function startRun() { ${code} }`, 'workflows/run/run-control.ts'));
   const start = 'this.context.store.createRun(input);';
