@@ -3,8 +3,8 @@ name: Release candidate tests
 # Tests a version already on the registry, installed as a user installs it: clean install,
 # boot and cockpit smoke, upgrade from the current `latest` with existing state, on three
 # operating systems at the Node floor and the current LTS. The browser specs run shuffled on
-# the candidate's source commit: the published bundle has no e2e mode. The newest released
-# Webhooks plugin runs its own tests on the candidate. Release calls this workflow for
+# the candidate's source commit: the published bundle has no e2e mode. The newest release of
+# each plugin in .github/plugin-checks.json runs its own tests on the candidate. Release calls this workflow for
 # each release candidate; Nightly calls it as the rehearsal (docs/publishing.md).
 # The test tooling comes from the calling workflow's commit, so a rollback to an older
 # commit is tested by the current smoke script.
@@ -28,6 +28,11 @@ on:
         description: Full source commit SHA of the candidate, for the browser specs
         required: true
         type: string
+      rollback:
+        description: The candidate is a rollback, which does not wait for a plugin that uses unstable entries
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -154,14 +159,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The plugin and its tests come from npm and from a public repository, so this job needs no secret.
+  plugins:
+    name: List the released plugins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - name: Check out test tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/plugin-checks.json
+            scripts/plugin-list.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: List the released plugins
+        id: list
+        env:
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          args=(--released)
+          if [ "$ROLLBACK" = true ]; then args+=(--rollback); fi
+          names="$(node scripts/plugin-list.mjs "${args[@]}")"
+          echo "names=$names" | tee -a "$GITHUB_OUTPUT"
+
+  # The plugins and their tests come from npm and from public repositories, so this job needs no secret.
   plugin:
-    name: Newest Webhooks plugin
+    name: Newest plugin release (${{ matrix.plugin }})
+    needs: plugins
+    # GitHub refuses an empty matrix. The list of a maintenance branch can have no released plugin.
+    if: needs.plugins.outputs.names != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.plugins.outputs.names) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     # The limits in the scripts end first and say what to do: 5 min for the Node download, 29 min
-    # for the candidate (see `install`) and 28 min for the plugin (scripts/release-plugin-compat.mjs).
+    # for the candidate (see `install`) and 34 min for the plugin (scripts/release-plugin-compat.mjs).
     timeout-minutes: 70
     steps:
       - name: Check out test tooling
@@ -180,21 +220,26 @@ jobs:
           node-version-file: .node-version
           token: ''
 
-      - name: Test the newest Webhooks plugin
+      - name: Test the newest release of the plugin
         env:
           PACKAGE: ${{ inputs.package }}
           VERSION: ${{ inputs.version }}
-        run: node scripts/release-plugin-compat.mjs --package "$PACKAGE" --version "$VERSION"
+          PLUGIN: ${{ matrix.plugin }}
+        run: node scripts/release-plugin-compat.mjs --package "$PACKAGE" --version "$VERSION" --plugin "$PLUGIN"
 
   result:
     name: Release candidate result
-    needs: [install, browser, plugin]
+    needs: [install, browser, plugins, plugin]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every candidate test
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.install.result }} ${{ needs.browser.result }} ${{ needs.plugins.result }}
+          PLUGINS: ${{ needs.plugins.outputs.names }}
+          PLUGIN_RESULT: ${{ needs.plugin.result }}
         run: |
           for result in $RESULTS; do test "$result" = success; done
+          # Only an empty list explains a skipped plugin job.
+          if [ "$PLUGINS" != '[]' ]; then test "$PLUGIN_RESULT" = success; fi
