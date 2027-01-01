@@ -28,6 +28,24 @@ function write(action: Action, form: FormData) {
   return updateMainHost(action.host.id, action.host.revision, patch.data)
 }
 
+// The caller canceled pre-settlement reads. A later write or host event can
+// cancel ours too. TanStack may resolve that cancellation with cached data,
+// so only a new result (including a read error) counts for an active query.
+async function readBack(client: QueryClient, queryKey: readonly unknown[]) {
+  const filter = { queryKey, exact: true }
+  const cache = client.getQueryCache()
+  const query = cache.find(filter)
+  if (!query) return
+  const before = query.state
+  await client.invalidateQueries(filter, { cancelRefetch: false })
+  while (cache.find(filter) === query && query.isActive() && query.state.fetchStatus !== 'paused'
+    && query.state.dataUpdateCount === before.dataUpdateCount
+    && query.state.errorUpdateCount === before.errorUpdateCount) {
+    // Join the replacement without canceling another submission's readback.
+    await client.refetchQueries(filter, { cancelRefetch: false })
+  }
+}
+
 async function refreshConnections(client: QueryClient) {
   // Even if the response was lost, read back before another submission. Cancel
   // pre-write requests, including initial reads with no cached data yet.
@@ -40,7 +58,7 @@ async function refreshConnections(client: QueryClient) {
       return
     }
     void client.invalidateQueries({ queryKey, exact: true })
-    await client.invalidateQueries({ queryKey: [...queryKey, 'manage'] })
+    await readBack(client, [...queryKey, 'manage'])
   }))
 }
 

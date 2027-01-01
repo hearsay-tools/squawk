@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setApiTransport } from '@/api/transport'
+import { mainQueryKeys } from '@/api/hosts'
 import * as api from '@/api/client-hosts'
 import { HostsRoute } from './hosts'
 import { useCapacity } from './host-capacity'
@@ -176,4 +177,37 @@ it('does not attach a late retry failure to a replacement with the same ID', asy
   await waitFor(() => expect(screen.getByText<HTMLButtonElement>('Try again').disabled).toBe(false))
   expect(screen.queryByText('Old connection failed')).toBeNull()
   expect(retry).toHaveBeenCalledTimes(1)
+})
+
+it('keeps a lost add locked until the overlapping retry finishes the replacement readback', async () => {
+  let finishRetry!: () => void
+  const retry = vi.spyOn(api, 'retryMainHost').mockImplementation(() => new Promise((_, reject) => {
+    finishRetry = () => reject(new Error('Still paused'))
+  }))
+  const add = vi.spyOn(api, 'addMainHost').mockRejectedValue(new Error('Lost response'))
+  const { list, queryClient } = show(true)
+  fireEvent.click(await screen.findByText('Try again'))
+  await waitFor(() => expect(retry).toHaveBeenCalledOnce())
+  fireEvent.click(screen.getByText('Add a host'))
+  const input = screen.getByLabelText<HTMLInputElement>('SSH alias')
+  fireEvent.change(input, { target: { value: 'custom' } })
+  const reads: (() => void)[] = []
+  list.mockImplementation(() => new Promise(resolve => {
+    reads.push(() => resolve({ hosts: [host], sshSuggestions: [] }))
+  }))
+  const stale = queryClient.invalidateQueries({ queryKey: [...mainQueryKeys.hosts, 'manage'] })
+  expect(reads).toHaveLength(1)
+  fireEvent.submit(input.form!)
+  await waitFor(() => expect(reads).toHaveLength(2))
+  await stale
+  expect(list.mock.calls[1]?.[0]?.signal?.aborted).toBe(true)
+  await act(async () => finishRetry())
+  await waitFor(() => expect(reads).toHaveLength(3))
+  expect(list.mock.calls[2]?.[0]?.signal?.aborted).toBe(true)
+  await act(async () => { reads[0]!(); reads[1]!() })
+  await act(async () => { fireEvent.submit(input.form!) })
+  expect(add).toHaveBeenCalledOnce()
+  await act(async () => reads[2]!())
+  await screen.findByText(/Lost response/)
+  expect(screen.getByText<HTMLButtonElement>('Add host').disabled).toBe(false)
 })
