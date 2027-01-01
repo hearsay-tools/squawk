@@ -252,7 +252,6 @@ function callers(files) {
   return backups?.length === 1 && backups[0].properties.every(p => p.type === 'ObjectProperty' && !p.computed) &&
     linked(files.get('home/store.ts'), './reset-detection.ts', 'reconcileRemoval') &&
     linked(files.get('home/store.ts'), './version-log.ts', 'readBytes') &&
-    linked(backup, '../core/maintenance-packages.ts', 'restoreWithPackagePermit') &&
     linked(backup, './backups.ts', 'restoreRequest', 'isBackupFile', 'restoreLimit') &&
     linked(backup, '../home/legacy-recovery.ts', 'resolveLegacyRecovery') &&
     linked(files.get('server/home-recovery-routes.ts'), '../home/recovery.ts', 'restoreHomeRecovery') &&
@@ -261,6 +260,7 @@ function callers(files) {
       return (await import('./workspace/backup-cli.ts')).runBackupCommand(argv, env, selected);
     }`) && linked(backup, '../core/product-env.ts', 'inTaskContext') && linked(backup, '../home/store.ts', 'HomeStore') &&
     linked(backup, '../home/file-location.ts', 'homeFileLocation') &&
+    linked(backup, '../core/maintenance-packages.ts', 'restoreWithPackagePermit') &&
     linked(migration, '../workspace/backup-cli.ts', 'checkPluginRecovery', 'restorePinnedRecovery') &&
     linked(files.get('home/recovery.ts'), '../workspace/backup-cli.ts', 'restorePinnedRecovery');
 }
