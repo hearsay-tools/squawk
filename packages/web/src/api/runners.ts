@@ -22,10 +22,10 @@ export const runnersQueryKey = ['workspace', 'runners'] as const
 export async function getRunners(opts?: ReadOptions): Promise<RunnersResponse> {
   const registry = await unwrapValidated(await clientForHost(opts?.hostId).api.v1.runners.$get({}, init(opts)), '/runners', runnersResponseSchema)
   // Ask the browser's path parser once per registration, not once per task row.
-  if (typeof CSS !== 'undefined' && CSS.supports?.('d', 'path("M0 0Z")')) {
-    for (const entry of registry.runners) {
-      if (entry.logo && !CSS.supports('d', `path("${entry.logo.path.replace(/\s+/g, ' ')}")`)) delete entry.logo
-    }
+  const canValidate = typeof CSS !== 'undefined' && CSS.supports?.('d', 'path("M0 0Z")')
+  for (const entry of registry.runners) {
+    if (!entry.logo) continue
+    if (!canValidate || !CSS.supports('d', `path("${entry.logo.path.replace(/\s+/g, ' ')}")`)) delete entry.logo
   }
   return registry
 }
