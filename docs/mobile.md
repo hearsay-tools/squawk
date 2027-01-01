@@ -44,6 +44,10 @@ with those of the main server. The projects that need you are first and open Tow
 with unread results are next and open Hangar. The counts of other projects are
 beside the name: tasks that need you, failed results and finished results.
 
+Tap **Manage hosts** in the switch or **Ground → Hosts** to return to the main server.
+Each host has a row. With settings administration, compare CPU and memory side by side,
+add a host or use the actions under its details. **Remove** forgets the connection only.
+
 The tab bar has the pages of your tasks, with one count at most on each tab:
 
 | Tab | Page | Count |

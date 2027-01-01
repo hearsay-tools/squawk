@@ -57,6 +57,29 @@ The main server installs its own Squawk version over SSH, opens a loopback tunne
 and forwards API calls through its gateway; the browser stays on one origin and opens remote
 projects under `/h/<hostId>/…`.
 
+Open **Ground → Hosts**, **Manage hosts** in the project switch, or the host chip in the
+bar. Each opens `/hosts` on the main server. **This server** counts as online. The other
+rows are its saved connections, not the hosts those servers know about.
+
+**Plugin authors:** Squawk now reserves `/hosts` and all paths below it. If a plugin
+screen uses `/hosts` or `/hosts/…`, move the screen and its child paths to another
+first segment, such as `/hosts-extra`. Update links to those screens.
+
+With settings administration on the main server, use **Add a host** to type an SSH alias
+or choose one from that server’s SSH config. **Edit** keeps the ID. Clear the port to let
+Squawk detect it. **Try again** respects the connection cooldown and does not resume a
+paused server. **Remove** forgets the connection, even offline. It leaves the remote
+server, tasks and data alone. If a save loses its response, check the list before trying again.
+
+The page shows administrators the In flight count, projects and CPU and memory use.
+**Unknown** is not zero. **Container** marks a reading relative to a container limit.
+The page requests readings every three seconds while visible and marks them stale at six
+seconds. Sampling stops after ten seconds without a request. It does not enable or affect
+load-aware scheduling. Like `/api/v1/workspace/resources`, the read-only
+`/api/v1/workspace/capacity` endpoint is available to cockpit users. It returns aggregate
+percentages or measurement states, scope and sample age only. Without settings
+administration the Hosts page shows names and states only and does not request readings.
+
 In **New task** on this server, search projects by project or host name. Copies with the
 same Git remote share a row. If this server has a copy, select the project here and use
 **Run on** to choose another host. Otherwise the row names the host. If several connected
