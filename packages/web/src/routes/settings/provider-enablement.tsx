@@ -111,7 +111,7 @@ export function ProviderSwitch({ entry, controls }: {
 }) {
   const cue = useSavedCue()
   const row = providerStatusFor(controls.status.data, entry.id)
-  if (!row) return null
+  if (row?.enabled === undefined) return null
   return (
     <label className="inline-flex min-h-tap items-center gap-2 text-[13px]">
       <SavedCue saved={cue.saved} />
