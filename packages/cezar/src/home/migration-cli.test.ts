@@ -152,3 +152,15 @@ it('keeps migration error text literal while formatting the invoked command pref
     expect(output).not.toHaveBeenCalled();
   } finally { process.argv = argv; }
 });
+
+it('only lets the host restore legacy plugin trust and never accepts an outside write', async () => {
+  const { legacy, target, env } = migrationFixture();
+  Home.seed(legacy, legacy.pluginsManifest, { plugins: {} });
+  rawJson(legacy.pluginsManifest, { outside: true });
+  const args = ['--resolve-legacy', 'plugins.json'];
+  expect(await runMigrationCommand([...args, 'accept'], env, target, legacy)).toBe(1);
+  expect(await runMigrationCommand([...args, 'restore'], { ...env, HSQ_TASK_ID: 'task' }, target, legacy)).toBe(1);
+  expect(JSON.parse(readFileSync(legacy.pluginsManifest, 'utf8'))).toEqual({ outside: true });
+  expect(await runMigrationCommand([...args, 'restore'], env, target, legacy)).toBe(0);
+  expect(JSON.parse(readFileSync(legacy.pluginsManifest, 'utf8'))).toEqual({ plugins: {} });
+});

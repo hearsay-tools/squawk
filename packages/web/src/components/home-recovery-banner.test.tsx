@@ -167,3 +167,13 @@ it('offers only Ignore when a legacy file cannot be imported', () => {
   expect(actions.accept.mutate).toHaveBeenCalledWith({ file: 'config.json', detectedAt: '2026-11-07T09:00:00.000Z' })
   expect(actions.import.mutate).not.toHaveBeenCalled()
 })
+
+it.each(['reset', 'outside-write', 'legacy-change'] as const)('shows only host commands for plugins.json (%s)', reason => {
+  state([file('plugins.json', reason), file('config.json')])
+  render(<HomeRecoveryBanner />)
+  const [plugins, config] = screen.getAllByRole('status')
+  expect(within(plugins!).queryAllByRole('button')).toHaveLength(0)
+  expect(plugins!.textContent).not.toMatch(/accept/i)
+  expect(plugins!.textContent).toContain(`${productCommand()} backup ${reason === 'legacy-change' ? 'import' : 'restore'} plugins.json`)
+  expect(within(config!).getByRole('button', { name: 'Restore' })).toBeTruthy()
+})

@@ -1,3 +1,4 @@
+import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { readFileSync } from 'node:fs';
 import { homeFileLocation } from '../home/file-location.ts';
@@ -103,8 +104,16 @@ function warnDroppedEntries(raw: object, key: 'projects' | 'accounts', kept: num
   }
 }
 
+export function checkPluginRecovery(file: string | undefined, action: BackupCommand | 'accept', env: NodeJS.ProcessEnv): void {
+  if (file !== 'plugins.json') return;
+  if (action === 'accept') throw new Error('Cannot accept outside changes to plugins.json. Restore the previous version instead.');
+  if ((action === 'restore' || action === 'import') && inTaskContext(env)) {
+    throw new Error(`Cannot ${action} plugins.json inside a Squawk task (HSQ_TASK_ID is set). Run this command on the host outside a task.`);
+  }
+}
+
 /** `contained` marks a legacy home listed before migration: the list reads nothing outside it. */
-export async function runBackupCommand(argv: string[], _env: NodeJS.ProcessEnv, home: Home, { contained = false } = {}): Promise<number> {
+export async function runBackupCommand(argv: string[], env: NodeJS.ProcessEnv, home: Home, { contained = false } = {}): Promise<number> {
   try {
     const args = parseBackupArgs(argv);
     const { values, positionals } = args;
@@ -112,6 +121,7 @@ export async function runBackupCommand(argv: string[], _env: NodeJS.ProcessEnv, 
     const [command, file] = positionals;
     if (!isBackupCommand(command)) throw new Error(BACKUP_HELP);
     if (file !== undefined && !isBackupFile(file)) throw new Error('File must be a supported home-relative HomeStore file');
+    checkPluginRecovery(file, command, env);
     if (resolveLegacyCommand(command, file, positionals.length === 2 && values.at === undefined, home)) return 0;
     if (command === 'list' && positionals.length <= 2 && values.at === undefined) {
       console.log(JSON.stringify(listBackups(file as BackupFile | undefined, home, { contained }), null, 2));

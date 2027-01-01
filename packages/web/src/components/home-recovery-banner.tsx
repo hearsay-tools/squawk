@@ -4,7 +4,8 @@ import { useAcceptHomeRecovery, useHomeRecovery, useImportHomeRecovery, useResto
 import { Button } from '@/components/ui/button'
 import { useHealth } from '@/api/queries'
 
-function recoveryMessage(file: HomeRecoveryFile): string {
+function recoveryMessage(file: HomeRecoveryFile) {
+  if (file.file === 'plugins.json') return <PluginRecovery file={file} />
   if (file.reason === 'legacy-change') return file.canImport
     ? `${file.file} changed in the old home. Import keeps live-only changes. Old-home changes win when both homes changed the same key or entry.`
     : `${file.file} changed in the old home. Import is unavailable. Ignore keeps the live file and skips these old-home changes.`
@@ -12,6 +13,19 @@ function recoveryMessage(file: HomeRecoveryFile): string {
   return file.file === 'config.json'
     ? 'The project registry was reset. Restore the previous projects?'
     : 'The account list was reset. Restore the previous accounts?'
+}
+
+function PluginRecovery({ file }: { file: HomeRecoveryFile }) {
+  const command = productCommand()
+  if (file.reason === 'legacy-change') return <>
+    plugins.json changed in the old home. On the host outside a task, run{' '}
+    {file.canImport && <><code>{command} backup import plugins.json</code> to merge changes or </>}
+    <code>{command} backup ignore plugins.json</code> to keep the live file.
+  </>
+  return <>
+    {file.reason === 'outside-write' ? 'plugins.json changed outside Squawk.' : 'Squawk reset plugins.json.'}{' '}
+    On the host outside a task, run <code>{command} backup restore plugins.json</code>.
+  </>
 }
 
 function HomeRecoveryRow({ file, editable }: { file: HomeRecoveryFile; editable: boolean | undefined }) {
@@ -58,7 +72,7 @@ export function HomeRecoveryBanner() {
   return (
     <div data-slot="home-recovery-state" data-state={recovery.isSuccess ? 'ready' : recovery.isError ? 'error' : 'pending'}>
       {recovery.data?.files.map(file => <HomeRecoveryRow key={file.file} file={file}
-        editable={file.file.startsWith('remote-settings/') ? false : editable} />)}
+        editable={file.file === 'plugins.json' ? undefined : file.file.startsWith('remote-settings/') ? false : editable} />)}
     </div>
   )
 }

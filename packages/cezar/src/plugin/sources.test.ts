@@ -155,6 +155,8 @@ describe('parsePluginSource', () => {
     });
 
   it.each([
+    ['backslash in password', 'https://alice:pa\\ss@example.invalid/org/repo.git', ['alice', 'pa\\ss']],
+    ['question mark in password', 'https://alice:pa?ss@example.invalid/org/repo.git', ['alice', 'pa?ss']],
     ['https user and password', 'https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],
     ['git+https user and password', 'git+https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],
     ['https token as username', 'https://tok_987654@example.invalid/org/repo.git', ['tok_987654']],
@@ -187,6 +189,12 @@ describe('parsePluginSource', () => {
     expect(message).toMatch(/user name or password/i);
     expect(message).not.toContain(url);
     for (const secret of forbidden) expect(message).not.toContain(secret);
+  });
+
+  it.each(['other://', 'file://', 'pkg@https://', '-'])('does not echo credentials in invalid sources starting with %s', prefix => {
+    const parse = () => parsePluginSource(`${prefix}alice:private@example.invalid/repo`, '/work');
+    expect(parse).toThrow(PluginSourceError);
+    expect(parse).not.toThrow(/alice|private/);
   });
 
   it('turns a recorded source back into the request update fetches', () => {
@@ -410,8 +418,7 @@ describe('stagePluginSource: prebuilt git', () => {
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', ...extra,
   });
 
-  it('refuses a recorded git URL with credentials before running git and without printing them', async () => {
-    const secret = 's3cr3t-update-pass';
+  it.each(['s3cr3t-update-pass', 'pa\\ss', 'pa?ss'])('refuses a recorded git password %s before running git on update', async secret => {
     const url = `https://alice:${secret}@example.invalid/org/repo.git`;
     const error = await stagePluginSource({ kind: 'git', url }, newStage(), { run: noCommand, env: {} }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PluginSourceError);

@@ -6,7 +6,7 @@ import { resolveHome } from './resolve.ts';
 import { planLegacyMigration } from './migration-plan.ts';
 import { HomeStore } from './store.ts';
 import { homeFileLocation } from './file-location.ts';
-import { restorePinnedRecovery } from '../workspace/backup-cli.ts';
+import { checkPluginRecovery, restorePinnedRecovery } from '../workspace/backup-cli.ts';
 
 export const MIGRATION_CLI = 'npx -p @hearsay-tools/squawk@0.19.0 hsq';
 export const LEGACY_RECOVERY_COMMAND = `${MIGRATION_CLI} migrate --resolve-legacy <file> restore|accept`;
@@ -14,7 +14,7 @@ const HELP = `Usage: hsq migrate [--dry-run]
        ${LEGACY_RECOVERY_COMMAND}
 Inspect or migrate the legacy home into the split layout.
 Resolve a legacy recovery incident before migration: restore its pinned version,
-or accept its current bytes. Use a supported home-relative file, such as config.json.
+or accept its current bytes (except plugins.json, which requires restore). Use a supported home-relative file, such as config.json.
 Recovery does not migrate the home. Run hsq migrate again after recovery.
 --resolve-legacy cannot be combined with --dry-run.`;
 
@@ -37,6 +37,7 @@ export async function runMigrationCommand(install: ManagedInstall, argv: string[
     if (values.help) { console.log(HELP); return 0; }
     const file = values['resolve-legacy'];
     const action = recoveryAction(file, positionals, values['dry-run']);
+    if (action) checkPluginRecovery(file, action, env);
     target ??= resolveHome({ purpose: 'cli', env, layout: 'split' });
     legacy ??= (await import('./migration-boot.ts')).migrationSource(target, env);
     if (file !== undefined && action) {

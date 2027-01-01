@@ -135,6 +135,24 @@ const installedReport = (home: Home): PluginLoadReport => ({
 });
 
 describe('hsq plugins: installed plugins', () => {
+  it('removes stored credentials from text and JSON for loaded and failed plugins', async () => {
+    const home = Home.sandbox(storeRoot());
+    const entry = (id: string, password: string) => installedEntry(id, { kind: 'git', url: `https://alice:${password}@example.invalid/${id}`, commit: COMMIT });
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: { gitty: entry('gitty', 'pa?ss'), tampered: entry('tampered', 'pa\\ss') } });
+    const before = readFileSync(home.pluginsManifest);
+    currentReport = installedReport(home);
+    const { runPluginsCommand } = await import('./cli.ts');
+    for (const args of [[], ['--json']]) {
+      const io = out();
+      expect(await runPluginsCommand(args, {}, io, { home: () => home })).toBe(0);
+      const output = io.log.mock.calls.flat().join('\n');
+      expect(output).not.toContain('alice');
+      expect(output).toContain('https://example.invalid/gitty');
+      expect(output).toContain('https://example.invalid/tampered');
+    }
+    expect(readFileSync(home.pluginsManifest)).toEqual(before);
+  });
+
   it('attaches plugins.json details only to the release that loaded, not to a newer release an update committed later', async () => {
     const home = installedHome();
     const { listPlugins } = await import('./cli.ts');
