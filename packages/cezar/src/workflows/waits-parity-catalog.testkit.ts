@@ -46,10 +46,10 @@ export const waitFamilyFile = (runner: string, part: WaitParityPart, family: Row
  * part (hearsay-tools/cezarion#2991, `docs/adr/0063-one-scenario-runner.md`). Its parts fold into
  * the groups below, one file each: fewer per-file setups, while each file stays well under CI's
  * per-file cap (`FILE_DURATION_LIMIT_MS` in `.github/scripts/vitest-file-duration.mjs`, 60 s with
- * coverage on; about 30 s with coverage and 13 s locally at most per group). Every part is in one
- * group, or splits by row family (`ROW_FAMILIES`) across groups: `entries` and `closed`.
- * `registration` holds U1 alone, the slowest row, so it keeps a small group. The guard computes the
- * folded runners from the class table and their files from these groups.
+ * coverage on). Every part is in one group, or splits by row family (`ROW_FAMILIES`) across groups,
+ * as `entries` does. Most rows start real native sessions, so a group's time grows with its rows:
+ * `deliveries` and `workers` in one group reached the cap. The guard computes the folded runners
+ * from the class table and their files from these groups.
  */
 /** The registered runners that fold their wait lists, beyond the shared ones. Read at call time: the roster is the registry's. */
 export const foldedWaitRunners = (): readonly string[] => registeredRunners().map(({ id }) => id).filter(runner => !SHARED_RUNNERS.includes(runner));
@@ -59,7 +59,8 @@ type WaitFoldGroup = {
 };
 export const WAIT_FOLDS = {
   base: { parts: ['registration', 'input', 'asks', 'done', 'answers', 'process', 'deadlines'] },
-  workers: { parts: ['delivery', 'mixed', 'recovery', 'conversations', 'refusal', 'completion', 'completion-replies', 'closed'] },
+  deliveries: { parts: ['delivery', 'refusal', 'completion', 'completion-replies'] },
+  workers: { parts: ['mixed', 'recovery', 'conversations', 'closed'] },
   'entries-refusals': { families: { entries: ['refusals', 'no-wait'] } },
   'entries-nudges': { families: { entries: ['completion', 'timer'] } },
 } as const satisfies Record<string, WaitFoldGroup>;
