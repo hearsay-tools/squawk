@@ -2791,7 +2791,7 @@ it('delivers a secondary-project structured ASK waiting transition to browser no
   client.setQueryData(workspaceQueryKeys.uiState, { notifications: { enabled: true } })
   const live = runRecord('structured-ask')
   client.setQueryData(['secondary', 'runs', 'list'], [live])
-  render(<RunNotifications />, { wrapper })
+  render(<MemoryRouter><RunNotifications /></MemoryRouter>, { wrapper })
   const { source } = mount()
   setVisibility('hidden')
 

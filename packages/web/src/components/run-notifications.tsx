@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type Query } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
 import { useWorkspaceUiState } from '@/api/queries'
@@ -11,6 +11,7 @@ import {
   shouldNotify,
   describeRunNotification,
 } from '@/lib/notifications'
+import { scopeTo, useIsOpen, useNavigate } from '@/lib/project-router'
 
 /**
  * The notification trigger (R6 Step 1.7, spec §"Cross-cutting"): browser `Notification` when a
@@ -28,7 +29,11 @@ import {
  * the toggle on later, or refocusing the tab, never replays transitions that already happened:
  * the gate decides whether a transition becomes a notification, never whether it was observed.
  *
- * Renders nothing. Mounted once in app.tsx, beside the providers, for the app's whole life.
+ * A click on the notification opens the task as a link to it does, through the app's router, in the
+ * project whose run list reported the transition.
+ *
+ * Renders nothing. Mounted once in app.tsx, below the router and outside the routes, for the app's
+ * whole life.
  */
 export function RunNotifications() {
   const queryClient = useQueryClient()
@@ -43,6 +48,16 @@ export function RunNotifications() {
   // cache subscription and lose the status map — the whole "never replay" guarantee.
   const enabledRef = useRef(enabled)
   enabledRef.current = enabled
+
+  // A ref for the same reason: both hooks change with every navigation.
+  const navigate = useNavigate()
+  const isOpen = useIsOpen()
+  const openTaskRef = useRef<(projectId: string, runId: string) => void>(() => {})
+  openTaskRef.current = (projectId, runId) => {
+    const task = scopeTo(projectId, `/tasks/${encodeURIComponent(runId)}`) as string
+    // Like a link, the page that is open already gets no second history entry.
+    void navigate(task, { replace: isOpen(task) })
+  }
 
   useEffect(() => {
     const cache = queryClient.getQueryCache()
@@ -66,7 +81,7 @@ export function RunNotifications() {
         }
       }
     }
-    const observe = (hash: string, runs: readonly RunSummary[], seed = false, fetchedAt = Infinity): void => {
+    const observe = ({ queryHash: hash, queryKey }: Query, runs: readonly RunSummary[], seed = false, fetchedAt = Infinity): void => {
       const previous = lists.get(hash)
       const { statuses } = diffRunTransitions(new Map(), runs)
       // Compare within each alias first: a token tick on an old alias must not rewind the
@@ -108,13 +123,14 @@ export function RunNotifications() {
         permission: notificationSupport(),
       }
       if (!shouldNotify(gate)) return
-      for (const run of entering) fireRunNotification(run)
+      const projectId = queryKey[0] as string
+      for (const run of entering) fireRunNotification(run, () => openTaskRef.current(projectId, run.id))
     }
 
     // Seed every project already loaded, silently, including aliases with different snapshots.
     for (const query of cache.getAll().sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)) {
       if (isRunList(query.queryKey) && Array.isArray(query.state.data)) {
-        observe(query.queryHash, query.state.data as RunSummary[], true)
+        observe(query, query.state.data as RunSummary[], true)
       }
     }
 
@@ -129,7 +145,7 @@ export function RunNotifications() {
         if (event.action.type === 'success' && Array.isArray(event.query.state.data)) {
           // A fetch already in flight at mount predates every baseline observed here.
           const fetchedAt = event.action.manual ? Infinity : (fetches.get(event.query.queryHash) ?? 0)
-          observe(event.query.queryHash, event.query.state.data as RunSummary[], false, fetchedAt)
+          observe(event.query, event.query.state.data as RunSummary[], false, fetchedAt)
           if (!event.action.manual) fetches.delete(event.query.queryHash)
         }
       }
@@ -143,12 +159,17 @@ export function RunNotifications() {
  *  modes are real — no constructor at all (tests, old WebViews), and a constructor that THROWS
  *  on page-context construction (Chrome on Android insists on a ServiceWorker). A notification
  *  is a courtesy; it must never take the message loop down with it. */
-function fireRunNotification(run: RunSummary): void {
+function fireRunNotification(run: RunSummary, openTask: () => void): void {
   const N = globalThis.Notification
   if (typeof N !== 'function') return
   const content = describeRunNotification(run)
   try {
-    new N(content.title, { body: content.body, tag: content.tag })
+    const notification = new N(content.title, { body: content.body, tag: content.tag })
+    notification.onclick = () => {
+      window.focus()
+      notification.close()
+      openTask()
+    }
   } catch {
     // Degrade silently — the dot in the quick-list still tells the truth.
   }
