@@ -41,3 +41,14 @@ it('keeps its own dismissed state, apart from the webhooks notice', () => {
   open({ projects: 2 })
   expect(banner()).not.toBeNull()
 })
+
+it('shows the update command after the install notice was dismissed, with and without a reload', () => {
+  const view = open({ projects: 1 })
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss the OMP notice' }))
+  expect(banner()).toBeNull()
+  state.health = { savedOmp: { projects: 1, updatePlugin: 'omp' } }
+  view.rerender(<SavedOmpBanner />)
+  expect(banner()?.textContent).toContain('hsq plugins update omp')
+  open({ projects: 1, updatePlugin: 'omp' })
+  expect(banner()?.textContent).toContain('hsq plugins update omp')
+})
