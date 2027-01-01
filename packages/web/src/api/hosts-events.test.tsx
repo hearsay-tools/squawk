@@ -5,7 +5,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects, useMainHostsRunsSearch } from './hosts'
+import { HOSTS_REFRESH_MS, mainQueryKeys, useHostManagement, useHostsRunsIndex, useMainHosts, useMainHostsProjects, useMainHostsRunsSearch } from './hosts'
 import { resetLiveSession } from './live-coordinator'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
@@ -30,6 +30,47 @@ beforeEach(() => {
 afterEach(() => { cleanup(); resetHostContextForTests(); resetLiveSession(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('hosts-changed routing, prefix isolation, and zero-host request log', () => {
+  it('replaces obsolete Hosts page reads on changes and does not start them off page', async () => {
+    const source = new EventTarget() as unknown as LiveWorkspaceSource
+    const sync = hostsRunsIndexSync(client)
+    attachHostWorkspaceListeners(source, client, sync)
+    const change = (stateChanged: boolean) => emitHostEvent(source, 'hosts-changed', {
+      hostIds: ['h1'], stateChanged, indexChanged: false, projectsChanged: true,
+    })
+    const hold = createDeferred()
+    let lists = 0
+    let projects = 0
+    const requests = stubFetchUrls(async url => {
+      if (url === '/api/v1/health') return jsonResponse({ capabilities: { settingsAdmin: true } })
+      if (url === '/api/v1/hosts') {
+        const first = ++lists === 1
+        if (first) await hold.promise
+        return jsonResponse({ hosts: [makeHostSummary('h1', 'connected', first ? 'Old' : 'New')], sshSuggestions: [] })
+      }
+      if (url === '/api/v1/hosts/projects') {
+        const first = ++projects === 1
+        if (first) await hold.promise
+        return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject(first ? 'old' : 'new')], hosts: [] }))
+      }
+      return jsonResponse({ local: { known: true, signals: {}, inFlight: 0 }, hosts: [] })
+    })
+    const { result, unmount } = renderHook(useHostManagement, { wrapper })
+    await waitFor(() => expect(lists).toBe(1))
+    change(true)
+    await waitFor(() => expect(projects).toBe(1))
+    change(false)
+    await waitFor(() => expect(result.current.projects?.local.projects[0]?.id).toBe('new'))
+    await act(async () => { hold.resolve(); await hold.promise })
+    expect(result.current.directory.data?.hosts[0]?.label).toBe('New')
+    expect(result.current.projects?.local.projects[0]?.id).toBe('new')
+    unmount()
+    requests.length = 0
+    change(true)
+    await Promise.all(reconcileMainHosts(client, false))
+    expect(requests).toEqual([])
+    sync.stop()
+  })
+
   it('stateChanged skips runs-index; indexChanged refreshes hostsProjects and fetches ?hostId= only', async () => {
     const requests = stubFetchUrls((url) => {
       if (url === '/api/v1/hosts') return jsonResponse(makeHostsListResponse([makeHostSummary('h1', 'connected', 'Lab 1')]))

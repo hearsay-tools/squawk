@@ -17,6 +17,15 @@ function refreshMainQuery(queryClient: QueryClient, queryKey: readonly unknown[]
   return queryClient.invalidateQueries({ queryKey, exact: true })
 }
 
+// The Hosts page scopes its reads to the current connections. Only refresh live
+// observers, not a previous connection or a hidden page. Cancel cold reads too.
+function refreshManagement(client: QueryClient, stateChanged: boolean) {
+  const roots = [mainQueryKeys.hostsProjects, mainQueryKeys.hostsSignals, ...(stateChanged ? [mainQueryKeys.hosts] : [])]
+  return roots.flatMap(root => client.getQueryCache()
+    .findAll({ queryKey: [...root, 'manage'], type: 'active' })
+    .map(query => refreshMainQuery(client, query.queryKey)))
+}
+
 function hasInFlightRemoteRunMutation(queryClient: QueryClient, hostId: string, projectId: string, runId: string): boolean {
   const detailKey = hostRunDetailKey(hostId, projectId, runId)
   if (queryClient.isMutating({ mutationKey: detailKey, exact: true }) > 0) return true
@@ -42,6 +51,7 @@ export function refreshMainHostQueries(queryClient: QueryClient): Promise<void>[
   ].filter((key) => queryClient.getQueryState(key))
   return [
     ...keys.map((key) => refreshMainQuery(queryClient, key)),
+    ...refreshManagement(queryClient, true),
     ...refreshIdleHostSearches(queryClient),
   ]
 }
@@ -92,6 +102,7 @@ export function attachHostWorkspaceListeners(
           void Promise.all(refreshIdleHostSearches(queryClient))
         }
         if (parsed.stateChanged || parsed.indexChanged || parsed.projectsChanged) {
+          void Promise.all(refreshManagement(queryClient, parsed.stateChanged))
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
           if (parsed.hostIds.length > 0) {
             for (const hostId of parsed.hostIds) {
