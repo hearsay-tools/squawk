@@ -4,6 +4,7 @@ import type { HealthResponse } from '@open-mercato/cezar-contract/health';
 import type { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import type { createForgeRoutes } from './forge-routes.ts';
 import type { createHomeRecoveryRoutes } from './home-recovery-routes.ts';
+import type { createUpdateGuidanceRoutes } from './update-guidance-routes.ts';
 import type { createLiveRoutes } from './live-routes.ts';
 import type { createGithubLoginRoutes } from './github-login-routes.ts';
 import type { createModelsRoutes } from './models-routes.ts';
@@ -68,6 +69,7 @@ type MountedWorkspaceRoutes<Prefix extends string> =
   & Mounted<ReturnType<typeof createLiveRoutes>, Prefix>
   & Mounted<ReturnType<typeof createHomeRecoveryRoutes>, Prefix>
   & Mounted<ReturnType<typeof createWorkspaceIdentityRoutes>, Prefix>
+  & Mounted<ReturnType<typeof createUpdateGuidanceRoutes>, Prefix>
   & MergeSchemaPath<HealthRouteSchema, Prefix>
   & Mounted<ReturnType<typeof createRunnersRoutes>, Prefix>
   & Mounted<ReturnType<typeof createPluginMarketplaceRoutes>, Prefix>

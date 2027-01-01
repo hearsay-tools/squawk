@@ -11,6 +11,7 @@ export * from './pending-ask.ts';
 export * from './delegation.ts';
 export * from './effort.ts';
 export * from './health.ts';
+export * from './update-guidance.ts';
 export * from './cockpit-items.ts';
 export { removedRunnerLabel, removedRunnerMessage } from './runner.ts';
 export * from './runners.ts';

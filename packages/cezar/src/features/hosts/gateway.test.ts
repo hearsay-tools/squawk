@@ -184,6 +184,16 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(supervisor.ensureCalls).toEqual([]);
   });
 
+  it.each(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'HEAD'])('never forwards %s update guidance, including encoded spellings', async method => {
+    const { app, supervisor } = await rig.makeHostApp('host-a', { state: 'unreachable' });
+    for (const path of ['update-guidance', '/UPDATE-GUIDANCE/', '%75pdate%2dguidance', 'other/../update-guidance', 'update-guidance%2fother']) {
+      const response = await apiRequest(app, `/api/v1/hosts/host-a/api/v1/${path}`, { method, headers: { 'x-hsq-direct': '1' } });
+      expect(response.status).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(supervisor.ensureCalls).toEqual([]);
+  });
+
   it('forwards a path that only looks like a plugin route', async () => {
     const receivedPaths: string[] = [];
     const { app } = await rig.makeConnectedApp((req, res) => {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { legacyEnvNames, productEnvEntries, remoteEnvEnabled, inTaskContext, productEnv } from './product-env.ts';
+import { consumeDevChannel, legacyEnvNames, productEnvEntries, remoteEnvEnabled, inTaskContext, productEnv } from './product-env.ts';
 
 it.each([
   [{ HSQ_X: 'new', CEZ_X: 'old' }, 'new'],
@@ -27,4 +27,17 @@ it('does not generate legacy names or take authority from them', () => {
 it('collects legacy names independently of fallback reads', () => {
   expect(legacyEnvNames({ CEZ_X: 'hidden', HSQ_X: 'new', CEZ_UNREAD: '', CEZ_ABSENT: undefined, OTHER: 'value' }))
     .toEqual(['CEZ_UNREAD', 'CEZ_X']);
+});
+
+it('consumes the launcher setting once without giving it to children or other launchers', () => {
+  const launcher = { HSQ_ENABLE_DEV_CHANNEL: '1', OTHER: 'value' };
+  expect(consumeDevChannel(launcher)).toBe(true);
+  const child = { ...launcher };
+  expect(child).toEqual({ OTHER: 'value' });
+  expect(consumeDevChannel(child)).toBe(false);
+  expect(consumeDevChannel(launcher)).toBe(false);
+  expect(consumeDevChannel({ hsq_enable_dev_channel: '1' }, true)).toBe(true);
+  const ambiguous = { hsq_enable_dev_channel: '0', HSQ_ENABLE_DEV_CHANNEL: '1' };
+  expect(consumeDevChannel(ambiguous, true)).toBe(false);
+  expect(ambiguous).toEqual({});
 });

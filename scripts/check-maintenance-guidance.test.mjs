@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { guidancePolicy } from './maintenance/guidance.mjs';
+import { gatewayPolicy, registrations, routePolicy } from './maintenance/routes.mjs';
+import { parseSource } from './maintenance/source.mjs';
+
+const server = 'server/server.ts';
+const route = 'server/update-guidance-routes.ts';
+const review = 'update-check/review.ts';
+const gateway = 'features/hosts/gateway.ts';
+const read = file => readFileSync(new URL(`../packages/cezar/src/${file}`, import.meta.url), 'utf8');
+const sources = new Map([server, route, review, gateway].map(file => [file, parseSource(file, read(file))]));
+function inspect(file, before, after) {
+  const files = new Map(sources);
+  const original = read(file);
+  assert.ok(original.includes(before), before);
+  const source = parseSource(file, original.replace(before, after));
+  files.set(file, source);
+  return [...routePolicy(source, registrations(source)), ...guidancePolicy(files), ...(file === gateway ? gatewayPolicy(source) : [])];
+}
+
+test('guidance requires one workspace mount, direct validated POST and actual-port administrative grant', () => {
+  assert.deepEqual(guidancePolicy(sources), []);
+  for (const [file, before, after] of [
+    [server, ".route('/', guidanceRoutes)", ''], [server, 'port: deps.squawkPort', 'port: () => 4321'],
+    [server, 'generation: serverGeneration', "generation: 'same'"], [server, '() => resolveCapabilities(', '() => true || resolveCapabilities('],
+    [route, "post('/update-guidance'", "post('/updates'"], [route, 'new Hono()', "new Hono().get('/extra', leak)"],
+    [route, "c.req.header('x-hsq-direct') !== '1'", 'false'], [route, 'jsonZodValidator(updateGuidanceRequestSchema', 'jsonZodValidator(other'],
+    [route, '!caps.settingsAdmin', 'false'], [route, 'g.port === port', 'true'], [route, '!isLoopbackHost(ctx.bindHost)', 'false'],
+    [route, '() => authority(ctx)', "() => 'approved'"], [route, 'const answer =', 'return c.json({}); const answer ='],
+  ]) assert.ok(inspect(file, before, after).length, before);
+});
+
+test('guidance rejects lookup before gating, replays, changed bindings and missing release checks', () => {
+  for (const [before, after] of [
+    ['!deps.dev', 'false'], ["action.channel ?? 'stable'", "action.channel ?? 'dev'"],
+    ['const choice =', "await resolve('dev'); const choice ="], ['flows.delete(request.id);', ''],
+    ['now() < flow.expires', 'true'], ['deps.access() === flow.access', 'true'],
+    ['target.listener === flow.target.listener', 'true'], ['installation?.identity === flow.installation?.identity', 'true'],
+    ['if (!await unchanged(flow, signal)) return null;', ''], ['!sameRelease(build, flow.reviewed)', 'false'],
+    ['prior.integrity === build.integrity', 'true'], ['const resolve = deps.resolve ?? resolveUpdate', 'const resolve = forged'],
+    ['const build = await resolve(choice.channel);', "const build = await resolve('dev');"],
+  ]) assert.ok(inspect(review, before, after).length, before);
+  assert.ok(inspect(route, 'const review =', 'const bypass = createUpdateReview(other); const review =').length);
+});
+
+test('guidance cannot use the gateway even through a weakened predicate or a method exception', () => {
+  assert.deepEqual(gatewayPolicy(sources.get(gateway)), []);
+  assert.ok(inspect(gateway, 'return /^update-guidance', 'return /^other').length);
+  assert.ok(inspect(gateway, 'if (isGuidancePath(', "if (request.method === 'POST' && isGuidancePath(").length);
+});

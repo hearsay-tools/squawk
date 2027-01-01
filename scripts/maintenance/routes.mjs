@@ -125,9 +125,10 @@ export function packagePolicy(server, source) {
   return errors;
 }
 
-// No first-party HTTP handler may yet select a channel, even behind an existing
-// path. A new endpoint needs a reviewed permission *and* channel guard here;
-// merely adding it to the surface or reading a Dev flag is not an allowance.
+// Only the checked review sequence may select a channel. Keep the default
+// denial for every handler, including handlers behind existing paths.
+import { guidancePolicy, guidanceReferences } from './guidance.mjs';
+
 export function routePolicy(source, entries) {
   const { file } = source;
   const groups = Object.groupBy(entries, e => e.group);
@@ -157,13 +158,14 @@ export function routes(sources) {
   let count = 0;
   for (const source of sources) {
     const entries = registrations(source);
-    errors.push(...routePolicy(source, entries), ...connectedReads(source));
+    errors.push(...routePolicy(source, entries), ...connectedReads(source), ...guidanceReferences(source));
     if (source.file === 'features/hosts/routes.ts') errors.push(...hostPolicy(source, entries));
     if (source.file === 'features/hosts/gateway.ts') errors.push(...gatewayPolicy(source));
-    if (entries.length || source.file.startsWith('features/') || source.file.startsWith('plugins/') ||
+    if (entries.length || source.file === 'update-check/review.ts' || source.file.startsWith('features/') || source.file.startsWith('plugins/') ||
       source.calls.some(({node}) => registersRoute(source, node))) files.set(source.file, source);
     count += entries.length;
   }
+  errors.push(...guidancePolicy(files));
   for (const file of [...Object.keys(surface), ...readAdapters, 'features/hosts/gateway.ts']) if (!files.has(file)) errors.push(`missing ${file}`);
   if (errors.length) throw new Error(errors.join('\n'));
   errors.push(...packagePolicy(files.get('server/server.ts'), files.get('server/plugin-marketplace-routes.ts')));

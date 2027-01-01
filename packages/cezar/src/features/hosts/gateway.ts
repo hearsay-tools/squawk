@@ -300,6 +300,12 @@ export function isPluginRoutePath(normalizedPath: string): boolean {
   return /^plugins(?:[\\/]|$)/.test(comparedApiSegments(normalizedPath)[0] ?? '');
 }
 
+/** Never send a launcher review to another cockpit, for any method. */
+function isGuidancePath(normalizedPath: string): boolean {
+  const [root] = comparedApiSegments(normalizedPath);
+  return /^update-guidance(?:[\\/]|$)/.test(root ?? '');
+}
+
 /** The lower-case decoded non-empty segments after `/api/v1`, or none for a path outside it. */
 function comparedApiSegments(normalizedPath: string): string[] {
   let resolvedPath: string;
@@ -960,6 +966,9 @@ export async function handleHostGatewayRequest(
     return gatewayErrorResponse(404, {
       error: 'Plugin routes are not served through the host gateway. Manage the plugins of this host on the host itself.',
     });
+  }
+  if (isGuidancePath(target.normalizedPath)) {
+    return gatewayErrorResponse(404, { error: 'Review updates on the main cockpit only.' });
   }
   if (isGatewayUpgradeRequest(request)) {
     return gatewayErrorResponse(400, {

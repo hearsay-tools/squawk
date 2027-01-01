@@ -5,7 +5,7 @@ import { matches, name, parseSource, property, same } from './source.mjs';
 const denied = [
   ['!target', 404], ['!loaded.host', 404], ['isNestedGatewayPath(target.normalizedPath)', 404],
   ['isCockpitAssetPath(target.normalizedPath)', 404], ['isPluginRoutePath(target.normalizedPath)', 404],
-  ['isGatewayUpgradeRequest(request)', 400],
+  ['isGuidancePath(target.normalizedPath)', 404], ['isGatewayUpgradeRequest(request)', 400],
 ];
 function denies(statement, [condition, status]) {
   const block = statement?.consequent?.body;
@@ -17,7 +17,7 @@ function denies(statement, [condition, status]) {
 
 function gatewayDispatch(body) {
   const [target, missing, loaded, ...rest] = body;
-  if (![missing, ...rest.slice(0, 5)].every((node, i) => denies(node, denied[i]))) return false;
+  if (![missing, ...rest.slice(0, denied.length - 1)].every((node, i) => denies(node, denied[i]))) return false;
   const checks = parseSource('policy.ts', `async function dispatch() {
     const target = parseGatewayTarget(request.url);
     const loaded = getHostById(deps.home, target.hostId);
@@ -32,7 +32,7 @@ function gatewayDispatch(body) {
     const uploadIdleTimeoutMs = options.uploadIdleTimeoutMs ?? GATEWAY_UPLOAD_IDLE_TIMEOUT_MS;
     return forwardOverLoopback(request, resolved.localPort, target.upstreamPath, { uploadIdleTimeoutMs, responseHeadersTimeoutMs });
   }`).functions.get('dispatch');
-  return same([target, loaded, ...rest.slice(5)], checks.body.body);
+  return same([target, loaded, ...rest.slice(denied.length - 1)], checks.body.body);
 }
 
 // Compare predicate bodies as parsed trees. A call to a weakened helper is not a guard.
@@ -95,6 +95,10 @@ async function resolveTunnelPortForRequest() {
   return verifyGatewayPostConnect(home, supervisor, entry);
 }
 function isPluginRoutePath() { return /^plugins(?:[\\\\/]|$)/.test(comparedApiSegments(normalizedPath)[0] ?? ''); }
+function isGuidancePath() {
+  const [root] = comparedApiSegments(normalizedPath);
+  return /^update-guidance(?:[\\\\/]|$)/.test(root ?? '');
+}
 function isCockpitAssetPath() {
   const [root, kind] = comparedApiSegments(normalizedPath);
   return root === 'cockpit' && (kind === 'screens' || kind === 'components');
