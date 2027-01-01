@@ -78,12 +78,14 @@ it('counts one list: the heading and the bar its decisions, the project switch i
   expect([...tasks].sort()).toEqual([...new Set(counted.map(({ host, projectId, group }) => JSON.stringify([projectId, group.run.id, ...(host ? [host.id] : [])])))].sort())
   expect(tasks).toHaveLength(3)
   const nav = { ...switchNav({ projects: [acme], signals: { acme: waits(5) }, hosts: HOSTS }), towerTasks: tasks.length }
-  const [here, ...others] = switchList(nav, { currentProjectId: null, activeHostId: null }).hosts.map(({ allProjects }) => allProjects!)
-  expect([projectFact(here!), here!.hostLabel]).toEqual(['3 tasks need you', 'All connected hosts'])
+  const list = switchList(nav, { currentProjectId: null, activeHostId: null })
+  expect(projectFact(list.allHosts!)).toBe('3 tasks need you')
+  const [here, ...others] = list.hosts.map(({ allProjects }) => allProjects!)
+  expect([projectFact(here!), here!.hostLabel]).toEqual(['1 task needs you', 'This server'])
   expect(others.map(({ hostLabel }) => hostLabel)).toEqual(['attic', 'build-box', 'lab', 'slow'])
   // No project of this server could be read, but the tasks of the other hosts are known.
   const unread = { ...switchNav({ projects: [acme], signals: {}, hosts: HOSTS }), unread: ['acme'] }
-  const row = (towerTasks: number) => projectFact(switchList({ ...unread, towerTasks }, { currentProjectId: null, activeHostId: null }).hosts[0]!.allProjects!)
+  const row = (towerTasks: number) => projectFact(switchList({ ...unread, towerTasks }, { currentProjectId: null, activeHostId: null }).allHosts!)
   expect([row(2), row(0)]).toEqual(['2 tasks need you', 'counts unknown'])
 })
 

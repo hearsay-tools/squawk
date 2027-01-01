@@ -66,7 +66,7 @@ export function WorkspaceWorkingRoute() {
   const extra = remote.extraSearchHits.filter(hit => current.has(hit.run.hostId) && isWorkingRoot(hit.run))
   const origin = filters.origin ?? 'all'
   return (
-    <FlightPage group={group} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
+    <FlightPage group={group} projectId={null} name={workspace.scopeName} newTaskProject={defaultNewTaskProject(projects.data)} data={data}
       unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} lastKnown={rows.lastKnown} needsYou={rows.needsYou} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}

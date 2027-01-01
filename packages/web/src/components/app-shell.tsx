@@ -10,6 +10,7 @@ import { MobileSheets } from '@/components/mobile-sheets'
 import { MobileTopBar, PushedTopBar, useShellBack } from '@/components/mobile-top-bar'
 import { groundGroups } from '@/components/ground-menu/ground-groups'
 import type { ProjectSwitchPanelProps } from '@/components/project-switch/project-switch-panel'
+import { getActiveHostId, localHostLabel, localWorkspace } from '@/lib/host-context'
 import { pathnameProjectId } from '@/lib/project-router'
 import { NewTaskPanel, type NewTaskPanelFormProps } from '@/components/new-task-panel'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
@@ -116,27 +117,46 @@ function needsYouOfWorkspace(nav: AppShellProps['mobileProjects']): NavCounts | 
   return scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined
 }
 
-/** What the bars and their panels show of the scope. Without a project (`workspace`), the shell has
- *  the pages of the workspace: they are what there is to open. */
-function shellNav({ forgeAvailable = true, navigation, mobileProjects, hasProjects = true, workspaceCounts, repo = null, navPending, version = null, latestVersion = null, toolsProblem = null }: AppShellProps, pathname: string) {
+/** Null means that the switch represents the combined workspace, not a single server. */
+function scopeHostOf(projects: MobileProjectNav | null, combined: boolean): string | null {
+  const hostId = getActiveHostId()
+  const hosts = projects?.hostsData?.hosts ?? []
+  if (hostId !== null) return hosts.find(({ id }) => id === hostId)?.label ?? hostId
+  return combined && hosts.length > 0 ? null : localHostLabel()
+}
+
+function barScope({ mobileProjects: projects = null, repo = null, hasProjects = true }: AppShellProps, pathname: string, search: string) {
   const currentProjectId = pathnameProjectId(pathname)
   const globalRoute = currentProjectId === null && pathname !== '/'
   const workspace = globalRoute || !hasProjects
-  const workspaceNavCounts = globalRoute ? workspaceCounts ?? needsYouOfWorkspace(mobileProjects) : undefined
+  const local = workspace && localWorkspace(search)
+  const scopeHost = scopeHostOf(projects, workspace && !local)
+  const project = workspace ? null : barProject(currentProjectId, projects, repo)
+  return {
+    currentProjectId: workspace ? null : currentProjectId, globalRoute, workspace, project, projects, local,
+    scopeHost,
+    scopeName: scopeHost === null ? 'All hosts' : workspace ? 'All projects' : project?.name ?? null,
+    elsewhere: local ? null : elsewhereSignal(projects, project?.id ?? null),
+  }
+}
+
+/** What the bars and their panels show of the scope. Without a project (`workspace`), the shell has
+ *  the pages of the workspace: they are what there is to open. */
+function shellNav(props: AppShellProps, pathname: string, search: string) {
+  const { forgeAvailable = true, navigation, workspaceCounts, navPending, version = null, latestVersion = null, toolsProblem = null } = props
+  const scope = barScope(props, pathname, search)
+  const { workspace, globalRoute, project, projects } = scope
+  const workspaceNavCounts = globalRoute ? workspaceCounts ?? needsYouOfWorkspace(projects) : undefined
   const projectItems = visibleNavItems({ forge: forgeAvailable, navigation })
   const workspaceItems = workspaceNavItems(navigation, workspaceNavCounts)
-  const projects = mobileProjects ?? null
-  const project = workspace ? null : barProject(currentProjectId, projects, repo)
   const items = workspace ? workspaceItems : projectItems
   const tabs = phoneTabs(items)
   const ground = groundGroups({ project: project ?? null, projectItems, workspaceItems, pathname })
   return {
-    workspace, project, items, tabs, ground, workspaceNavCounts, projects,
+    ...scope, items, tabs, ground, workspaceNavCounts,
     barItems: navPending === 'registry' ? [] : items,
     about: { toolsProblem, version, latestVersion },
     routeItems: globalRoute ? workspaceItems : projectItems,
-    currentProjectId: workspace ? null : currentProjectId,
-    elsewhere: elsewhereSignal(projects, project?.id ?? null),
     groundOffTabs: groundWithoutTabs(ground, tabs),
   }
 }
@@ -187,7 +207,7 @@ export function AppShell(props: AppShellProps) {
   // source `--kb` is published from. A pinch-zoom also leaves the visual viewport shorter than
   // the layout one, so a real keyboard is the bottom inset that is both large and seen at scale ~1.
   const keyboardOpen = useKeyboardOpen()
-  const nav = shellNav(props, pathname)
+  const nav = shellNav(props, pathname, search)
   const { activeTo, newTask, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, nav.routeItems)
   const panels = useBarPanels()
   const { openPanel, onOpenPanel } = panels
@@ -211,9 +231,9 @@ export function AppShell(props: AppShellProps) {
     data: stationData,
     unread: countsUnread,
     incomplete: countsUnread || Boolean(nav.projects?.unread?.length && (nav.workspace || nav.projects.unread.includes(nav.currentProjectId ?? ''))),
-    scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null,
-    otherHosts: otherHostCounts(nav.projects, nav.workspace),
-  }), [countsUnread, nav.currentProjectId, nav.project?.name, nav.projects, nav.workspace, stationData])
+    scopeName: nav.scopeName,
+    otherHosts: nav.local ? null : otherHostCounts(nav.projects, nav.workspace),
+  }), [countsUnread, nav.currentProjectId, nav.scopeName, nav.local, nav.projects, nav.workspace, stationData])
   const tabBar = showTabBar && navPending !== 'registry' ? (
     <MobileTabBar
       tabs={nav.tabs} activeTo={activeTo} workspace={nav.workspace} data={stationData} unread={countsUnread}
@@ -232,7 +252,7 @@ export function AppShell(props: AppShellProps) {
       <div className="contents" inert={covered}>
         {desktop ? (
           <DesktopBar
-            project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
+            project={nav.project} scopeHost={nav.scopeHost} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
             data={stationData} unread={countsUnread} elsewhere={nav.elsewhere}
             canCreateTask={hasProjects} creatingTask={newTask}
             panels={panels} switchPanel={switchPanel} ground={{ groups: nav.ground, ...nav.about }}
@@ -244,10 +264,10 @@ export function AppShell(props: AppShellProps) {
           {desktop && taskList && isTaskPathname(pathname) ? <ThreadTaskList taskId={taskPathnameId(pathname)}>{taskList}</ThreadTaskList> : null}
           <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
             {pushed ? (
-              <PushedTopBar onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
+              <PushedTopBar project={nav.project} scopeHost={nav.scopeHost} onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
             ) : (
               <MobileTopBar
-                project={nav.project} elsewhere={nav.elsewhere}
+                project={nav.project} scopeHost={nav.scopeHost} elsewhere={nav.elsewhere}
                 openPanel={openPanel} onOpenPanel={onOpenPanel} canCreateTask={hasProjects} creatingTask={newTask}
               />
             )}

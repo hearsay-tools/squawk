@@ -38,7 +38,7 @@ beforeAll(async () => {
     const since = days => new Date(Date.now() - days * 86_400_000).toISOString();
     const decision = (key, days) => ({ key, title: 'Fix the flaky address validator test', kind: 'Permission', since: since(days), askedAt: since(days) });
     const waiting = [decision('a', 14), decision('b', 6), decision('c', 2)];
-    const base = { project: { id: 'parcel-pilot', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working',
+    const base = { scopeHost: 'build-box', project: { id: 'parcel-pilot', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working',
       counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0, finishedUnread: 0 }, host: null, onTower: false };
     const failed = { counts: { needsYou: 0, inMotion: 9, failedUnread: 1, finishedUnread: 3 } };
     const states = {
@@ -109,7 +109,7 @@ interface BarSample {
   height: number
   /** Parts whose box ends outside the bar, or starts before the end of the part to its left. */
   misplaced: string[]
-  /** Text a box cuts off, except the project name, which may be ellipsized. */
+  /** Text a box cuts off, except host and project names, which may be ellipsized. */
   cut: string[]
   stations: string[]
   search: number
@@ -127,7 +127,7 @@ const barSample = `(() => {
     drop: row.dataset.drop,
     height: box(document.querySelector('[data-slot="station-bar"]')).height,
     misplaced: parts.filter((el, i) => box(el).right > innerWidth - 11.5 || (i > 0 && box(el).left < box(parts[i - 1]).right)).map(name),
-    cut: parts.flatMap(el => [el, ...el.querySelectorAll('*')]).filter(el => shown(el) && !el.closest('svg, .sr-only') && el.dataset.slot !== 'project-switch-name' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1).map(name),
+    cut: parts.flatMap(el => [el, ...el.querySelectorAll('*')]).filter(el => shown(el) && !el.closest('svg, .sr-only') && !['project-switch-name', 'project-switch-host'].includes(el.dataset.slot) && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1).map(name),
     stations: [...row.querySelectorAll('[data-slot="station"]')].filter(shown).map(text),
     search: box(row.querySelector('[data-slot="bar-search"]')).width,
     labels: [...row.querySelectorAll('[data-slot="project-switch"], [data-slot="host-chip"], [data-bar-item], [data-slot="ground-button"]')].map(text),
@@ -146,7 +146,7 @@ describe('the width of the bar', () => {
     expect(measure()).toEqual({
       drop: '', height: 48, misplaced: [], cut: [], scrolls: false, search: 280,
       stations: ['Tower3· 14d', 'In flight9', 'Hangar1', 'Intake'],
-      labels: ['ppparcel-pilot214elsewhere', 'night-owl offline', 'New task', 'Ground'],
+      labels: ['build-box/parcel-pilot214elsewhere', 'night-owl offline', 'New task', 'Ground'],
     })
   })
 
@@ -160,6 +160,10 @@ describe('the width of the bar', () => {
   it('keeps them at 768 px with long names and three-digit counts', () => {
     open('long', 768)
     expect(measure()).toMatchObject({ misplaced: [], cut: [], scrolls: false, stations: ['Tower3', 'In flight128', 'Hangar42', 'Intake'] })
+    // Leave room for more than an ellipsis on both lines.
+    for (const slot of ['project-switch-host', 'project-switch-name']) {
+      expect(browser.evaluate(`document.querySelector('[data-slot="${slot}"]').clientWidth`)).toBeGreaterThan(30)
+    }
   })
 
   it('gives up its parts in the order of the spec as the window narrows', () => {

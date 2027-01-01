@@ -140,8 +140,20 @@ describe('the host groups', () => {
     const hosts = [makeHostProjectsEntry('h1', 'connected', [C, B], 'Lab'), makeHostProjectsEntry('h2', 'unreachable', null, 'Void')]
     const list = switchList(switchNav({ projects: [A], signals: { a: waits(5) }, hosts, remote: { h1: { b: signalOf({ inMotion: 1 }), c: signalOf({ inMotion: 2 }) } } }), ROOT)
     expect(list.hosts.map(({ allProjects }) => allProjects && [allProjects.hostLabel, allProjects.open, allProjects.current, projectFact(allProjects)])).toEqual([
-      ['This server', true, true, '1 task needs you'], ['Lab', false, false, '3 working'], null,
+      ['This server', true, false, '1 task needs you'], ['Lab', false, false, '3 working'], null,
     ])
+  })
+
+  it('keeps the combined workspace outside host groups and marks exactly one scope', () => {
+    const hosts = [makeHostProjectsEntry('h1', 'connected', [B], 'Lab')]
+    const nav = switchNav({ projects: [A], signals: { a: waits(3) }, hosts, remote: { h1: { b: waits(2, 2) } } })
+    const combined = switchList(nav, ROOT)
+    expect(combined.allHosts).toMatchObject({ current: true, signal: { needsYou: 3 } })
+    const local = switchList(nav, { ...ROOT, local: true })
+    expect(local.allHosts?.current).toBe(false)
+    expect(local.hosts[0]?.allProjects).toMatchObject({ current: true, signal: { needsYou: 1 } })
+    expect(switchList(switchNav({ projects: [], hosts }), ROOT).hosts.map(host => host.id)).toEqual(['h1'])
+    expect(switchList(switchNav({ projects: [A] }), ROOT).allHosts).toBeNull()
   })
 
   it('still lists the open host when it is not a saved host', () => {
@@ -187,7 +199,7 @@ describe('the filter', () => {
 
   it('keeps everything for no words and nothing for no match', () => {
     expect(filterSwitchList(list, ' ')).toEqual(list)
-    expect(filterSwitchList(list, 'zzz')).toEqual({ needYou: [], results: [], hosts: [] })
+    expect(filterSwitchList(list, 'zzz')).toEqual({ allHosts: null, needYou: [], results: [], hosts: [] })
   })
 })
 

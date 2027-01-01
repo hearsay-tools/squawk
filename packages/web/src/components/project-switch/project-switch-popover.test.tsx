@@ -83,17 +83,17 @@ const link = (id: string, group?: string) => row(id, group).querySelector('a')!
 const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name })
 
 describe('the list', () => {
-  it('has the Need you and Unread results groups, and each host with its projects and its own All projects last', () => {
+  it('has All hosts above the shortcuts, then each host with its own All projects first', () => {
     show()
     open()
-    expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'Unread results', 'This server', 'Attic', 'Lab'])
-    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'beta', 'gamma', 'All projects', 'lost', 'All projects on Attic', 'far', 'All projects on Lab'])
+    expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'Unread results', location.host, 'Attic', 'Lab'])
+    expect(names()).toEqual(['All hosts', 'beta', 'far', 'All projects', 'parcel-pilot', 'alpha', 'beta', 'gamma', 'All projects on Attic', 'lost', 'All projects on Lab', 'far'])
   })
 
   it('names the host of a project in the Need you group, its count and its wait', () => {
     show()
     open()
-    expect(link('beta').textContent).toContain('1 task needs you · This server · main')
+    expect(link('beta').textContent).toContain(`1 task needs you · ${location.host} · main`)
     expect(row('beta').querySelector('[data-slot="switch-age"]')?.textContent).toBe('20m')
     expect(link('far').textContent).toContain('1 failed result unread · Lab · main')
   })
@@ -117,7 +117,7 @@ describe('the list', () => {
     expect(link('lost').textContent).toContain('counts unknown')
   })
 
-  it('marks the open project, or All projects', () => {
+  it('marks the open project, or All hosts', () => {
     show()
     open()
     expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('parcel-pilot')])
@@ -125,7 +125,7 @@ describe('the list', () => {
     cleanup()
     show({ project: false })
     open()
-    expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('All projects')])
+    expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('All hosts')])
   })
 
   it.each([
@@ -136,7 +136,7 @@ describe('the list', () => {
     show({}, { at })
     open()
     const lab = screen.getByRole('region', { name: 'Lab' })
-    expect([...lab.querySelectorAll('[data-slot="switch-link"]')].map((entry) => entry.getAttribute('href'))).toEqual([project, allProjects])
+    expect([...lab.querySelectorAll('[data-slot="switch-link"]')].map((entry) => entry.getAttribute('href'))).toEqual([allProjects, project])
     // A group above the hosts names its own station.
     expect(link('far', 'switch-results').getAttribute('href')).toBe('/h/h1/p/far/finished')
   })
@@ -145,7 +145,7 @@ describe('the list', () => {
     show({ project: false })
     open()
     expect(allRows().map((entry) => [entry.getAttribute('href'), entry.textContent])).toEqual([
-      ['/needs-you', expect.stringContaining('1 task needs you · This server · you are here')],
+      ['/needs-you?scope=local', expect.stringContaining(`1 task needs you · ${location.host}`)],
       ['/h/h2/needs-you', expect.stringMatching(/^All projects on Attic.*counts unknown/)],
       ['/h/h1/needs-you', 'All projects on Lab1 failed result unread1'],
     ])
@@ -184,7 +184,7 @@ describe('the search and the keys', () => {
     open()
     expect(document.activeElement).toBe(field())
     fireEvent.change(field(), { target: { value: 'lab' } })
-    expect(names()).toEqual(['far', 'far', 'All projects on Lab'])
+    expect(names()).toEqual(['far', 'All projects on Lab', 'far'])
     fireEvent.change(field(), { target: { value: 'zzz' } })
     expect([names(), within(panel()!).getByRole('status').textContent]).toEqual([[], 'Nothing matches.'])
   })
@@ -193,9 +193,12 @@ describe('the search and the keys', () => {
     show()
     open()
     key('ArrowDown')
+    expect(document.activeElement).toBe(slot('switch-all-hosts')!.querySelector('a'))
+    key('ArrowDown')
     expect(document.activeElement).toBe(link('beta'))
     key('ArrowDown')
     expect(document.activeElement).toBe(link('far'))
+    key('ArrowUp')
     key('ArrowUp')
     key('ArrowUp')
     expect(document.activeElement).toBe(field())
@@ -217,12 +220,25 @@ describe('the search and the keys', () => {
     expect([path(), panel()]).toEqual(['/working', null])
   })
 
+  it('offers All hosts as a full page load from a remote server even when the main server has no project', () => {
+    setApiBaseUrl('/api/v1/hosts/h1')
+    show({ project: false, nav: switchNav({ projects: OPEN, local: [], hosts: [makeHostProjectsEntry('h1', 'connected', OPEN, 'Lab')] }) }, { at: '/working' })
+    open()
+    expect(slot('switch-host')?.dataset.hostId).toBe('h1')
+    fireEvent.change(field(), { target: { value: 'all hosts' } })
+    const all = slot('switch-all-hosts')?.querySelector('a')
+    expect(all?.getAttribute('href')).toBe('/working')
+    expect(all?.hasAttribute('data-lead')).toBe(true)
+    expect(all?.hasAttribute('aria-current')).toBe(false)
+    expect(screen.queryByText('Nothing matches.')).toBeNull()
+  })
+
   it('prefers All projects of the open server to that of This server', () => {
     setApiBaseUrl('/api/v1/hosts/h1')
     show({ project: false, nav: switchNav({ projects: [makeProject('far')], local: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')] }) })
     open()
     fireEvent.change(field(), { target: { value: 'all pro' } })
-    expect(allRows().map((entry) => [entry.getAttribute('href'), entry.hasAttribute('data-lead')])).toEqual([['/needs-you', false], ['/needs-you', true]])
+    expect(allRows().map((entry) => [entry.getAttribute('href'), entry.hasAttribute('data-lead')])).toEqual([['/needs-you?scope=local', false], ['/needs-you', true]])
   })
 
   it('closes on Escape and gives the focus back to the switch', async () => {
@@ -318,8 +334,8 @@ describe('a choice', () => {
 it('closes on a navigation that is not a choice, and stays closed on Back', () => {
   show()
   open()
-  fireEvent.click(within(panel()!).getByRole('link', { name: 'This server' }))
-  expect([path(), panel()]).toEqual(['/', null])
+  fireEvent.click(within(panel()!).getByRole('link', { name: location.host }))
+  expect([path(), panel()]).toEqual(['/needs-you', null])
   fireEvent.click(slot('back')!)
   expect([path(), panel()]).toEqual(['/p/x/working', null])
 })
@@ -346,7 +362,7 @@ describe('the project menu', () => {
 
 describe('the reorder', () => {
   const grip = (id: string) => row(id, 'switch-host').querySelector<HTMLButtonElement>('[data-slot="switch-grip"]')
-  const shown = () => [...screen.getByRole('region', { name: 'This server' }).querySelectorAll('[data-slot="switch-project"]')].map((entry) => entry.getAttribute('data-project-id'))
+  const shown = () => [...screen.getByRole('region', { name: location.host }).querySelectorAll('[data-slot="switch-project"]')].map((entry) => entry.getAttribute('data-project-id'))
 
   /** jsdom lays nothing out, and the keyboard moves by measured rects. */
   function layOutRows() {
@@ -402,7 +418,7 @@ describe('the reorder', () => {
     await waitFor(() => expect(grip('x')).not.toBeNull())
     expect(grip('lost')).toBeNull()
     expect(row('beta', 'switch-need-you').querySelector('[data-slot="switch-grip"]')).toBeNull()
-    fireEvent.change(field(), { target: { value: 'server' } })
+    fireEvent.change(field(), { target: { value: location.host } })
     expect(grip('x')).toBeNull()
     cleanup()
     show()

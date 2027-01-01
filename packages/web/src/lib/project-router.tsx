@@ -16,7 +16,7 @@ import {
 } from 'react-router'
 
 import { useProjectScope } from '@/api/project-scope-context'
-import { hostPrefixedHref } from './host-context'
+import { hostPrefixedHref, localWorkspace, workspaceStationPath } from './host-context'
 
 /**
  * Scope-aware navigation (multi-project spec, step 3.2): every cockpit route lives under
@@ -98,7 +98,12 @@ export function useActiveProjectId(): string | null {
 export function useProjectPath(): (to: To) => To {
   const projectId = useActiveProjectId()
   const workspaceProject = useContext(WorkspaceProjectContext)
-  return useCallback((to: To) => scopeTo(projectId, to, workspaceProject), [projectId, workspaceProject])
+  const { search } = useLocation()
+  const local = projectId === null && localWorkspace(search)
+  return useCallback((to: To) => {
+    const path = scopeTo(projectId, to, workspaceProject)
+    return typeof path === 'string' ? workspaceStationPath(path, local) : path
+  }, [projectId, workspaceProject, local])
 }
 
 /** Is `to` the address that is open now? A key that goes there has nowhere to go. */

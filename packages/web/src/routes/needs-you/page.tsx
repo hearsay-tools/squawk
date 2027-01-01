@@ -95,7 +95,6 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], project
   const header = useStationPageHeading({
     station: 'needs-you',
     loadFailed: !complete || tower.failed,
-    scope: workspace ? 'All projects' : undefined,
   })
   return (
     <div ref={page.ref} className="tower-page"><TablePage

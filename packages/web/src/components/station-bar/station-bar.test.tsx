@@ -207,7 +207,7 @@ describe('the project switch', () => {
   it('has no elsewhere chip when nothing elsewhere needs the user', () => {
     show()
     expect(slot('elsewhere-chip')).toBeNull()
-    expect(slot('project-switch')?.textContent).toBe('ppparcel-pilot')
+    expect(slot('project-switch')?.textContent).toBe(`${location.host}/parcel-pilot`)
   })
 
   it.each([
@@ -221,7 +221,7 @@ describe('the project switch', () => {
 
   it('names All projects on the workspace pages, with no Intake and the line of the workspace count', () => {
     show({ decisions: [ask('a', 1)] }, WORKSPACE)
-    expect(screen.getByRole('button', { name: 'Switch project: All projects' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: `Switch project: ${location.host} / All projects` })).not.toBeNull()
     expect(stationNames()).toEqual(['Tower1· 1m, 1 decision waits, for 1 minute', 'In flight', 'Hangar'])
     expect([slot('elsewhere-chip'), signals().line]).toEqual([null, true])
   })

@@ -104,9 +104,24 @@ it('lists the decisions of all connected hosts, names the host of each, and coun
     expect(found).toHaveLength(3)
     return found
   })
-  expect(all[0]).toMatch(/^All projects3 tasks need you · All connected hosts/)
+  expect(document.querySelector('[data-slot="switch-all-hosts"]')?.textContent).toMatch(/^All hosts3 tasks need you/)
+  expect(all[0]).toMatch(/^All projects1 task needs you/)
   expect(all.slice(1)).toEqual([expect.stringMatching(/^All projects on build-box1 task needs you/), expect.stringMatching(/^All projects on lab1 task needs you/)])
   expect(document.querySelector('[data-slot="elsewhere-chip"]')).toBeNull()
+})
+
+it('limits Tower and its counts to this server after switching from a loaded combined index', async () => {
+  mount({ hosts: { lab: {} }, runs: [LAB] })
+  await waitFor(() => expect(heading()).toBe('2 decisions need you'))
+  expect(screen.getByText('Tower · All hosts')).toBeTruthy()
+  fireEvent.click(document.querySelector('[data-slot="project-switch-button"]')!)
+  fireEvent.click(document.querySelector('[data-slot="switch-all-projects"][data-host-id="local"] a')!)
+  await waitFor(() => expect(heading()).toBe('1 decision needs you'))
+  expect(listed()).toEqual([['Here', null]])
+  expect(barCount()).toMatch(/^Tower1/)
+  expect(document.querySelector('[data-station="working"]')?.getAttribute('href')).toBe('/working?scope=local')
+  expect(document.querySelector('[data-slot="elsewhere-chip"]')).toBeNull()
+  expect(screen.getByText('Tower · All projects')).toBeTruthy()
 })
 
 it('has the same list and count on a phone', async () => {

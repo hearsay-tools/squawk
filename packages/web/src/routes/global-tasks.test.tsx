@@ -697,6 +697,15 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
     })
 
+    it('keeps the local workspace when changing view and toggling a filter', async () => {
+      stubFetch()
+      renderPage(createQueryClient(), '/finished?scope=local')
+      fireEvent.click(await screen.findByRole('button', { name: /storefront/ }))
+      await waitFor(() => expect(search()).toBe('?tag=storefront&scope=local'))
+      fireEvent.click(viewLink('archived'))
+      await waitFor(() => expect(search()).toBe('?tag=storefront&archived=1&scope=local'))
+    })
+
     it('keeps the view alongside the filters rather than dropping one for the other', async () => {
       stubFetch()
       renderPage(createQueryClient(), '/finished?archived=1')

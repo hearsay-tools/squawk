@@ -161,3 +161,20 @@ export function resetHostContextForTests(): void {
   rawRouterBasename = undefined
   setApiBaseUrl('')
 }
+
+/** Identify the main server even on a direct visit. Local servers can share a name but not a port. */
+export function localHostLabel(): string {
+  return globalThis.location?.host || 'This server'
+}
+
+/** This is a workspace scope, not the clearable `host` facet of the task lists. */
+export function localWorkspace(search: URLSearchParams | string): boolean {
+  if (!search) return false
+  const params = typeof search === 'string' ? new URLSearchParams(search) : search
+  return params.get('scope') === 'local' && !isHostPrefixed()
+}
+
+/** Retain the host when moving between stations. Explicit project and picker targets stand alone. */
+export function workspaceStationPath(to: string, local: boolean): string {
+  return local && /^\/(needs-you|working|finished)$/.test(to) ? `${to}?scope=local` : to
+}

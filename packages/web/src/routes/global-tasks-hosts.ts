@@ -293,8 +293,8 @@ export function useRemoteHostsData(
   )
 
   const remoteTruncated = React.useMemo(
-    () => collectIndexTruncated(hostsIndex.data?.hosts, projectsByHost),
-    [hostsIndex.data?.hosts, projectsByHost],
+    () => hasHosts ? collectIndexTruncated(hostsIndex.data?.hosts, projectsByHost) : [],
+    [hasHosts, hostsIndex.data?.hosts, projectsByHost],
   )
 
   const searchTruncated = React.useMemo(

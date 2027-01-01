@@ -3,7 +3,7 @@ import { useLocation, type To } from 'react-router'
 
 import { pushedRouteList } from '@/components/nav-items'
 import { SEGMENT_CLASS } from '@/components/signal-pill'
-import { NewTaskLink, ProjectSwitch, SearchField } from '@/components/station-bar/bar-controls'
+import { NewTaskLink, ProjectSwitch, ScopeName, SearchField } from '@/components/station-bar/bar-controls'
 import type { BarPanel } from '@/components/station-bar/station-bar'
 import { DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { Button } from '@/components/ui/button'
@@ -16,9 +16,10 @@ const BAR_CLASS = 'row-start-1 min-w-0 border-b border-border bg-card pt-[env(sa
 
 /** The top bar of a list screen, below `md`: the project switch, search and New task. It is the
  *  bar of the desktop at its narrowest: `data-drop` names the labels it goes without. */
-export function MobileTopBar({ project, elsewhere, openPanel, onOpenPanel, canCreateTask, creatingTask }: {
+export function MobileTopBar({ project, scopeHost, elsewhere, openPanel, onOpenPanel, canCreateTask, creatingTask }: {
   /** Null is All projects. Undefined while the address does not say which: the switch then waits. */
   project: { name: string } | null | undefined
+  scopeHost: string | null
   elsewhere: ElsewhereSignal | null
   openPanel: BarPanel | null
   onOpenPanel: OpenBarPanel
@@ -29,7 +30,7 @@ export function MobileTopBar({ project, elsewhere, openPanel, onOpenPanel, canCr
     <header data-slot="mobile-top-bar" className={BAR_CLASS}>
       <div data-drop="search detail new-task" className="group/bar flex h-[56px] min-w-0 items-center gap-2 px-2">
         {project === undefined ? null : (
-          <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects'} onClick={(event) => onOpenPanel('projects', event.currentTarget)} className="min-w-0 shrink" />
+          <ProjectSwitch project={project} scopeHost={scopeHost} elsewhere={elsewhere} open={openPanel === 'projects'} onClick={(event) => onOpenPanel('projects', event.currentTarget)} className="min-w-0 shrink" />
         )}
         <div className="flex-1" />
         <SearchField />
@@ -60,7 +61,9 @@ export function useShellBack(): () => void {
 /** The pushed screen's bar: back, the tasks that wait elsewhere in the project, then whatever the
  *  routed view publishes into the slot (a task's title, state line and run actions, a GitHub
  *  item's title and its action — see `mobile-run-bar.tsx`). */
-export function PushedTopBar({ onSlot, othersWaiting }: {
+export function PushedTopBar({ project, scopeHost, onSlot, othersWaiting }: {
+  project: { name: string } | null | undefined
+  scopeHost: string | null
   onSlot: (slot: HTMLElement | null) => void
   /** How many other tasks of the project need the user. Zero draws no chip. */
   othersWaiting: number
@@ -68,6 +71,11 @@ export function PushedTopBar({ onSlot, othersWaiting }: {
   const goBack = useShellBack()
   return (
     <header data-slot="mobile-top-bar" data-mode="task" className={BAR_CLASS}>
+      {project && scopeHost ? (
+        <span data-slot="mobile-task-scope" className="flex min-w-0 items-center gap-1.5 px-3 [padding-block-start:0.375rem] text-xs font-medium text-muted-foreground">
+          <ScopeName host={scopeHost} name={project.name} />
+        </span>
+      ) : null}
       {/* At least 56px: a two-line title and its status pill grow the bar and keep 8px above and below. */}
       <div className="flex min-h-[56px] min-w-0 items-center gap-[4px] px-[8px] py-2">
         <Button

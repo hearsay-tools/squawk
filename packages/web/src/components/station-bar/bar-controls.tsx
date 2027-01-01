@@ -1,5 +1,5 @@
 import type { ComponentProps, MouseEvent } from 'react'
-import { LayoutGridIcon } from 'lucide-react'
+import { LayoutGridIcon, ServerIcon } from 'lucide-react'
 
 import { ChevronDownIcon, LayersIcon, PlusIcon, SearchIcon } from '@/components/design-icons'
 import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
@@ -7,7 +7,7 @@ import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { openCommandPalette } from '@/lib/command-palette-events'
 import { Link } from '@/lib/project-router'
-import { projectInitials } from '@/lib/project-signal'
+import { localHostLabel } from '@/lib/host-context'
 import { elsewhereWords, type ElsewhereSignal } from '@/lib/station-model'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { cn } from '@/lib/utils'
@@ -26,35 +26,53 @@ export interface BarHost {
   health: 'offline' | 'degraded'
 }
 
+/** Both names can be long. In a narrow bar the project can use a second line. */
+export function ScopeName({ host, name }: { host: string | null; name: string }) {
+  const Icon = host === null ? LayersIcon : ServerIcon
+  return (
+    <>
+      <Icon aria-hidden="true" className="size-[1.15em] shrink-0 text-accent-text" />
+      <span className="flex min-w-0 items-center gap-x-2 text-start flex-wrap leading-4 max-md:gap-x-1 group-data-[drop~=host]/bar:gap-x-1">
+        {host === null ? null : (
+          <span className="flex min-w-0 items-center gap-2 max-md:gap-1 group-data-[drop~=host]/bar:gap-1">
+            <span data-slot="project-switch-host" className="max-w-40 truncate text-accent-text">{host}</span>
+            <span aria-hidden="true" className="text-soft-foreground">/</span>
+          </span>
+        )}
+        <span data-slot="project-switch-name" className="max-w-[180px] truncate">{name}</span>
+      </span>
+    </>
+  )
+}
+
 /** The project and, beside it, what other projects need. Both parts open the same panel. The chevron
  *  goes and the name shortens only when every other part already gave way (`drop~=host`). */
-export function ProjectSwitch({ project, elsewhere, open, onClick, className, ...props }: Omit<ComponentProps<'div'>, 'onClick'> & {
+export function ProjectSwitch({ project, scopeHost = localHostLabel(), elsewhere, open, onClick, className, ...props }: Omit<ComponentProps<'div'>, 'onClick'> & {
   project: { name: string } | null
+  scopeHost?: string | null | undefined
   elsewhere: ElsewhereSignal | null
   open: boolean
   onClick: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
-  const name = project?.name ?? 'All projects'
+  const name = scopeHost === null ? 'All hosts' : project?.name ?? 'All projects'
+  const label = scopeHost === null ? name : `${scopeHost} / ${name}`
   const words = elsewhere && elsewhereWords(elsewhere, project ? 'in other projects' : 'on other hosts')
   return (
     // After the props: the popover's anchor passes its own slot.
     <div className={cn('flex h-[34px] shrink-0 items-stretch rounded-md border border-border bg-background touch:h-tap group-data-[drop~=host]/bar:min-w-0 group-data-[drop~=host]/bar:shrink', className)} {...props} data-slot="project-switch">
       <button
-        type="button" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={`Switch project: ${name}`}
-        title={name} data-slot="project-switch-button"
-        className={cn('flex min-w-0 items-center gap-2 rounded-md ps-1 pe-2 text-[13px] font-semibold touch:min-w-tap pointer-hover:bg-muted', FOCUS_RING)}
+        type="button" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={`Switch project: ${label}`}
+        title={label} data-slot="project-switch-button"
+        className={cn('flex min-w-0 items-center gap-2 rounded-md px-2 text-[13px] active:bg-muted font-semibold max-md:gap-1.5 max-md:px-1.5 max-md:text-xs group-data-[drop~=host]/bar:gap-1 group-data-[drop~=host]/bar:px-1.5 group-data-[drop~=host]/bar:text-xs touch:min-w-tap pointer-hover:bg-muted', FOCUS_RING)}
       >
-        <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs leading-none">
-          {project ? projectInitials(name) : <LayersIcon className="size-[14px]" />}
-        </span>
-        <span data-slot="project-switch-name" className="max-w-[180px] truncate">{name}</span>
+        <ScopeName host={scopeHost} name={name} />
         <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 group-data-[drop~=host]/bar:hidden" />
       </button>
       {elsewhere ? (
         <button
           type="button" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={words ?? undefined}
           title={words ?? undefined} data-slot="elsewhere-chip"
-          className={cn('flex shrink-0 items-center gap-2 rounded-e-md border-s border-border px-2.5 text-xs text-muted-foreground touch:min-w-tap pointer-hover:bg-muted', FOCUS_RING)}
+          className={cn('flex shrink-0 items-center gap-2 rounded-e-md border-s border-border px-2.5 group-data-[drop~=host]/bar:px-1.5 text-xs text-muted-foreground touch:min-w-tap pointer-hover:bg-muted', FOCUS_RING)}
         >
           <ElsewhereCounts signal={elsewhere} />
           <span aria-hidden="true" className="group-data-[drop~=detail]/bar:hidden">elsewhere</span>
