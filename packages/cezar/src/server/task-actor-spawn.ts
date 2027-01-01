@@ -380,7 +380,7 @@ export async function startSupervisedTask(
   } finally { arrival.release(); }
 }
 
-function spawnSource(project: SessionProject, caller: Caller) {
+export function spawnSource(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller) {
   const actorRun = project.store.getRun(caller.runId);
   authorizeTaskSpawnReplay(caller, actorRun, project.id);
   const family = familyRecordOf(actorRun, id => project.store.getRun(id));
