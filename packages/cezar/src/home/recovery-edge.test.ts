@@ -173,6 +173,33 @@ it.each(['repeat removal', 'lost again'])('never restores an accepted daily snap
   } finally { vi.useRealTimers(); }
 });
 
+it.each(['lost', 'removed'])('checks a different project retained only in a daily backup: %s', mode => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-11-01T10:00:00Z'));
+    const home = Home.sandbox(storeRoot());
+    const store = new HomeStore(home);
+    const path = home.workspaceConfig;
+    const first = { id: 'one', root: '/one' };
+    const second = { id: 'two', root: '/two' };
+    Home.seed(home, path, { projects: [first] });
+    store.writeJson(path, { projects: [], removedProjects: [first] });
+    const log = new VersionLog(home.config, 'config.json');
+    const warning = log.reset()!;
+    store.writeJson(path, { projects: [second], removedProjects: [first] });
+    const removedProjects = mode === 'lost' ? [first] : [first, second];
+    store.writeJson(path, { projects: [], removedProjects });
+    vi.setSystemTime(new Date('2026-11-02T10:00:00Z'));
+    for (let setting = 0; setting < 21; setting++) store.writeJson(path, { projects: [], removedProjects, setting });
+    log.setRecord('RESET', warning); // Upgrade with the first removal warning still present.
+    if (mode === 'removed') expect(store.recovery(path)).toBeUndefined();
+    else {
+      expect(store.recovery(path)).toMatchObject({ reason: 'reset', restoreHash: warning.restoreHash });
+      expect(log.reset()).toEqual(warning);
+    }
+  } finally { vi.useRealTimers(); }
+});
+
 it('does not replay a resolved loss after restoring and deliberately removing the same project', () => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);

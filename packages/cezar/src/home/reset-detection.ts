@@ -28,13 +28,17 @@ export function flagResetFromBackup(log: VersionLog, bytes: Buffer | null, home:
 function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null, removed: Buffer): Buffer | null | undefined {
   const rotations = listBackups('config.json', home).filter(entry => !entry.path.endsWith('.bak'));
   let next = current;
-  // Daily samples beyond this window can predate an accepted loss and a second
-  // removal with identical bytes. Never infer a transition across that gap.
-  for (const entry of rotations.slice(0, RECENT_ROTATIONS)) {
+  for (const [index, entry] of rotations.entries()) {
+    const daily = index >= RECENT_ROTATIONS;
+    // Rotation names advance monotonically even across clock rollback. A daily
+    // sample before the removal day can belong to an already accepted loss.
+    if (daily && entry.time.slice(0, 10) < reset.detectedAt.slice(0, 10)) break;
     const previous = readFileSync(entry.path);
     if (next && registryCount('config.json', next) === 0 && (registryCount('config.json', previous) ?? 0) > 0) {
-      if (digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return;
-      if (!removedLastProject(previous, next, 'rotations')) return previous;
+      if (!daily && digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return;
+      // Daily samples can contradict a deliberate removal but cannot prove
+      // which bytes to restore across a gap. Keep the existing warning and pin.
+      if (!removedLastProject(previous, next, 'rotations')) return daily ? null : previous;
     }
     next = previous;
   }
