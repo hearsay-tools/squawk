@@ -195,3 +195,21 @@ describe('the mounted route', () => {
     expect(statuses).toEqual([200, 200, 404, 404]);
   });
 });
+
+describe('process-bound plugin changes', () => {
+  it('refuses a stale local confirmation and rechecks the grant after parsing', async () => {
+    const { management, browse } = routes();
+    const generation = OPERATION.id;
+    const grant = vi.fn(() => true);
+    const app = createPluginMarketplaceRoutes({ management, discovery: { browse }, settingsAdmin: grant,
+      localHandoff: () => true, identity: () => ({ generation }),
+    });
+    const request = { action: 'review-install', source: 'notes' };
+    const change = (id: string) => app.request('/plugins/operations', post({ generation: id, request }));
+    expect((await change('c459ebce-b582-47ce-b56e-c59e1aa054cc')).status).toBe(409);
+    grant.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    expect((await change(generation)).status).toBe(409);
+    expect(management.start).not.toHaveBeenCalled();
+    expect((await change(generation)).status).toBe(202);
+  });
+});

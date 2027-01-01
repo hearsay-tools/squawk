@@ -61,6 +61,7 @@ import {
   searchConnectedHosts,
   type HostSearchFetcher,
 } from './runs-search.ts';
+import { createPackageRoutes } from './package-routes.ts';
 import { readSavedHostProjects } from './saved-projects.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
 import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts';
@@ -81,6 +82,7 @@ export interface HostRoutesRunsIndex {
 }
 
 export interface HostsRouteDeps {
+  packageFetch?: (request: Request) => Promise<Response>;
   home: Home;
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
   supervisorManager?: HostRoutesSupervisor | undefined;
@@ -434,6 +436,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
   };
 
   return createWorkspaceRoutes()
+    .route('/', createPackageRoutes(deps))
     .get('/hosts', (c) => {
       syncHosts('read');
       const isAdmin = hasSettingsAdmin();

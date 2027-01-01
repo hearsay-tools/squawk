@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Home } from '../../home/home.ts';
+import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
+import { createPluginMarketplaceRoutes } from '../../server/plugin-marketplace-routes.ts';
+import { addHost, hostRevision, recordHostInstallId, removeHost, getHostById } from './registry.ts';
+import { createHostsRoutes } from './routes.ts';
+import { hostEntryFingerprint } from './supervisor.ts';
+
+const path = '/hosts/box/packages/';
+const review = { action: 'review-install', source: 'notes' } as const;
+const post = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+function fixture() {
+  const home = Home.sandbox(storeRoot());
+  addHost(home, { sshAlias: 'box' });
+  const installId = randomUUID();
+  recordHostInstallId(home, 'box', installId);
+  const entry = getHostById(home, 'box').host!;
+  const live = { admin: true, allowed: true, local: false, generation: randomUUID(), connectionId: randomUUID(), installId, port: 4321 };
+  const start = vi.fn(() => ({ ok: true as const, operation: { id: randomUUID(), request: review, state: 'running' as const, startedAt: new Date().toISOString() } }));
+  const target = () => createPluginMarketplaceRoutes({
+    settingsAdmin: () => live.allowed, localHandoff: () => live.local,
+    identity: () => ({ generation: live.generation, installId: live.installId, port: live.port, version: '1.0.0' }),
+    management: { installed: () => ({ plugins: [] }), current: () => null, start },
+    discovery: { browse: vi.fn() },
+  });
+  const send = vi.fn(async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    expect(url.origin).toBe('http://127.0.0.1:12345');
+    expect(request.redirect).toBe('error');
+    return target().fetch(new Request(request.url.replace('/api/v1', ''), request));
+  });
+  const app = createHostsRoutes({ home, capabilities: () => ({ settingsAdmin: live.admin }), packageFetch: send,
+    supervisorManager: {
+      getState: () => ({ hostId: 'box', updatedAt: '', state: 'connected', connectionId: live.connectionId, remotePort: 4321, remoteInstallId: installId, remoteVersion: '1.0.0' }),
+      getTrackedFingerprint: () => hostEntryFingerprint(entry), getTunnelPort: () => 12345,
+    },
+  });
+  const binding = { revision: hostRevision(entry), connectionId: live.connectionId };
+  const query = new URLSearchParams(binding).toString();
+  const bound = { ...binding, generation: live.generation };
+  return { app, live, home, send, start, query, bound, submit: () => app.request(path + 'operations', post({ ...bound, request: review })) };
+}
+
+afterEach(cleanStoreRoots);
+
+describe('direct host packages', () => {
+  it('uses the verified listener for instructions, never the forwarding port; read-only grants no operation access', async () => {
+    const { app, live, query, bound, submit, start } = fixture();
+    live.allowed = false;
+    const response = await app.request(`${path}installed?${query}`);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ plugins: [], target: { settingsAdmin: false, port: 4321, generation: live.generation } });
+    expect((await app.request(`${path}operations/current?${new URLSearchParams(bound)}`)).status).toBe(409);
+    expect((await submit()).status).toBe(409);
+    expect(start).not.toHaveBeenCalled();
+    live.allowed = true;
+    expect((await submit()).status).toBe(202);
+    expect(start.mock.calls).toEqual([[review, { hostDetails: false }]]);
+  });
+
+  it.each(['admin', 'tunnel', 'restart', 'port', 'installation', 'local', 'removed'])('rejects a changed %s without a start', async change => {
+    const { live, home, submit, start } = fixture();
+    if (change === 'admin') live.admin = false;
+    if (change === 'tunnel') live.connectionId = randomUUID();
+    if (change === 'restart') live.generation = randomUUID();
+    if (change === 'port') live.port++;
+    if (change === 'installation') live.installId = randomUUID();
+    if (change === 'local') live.local = true;
+    if (change === 'removed') removeHost(home, 'box');
+    expect((await submit()).status).toBe(409);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing, duplicate, encoded and extra fields and upgrades before sending anything', async () => {
+    const { app, send, query, bound } = fixture();
+    for (const suffix of ['', `?${query}&connectionId=${bound.connectionId}`, `?${query}&extra=1`]) {
+      expect((await app.request(path + 'installed' + suffix)).status).toBe(400);
+    }
+    expect((await app.request(`${path}installed?${query}`, { headers: { upgrade: 'websocket' } })).status).toBe(400);
+    expect((await app.request(`/hosts/%62ox/packages/installed?${query}`)).ok).toBe(false);
+    expect((await app.request(`${path}installed?${query}`, { method: 'HEAD' })).ok).toBe(false);
+    for (const request of [{ action: 'remove', id: 'notes' }, { ...review, source: './folder' }]) {
+      expect((await app.request(path + 'operations', post({ ...bound, request }))).status).toBe(400);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('drops a late reply on grant loss even when the target accepted the request', async () => {
+    const { live, send, submit, start } = fixture();
+    const dispatch = send.getMockImplementation()!;
+    send.mockImplementation(async request => {
+      const answer = await dispatch(request);
+      if (request.method === 'POST') live.admin = false;
+      return answer;
+    });
+    expect((await submit()).ok).toBe(false);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects unsupported, redirected or malformed answers without relaying private response fields', async () => {
+    const { app, send, query } = fixture();
+    for (const response of [Response.json({ plugins: [] }), Response.redirect('https://example.com'), new Response('{')]) {
+      if (response.status === 200) response.headers.set('x-private', 'secret');
+      send.mockResolvedValueOnce(response);
+      const answer = await app.request(`${path}installed?${query}`);
+      expect(answer.ok).toBe(false);
+      expect(answer.headers.get('x-private')).toBeNull();
+      expect(answer.headers.get('location')).toBeNull();
+    }
+  });
+});

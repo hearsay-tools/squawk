@@ -154,3 +154,13 @@ export type PluginOperation = z.infer<typeof pluginOperationSchema>;
 export type PluginInstalledState = z.infer<typeof pluginInstalledStateSchema>;
 export type InstalledPlugin = z.infer<typeof installedPluginSchema>;
 export type PluginsInstalledResponse = z.infer<typeof pluginsInstalledResponseSchema>;
+
+/** A direct peer proves its hosted listener and installation, not the tunnel's local address. */
+export const packagePeerSchema = z.strictObject({ installId: z.uuid(), version: z.string().min(1), port: z.int().positive().max(65535) });
+export const packageTargetSchema = z.strictObject({ generation: z.uuid(), settingsAdmin: z.boolean(), port: packagePeerSchema.shape.port });
+export const packageRequestSchema = pluginOperationRequestSchema.refine(request => !('id' in request) || 'expectEntry' in request && request.expectEntry !== undefined,
+  'Check the installed package again.');
+/** Old servers reject the envelope instead of executing an unbound operation. */
+export const pluginStartSchema = z.union([pluginOperationRequestSchema, z.strictObject({
+  generation: z.uuid(), request: packageRequestSchema, peer: packagePeerSchema.optional(),
+})]);

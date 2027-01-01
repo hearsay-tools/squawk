@@ -10,7 +10,7 @@ import type { Hono } from 'hono';
 import type { BlankEnv } from 'hono/types';
 import type { ErrorEndpoint, JsonEndpoint } from './route-types.ts';
 import type {
-  CreateHostInput,
+  CreateHostInput, HostPackagesQuery, HostPackageBinding, HostMarketplaceQuery, HostPackageStart, HostPackagesResponse,
   HostResponse,
   HostsListResponse,
   HostsProjectsResponse,
@@ -23,10 +23,23 @@ import type {
 } from '@open-mercato/cezar-contract/hosts';
 import type { RunsSearchQuery } from '@open-mercato/cezar-contract/runs';
 
+import type { PluginOperation } from '@open-mercato/cezar-contract/plugin-management';
+import type { PluginMarketplaceResponse } from '@open-mercato/cezar-contract/plugin-marketplace';
+
 type IdParam = { param: { id: string } };
 type RunsSearchRouteQuery = Omit<RunsSearchQuery, 'q'> & { q: string | string[] };
 
+// Hono exposes repeated required query fields before the strict validator rejects them.
+type PackageQuery<T> = { [K in keyof T]: T[K] extends string ? string | string[] : T[K] };
+type PackageEndpoint<Input, Output, Status extends 200 | 202 = 200> =
+  | JsonEndpoint<IdParam & Input, Output, Status>
+  | ErrorEndpoint<IdParam & Input, 400 | 409 | 502>;
+
 export type HostsRoutesSchema = {
+  '/api/v1/hosts/:id/packages/installed': { $get: PackageEndpoint<{ query: PackageQuery<HostPackagesQuery> }, HostPackagesResponse> };
+  '/api/v1/hosts/:id/packages/marketplace': { $get: PackageEndpoint<{ query: PackageQuery<HostMarketplaceQuery> }, PluginMarketplaceResponse> };
+  '/api/v1/hosts/:id/packages/operations/current': { $get: PackageEndpoint<{ query: PackageQuery<HostPackageBinding> }, PluginOperation | null> };
+  '/api/v1/hosts/:id/packages/operations': { $post: PackageEndpoint<{ json: HostPackageStart }, PluginOperation, 202> };
   '/api/v1/hosts': {
     $get: JsonEndpoint<Record<never, never>, HostsListResponse, 200>;
     $post:

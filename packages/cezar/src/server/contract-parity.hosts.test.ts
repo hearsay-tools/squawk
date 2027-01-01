@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import type { HostsAppType } from '@open-mercato/cezar-api-client';
 import type {
-  hostResponseSchema,
+  hostResponseSchema, hostPackagesResponseSchema, pluginOperationSchema, pluginMarketplaceResponseSchema,
   hostsListResponseSchema,
   hostsProjectsResponseSchema,
   hostsRunsIndexResponseSchema,
@@ -41,6 +41,7 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   // ---- AppType carries no hosts routes ------------------------------------------------------
   type CorePaths = keyof ExtractSchema<AppType>;
   type _NoHostsInCore = [
+    Assert<Extract<CorePaths, `/api/v1/hosts/:id/packages/${string}`> extends never ? true : false>,
     Assert<'/api/v1/hosts' extends CorePaths ? false : true>,
     Assert<'/api/v1/hosts/projects' extends CorePaths ? false : true>,
     Assert<'/api/v1/hosts/signals' extends CorePaths ? false : true>,
@@ -71,6 +72,23 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   type HandlerRemoveHost200 = InferResponseType<(typeof handler.hosts)[':id']['$delete'], 200>;
 
   // ---- 1. Contract schemas <-> HostsAppType -------------------------------------------------
+  type Packages = (typeof client.api.v1.hosts)[':id']['packages'];
+  type Handlers = (typeof handler.hosts)[':id']['packages'];
+  type _Packages = [
+    Assert<Exact<InferRequestType<Packages['installed']['$get']>, InferRequestType<Handlers['installed']['$get']>>>,
+    Assert<WireExact<z.infer<typeof hostPackagesResponseSchema>, InferResponseType<Packages['installed']['$get'], 200>>>,
+    Assert<WireExact<InferResponseType<Packages['installed']['$get'], 200>, InferResponseType<Handlers['installed']['$get'], 200>>>,
+    Assert<Exact<InferRequestType<Packages['marketplace']['$get']>, InferRequestType<Handlers['marketplace']['$get']>>>,
+    Assert<WireExact<z.infer<typeof pluginMarketplaceResponseSchema>, InferResponseType<Packages['marketplace']['$get'], 200>>>,
+    Assert<WireExact<InferResponseType<Packages['marketplace']['$get'], 200>, InferResponseType<Handlers['marketplace']['$get'], 200>>>,
+    Assert<Exact<InferRequestType<Packages['operations']['current']['$get']>, InferRequestType<Handlers['operations']['current']['$get']>>>,
+    Assert<WireExact<z.infer<typeof pluginOperationSchema> | null, InferResponseType<Packages['operations']['current']['$get'], 200>>>,
+    Assert<WireExact<InferResponseType<Packages['operations']['current']['$get'], 200>, InferResponseType<Handlers['operations']['current']['$get'], 200>>>,
+    Assert<Exact<InferRequestType<Packages['operations']['$post']>, InferRequestType<Handlers['operations']['$post']>>>,
+    Assert<WireExact<z.infer<typeof pluginOperationSchema>, InferResponseType<Packages['operations']['$post'], 202>>>,
+    Assert<WireExact<InferResponseType<Packages['operations']['$post'], 202>, InferResponseType<Handlers['operations']['$post'], 202>>>,
+  ];
+
   type _ContractChecks = [
     Assert<WireExact<z.infer<typeof hostResponseSchema>, Retry200>>,
     Assert<WireExact<Retry200, InferResponseType<(typeof handler.hosts)[':id']['retry']['$post'], 200>>>,

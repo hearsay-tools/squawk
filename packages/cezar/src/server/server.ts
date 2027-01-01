@@ -5,6 +5,7 @@ import { createWorkspaceLiveRoutes } from './workspace-live-routes.ts';
 import { createRunnersRoutes } from './runners-routes.ts';
 import { PluginDiscovery } from '../plugin-marketplace/discovery/discovery.ts';
 import { PluginManagement } from '../plugin-marketplace/manage/management.ts';
+import { readInstallMarker } from '../home/install-marker.ts';
 import { createPluginMarketplaceRoutes } from './plugin-marketplace-routes.ts';
 import type { Home } from '../home/home.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
@@ -963,6 +964,7 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
     .route('/', createPluginMarketplaceRoutes({
       discovery: pluginDiscovery, management: pluginManagement,
+      identity: () => ({ generation: serverGeneration, version, port: deps.squawkPort?.(), installId: readInstallMarker(deps.home.root)?.installId }),
       settingsAdmin: () => capabilities().settingsAdmin, localHandoff: () => capabilities().localHandoff,
     }))
     .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: workspaceProjects.projectRoot, modelCatalog }))
