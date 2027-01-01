@@ -56,13 +56,13 @@ export function changeRequest({ request, result: { review } }: FinishedReview): 
   if (request.action === 'review-install') {
     return { action: 'install', source: request.source, ...(request.name === undefined ? {} : { name: request.name }), expectDigest: review.digest }
   }
-  if (request.action === 'review-update') return { action: 'update', id: request.id, expectDigest: review.digest }
+  if (request.action === 'review-update') return { ...request, action: 'update', expectDigest: review.digest }
   throw new Error(`${request.action} is not a review`)
 }
 
 /** A new review of the same source or plugin. `name` chooses another ID. */
 export function reviewRequest(subject: PluginSubject, name?: string): PluginOperationRequest {
-  if ('id' in subject) return { action: 'review-update', id: subject.id }
+  if ('id' in subject) return { ...subject, action: 'review-update' }
   const chosen = name ?? subject.name
   return { action: 'review-install', source: subject.source, ...(chosen === undefined ? {} : { name: chosen }) }
 }
@@ -96,7 +96,7 @@ function refusedFlow(flow: ReviewFlow, refusal: string): ReviewFlow | null {
 }
 
 function requestedFlow(flow: ReviewFlow | null, subject: PluginSubject): ReviewFlow | null {
-  if (subject.action === 'remove') return flow
+  if (subject.action === 'remove') return flow?.id === null ? null : flow
   return { subject, id: null, open: true, operation: null, review: isReview(subject) ? null : finishedReview(flow?.operation ?? null), refusal: null, gone: null }
 }
 

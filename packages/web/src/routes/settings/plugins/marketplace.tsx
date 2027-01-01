@@ -1,3 +1,4 @@
+import { usePackageTarget } from '@/api/package-target'
 import { PuzzleIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
@@ -98,7 +99,9 @@ function Results({ answer, shown, query, changes, installed, onClear }: {
   /** Present while a search or a filter narrows the list. */
   onClear: (() => void) | undefined
 }) {
-  const squawkVersion = useHealth().data?.version
+  const target = usePackageTarget()
+  const health = useHealth(!target)
+  const squawkVersion = target ? target.version : health.data?.version
   if (shown.length > 0) return <MarketplaceList entries={shown} squawkVersion={squawkVersion} changes={changes} installed={installed} />
   if (answer && isUnavailable(answer)) return <SourcesUnavailable query={query} refreshing={Object.values(answer.sources).some(source => source.refreshing)} />
   if (!answer || awaitsFirstAnswer(answer)) return <PluginSkeleton />

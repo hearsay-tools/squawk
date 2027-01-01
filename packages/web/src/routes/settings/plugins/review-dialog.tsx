@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { pluginIdSchema, type InstalledPlugin, type PluginOperationRequest } from '@open-mercato/cezar-api-client/contract/plugin-management'
+import { sharedHome, usePackageTarget } from '@/api/package-target'
 import { renderPluginError } from '@/components/skipped-plugins-banner'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -45,6 +46,7 @@ export function ReviewDialog({ onClose, returnFocus, ...props }: StepProps & {
   /** Moves the focus back to the page. `changed`: the dialog closed because its change worked. */
   returnFocus: (changed: boolean) => void
 }) {
+  const target = usePackageTarget()
   const { flow } = props
   const left = useRef(false)
   const leave = () => { left.current = true; onClose() }
@@ -56,6 +58,7 @@ export function ReviewDialog({ onClose, returnFocus, ...props }: StepProps & {
     <ReviewFrame open={flow.open} onClose={leave} onOpened={() => { left.current = false }} onClosed={() => returnFocus(!left.current)}
       title={`${update ? 'Review the update of' : 'Review'} ${subjectName(flow.subject)}`}
       footer={<><Button type="button" variant="outline" onClick={leave}>{closeLabel}</Button>{primary ? <PrimaryButton {...primary} /> : null}</>}>
+      {target && <p role="note">{sharedHome}</p>}
       {body}
       <OffReason text={primary?.reason ?? null} />
     </ReviewFrame>
@@ -245,5 +248,9 @@ function Title({ as: Heading, heading, className, children }: {
   className: string
   children: string
 }) {
-  return <Heading ref={heading} tabIndex={-1} className={`line-clamp-3 text-start outline-hidden! [overflow-wrap:anywhere] ${className}`}>{children}</Heading>
+  const target = usePackageTarget()
+  return <Heading ref={heading} tabIndex={-1} className={`text-start outline-hidden! [overflow-wrap:anywhere] ${className}`}>
+    {target && <span className="block max-h-[20dvh] overflow-y-auto text-sm text-muted-foreground">{target.name}</span>}
+    <span className="line-clamp-3">{children}</span>
+  </Heading>
 }

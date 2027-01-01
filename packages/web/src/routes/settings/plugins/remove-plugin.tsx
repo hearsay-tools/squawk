@@ -3,6 +3,7 @@ import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/pl
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { sharedHome, usePackageTarget } from '@/api/package-target'
 import { productCommand } from '@/lib/product-name'
 import { cn } from '@/lib/utils'
 import { OFF_REASON_ID, OFF_STYLE, OffReason } from './change-button'
@@ -18,6 +19,7 @@ export function RemovePluginDialog({ plugin, busy, blocked, onClose, onRemove, r
   onRemove: (id: string) => void
   returnFocus: (removed: boolean) => void
 }) {
+  const target = usePackageTarget()
   const removed = useRef(false)
   const reason = offReason('Remove plugin', blocked)
   const confirm = (event: MouseEvent) => {
@@ -33,10 +35,11 @@ export function RemovePluginDialog({ plugin, busy, blocked, onClose, onRemove, r
         onOpenAutoFocus={() => { removed.current = false }}
         onCloseAutoFocus={event => { event.preventDefault(); returnFocus(removed.current) }}>
         <AlertDialogHeader>
-          <AlertDialogTitle className="leading-snug [overflow-wrap:anywhere]">Remove {plugin?.id}?</AlertDialogTitle>
+          <AlertDialogTitle className="leading-snug [overflow-wrap:anywhere]">Remove {plugin?.id}{target && ` from ${target.name}`}?</AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
             Squawk deletes the files of {plugin?.packageName ?? plugin?.id} {plugin?.version} from the host. The data that the plugin saved stays.
-            {plugin?.loadedVersion == null ? null : <> This cockpit runs the plugin until you restart <code>{productCommand()} serve</code>.</>}
+            {target && ` ${sharedHome}`}
+            {plugin?.loadedVersion == null ? null : <> {target?.name ?? 'This cockpit'} runs the plugin until you restart <code>{productCommand()} serve</code>.</>}
           </AlertDialogDescription>
           <OffReason text={reason} />
         </AlertDialogHeader>

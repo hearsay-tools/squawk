@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { PlusIcon } from '@/components/design-icons'
 import type { HostSummary, ProjectListEntry, WorkspaceCapacity } from '@open-mercato/cezar-api-client'
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { isHostPrefixed } from '@/lib/host-context'
 import { cn } from '@/lib/utils'
 import { ConnectionButtons, ConnectionDialog, useConnectionActions } from './host-connection'
+import { HostPlugins, packageName } from './host-plugins'
 import { useCapacity } from './host-capacity'
 
 const GUIDE = 'https://github.com/hearsay-tools/squawk/blob/main/docs/remote-access.md#remote-execution-hosts-hsq-host'
@@ -31,6 +32,31 @@ function MainHosts() {
   return <HostList key={String(data.denied)} data={data} />
 }
 
+function usePluginPanel(hosts: readonly HostSummary[], admin: boolean) {
+  const [panel, setPanel] = useState<HostSummary | null>(null)
+  const live = panel === LOCAL ? LOCAL : hosts.find(host => host.id === panel?.id)
+  const changed = panel && (!admin || live?.state !== 'connected' || live.revision !== panel.revision || live.connectionId !== panel.connectionId)
+  const [lost, setLost] = useState('')
+  if (changed) {
+    setLost(packageName(panel))
+    setPanel(null)
+  }
+  const toggle = (host: HostSummary) => {
+    setLost('')
+    setPanel(panel?.id === host.id ? null : host)
+  }
+  return { expandedId: panel?.id, lost: admin ? lost : '', toggle }
+}
+
+function useSelectedRow(hosts: readonly HostSummary[]) {
+  const { hash, key } = useLocation()
+  const selected = hosts.find(host => hash === `#host-${host.id}`)?.id
+  useEffect(() => {
+    if (selected) document.getElementById(`host-${selected}`)?.scrollIntoView({ block: 'center' })
+  }, [selected, key])
+  return selected
+}
+
 // Discard private drafts on grant loss, but keep them through a failed refresh.
 function HostList({ data }: { data: Directory }) {
   const { admin, directory } = data
@@ -38,11 +64,8 @@ function HostList({ data }: { data: Directory }) {
   const failed = directory.isError || !!directory.data?.warning
   const online = 1 + hosts.filter(h => h.state === 'connected').length
   const actions = useConnectionActions()
-  const { hash, key } = useLocation()
-  const selected = hosts.find(host => hash === `#host-${host.id}`)?.id
-  useEffect(() => {
-    if (selected) document.getElementById(`host-${selected}`)?.scrollIntoView({ block: 'center' })
-  }, [selected, key])
+  const { expandedId, lost, toggle } = usePluginPanel(hosts, admin)
+  const selected = useSelectedRow(hosts)
   return (
     <TablePage route="hosts" density={pageShellDensity(hosts.length + 1)} bodyClassName="@container grid gap-4" header={{
       title: 'Hosts',
@@ -59,13 +82,14 @@ function HostList({ data }: { data: Directory }) {
         </div>
       )}
       {admin && <ConnectionDialog actions={actions} hosts={hosts} suggestions={directory.data?.sshSuggestions ?? []} />}
+      {lost && <p role="alert">Connection to {lost} changed. Confirmations expired. An accepted change may still finish. Reopen Plugins to check.</p>}
       {!failed && directory.data && (
         <div className="divide-y divide-border rounded-lg border border-border text-[13px] tabular-nums [overflow-wrap:anywhere]">
           {admin && <div aria-hidden="true" className={cn(GRID, 'hidden rounded-t-lg bg-muted/50 py-2 text-xs text-muted-foreground @5xl:grid')}>
             {['Host', 'State', 'Version', 'In flight', 'CPU', 'Memory', 'Projects'].map(title => <span key={title}>{title}</span>)}
           </div>}
           {[LOCAL, ...hosts].map(host => (
-            <HostRow key={host.id} host={host} data={data} actions={actions} selected={selected === host.id} />
+            <HostRow key={host.id} host={host} data={data} actions={actions} selected={selected === host.id} expanded={expandedId === host.id} toggle={toggle} />
           ))}
         </div>
       )}
@@ -73,7 +97,7 @@ function HostList({ data }: { data: Directory }) {
   )
 }
 
-function HostRow({ host, data, actions, selected }: { host: HostSummary; data: Directory; actions: Actions; selected: boolean }) {
+function HostRow({ host, data, actions, selected, expanded, toggle }: { expanded: boolean; toggle: (host: HostSummary) => void; host: HostSummary; data: Directory; actions: Actions; selected: boolean }) {
   const local = host === LOCAL
   return (
     <section id={`host-${host.id}`} data-slot="host-row" aria-label={host.label}
@@ -84,7 +108,12 @@ function HostRow({ host, data, actions, selected }: { host: HostSummary; data: D
       </div>
       <div><HostStatePill state={host.state} className="max-w-full whitespace-normal" /></div>
       {data.admin && <HostDetails host={host} data={data} />}
-      {data.admin && !local && <div className="col-span-full @5xl:col-span-1"><ConnectionButtons host={host} actions={actions} /></div>}
+      {data.admin && <div className="col-span-full flex flex-wrap gap-1 @5xl:col-span-1 @5xl:justify-end">
+        <Button data-action="host-plugins" size="sm" variant="outline" aria-label={`Plugins on ${packageName(host)}`} aria-expanded={expanded}
+          disabled={!local && (host.state !== 'connected' || !host.connectionId || !host.revision)} onClick={() => toggle(host)}>Plugins</Button>
+        {!local && <ConnectionButtons host={host} actions={actions} />}
+      </div>}
+      {data.admin && expanded && <HostPlugins host={host} version={local ? data.version : host.remoteVersion} />}
       {data.admin && host.reason && <p className="col-span-full text-xs text-danger">{host.reason}</p>}
     </section>
   )

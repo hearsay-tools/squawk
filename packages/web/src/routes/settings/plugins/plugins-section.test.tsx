@@ -420,6 +420,7 @@ describe('a remote host', () => {
     await openPlugins()
     await settle(60_000)
     expect(document.querySelector('[data-slot="plugins-section"]')!.textContent).toContain('builder manages its own plugins.')
+    expect(screen.getByRole('link', { name: 'Manage plugins on builder in Hosts' }).getAttribute('href')).toBe('/hosts#host-builder')
     expect(screen.getByText('hsq plugins install <source>').tagName).toBe('CODE')
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(server.requests).toEqual([])

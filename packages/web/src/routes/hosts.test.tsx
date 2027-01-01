@@ -6,6 +6,7 @@ import { setApiTransport } from '@/api/transport'
 import { mainQueryKeys } from '@/api/hosts'
 import * as api from '@/api/client-hosts'
 import { HostsRoute } from './hosts'
+import { NOTES, digestOf } from './settings/plugins/installed.testkit'
 import { useCapacity } from './host-capacity'
 
 const host = { id: 'lab', label: 'Lab', state: 'unreachable', reason: 'Connection refused', sshAlias: 'gpu', revision: 'original', port: 4321 } as const
@@ -38,6 +39,7 @@ it('shows only names and states without permission even if a directory still has
   expect(screen.getByText('Offline')).toBeTruthy()
   expect(screen.queryByText('Connection refused')).toBeNull()
   expect(screen.queryByText('Add a host')).toBeNull()
+  expect(screen.queryByText('Plugins')).toBeNull()
   for (const read of [projects, signals, capacity]) expect(read).not.toHaveBeenCalled()
 })
 
@@ -210,4 +212,148 @@ it('keeps a lost add locked until the overlapping retry finishes the replacement
   await act(async () => reads[2]!())
   await screen.findByText(/Lost response/)
   expect(screen.getByText<HTMLButtonElement>('Add host').disabled).toBe(false)
+})
+
+const generation = 'fa38bb51-8db9-4c48-8133-e68993d6fe76'
+const connectionId = 'c459ebce-b582-47ce-b56e-c59e1aa054cc'
+const connected = { ...host, state: 'connected', connectionId, revision: `"${'a'.repeat(64)}"` } as const
+const installed = (settingsAdmin: boolean) => Response.json({ plugins: [{ ...NOTES, entryRevision: digestOf('b') }], target: { settingsAdmin, generation, port: 4567 } })
+
+it('reads packages only for the open host and uses the verified listener when read-only', async () => {
+  const { queryClient, list } = show(true)
+  await screen.findByText('Lab')
+  list.mockResolvedValue({ hosts: [connected], sshSuggestions: [] })
+  await act(() => queryClient.invalidateQueries())
+  const send = vi.fn(async (_url: string) => installed(false))
+  const restore = setApiTransport(send)
+  try {
+    const button = screen.getByRole('button', { name: 'Plugins on Lab (lab)' })
+    expect(send).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await screen.findByText(/remote-settings enable --port 4567/)
+    expect(screen.queryByRole('button', { name: 'Remove notes' })).toBeNull()
+    expect(send.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining('/hosts/lab/packages/installed?')])
+    fireEvent.click(button)
+    expect(screen.queryByRole('tab', { name: 'Installed' })).toBeNull()
+  } finally { restore() }
+})
+
+it('drops removal on same-id reconnection and does not send it to the replacement', async () => {
+  const { queryClient, list } = show(true)
+  await screen.findByText('Lab')
+  list.mockResolvedValue({ hosts: [connected], sshSuggestions: [] })
+  await act(() => queryClient.invalidateQueries())
+  const send = vi.fn(async (url: string, _init?: RequestInit) => url.includes('operations/current') ? Response.json(null) : installed(true))
+  const restore = setApiTransport(send)
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (lab)' }))
+    const button = await screen.findByRole('button', { name: 'Remove notes' })
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(button)
+    expect(screen.getByRole('alertdialog').textContent).toContain('Lab (lab)')
+    list.mockResolvedValue({ hosts: [{ ...connected, connectionId: generation }], sshSuggestions: [] })
+    await act(() => queryClient.invalidateQueries({ queryKey: [...mainQueryKeys.hosts, 'manage'] }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  } finally { restore() }
+})
+
+it('reads back the same host after a lost removal reply without replaying the change', async () => {
+  const { queryClient, list } = show(true)
+  await screen.findByText('Lab')
+  list.mockResolvedValue({ hosts: [connected], sshSuggestions: [] })
+  await act(() => queryClient.invalidateQueries())
+  const send = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return Response.json({ error: 'Lost response' }, { status: 502 })
+    return url.includes('operations/current') ? Response.json(null) : installed(true)
+  })
+  const restore = setApiTransport(send)
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (lab)' }))
+    const button = await screen.findByRole('button', { name: 'Remove notes' })
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(button)
+    send.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
+    await screen.findByText(/Outcome unknown on Lab \(lab\)/)
+    await waitFor(() => expect(send.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      expect.stringContaining('/hosts/lab/packages/installed?'), expect.stringContaining('/hosts/lab/packages/operations/current?'),
+    ])))
+    const posts = send.mock.calls.filter(([, init]) => init?.method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(String(posts[0]![1]?.body))).toEqual({ revision: connected.revision, generation, connectionId, request: { action: 'remove', id: 'notes', expectEntry: digestOf('b') } })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  } finally { restore() }
+})
+
+it('pins This server and sends a JSON confirmation, without resuming a Settings review', async () => {
+  show(true, true)
+  const button = await screen.findByRole('button', { name: 'Plugins on This server (local)' })
+  const send = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return Response.json({ error: 'Check the package target again.' }, { status: 409 })
+    const headers = { 'x-hsq-package-generation': generation }
+    return Response.json(url.includes('operations/current') ? null : { plugins: [{ ...NOTES, entryRevision: digestOf('b') }] }, { headers })
+  })
+  const restore = setApiTransport(send)
+  sessionStorage.setItem('hsq:plugin-changes', 'unrelated')
+  try {
+    fireEvent.click(button)
+    const remove = await screen.findByRole('button', { name: 'Remove notes' })
+    await waitFor(() => expect(remove.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(remove)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
+    await screen.findByText(/Change refused on This server \(local\)/)
+    const [url, options] = send.mock.calls.find(([, init]) => init?.method === 'POST')!
+    expect(url).toBe('/api/v1/plugins/operations')
+    expect(new Headers(options?.headers).get('content-type')).toBe('application/json')
+    expect(new Headers(options?.headers).get('x-hsq-package-generation')).toBe(generation)
+    expect(JSON.parse(String(options?.body))).toEqual({ generation, request: { action: 'remove', id: 'notes', expectEntry: digestOf('b') } })
+    expect(sessionStorage.getItem('hsq:plugin-changes')).toBe('unrelated')
+  } finally { sessionStorage.removeItem('hsq:plugin-changes'); restore() }
+})
+
+it('ignores a late response from a closed host even if the labels match', async () => {
+  const { queryClient, list } = show(true)
+  await screen.findByText('Lab')
+  list.mockResolvedValue({ hosts: [connected, { ...connected, id: 'other', connectionId: generation }], sshSuggestions: [] })
+  await act(() => queryClient.invalidateQueries())
+  const late = Promise.withResolvers<Response>()
+  const send = vi.fn(async (url: string) => url.includes('/lab/') ? late.promise : installed(false))
+  const restore = setApiTransport(send)
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (lab)' }))
+    await screen.findByText('Checking access to Lab (lab)…')
+    fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (other)' }))
+    await screen.findByText(/allow changes on Lab \(other\)/)
+    await act(async () => { late.resolve(installed(true)); await late.promise })
+    expect(screen.queryByRole('button', { name: 'Remove notes' })).toBeNull()
+    expect(send.mock.calls).toHaveLength(2)
+  } finally { restore() }
+})
+
+it('expires a confirmation on grant loss and does not restore it when the grant returns', async () => {
+  const { queryClient, list } = show(true)
+  await screen.findByText('Lab')
+  list.mockResolvedValue({ hosts: [connected], sshSuggestions: [] })
+  await act(() => queryClient.invalidateQueries())
+  let granted = true
+  const send = vi.fn(async (url: string, _init?: RequestInit) => url.includes('operations/current') ? Response.json(null) : installed(granted))
+  const restore = setApiTransport(send)
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Plugins on Lab (lab)' }))
+    const remove = await screen.findByRole('button', { name: 'Remove notes' })
+    await waitFor(() => expect(remove.getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(remove)
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    const read = () => queryClient.invalidateQueries({ queryKey: ['host-packages'] })
+    granted = false
+    await act(read)
+    await screen.findByText(/remote-settings enable --port 4567/)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    granted = true
+    await act(read)
+    await screen.findByRole('button', { name: 'Remove notes' })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(send.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  } finally { restore() }
 })

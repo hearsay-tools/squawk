@@ -1,3 +1,4 @@
+import { usePackageTarget } from '@/api/package-target'
 import { ExternalLinkIcon } from 'lucide-react'
 import type { PluginMarketplaceEntry } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
 import { Badge } from '@/components/ui/badge'
@@ -13,10 +14,10 @@ function compatibilityLabel({ compatible, format }: PluginMarketplaceEntry): str
 }
 
 /** Why the entry is not compatible, or why Squawk cannot say. */
-function compatibilityNote({ compatible, format, squawkEngine }: PluginMarketplaceEntry, squawkVersion: string | undefined): string | null {
+function compatibilityNote({ compatible, format, squawkEngine }: PluginMarketplaceEntry, squawkVersion: string | undefined, server: string): string | null {
   if (compatible) return null
   if (format === 'unchecked') return 'Squawk could not read the details of this plugin, so its supported Squawk versions are unknown.'
-  const running = squawkVersion === undefined ? '' : ` This cockpit runs ${squawkVersion}.`
+  const running = squawkVersion === undefined ? '' : ` ${server} runs ${squawkVersion}.`
   return squawkEngine === null
     ? `The plugin names no valid range of Squawk versions (engines.squawk).${running}`
     : `Needs Squawk ${squawkEngine}.${running}`
@@ -30,7 +31,7 @@ export function MarketplaceEntry({ entry, squawkVersion, changes, installed }: {
   installed: boolean
 }) {
   const { installSource } = entry
-  const note = compatibilityNote(entry, squawkVersion)
+  const note = compatibilityNote(entry, squawkVersion, usePackageTarget()?.name ?? 'This cockpit')
   return (
     <li data-slot="plugin-entry" data-plugin={entry.id} className="flex flex-col gap-2 rounded-md border border-border bg-card px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

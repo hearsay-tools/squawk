@@ -199,3 +199,14 @@ describe('a reload of the tab', () => {
     expect(sessionStorage).toHaveLength(0)
   })
 })
+
+it('keeps the selected entry through another review and confirmation', () => {
+  const request = { action: 'review-update', id: 'notes', expectEntry: digestOf('b') } as const
+  expect(reviewRequest(subjectOf(request))).toEqual(request)
+  expect(changeRequest(finishedReview(reviewed('r', request))!)).toEqual({ ...request, action: 'update', expectDigest: NOTES_REVIEW.digest })
+})
+
+it('does not attach a refused review to a later removal', () => {
+  const state = after(EMPTY, { type: 'requested', request: A }, { type: 'refused', text: 'No' }, { type: 'hidden' }, ...start('remove', { action: 'remove', id: 'notes' }))
+  expect(state.flow).toBeNull()
+})

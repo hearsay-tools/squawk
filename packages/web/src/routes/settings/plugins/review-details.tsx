@@ -1,3 +1,4 @@
+import { usePackageTarget } from '@/api/package-target'
 import type { ReactNode } from 'react'
 import type { PluginReview } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { useHealth } from '@/api/queries'
@@ -34,7 +35,9 @@ function updateNote({ version, digest, previous }: PluginReview): string | null 
 
 /** Everything that a person reads before they trust a package. Every value wraps. */
 export function ReviewDetails({ review }: { review: PluginReview }) {
-  const running = useHealth().data?.version
+  const target = usePackageTarget()
+  const health = useHealth(!target)
+  const running = target ? target.version : health.data?.version
   const provenance = provenanceText(review)
   const note = updateNote(review)
   const { source } = review
@@ -53,7 +56,7 @@ export function ReviewDetails({ review }: { review: PluginReview }) {
         {source.kind === 'npm' ? <Row name="Integrity" code>{source.integrity}</Row> : null}
         {source.kind === 'git' ? <Row name="Commit" code>{source.commit}</Row> : null}
         <Row name="Digest" code>{review.digest}</Row>
-        <Row name="Works with Squawk">{review.squawkEngine}{running === undefined ? '' : `. This cockpit runs ${running}.`}</Row>
+        <Row name="Works with Squawk">{review.squawkEngine}{running === undefined ? '' : `. ${target?.name ?? 'This cockpit'} runs ${running}.`}</Row>
       </dl>
       {note === null ? null : <p data-slot="plugin-update-note">{note}</p>}
       <p data-slot="plugin-trust-warning" className="rounded-md border border-pending-strong/40 bg-pending/10 px-3 py-2"><strong className="font-semibold">Warning:</strong> {TRUST_WARNING}</p>
