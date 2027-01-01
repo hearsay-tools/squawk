@@ -167,3 +167,23 @@ it('offers only Ignore when a legacy file cannot be imported', () => {
   expect(actions.accept.mutate).toHaveBeenCalledWith({ file: 'config.json', detectedAt: '2026-11-07T09:00:00.000Z' })
   expect(actions.import.mutate).not.toHaveBeenCalled()
 })
+
+it.each(['reset', 'outside-write', 'legacy-change'] as const)('shows only host commands for plugins.json (%s)', reason => {
+  state([file('plugins.json', reason), file('config.json')])
+  render(<HomeRecoveryBanner />)
+  const [plugins, config] = screen.getAllByRole('status')
+  expect(within(plugins!).queryAllByRole('button')).toHaveLength(0)
+  expect(plugins!.textContent).not.toMatch(/accept|import/i)
+  expect(plugins!.textContent).toContain(`${productCommand()} backup ${reason === 'legacy-change' ? 'ignore' : 'restore'} plugins.json`)
+  expect(within(config!).getByRole('button', { name: 'Restore' })).toBeTruthy()
+})
+
+it.each(['reset', 'outside-write'] as const)('guides plugin recovery without a pinned version (%s)', reason => {
+  state([file('plugins.json', reason, false)])
+  render(<HomeRecoveryBanner />)
+  const row = screen.getByRole('status')
+  expect(row.textContent).toContain('pinned version is unavailable')
+  expect(row.textContent).toContain(`${productCommand()} backup list plugins.json`)
+  expect(row.textContent).toContain(`${productCommand()} backup restore plugins.json --at <time>`)
+  expect(within(row).queryAllByRole('button')).toHaveLength(0)
+})

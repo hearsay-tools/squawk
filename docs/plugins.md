@@ -56,8 +56,8 @@ records plugin changes in the cockpit and the Marketplace.
     digest.
   - Installing or updating without an explicit answer. On the command line, `--yes` is required without a
     terminal. A cockpit request must hold the digest of the reviewed files.
-  - Installing, updating or removing from inside a Squawk task (`hsq plugins install`, `update`, and `remove` refuse
-    when `HSQ_TASK_ID` is set).
+  - Accidental changes by a cooperating task agent. `hsq plugins install`, `update`, `remove`, and
+    `hsq backup restore plugins.json` refuse when `HSQ_TASK_ID` is nonblank.
   - Storing or printing credentials in a git source URL (Squawk refuses them without printing the
     URL).
   - Changing plugins from a hosted cockpit (`HSQ_REMOTE=1`) that the host operator did not allow:
@@ -69,13 +69,20 @@ records plugin changes in the cockpit and the Marketplace.
     plugin that fails a check, and keeps its ID reserved so a folder in `<config>/plugins/` cannot
     load under that ID.
 - **What the trust step does not protect against:**
+  - A task process that clears `HSQ_TASK_ID`. The check is not a security boundary. A process
+    running as your OS user already has your access ([ADR 0092 §2](adr/0092-install-plugins-from-the-cockpit.md)).
   - Another process running as the same OS user (including an unsandboxed task agent) that writes
     Squawk's home files directly. A folder placed in `<config>/plugins/` loads with no trust record
     and no check, and `<config>/plugins.json` is an unsigned file using a public digest algorithm.
   - Sandboxing plugin code once it loads. Every loaded plugin runs with Squawk's permissions and
     logins, and its cockpit screens run in the cockpit browser origin.
-- To add, update, remove, or restore plugins, run `hsq plugins` or `hsq backup restore plugins.json`
-  on the host outside a task, or change `<config>/plugins/` on the host, then restart `hsq serve`.
+- If the live `plugins.json` changed outside Squawk, the only way to resolve the change is to run
+  `hsq backup restore plugins.json` on the host outside a task. This restores the previous version.
+  Squawk cannot accept the edited file because it could grant trust you never confirmed.
+  Then use `hsq plugins install`, `update` or `remove` to make the changes you want. Restart `hsq serve`.
+- If the **old home** changes after migration, run `hsq backup ignore plugins.json` on the host
+  to keep the live file. Squawk refuses `hsq backup import plugins.json` even outside tasks:
+  old-home edits could add trust records without your confirmation.
 - The HTTP API of a local cockpit, or of a hosted one with the grant, can also review, install, update
   and remove plugins (`/api/v1/plugins/operations`). It takes only an npm package or
   `https://github.com/<owner>/<repo>[#ref]`, and it installs only the files that the review showed.
@@ -111,7 +118,7 @@ bare `my-plugin-1.2.0.tgz` and shows the path form. As in npm, `@scope/my-plugin
 - **Trust.** `install` shows the package, its source and its digest, then asks. Without a terminal it
   needs `--yes`; without `--yes` it exits with code 2 and installs nothing. `update` asks again when
   the source files changed or when it restores a missing or modified release on disk. `install`,
-  `update` and `remove` refuse to run inside a Squawk task (`HSQ_TASK_ID` is set).
+  `update` and `remove` refuse to run inside a Squawk task (`HSQ_TASK_ID` is nonblank).
 - **Git credentials.** Do not put a user name or password in a git source URL. Squawk refuses
   credentials in git URLs without printing them (configure git or SSH credentials outside the URL;
   `git@host:org/repo.git` and `ssh://git@host/org/repo` remain supported for SSH keys).
@@ -1099,7 +1106,7 @@ export async function run(argv, env) {
 - `resolveCockpit(env, { url, repo }, discover, message)` uses `HSQ_COCKPIT_URL` and `HSQ_PROJECT_ID`, then
   `url` or `HSQ_URL`, then the cockpit that serves the folder `repo`. `message` is the error when none of
   them is given. Pass `undefined` as `discover`; a test can pass its own function.
-- For a command that a task must not run, call `resolveSessionCockpit(env)` when `HSQ_TASK_ID` is set or
+- For a command that a task must not run, call `resolveSessionCockpit(env)` when `HSQ_TASK_ID` is nonblank or
   `hasTaskSessionCredential(env)` is true. The session address knows that a task calls, and the cockpit
   refuses each route that a task cannot use.
 - `request(cockpit, path, { method, body })` calls a route of the project. `refuse(result)` and

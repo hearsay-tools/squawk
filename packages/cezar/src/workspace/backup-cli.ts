@@ -1,3 +1,4 @@
+import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { readFileSync } from 'node:fs';
 import { homeFileLocation } from '../home/file-location.ts';
@@ -20,7 +21,7 @@ Account config directories are not restored.`;
 const BACKUP_HELP = HELP + `\n\nLegacy home changes:
   hsq backup import <file>   merge changes from the old home
   hsq backup ignore <file>   keep the live file and clear the old-home incident
-Import requires a successful backup. Deleted legacy files can only be ignored.`;
+Import requires a successful backup. Deleted legacy files and plugins.json can only be ignored.`;
 
 /** Host CLI actions share the recovery writer; grant files remain blocked in HTTP. */
 function resolveLegacyCommand(command: BackupCommand, file: string | undefined, validArgs: boolean, home: Home): boolean {
@@ -103,8 +104,20 @@ function warnDroppedEntries(raw: object, key: 'projects' | 'accounts', kept: num
   }
 }
 
+export function checkPluginRecovery(file: string | undefined, action: BackupCommand | 'accept', env: NodeJS.ProcessEnv): void {
+  if (file !== 'plugins.json') return;
+  if (action === 'accept') throw new Error('Cannot accept outside changes to plugins.json. Restore the previous version instead.');
+  if (action === 'import') {
+    const context = inTaskContext(env) ? ' (HSQ_TASK_ID is set)' : '';
+    throw new Error(`Cannot import plugin trust${context}. Run hsq backup ignore plugins.json on the host to keep the live file.`);
+  }
+  if (action === 'restore' && inTaskContext(env)) {
+    throw new Error('Cannot restore plugins.json inside a Squawk task (HSQ_TASK_ID is set). Run this command on the host outside a task.');
+  }
+}
+
 /** `contained` marks a legacy home listed before migration: the list reads nothing outside it. */
-export async function runBackupCommand(argv: string[], _env: NodeJS.ProcessEnv, home: Home, { contained = false } = {}): Promise<number> {
+export async function runBackupCommand(argv: string[], env: NodeJS.ProcessEnv, home: Home, { contained = false } = {}): Promise<number> {
   try {
     const args = parseBackupArgs(argv);
     const { values, positionals } = args;
@@ -112,6 +125,7 @@ export async function runBackupCommand(argv: string[], _env: NodeJS.ProcessEnv, 
     const [command, file] = positionals;
     if (!isBackupCommand(command)) throw new Error(BACKUP_HELP);
     if (file !== undefined && !isBackupFile(file)) throw new Error('File must be a supported home-relative HomeStore file');
+    checkPluginRecovery(file, command, env);
     if (resolveLegacyCommand(command, file, positionals.length === 2 && values.at === undefined, home)) return 0;
     if (command === 'list' && positionals.length <= 2 && values.at === undefined) {
       console.log(JSON.stringify(listBackups(file as BackupFile | undefined, home, { contained }), null, 2));

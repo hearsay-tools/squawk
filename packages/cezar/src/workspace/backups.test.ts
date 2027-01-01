@@ -37,6 +37,19 @@ afterEach(() => {
   syncBuiltinESMExports();
 });
 
+it.each([['restore', 'plugins.json'], ['restore', 'plugins.json', '--at', '2026-01-01T00:00:00Z'], ['import', 'plugins.json']])(
+  'blocks plugin recovery inside tasks: %s %s %s', async (...args) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const path = testHome().pluginsManifest;
+    Home.seed(testHome(), path, { plugins: {} });
+    writeFileSync(path, 'outside');
+    expect(await runBackupCommand(args, { HSQ_TASK_ID: 'task' }, testHome())).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('HSQ_TASK_ID'));
+    expect(readFileSync(path, 'utf8')).toBe('outside');
+    expect(await runBackupCommand(['restore', 'plugins.json'], { HSQ_TASK_ID: ' ' }, testHome())).toBe(0);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ plugins: {} });
+  });
+
 it.each(['config.json', 'agent-accounts.json'] as const)('backs up changed %s once, and skips unchanged writes', async (file) => {
   const write = file === 'config.json' ? mergeWriteWorkspaceConfig : mergeWriteAgentAccounts;
   await write(() => undefined, testHome());

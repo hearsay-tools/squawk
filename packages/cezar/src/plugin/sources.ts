@@ -116,7 +116,8 @@ function assertSafeGitUrl(url: string): void {
   if (schemeMatch) {
     const scheme = schemeMatch[1]!.toLowerCase();
     const afterScheme = url.slice(schemeMatch[0].length);
-    const authorityEnd = afterScheme.search(/[/?#\\]/);
+    // Check the raw input: a question mark or backslash can hide the @ from a URL parser.
+    const authorityEnd = afterScheme.indexOf('/');
     const authority = authorityEnd === -1 ? afterScheme : afterScheme.slice(0, authorityEnd);
     const at = authority.lastIndexOf('@');
     if (at !== -1 && (scheme !== 'ssh' || authority.slice(0, at) !== 'git')) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
@@ -136,7 +137,7 @@ function parseGit(text: string): PluginSourceRequest {
   if (!REMOTE_GIT_URL.test(url)) {
     throw new PluginSourceError(`"${text}" is not a remote git URL: git sources use https, ssh or git://; install a local repository as a folder (hsq plugins install <path>)`);
   }
-  if (ref !== undefined && (!GIT_REF.test(ref) || ref.includes('..'))) throw new PluginSourceError(`"${ref}" is not a git branch, tag or commit`);
+  if (ref !== undefined && (!GIT_REF.test(ref) || ref.includes('..'))) throw new PluginSourceError('Invalid git branch, tag or commit');
   return ref === undefined ? { kind: 'git', url } : { kind: 'git', url, ref };
 }
 
@@ -149,8 +150,10 @@ function parseGit(text: string): PluginSourceRequest {
  * non-registry npm spec are refused.
  */
 export function parsePluginSource(text: string, cwd: string): PluginSourceRequest {
-  if (text === '' || text.startsWith('-') || text.includes('\0')) throw new PluginSourceError(`"${text}" is not a plugin source`);
+  if (text === '' || text.startsWith('-') || text.includes('\0')) throw new PluginSourceError('Invalid plugin source');
   if (GIT_URL.test(text)) return parseGit(text);
+  // File URLs and nested npm locators otherwise echo their input in usage errors.
+  if (/:\/\/[^/]*@/.test(text)) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
   if (/^[^\s/@]*:[^\s/@]*@[^\s/:]+:(?!\/\/)/.test(text)) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
   if (/^file:\/\//i.test(text)) {
     throw new PluginSourceError(`"${text}" is a file URL: install a local folder or .tgz by its path (hsq plugins install <path>)`);
@@ -164,11 +167,11 @@ export function parsePluginSource(text: string, cwd: string): PluginSourceReques
   const npm = NPM_SPEC.exec(text);
   if (npm && isPackageName(npm[1])) {
     if (npm[2] !== undefined && !NPM_REGISTRY_SELECTOR.test(npm[2])) {
-      throw new PluginSourceError(`"${text}" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag`);
+      throw new PluginSourceError('Invalid registry npm spec: npm sources name a package and, optionally, a version, range or tag');
     }
     return { kind: 'npm', spec: text };
   }
-  throw new PluginSourceError(`"${text}" is not a plugin source: use a remote git URL, a local folder (./dir), a local archive (./file.tgz) or a registry npm package name`);
+  throw new PluginSourceError('Invalid plugin source: use a remote git URL, a local folder (./dir), a local archive (./file.tgz) or a registry npm package name');
 }
 
 /** The request that fetches an installed plugin again from its recorded source (`update`). */

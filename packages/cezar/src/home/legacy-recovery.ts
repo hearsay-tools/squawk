@@ -38,7 +38,8 @@ function incident(log: VersionLog, source: LegacySource) {
 
 function importable(source: LegacySource): boolean {
   const { entry } = source;
-  return source.regular && source.bytes !== null && /\.json(?:\.bak)?$/.test(entry.path)
+  // Merging an old plugin map could grant trust without operator review.
+  return entry.path !== 'plugins.json' && source.regular && source.bytes !== null && /\.json(?:\.bak)?$/.test(entry.path)
     && entry.target?.path === entry.path && entry.target.kind === homeFileKind(entry.path);
 }
 

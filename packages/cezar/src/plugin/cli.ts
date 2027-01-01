@@ -132,9 +132,17 @@ function trustState(entry: InstalledPluginEntry, failure: FailedPlugin | undefin
   return hasTrustRecord(entry) ? 'trusted' : 'not-trusted';
 }
 
+/** A previous install may have recorded credentials. Scrub before either list formatter runs. */
+function listedSource(source: InstalledPluginSource): InstalledPluginSource {
+  if (source.kind !== 'git') return source;
+  // An SCP path starts at the colon and can itself contain an @.
+  const url = /^git@[^@/:]+:/i.test(source.url) ? source.url.slice(4) : source.url.replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/i, '$1');
+  return { ...source, url };
+}
+
 function detailsFor(entry: InstalledPluginEntry, failure?: FailedPlugin): InstalledPluginDetails {
   return {
-    packageName: entry.packageName, version: entry.version, source: entry.source,
+    packageName: entry.packageName, version: entry.version, source: listedSource(entry.source),
     ...(entry.digest === undefined ? {} : { digest: entry.digest }), releaseDir: entry.releaseDir, trust: trustState(entry, failure),
   };
 }
