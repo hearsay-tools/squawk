@@ -112,9 +112,13 @@ hsq plugins update <id> [--yes] [--expect-digest <sha256:64hex>] [--json]
 
 **`inspect`** fetches the source, runs every check that `install` runs (tree, manifest, `engines.squawk`,
 dependencies, id collisions) and prints the result. It stages in a private `mkdtemp` folder under the system
-temporary folder and removes it. It takes no plugin lock and writes nothing under the Squawk home, so
-`cleanOrphanStages()` cannot touch it, and a slow fetch blocks no other command. It runs cold and no plugin
-code runs. It works in a Squawk task, because it changes nothing.
+temporary folder and removes it. `cleanOrphanStages()` cannot touch it. Ordinary inspection takes no
+plugin lock and writes nothing under the Squawk home, so a slow fetch blocks no other command. It runs
+cold and no plugin code runs. Ordinary inspection works in a Squawk task because it changes nothing.
+
+For a cockpit update review the child receives `inspect --update <id> --expect-entry <revision>`.
+This bound inspection takes the plugin writer lock, checks the installed entry before and after the
+fetch, and releases the lock before the user confirms. Other writers can be busy during this fetch.
 
 ```json
 {
