@@ -123,13 +123,13 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'native-mock-source': ['packages/cezar/test/b.test.ts', "const text = readFileSync(adapter.mockBin, 'utf8');\n"],
   'page-shell-override': ['packages/web/src/routes/shell-override.tsx', 'export function BadRoute() { return <h1>Bad</h1> }\n'],
   'touch-target-spacing': ['packages/web/src/touch-spacing.ts', "export const ROW = 'flex min-h-11';\n"],
-  'parity-runner-subset': ['packages/cezar/src/core/runner-group-parity.test.ts', "const held = new Set(['opencode', 'omp']);\n"],
+  'parity-runner-subset': ['packages/cezar/src/core/runner-group-parity.test.ts', "const held = new Set(['opencode', 'pi']);\n"],
   'regex-module-syntax': ['packages/cezar/src/lint/import-scan.testkit.ts', "const imports = /^import\\s+\\{/;\n"],
   'raw-query-setter': ['packages/web/src/c.tsx', "import { useSearchParams } from 'react-router';\nconst [p, setP] = useSearchParams();\n"],
   'run-fact-reader': ['packages/web/src/lib/d.ts', "const held = attention.label === 'usage limit';\n"],
   'run-history-reader': ['packages/cezar/src/raw-history.ts', 'const text = readFileSync(historyPaths(dir, id).plain);\n'],
   'runner-fact-combination': ['packages/cezar/src/workflows/run/fact-pair.ts', "function f(runner, id) {\n  return runner.systemPromptOnResume === 'resent' && RUNNER_FACTS[id].nativeAsk === 'none';\n}\n"],
-  'runner-id-branch': ['packages/web/src/routes/runner-branch.ts', "export const held = (runner: string) => runner === 'omp';\n"],
+  'runner-id-branch': ['packages/web/src/routes/runner-branch.ts', "export const held = (runner: string) => runner === 'pi';\n"],
   'runner-roster-literal': ['packages/web/src/lib/runner-roster.test.ts', `// ${VITEST_ENV} node\nconst all = [${ROSTER}];\n`],
   'undocumented-env-name': ['packages/cezar/scripts/e.mjs', "process.env.HSQ_NOT_DOCUMENTED_ANYWHERE = '1';\n"],
   'child-killed-read': ['packages/cezar/src/core/watchdog-killed.ts', "if (!child.killed) child.kill('SIGKILL');\n"],
@@ -174,7 +174,7 @@ const APPROVED: Record<string, string> = {
   // page-shell-override: named PageShell template without width/gutter overrides.
   'packages/web/src/routes/shell-approved.tsx': 'export function GoodRoute() { return <TablePage route="demo" density="full" className="@container">ok</TablePage> }\n',
   // parity-runner-subset: a one-runner shard, a per-runner reason table, and a group outside a parity file.
-  'packages/cezar/src/workflows/waits-one-runner-parity.test.ts': "subagentCells(['pi']);\nconst reasons = [['pi', 'no child wire'], ['omp', 'no child frame']];\n",
+  'packages/cezar/src/workflows/waits-one-runner-parity.test.ts': "subagentCells(['pi']);\nconst reasons = [['pi', 'no child wire'], ['codex', 'no child frame']];\n",
   'packages/cezar/src/core/runner-group.test.ts': "for (const backend of ['codex', 'pi']) {}\n",
   // raw-query-setter: the baseline's reasoned exception, and a read-only tuple.
   'packages/web/src/routes/task-git/task-files.tsx': "import { useSearchParams } from 'react-router';\nconst [query, setQuery] = useSearchParams();\n",
@@ -188,9 +188,9 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/workflows/run/fact-single.ts': "const a = runner => runner.systemPromptOnResume === 'resent';\nconst b = id => RUNNER_FACTS[id].nativeAsk;\n",
   'packages/cezar/src/workflows/run/fact-pair.test.ts': "it('x', () => { expect(runner.systemPromptOnResume).toBe(RUNNER_FACTS[id].nativeAsk); });\n",
   // runner-id-branch: the seam itself, a test and a message tag.
-  'packages/cezar/src/core/runner-pick.ts': "const print = backend === 'omp';\n",
-  'packages/web/src/routes/runner-branch.test.ts': `// ${VITEST_ENV} node\nconst print = backend === 'omp';\n`,
-  'packages/web/src/routes/frame.ts': "switch (message.t) { case 'omp': break; }\n",
+  'packages/cezar/src/core/runner-pick.ts': "const print = backend === 'pi';\n",
+  'packages/web/src/routes/runner-branch.test.ts': `// ${VITEST_ENV} node\nconst print = backend === 'pi';\n`,
+  'packages/web/src/routes/frame.ts': "switch (message.t) { case 'pi': break; }\n",
   // layer-import: a runner definition that loads its adapter, and a shell file that imports a feature.
   'packages/cezar/src/runners/pi/definition.ts': "const load = () => import('./pi-runner.ts');\n",
   'packages/cezar/src/server/layer-shell.ts': "import { readSettings } from '../agent-config/service.ts';\n",
