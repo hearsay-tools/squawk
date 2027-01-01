@@ -26,12 +26,13 @@ function errorText(error: unknown) {
   return port && Number(port) <= 65535 ? error.message : expired
 }
 
-async function copy(command: string): Promise<State> {
+async function copy(command: string, instructions: string, deadline: number): Promise<State> {
+  if (performance.now() >= deadline) return { kind: 'error', message: expired }
   try {
     await navigator.clipboard.writeText(command)
     return { kind: 'done', message: 'Command copied.' }
   } catch {
-    return { kind: 'done', message: 'Clipboard unavailable. Select the command and copy it manually.', command }
+    return { kind: 'done', message: `${instructions}\n\nClipboard unavailable. Select the command and copy it manually.`, command }
   }
 }
 
@@ -48,7 +49,7 @@ async function prepare(body: Action, signal: AbortSignal, prior?: Review) {
   return { request: { action: 'review' as const, id: session.id, channel: body.channel }, session }
 }
 
-async function step(body: Action, signal: AbortSignal, prior?: Review): Promise<State> {
+async function step(body: Action, signal: AbortSignal, deadline: number, prior?: Review): Promise<State> {
   const { request, session } = await prepare(body, signal, prior)
   signal.throwIfAborted()
   const channel = request.action === 'review' ? request.channel : prior?.channel
@@ -58,7 +59,7 @@ async function step(body: Action, signal: AbortSignal, prior?: Review): Promise<
   if (result.state === 'unavailable') return { kind: 'unavailable', message: result.message, dev: session.dev }
   if (request.action === 'copy') {
     if (prior?.state !== 'ready' || result.state !== 'copied' || result.command !== prior.command) throw new Error()
-    return copy(result.command)
+    return copy(result.command, prior.message, deadline)
   }
   if (!('channel' in result) || result.channel !== (channel ?? 'stable') || result.dev !== session.dev || result.id === session.id) throw new Error()
   if (result.state === 'lower' && (!channel || request.action !== 'review')) throw new Error()
@@ -68,6 +69,7 @@ async function step(body: Action, signal: AbortSignal, prior?: Review): Promise<
 function useReview() {
   const [state, set] = useState<State>({ kind: 'busy', message: 'Checking Stable…' })
   const active = useRef<AbortController | null>(null)
+  const deadline = useRef(Infinity)
   const expires = useRef<number | undefined>(undefined)
   function clear() {
     active.current?.abort()
@@ -78,7 +80,14 @@ function useReview() {
     set({ kind: 'error', message: expired })
   }
   async function send(body: Action, prior?: Review) {
-    clear()
+    // A continuation consumes its ID, not its deadline. Keep expiry active
+    // during the fetch and the clipboard prompt, including manual fallback.
+    active.current?.abort()
+    if (body.action === 'inspect') {
+      window.clearTimeout(expires.current)
+      deadline.current = Infinity
+    }
+    if (performance.now() >= deadline.current) return invalidate()
     const controller = new AbortController()
     active.current = controller
     const started = performance.now()
@@ -87,13 +96,16 @@ function useReview() {
     const signal = controller.signal
     set({ kind: 'busy', message: body.action === 'inspect' && !body.channel ? 'Checking Stable…' : 'Checking the exact build…' })
     try {
-      const next = await step(body, signal, prior)
+      const next = await step(body, signal, deadline.current, prior)
       signal.throwIfAborted()
       if (next.kind === 'review') {
-        const left = next.result.remainingMs - (performance.now() - started)
+        deadline.current = Math.min(deadline.current, started + next.result.remainingMs)
+        window.clearTimeout(expires.current)
+        const left = deadline.current - performance.now()
         if (left <= 0) return invalidate()
         expires.current = window.setTimeout(invalidate, left)
       }
+      if (performance.now() >= deadline.current) return invalidate()
       set(next)
     } catch (error) {
       if (!controller.signal.aborted) set({ kind: 'error', message: errorText(error) })

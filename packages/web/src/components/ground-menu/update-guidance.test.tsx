@@ -1,4 +1,17 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { setApiTransport } from '@/api/transport'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
+import { reportHostGatewayError, resetHostConnectionForTests } from '@/api/host-connection'
+import { mainQueryKeys } from '@/api/hosts'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { createQueryClient } from '@/api/query-client'
+import { AppShellContainer } from '@/components/app-shell-container'
+import { ThemeProvider } from '@/components/theme-provider'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
+import { makeHealthResponse, makeHostProjectsEntry, makeHostsProjectsResponse, makeProject, makeProjectsResponse } from '@/test/multi-host.testkit'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestUpdateGuidance } from '@/api/update-guidance'
 import { UpdateGuidanceDialog } from './update-guidance'
@@ -121,4 +134,81 @@ it('does not copy a different command or accept an old continuation', async () =
   click('Copy command')
   await screen.findByText(/Could not verify/)
   expect(writeText).not.toHaveBeenCalled()
+})
+
+it('keeps the original instructions on clipboard refusal only until the review deadline', async () => {
+  vi.useFakeTimers()
+  const instructions = `${message} You confirmed a downgrade.`
+  request.mockResolvedValueOnce(inspected).mockResolvedValueOnce({ ...ready, message: instructions, remainingMs: 1000 })
+    .mockResolvedValueOnce({ state: 'copied', command })
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } })
+  render(view())
+  await act(() => vi.advanceTimersByTimeAsync(800))
+  click('Copy command')
+  await act(async () => {})
+  expect(screen.getByText(command)).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toContain(instructions)
+  expect(screen.queryByText('Copy command')).toBeNull()
+  await act(() => vi.advanceTimersByTimeAsync(201))
+  expect(screen.queryByText(command)).toBeNull()
+  expect(screen.getByRole('status').textContent).not.toContain('/launch')
+})
+
+it.each(['reply', 'clipboard'])('discards late copy output while waiting for the %s', async pending => {
+  vi.useFakeTimers()
+  let finish!: () => void
+  const delay = new Promise<void>(resolve => { finish = resolve })
+  const writeText = vi.fn(async () => { await delay; throw new Error('denied') })
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  request.mockResolvedValueOnce(inspected).mockResolvedValueOnce({ ...ready, remainingMs: 1000 })
+    .mockImplementationOnce(async () => {
+      if (pending === 'reply') await delay
+      return { state: 'copied', command }
+    })
+  render(view())
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  click('Copy command')
+  await act(() => vi.advanceTimersByTimeAsync(501))
+  await act(async () => finish())
+  expect(writeText).toHaveBeenCalledTimes(pending === 'reply' ? 0 : 1)
+  expect(screen.queryByText(command)).toBeNull()
+  expect(screen.getByText(/no longer current/)).toBeTruthy()
+})
+
+it.for([false, true])('uses only main health with no hosts or duplicate offline labels (remote: %s)', async (remote, { onTestFinished }) => {
+  const basename = remote ? '/h/build' : '/'
+  const pathname = `${remote ? basename : ''}/p/demo/working`
+  initHostContext({ pathname })
+  onTestFinished(() => { resetHostConnectionForTests(); resetHostContextForTests() })
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === DESKTOP_MEDIA_QUERY, addEventListener() {}, removeEventListener() {} }))
+  vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+  onTestFinished(setApiTransport(() => new Promise<never>(() => {})))
+  const client = createQueryClient()
+  const project = makeProject('demo')
+  const main = makeHealthResponse('demo')
+  main.version = '0.21.0'
+  main.capabilities.settingsAdmin = true
+  const key = remote ? mainQueryKeys.health : queryKeys.health
+  client.setQueryData(queryKeys.health, makeHealthResponse('demo'))
+  client.setQueryData(key, main)
+  client.setQueryData(workspaceQueryKeys.projects, makeProjectsResponse([project]))
+  client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ localProjects: [project],
+    hosts: remote ? ['build', 'other'].map(id => makeHostProjectsEntry(id, 'unreachable', null, 'studio')) : [] }))
+  if (remote) {
+    reportHostGatewayError('build', 'host-unreachable')
+    reportHostGatewayError('build', 'host-unreachable')
+  }
+  request.mockResolvedValueOnce(inspected).mockResolvedValueOnce(ready)
+  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter basename={basename} initialEntries={[pathname]}>
+    <ProjectRouteMatcherContext.Provider value={() => null}><AppShellContainer>Route</AppShellContainer></ProjectRouteMatcherContext.Provider>
+  </MemoryRouter></ThemeProvider></QueryClientProvider>)
+  fireEvent.keyDown(document.querySelector('[data-slot="ground-button"]')!, { key: 'Enter' })
+  const entry = await screen.findByRole('menuitem', { name: 'Review updates' })
+  expect(document.querySelector('[data-slot="version-chip"]')?.textContent).toBe('v0.21.0')
+  fireEvent.click(entry)
+  await screen.findByText(command)
+  expect(request).toHaveBeenCalledTimes(2)
+  act(() => { client.getQueryCache().find({ queryKey: key })!.setState({ status: 'error', error: new Error('Main offline') }) })
+  await waitFor(() => expect(screen.queryByText(command)).toBeNull())
+  expect(request).toHaveBeenCalledTimes(2)
 })
