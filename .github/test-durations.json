@@ -177,7 +177,7 @@
     "packages/cezar/src/core/model-refusal-parity.test.ts": 27027,
     "packages/cezar/src/core/native-delivery-control.test.ts": 13754,
     "packages/cezar/src/core/native-failure-control.test.ts": 18406,
-    "packages/cezar/src/core/native-input-pipe-parity.test.ts": 1632,
+    "packages/cezar/src/core/native-input-pipe.test.ts": 1632,
     "packages/cezar/src/runners/opencode/opencode-model-catalog.test.ts": 41,
     "packages/cezar/src/runners/opencode/opencode-permissions.test.ts": 17,
     "packages/cezar/src/runners/opencode/opencode-serve-retry.test.ts": 9762,

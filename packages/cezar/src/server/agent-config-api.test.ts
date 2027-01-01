@@ -90,7 +90,7 @@ describe('the agent-config API', () => {
 
   it('GET lists the same files, readers and paths with every agent home at its default', async () => {
     expect(await listing({})).toEqual({
-      digest: '5abcf0ab80b7ab51b579241ae15940815901e0ea4be8a395d47b2429dfefa6af',
+      digest: 'f4c8e98898c7143cfa3cd1a5e78e10daeb60204e8552f6650d37ac2da834ab24',
       rows: [
         'claude.user.settings claude <home>/.claude/settings.json',
         'claude.project.settings claude <repo>/.claude/settings.json',
@@ -116,7 +116,7 @@ describe('the agent-config API', () => {
   it.each([
     ['CLAUDE_CONFIG_DIR, CODEX_HOME, XDG_CONFIG_HOME and PI_CODING_AGENT_DIR', {
       CLAUDE_CONFIG_DIR: '<home>/o/claude', CODEX_HOME: '<home>/o/codex', XDG_CONFIG_HOME: '<home>/o/xdg', PI_CODING_AGENT_DIR: '<home>/o/pi',
-    }, { digest: 'b048dd699596bfecc4f9eecb02ee4f4722d41b3af50955e7f82574e71d4a2d01', rows: [
+    }, { digest: '2db4604126058e73cdf18602b87214127c7745744c1e55f6bc085a5caa4ea8fa', rows: [
       'claude.user.settings claude <home>/o/claude/settings.json',
       'claude.user.memory claude <home>/o/claude/CLAUDE.md',
       'codex.user.config codex <home>/o/codex/config.toml',
