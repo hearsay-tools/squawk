@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
 import { HomeStore } from './store.ts';
+import { removeProjectSync } from '../workspace/projects.ts';
 import { VersionLog } from './version-log.ts';
 import { acceptHomeRecovery, getHomeRecovery, restoreHomeRecovery } from './recovery.ts';
 import { subscribeHomeRecovery } from './recovery-watch.ts';
@@ -57,6 +58,32 @@ it('keeps a reset recoverable after replacement succeeds and advancing HEAD fail
   expect(getHomeRecovery(home).files).toContainEqual(expect.objectContaining({ file: 'agent-accounts.json', reason: 'reset', canRestore: true }));
   await restoreHomeRecovery(home, 'agent-accounts.json');
   expect(readFileSync(home.agentAccounts)).toEqual(original);
+});
+
+it('keeps the registry empty without a recovery warning after removing all projects', async () => {
+  const home = Home.sandbox(storeRoot());
+  const projects = ['one', 'two'].map(id => ({ id, root: `/${id}`, name: id, source: 'local', addedAt: 'then', lastOpenedAt: 'then' }));
+  Home.seed(home, home.workspaceConfig, { projects });
+  for (const project of projects) expect(removeProjectSync(project.id, home)).toBe(true);
+  expect(getHomeRecovery(home)).toEqual({ files: [] });
+  await mergeWriteWorkspaceConfig(config => { config.archiveOnMerge = true; }, home);
+  expect(getHomeRecovery(home)).toEqual({ files: [] });
+});
+
+it('recognizes a saved last removal but not a later loss with the same removal history', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = new HomeStore(home);
+  const project = { id: 'one', root: '/one' };
+  const empty = { projects: [], removedProjects: [project] };
+  Home.seed(home, home.workspaceConfig, { projects: [project] });
+  const previous = readFileSync(home.workspaceConfig);
+  store.writeJson(home.workspaceConfig, empty);
+  const log = new VersionLog(home.config, 'config.json');
+  log.flagReset(previous, readFileSync(home.workspaceConfig)); // Existing warning from an older writer.
+  expect(getHomeRecovery(home)).toEqual({ files: [] });
+  store.writeJson(home.workspaceConfig, { ...empty, projects: [{ ...project, root: '/another' }] });
+  store.writeJson(home.workspaceConfig, empty);
+  expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
 });
 
 it('keeps acceptance across settings writes to an empty registry and still detects a later real reset', () => {

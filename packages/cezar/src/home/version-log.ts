@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { linkSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { registryCount } from './registry-content.ts';
+import { registryCount, removedLastProject } from './registry-content.ts';
 import { assertHomePath } from './boundary.ts';
 import { atomicTmpPath, replacePrivate, syncDirectory, type PrivateFileOptions } from './private-files.ts';
 
@@ -141,7 +141,22 @@ export class VersionLog {
       if (versionSchema.parse(this.record('HEAD')).hash !== reset.observedHash) return;
       this.setRecord('RESET', { ...reset, pending: false });
     }
+    // Older versions also pinned deliberate removals. Check the original transition,
+    // not the live file, which may have changed since the warning appeared.
+    if (this.relativePath === 'config.json' && this.isProjectRemoval(reset)) {
+      this.setRecord('ACCEPTED', { hash: reset.observedHash, empty: true });
+      this.writeEntry('RESET', null);
+      return;
+    }
     return reset;
+  }
+
+  private isProjectRemoval(reset: OutsideWrite): boolean {
+    try {
+      const previous = this.recoveryBytes(reset);
+      const observed = this.pinnedBytes(reset.observedHash);
+      return previous !== null && observed !== null && removedLastProject(previous, observed);
+    } catch { return false; } // Missing or malformed evidence must leave recovery available.
   }
 
   flagReset(previous: Buffer, observed: Buffer | null, pending = false): void {
@@ -182,8 +197,12 @@ export class VersionLog {
   }
 
   recoveryBytes(flag: OutsideWrite): Buffer | null {
-    const bytes = flag.restoreHash === null ? null : this.readEntry(flag.restoreHash);
-    if (digest(bytes) !== flag.restoreHash) throw new Error(`Missing or corrupt pinned HomeStore version: ${this.relativePath}`);
+    return this.pinnedBytes(flag.restoreHash);
+  }
+
+  private pinnedBytes(hash: Hash): Buffer | null {
+    const bytes = hash === null ? null : this.readEntry(hash);
+    if (digest(bytes) !== hash) throw new Error(`Missing or corrupt pinned HomeStore version: ${this.relativePath}`);
     return bytes;
   }
 
