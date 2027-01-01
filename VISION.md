@@ -5,7 +5,7 @@
 Squawk (`hsq`) is a local, zero-config orchestrator and browser cockpit for running parallel AI coding agents in isolated git worktrees.
 
 It solves the gap between opaque single-terminal CLI runs and hosted cloud coding products:
-- Agents run under the user's own CLI logins (`claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, or a mix per workflow step), `gh` auth, and local files — with no Squawk account, no cloud backend, and no external database server.
+- Agents run under the user's own CLI logins (`claude`, `codex`, `opencode`, `pi`, `antigravity`, or a mix per workflow step), `gh` auth, and local files — with no Squawk account, no cloud backend, and no external database server.
 - Tasks queue, run in parallel in isolated worktrees, stream live events, and leave reviewable diffs on branches.
 - Leaving Squawk on a VPS or dedicated box turns it into an always-on coding host driven from a laptop or phone.
 

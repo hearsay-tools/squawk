@@ -368,7 +368,7 @@ it('fails closed on an empty control variable', async () => {
 describe('controls reach every scenario branch', () => {
   it.each([
     ['pi', 'mock:autonomous reject-owned-turn'],
-    ['omp', 'mock:ack-only reject-owned-turn'],
+    ['pi', 'mock:ack-only reject-owned-turn'],
   ] as const)('%s rejects %s', async (runner, text) => {
     const rejectOnce = createDeliveryControl(tempRoot(), { kind: 'reject', match: 'reject-owned-turn' });
     await seam(runner, rejectOnce.path, async session => {
@@ -380,8 +380,8 @@ describe('controls reach every scenario branch', () => {
 
   it.each([
     ['pi', 'mock:autonomous delay-owned-ack'],
-    ['omp', 'mock:ack-only delay-owned-ack'],
-    ['omp', 'mock:deferred-turn-start delay-owned-ack'],
+    ['pi', 'mock:ack-only delay-owned-ack'],
+    ['pi', 'mock:deferred-turn-start delay-owned-ack'],
   ] as const)('%s holds the acknowledgement of %s', async (runner, text) => {
     const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack', probe: true });
     await seam(runner, holdAck.path, async (session, wire, log) => {

@@ -7,9 +7,9 @@ import { PARITY_ROSTER } from './parity-classes.testkit.ts';
 // The skill-provision cells and their partition, apart from the engine the cell bodies drive,
 // so the registration guard collects the same names without loading it.
 const PARTS = {
-  'start-and-stop': ['claude unconverted opening command keeps character zero on the native wire', 'claude typed opening skill carries session context on the native wire', 'claude R92', 'codex R92', 'opencode R92', 'pi R92', 'omp R92', 'fixture R96', ...BUILT_IN_RUNNER_IDS.map(runner => `${runner} relative project skillPath starts in a task worktree`)],
+  'start-and-stop': ['claude unconverted opening command keeps character zero on the native wire', 'claude typed opening skill carries session context on the native wire', 'claude R92', 'codex R92', 'opencode R92', 'pi R92', 'fixture R96', ...BUILT_IN_RUNNER_IDS.map(runner => `${runner} relative project skillPath starts in a task worktree`)],
   continue: ['fixture R93'], recovery: ['fixture R94'],
-  'slash-install': ['claude R95', 'codex R95', 'opencode R95', 'pi R95', 'omp R95'],
+  'slash-install': ['claude R95', 'codex R95', 'opencode R95', 'pi R95'],
 };
 
 type RunnerCell = (runner: string) => CellBody;

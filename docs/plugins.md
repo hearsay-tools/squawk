@@ -785,7 +785,7 @@ A runner plugin folder is self-contained and needs no `npm install` or `node_mod
   `nativeMockPath(mock)`. It resolves `RunnerMock.script` against the running Squawk
   installation's `scripts/` folder and throws an error naming the script when the installation does
   not ship it.
-- **Bundled parity.** All six bundled runners (`claude`, `codex`, `opencode`, `pi`, `omp` and
+- **Bundled parity.** All five bundled runners (`claude`, `codex`, `opencode`, `pi` and
   `antigravity`) follow these rules and load unchanged when their built `dist/runners/<id>/`
   folders are copied into `<config>/plugins/` with no `node_modules` ancestor
   (`packages/cezar/test/e2e/runner-copy-out.test.ts`).

@@ -1,7 +1,7 @@
 import './core/register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './core/built-in-runner-ids.testkit.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os'; // test-home-read: import for the annotated sandbox and refusal probes
 import { basename, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,15 +59,6 @@ describe('test runs never read the host home (hearsay-tools/cezarion#1361)', () 
 
   it('vitest.setup.ts clears the host variables that move an agent home', () => {
     expect(agentHomeEnv()).toEqual(unset);
-  });
-
-  it('links the sandbox home to one omp natives cache outside every sandbox (hearsay-tools/cezarion#1911)', () => {
-    const natives = join(homedir(), '.omp', 'natives'); // test-home-read: inspect the sandbox native-cache symlink without writing
-    expect(lstatSync(natives).isSymbolicLink()).toBe(true);
-    const cache = readlinkSync(natives);
-    expect(isAbsolute(cache)).toBe(true);
-    expect(basename(cache)).toBe('test-omp-natives');
-    expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
   });
 
   it('pins NODE_COMPILE_CACHE to a verified shared cache or the sandbox fallback (hearsay-tools/squawk#5786)', () => {

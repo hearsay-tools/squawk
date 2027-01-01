@@ -46,21 +46,12 @@ describe('buildChildEnv — delegation session isolation', () => {
   }
 });
 
-describe('buildChildEnv — omp credentials', () => {
+describe('buildChildEnv — pi and OMP variables', () => {
   const source: NodeJS.ProcessEnv = {
-    PATH: '/usr/bin', OMP_LOG_LEVEL: 'info', PI_CODING_AGENT_DIR: '/x', OPENAI_API_KEY: 'k',
-    CLAUDE_CONFIG_DIR: '/c', AWS_SECRET_ACCESS_KEY: 's', SOME_UNRELATED_SECRET: 'nope',
+    PATH: '/usr/bin', OMP_LOG_LEVEL: 'info', PI_CODING_AGENT_DIR: '/x',
   };
 
-  it('omp receives OMP_, PI_ and multi-provider credentials but no CLAUDE_ or AWS_', () => {
-    const env = buildChildEnv({ backend: 'omp', source });
-    expect(env).toMatchObject({ OMP_LOG_LEVEL: 'info', PI_CODING_AGENT_DIR: '/x', OPENAI_API_KEY: 'k' });
-    expect(env.CLAUDE_CONFIG_DIR).toBeUndefined();
-    expect(env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
-    expect(env.SOME_UNRELATED_SECRET).toBeUndefined();
-  });
-
-  it('pi still receives no OMP_ variables', () => {
+  it('pi receives its PI_ variables and no OMP_ ones', () => {
     const env = buildChildEnv({ backend: 'pi', source });
     expect(env.OMP_LOG_LEVEL).toBeUndefined();
     expect(env.PI_CODING_AGENT_DIR).toBe('/x');
@@ -587,10 +578,9 @@ describe('selected provider credentials and certificate paths', () => {
     expect(env.PROJECT_ONLY_KEY).toBeUndefined();
   });
 
-  it('discovers pi, omp and OpenCode provider key declarations from the selected account home', () => {
+  it('discovers pi and OpenCode provider key declarations from the selected account home', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
     const pi = join(root, 'pi'); mkdirSync(pi); writeFileSync(join(pi, 'models.json'), '{"providers":{"custom":{"apiKey":"CUSTOM_PI_PROVIDER"}}}');
-    const omp = join(root, 'omp'); mkdirSync(omp); writeFileSync(join(omp, 'models.yml'), 'providers:\n  custom:\n    apiKey: CUSTOM_OMP_PROVIDER\n');
     const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:CUSTOM_OPENCODE_PROVIDER}","note":"comma,} stays"}}}}');
     // A literal can be a valid variable name, but only {env:...} grants access.
     writeFileSync(join(oc, 'opencode.json'), JSON.stringify({ provider: {
@@ -598,22 +588,18 @@ describe('selected provider credentials and certificate paths', () => {
       wrong: { options: { apiKey: 'CUSTOM_LITERAL_PROVIDER' } },
     } }));
     const source = {
-      PATH: '/bin', CUSTOM_PI_PROVIDER: 'pi-provider-value-long', CUSTOM_OMP_PROVIDER: 'omp-provider-value-long',
+      PATH: '/bin', CUSTOM_PI_PROVIDER: 'pi-provider-value-long',
       CUSTOM_OPENCODE_PROVIDER: 'opencode-provider-value-long', CUSTOM_JSON_PROVIDER: 'json-provider-value-long',
       CUSTOM_LITERAL_PROVIDER: 'literal-provider-value-long',
     };
     const piOverlay = { PI_CODING_AGENT_DIR: pi };
-    const ompOverlay = { PI_CODING_AGENT_DIR: omp };
     const ocOverlay = { XDG_CONFIG_HOME: oc };
     registerTrustedAccountEnv(piOverlay, 'pi', pi);
-    registerTrustedAccountEnv(ompOverlay, 'omp', omp);
     registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
 
     const piEnv = buildChildEnv({ backend: 'pi', source, extraEnv: piOverlay });
     expect(piEnv.CUSTOM_PI_PROVIDER).toBe('pi-provider-value-long');
-    expect(piEnv.CUSTOM_OMP_PROVIDER).toBeUndefined();
-    expect(buildChildEnv({ backend: 'omp', source, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBe('omp-provider-value-long');
-    expect(buildChildEnv({ backend: 'pi', source, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBeUndefined();
+    expect(buildChildEnv({ backend: 'opencode', source, extraEnv: piOverlay }).CUSTOM_PI_PROVIDER).toBeUndefined();
 
     const opencodeEnv = buildChildEnv({ backend: 'opencode', source, extraEnv: ocOverlay });
     expect(opencodeEnv.CUSTOM_OPENCODE_PROVIDER).toBe('opencode-provider-value-long');

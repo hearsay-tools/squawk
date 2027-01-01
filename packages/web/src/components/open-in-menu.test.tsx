@@ -23,7 +23,7 @@ describe('openInIcon', () => {
     const cli = (runner: string) => ({ id: `cli:${runner}`, label: runner, icon: runner })
     expect(openInIcon(cli('claude'), RUNNERS_RESPONSE)).toBe(BotIcon)
     expect(openInIcon(cli('codex'), RUNNERS_RESPONSE)).toBe(SparklesIcon)
-    expect(openInIcon(cli('omp'), RUNNERS_RESPONSE)).toBe(BotIcon)
+    expect(openInIcon(cli('pi'), RUNNERS_RESPONSE)).toBe(BotIcon)
     expect(openInIcon(cli('claude'))).toBe(ExternalLinkIcon)
     expect(openInIcon(cli('unregistered'), RUNNERS_RESPONSE)).toBe(ExternalLinkIcon)
   })

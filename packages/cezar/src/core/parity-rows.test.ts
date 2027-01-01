@@ -122,8 +122,8 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
     expect(rowOf('S1').runners).toEqual(PARITY_ROSTER);
     // Its cells are in their own test files, outside every family.
     for (const id of ['I3', 'R24', 'R61', 'WP1']) expect(rowOf(id).runners, id).toEqual(BUILT_IN_RUNNER_IDS);
-    // A bare row id that no file spells has no cell to run.
-    expect(index.filter(row => row.runners.length === 0).map(row => row.id)).toEqual(['R27']);
+    // No bundled runner reports history at start (S21); a bare row id that no file spells has no cell to run (R27).
+    expect(index.filter(row => row.runners.length === 0).map(row => row.id)).toEqual(['S21', 'R27']);
   });
 
   it('locates each row declaration and its cells', () => {

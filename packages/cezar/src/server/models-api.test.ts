@@ -40,7 +40,6 @@ describe('workspace model catalog API', () => {
     discover: Discover,
     opencodeDiscover: Discover = discover,
     piDiscover?: Discover,
-    ompDiscover?: Discover,
   ) =>
     createApp({ home: testHome(),
       repoRoot: root,
@@ -53,7 +52,6 @@ describe('workspace model catalog API', () => {
           codex: { discover },
           opencode: { discover: opencodeDiscover },
           ...(piDiscover ? { pi: { discover: piDiscover } } : {}),
-          ...(ompDiscover ? { omp: { discover: ompDiscover } } : {}),
         },
       }),
     });
@@ -209,43 +207,6 @@ describe('workspace model catalog API', () => {
     });
   });
 
-  it('answers the OMP catalog through the injected adapter', async () => {
-    const server = app(
-      async () => [],
-      async () => [],
-      undefined,
-      async () => [{
-        id: 'anthropic/claude-fable-5-1',
-        label: 'Claude Fable 5.1',
-        description: 'anthropic',
-        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
-      }],
-    );
-    const response = await apiRequest(server, '/api/v1/models?runner=omp');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      runner: 'omp',
-      models: [{
-        id: 'anthropic/claude-fable-5-1',
-        label: 'Claude Fable 5.1',
-        description: 'anthropic',
-        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
-      }],
-      source: 'live',
-      stale: false,
-    });
-  });
-
-  it('degrades an OMP discovery failure without leaking its reason', async () => {
-    const server = app(async () => [], async () => [], undefined, async () => { throw new Error('OMP CLI not installed'); });
-    const response = await apiRequest(server, '/api/v1/models?runner=omp');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      runner: 'omp', models: [], source: 'unavailable', stale: false,
-      reason: 'OMP model discovery is temporarily unavailable',
-    });
-  });
-
   // The refusal an unknown runner got from the closed enum, kept for the open runner id.
   it.each(['/api/v1/models', '/api/v1/models?runner=unknown'])('rejects invalid query %s', async (path) => {
     const response = await apiRequest(app(async () => []), path);
@@ -385,7 +346,7 @@ describe('workspace model catalog API', () => {
     expect(calls).toBe(2);
   });
 
-  it.each(['claude', 'pi', 'omp'] as const)('Check again invalidates %s without losing its last good catalog', async (runner) => {
+  it.each(['claude', 'pi'] as const)('Check again invalidates %s without losing its last good catalog', async (runner) => {
     let calls = 0;
     const catalog = new RunnerModelCatalog({
       adapters: {

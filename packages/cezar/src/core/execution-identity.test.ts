@@ -3,7 +3,7 @@ import { sealTestRunners } from './runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
+import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import {
 import type { RunRecord } from '../runs/store.ts';
 import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
 
-sealTestRunners(claudeRunner, codexRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, piRunner, opencodeRunner);
 
 // The cases bind accounts of several providers; the schema reads each one's account layout from the registry.
 
@@ -154,12 +154,12 @@ describe('per-step worker identity (#452)', () => {
   });
 });
 
-describe('pi and omp worker accounts', () => {
+describe('pi and OpenCode worker accounts', () => {
   let root: string;
   beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-worker-account-'))); });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  const profile = (provider: 'pi' | 'omp', id: string, path: string): ResolvedAgentProfile =>
+  const profile = (provider: 'pi' | 'opencode', id: string, path: string): ResolvedAgentProfile =>
     ({ id, provider, label: id, configDir: path, path, isDefault: id === 'default' });
 
   it('reads legacy evidence without granting discovery and allows a strict-reader rollback', () => {
@@ -191,25 +191,25 @@ describe('pi and omp worker accounts', () => {
     expect(boundWorkerAccountEnv(binding)).toEqual({ PI_CODING_AGENT_DIR: dir });
   });
 
-  it('binds the discovered pi and omp account with no home, so it launches where the agent never ran', () => {
-    // Pinning a home requires it to exist at launch, and a machine where pi or omp has never run
+  it('binds the discovered pi and OpenCode account with no home, so it launches where the agent never ran', () => {
+    // Pinning a home requires it to exist at launch, and a machine where pi or OpenCode has never run
     // has none, so their default workers spawn bare.
-    for (const provider of ['pi', 'omp'] as const) {
+    for (const provider of ['pi', 'opencode'] as const) {
       const binding = captureWorkerAccount(profile(provider, 'default', join(root, 'never-created', provider)))!;
       expect(binding, provider).toEqual({ provider, profileId: 'default' });
       expect(boundWorkerAccountEnv(binding), provider).toEqual({});
     }
   });
 
-  it('loads a home-less default binding for pi and omp and spawns it bare', () => {
-    for (const provider of ['pi', 'omp'] as const) {
+  it('loads a home-less default binding for pi and OpenCode and spawns it bare', () => {
+    for (const provider of ['pi', 'opencode'] as const) {
       const legacy = workerAccountBindingSchema.parse({ provider, profileId: 'default' });
       expect(boundWorkerAccountEnv(legacy)).toEqual({});
     }
     // A NAMED account always pins its home, and Claude and Codex never had a home-less form.
     expect(workerAccountBindingSchema.safeParse({ provider: 'pi', profileId: 'work' }).success).toBe(false);
-    // omp carries no named accounts, so an omp binding never pins a home.
-    expect(workerAccountBindingSchema.safeParse({ provider: 'omp', profileId: 'work', homePath: '/home/x/.omp/profiles/work' }).success).toBe(false);
+    // OpenCode carries no named accounts, so its binding never pins a home.
+    expect(workerAccountBindingSchema.safeParse({ provider: 'opencode', profileId: 'work', homePath: '/home/x/.config/opencode-work' }).success).toBe(false);
     expect(workerAccountBindingSchema.safeParse({ provider: 'codex', profileId: 'default' }).success).toBe(false);
   });
 });

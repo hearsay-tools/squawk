@@ -1,12 +1,16 @@
 import { sealTestRunners } from './runner-registry.testkit.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
+import { fixtureRunner } from '../runners/fixture/definition.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-sealTestRunners(codexRunner, opencodeRunner);
+// No built-in runner keeps its providers in YAML; the fixture stands for a plugin runner that does.
+const yamlRunner = { ...fixtureRunner, env: { ...fixtureRunner.env,
+  providerKeyFiles: [{ path: 'models.yml', format: 'yaml' as const, collection: ['providers'], fields: ['apiKey'] }] } };
+sealTestRunners(codexRunner, opencodeRunner, yamlRunner);
 import { discoverProviderKeyNames } from './provider-key-names.ts';
 
 const roots: string[] = [];
@@ -42,6 +46,12 @@ describe('discoverProviderKeyNames', () => {
       }
     }`);
     expect(discoverProviderKeyNames('opencode', root)).toEqual(['Custom_OpenCode_Key']);
+  });
+
+  it('reads provider fields from a YAML file', () => {
+    const root = home();
+    writeFileSync(join(root, 'models.yml'), 'providers:\n  custom:\n    apiKey: CUSTOM_YAML_KEY\n  literal:\n    apiKey: value with spaces\n');
+    expect(discoverProviderKeyNames('fixture', root)).toEqual(['CUSTOM_YAML_KEY']);
   });
 
   it('rejects linked homes and linked config files', () => {

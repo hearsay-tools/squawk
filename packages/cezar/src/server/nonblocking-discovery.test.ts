@@ -46,11 +46,11 @@ it('answers cold health while availability probes remain unresolved', async () =
 it.each([false, true])('keeps last-known availability while an aged probe is pending, dedupes, and retries after failure (held refresh=%s)', async (heldRefresh) => {
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
-    const checks: BackendCheck[] = [{ name: 'omp', available: true, version: '1' }];
+    const checks: BackendCheck[] = [{ name: 'pi', available: true, version: '1' }];
     let fail!: (error: Error) => void;
     vi.mocked(detectEnvironment).mockReset().mockResolvedValueOnce(checks)
       .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
-      .mockResolvedValueOnce([{ name: 'omp', available: false }]);
+      .mockResolvedValueOnce([{ name: 'pi', available: false }]);
     const getRepoInfo = git.getRepoInfo;
     let refreshEntered!: () => void;
     const refreshEnteredPromise = new Promise<void>((resolve) => { refreshEntered = resolve; });
@@ -85,12 +85,12 @@ it.each([false, true])('keeps last-known availability while an aged probe is pen
     expect(detectEnvironment).toHaveBeenCalledTimes(2);
     vi.setSystemTime(Date.now() + 5_001);
     await apiRequest(app, '/api/v1/health');
-    expect(await (await apiRequest(app, '/api/v1/health')).json()).toMatchObject({ checks: [{ name: 'omp', available: false }] });
+    expect(await (await apiRequest(app, '/api/v1/health')).json()).toMatchObject({ checks: [{ name: 'pi', available: false }] });
   } finally { vi.useRealTimers(); }
 });
 
 it.each([false, true])('publishes completed availability without a health subscriber (early=%s)', async (early) => {
-  const checks: BackendCheck[] = [{ name: 'omp', available: true, version: '1' }];
+  const checks: BackendCheck[] = [{ name: 'pi', available: true, version: '1' }];
   let finish!: (checks: BackendCheck[]) => void;
   vi.mocked(detectEnvironment).mockReturnValue(early ? Promise.resolve(checks) : new Promise((resolve) => { finish = resolve; }));
   const events = new WorkspaceEventBus();
@@ -110,7 +110,7 @@ it.each([false, true])('publishes completed availability without a health subscr
 
 // hearsay-tools/squawk#3355: each Git spawn blocks this loop until the child execs.
 it('publishes settled availability into the cached snapshot without reading Git again', async () => {
-  const checks: BackendCheck[] = [{ name: 'omp', available: true, version: '1' }];
+  const checks: BackendCheck[] = [{ name: 'pi', available: true, version: '1' }];
   let finish!: (checks: BackendCheck[]) => void;
   vi.mocked(detectEnvironment).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const repoInfo = vi.spyOn(git, 'getRepoInfo');

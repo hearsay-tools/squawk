@@ -54,22 +54,22 @@ describe('registry-checked stored settings with every built-in registered', () =
     const home = testHome();
     Home.seedBytes(home, workspaceConfigPath(undefined, home), Buffer.from(JSON.stringify({
       agentDefaults: { runner: 'pi' },
-      disabledProviders: ['codex', 'omp'],
+      disabledProviders: ['codex', 'opencode'],
     })));
     const loaded = await loadWorkspaceConfig(home.workspaceConfig);
     expect(loaded.agentDefaults.runner).toBe('pi');
-    expect(loaded.disabledProviders).toEqual(['codex', 'omp']);
+    expect(loaded.disabledProviders).toEqual(['codex', 'opencode']);
     await mergeWriteWorkspaceConfig(() => {}, home);
     const written = JSON.parse(readFileSync(workspaceConfigPath(undefined, home), 'utf8'));
     expect(written.agentDefaults.runner).toBe('pi');
-    expect(written.disabledProviders).toEqual(['codex', 'omp']);
-    expect((await loadWorkspaceConfig(home.workspaceConfig)).disabledProviders).toEqual(['codex', 'omp']);
+    expect(written.disabledProviders).toEqual(['codex', 'opencode']);
+    expect((await loadWorkspaceConfig(home.workspaceConfig)).disabledProviders).toEqual(['codex', 'opencode']);
   });
 
   it('agent accounts keep the profile-capable providers, and a merge write keeps their rows', async () => {
     const home = testHome();
     // Only claude, codex and pi carry named accounts (the `supportsProfiles` refine, unchanged by
-    // the registry check); opencode and omp rows that refine refuses were refused before it too.
+    // the registry check); opencode rows that refine refuses were refused before it too.
     const rows = [
       { id: 'claude-work', provider: 'claude', configDir: '~/.claude/work', label: 'Work' },
       { id: 'codex-work', provider: 'codex', configDir: '~/codex-work', label: 'Work' },
@@ -84,7 +84,7 @@ describe('registry-checked stored settings with every built-in registered', () =
   });
 
   it('worker account bindings parse for every built-in provider and survive their JSON persistence', () => {
-    // A runner that carries no named accounts (OpenCode, OMP) writes only its home-less default binding.
+    // A runner that carries no named accounts (OpenCode) writes only its home-less default binding.
     const bindings = BUILT_IN_RUNNER_IDS.map(runner => runnerGolden(runner, 'workerAccountBinding'));
     for (const binding of bindings) {
       const read = workerAccountBindingSchema.parse(JSON.parse(JSON.stringify(binding)));

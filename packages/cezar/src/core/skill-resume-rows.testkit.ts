@@ -18,11 +18,9 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
     "pi R53",
     "pi R55"
   ],
-  "live-continue-codex-omp": [
+  "live-continue-codex": [
     "codex R53",
-    "codex R55",
-    "omp R53",
-    "omp R55"
+    "codex R55"
   ],
   "live-continue-opencode": [
     "opencode R53",
@@ -31,14 +29,12 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
   "recovery-prompt": [
     "claude R54",
     "codex R54",
-    "omp R54",
     "opencode R54",
     "pi R54"
   ],
   "recovery-before-session-event": [
     "claude R59",
     "codex R59",
-    "omp R59",
     "opencode R59",
     "pi R59"
   ],
@@ -46,9 +42,8 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
     "claude R57",
     "pi R57"
   ],
-  "session-identity-codex-omp": [
-    "codex R57",
-    "omp R57"
+  "session-identity-codex": [
+    "codex R57"
   ],
   "session-identity-opencode": [
     "opencode R57"
@@ -57,7 +52,6 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
     "claude R56",
     "codex R56",
     "every runner declares systemPromptOnResume",
-    "omp R56",
     "opencode R56",
     "pi R56"
   ],

@@ -30,7 +30,7 @@ describe('runner-id-branch (hearsay-tools/cezarion#2991)', () => {
   });
 
   it.each([
-    ["backend !== 'omp'", "backend !== 'omp'"],
+    ["backend !== 'codex'", "backend !== 'codex'"],
     ["run.runner == 'pi'", "run.runner == 'pi'"],
     ["step?.backend != 'codex'", "step?.backend != 'codex'"],
     ["'opencode' === runner", "runner === 'opencode'"],
@@ -40,7 +40,7 @@ describe('runner-id-branch (hearsay-tools/cezarion#2991)', () => {
     ['runner === "opencode"', "runner === 'opencode'"],
     ["config\n  .defaultRunner === 'claude'", "config .defaultRunner === 'claude'"],
     ["switch (runner) { case 'codex': case 'gh': break; case 'pi': break; default: }", "switch (runner) case 'codex', 'pi'"],
-    ["const f = (a: string) => a === 'opencode' || a === 'omp'", "a === 'opencode'|a === 'omp'"],
+    ["const f = (a: string) => a === 'opencode' || a === 'codex'", "a === 'opencode'|a === 'codex'"],
   ])('refuses %s', (source, expected) => {
     expect(sites(source)).toEqual(expected.split('|'));
   });
@@ -93,9 +93,9 @@ describe('runner-id-branch (hearsay-tools/cezarion#2991)', () => {
   });
 
   it('lets a listed site pass up to its count, in its own file only', () => {
-    const source = "if (runner === 'opencode') a();\nif (runner === 'opencode') b();\nif (runner === 'omp') c();\n";
+    const source = "if (runner === 'opencode') a();\nif (runner === 'opencode') b();\nif (runner === 'codex') c();\n";
     const exceptions = [{ file, site: "runner === 'opencode'", count: 1, reason: 'identity choice: a fixture' }];
-    expect(scanRunnerIdBranches(file, source, exceptions).map(({ site }) => site)).toEqual(["runner === 'opencode'", "runner === 'omp'"]);
+    expect(scanRunnerIdBranches(file, source, exceptions).map(({ site }) => site)).toEqual(["runner === 'opencode'", "runner === 'codex'"]);
     expect(scanRunnerIdBranches('packages/cezar/src/server/other.ts', source, exceptions)).toHaveLength(3);
     expect(checkRule(runnerIdBranch, file, "\nif (runner === 'opencode') a();")).toEqual([
       { line: 2, message: expect.stringMatching(/^runner === 'opencode': only packages\/cezar\/src\/core\/ and packages\/cezar\/src\/runners\/ branch on a runner id\..+RUNNER_FACTS.+hearsay-tools\/cezarion#2991/) },
@@ -119,12 +119,12 @@ describe('runner-id-branch (hearsay-tools/cezarion#2991)', () => {
       writeFileSync(join(root, path), text);
     };
     const core = 'packages/cezar/src/core/pick.ts';
-    write(file, "if (runner === 'opencode') a();\nif (backend === 'omp') b();\nif (backend === 'omp') c();\nif (id === 'pi') d();\n");
+    write(file, "if (runner === 'opencode') a();\nif (backend === 'codex') b();\nif (backend === 'codex') c();\nif (id === 'pi') d();\n");
     write(core, "if (runner === 'opencode') a();\n");
     const entry = (site: string, count: number, reason = 'identity choice: a fixture', path = file) => ({ file: path, site, count, reason });
     write(runnerIdBranchesFile, JSON.stringify({ entries: [
       entry("runner === 'opencode'", 1),
-      entry("backend === 'omp'", 3),
+      entry("backend === 'codex'", 3),
       entry("runner === 'opencode'", 1),
       entry("id === 'pi'", 1, ' '),
       entry("runner === 'opencode'", 1, undefined, core),
@@ -133,7 +133,7 @@ describe('runner-id-branch (hearsay-tools/cezarion#2991)', () => {
     const stale = (path: string, site: string, lists: number, has: number) =>
       `${runnerIdBranchesFile} cez/runner-id-branch: stale or invalid entry ${path}: ${site} (lists ${lists}, the file has ${has}); lower the count or remove the entry`;
     expect(staleRunnerIdBranches(root)).toEqual([
-      stale(file, "backend === 'omp'", 3, 2),
+      stale(file, "backend === 'codex'", 3, 2),
       stale(file, "runner === 'opencode'", 1, 1),
       stale(file, "id === 'pi'", 1, 1),
       stale(core, "runner === 'opencode'", 1, 1),

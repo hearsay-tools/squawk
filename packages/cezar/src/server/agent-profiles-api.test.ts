@@ -121,7 +121,7 @@ describe('agent profiles API', () => {
       expect(body.profiles.every((p) => p.id === 'default')).toBe(true);
     });
 
-    it('names the providers that can carry an account at all — OpenCode and omp cannot', async () => {
+    it('names the providers that can carry an account at all — OpenCode cannot', async () => {
       const body = await list();
       expect(body.profileCapableProviders).toEqual(['claude', 'codex', 'pi', 'antigravity']);
       expect(body).not.toHaveProperty('defaults');
@@ -262,13 +262,13 @@ describe('agent profiles API', () => {
       expect(body.profile).toMatchObject({ provider: 'pi', path: dir, isDefault: false });
     });
 
-    it('refuses omp — it selects a login by profile name, not by folder', async () => {
+    it('refuses OpenCode — its login does not follow its config folder', async () => {
       const { status, body } = await send('POST', '/api/v1/workspace/agent-profiles', {
-        provider: 'omp',
-        configDir: join(home, '.omp', 'profiles', 'work'),
+        provider: 'opencode',
+        configDir: join(home, 'opencode-work'),
       });
       expect(status).toBe(400);
-      expect(body.error).toContain('omp cannot carry more than one account');
+      expect(body.error).toContain('opencode cannot carry more than one account');
       expect((await loadAgentAccounts(testHome())).accounts).toEqual([]);
     });
 

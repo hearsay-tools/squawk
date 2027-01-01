@@ -1,8 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { codexRunner } from './codex/definition.ts';
 import { buildCodexAppServerEnv } from './codex/codex-app-server-transport.ts';
-import { ompRunner } from './omp/definition.ts';
-import { buildOmpRunnerEnv } from './omp/omp-runner.ts';
 import { opencodeRunner } from './opencode/definition.ts';
 import { opencodeServeLaunch } from './opencode/opencode-minimal.ts';
 import { piRunner } from './pi/definition.ts';
@@ -15,7 +13,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-sealTestRunners(codexRunner, ompRunner, opencodeRunner, piRunner);
+sealTestRunners(codexRunner, opencodeRunner, piRunner);
 
 const roots: string[] = [];
 afterEach(() => {
@@ -29,11 +27,9 @@ function account(): string {
   roots.push(root);
   mkdirSync(join(root, 'codex'));
   mkdirSync(join(root, 'pi'));
-  mkdirSync(join(root, 'omp'));
   mkdirSync(join(root, 'opencode'));
   writeFileSync(join(root, 'codex', 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_CODEX_ADAPTER"\n');
   writeFileSync(join(root, 'pi', 'models.json'), '{"providers":{"custom":{"apiKey":"CUSTOM_PI_ADAPTER"}}}');
-  writeFileSync(join(root, 'omp', 'models.yml'), 'providers:\n  custom:\n    apiKey: CUSTOM_OMP_ADAPTER\n');
   writeFileSync(join(root, 'opencode', 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:CUSTOM_OPENCODE_ADAPTER}"}}}}');
   return root;
 }
@@ -44,7 +40,6 @@ describe('selected provider grants through runner adapter env builders', () => {
     const cases = [
       ['codex', 'CUSTOM_CODEX_ADAPTER', 'codex', join(root, 'codex'), buildCodexAppServerEnv],
       ['pi', 'CUSTOM_PI_ADAPTER', 'pi', join(root, 'pi'), buildPiRunnerEnv],
-      ['omp', 'CUSTOM_OMP_ADAPTER', 'omp', join(root, 'omp'), buildOmpRunnerEnv],
     ] as const;
     for (const [backend, key, value, home, build] of cases) {
       vi.stubEnv(key, value);

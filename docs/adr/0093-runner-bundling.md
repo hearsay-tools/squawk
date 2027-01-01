@@ -1,6 +1,6 @@
 # 0093. Ship new runners as plugins by default
 
-**Status:** Accepted
+**Status:** Accepted. [ADR 0094](0094-unbundle-omp.md) takes OMP out of the package.
 
 ## Context
 
@@ -10,7 +10,7 @@ plugin register a runner without a separate execution path in core.
 
 ## Decision
 
-Keep Claude Code, Codex, OpenCode, Pi, OMP and Antigravity bundled. Ship new runners as
+Keep Claude Code, Codex, OpenCode, Pi and Antigravity bundled. Ship new runners as
 installable plugins by default. A native CLI from the AI provider or a very popular runner
 can be considered for bundling. Neither qualifies automatically. Record the exception in
 an ADR with evidence of user benefit, maintenance cost and how the runner keeps Squawk

@@ -3,7 +3,6 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -23,7 +22,7 @@ import {
 } from './agent-profiles.ts';
 import { loadAgentAccounts } from './agent-accounts.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner);
 
 // Profile resolution reads each provider's account data from the registry; the cases use all five.
 
@@ -69,11 +68,7 @@ describe('agent profile resolution', () => {
       expect(defaultAgentProfile('claude', relocated).path).toBe('/opt/claude');
     });
 
-    it('follows a host-exported OMP_PROFILE, so the profile the host selects is the default', () => {
-      // The default is spawned with nothing added and inherits the host's OMP_PROFILE through
-      // `agent-env.ts`'s `OMP_` prefix; discovery has to name the folder that session really uses.
-      expect(defaultAgentProfile('omp', env).path).toBe('/home/u/.omp/agent');
-      expect(defaultAgentProfile('omp', { ...env, OMP_PROFILE: 'work' }).path).toBe('/home/u/.omp/profiles/work/agent');
+    it('follows a host-exported PI_CODING_AGENT_DIR', () => {
       expect(defaultAgentProfile('pi', { ...env, PI_CODING_AGENT_DIR: '/opt/pi' }).path).toBe('/opt/pi');
     });
 
@@ -189,9 +184,9 @@ describe('agent profile resolution', () => {
         selections: { '/tmp/projects/a': { pi: 'pi-work' } },
       });
       expect((await resolveProfileEnvForRoot('/tmp/projects/a', 'pi', undefined, undefined, testHome())).env).toEqual({ PI_CODING_AGENT_DIR: '/opt/pi-work/agent' });
-      // The default account, omp's only one included, still adds nothing.
+      // The default account, OpenCode's only one included, still adds nothing.
       expect((await resolveProfileEnvForRoot('/tmp/projects/b', 'pi', undefined, undefined, testHome())).env).toEqual({});
-      expect((await resolveProfileEnvForRoot('/tmp/projects/b', 'omp', undefined, undefined, testHome())).env).toEqual({});
+      expect((await resolveProfileEnvForRoot('/tmp/projects/b', 'opencode', undefined, undefined, testHome())).env).toEqual({});
     });
 
     it('degrades to the default when the accounts file is unreadable', async () => {

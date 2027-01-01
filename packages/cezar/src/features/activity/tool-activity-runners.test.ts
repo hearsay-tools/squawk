@@ -82,7 +82,7 @@ describe('tool activity from each runner’s mapper output', () => {
   it.each(BUILT_IN_RUNNER_IDS)('%s: the first-file probe sees completed edits or commands by kind', runner => {
     const finished = events(golden(runner).fixture).filter(event => event.type === 'item.completed');
     const kinds = finished.flatMap(event => fileTool(event)?.toolKind ?? []);
-    expect(kinds).toContain(runner === 'omp' ? 'edit' : 'execute');
+    expect(kinds).toContain('execute');
     expect(kinds.every(kind => kind === 'edit' || kind === 'execute')).toBe(true);
   });
 
@@ -119,15 +119,6 @@ describe('tool activity from each runner’s mapper output', () => {
       return next.events;
     });
     expect(checkDeltas(mapped)).toBe(1);
-  });
-
-  it('omp: an edit’s final title arrives with its completion', () => {
-    const tracker = new ToolActivityTracker({ now: () => NOW });
-    const all = events('omp/__fixtures__/rpc-edit-todo');
-    const end = all.findIndex((event) => event.type === 'item.completed' && event.item.id === 'toolu_edit_1');
-    const { publish } = attached(tracker);
-    for (const event of all.slice(0, end + 1)) publish(event);
-    expect(tracker.read('run-1', NOW)?.tool).toMatchObject({ title: 'Edit src/greet.ts', status: TOOL_STATUS.completed });
   });
 
   /**

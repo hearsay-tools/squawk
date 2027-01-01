@@ -16,9 +16,10 @@ import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
+import { FIXTURE_BIN_ENV } from '../runners/fixture/data.testkit.ts';
+import { configuredFixtureRunner } from '../runners/fixture/definition.testkit.ts';
 
-sealTestRunners(claudeRunner, ompRunner);
+sealTestRunners(claudeRunner, configuredFixtureRunner);
 
 // Route-level guard cases for the extracted handlers. Inject launchers so this suite never
 // opens a GUI or a real coding-agent session, and own all account and provider state.
@@ -160,11 +161,11 @@ describe('run open-in target dispatch and refusals', () => {
     expect(openTerminal).not.toHaveBeenCalled();
   });
 
-  it('refuses an unsafe HSQ_OMP_BIN executable before launching', async () => {
-    vi.stubEnv('HSQ_OMP_BIN', '/unsafe\nexecutable');
-    const res = await post('cli:omp');
+  it('refuses an unsafe configured executable before launching', async () => {
+    vi.stubEnv(FIXTURE_BIN_ENV, '/unsafe\nexecutable');
+    const res = await post('cli:fixture');
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'the configured OMP executable cannot be used in a terminal command' });
+    expect(await res.json()).toEqual({ error: 'the configured Fixture executable cannot be used in a terminal command' });
     expect(openTerminal).not.toHaveBeenCalled();
   });
 

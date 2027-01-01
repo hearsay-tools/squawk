@@ -3,12 +3,11 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';
-import { ompRunner } from '../runners/omp/definition.ts';
 import { describe, expect, it } from 'vitest';
 import { findConfigFile, listConfigFiles } from './catalog.ts';
 import type { AgentHomePaths } from '../core/runner-config-files.ts';
 
-sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
+sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner);
 
 // The catalog lists every registered runner's config files.
 
@@ -17,7 +16,6 @@ const HOME: AgentHomePaths = {
   codex: '/home/u/.codex',
   opencodeConfig: '/home/u/.config/opencode',
   pi: '/home/u/.pi/agent',
-  omp: '/home/u/.omp/agent',
 };
 
 describe('agent-config catalog', () => {
@@ -34,10 +32,10 @@ describe('agent-config catalog', () => {
     }
   });
 
-  it('<repo>/AGENTS.md is ONE entry read by every runner that loads it (Codex, OpenCode, Pi, OMP)', () => {
+  it('<repo>/AGENTS.md is ONE entry read by every runner that loads it (Codex, OpenCode, Pi)', () => {
     const agents = listConfigFiles().filter((f) => f.label === 'AGENTS.md' && f.scope === 'project');
     expect(agents).toHaveLength(1);
-    expect(agents[0]!.runners).toEqual(['codex', 'opencode', 'pi', 'omp']);
+    expect(agents[0]!.runners).toEqual(['codex', 'opencode', 'pi']);
   });
 
   it('lists Pi’s documented files: settings at both scopes and the global AGENTS.md — and no MCP file', () => {
@@ -47,40 +45,6 @@ describe('agent-config catalog', () => {
     expect(findConfigFile('pi.user.settings')!.resolve('/repo', HOME)).toBe('/home/u/.pi/agent/settings.json');
     expect(findConfigFile('pi.project.settings')!.resolve('/repo', HOME)).toBe('/repo/.pi/settings.json');
     expect(findConfigFile('pi.user.memory')!.resolve('/repo', HOME)).toBe('/home/u/.pi/agent/AGENTS.md');
-  });
-
-  it('lists the five OMP files and shares AGENTS.md with omp', () => {
-    const omp = listConfigFiles().filter((f) => f.runners.includes('omp'));
-    expect(omp.map((f) => f.id)).toEqual([
-      'omp.user.settings',
-      'omp.project.settings',
-      'omp.user.mcp',
-      'omp.project.mcp',
-      'omp.user.memory',
-      'project.agents',
-    ]);
-    expect(omp.map((f) => [f.id, f.kind, f.scope, f.format, f.label])).toEqual([
-      ['omp.user.settings', 'settings', 'user', 'yaml', '~/.omp/agent/config.yml'],
-      ['omp.project.settings', 'settings', 'project', 'yaml', '.omp/config.yml'],
-      ['omp.user.mcp', 'mcp', 'user', 'json', '~/.omp/agent/mcp.json'],
-      ['omp.project.mcp', 'mcp', 'project', 'json', '.omp/mcp.json'],
-      ['omp.user.memory', 'memory', 'user', 'markdown', '~/.omp/agent/AGENTS.md'],
-      ['project.agents', 'memory', 'project', 'markdown', 'AGENTS.md'],
-    ]);
-    expect(omp.filter((f) => f.holdsMcp).map((f) => f.id)).toEqual(['omp.user.mcp', 'omp.project.mcp']);
-    expect(findConfigFile('omp.user.settings')!.resolve('/repo', HOME)).toBe('/home/u/.omp/agent/config.yml');
-    expect(findConfigFile('omp.project.settings')!.resolve('/repo', HOME)).toBe('/repo/.omp/config.yml');
-    expect(findConfigFile('omp.user.mcp')!.resolve('/repo', HOME)).toBe('/home/u/.omp/agent/mcp.json');
-    expect(findConfigFile('omp.project.mcp')!.resolve('/repo', HOME)).toBe('/repo/.omp/mcp.json');
-    expect(findConfigFile('omp.user.memory')!.resolve('/repo', HOME)).toBe('/home/u/.omp/agent/AGENTS.md');
-    // no native-default model strategy for OMP (spec § Model selection)
-    for (const f of omp) {
-      expect(f.modelKey).toBeUndefined();
-      expect(f.modelKeys).toBeUndefined();
-    }
-    for (const f of omp.filter((x) => x.id.startsWith('omp.'))) {
-      expect(f.docsUrl).toMatch(/^https:\/\/github\.com\/can1357\/oh-my-pi\/blob\/main\/docs\/[a-z-]+\.md$/);
-    }
   });
 
   it('Pi’s settings expose defaultModel + defaultProvider, project over user', () => {
@@ -126,8 +90,6 @@ describe('agent-config catalog', () => {
       'claude.project.mcp',
       'codex.project.config',
       'codex.user.config',
-      'omp.project.mcp',
-      'omp.user.mcp',
       'opencode.project.config',
       'opencode.user.config',
     ]);
@@ -151,11 +113,6 @@ describe('agent-config catalog', () => {
       'pi.user.settings',
       'pi.project.settings',
       'pi.user.memory',
-      'omp.user.settings',
-      'omp.project.settings',
-      'omp.user.mcp',
-      'omp.project.mcp',
-      'omp.user.memory',
       'project.agents',
     ]);
     expect(findConfigFile('../../etc/passwd')).toBeUndefined();

@@ -226,7 +226,7 @@ the registry does not know is refused); same-runner steps otherwise inherit the 
 other runners resolve their project/default one. Run-level columns show the first agent step.
 
 Omitted `--runner` inherits the parent's active runner. Same-runner workers inherit omitted
-model/account/effort; `--runner <claude|codex|opencode|pi|omp|antigravity>` selecting another runner
+model/account/effort; `--runner <claude|codex|opencode|pi|antigravity>` selecting another runner
 resolves that runner's project/default account and model without forwarding another provider's
 settings. `--backend` is a permanent alias of `--runner`; giving both with different values is
 refused as `invalid_input`. Worker `inspect` and `collect` still report the selected runner in a
@@ -338,7 +338,7 @@ distinctly. Late replies remain visible without reopening them.
 ### Delivery and continuation
 
 Messages reach a live recipient as soon as they are accepted, including mid-turn: Claude, Codex, Pi,
-OMP, OpenCode and Antigravity steer them into the running turn, and the model reads them at its next
+OpenCode and Antigravity steer them into the running turn, and the model reads them at its next
 step. Pending conversations go together, in order, up to 32 messages and 100,000 formatted
 characters per batch; a single valid message is never split. Every message keeps its ID, sender,
 delivery receipt and request outcome; receipts show queued, delivered and read (when the agent's

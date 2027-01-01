@@ -47,7 +47,7 @@ describe('agentDescriptors', () => {
   // server's `GET /api/v1/runners` answer.
   it('labels each pane with the name its runner definition gives, for a runner the cockpit does not know too', () => {
     expect(agentDescriptors(RUNNERS_WITH_UNFAMILIAR).map((d) => [d.id, d.label])).toEqual([
-      ['claude', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['omp', 'OMP'], ['zed-agent', 'Zed Agent'],
+      ['claude', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode'], ['pi', 'Pi'], ['zed-agent', 'Zed Agent'],
     ])
   })
 
@@ -69,23 +69,23 @@ describe('agentDescriptors', () => {
     expect(descriptorFor('pi').groups.find((g) => g.id === 'settings')!.empty).toBeUndefined()
   })
 
-  it('OMP’s pane shows its YAML settings, both MCP files and the shared AGENTS.md', () => {
-    const omp = descriptorFor('omp')
-    const group = (id: 'settings' | 'mcp' | 'memory') => omp.groups.find((g) => g.id === id)!
-    const settings = fileOf({ id: 'omp.project.settings', runners: ['omp'], kind: 'settings', format: 'yaml' })
-    const userMcp = fileOf({ id: 'omp.user.mcp', runners: ['omp'], kind: 'mcp', holdsMcp: true, scope: 'user' })
-    const memory = fileOf({ id: 'omp.user.memory', runners: ['omp'], kind: 'memory', format: 'markdown' })
-    const shared = fileOf({ id: 'project.agents', runners: ['codex', 'omp'], kind: 'memory', format: 'markdown' })
+  it('a pane splits YAML settings, dedicated MCP files and shared memory into their own groups', () => {
+    const claude = descriptorFor('claude')
+    const group = (id: 'settings' | 'mcp' | 'memory') => claude.groups.find((g) => g.id === id)!
+    const settings = fileOf({ id: 'claude.project.settings', kind: 'settings', format: 'yaml' })
+    const userMcp = fileOf({ id: 'claude.user.mcp', kind: 'mcp', holdsMcp: true, scope: 'user' })
+    const memory = fileOf({ id: 'claude.user.memory', kind: 'memory', format: 'markdown' })
+    const shared = fileOf({ id: 'project.agents', runners: ['codex', 'claude'], kind: 'memory', format: 'markdown' })
     expect(group('settings').files(settings)).toBe(true)
     expect(group('mcp').files(userMcp)).toBe(true)
     expect(group('settings').files(userMcp)).toBe(false)
     expect(group('memory').files(memory)).toBe(true)
     expect(group('memory').files(shared)).toBe(true)
     expect(group('mcp').files(settings)).toBe(false)
-    // OMP has real MCP files, so no empty-state copy (unlike Pi)
+    // Claude has a real MCP file, so no empty-state copy (unlike Pi)
     expect(group('mcp').empty).toBeUndefined()
     expect(group('mcp').note).toMatch(/mcp\.json/)
-    expect(descriptorFor('claude').groups.find((g) => g.id === 'settings')!.files(settings)).toBe(false)
+    expect(descriptorFor('pi').groups.find((g) => g.id === 'settings')!.files(settings)).toBe(false)
   })
 
   it('a Pi-owned file lands in Pi’s pane and nowhere else', () => {

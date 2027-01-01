@@ -7,7 +7,7 @@ import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { OWNER_FILE, createTestSandbox, hideHostCommands, linkSharedOmpNatives, reapTestSandboxes, removeTestSandboxes, sandboxProcesses, sharedOmpNativesCache, stopSandboxProcesses } from './test-sandbox.mjs'
+import { OWNER_FILE, createTestSandbox, hideHostCommands, reapTestSandboxes, removeTestSandboxes, sandboxProcesses, stopSandboxProcesses } from './test-sandbox.mjs'
 import { ignoreTermSource } from '../packages/cezar/src/stubborn-child.testkit.ts'
 
 const preload = fileURLToPath(new URL('./test-git-env.mjs', import.meta.url))
@@ -318,52 +318,4 @@ test('a sandbox left by SIGKILL goes when the next process starts, a live ownerâ
     await exitOf(live.child)
   }
   assert.equal(existsSync(live.sandbox), false)
-})
-
-test('every sandbox home links one shared omp natives cache, also when two link at once (hearsay-tools/cezarion#1911)', async (t) => {
-  const root = scratch(t)
-  const cache = join(root, 'cache', 'cez', 'test-omp-natives')
-  const homes = ['home-a', 'home-b'].map((name) => join(root, name))
-  for (const home of homes) mkdirSync(home)
-  const link = `import { linkSharedOmpNatives } from ${JSON.stringify(helper)}
-process.stdout.write(String(linkSharedOmpNatives(process.argv[1], process.argv[2])))`
-  const runs = homes.map((home) => spawn(process.execPath, ['--input-type=module', '-e', link, home, cache], { stdio: ['ignore', 'pipe', 'inherit'] }))
-  const printed = await Promise.all(runs.map(async (child) => {
-    let out = ''
-    child.stdout.on('data', (chunk) => { out += chunk })
-    assert.deepEqual(await exitOf(child), { code: 0, signal: null })
-    return out
-  }))
-
-  assert.deepEqual(printed, [cache, cache])
-  for (const home of homes) {
-    const natives = join(home, '.omp', 'natives')
-    assert.ok(lstatSync(natives).isSymbolicLink())
-    assert.equal(readlinkSync(natives), cache)
-  }
-  assert.ok(statSync(cache).isDirectory())
-  if (process.platform !== 'win32') assert.equal(statSync(cache).mode & 0o777, 0o700)
-
-  // Removing a sandbox home removes the link, never the shared cache.
-  rmSync(homes[0], { recursive: true, force: true })
-  assert.ok(existsSync(cache))
-})
-
-test('the shared omp natives cache lives in the account home, or under an absolute XDG_CACHE_HOME', () => {
-  const accountCache = join(userInfo().homedir, '.cache', 'cez', 'test-omp-natives') // test-home-read: compare the legacy cache path without writing
-  assert.equal(sharedOmpNativesCache({}), accountCache)
-  // A sandbox HOME never moves it: the setup has replaced HOME by the time it links.
-  assert.equal(sharedOmpNativesCache({ HOME: '/tmp/cez-vitest-tmp-x/home' }), accountCache)
-  assert.equal(sharedOmpNativesCache({ XDG_CACHE_HOME: '/srv/cache' }), join('/srv/cache', 'cez', 'test-omp-natives'))
-  assert.equal(sharedOmpNativesCache({ XDG_CACHE_HOME: 'relative/cache' }), accountCache)
-})
-
-test('a home keeps no link when the shared cache cannot be created', (t) => {
-  const root = scratch(t)
-  const home = join(root, 'home')
-  const blocker = join(root, 'not-a-directory')
-  mkdirSync(home)
-  writeFileSync(blocker, '')
-  assert.equal(linkSharedOmpNatives(home, join(blocker, 'test-omp-natives')), undefined)
-  assert.equal(existsSync(join(home, '.omp', 'natives')), false)
 })

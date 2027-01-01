@@ -9,7 +9,7 @@
 
 **Run and orchestrate parallel AI coding agents from one local cockpit.**
 
-Queue tasks across your repositories, run agents in separate Git worktrees by default, watch every tool call and diff live in the browser, and land changes on your terms. Works with **Claude Code, Codex, and Antigravity** (plus experimental **OpenCode, pi, and OMP**) using your existing CLI logins and `gh` auth. No Squawk account, no cloud backend, and no external database.
+Queue tasks across your repositories, run agents in separate Git worktrees by default, watch every tool call and diff live in the browser, and land changes on your terms. Works with **Claude Code, Codex, and Antigravity** (plus experimental **OpenCode and pi**, and **OMP** with [its plugin](https://github.com/hearsay-tools/squawk-plugin-omp)) using your existing CLI logins and `gh` auth. No Squawk account, no cloud backend, and no external database.
 
 [Quick start](#quick-start) · [A look inside](#a-look-inside) · [Why Squawk](#why-squawk) · [The important pieces](#the-important-pieces) · [Supported agents](#supported-coding-agents) · [Cockpit tour](#cockpit-tour) · [Server & mobile](#hosting-on-a-server-and-using-your-phone) · [CLI, MCP & plugins](#terminal-cli-mcp-and-plugins) · [Docs](#documentation)
 
@@ -52,7 +52,7 @@ Most AI coding tools make you pick between a terminal CLI you cannot see into on
 - **Zero config, local-first.** Run one command in any repository. No setup wizard, API keys, or database server. Missing tools degrade cleanly instead of blocking startup.
 - **Parallel worktrees, queued backlog.** By default, each Git task gets a separate worktree and branch. You can also run a task in the project checkout. Queue as many tasks as you want and let Squawk drain them in order.
 - **Live visibility and steering.** Stream text, tool calls, diffs, tokens, and cost as they happen. Send follow-up notes mid-run, answer structured question cards, or resume any finished or failed session later.
-- **Mix and match agents.** Use Claude Code, Codex, Antigravity, OpenCode, pi, or OMP. Pick a default per project, override per task, or mix different agents across steps in one workflow.
+- **Mix and match agents.** Use Claude Code, Codex, Antigravity, OpenCode or pi, or add a runner with a plugin. Pick a default per project, override per task, or mix different agents across steps in one workflow.
 - **Always-on server and mobile cockpit.** Run Squawk on a VPS or home server to keep agents working while your laptop is closed, drive it from your phone's browser, or connect extra build machines over SSH from one cockpit.
 
 ---
@@ -61,7 +61,7 @@ Most AI coding tools make you pick between a terminal CLI you cannot see into on
 
 **Prerequisites:**
 - **Node.js 24.21.0+**
-- At least one logged-in agent CLI (`claude`, `codex`, `opencode`, `pi`, or `omp`) — or install the **Google Antigravity CLI** directly from **Settings → Agents** after starting the cockpit.
+- At least one logged-in agent CLI (`claude`, `codex`, `opencode`, or `pi`) — or install the **Google Antigravity CLI** directly from **Settings → Agents** after starting the cockpit.
 - Optional: `git` (for worktrees and diffs) and `gh` (for GitHub issues, PRs, and CI waits).
 
 **Start the cockpit:**
@@ -108,7 +108,7 @@ hsq --port 4322                                     # run a second repo on anoth
    ┌───────────────────────────────┐     ┌──────────────────────────────────┐
    │  isolated git worktree        │     │  your local agent CLI            │
    │  own branch (cez/<id8>)       │◄───►│  claude · codex · antigravity ·  │
-   │  runs in parallel, queued     │     │  opencode · pi · omp             │
+   │  runs in parallel, queued     │     │  opencode · pi                   │
    └───────────────────────────────┘     └──────────────────────────────────┘
          │  live text · tool calls · diffs · waits · tokens · cost
          ▼
@@ -231,7 +231,7 @@ Squawk probes your installed CLIs on startup and discovers available models dire
 | **Antigravity** | Install in **Settings → Agents** (or `agy` on `PATH`) | Stable | ACP stdio transport, Google sign-in or `GEMINI_API_KEY`, thought-level effort options |
 | **OpenCode** | [`opencode`](https://opencode.ai) | Experimental | Local server + SSE stream, broad model/provider support including local/open models |
 | **pi** | [`pi`](https://github.com/badlogic/pi-mono) | Experimental | Persistent RPC JSONL, `provider/model` selection including open/local models |
-| **OMP** | [`omp`](https://github.com/can1357/oh-my-pi) | Experimental | Persistent RPC JSONL, `provider/model` discovery via `omp models --json` |
+| **OMP** | [Plugin](https://github.com/hearsay-tools/squawk-plugin-omp) | Experimental | Oh My Pi through its SDK. Install the plugin to add it |
 
 Inspect the host catalog from the terminal at any time:
 

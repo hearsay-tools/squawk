@@ -11,7 +11,7 @@ const closedEnum = () => z.enum(BUILT_IN_RUNNER_IDS as [string, ...string[]]);
 const issues = (schema: z.ZodType, value: unknown) => schema.safeParse(value).error?.issues;
 
 describe('registeredRunnerIdSchema', () => {
-  it.each(['gemini', '', 5, null, 'claude-cli', ['claude'], 'claude', 'omp'])('decodes %j as the closed runner enum did', (value) => {
+  it.each(['gemini', '', 5, null, 'claude-cli', ['claude'], 'claude', 'pi', 'omp'])('decodes %j as the closed runner enum did', (value) => {
     const wrap = (id: z.ZodType) => z.object({ runner: id.default('claude') });
     expect(issues(wrap(registeredRunnerIdSchema()), { runner: value })).toEqual(issues(wrap(closedEnum()), { runner: value }));
     expect(registeredRunnerIdSchema().safeParse(value).data).toEqual(closedEnum().safeParse(value).data);

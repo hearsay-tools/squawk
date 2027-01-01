@@ -28,8 +28,7 @@ describe('native runner skills list parity', () => {
           + `and map its \`plugin\` field in loadSkillCatalog(), or, when the CLI has no plugin skills, declare SL1 in parityExemptions of runners/${runner}/mock.ts with the wire reason`).toBe(true);
         // Only these native list surfaces report per-skill problems.
         const capture = JSON.parse(await readFile(new URL(`../runners/${runner}/__fixtures__/skill-list.json`, import.meta.url), 'utf8'));
-        const problemCount = runner === 'codex' ? capture.result.data[0].errors.length
-          : runner === 'omp' ? capture.warnings.length : 0;
+        const problemCount = runner === 'codex' ? capture.result.data[0].errors.length : 0;
         expect(result.problems).toHaveLength(problemCount);
       } finally { await rm(cwd, { recursive: true, force: true }); }
     }, 20_000); // bound: a CLI list probe has a 15-second deadline, including cold mock startup.

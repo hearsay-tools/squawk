@@ -105,7 +105,6 @@ function stallFramesRecorded(runner: string, file: string): boolean {
     if (!line) return false;
     try { const frame = JSON.parse(JSON.parse(line).data); return frame.type === 'message_end' && frame.message?.role === 'user'; } catch { return false; }
   });
-  if (runner === 'omp') return acknowledged(runner, file) && wire.includes('message_end');
   return acknowledged(runner, file);
 }
 
@@ -149,8 +148,8 @@ async function send(session: AgentSession, text: string) {
 
 function openingTurnActive(runner: string, file: string, events: AgentEvent[]): boolean {
   const data = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).data).join('\n');
-  const starts: Record<string, RegExp> = { claude: /isReplay/, codex: /turn\/started/, opencode: /message.updated/, pi: /turn_start/, omp: /turn_start/ };
-  const ends: Record<string, RegExp> = { claude: /"type":"result"/, codex: /turn\/completed/, opencode: /session.idle/, pi: /turn_end/, omp: /turn_end/ };
+  const starts: Record<string, RegExp> = { claude: /isReplay/, codex: /turn\/started/, opencode: /message.updated/, pi: /turn_start/ };
+  const ends: Record<string, RegExp> = { claude: /"type":"result"/, codex: /turn\/completed/, opencode: /session.idle/, pi: /turn_end/ };
   return starts[runner]!.test(data) && !ends[runner]!.test(data) && turns(events) === 0;
 }
 
@@ -185,7 +184,7 @@ async function driveRecipe(scenario: string, runner: string, session: AgentSessi
     // bound: the fixture publishes its pid after admitting the opening prompt.
     await waitFor(() => existsSync(join(cwd, scenario.endsWith('input-closed') ? 'input-closed.pid' : 'watchdog.pid')), 5_000);
     writeFileSync(join(cwd, 'input-ack.release'), 'release');
-    // bound: gated Pi/OMP publish their pid before the native ACK and opening frames.
+    // bound: a gated Pi publishes its pid before the native ACK and opening frames.
     await waitFor(() => stallFramesRecorded(runner, file), 5_000);
     return;
   }

@@ -47,6 +47,7 @@ import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
 import { healthConfig } from '../config.ts';
 import { defaultWorkspaceConfig, loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
+import { createSavedOmpReader, type SavedOmp } from '../workspace/saved-omp-notice.ts';
 import { savedWebhookProjects } from '../workspace/saved-webhooks-notice.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { type CloneRunner } from './checkout.ts';
@@ -287,13 +288,16 @@ export function createApp(deps: ServerDeps): AppType {
   // Health's workspace garnish: id+name ONLY — never `root` (#431, see the
   // health route). Reads only the registry file; no per-root status probes,
   // so health stays cheap.
+  const savedOmp = createSavedOmpReader(deps.home);
   const workspaceSummary = async (): Promise<{
     projects: { id: string; name: string }[];
     bootProject: string | null;
     savedWebhookProjects?: number | undefined;
+    savedOmp?: SavedOmp | undefined;
   }> => {
     try {
-      const registry = (await loadWorkspaceConfig(deps.home.workspaceConfig)).projects;
+      const config = await loadWorkspaceConfig(deps.home.workspaceConfig);
+      const registry = config.projects;
       const bootProject = await resolveBootProject(registry);
       return {
         // Explicit picks, not a spread: the registry schema passes unknown
@@ -304,6 +308,7 @@ export function createApp(deps: ServerDeps): AppType {
         })),
         bootProject,
         savedWebhookProjects: savedWebhookProjects(deps.home, registry),
+        savedOmp: savedOmp(config),
       };
     } catch {
       return { projects: [], bootProject: await resolveBootProject([]) };
@@ -595,6 +600,7 @@ export function createApp(deps: ServerDeps): AppType {
       // Same CORS-open rule as repoRoot: a hosted cockpit sends no host path.
       plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }),
       ...(workspace.savedWebhookProjects === undefined ? {} : { savedWebhookProjects: workspace.savedWebhookProjects }),
+      ...(workspace.savedOmp === undefined ? {} : { savedOmp: workspace.savedOmp }),
     };
   };
   // Stale-while-revalidate cache over the snapshot; see health-cache.ts.

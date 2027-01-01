@@ -11,7 +11,7 @@ import { V1TextCoalescer } from './v1-text-coalescer.ts';
 
 /**
  * Turn and input bookkeeping that the Pi-family RPC runners share: pi (`pi-runner.ts`) and its
- * fork omp (`omp-runner.ts`) read the same native messages and accept agent input the same way
+ * fork omp (hearsay-tools/squawk-plugin-omp) read the same native messages and accept agent input the same way
  * (hearsay-tools/cezarion#2006). Each runner keeps its own message dispatch, its own human-prompt
  * tracking and its own process lifecycle, and calls these at the same points as before.
  */

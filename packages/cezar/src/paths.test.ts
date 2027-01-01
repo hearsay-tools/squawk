@@ -1,12 +1,11 @@
 import { join } from 'node:path';
 import { sealTestRunners } from './core/runner-registry.testkit.ts';
-// These tests pin the five built-in runners' agent homes, so they register only those five.
+// These tests pin four built-in runners' agent homes, so they register only those four.
 import { registerRunner } from './core/runner-registry.ts';
 import { claudeRunner } from './runners/claude/definition.ts';
 import { codexRunner } from './runners/codex/definition.ts';
 import { opencodeRunner } from './runners/opencode/definition.ts';
 import { piRunner } from './runners/pi/definition.ts';
-import { ompRunner } from './runners/omp/definition.ts';
 import { resolveHome } from './home/resolve.ts'; // test-home-read: import for the annotated sandbox and refusal probes
 const env: NodeJS.ProcessEnv = {};
 const testHome = () => resolveHome({ purpose: 'cli', env, layout: 'legacy' }); // test-home-read: pure path resolution; result not written
@@ -23,7 +22,7 @@ import {
   serverLockPath,
   serverStatePath,
 } from './paths.ts';
-for (const runner of [claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner]) registerRunner(runner);
+for (const runner of [claudeRunner, codexRunner, opencodeRunner, piRunner]) registerRunner(runner);
 sealTestRunners();
 
 describe('paths', () => {
@@ -51,9 +50,6 @@ describe('runnerSandboxPaths', () => {
     ['opencode', { XDG_CONFIG_HOME: '/x/c', XDG_DATA_HOME: '/x/d', XDG_CACHE_HOME: '/x/k', XDG_STATE_HOME: '/x/s' },
       { readOnly: [skills], readWrite: ['/x/c/opencode', '/x/d/opencode', '/x/k/opencode', '/x/s/opencode'] }],
     ['pi', { PI_CODING_AGENT_DIR: '/o/pi' }, { readOnly: [skills], readWrite: ['/o/pi'] }],
-    ['omp', { OMP_PROFILE: 'work' }, { readOnly: [skills, '/home/u/.claude/plugins'], readWrite: [
-      '/home/u/.omp/profiles/work/agent', '/home/u/.omp/cache', '/home/u/.omp/logs', '/home/u/.omp/natives', '/home/u/.omp/puppeteer', '/home/u/.omp/run',
-    ] }],
   ])('%s under %j', (runner, overrides, expected) => {
     expect(runnerSandboxPaths(runner, { HOME: '/home/u', ...overrides })).toEqual(expected);
   });
@@ -91,19 +87,16 @@ describe('agentHomePaths', () => {
       ['codex', '/home/u/.codex'],
       ['opencodeConfig', '/home/u/.config/opencode'],
       ['pi', '/home/u/.pi/agent'],
-      ['omp', '/home/u/.omp/agent'],
     ]);
     expect(Object.entries(agentHomePaths({
       HOME: '/home/u', CLAUDE_CONFIG_DIR: '/o/claude', CODEX_HOME: '/o/codex', XDG_CONFIG_HOME: '/o/xdg',
-      PI_CODING_AGENT_DIR: '/o/pi', PI_CONFIG_DIR: '.omp-alt',
+      PI_CODING_AGENT_DIR: '/o/pi',
     } as NodeJS.ProcessEnv))).toEqual([
       ['claude', '/o/claude'],
       ['codex', '/o/codex'],
       ['opencodeConfig', '/o/xdg/opencode'],
       ['pi', '/o/pi'],
-      ['omp', '/o/pi'],
     ]);
-    expect(agentHomePaths({ HOME: '/home/u', PI_CONFIG_DIR: '.omp-alt' } as NodeJS.ProcessEnv).omp).toBe('/home/u/.omp-alt/agent');
   });
 
   it('prefers HOME over USERPROFILE for default agent directories', () => {
@@ -112,7 +105,6 @@ describe('agentHomePaths', () => {
     expect(paths.codex).toBe('/home/u/.codex');
     expect(paths.opencodeConfig).toBe('/home/u/.config/opencode');
     expect(paths.pi).toBe('/home/u/.pi/agent');
-    expect(paths.omp).toBe('/home/u/.omp/agent');
   });
 
   // A fresh module graph holds its own registry, so these definitions reach no other test.
@@ -136,40 +128,6 @@ describe('agentHomePaths', () => {
     expect(() => paths.agentHomePaths({ HOME: '/home/u' })).toThrow('Runners fixture and fixture-two both declare the agent home slot fixture.');
   });
 
-  it('resolves the OMP home from PI_CODING_AGENT_DIR, then PI_CONFIG_DIR, then ~/.omp/agent', () => {
-    const home = { HOME: '/home/u' };
-    expect(agentHomePaths({ ...home } as NodeJS.ProcessEnv).omp).toBe('/home/u/.omp/agent');
-    expect(agentHomePaths({ ...home, PI_CONFIG_DIR: '.omp-work' } as NodeJS.ProcessEnv).omp).toBe(
-      '/home/u/.omp-work/agent',
-    );
-    expect(
-      agentHomePaths({ ...home, PI_CONFIG_DIR: '.omp-work', PI_CODING_AGENT_DIR: '/opt/omp-agent' } as NodeJS.ProcessEnv)
-        .omp,
-    ).toBe('/opt/omp-agent');
-    // blank values fall through rather than yielding a relative path
-    expect(
-      agentHomePaths({ ...home, PI_CONFIG_DIR: '  ', PI_CODING_AGENT_DIR: ' ' } as NodeJS.ProcessEnv).omp,
-    ).toBe('/home/u/.omp/agent');
-  });
-
-  it('discovers a host-selected OMP profile as the default account (OMP_PROFILE, then PI_PROFILE)', () => {
-    // omp 18.8.0 reads OMP_PROFILE when it is set at all, else PI_PROFILE; under a profile its
-    // agent dir is `<root>/profiles/<name>/agent` and PI_CODING_AGENT_DIR is ignored.
-    const home = { HOME: '/home/u' };
-    const omp = (env: Record<string, string>) => agentHomePaths({ ...home, ...env } as NodeJS.ProcessEnv).omp;
-    expect(omp({ OMP_PROFILE: 'work' })).toBe('/home/u/.omp/profiles/work/agent');
-    expect(omp({ OMP_PROFILE: 'work', PI_CODING_AGENT_DIR: '/opt/omp-agent' })).toBe('/home/u/.omp/profiles/work/agent');
-    expect(omp({ OMP_PROFILE: 'work', PI_CONFIG_DIR: '.omp-alt' })).toBe('/home/u/.omp-alt/profiles/work/agent');
-    expect(omp({ PI_PROFILE: 'other' })).toBe('/home/u/.omp/profiles/other/agent');
-    expect(omp({ OMP_PROFILE: 'work', PI_PROFILE: 'other' })).toBe('/home/u/.omp/profiles/work/agent');
-    // `default` and a blank OMP_PROFILE both mean no profile — and a set-but-blank OMP_PROFILE
-    // still hides PI_PROFILE, exactly as omp reads them.
-    expect(omp({ OMP_PROFILE: 'default' })).toBe('/home/u/.omp/agent');
-    expect(omp({ OMP_PROFILE: ' ', PI_PROFILE: 'other' })).toBe('/home/u/.omp/agent');
-    // A name omp would refuse selects nothing Squawk can describe; fall through to the plain home.
-    expect(omp({ OMP_PROFILE: 'Bad Name' })).toBe('/home/u/.omp/agent');
-  });
-
   it('falls through blank agent overrides without ignoring nonblank overrides', () => {
     const paths = agentHomePaths({
       HOME: '/home/u',
@@ -177,13 +135,11 @@ describe('agentHomePaths', () => {
       CODEX_HOME: '  ',
       XDG_CONFIG_HOME: '',
       PI_CODING_AGENT_DIR: ' ',
-      PI_CONFIG_DIR: '.omp-alt',
     });
     expect(paths.claude).toBe('/opt/claude');
     expect(paths.codex).toBe('/home/u/.codex');
     expect(paths.opencodeConfig).toBe('/home/u/.config/opencode');
     expect(paths.pi).toBe('/home/u/.pi/agent');
-    expect(paths.omp).toBe('/home/u/.omp-alt/agent');
   });
 
   it('ignores a blank CLAUDE_CONFIG_DIR rather than yielding a relative path', () => {

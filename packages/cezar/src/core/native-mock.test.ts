@@ -17,7 +17,6 @@ describe('nativeMockPath', () => {
     'mock-codex-app-server.mjs',
     'mock-opencode-serve.mjs',
     'mock-pi-rpc.mjs',
-    'mock-omp-rpc.mjs',
     'mock-acp.mjs',
   ])('resolves shipped mock script %s inside the running copy scripts/ folder', (script) => {
     const resolved = nativeMockPath({ script });

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '@/api/queries'
-import { seedRunners } from '@/test/runners.testkit'
+import { RUNNERS_WITH_UNFAMILIAR, seedRunners } from '@/test/runners.testkit'
 import { createQueryClient } from '@/api/query-client'
 import type { AgentConfigFile, AgentConfigListing } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
@@ -226,25 +226,25 @@ describe('AgentConfigSection', () => {
     expect(mcpGroup.querySelectorAll('[data-slot="agent-config-file"]').length).toBe(0)
   })
 
-  it('OMP’s pane lists its YAML settings and MCP files, labelled yaml, with no empty-state copy', async () => {
+  it('a plugin runner’s pane lists its YAML settings and MCP files, labelled yaml, with no empty-state copy', async () => {
     serve(
       {
         editable: true,
         files: [
-          fileOf({ id: 'omp.user.settings', label: '~/.omp/agent/config.yml', runners: ['omp'], scope: 'user', format: 'yaml', tracked: 'outside-repo' }),
-          fileOf({ id: 'omp.project.mcp', label: '.omp/mcp.json', runners: ['omp'], kind: 'mcp', holdsMcp: true }),
+          fileOf({ id: 'zed-agent.user.settings', label: '~/.zed/config.yml', runners: ['zed-agent'], scope: 'user', format: 'yaml', tracked: 'outside-repo' }),
+          fileOf({ id: 'zed-agent.project.mcp', label: '.zed/mcp.json', runners: ['zed-agent'], kind: 'mcp', holdsMcp: true }),
         ],
         userMcp: null,
       },
       'retry:\n  enabled: true\n',
     )
-    renderSection()
-    await waitFor(() => expect(agentTab('omp')).toBeTruthy())
-    fireEvent.click(agentTab('omp'))
-    await waitFor(() => expect(nav().getByText('~/.omp/agent/config.yml')).toBeTruthy())
-    expect(nav().getAllByText('.omp/mcp.json').length).toBeGreaterThan(0)
-    fireEvent.click(nav().getByText('~/.omp/agent/config.yml'))
-    await waitFor(() => expect(screen.getByLabelText('~/.omp/agent/config.yml contents')).toBeTruthy())
+    renderSection(seedRunners(createQueryClient(), RUNNERS_WITH_UNFAMILIAR))
+    await waitFor(() => expect(agentTab('zed-agent')).toBeTruthy())
+    fireEvent.click(agentTab('zed-agent'))
+    await waitFor(() => expect(nav().getByText('~/.zed/config.yml')).toBeTruthy())
+    expect(nav().getAllByText('.zed/mcp.json').length).toBeGreaterThan(0)
+    fireEvent.click(nav().getByText('~/.zed/config.yml'))
+    await waitFor(() => expect(screen.getByLabelText('~/.zed/config.yml contents')).toBeTruthy())
     expect(screen.getByText('yaml')).toBeTruthy()
     expect(document.querySelector('[data-slot="agent-config-group-empty"]')).toBeNull()
   })

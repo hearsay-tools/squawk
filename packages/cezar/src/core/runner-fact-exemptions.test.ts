@@ -25,11 +25,9 @@ vi.mock('./runner-fact-rows.testkit.ts', async (load) => {
 vi.mock('./runner-mock-rows.testkit.ts', async (load) => {
   const actual = await load<typeof import('./runner-mock-rows.testkit.ts')>();
   const rows = actual.mockRows();
-  const { implicitAutoResume: _ompAuto, ...ompWithoutAuto } = rows.omp!;
   const { sessionStore: opencodeStore, ...opencodeWithoutStore } = rows.opencode!;
   const mocks: Record<string, RunnerMock> = {
     ...rows,
-    omp: ompWithoutAuto,
     pi: { ...rows.pi!, implicitAutoResume: true },
     opencode: { ...opencodeWithoutStore, script: 'mock-swapped.mjs' },
     claude: { ...rows.claude!, sessionStore: opencodeStore! },

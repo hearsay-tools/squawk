@@ -60,7 +60,7 @@ export const PI_CONFIG_FILES: readonly RunnerConfigFile[] = [
     docsUrl: PI_CONTEXT_FILES_DOCS,
   },
 
-  // <repo>/AGENTS.md, shared with Codex, OpenCode, Pi and OMP: the catalog lists it once.
+  // <repo>/AGENTS.md, shared with Codex, OpenCode and Pi: the catalog lists it once.
   PROJECT_AGENTS_FILE,
 ];
 

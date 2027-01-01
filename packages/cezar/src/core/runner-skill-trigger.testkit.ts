@@ -73,7 +73,7 @@ export function describeNativeSkillTriggers(runner: string): void {
           return;
         }
         if (row === 'fallback-bootstrap') {
-          // Native resume can create a new id: absent pi/OpenCode session, or moved omp session (`mock.missingSession`).
+          // Native resume can create a new id: an absent or a moved session (`mock.missingSession`).
           const requestedSession = missingSession!.session === 'unknown-id' ? 'ses_missing_skill' : join(dir, 'empty-session.jsonl');
           const obs = await driveSeam(runner, 'baseline', { spec: { ...base, resume: true, sessionId: requestedSession,
             userPrompt: '/compact', resumeFallbackSkill: { ...skill, args: CONTEXT },

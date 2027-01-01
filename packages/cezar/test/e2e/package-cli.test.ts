@@ -72,7 +72,6 @@ await probe({
   CiToolController,
   createRunner,
   piExtensionUrl: ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/runners/pi/extensions/pi-ci-wait.mjs')).href)},
-  ompExtensionUrl: ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/runners/omp/omp-ci-wait.mjs')).href)},
 }, JSON.parse(process.argv[2]));
 `);
     const scenario: CiProbeScenario = { kind: WAIT_KIND.pr, phase: WAIT_PHASE.open, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait };

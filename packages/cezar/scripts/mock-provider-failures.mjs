@@ -40,12 +40,3 @@ export const PI_FAILURES = {
   'not-found': '404 Not Found',
   credit: 'insufficient_quota: You exceeded your current quota, please check your plan and billing details.',
 };
-
-// OMP's `message_end` `errorMessage` carries the Anthropic status and body.
-export const OMP_FAILURES = {
-  provider: '400 {"type":"error","error":{"type":"invalid_request_error","message":"messages: text content blocks must be non-empty"}}',
-  unavailable: '503 {"type":"error","error":{"type":"api_error","message":"Service Unavailable"}}',
-  'rate-limit': '429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
-  'not-found': 'Not Found',
-  credit: '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}',
-};
