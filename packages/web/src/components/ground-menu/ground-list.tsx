@@ -1,6 +1,7 @@
 import { Slot } from 'radix-ui'
 import { useId, type ComponentType, type ReactElement, type ReactNode } from 'react'
 
+import { ArrowUpIcon } from '@/components/design-icons'
 import { CockpitLink } from '@/components/cockpit-link'
 import type { GroundGroup } from '@/components/ground-menu/ground-groups'
 import type { NavItem } from '@/components/nav-items'
@@ -25,11 +26,12 @@ export interface GroundListProps {
   toolsProblem: string | null
   version: string | null
   latestVersion: string | null
+  onReview?: () => void
   Row?: GroundRowShell
 }
 
 /** The content of the Ground menu: every page that is not a station, the theme and the version. */
-export function GroundList({ groups, toolsProblem, version, latestVersion, Row = PlainRow }: GroundListProps) {
+export function GroundList({ groups, toolsProblem, version, latestVersion, onReview, Row = PlainRow }: GroundListProps) {
   return (
     <>
       {groups.map(({ scope, label, items, current }) => (
@@ -42,6 +44,9 @@ export function GroundList({ groups, toolsProblem, version, latestVersion, Row =
         </Section>
       ))}
       <Section label="Squawk" aside={version ? <VersionChip version={version} latestVersion={latestVersion} /> : null}>
+        {onReview && <Row className={ROW_CLASS}>
+          <button type="button" data-action="review-updates" aria-haspopup="dialog" onClick={onReview}><ArrowUpIcon aria-hidden="true" />Review updates</button>
+        </Row>}
         <Row stays className={ROW_CLASS}><ThemeToggle showLabel /></Row>
       </Section>
     </>

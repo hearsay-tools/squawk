@@ -79,11 +79,12 @@ function Path() {
   return <p data-slot="path">{useLocation().pathname}</p>
 }
 
+const review = vi.fn()
 function Menu({ toolsProblem }: { toolsProblem: string | null }) {
   const { openPanel, onOpenPanel } = useBarPanels()
   return (
     <GroundMenu
-      openPanel={openPanel} onOpenPanel={onOpenPanel} groups={groupsAt(useLocation().pathname)} toolsProblem={toolsProblem} version="1.2.0" latestVersion="1.3.0"
+      openPanel={openPanel} onOpenPanel={onOpenPanel} onReview={review} groups={groupsAt(useLocation().pathname)} toolsProblem={toolsProblem} version="1.2.0" latestVersion="1.3.0"
       button={<GroundButton current={false} open={openPanel === 'ground'} />}
     />
   )
@@ -120,6 +121,15 @@ describe('the menu', () => {
     show()
     const row = screen.getByRole('menuitem', { name: 'manual' })
     expect([row.getAttribute('href'), row.getAttribute('target')]).toEqual(['/api/v1/manual', '_blank'])
+  })
+
+  it('closes for review without navigating or changing the chip', () => {
+    show()
+    const group = screen.getByRole('group', { name: 'Squawk' })
+    expect(slot('version-chip')?.getAttribute('data-update-available')).toBe('true')
+    fireEvent.click(within(group).getByRole('menuitem', { name: 'Review updates' }))
+    expect(review).toHaveBeenCalledOnce()
+    expect([slot('path')?.textContent, screen.queryByRole('menu')]).toEqual(['/p/x/git', null])
   })
 
   it('stays open when the theme changes', () => {

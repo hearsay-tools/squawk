@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readlink, realpath, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseUpdateVersion } from '@open-mercato/cezar-contract/version';
 import { shellQuote } from '../core/shell-env.ts';
@@ -64,8 +64,7 @@ function supportedEnvironment(env: NodeJS.ProcessEnv) {
   return !Object.entries(env).some(([key, value]) => /^npm_config_.*registry$/i.test(key) && value !== registry);
 }
 
-function candidate({ entry, cwd, env, argv, terminal }: Facts) {
-  if (!terminal || !supportedEnvironment(env) || cwd !== env.INIT_CWD || !isAbsolute(cwd) || unsafe.test(cwd)) return null;
+function npmRequest(env: NodeJS.ProcessEnv) {
   const request = env.npm_config_package;
   const cache = env.npm_config_cache;
   if (!request || !cache || !isAbsolute(cache) || request.length > 300) return null;
@@ -76,6 +75,15 @@ function candidate({ entry, cwd, env, argv, terminal }: Facts) {
   // libnpmexec keys a single registry request by the first 16 hex digits.
   const key = createHash('sha512').update(request).digest('hex').slice(0, 16);
   const root = join(cache, '_npx', key);
+  if (env.npm_config_npx_cache && env.npm_config_npx_cache !== join(cache, '_npx')) return null;
+  return { request, root, spec, pin };
+}
+
+function candidate({ entry, cwd, env, argv, terminal }: Facts) {
+  if (!terminal || !supportedEnvironment(env) || cwd !== env.INIT_CWD || !isAbsolute(cwd) || unsafe.test(cwd)) return null;
+  const npm = npmRequest(env);
+  if (!npm) return null;
+  const { root, request, spec, pin } = npm;
   const pkg = join(root, 'node_modules', name);
   const target = join(pkg, bin);
   const shim = join(root, 'node_modules', '.bin/hsq');
@@ -97,11 +105,12 @@ async function record(path: string) {
   const identity = await regular(path);
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
-    const { size } = await file.stat();
-    if (!size || size > 1_048_576) throw new Error('Invalid size');
+    const opened = await file.stat({ bigint: true });
+    const size = Number(opened.size);
+    if (identity !== `${opened.dev}:${opened.ino}:${opened.ctimeNs}:${opened.size}` || !size || size > 1_048_576) throw new Error('Invalid size');
     const { buffer, bytesRead } = await file.read(Buffer.alloc(size + 1), 0, size + 1, 0);
     if (bytesRead !== size || identity !== await regular(path)) throw new Error('Changed evidence');
-    return { identity, data: JSON.parse(buffer.toString('utf8', 0, size)) };
+    return { identity, data: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size))) };
   } finally { await file.close(); }
 }
 
@@ -111,9 +120,17 @@ async function directory(path: string) {
   return `${info.dev}:${info.ino}`;
 }
 
+async function shimIdentity(shim: string, target: string) {
+  const link = await lstat(shim, { bigint: true });
+  if (!link.isSymbolicLink() || await realpath(dirname(shim)) !== dirname(shim)) return null;
+  if (resolve(dirname(shim), await readlink(shim)) !== target || await realpath(shim) !== target) return null;
+  return `${link.dev}:${link.ino}:${link.ctimeNs}`;
+}
+
 async function inspect(input: Candidate) {
   const { cwd, repo, root, request, pkg, target, entry, shim } = input;
-  if (await realpath(shim) !== target || !(await lstat(shim)).isSymbolicLink()) return null;
+  const link = await shimIdentity(shim, target);
+  if (!link) return null;
   const [original, installed, lock, ...ids] = await Promise.all([
     record(join(root, 'package.json')), record(join(pkg, 'package.json')), record(join(root, 'package-lock.json')),
     regular(target), regular(entry), directory(cwd), directory(resolve(cwd, repo ?? '.')),
@@ -125,7 +142,7 @@ async function inspect(input: Candidate) {
   const source = lock.data.packages?.[`node_modules/${name}`];
   if (source?.version !== version || source.bin?.hsq !== bin || source.resolved !== `${registry}${name}/-/squawk-${version}.tgz`) return null;
   if (typeof source.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/.test(source.integrity)) return null;
-  const identity = [original.identity, installed.identity, lock.identity, ...ids].join('|');
+  const identity = [link, original.identity, installed.identity, lock.identity, ...ids].join('|');
   return { identity, version };
 }
 

@@ -169,10 +169,13 @@ export function toHostsData(
 
 function shellBundleVersion(
   shellHealth: HealthResponse | undefined,
-  mainHealth: HealthResponse | undefined,
-): { version: string | null; latestVersion: string | null } {
-  const source = isHostPrefixed() ? mainHealth : shellHealth
-  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null }
+  health: { data: HealthResponse | undefined; isError: boolean },
+  mainHealth: { data: HealthResponse | undefined; isError: boolean },
+) {
+  const remote = isHostPrefixed()
+  const source = remote ? mainHealth.data : shellHealth
+  const current = remote ? mainHealth : health
+  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null, updateAdmin: !current.isError && current.data?.capabilities?.settingsAdmin === true }
 }
 
 function shellMobileProjects(
@@ -322,7 +325,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
-  const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
+  const { version, latestVersion, updateAdmin } = shellBundleVersion(shellHealth, health, mainHealth)
   const navPending = shellNavPending(shellHealth, health, projectsQuery)
   const hostOffline = hostConnection.offline
 
@@ -336,6 +339,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
           repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
           version={version}
           latestVersion={latestVersion}
+          updateAdmin={updateAdmin}
           // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
           // the chips: the bar must not claim an Intake it cannot back. The Tools page says why
           // it is absent.

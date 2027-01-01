@@ -2,7 +2,7 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { StatusDot } from '@/components/status-dot'
 
 /**
- * The `v{version}` chip. A numeric newer release gets a quiet pending dot.
+ * The `v{version}` chip. A higher-precedence Stable release gets a quiet pending dot.
  *
  * The chip yields to the fixed 44px action when a nightly version is long. The full string
  * remains in the DOM for assistive tech and in `title` for pointer readers when it truncates.

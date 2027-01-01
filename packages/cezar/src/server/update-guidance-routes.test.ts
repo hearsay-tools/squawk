@@ -1,4 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { updateGuidanceSchema } from '@open-mercato/cezar-contract/update-guidance';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -13,11 +15,11 @@ const endpoint = '/api/v1/update-guidance';
 const headers = { 'content-type': 'application/json', 'x-hsq-direct': '1' };
 const inspect = { action: 'inspect' };
 const version = '0.21.0';
-function fixture(bindHost = '127.0.0.1') {
+function fixture(bindHost = '127.0.0.1', dev = false, running = version) {
   const home = testHome();
   const log = vi.fn();
-  const app = createApp({ home, version, bindHost, squawkPort: () => port,
-    guidance: { dev: false, log, target: () => ({ version, machine: 'studio', listener: `127.0.0.1:${port}` }),
+  const app = createApp({ home, version: running, bindHost, squawkPort: () => port,
+    guidance: { dev, log, target: () => ({ version: running, machine: 'studio', listener: `127.0.0.1:${port}` }),
       launch: { terminal: true, reason: 'Unsupported', inspect: async () => ({ identity: 'same', cwd: '/launch', options: " serve --repo 'other repo' --port 0", pin: null }) } },
   });
   const post = (body: object, extra = {}) => apiRequest(app, endpoint, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body) });
@@ -102,4 +104,33 @@ it('redacts a pending reply and suppresses terminal output after revocation', as
   expect(response.status).toBe(409);
   expect(await response.text()).not.toMatch(/studio|launch|npx/);
   expect(log).not.toHaveBeenCalled();
+});
+
+it('drops a pending Dev choice on a same-version, same-port restart without the opt-in', async () => {
+  const running = '0.21.0-dev.13280';
+  const first = fixture('127.0.0.1', true, running);
+  const id = await first.open();
+  const next = fixture('127.0.0.1', false, running);
+  const fresh = await next.open();
+  const fetch = vi.fn(async () => release());
+  vi.stubGlobal('fetch', fetch);
+  for (const token of [id, fresh]) expect((await next.post({ action: 'review', id: token, channel: 'dev' })).status).toBe(409);
+  expect(fetch).not.toHaveBeenCalled();
+  const stable = await next.post({ action: 'review', id: await next.open(), channel: 'stable' });
+  expect(await stable.json()).toMatchObject({ state: 'ready', dev: false, message: expect.stringContaining(`Running ${running} (Dev)`) });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('fails closed on missing, malformed and unreadable hosted grant files', async () => {
+  vi.stubEnv('HSQ_REMOTE', '1');
+  const { home, post } = fixture();
+  const path = join(home.remoteSettings, `${port}.json`);
+  expect((await post(inspect)).status).toBe(409);
+  await mkdir(home.remoteSettings, { recursive: true });
+  await writeFile(path, '{"enabledAt":false}');
+  expect((await post(inspect)).status).toBe(409);
+  await rm(path);
+  await mkdir(path);
+  try { expect((await post(inspect)).status).toBe(409); }
+  finally { await rm(path, { recursive: true }); }
 });
