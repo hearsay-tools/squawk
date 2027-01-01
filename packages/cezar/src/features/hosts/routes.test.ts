@@ -21,6 +21,7 @@ import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { createApp } from '../../server/server.ts';
 import { registerProject } from '../../workspace/projects.ts';
 import type { RunManager } from '../../workflows/run.ts';
+import { createHostsRoutes } from './routes.ts';
 import { runHostCommand } from './cli.ts';
 
 function startWorker(store: RunStore, parentRunId: string) {
@@ -109,6 +110,27 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
   const deleteHost = (target: Hono, id: string) =>
     apiRequest(target, `/api/v1/hosts/${id}`, { method: 'DELETE' });
 
+  it('checks the saved revision before editing, forgetting or retrying the selected entry', async () => {
+    const { host } = hostResponseSchema.parse(await (await postHost(app, { sshAlias: 'gpu' })).json());
+    const headers = { 'If-Match': host.revision!, 'content-type': 'application/json' };
+    const ensureConnected = vi.fn(async () => undefined);
+    const routes = createHostsRoutes({
+      home, capabilities: () => ({ settingsAdmin: true }),
+      supervisorManager: { ensureConnected, getState: () => undefined, getTrackedFingerprint: () => undefined, getTunnelPort: () => undefined },
+    });
+    const retry = () => routes.request('/hosts/gpu/retry', { method: 'POST', headers });
+    expect((await retry()).status).toBe(200);
+    expect(ensureConnected).toHaveBeenCalledWith('gpu', expect.objectContaining({ sshAlias: 'gpu' }));
+    const patch = () => routes.request('/hosts/gpu', { method: 'PATCH', headers, body: JSON.stringify({ sshAlias: 'other' }) });
+    expect((await patch()).status).toBe(200);
+    expect((await patch()).status).toBe(409);
+    expect((await routes.request('/hosts/gpu', { method: 'DELETE', headers })).status).toBe(409);
+    expect((await retry()).status).toBe(409);
+    expect(ensureConnected).toHaveBeenCalledTimes(1);
+    expect((await deleteHost(app, 'gpu')).status).toBe(200);
+    expect((await retry()).status).toBe(404);
+  });
+
   it('behaves with an empty list and no warning when no hosts.json exists', async () => {
     const res = await apiRequest(app, '/api/v1/hosts');
     expect(res.status).toBe(200);
@@ -170,6 +192,8 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     expect((await postHost(app, { sshAlias: 'build-box' })).status).toBe(409);
     expect((await patchHost(app, 'gpu-box', { label: 'Blocked' })).status).toBe(409);
     expect((await deleteHost(app, 'gpu-box')).status).toBe(409);
+
+    expect((await apiRequest(app, '/api/v1/hosts/gpu-box/retry', { method: 'POST' })).status).toBe(409);
 
     // Non-settingsAdmin GET /api/v1/hosts returns EXACTLY { id, label, state } per host and omits sshSuggestions.
     const ungrantedGet = await apiRequest(app, '/api/v1/hosts');

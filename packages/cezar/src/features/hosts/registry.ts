@@ -5,6 +5,7 @@
  * restart. Every write parses the file inside the `HomeStore` write lock first and refuses to
  * overwrite a file that cannot be parsed (spec § Architecture 1, Lock and ownership cases).
  */
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createHostInputSchema,
@@ -21,6 +22,7 @@ import { SAVED_HOST_PROJECTS_FILE, nextSavedHostProjects, readSavedHostProjects,
 
 export type HostsRegistryErrorCode =
   | 'corrupt'
+  | 'changed'
   | 'duplicate'
   | 'not_found'
   | 'outside_write'
@@ -216,8 +218,20 @@ export function addHost(home: Home, input: AddHostInput): HostEntry {
   });
 }
 
+/** Stable across supervisor transitions, not across edits or replacement. */
+export function hostRevision(entry: HostEntry): string {
+  const { id, addedAt, sshAlias, port, label, installId } = entry;
+  return `"${createHash('sha256').update(JSON.stringify([id, addedAt, sshAlias, port, label, installId])).digest('hex')}"`;
+}
+
+export function checkHostRevision(entry: HostEntry, expected: string | undefined): void {
+  if (expected !== undefined && expected !== hostRevision(entry)) {
+    throw new HostsRegistryError('changed', 'This connection changed. Check its details and try again.');
+  }
+}
+
 /** Update an existing host entry's label, SSH alias, or pinned port (`port: null` clears it). */
-export function updateHost(home: Home, id: string, patch: UpdateHostPatch): HostEntry {
+export function updateHost(home: Home, id: string, patch: UpdateHostPatch, revision?: string): HostEntry {
   const validId = hostIdSchema.safeParse(id);
   if (!validId.success) {
     throw new HostsRegistryError('invalid_input', validId.error.issues[0]?.message ?? `invalid host id "${id}"`);
@@ -234,6 +248,7 @@ export function updateHost(home: Home, id: string, patch: UpdateHostPatch): Host
       throw new HostsRegistryError('not_found', `Host "${validId.data}" was not found.`);
     }
     const existing = hosts[index]!;
+    checkHostRevision(existing, revision);
     const nextPort = validPatch.data.port === null
       ? undefined
       : (validPatch.data.port ?? existing.port);
@@ -253,7 +268,7 @@ export function updateHost(home: Home, id: string, patch: UpdateHostPatch): Host
 }
 
 /** Remove a saved host entry by id. Refuses to overwrite a corrupt `hosts.json`. */
-export function removeHost(home: Home, id: string): HostEntry {
+export function removeHost(home: Home, id: string, revision?: string): HostEntry {
   const validId = hostIdSchema.safeParse(id);
   if (!validId.success) {
     throw new HostsRegistryError('invalid_input', validId.error.issues[0]?.message ?? `invalid host id "${id}"`);
@@ -264,6 +279,7 @@ export function removeHost(home: Home, id: string): HostEntry {
     if (!existing) {
       throw new HostsRegistryError('not_found', `Host "${validId.data}" was not found.`);
     }
+    checkHostRevision(existing, revision);
     const next = hosts.filter((entry) => entry.id !== validId.data);
     return { next, result: existing };
   }, (next) => writeSavedHostProjects(home, next, []));

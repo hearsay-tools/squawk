@@ -49,6 +49,9 @@ export type HostsRoutesSchema = {
       | JsonEndpoint<{ query: RunsSearchRouteQuery }, HostsRunsSearchResponse, 200>
       | ErrorEndpoint<{ query: RunsSearchRouteQuery }, 400>;
   };
+  '/api/v1/hosts/:id/retry': {
+    $post: JsonEndpoint<IdParam, HostResponse, 200> | ErrorEndpoint<IdParam, 400 | 404 | 409 | 500>;
+  };
   '/api/v1/hosts/:id': {
     $patch:
       | JsonEndpoint<IdParam & { json: UpdateHostInput }, HostResponse, 200>

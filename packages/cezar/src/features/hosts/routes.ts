@@ -49,6 +49,9 @@ import {
 import {
   HostsRegistryError,
   addHost,
+  checkHostRevision,
+  getHostById,
+  hostRevision,
   readHostsRegistry,
   removeHost,
   saveHostProjects,
@@ -66,6 +69,7 @@ export const HOST_PROJECTS_FETCH_TIMEOUT_MS = 5_000;
 export const HOST_PROJECTS_MAX_RESPONSE_BYTES = 1024 * 1024;
 
 export interface HostRoutesSupervisor extends HostAdmissionSupervisor {
+  ensureConnected?(id: string, entry: HostEntry): Promise<HostRuntimeSnapshot | undefined>;
   isRunning?(): boolean;
   reconcile?(): void;
 }
@@ -123,6 +127,9 @@ function toHostSummary(
   if (!isAdmin) return base;
   return {
     ...base,
+    revision: hostRevision(entry),
+    ...(runtime?.remoteVersion ? { remoteVersion: runtime.remoteVersion } : {}),
+    ...(runtime?.state === 'connected' ? { connectedAt: runtime.updatedAt } : {}),
     ...(reason !== undefined ? { reason } : {}),
     kind: entry.kind,
     sshAlias: entry.sshAlias,
@@ -522,6 +529,25 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
         return respondRegistryError(c, error);
       }
     })
+    .post('/hosts/:id/retry', requireSettingsAdmin, paramZodValidator(hostRouteParamsSchema), async (c) => {
+      const { id } = c.req.valid('param');
+      try {
+        const { host, httpWarning } = getHostById(home, id);
+        if (httpWarning) return c.json({ error: httpWarning }, 409);
+        if (!host) return c.json({ error: 'Host not found.' }, 404);
+        checkHostRevision(host, c.req.header('If-Match'));
+        if (!supervisorManager?.ensureConnected) return c.json({ error: 'Host connections unavailable.' }, 409);
+        const runtime = await supervisorManager.ensureConnected(id, host);
+        if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
+        const current = getHostById(home, id).host;
+        if (!current || hostEntryFingerprint(current) !== hostEntryFingerprint(host)) {
+          return c.json({ error: 'The saved connection changed.' }, 409);
+        }
+        return c.json({ host: toHostSummary(current, true, runtime) }, 200);
+      } catch (error) {
+        return respondRegistryError(c, error);
+      }
+    })
     .patch(
       '/hosts/:id',
       requireSettingsAdmin,
@@ -535,7 +561,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             label: body.label,
             sshAlias: body.sshAlias,
             port: body.port,
-          });
+          }, c.req.header('If-Match'));
           syncHosts('write');
           return c.json({ host: toHostSummary(updated, true, supervisorManager?.getState(updated.id)) }, 200);
         } catch (error) {
@@ -546,7 +572,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     .delete('/hosts/:id', requireSettingsAdmin, paramZodValidator(hostRouteParamsSchema), (c) => {
       const { id } = c.req.valid('param');
       try {
-        const removed = removeHost(home, id);
+        const removed = removeHost(home, id, c.req.header('If-Match'));
         syncHosts('write');
         return c.json({ removed: true as const, id: removed.id }, 200);
       } catch (error) {

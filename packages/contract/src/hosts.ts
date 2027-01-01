@@ -156,6 +156,10 @@ export const hostSummarySchema = z.object({
   id: hostIdSchema,
   label: hostLabelSchema,
   state: hostStateSchema,
+  /** Admin-only concurrency token for If-Match, and the current supervisor connection. */
+  revision: z.string().optional(),
+  remoteVersion: z.string().optional(),
+  connectedAt: z.string().optional(),
   reason: z.string().optional(),
   kind: z.literal('ssh').optional(),
   sshAlias: hostSshAliasSchema.optional(),

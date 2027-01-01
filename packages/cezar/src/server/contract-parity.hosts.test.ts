@@ -57,6 +57,7 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   type HostsRunsSearch200 = InferResponseType<(typeof client.api.v1.hosts)['runs-search']['$get'], 200>;
   type CreateHost201 = InferResponseType<typeof client.api.v1.hosts.$post, 201>;
   type UpdateHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$patch'], 200>;
+  type Retry200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['retry']['$post'], 200>;
   type RemoveHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$delete'], 200>;
 
   // ---- Real handler inferred responses ------------------------------------------------------
@@ -71,6 +72,8 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
 
   // ---- 1. Contract schemas <-> HostsAppType -------------------------------------------------
   type _ContractChecks = [
+    Assert<WireExact<z.infer<typeof hostResponseSchema>, Retry200>>,
+    Assert<WireExact<Retry200, InferResponseType<(typeof handler.hosts)[':id']['retry']['$post'], 200>>>,
     Assert<WireExact<z.infer<typeof hostsListResponseSchema>, HostsList200>>,
     Assert<WireExact<z.infer<typeof hostsProjectsResponseSchema>, HostsProjects200>>,
     Assert<WireExact<z.infer<typeof hostsSignalsResponseSchema>, HostsSignals200>>,
