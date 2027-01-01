@@ -485,7 +485,7 @@ describe('shell wiring', () => {
     renderShell('/p/cezar/')
 
     const banner = await within(slot('banner-slot')!).findByRole('status')
-    expect(banner.textContent).toContain('No agent provider credentials were found.')
+    expect(banner.textContent).toContain('No enabled provider is signed in.')
     expect(document.querySelector('[data-slot="banner-slot"]')?.contains(banner)).toBe(true)
   })
 

@@ -81,7 +81,7 @@ export function ProviderBanner({
   const uncertain = normalized.providers.some((row) => row.enabled && row.status === 'unknown')
   const message = uncertain
     ? 'No connected provider could be verified.'
-    : 'No agent provider credentials were found.'
+    : 'No enabled provider is signed in.'
 
   return (
     <div

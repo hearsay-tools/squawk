@@ -100,7 +100,7 @@ describe('ProviderBanner', () => {
       },
     })
 
-    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
   })
 
   it('links to host settings without a project', () => {
@@ -208,13 +208,13 @@ describe('ProviderBanner', () => {
     )
 
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
   })
 
-  it('says no provider credentials were found when every row is definitive and none is connected', () => {
+  it('reports that no enabled provider is signed in when all statuses are definitive', () => {
     renderBanner()
 
-    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+    expect(screen.getByRole('status').textContent).toContain('No enabled provider is signed in.')
     expect(document.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe(
       'pending',
     )
