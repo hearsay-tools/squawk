@@ -21,9 +21,15 @@ export function guidanceReferences(source) {
   return errors;
 }
 
+function imports(source, expected) {
+  return Object.entries(expected).every(([name, from]) => {
+    const spec = source?.imports.get(name);
+    return spec?.from === from && spec.imported === name && spec.kind === 'ImportSpecifier' && !spec.typeOnly;
+  });
+}
 function mounted(source) {
   const binding = source?.bindings.get('guidanceRoutes');
-  return source?.imports.get('createUpdateGuidanceRoutes')?.from === './update-guidance-routes.ts' &&
+  return imports(source, { createUpdateGuidanceRoutes: './update-guidance-routes.ts', resolveCapabilities: './capabilities.ts' }) &&
     source.references.get('createUpdateGuidanceRoutes')?.length === 3 && source.references.get('guidanceRoutes')?.length === 2 &&
     matches(source.bindings.get('capabilities'), '() => resolveCapabilities(process.env, bindHost, deps.squawkPort?.(), deps.home, deps.capabilities)') &&
     matches(source.bindings.get('serverGeneration'), "Buffer.from(randomUUID(), 'utf8').toString('utf8')") &&
@@ -58,22 +64,22 @@ function createUpdateGuidanceRoutes(ctx) {
       return c.json(answer, 200);
     });
 }
-function selection(action, previous) {
+function selection(action, previous?: Review) {
   if (action.action === 'review') return { channel: action.channel ?? 'stable', explicit: action.channel !== undefined };
   if (action.action === 'confirm' && previous?.result.state === 'lower') return previous;
   if (action.action === 'copy' && previous?.result.state === 'ready') return previous;
   return null;
 }
-function sameRelease(build, previous) {
+function sameRelease(build, previous?: Review) {
   const prior = previous?.build;
   return prior && prior.version === build.version && prior.commit === build.commit && prior.integrity === build.integrity && prior.invocation === build.invocation;
 }
-function current(flow, signal) {
+function current(flow, signal?: AbortSignal) {
   const target = deps.target();
   return !signal?.aborted && now() < flow.expires && deps.access() === flow.access && target.version === flow.target.version
     && target.listener === flow.target.listener && target.machine === flow.target.machine;
 }
-async function inspect(signal) {
+async function inspect(signal?: AbortSignal) {
   const access = deps.access();
   if (!access) return null;
   const target = { ...deps.target() };
@@ -83,11 +89,11 @@ async function inspect(signal) {
   if (!current(flow, signal)) return null;
   return { state: 'inspected', ...remember(flow) };
 }
-async function unchanged(flow, signal) {
+async function unchanged(flow, signal?: AbortSignal) {
   const installation = await deps.launch.inspect(flow.target.version);
   return current(flow, signal) && installation?.identity === flow.installation?.identity;
 }
-async function advance(flow, request, signal) {
+async function advance(flow, request, signal?: AbortSignal) {
   const choice = selection(request, flow.reviewed);
   if (!choice || (choice.channel === 'dev' && !deps.dev)) return null;
   if (!current(flow, signal) || !await unchanged(flow, signal)) return null;
@@ -97,37 +103,64 @@ async function advance(flow, request, signal) {
 async function recheck() {
   if (request.action !== 'review' && !sameRelease(build, flow.reviewed)) return null;
 }
-async function dispatch() {
-  if (request.action === 'inspect') return await inspect(signal);
-  const flow = flows.get(request.id);
-  if (!flow) return null;
-  flows.delete(request.id);
-  return await advance(flow, request, signal);
+function createUpdateReview(deps) {
+  let pending = 0;
+  const flows = new Map();
+  const now = deps.clock ?? (() => performance.now());
+  const resolve = deps.resolve ?? resolveUpdate;
+  function remember(flow) {
+    const id = randomUUID();
+    if (flows.size >= 128) flows.delete(flows.keys().next().value!);
+    flows.set(id, flow);
+    return { id, remainingMs: flow.expires - now(), dev: deps.dev };
+  }
+  return async (request, signal?: AbortSignal) => {
+    for (const [id, flow] of flows) if (now() >= flow.expires) flows.delete(id);
+    if (pending >= 128) return null;
+    pending++;
+    try {
+      if (request.action === 'inspect') return await inspect(signal);
+      const flow = flows.get(request.id);
+      if (!flow) return null;
+      flows.delete(request.id);
+      return await advance(flow, request, signal);
+    } catch { return null; }
+    finally { pending--; }
+  };
 }
 `).functions;
 
 function guarded(source, names) {
-  return names.every(id => same(source?.functions.get(id)?.body, guards.get(id).body));
+  return names.every(id => same(source?.functions.get(id), guards.get(id)));
 }
 function lookup(source) {
-  const advance = source.functions.get('advance')?.body.body;
+  const fn = source.functions.get('advance');
+  const advance = fn?.body.body;
   const unavailable = advance?.[5];
-  return same(advance?.slice(0, 5), guards.get('advance').body.body) &&
+  return same({ ...fn, body: { ...fn?.body, body: advance?.slice(0, 5) } }, guards.get('advance')) &&
     unavailable?.type === 'IfStatement' && matches(unavailable.test, '!build') && !unavailable.alternate &&
     unavailable.consequent.type === 'ReturnStatement' && same(advance.slice(6, 7), guards.get('recheck').body.body);
 }
 function sequence(source) {
-  const factory = source?.functions.get('createUpdateReview')?.body.body;
-  const dispatch = factory?.at(-1)?.argument?.body?.body?.find(s => s.type === 'TryStatement');
-  return guarded(source, ['selection', 'sameRelease', 'current', 'inspect', 'unchanged']) &&
-    source.imports.get('resolveUpdate')?.from === '../update-check.ts' && matches(source.bindings.get('resolve'), 'deps.resolve ?? resolveUpdate') &&
-    source.references.get('resolve')?.length === 4 && same(dispatch?.block, guards.get('dispatch').body) && lookup(source);
+  const factory = source?.functions.get('createUpdateReview');
+  if (!factory || !imports(source, { resolveUpdate: '../update-check.ts', randomUUID: 'node:crypto' })) return false;
+  // Match the exact declarations in this factory, not unrelated functions with
+  // the same name elsewhere. Only the already checked guards are elided.
+  const local = ['current', 'inspect', 'unchanged', 'advance'];
+  const body = factory.body.body;
+  if (!local.every((id, i) => body[i + 5] === source.functions.get(id))) return false;
+  const outer = { ...factory, body: { ...factory.body, body: [...body.slice(0, 5), ...body.slice(9)] } };
+  return same(outer, guards.get('createUpdateReview')) && guarded(source, ['selection', 'sameRelease', 'current', 'inspect', 'unchanged']) &&
+    source.references.get('resolve')?.length === 4 && lookup(source);
 }
 export function guidancePolicy(files) {
   const errors = [];
   if (!mounted(files.get(server))) errors.push('guidance: workspace binding changed');
   const handler = files.get(route);
-  if (!guarded(handler, ['authority', 'createUpdateGuidanceRoutes']) || handler.imports.get('createUpdateReview')?.from !== '../update-check/review.ts') {
+  if (!guarded(handler, ['authority', 'createUpdateGuidanceRoutes']) || !imports(handler, {
+    createUpdateReview: '../update-check/review.ts', readRemoteSettings: '../remote-settings.ts', isLoopbackHost: './capabilities.ts',
+    jsonZodValidator: './validators.ts', updateGuidanceRequestSchema: '@open-mercato/cezar-contract/update-guidance',
+  })) {
     errors.push('guidance: direct administrative entry changed');
   }
   if (!sequence(files.get(review))) errors.push('guidance: review, channel guard or release order changed');

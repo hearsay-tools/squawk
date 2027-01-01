@@ -23,6 +23,9 @@ function inspect(file, before, after) {
 test('guidance requires one workspace mount, direct validated POST and actual-port administrative grant', () => {
   assert.deepEqual(guidancePolicy(sources), []);
   for (const [file, before, after] of [
+    [server, 'isLoopbackHostHeader, resolveCapabilities', 'isLoopbackHostHeader, mock as resolveCapabilities'],
+    [route, 'import { readRemoteSettings }', 'import { other as readRemoteSettings }'],
+    [route, 'function authority(ctx', 'async function authority(ctx'], [route, 'function authority(ctx', 'function authority(fake'],
     [server, ".route('/', guidanceRoutes)", ''], [server, 'port: deps.squawkPort', 'port: () => 4321'],
     [server, 'generation: serverGeneration', "generation: 'same'"], [server, '() => resolveCapabilities(', '() => true || resolveCapabilities('],
     [route, "post('/update-guidance'", "post('/updates'"], [route, 'new Hono()', "new Hono().get('/extra', leak)"],
@@ -34,6 +37,9 @@ test('guidance requires one workspace mount, direct validated POST and actual-po
 
 test('guidance rejects lookup before gating, replays, changed bindings and missing release checks', () => {
   for (const [before, after] of [
+    ['function sameRelease', 'async function sameRelease'], ['function selection', 'function* selection'],
+    ['for (const [id, flow]', 'return leak(); for (const [id, flow]'], ['let pending = 0;', 'return bypass; let pending = 0;'],
+    ['installedChannel, resolveUpdate', 'installedChannel, forged as resolveUpdate'],
     ['!deps.dev', 'false'], ["action.channel ?? 'stable'", "action.channel ?? 'dev'"],
     ['const choice =', "await resolve('dev'); const choice ="], ['flows.delete(request.id);', ''],
     ['now() < flow.expires', 'true'], ['deps.access() === flow.access', 'true'],

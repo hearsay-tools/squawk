@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile, symlink, chmod, rm, rename } from 'node:fs/promises';
+import { realpath, mkdtemp, mkdir, writeFile, symlink, chmod, rm, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -10,7 +10,7 @@ import { captureUpdateLaunch } from './launch.ts';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { force: true, recursive: true }); });
 async function fixture(pin = false) {
-  const cache = await mkdtemp(join(tmpdir(), 'hsq-launch-'));
+  const cache = await mkdtemp(join(await realpath(tmpdir()), 'hsq-launch-'));
   roots.push(cache);
   const cwd = join(cache, 'work');
   const root = join(cache, '_npx', pin ? 'de2182f428ac0f08' : '1b83b4a49d0c96f7');
@@ -28,7 +28,7 @@ async function fixture(pin = false) {
   await mkdir(join(cwd, "operator's repo"), { recursive: true });
   await writeFile(entry, 'export {};');
   await writeFile(target, "import './index.js';", { mode: 0o755 });
-  await symlink('../@hearsay-tools/squawk/dist/hsq.js', shim);
+  if (process.platform !== 'win32') await symlink('../@hearsay-tools/squawk/dist/hsq.js', shim);
   await writeFile(join(root, 'package.json'), JSON.stringify({ _npx: { packages: [request] }, dependencies: { [name]: '^0.19.0' } }));
   const binMap = { hsq: 'dist/hsq.js' };
   await writeFile(join(pkg, 'package.json'), JSON.stringify({ name, version, bin: binMap }));
@@ -43,6 +43,11 @@ async function fixture(pin = false) {
 
 it('proves a regular npx launch with a shim and preserves quoted options and port zero', async () => {
   const { facts, target, version, lock } = await fixture();
+  if (process.platform === 'win32') {
+    expect(await captureUpdateLaunch(facts).inspect(version)).toBeNull();
+    expect(await captureUpdateLaunch({ ...facts, argv: ['node', target] }).inspect(version)).toBeNull();
+    return;
+  }
   await chmod(lock, 0o444);
   const launch = captureUpdateLaunch(facts);
   expect(await launch.inspect(version)).toMatchObject({ cwd: facts.cwd,
@@ -56,7 +61,8 @@ it('proves a regular npx launch with a shim and preserves quoted options and por
 it('preserves the matching exact npx pin and refuses a different installed build', async () => {
   const { facts, version } = await fixture(true);
   const launch = captureUpdateLaunch(facts);
-  expect(await launch.inspect(version)).toMatchObject({ pin: version });
+  if (process.platform === 'win32') expect(await launch.inspect(version)).toBeNull();
+  else expect(await launch.inspect(version)).toMatchObject({ pin: version });
   expect(await launch.inspect('0.20.0')).toBeNull();
 });
 
@@ -64,7 +70,7 @@ it('requires lifecycle, matching package request, original cwd, safe options, sh
   const { facts, env, shim, version } = await fixture();
   for (const change of [{ npm_command: 'run' }, { npm_lifecycle_script: 'other' }, { npm_config_package: '@hearsay-tools/squawk@^0' },
     { npm_config_package: '@hearsay-tools/squawk@latest' }, { npm_config_package: 'alias' }, { npm_config_registry: 'https://other.invalid' },
-    { INIT_CWD: '/' }, { SHELL: 'fish' }, { INVOCATION_ID: 'service' }]) {
+    { INIT_CWD: '/' }, { SHELL: 'fish' }, { SHELL: 'pwsh' }, { SHELL: 'cmd.exe' }, { INVOCATION_ID: 'service' }]) {
     expect(await captureUpdateLaunch({ ...facts, env: { ...env, ...change } }).inspect(version)).toBeNull();
   }
   expect(await captureUpdateLaunch({ ...facts, terminal: false }).inspect(version)).toBeNull();
@@ -81,8 +87,10 @@ it('rejects moved or redirected records, conflicting request, missing evidence a
   expect(await captureUpdateLaunch({ ...facts, entry: '/checkout/dist/index.js' }).inspect(version)).toBeNull();
   await rename(lock, `${lock}.saved`);
   expect(await capture()).toBeNull();
-  await symlink(`${lock}.saved`, lock);
-  expect(await capture()).toBeNull();
+  if (process.platform !== 'win32') {
+    await symlink(`${lock}.saved`, lock);
+    expect(await capture()).toBeNull();
+  }
   await rename(`${lock}.saved`, lock);
   await writeFile(record, JSON.stringify({ _npx: { packages: ['@hearsay-tools/squawk@0.19.0'] } }));
   expect(await capture()).toBeNull();
