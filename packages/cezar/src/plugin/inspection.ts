@@ -7,8 +7,8 @@ import {
   assertSplitHome,
   buildCandidate,
   compareRelease,
-  installedEntry,
-  notInstalled,
+  checkedEntry,
+  withPluginsLock,
   parseInstallRequest,
   pluginIdFor,
   readManifestForMutation,
@@ -20,13 +20,12 @@ import {
   type ReviewedPackage,
 } from './installer.ts';
 import { requestForSource, runCommand, type CommandRunner, type PluginSourceRequest } from './sources.ts';
-import type { InstalledPluginEntry } from './trust-store.ts';
 
 /**
  * `hsq plugins inspect` (spec 2026-12-25-plugin-marketplace § CLI, ADR 0092 § 3): fetch a package
  * and run the checks of `install` or `update` on it, with no change to the Squawk home and no
- * plugin code run. It takes no plugin lock and stages outside the home, so it neither waits for
- * another command nor loses its stage to one.
+ * plugin code run. It stages outside the home. Only an entry-bound update inspection takes the
+ * plugin lock, so another command cannot replace the admitted source during the review fetch.
  */
 export interface PluginInspection extends ReviewedPackage {
   /** The installed version, only for an update. `digest` is absent when it has no trust record. */
@@ -79,13 +78,14 @@ export async function inspectSource(sourceText: string, options: { readonly name
 }
 
 /** `hsq plugins inspect --update <id>`: what `update <id>` would review. */
-export async function inspectUpdate(id: string, context: PluginCommandContext): Promise<PluginInspection> {
+export async function inspectUpdate(id: string, context: PluginCommandContext, expectEntry?: string): Promise<PluginInspection> {
   assertSplitHome(context.home);
-  const installed = (): InstalledPluginEntry => {
-    const entry = installedEntry(readManifestForMutation(context.home), id);
-    if (!entry) throw notInstalled(context, id, 'update');
-    return entry;
-  };
+  const inspect = () => inspectInstalled(id, context, expectEntry);
+  return expectEntry === undefined ? inspect() : withPluginsLock(context, inspect);
+}
+
+function inspectInstalled(id: string, context: PluginCommandContext, expectEntry?: string): Promise<PluginInspection> {
+  const installed = () => checkedEntry(context, readManifestForMutation(context.home), id, 'update', expectEntry);
   return withCandidate(context, requestForSource(installed().source), candidate => {
     // Another command can change the plugin during the fetch: compare with what is installed now.
     const previous = installed();

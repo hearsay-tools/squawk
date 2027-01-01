@@ -51,13 +51,15 @@ export const pluginInstallSourceSchema = z.string().refine(
   'use an npm package name or https://github.com/<owner>/<repo>. Install another source with `hsq plugins install` on the host',
 );
 
+/** The full installed entry, not the digest of the proposed package. Optional for Settings. */
+const expectEntry = pluginDigestSchema.optional();
 const chosenId = pluginIdSchema.optional();
 export const pluginOperationRequestSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('review-install'), source: pluginInstallSourceSchema, name: chosenId }),
-  z.strictObject({ action: z.literal('review-update'), id: pluginIdSchema }),
+  z.strictObject({ action: z.literal('review-update'), id: pluginIdSchema, expectEntry }),
   z.strictObject({ action: z.literal('install'), source: pluginInstallSourceSchema, name: chosenId, expectDigest: pluginDigestSchema }),
-  z.strictObject({ action: z.literal('update'), id: pluginIdSchema, expectDigest: pluginDigestSchema }),
-  z.strictObject({ action: z.literal('remove'), id: pluginIdSchema }),
+  z.strictObject({ action: z.literal('update'), id: pluginIdSchema, expectEntry, expectDigest: pluginDigestSchema }),
+  z.strictObject({ action: z.literal('remove'), id: pluginIdSchema, expectEntry }),
 ]);
 
 /** Where a package came from. A host path and the address of another git host go to a local cockpit only. */
@@ -121,6 +123,8 @@ export const pluginOperationSchema = z.discriminatedUnion('state', [
 export const pluginInstalledStateSchema = z.enum(['active', 'pending-install', 'pending-update', 'pending-remove', 'skipped']);
 
 export const installedPluginSchema = z.strictObject({
+  /** Present only when the manifest names this plugin. */
+  entryRevision: pluginDigestSchema.optional(),
   /** Unique together with `origin`. */
   id: z.string(),
   origin: z.enum(['bundled', 'installed', 'manual']),

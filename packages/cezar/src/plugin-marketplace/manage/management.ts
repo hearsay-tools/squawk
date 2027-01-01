@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PluginOperation, PluginOperationRequest, PluginsInstalledResponse } from '@open-mercato/cezar-contract/plugin-management';
 import type { Home } from '../../home/home.ts';
 import type { PluginFailureReason, PluginLoadReport } from '../../plugin/loader.ts';
-import { readPluginsManifest, type PluginsManifestRead } from '../../plugin/trust-store.ts';
+import { pluginEntryRevision, readPluginsManifest, type PluginsManifestRead } from '../../plugin/trust-store.ts';
 import { runPluginCommand } from './child-process.ts';
 import { commandArguments, commandTimeout, readOutcome } from './command.ts';
 import { installedAnswer, operationAnswer, type StoredOperation, type View } from './disclosure.ts';
@@ -55,11 +55,11 @@ export class PluginManagement {
 
   /** Start `request`, or say why not in a text for the page. The operation counts as running before this returns. */
   start(request: PluginOperationRequest, view: View): StartAnswer {
-    const error = this.refusal(request);
-    if (error !== undefined) return { ok: false, error };
+    const command = this.admit(request);
+    if (typeof command === 'string') return { ok: false, error: command };
     const operation = { state: 'running', id: randomUUID(), request, startedAt: new Date().toISOString() } as const;
     this.operation = operation;
-    this.ended = this.finish(operation);
+    this.ended = this.finish(operation, command);
     return { ok: true, operation: operationAnswer(operation, view) };
   }
 
@@ -70,18 +70,25 @@ export class PluginManagement {
     return this.ended;
   }
 
-  private refusal(request: PluginOperationRequest): string | undefined {
+  /** Keep the caller's request in the reply, but bind even a Settings command to the entry checked here. */
+  private admit(request: PluginOperationRequest): PluginOperationRequest | string {
     if (this.stopping.signal.aborted) return 'Squawk is stopping. Try again after the restart.';
     if (this.operation?.state === 'running') return 'Another plugin operation runs. Wait until it ends.';
-    if (request.action !== 'review-update' && request.action !== 'update') return undefined;
+    if (!('id' in request)) return request;
     const manifest = this.manifest();
     const entry = manifest.kind === 'ok' && Object.hasOwn(manifest.manifest.plugins, request.id) ? manifest.manifest.plugins[request.id] : undefined;
-    return entry === undefined || cockpitUpdates(entry.source) ? undefined
-      : `The cockpit updates only plugins from npm and https://github.com. Run \`hsq plugins update ${request.id}\` on the host.`;
+    if (manifest.kind === 'corrupt') return '`plugins.json` on the host is damaged. Repair it before changing plugins.';
+    if (!entry) return 'The plugin is not installed.';
+    const expectEntry = pluginEntryRevision(entry);
+    if (request.expectEntry !== undefined && request.expectEntry !== expectEntry) return 'The installed plugin changed. Refresh the list and review it again.';
+    if (request.action !== 'remove' && !cockpitUpdates(entry.source)) {
+      return `The cockpit updates only plugins from npm and https://github.com. Run \`hsq plugins update ${request.id}\` on the host.`;
+    }
+    return { ...request, expectEntry };
   }
 
-  private async finish(operation: Extract<StoredOperation, { state: 'running' }>): Promise<void> {
-    const end = await this.outcome(operation.request).catch(() => ({ state: 'failed' as const, failure: { code: 'failed' as const } }));
+  private async finish(operation: Extract<StoredOperation, { state: 'running' }>, command: PluginOperationRequest): Promise<void> {
+    const end = await this.outcome(command).catch(() => ({ state: 'failed' as const, failure: { code: 'failed' as const } }));
     this.operation = this.stopping.signal.aborted ? null : { ...operation, ...end, endedAt: new Date().toISOString() };
   }
 

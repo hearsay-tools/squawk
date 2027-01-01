@@ -278,6 +278,7 @@ describe('hsq plugins install, update and remove on the command line', () => {
       expect(restored.exit).toBe(0);
       expect(restored.lines.out).toEqual([expect.stringMatching(/^Restored plugin "greeter" \(1\.0\.0, sha256:[a-f0-9]{64}\)\. Restart `hsq serve` to load it\.$/)]);
       for (const argv of [['remove'], ['install'], ['remove', 'a', 'b'], ['install', folder, '--bogus'], ['remove', 'greeter', '--yes'], ['update', '--name', 'x'],
+        ['inspect', folder, '--expect-entry', DIGEST], ['install', folder, '--expect-entry', DIGEST], ['update', '--expect-entry', DIGEST], ['remove', 'greeter', '--expect-entry', 'bad'],
         ['inspect'], ['inspect', folder, '--yes'], ['inspect', folder, '--update', 'greeter'], ['inspect', '--update', 'greeter', '--name', 'x'], ['inspect', folder, '--expect-digest', DIGEST],
         ['install', folder, '--update', 'greeter'], ['remove', 'greeter', '--expect-digest', DIGEST], ['update', '--yes', '--expect-digest', DIGEST],
         ...['', 'abc', 'ab'.repeat(32), `sha256:${'ab'.repeat(31)}`, `sha256:${'AB'.repeat(32)}`, `sha512:${'ab'.repeat(32)}`, `${DIGEST}0`].flatMap(bad => [

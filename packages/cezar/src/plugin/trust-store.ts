@@ -50,6 +50,11 @@ export const installedPluginEntrySchema = z.object({
 }).strict();
 export type InstalledPluginEntry = z.infer<typeof installedPluginEntrySchema>;
 
+/** Hash the entire schema-parsed entry in schema field order, including its source and trust times. */
+export function pluginEntryRevision(entry: InstalledPluginEntry): string {
+  return `sha256:${createHash('sha256').update(JSON.stringify(entry)).digest('hex')}`;
+}
+
 /** `<config>/plugins.json`. Each key equals its entry's `id`. */
 export const pluginsManifestSchema = z.object({
   schemaVersion: z.literal(1),
