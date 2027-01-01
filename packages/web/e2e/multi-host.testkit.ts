@@ -25,13 +25,15 @@ export function initFixtureGitRepo(dir: string, title: string): void {
  * Write an executable fake `ssh` binary that speaks the S3b probe/ensure/status/tunnel contracts
  * against a live local Server B, and drops the tunnel immediately when `downFile` exists.
  * `ensure` answers `paused` for every alias in `pausedAliases`, as a host stopped by `hsq host stop`.
+ * With two remote servers, `aliases` holds the values of each one under its SSH alias.
  */
 export function writeFakeSshBinary(binDir: string, configPath: string): void {
   mkdirSync(binDir, { recursive: true })
   const script = `#!${process.execPath}
 const fs = require('node:fs'), net = require('node:net');
-const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(configPath)}, 'utf8'));
+const saved = JSON.parse(fs.readFileSync(${JSON.stringify(configPath)}, 'utf8'));
 const args = process.argv.slice(2);
+const cfg = { ...saved, ...Object.entries(saved.aliases ?? {}).find(([alias]) => args.includes(alias))?.[1] };
 const isDown = () => fs.existsSync(cfg.downFile);
 const isPaused = Array.isArray(cfg.pausedAliases) && cfg.pausedAliases.some((a) => args.includes(a));
 const fail = (msg) => { process.stderr.write(msg + '\\n'); process.exit(255); };

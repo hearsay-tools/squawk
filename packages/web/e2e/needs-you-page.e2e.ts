@@ -236,7 +236,8 @@ it.each([360, 390, 768, 1440])('keeps the complete review kind and project name 
         ...[kind, row, ...projects].map(el => el.scrollWidth - el.clientWidth)],
     };
   })()`, undefined, target)
-  expect(sample.names).toEqual(['Europe', 'Asia'].map(region => `Billing exports and international subscriptions — ${region}`))
+  // One order over all projects: the question of Asia blocks its task, the review threads of Europe do not.
+  expect(sample.names).toEqual(['Asia', 'Europe'].map(region => `Billing exports and international subscriptions — ${region}`))
   expect(sample.label).toBe('Review threads')
   expect(codePlace(browser, target, '[data-slot="needs-you-headline"]')).toBe(width < 768 ? 'below' : 'before')
   expect(Math.max(...sample.overflow)).toBeLessThanOrEqual(1)
