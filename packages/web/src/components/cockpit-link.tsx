@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef } from 'react'
 import { Link as RouterLink } from 'react-router'
 import { useActiveProjectId } from '@/lib/project-router'
+import { isHostPrefixed } from '@/lib/host-context'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
 
 type PageProps = Omit<ComponentPropsWithRef<'a'>, 'href'> & { to: string }
@@ -10,6 +11,7 @@ export function CockpitLink({ to, external, workspace, ...props }: PageProps & {
   workspace?: boolean
 }) {
   if (external) return <a {...props} href={cockpitRouteHref(to)} target="_blank" rel="noopener noreferrer" />
+  if (workspace && isHostPrefixed() && (to === '/hosts' || to.startsWith('/hosts#'))) return <a {...props} href={to} />
   return workspace ? <RouterLink {...props} to={to} /> : <ProjectPageLink {...props} to={to} />
 }
 

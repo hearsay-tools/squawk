@@ -1,3 +1,4 @@
+import { createCapacityReader } from './workspace-capacity.ts';
 import { setImmediate } from 'node:timers/promises';
 import { addFinished, type FinishedTotal } from '../runs/finished-since.ts';
 import { createHash } from 'node:crypto';
@@ -55,6 +56,7 @@ export interface WorkspaceConfigRouteDeps {
 }
 
 export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
+  const readCapacity = createCapacityReader();
   const { home } = deps;
 
   const workspaceConfigBody = (config: WorkspaceConfig): WorkspaceConfigResponse => ({
@@ -98,6 +100,11 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
 
   return new Hono<ProjectApiEnv>()
     .get('/workspace/config', async (c) => c.json(workspaceConfigBody(await loadWorkspaceConfig(home.workspaceConfig))))
+
+    .get('/workspace/capacity', (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(readCapacity());
+    })
 
     .get('/workspace/resources', (c) => deps.semaphore
       ? c.json(deps.semaphore.resourceStatus())

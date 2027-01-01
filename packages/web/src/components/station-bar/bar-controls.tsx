@@ -1,6 +1,7 @@
 import type { ComponentProps, MouseEvent } from 'react'
 import { LayoutGridIcon, ServerIcon } from 'lucide-react'
 
+import { CockpitLink } from '@/components/cockpit-link'
 import { ChevronDownIcon, LayersIcon, PlusIcon, SearchIcon } from '@/components/design-icons'
 import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
 import { StatusDot } from '@/components/status-dot'
@@ -22,6 +23,7 @@ const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focu
 
 /** A saved host that needs a look. A connected, connecting or paused host has no chip. */
 export interface BarHost {
+  id: string
   name: string
   health: 'offline' | 'degraded'
 }
@@ -82,12 +84,14 @@ export function ProjectSwitch({ project, scopeHost = localHostLabel(), elsewhere
   )
 }
 
-export function HostChip({ host: { name, health }, open, onClick }: { host: BarHost; open: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
+export function HostChip({ host: { id, name, health } }: { host: BarHost }) {
   const label = `${name} ${health}`
   return (
-    <Button variant="outline" size="sm" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label} data-slot="host-chip" data-health={health} className="text-xs font-medium">
-      <StatusDot aria-hidden="true" shape={health === 'offline' ? 'ring' : 'filled'} />
-      <span className="max-w-[160px] truncate group-data-[drop~=host]/bar:hidden">{label}</span>
+    <Button asChild variant="outline" size="sm" data-slot="host-chip" data-health={health} className="text-xs font-medium">
+      <CockpitLink workspace to={`/hosts#host-${id}`} aria-label={label} title={label}>
+        <StatusDot aria-hidden="true" shape={health === 'offline' ? 'ring' : 'filled'} />
+        <span className="max-w-[160px] truncate group-data-[drop~=host]/bar:hidden">{label}</span>
+      </CockpitLink>
     </Button>
   )
 }

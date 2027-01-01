@@ -64,7 +64,7 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
   // Without forge, automations, or reports, these are the views left, as stations and Ground rows.
   expect(navigationLabels(browser)).toEqual({
     stations: ['needs-you', 'working', 'finished'],
-    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Global settings']],
+    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Hosts', 'Global settings']],
   })
 
   for (const path of ['/automations', '/automations/new']) {

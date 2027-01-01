@@ -229,8 +229,8 @@ describe('the project switch', () => {
 
 describe('the host chip', () => {
   it.each(['offline', 'degraded'] as const)('names a host that is %s, between the stations and the search field', (health) => {
-    show({ host: { name: 'alpha', health } })
-    const chip = screen.getByRole('button', { name: `alpha ${health}` })
+    show({ host: { id: 'alpha', name: 'alpha', health } })
+    const chip = screen.getByRole('link', { name: `alpha ${health}` })
     expect(slot('stations')!.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(chip.compareDocumentPosition(slot('bar-search')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -244,17 +244,17 @@ describe('the host chip', () => {
 describe('the controls', () => {
   it('ask for their panel, close the panel that is open, and say which control asked', () => {
     const onOpenPanel = vi.fn()
-    const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0, finishedUnread: 0 }, host: { name: 'alpha', health: 'offline' } } as const
+    const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0, finishedUnread: 0 }, host: { id: 'alpha', name: 'alpha', health: 'offline' } } as const
     const bar = show(props)
-    const controls = ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']
+    const controls = ['project-switch-button', 'elsewhere-chip', 'ground-button']
     const press = () => { for (const name of controls) fireEvent.click(slot(name)!) }
     press()
-    expect(onOpenPanel.mock.calls).toEqual([['projects', slot('project-switch-button')], ['projects', slot('elsewhere-chip')], ['hosts', slot('host-chip')], ['ground', slot('ground-button')]])
+    expect(onOpenPanel.mock.calls).toEqual([['projects', slot('project-switch-button')], ['projects', slot('elsewhere-chip')], ['ground', slot('ground-button')]])
     onOpenPanel.mockClear()
     bar.see({ ...props, openPanel: 'projects' })
     expect(slot('project-switch-button')?.getAttribute('aria-expanded')).toBe('true')
     press()
-    expect(onOpenPanel.mock.calls.map(([panel]) => panel)).toEqual([null, null, 'hosts', 'ground'])
+    expect(onOpenPanel.mock.calls.map(([panel]) => panel)).toEqual([null, null, 'ground'])
   })
 
   it('open the command palette and the New task page', () => {

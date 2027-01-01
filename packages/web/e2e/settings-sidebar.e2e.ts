@@ -45,10 +45,10 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
       // The core rows mount before health supplies the workspace plugin links.
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/working"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
-        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools'] }))
+        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools', '/hosts'] }))
       // The page has each of them once: the bar's stations are outside it.
-      expect(browser.evaluate(`['/needs-you', '/working', '/finished', '/tools'].map(href =>
-        [...document.querySelectorAll('[data-slot="main"] a[href="' + href + '"]')].filter(a => a.checkVisibility()).length)`)).toEqual([1, 1, 1, 1])
+      expect(browser.evaluate(`['/needs-you', '/working', '/finished', '/tools', '/hosts'].map(href =>
+        [...document.querySelectorAll('[data-slot="main"] a[href="' + href + '"]')].filter(a => a.checkVisibility()).length)`)).toEqual([1, 1, 1, 1, 1])
       browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
       // The project index has its own row, General, and the Settings row of Ground lands there too.

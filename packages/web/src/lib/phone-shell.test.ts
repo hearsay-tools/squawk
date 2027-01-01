@@ -57,7 +57,7 @@ describe('the tabs of the phone', () => {
 
 describe('the Ground sheet', () => {
   it('has a workspace page that asks for a tab while a project is open', () => {
-    expect(phone([plugin('costs', 95, { scope: 'workspace', mobile: 'tab' })]).ground.workspace).toEqual(['Tools', 'Global settings', 'costs'])
+    expect(phone([plugin('costs', 95, { scope: 'workspace', mobile: 'tab' })]).ground.workspace).toEqual(['Tools', 'Hosts', 'Global settings', 'costs'])
   })
 
   it('marks the open page, unless that page has a tab', () => {

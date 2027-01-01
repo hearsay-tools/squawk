@@ -125,6 +125,16 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     urlShown(browser, '/finished?scope=local')
   })
 
+  it('returns from a remote project to the main Hosts page and lists only direct connections', () => {
+    browser.goto(`${mainOrigin}/h/remote-b/p/${remoteProjectId}/needs-you`)
+    openSwitchPanel(browser)
+    browser.click('[data-slot="manage-hosts"]')
+    pathShown(browser, '/hosts')
+    browser.waitForFunction(`document.querySelector('[data-route="hosts"]')?.textContent?.includes('2 of 2 online')`)
+    browser.waitForFunction(`document.querySelector('#host-remote-b')?.textContent?.includes('remote-b-ssh')`)
+    expect(browser.count('[data-slot="host-row"]')).toBe(2)
+  })
+
   it('shows hosts in the project switch, runs a remote task through the gateway without touching main routes or sockets, handles offline/reconnect, and renders unknown hosts', async () => {
     // 1. Identify both servers by name, and confirm the cross-host link keeps the station.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)

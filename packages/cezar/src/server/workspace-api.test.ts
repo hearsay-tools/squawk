@@ -100,6 +100,9 @@ describe('the workspace settings API (step 2.7)', () => {
   it('reads effective admission separately from saved settings', async () => {
     const read = async () => (await apiRequest(app, '/api/v1/workspace/resources')).json();
     expect(await read()).toEqual({ state: 'disabled' });
+    const capacity = await apiRequest(app, '/api/v1/workspace/capacity');
+    expect(await capacity.json()).toEqual({ cpu: 'measuring', memory: 'measuring', ageMs: null });
+    expect(await read()).toEqual({ state: 'disabled' });
     host.publish(sample(.8, .9, 400));
     expect((await putConfig({ resources: { loadAware: true } })).status).toBe(200);
     expect(await read()).toEqual({ state: 'held', reason: 'host-memory', cpuPct: 80, memoryPct: 90, freshForMs: 5600 });

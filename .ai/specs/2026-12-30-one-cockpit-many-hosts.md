@@ -174,6 +174,13 @@ The owner approved two parts of this spec on 2027-01-01. They ship before the pl
 | hearsay-tools/squawk#6323 | Tower on **All projects** lists the decisions of all connected hosts, and the user answers them there. §3 for the host tag on a decision, and the totals rule of §4 for Tower, the bar and the **All projects** row of this server in the project switch. Each other host keeps its own row, which reads "All projects on build-box" | One list on In flight and Hangar, a task of another host without a page load (§6), its live transcript (§7), notifications. The radar and the Today line cover this server only and say so |
 | hearsay-tools/squawk#6324 | The project picker of **New task** on this server lists each repository once, over this server and all connected hosts. Copies are one row by the same Git remote, as in §1 | **Run on** as a setting without a page load (§5), files that move with the draft (hearsay-tools/squawk#4642), **Add it there** |
 
+The first slice of §8 (hearsay-tools/squawk#6342) also ships separately. Ground, the host
+chip and Manage hosts open `/hosts` on the main server. The page links to the guide.
+It counts This server and connected direct hosts. Administrators can add, edit, retry or
+forget a connection and compare CPU and memory every three seconds. Sampling is independent
+of scheduling. Other users see names and states. Pause, Start, Update and host-specific
+settings remain out of scope for this slice.
+
 How a decision of another host is addressed in this delivery:
 
 - The part of the page that shows the decision has the host in its project scope. Every read and write, cache key, draft key and link in that part takes the host from there. Without a host, an address means the active host, as today. §6 makes the host a required part of the address later.

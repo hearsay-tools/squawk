@@ -141,7 +141,7 @@ describe('the shell from 768 px', () => {
 
   it('names an offline host', () => {
     show('/p/x/working', { mobileProjects: OFFLINE })
-    expect(bar().getByRole('button', { name: 'Lab offline' })).toBeTruthy()
+    expect(bar().getByRole('link', { name: 'Lab offline' })).toBeTruthy()
   })
 
   it('has no New task without a project, and the pages of the workspace', () => {
@@ -259,7 +259,6 @@ describe('the focus after a panel closes', () => {
   it.each([
     { opener: 'the project name', control: switchButton, nav: NAV },
     { opener: 'the counts chip', control: chip, nav: NAV },
-    { opener: 'the host chip', control: () => slot('host-chip')!, nav: OFFLINE },
     { opener: 'the Ground button', control: groundButton, nav: NAV },
   ])('goes back to $opener', async ({ control, nav }) => {
     show('/p/x/working', { mobileProjects: nav })

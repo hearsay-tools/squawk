@@ -592,3 +592,14 @@ export const workspaceIdentityResponseSchema = z.object({
   version: z.string(),
 });
 export type WorkspaceIdentityResponse = z.infer<typeof workspaceIdentityResponseSchema>;
+
+const capacityMetricSchema = z.union([
+  z.enum(['measuring', 'unavailable', 'stale']),
+  z.object({ percent: z.number().int().min(0).max(100), scope: z.enum(['host', 'cgroup-v2']) }),
+]);
+export const workspaceCapacitySchema = z.object({
+  ageMs: z.number().nonnegative().nullable(),
+  cpu: capacityMetricSchema,
+  memory: capacityMetricSchema,
+});
+export type WorkspaceCapacity = z.infer<typeof workspaceCapacitySchema>;
