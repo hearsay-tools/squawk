@@ -50,7 +50,20 @@ export function describe(files, caller, node) {
   return `${caller.file} ${id} ${route} ${target}`;
 }
 
-function checkMounts(server, adapter) {
+// Both sides must be direct statements of the same decision. A matching
+// predicate above an unrelated or inverted receiver is not a mount policy.
+function dispatchPair([yes, no], owner, condition, positive, negative) {
+  const decision = yes?.parents.findLast(p => p.type === 'IfStatement');
+  const direct = (branch, edge) => {
+    const statements = branch.type === 'BlockStatement' ? branch.body : [branch];
+    return statements.some(statement => statement.expression === edge.node);
+  };
+  return yes?.owner === owner && no?.owner === owner && matches(decision?.test, condition) &&
+    decision.alternate && direct(decision.consequent, yes) && direct(decision.alternate, no) &&
+    matches(yes.node, positive) && matches(no.node, negative);
+}
+
+export function checkMounts(server, adapter) {
   const mounts = server.calls.filter(({ node }) => ['mountPluginRouteBundles', 'mountPluginHttpRoutes'].includes(name(node.callee)));
   const [bundles, handlers] = mounts.map(({ node }) => node.arguments[0]);
   const project = server.calls.find(({ node }) => matches(node, 'app.route(V1_SCOPED_PREFIX, v1)'));
@@ -63,9 +76,13 @@ function checkMounts(server, adapter) {
     }
   }
   const edges = adapter.calls.filter(({ node }) => ['all', 'on', 'route'].includes(name(node.callee)));
-  const decisions = edges.map(({ parents }) => parents.findLast(p => p.type === 'IfStatement')?.test);
-  if (decisions.length !== 4 || !decisions.slice(0, 2).every(test => matches(test, `route.scope === 'project'`)) ||
-    !decisions.slice(2).every(test => matches(test, `route.method === 'ALL'`))) throw new Error('plugin dispatch changed');
+  if (edges.length !== 4 ||
+    !dispatchPair(edges, 'mountPluginRouteBundles', `route.scope === 'project'`,
+      `input.v1.route('/', subApp)`, `input.workspaceV1.route('/', subApp)`) ||
+    !dispatchPair(edges.slice(2), 'mountPluginHttpRoutes', `route.method === 'ALL'`,
+      'input.routed.all(route.path, handler)', 'input.routed.on(route.method, route.path, handler)')) {
+    throw new Error('plugin dispatch changed');
+  }
   if (!matches(adapter.bindings.get('policy'), 'cockpit.settingsRouteAccess(route, input.routed.routes, input.settingsMiddleware)') ||
     !matches(adapter.bindings.get('handler'), `(c) => {
     if (policy?.admin && !routeContext.settingsAdmin()) return c.json({ error: 'Run hsq remote-settings enable on the host.' }, 409);

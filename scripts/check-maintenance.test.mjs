@@ -6,7 +6,7 @@ import { reconcile } from './maintenance/baseline.mjs';
 import { parseSource } from './maintenance/source.mjs';
 import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, routePolicy } from './maintenance/routes.mjs';
 import { connectedReads } from './maintenance/gateway.mjs';
-import { describe, registersRoute } from './maintenance/plugins.mjs';
+import { checkMounts, describe, registersRoute } from './maintenance/plugins.mjs';
 import { sites } from './maintenance/sites.mjs';
 import { admissionSites, reviewSites } from './maintenance/admission.mjs';
 import { coverage, requiredCases } from './maintenance/coverage.mjs';
@@ -76,6 +76,20 @@ test('operations need a real admin guard on the mounted package paths', () => {
     text.replace('for (const path of OPERATION_PATHS)', 'if (false) for (const path of OPERATION_PATHS)')]) {
     assert.match(packagePolicy(server, source(broken)).join(), /settingsAdmin/);
   }
+});
+
+test('plugin mounts pair each scope and method branch with the exact receiving router', () => {
+  const server = source(production('server/server.ts'));
+  const text = production('server/plugin-http-routes.ts');
+  const inspect = code => checkMounts(server, source(code));
+  inspect(text);
+  for (const changed of [
+    text.replace(/input\.(v1|workspaceV1)\.route\(/g, (_, key) => `input.${key === 'v1' ? 'workspaceV1' : 'v1'}.route(`),
+    text.replace('input.routed.all(route.path, handler)', 'input.routed.on(route.method, route.path, handler)')
+      .replace('else input.routed.on(route.method, route.path, handler)', 'else input.routed.all(route.path, handler)'),
+    text.replace('input.routed.on(', 'input.workspaceV1.on('),
+    text.replace('input.routed.all(', 'input.v1.all('),
+  ]) assert.throws(() => inspect(changed), /plugin dispatch/);
 });
 
 test('gateway registration resolves the imported factory, including method, path and handler', () => {
