@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { seedRuns } from '../runs/run-store.testkit.ts';
 import { Home } from '../home/home.ts';
@@ -51,6 +51,15 @@ it.each<[string, () => void]>([
   ['its default runner', () => write(join(data('a'), 'config.json'), '{"defaultRunner":"omp"}')],
   ['a workflow step', () => write(join(data('a'), 'workflows', 'build.yaml'), 'name: build\nsteps:\n  - id: one\n    prompt: go\n    runner: omp\n')],
   ['a task', () => { mkdirSync(data('a'), { recursive: true }); seedRuns(data('a'), [run({ runner: 'omp' })]); }],
+  ['one step of a task on another runner', () => {
+    mkdirSync(data('a'), { recursive: true });
+    const step = { kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 };
+    seedRuns(data('a'), [run({ runner: 'codex', steps: [{ ...step, id: 'plan', name: 'Plan', backend: 'codex' }, { ...step, id: 'build', name: 'Build', backend: 'omp' }] })]);
+  }],
+  ['a later step of a queued task', () => {
+    mkdirSync(data('a'), { recursive: true });
+    seedRuns(data('a'), [run({ runner: 'codex', status: RUN_STATUS.queued, workflowDef: { name: 'build', steps: [{ id: 'one', prompt: 'go', runner: 'omp' }] } })]);
+  }],
 ])('tells a user whose project uses OMP through %s how to install the plugin', async (_name, save) => {
   register(['a', 'b']);
   save();

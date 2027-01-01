@@ -47,16 +47,19 @@ function hasOmpWorkflow(directory: string): boolean {
   return files.some(file => /\.ya?ml$/i.test(file) && readable(() => workflowUsesOmp(join(directory, 'workflows', file))) === true);
 }
 
-/** A task that is not archived and that ran, or waits to run, on OMP. */
+/** A task that is not archived and that ran, or waits to run, on OMP, in all of its steps or in one. */
 function hasOmpTask(directory: string): boolean {
   const path = join(directory, 'runs.db');
   if (!existsSync(path)) return false;
   return readable(() => {
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const used = guardedJsonSql(`? IN (json_extract(summary, '$.runner'), json_extract(summary, '$.removedRunner'))
-        AND NOT coalesce(json_extract(summary, '$.archived'), 0)`, 0);
-      return db.prepare(`SELECT 1 FROM runs WHERE ${used} LIMIT 1`).get(OMP) !== undefined;
+      // `instr` leaves out the records that cannot name OMP, so only the others are parsed step by step.
+      const used = guardedJsonSql(`NOT coalesce(json_extract(summary, '$.archived'), 0) AND (
+        :omp IN (json_extract(summary, '$.runner'), json_extract(summary, '$.removedRunner'))
+        OR EXISTS (SELECT 1 FROM (SELECT type, value FROM json_each(data, '$.steps') UNION ALL SELECT type, value FROM json_each(data, '$.workflowDef.steps'))
+          WHERE CASE WHEN type = 'object' THEN :omp IN (json_extract(value, '$.backend'), json_extract(value, '$.removedBackend'), json_extract(value, '$.runner')) END))`, 0, ['summary', 'data']);
+      return db.prepare(`SELECT 1 FROM runs WHERE instr(data, :quoted) AND ${used} LIMIT 1`).get({ omp: OMP, quoted: `"${OMP}"` }) !== undefined;
     } finally {
       db.close();
     }
