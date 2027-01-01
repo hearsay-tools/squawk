@@ -73,6 +73,10 @@ starts it. The update refuses a host with a newer version, also with `--now`: up
 instead. To run this server's older version on such a host on purpose, run `hsq host stop <id>` and
 then `hsq host start <id>`. An older version may not open the tasks of a newer one.
 
+**Tower** on **All projects** lists the decisions of every connected host in one list, and you answer
+them there. A tag names the host of each. While a host is not connected, its last known decisions
+stand last, take no answer and are not counted.
+
 Adding, editing, or removing hosts from the cockpit requires `settingsAdmin`
 ([ADR 0055](adr/0055-grant-remote-settings-administration-from-the-host.md)). Remote servers run
 in hosted mode (`HSQ_REMOTE=1`), so their own settings stay read-only unless granted on that

@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 const ask = (key: string, minutes: number): TowerDecision => {
   const since = new Date(NOW - minutes * 60_000).toISOString()
-  return { key, title: `Decide ${key}`, kind: 'Question', since, askedAt: since }
+  return { key, task: key, title: `Decide ${key}`, kind: 'Question', since, askedAt: since }
 }
 const NONE = { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 }
 const PROJECT: StationBarProps = {

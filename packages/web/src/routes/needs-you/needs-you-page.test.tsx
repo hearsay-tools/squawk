@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { makeHostRunSummary, makeHostsProjectsResponse } from '@/test/multi-host.testkit'
 import { installApiRoutes, pendingResponse } from '@/test/fetch-routes'
+import { mainQueryKeys } from '@/api/hosts'
 import { activityQueryKey, markActivityLost, type ActivityScope } from '@/api/activity-live'
 import { ServerOfflineContext } from '@/api/server-connection'
 import { rememberThread } from '@/lib/last-thread'
@@ -547,6 +548,8 @@ describe('Tower scope', () => {
     </MemoryRouter>
     const client = new QueryClient()
     client.setQueryData(workspaceKey, data)
+    // Tower can only be calm after it knows that no other host is saved.
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse())
     markActivityLost(client)
     const view = render(draw(true), client)
     expect(activity).toHaveBeenCalledWith({ kind: 'workspace' }, true)

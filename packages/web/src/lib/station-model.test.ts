@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { CockpitNavigationItem, RunSummary } from '@open-mercato/cezar-api-client'
+import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { runSummarySchema } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { MobileProjectNav } from '@/components/mobile-projects'
@@ -23,7 +24,7 @@ const run = (id: string, over: Partial<RunSummary> = {}) => makeHostRunSummary(i
 const worker = (id: string, parentRunId: string) => runSummarySchema.parse({ ...run(id), delegation: { role: 'worker', parentRunId, rootRunId: parentRunId } })
 const PARENT = '00000000-0000-4000-8000-000000000001'
 const decision = (key: string, minutes: number, askedMinutes = minutes): TowerDecision =>
-  ({ key, title: key, kind: 'Question', since: ago(minutes), askedAt: ago(askedMinutes) })
+  ({ key, task: key, title: key, kind: 'Question', since: ago(minutes), askedAt: ago(askedMinutes) })
 
 /** A plugin that asks for a phone tab, for every scope and both kinds of target. */
 const pluginItem = (over: Partial<CockpitNavigationItem> = {}): CockpitNavigationItem =>
@@ -200,9 +201,19 @@ describe('the elsewhere chip', () => {
     expect(elsewhereSignal(undefined, null)).toBeNull()
   })
 
-  it('counts the other hosts only on All projects', () => {
-    expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 0, finishedUnread: 0 })
-    expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal() }), null)).toBeNull()
+  it('has only the unread results of the other hosts on All projects, where Tower counts their decisions', () => {
+    const here = { here: signal({ needsYou: 3, finishedUnread: 4 }) }
+    expect(elsewhereSignal(nav(here, { alpha: signal({ needsYou: 2, failedUnread: 1, finishedUnread: 1 }) }), null)).toEqual({ needsYou: 0, failedUnread: 1, finishedUnread: 1 })
+    expect(elsewhereSignal(nav(here, { alpha: signal({ needsYou: 2 }) }), null)).toBeNull()
+  })
+
+  it('still counts the decisions of the other servers on All projects of a remote host, which lists only its own', () => {
+    setApiBaseUrl('/api/v1/hosts/beta')
+    try {
+      expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 0, finishedUnread: 0 })
+    } finally {
+      setApiBaseUrl('')
+    }
   })
 
   it.each([

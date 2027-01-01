@@ -58,21 +58,20 @@ function decisionRows(run: RunSummary): NeedsYouRow[] {
   return rows.sort((a, b) => dockOrder(a) - dockOrder(b))
 }
 
+/** The order of Tower: the tier of the task, then the longest wait. */
+export function byNeed(a: NeedsYouGroup, b: NeedsYouGroup): number {
+  return (needsYouTier(a.run) ?? Infinity) - (needsYouTier(b.run) ?? Infinity) || Date.parse(a.since) - Date.parse(b.since)
+}
+
 export function needsYouGroups(runs: readonly RunSummary[]): NeedsYouGroup[] {
-  const ranked: { tier: number; group: NeedsYouGroup }[] = []
+  const groups: NeedsYouGroup[] = []
   for (const run of runs) {
-    if (run.archived || isOwnedWorker(run)) continue
-    const tier = needsYouTier(run)
     // A failed task with an open card has a tier. Every other failed task is a result, on Hangar.
-    if (tier === null) continue
+    if (run.archived || isOwnedWorker(run) || needsYouTier(run) === null) continue
     const since = needsYouSince(run) ?? run.finishedAt ?? run.startedAt ?? run.createdAt
-    ranked.push({
-      tier,
-      group: { run, rows: decisionRows(run), since },
-    })
+    groups.push({ run, rows: decisionRows(run), since })
   }
-  ranked.sort((a, b) => a.tier - b.tier || Date.parse(a.group.since) - Date.parse(b.group.since))
-  return ranked.map(entry => entry.group)
+  return groups.sort(byNeed)
 }
 
 /** Every row that waits for the user: the amber badge. */

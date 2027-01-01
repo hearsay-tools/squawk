@@ -108,7 +108,7 @@ describe('the top bar of a list screen', () => {
 
   it.each([
     { where: 'a project', entry: '/p/x/working', name: '3 tasks in other projects need you, 1 failed result unread in other projects' },
-    { where: 'All projects', entry: '/working', name: '1 task on other hosts needs you' },
+    { where: 'All projects, where Tower counts the decisions of other hosts', entry: '/working', name: undefined },
   ])('has the elsewhere counts on $where, without the counts of the open scope', ({ entry, name }) => {
     show(entry)
     expect(slot('elsewhere-chip')?.getAttribute('aria-label')).toBe(name)
@@ -134,7 +134,7 @@ describe('the top bar of a list screen', () => {
   })
 })
 
-const ask = (key: string) => ({ key, title: key, kind: 'Permission', since: new Date(SWITCH_NOW - 14 * 60_000).toISOString(), askedAt: new Date(SWITCH_NOW).toISOString() })
+const ask = (key: string) => ({ key, task: key, title: key, kind: 'Permission', since: new Date(SWITCH_NOW - 14 * 60_000).toISOString(), askedAt: new Date(SWITCH_NOW).toISOString() })
 /** The open task and one other wait. The other one asks for two decisions. */
 const TWO_WAIT = { counts: signalOf({ needsYou: 3 }), signal: signalOf({ needsYou: 2 }), decisions: [ask('a'), ask('b'), ask('c')], waitingTaskIds: ['open', 'other'] }
 
@@ -158,10 +158,10 @@ describe('the counts for each server and route (hearsay-tools/squawk#4882)', () 
     },
   })
 
-  // A workspace page counts the open server, so its chip has the other hosts only.
+  // Tower of a workspace page counts every connected host at the root, and only the open server under a host.
   it.each([
     { page: 'a project page', prefix: '', at: '/p/api/needs-you', working: '/p/api/working', elsewhere: 1 + 5 + 2 },
-    { page: 'a workspace page', prefix: '', at: '/tools', working: '/working', elsewhere: 5 + 2 },
+    { page: 'a workspace page', prefix: '', at: '/tools', working: '/working', elsewhere: null },
     { page: 'a project page of a host', prefix: '/h/alpha', at: '/p/api/needs-you', working: '/h/alpha/p/api/working', elsewhere: 1 + 3 + 2 },
     { page: 'a workspace page of a host', prefix: '/h/alpha', at: '/tools', working: '/h/alpha/working', elsewhere: 3 + 2 },
   ])('opens $working and counts $elsewhere elsewhere on $page', ({ prefix, at, working, elsewhere }) => {
@@ -172,7 +172,7 @@ describe('the counts for each server and route (hearsay-tools/squawk#4882)', () 
       </MemoryRouter></ThemeProvider>,
     )
     expect(slot('mobile-tab-bar')!.querySelector('[data-tab="/working"]')?.getAttribute('href')).toBe(working)
-    expect(slot('elsewhere-chip')?.textContent).toBe(`${elsewhere}elsewhere`)
+    expect(slot('elsewhere-chip')?.textContent).toBe(elsewhere === null ? undefined : `${elsewhere}elsewhere`)
   })
 })
 

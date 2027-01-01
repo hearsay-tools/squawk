@@ -30,26 +30,17 @@ import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { toolsBlocker } from '@/lib/tool-status'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
-import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
-import { indexOwnership, indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
+import { indexOwnership, indexRuns, mergeStationData, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
 import { WorkspaceProjectContext, useActiveProjectId } from '@/lib/project-router'
 import { stationOfTask, type StationId } from '@/lib/station-model'
 import { runTitle } from '@/lib/task-groups'
+import { waitingTasks, withTowerHosts } from '@/lib/tower-hosts'
+import { useTowerHosts } from '@/lib/use-tower-hosts'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
-
-// The index disables structural sharing. Keep count objects stable across unrelated event ticks.
-function workspaceCountsSelector() {
-  let previous: ProjectSignal | undefined
-  return (index: RunsIndexResponse) => {
-    const next = navCounts(index.runs, indexOwnership(index))
-    if (!projectSignalsEqual(previous, next)) previous = next
-    return previous
-  }
-}
 
 // Moved to `lib/repo-chip`; kept importable from here.
 export { repoChipOf } from '@/lib/repo-chip'
@@ -202,12 +193,27 @@ function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabe
   return !hasProjects && pathname === '/' ? 'Projects' : pageLabel
 }
 
+/** What the stations show of All projects. Tower there has the decisions of the live hosts too. Every
+ *  route needs it: the row of All projects in the project switch counts the same tasks. */
+function useWorkspaceData(): StationData | undefined {
+  const select = useMemo(() => {
+    const stable = stableStationData()
+    return (index: RunsIndexResponse) => stable(index.runs, indexOwnership(index))
+  }, [])
+  const local = useRunsIndex(true, undefined, select).data
+  const { hosts, pending } = useTowerHosts()
+  return useMemo(() => {
+    const data = withTowerHosts(local, hosts)
+    return data && pending ? { ...data, hosts: { live: [], pending } } : data
+  }, [local, hosts, pending])
+}
+
 /**
  * What the stations show: of the routed project, or of every project on a workspace route.
  * `mergeStationData` says which source has which count. `unread` is true when no source could read
  * the tasks: their counts are then unknown, where undefined data alone still loads.
  */
-function useStationData(projectId: string | null, listsProject: boolean): { data: StationData | undefined; unread: boolean } {
+function useStationData(projectId: string | null, listsProject: boolean, workspace: StationData | undefined): { data: StationData | undefined; unread: boolean } {
   const selectIndex = useMemo(() => {
     const select = stableStationData()
     return (index: RunsIndexResponse) => {
@@ -219,7 +225,8 @@ function useStationData(projectId: string | null, listsProject: boolean): { data
   const index = useRunsIndex(true, undefined, selectIndex)
   const enabled = projectId !== null && listsProject
   const project = useProjectRuns(projectId ?? '', enabled, selectProject)
-  const data = useMemo(() => mergeStationData(index.data ?? undefined, project.data), [index.data, project.data])
+  const merged = useMemo(() => mergeStationData(index.data ?? undefined, project.data), [index.data, project.data])
+  const data = projectId === null ? workspace : merged
   const indexFailed = index.data === null || (index.data === undefined && index.isError)
   return { data, unread: !data && indexFailed && (!enabled || project.isError) }
 }
@@ -289,13 +296,14 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const hasProjects = sidebarProjectId !== null
-  const workspaceCounts = useRunsIndex(true, undefined, useMemo(workspaceCountsSelector, [])).data
+  const workspaceData = useWorkspaceData()
   // The index files the boot project's tasks under its id, never under the `default` alias.
   const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId
-  const { data: stationData, unread: countsUnread } = useStationData(openProjectId, projectQueriesEnabled)
+  const { data: stationData, unread: countsUnread } = useStationData(openProjectId, projectQueriesEnabled, workspaceData)
+  const towerTasks = workspaceData?.hosts?.live.length ? waitingTasks(workspaceData.decisions).length : undefined
   const switchProjects = useMemo(
-    () => mobileProjects && withOpenSignal(mobileProjects, openProjectId, stationData),
-    [mobileProjects, openProjectId, stationData],
+    () => mobileProjects && withOpenSignal({ ...mobileProjects, towerTasks }, openProjectId, stationData),
+    [mobileProjects, towerTasks, openProjectId, stationData],
   )
   const openTask = useOpenTask(projectId, titleContext.taskId, activeProject !== undefined)
 
@@ -337,7 +345,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
           taskStation={openTask.station}
           banner={<><HostOfflineBanner /><ProjectListBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
           mobileProjects={switchProjects}
-          workspaceCounts={workspaceCounts}
+          workspaceCounts={workspaceData?.counts}
           toolsProblem={health.data ? toolsBlocker(health.data, runners.data) : null}
           stationData={stationData}
           countsUnread={countsUnread}
