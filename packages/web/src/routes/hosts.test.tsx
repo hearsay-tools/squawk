@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { setApiTransport } from '@/api/transport'
 import * as api from '@/api/client-hosts'
 import { HostsRoute } from './hosts'
 import { useCapacity } from './host-capacity'
@@ -132,4 +133,47 @@ it('cancels obsolete readings on reconnect and stops polling until visible', asy
   expect(capacity).toHaveBeenCalledTimes(3)
   act(() => { window.dispatchEvent(new Event('pageshow')) })
   expect(capacity).toHaveBeenCalledTimes(4)
+})
+
+it('bounds a slow retry, reads back once and lets live state replace uncertain feedback', async () => {
+  const { queryClient, list } = show(true)
+  const button = await screen.findByText('Try again')
+  const deadline = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+  const send = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+  }))
+  const restore = setApiTransport(send)
+  try {
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(screen.getByText<HTMLButtonElement>('Add a host').disabled).toBe(false)
+    expect(new Headers(send.mock.calls[0]?.[1]?.headers).get('If-Match')).toBe('original')
+    deadline.abort(new DOMException('Timed out', 'TimeoutError'))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>('Try again').disabled).toBe(false))
+    expect(screen.queryByText(/cannot reach/i)).toBeNull()
+    expect(screen.getByText(/retry may still be running/i).closest('section')?.id).toBe('host-lab')
+    expect(timeout.mock.calls[0]?.[0]).toBeLessThan(30_000)
+    for (const state of ['connecting', 'connected', 'unreachable'] as const) {
+      list.mockResolvedValue({ hosts: [{ ...host, state }], sshSuggestions: [] })
+      await act(() => queryClient.invalidateQueries())
+      await waitFor(() => expect(document.querySelector('#host-lab [data-host-state]')?.getAttribute('data-host-state')).toBe(state))
+      expect(screen.queryByText(/retry may still be running|cannot reach/i)).toBeNull()
+    }
+    expect(send).toHaveBeenCalledTimes(1)
+  } finally { restore() }
+})
+
+it('does not attach a late retry failure to a replacement with the same ID', async () => {
+  const { list } = show(true)
+  const retry = vi.spyOn(api, 'retryMainHost').mockRejectedValue(new Error('Old connection failed'))
+  const button = await screen.findByText('Try again')
+  list.mockResolvedValue({ hosts: [{ ...host, revision: 'replacement', label: 'New Lab' }], sshSuggestions: [] })
+  fireEvent.click(button)
+  await screen.findByText('New Lab')
+  await waitFor(() => expect(screen.getByText<HTMLButtonElement>('Try again').disabled).toBe(false))
+  expect(screen.queryByText('Old connection failed')).toBeNull()
+  expect(retry).toHaveBeenCalledTimes(1)
 })

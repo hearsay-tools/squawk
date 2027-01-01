@@ -109,8 +109,8 @@ export async function getCapacity(hostId: string | undefined, signal: AbortSigna
 }
 
 const connections = mainCez.api.v1.hosts
-const writeOptions = (revision?: string) => ({
-  init: { signal: AbortSignal.timeout(30_000) },
+const writeOptions = (revision?: string, timeoutMs = 30_000) => ({
+  init: { signal: AbortSignal.timeout(timeoutMs) },
   headers: revision ? { 'If-Match': revision } : {},
 })
 
@@ -129,6 +129,7 @@ export async function removeMainHost(id: string, revision: string) {
 }
 
 export async function retryMainHost(id: string, revision: string) {
-  const response = await connections[':id'].retry.$post({ param: { id } }, writeOptions(revision))
+  // Only bound the browser wait. The supervisor can still finish SSH setup.
+  const response = await connections[':id'].retry.$post({ param: { id } }, writeOptions(revision, 6000))
   return unwrapValidated(response, '/hosts/:id/retry', hostResponseSchema)
 }
