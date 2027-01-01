@@ -8,7 +8,8 @@ import { checkRoutes, gatewayPolicy, hostPolicy, packagePolicy, registrations, r
 import { connectedReads } from './maintenance/gateway.mjs';
 import { checkMounts, describe, registersRoute } from './maintenance/plugins.mjs';
 import { sites } from './maintenance/sites.mjs';
-import { admissionSites, recoveryDispatch, reviewSites } from './maintenance/admission.mjs';
+import { recoveryDispatch } from './maintenance/recovery.mjs';
+import { admissionSites, reviewSites } from './maintenance/admission.mjs';
 import { coverage, requiredCases } from './maintenance/coverage.mjs';
 import { declared } from './maintenance/cases.mjs';
 
@@ -240,10 +241,21 @@ test('backup rotation and pinned recovery each expose a distinct unguarded packa
 
 test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the underlying store', () => {
   const inputs = ['workspace/backup-cli.ts', 'home/migration-cli.ts', 'home/recovery.ts', 'home/store.ts',
-    'server/home-recovery-routes.ts', 'home/legacy-recovery.ts'];
+    'server/home-recovery-routes.ts', 'home/legacy-recovery.ts', 'home/backup-args.ts', 'core/product-env.ts',
+    'built-in-cli-commands.ts', 'home-migration.ts', 'home/file-location.ts'];
   const files = new Map(inputs.map(file => [file, source(production(file), file)]));
   recoveryDispatch(files);
+  assert.throws(() => recoveryDispatch(new Map()), /recovery/);
   for (const [file, before, after] of [
+    [inputs[0], "throw new Error('Cannot restore", "return; throw new Error('Cannot restore"],
+    [inputs[0], 'const context = inTaskContext', 'if (true) return; const context = inTaskContext'],
+    [inputs[0], 'function checkPluginRecovery', 'async function checkPluginRecovery'],
+    [inputs[0], 'const warnedSnapshots', 'checkPluginRecovery = () => {}; const warnedSnapshots'],
+    [inputs[0], 'if (at === undefined)', 'if (true)'],
+    [inputs[0], 'if (recovered) return recovered;', 'if (false) return recovered;'],
+    [inputs[0], 'if (!entry) throw', 'if (false) throw'],
+    [inputs[0], 'const store = new HomeStore(home)', 'const store = new HomeStore(other)'],
+    [inputs[0], 'const restore = restoreRequest(args)', 'const restore = restoreRequest(other)'],
     [inputs[0], "action === 'restore' && inTaskContext(env)", 'false'],
     [inputs[0], 'checkPluginRecovery(file, command, env);', 'if (false) checkPluginRecovery(file, command, env);'],
     [inputs[0], 'store.restoreFile(homeFileLocation(home, file).path', 'store.restoreFile(other.path'],
@@ -256,6 +268,17 @@ test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the u
     [inputs[4], "body.file === 'plugins.json'", 'false'],
     [inputs[4], 'if (!localHandoff())', 'if (false)'],
     [inputs[5], "entry.path !== 'plugins.json'", 'true'],
+    [inputs[5], 'function importable', 'async function importable'],
+    [inputs[3], 'restoreOutsideWrite(path: string)', 'restoreOutsideWrite(path: string) {} restoreOutsideWrite(path: string)'],
+    [inputs[1], "from '../workspace/backup-cli.ts'", "from './other.ts'"],
+    [inputs[3], 'if (!flag) return;', 'if (false) return;'],
+    [inputs[3], 'assertRecoveryIncident(flag, detectedAt);', 'if (false) assertRecoveryIncident(flag, detectedAt);'],
+    [inputs[1], 'if (dryRun ||', 'if (false && dryRun ||'],
+    [inputs[6], "command !== 'restore'", 'false'],
+    [inputs[7], "hasNonEmptyProductEnv('TASK_ID', env)", 'false'],
+    [inputs[8], 'runBackupCommand(argv, env, selected)', 'runBackupCommand(argv, {}, selected)'],
+    [inputs[9], 'install, argv, env, target, legacy', 'install, argv, {}, target, legacy'],
+    [inputs[10], 'join(root, file)', 'join(other, file)'],
   ]) {
     const changed = source(production(file).replace(before, after), file);
     assert.throws(() => recoveryDispatch(new Map(files).set(file, changed)), /recovery/, before);
