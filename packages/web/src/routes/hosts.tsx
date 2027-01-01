@@ -124,10 +124,12 @@ function Capacity({ host }: { host: HostSummary }) {
 function Metric({ value }: { value: WorkspaceCapacity['cpu'] }) {
   if (typeof value === 'string') return <span className="text-xs text-muted-foreground">{{ measuring: 'Measuring', unavailable: 'Unavailable', stale: 'Stale' }[value]}</span>
   return (
-    <div className="flex flex-wrap items-center gap-x-2">
-      <meter aria-hidden="true" min={0} max={100} value={value.percent} className="w-10 [&::-webkit-meter-bar]:rounded-full [&::-webkit-meter-bar]:border-0 [&::-webkit-meter-bar]:bg-muted [&::-webkit-meter-optimum-value]:bg-foreground/65" />
+    <div className="flex flex-col gap-1">
       <span>{value.percent}%</span>
-      {value.scope === 'cgroup-v2' && <span className="w-full text-xs text-muted-foreground">Container</span>}
+      <span aria-hidden="true" className="h-1 w-full max-w-16 overflow-clip rounded-full bg-border">
+        <span className="block h-full rounded-full bg-accent-strong" style={{ inlineSize: `${value.percent}%` }} />
+      </span>
+      {value.scope === 'cgroup-v2' && <span className="text-xs text-muted-foreground">Container</span>}
     </div>
   )
 }
