@@ -141,17 +141,10 @@ export class VersionLog {
       if (versionSchema.parse(this.record('HEAD')).hash !== reset.observedHash) return;
       this.setRecord('RESET', { ...reset, pending: false });
     }
-    // Older versions also pinned deliberate removals. Check the original transition,
-    // not the live file, which may have changed since the warning appeared.
-    if (this.relativePath === 'config.json' && this.isProjectRemoval(reset)) {
-      this.setRecord('ACCEPTED', { hash: reset.observedHash, empty: true });
-      this.writeEntry('RESET', null);
-      return;
-    }
     return reset;
   }
 
-  private isProjectRemoval(reset: OutsideWrite): boolean {
+  isProjectRemoval(reset: OutsideWrite): boolean {
     try {
       const previous = this.recoveryBytes(reset);
       const observed = this.pinnedBytes(reset.observedHash);
@@ -159,8 +152,20 @@ export class VersionLog {
     } catch { return false; } // Missing or malformed evidence must leave recovery available.
   }
 
+  resolveRemoval(bytes: Buffer | null, lost: Buffer | undefined): void {
+    if (lost) {
+      this.recordReset(lost, bytes, false);
+      return;
+    }
+    this.setRecord('ACCEPTED', { hash: digest(bytes), empty: registryCount(this.relativePath, bytes) === 0 });
+    this.writeEntry('RESET', null);
+  }
+
   flagReset(previous: Buffer, observed: Buffer | null, pending = false): void {
-    if (this.reset()) return;
+    if (!this.reset()) this.recordReset(previous, observed, pending);
+  }
+
+  private recordReset(previous: Buffer, observed: Buffer | null, pending: boolean): void {
     this.setRecord('RESET', { restoreHash: this.store(previous), observedHash: digest(observed), detectedAt: new Date().toISOString(), pending });
   }
 

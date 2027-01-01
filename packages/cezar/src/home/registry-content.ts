@@ -19,7 +19,8 @@ const afterRemoval = z.object({ projects: z.tuple([]), removedProjects: z.array(
 
 /** removeProjectSync appends exactly the last project's identity. Old removals alone prove nothing. */
 export function removedLastProject(previous: Buffer, observed: Buffer): boolean {
-  const before = beforeRemoval.parse(JSON.parse(previous.toString('utf8')));
-  const after = afterRemoval.parse(JSON.parse(observed.toString('utf8')));
-  return isDeepStrictEqual(after.removedProjects, [...(before.removedProjects ?? []), before.projects[0]]);
+  const before = beforeRemoval.safeParse(JSON.parse(previous.toString('utf8')));
+  const after = afterRemoval.safeParse(JSON.parse(observed.toString('utf8')));
+  return before.success && after.success
+    && isDeepStrictEqual(after.data.removedProjects, [...(before.data.removedProjects ?? []), before.data.projects[0]]);
 }

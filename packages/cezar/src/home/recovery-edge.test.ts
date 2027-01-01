@@ -86,6 +86,26 @@ it('recognizes a saved last removal but not a later loss with the same removal h
   expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
 });
 
+it('recovers the later loss when an older writer kept the original removal warning', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = new HomeStore(home);
+  const project = { id: 'one', root: '/one' };
+  const empty = { projects: [], removedProjects: [project] };
+  const later = { ...empty, projects: [{ id: 'two', root: '/two' }] };
+  Home.seed(home, home.workspaceConfig, { projects: [project] });
+  const previous = readFileSync(home.workspaceConfig);
+  store.writeJson(home.workspaceConfig, empty);
+  const log = new VersionLog(home.config, 'config.json');
+  log.flagReset(previous, readFileSync(home.workspaceConfig));
+  const original = log.record('RESET');
+  store.writeJson(home.workspaceConfig, later);
+  store.writeJson(home.workspaceConfig, empty);
+  log.setRecord('RESET', original); // Old writers retained this first warning throughout.
+  expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
+  store.restoreRecovery(home.workspaceConfig);
+  expect(JSON.parse(readFileSync(home.workspaceConfig, 'utf8'))).toEqual(later);
+});
+
 it('keeps acceptance across settings writes to an empty registry and still detects a later real reset', () => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);

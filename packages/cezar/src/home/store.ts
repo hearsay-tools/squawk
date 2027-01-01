@@ -2,7 +2,7 @@ import type { Home } from './home.ts';
 import { existsSync, rmSync } from 'node:fs';
 import { registryCount } from './registry-content.ts';
 import { homeChanged } from './changes.ts';
-import { flagResetFromBackup, flagResetOnWrite } from './reset-detection.ts';
+import { flagResetFromBackup, flagResetOnWrite, reconcileRemoval } from './reset-detection.ts';
 import { basename, dirname, join } from 'node:path';
 import { backupBeforeWrite } from '../workspace/backups.ts';
 import { assertSquawkHomeWriteIsSandboxed } from '../paths.ts';
@@ -151,6 +151,7 @@ export class HomeStore {
       const log = this.journal(path);
       const previous = readBytes(path);
       const restoredDeletion = this.checkOutside(path, log, previous, recoveredBase);
+      if (!restoredDeletion) reconcileRemoval(log, previous, this.home);
       backupBeforeWrite(path, bytes, { home: this.home, unavailable, required: this.options.requireBackup });
       const reset = log.reset(); // Finish any reset whose primary committed before a crash.
       const keepAcceptance = !reset && registryCount(log.relativePath, previous) === 0 && log.accepted(previous);
@@ -210,7 +211,10 @@ export class HomeStore {
       const log = this.journal(path, reportOnly);
       const bytes = readBytes(path);
       const outside = log.inspect(bytes);
-      if (!outside) flagResetFromBackup(log, bytes, this.home);
+      if (!outside) {
+        reconcileRemoval(log, bytes, this.home);
+        flagResetFromBackup(log, bytes, this.home);
+      }
       const flag = outside ?? log.reset();
       let canRestore = true;
       if (flag) try { log.recoveryBytes(flag); } catch { canRestore = false; }
