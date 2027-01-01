@@ -50,7 +50,7 @@ describe('provider action gate', () => {
         { provider: 'codex', status: 'connected', enabled: false },
         { provider: 'opencode', status: 'not-installed', enabled: true },
       ],
-    })).toBe('Codex is disabled. Enable it in Settings → Agent defaults → Providers.');
+    })).toBe('Codex is disabled. Enable it in Settings → Agents.');
   });
 
   it.each(['disconnected', 'unknown'] as const)(
@@ -58,7 +58,7 @@ describe('provider action gate', () => {
     (status) => {
       expect(unavailableProviderMessage(['codex'], {
         providers: [{ provider: 'codex', status, enabled: true }],
-      })).toBe('Codex credentials are unavailable. Authorize it in Settings → Agent defaults → Providers.');
+      })).toBe('Codex credentials are unavailable. Authorize it in Settings → Agents.');
     },
   );
 
@@ -72,12 +72,12 @@ describe('provider action gate', () => {
   it('names Antigravity the way every other surface does', () => {
     expect(unavailableProviderMessage(['antigravity'], {
       providers: [{ provider: 'antigravity', status: 'connected', enabled: false }],
-    })).toBe('Antigravity is disabled. Enable it in Settings → Agent defaults → Providers.');
+    })).toBe('Antigravity is disabled. Enable it in Settings → Agents.');
   });
 
   it('reports unavailable credentials when the provider status row is missing', () => {
     expect(unavailableProviderMessage(['opencode'], { providers: [] }))
-      .toBe('OpenCode credentials are unavailable. Authorize it in Settings → Agent defaults → Providers.');
+      .toBe('OpenCode credentials are unavailable. Authorize it in Settings → Agents.');
   });
 
   it('uses an explicit override before the latest step backend', () => {

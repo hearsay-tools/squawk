@@ -450,7 +450,7 @@ describe('the agent defaults form', () => {
     expect(screen.queryByLabelText('Default model for pi')).toBeNull()
     expect(screen.getByLabelText('Default model for claude')).not.toBeNull()
     expect(document.querySelector('[data-slot="agents-model-setup"]')).toBeNull()
-    expect(group.textContent).toContain('Enable disabled runners in Provider connections below.')
+    expect(group.textContent).toContain('Enable disabled runners in Global Settings → Agents.')
 
     const links = group.querySelectorAll<HTMLAnchorElement>('[data-slot="agents-model-setup-link"]')
     expect(links).toHaveLength(1)

@@ -77,6 +77,12 @@ function serve(
   const api = installApiRoutes(
     [
       { method: 'GET', path: '/api/v1/providers/status', respond: req => options.providerStatus ? jsonResponse(options.providerStatus) : pendingResponse(req) },
+      {
+        method: 'PUT', path: /^\/api\/v1\/providers\/([^/]+)\/enabled$/,
+        respond: ({ body }, match) => jsonResponse({ providers: [
+          { provider: match![1], status: 'not-installed', enabled: (body as { enabled: boolean }).enabled },
+        ] }),
+      },
       { method: 'GET', path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse(state) },
       {
         method: 'DELETE',
@@ -210,6 +216,24 @@ const waitForRow = (id: string) =>
   })
 
 describe('the global Agents section', () => {
+  it('disables every enabled provider, including uninstalled agents, and can enable one again', async () => {
+    const providers = ['claude', 'codex', 'opencode'].map(provider => ({
+      provider, status: 'not-installed', enabled: provider !== 'claude',
+    }))
+    serve({ editable: true, profiles: [], profileCapableProviders: [], selections: {} }, { providerStatus: { providers } })
+    renderAccounts()
+    const codex = await screen.findByRole('switch', { name: 'Use Codex' })
+    const bulk = screen.getByRole('button', { name: 'Disable all providers' })
+    fireEvent.click(bulk)
+    const writes = () => requests.filter(req => req.method === 'PUT').map(req => req.url)
+    await waitFor(() => expect(writes()).toEqual(['/api/v1/providers/codex/enabled', '/api/v1/providers/opencode/enabled']))
+    expect(codex.getAttribute('aria-checked')).toBe('false')
+    expect(bulk.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(codex)
+    await waitFor(() => expect(writes()).toHaveLength(3))
+    await waitFor(() => expect(codex.getAttribute('aria-checked')).toBe('true'))
+  })
+
   it('shows a connected API-key account without a folder or Connect hint', async () => {
     serve({ editable: true, profiles: [profile({ id: 'default', provider: 'antigravity', isDefault: true,
       exists: false, looksValid: false, status: { provider: 'antigravity', status: 'connected', requiresAccountHome: false,

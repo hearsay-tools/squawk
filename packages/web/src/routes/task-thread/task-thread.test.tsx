@@ -173,7 +173,7 @@ describe('ThreadView', () => {
 
     expect(screen.getByRole('alert').textContent).toContain('This run needed Codex authorization')
     expect(screen.getByRole('link', { name: 'Open provider settings' }).getAttribute('href')).toBe(
-      '/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 

@@ -26,7 +26,7 @@ import { createRunner } from '../core/runner-registry.ts';
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
 const LOCKED_MESSAGE = 'agent models are locked — configure the model in the native coding-agent settings';
-const DISABLED_MESSAGE = 'Codex is disabled. Enable it in Settings → Agent defaults → Providers.';
+const DISABLED_MESSAGE = 'Codex is disabled. Enable it in Settings → Agents.';
 const CONFLICT_MESSAGE = 'request id payload conflict';
 const requestId = '6f1c1b5e-2a7d-4c8e-9f3b-1d2e3f4a5b6c';
 

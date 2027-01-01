@@ -1,3 +1,4 @@
+import { ProviderSwitch, useProviderEnablement } from './provider-enablement'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -87,6 +88,11 @@ function serve({
   )
 }
 
+function HostSwitches() {
+  const controls = useProviderEnablement()
+  return RUNNERS_RESPONSE.runners.map(entry => <ProviderSwitch key={entry.id} entry={entry} controls={controls} />)
+}
+
 function renderSettings(runnerData = RUNNERS_RESPONSE) {
   const client = seedRunners(createQueryClient(), runnerData)
   client.setDefaultOptions({
@@ -95,6 +101,7 @@ function renderSettings(runnerData = RUNNERS_RESPONSE) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
+        <HostSwitches />
         <ProviderSettings />
         <Toaster />
       </MemoryRouter>

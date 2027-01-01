@@ -133,7 +133,7 @@ describe('the start gate checks the account the task runs on', () => {
     const response = await start(setup(true));
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: 'Claude Code credentials are unavailable. Authorize it in Settings → Agent defaults → Providers.',
+      error: 'Claude Code credentials are unavailable. Authorize it in Settings → Agents.',
     });
     expect(startRun).not.toHaveBeenCalled();
   });
@@ -142,7 +142,7 @@ describe('the start gate checks the account the task runs on', () => {
     const response = await start(setup(false), 'work');
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agent defaults → Providers.',
+      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agents.',
     });
     expect(startRun).not.toHaveBeenCalled();
   });
@@ -194,7 +194,7 @@ describe('the start gate checks the account the task runs on', () => {
     const response = await plan(setup(false), 'work');
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agent defaults → Providers.',
+      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agents.',
     });
   });
 
@@ -231,7 +231,7 @@ describe('the start gate checks the account the task runs on', () => {
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: 'Claude Code is disabled. Enable it in Settings → Agent defaults → Providers.',
+      error: 'Claude Code is disabled. Enable it in Settings → Agents.',
     });
     expect(startRun).not.toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe('the start gate checks the account the task runs on', () => {
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agent defaults → Providers.',
+      error: 'Claude Code account "Work" is not signed in. Sign in in Settings → Agents.',
     });
     expect(startRun).not.toHaveBeenCalled();
   });

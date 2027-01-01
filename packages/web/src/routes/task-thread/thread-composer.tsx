@@ -1,7 +1,8 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Composer } from '@/components/composer/composer'
 import type { deriveAttention } from '@/lib/attention'
-import { Link } from '@/lib/project-router'
+import { HostLink } from '@/lib/project-router'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { RunAddress } from '@/api/run-address'
 import { useSendMessage } from '@/api/queries'
@@ -154,12 +155,12 @@ export function ThreadComposer(props: ThreadComposerProps) {
       disabledReason={delivery.disabledReason}
       footerEnd={
         providerBlocked && !continueAction.providerPending ? (
-          <Link
-            to="/settings/agent-defaults#providers"
+          <HostLink
+            to={GLOBAL_AGENTS_PATH}
             className="text-xs font-medium text-foreground underline underline-offset-4"
           >
             Configure providers
-          </Link>
+          </HostLink>
         ) : undefined
       }
       allowEmptySubmit={allowEmpty}

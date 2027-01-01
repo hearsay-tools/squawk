@@ -89,7 +89,7 @@ describe('ProviderBanner', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows the disabled message when credentials exist but every provider is disabled', () => {
+  it('warns when only a disabled provider has credentials', () => {
     renderBanner({
       status: {
         providers: [
@@ -100,7 +100,17 @@ describe('ProviderBanner', () => {
       },
     })
 
-    expect(screen.getByRole('status').textContent).toContain('No agent provider is enabled.')
+    expect(screen.getByRole('status').textContent).toContain('No agent provider credentials were found.')
+  })
+
+  it('links to host settings without a project', () => {
+    renderBanner({}, '/')
+    expect(screen.getByRole('link').getAttribute('href')).toBe('/settings/global/agents')
+  })
+
+  it('stays quiet when all providers are explicitly disabled', () => {
+    const providers = DEFINITIVE_MISSING.providers.map(row => ({ ...row, enabled: false }))
+    expect(renderBanner({ status: { providers } }).container.innerHTML).toBe('')
   })
 
   it('shows every runtime incident even while another provider is connected', () => {
@@ -166,7 +176,7 @@ describe('ProviderBanner', () => {
     })
 
     expect(screen.getByRole('link', { name: 'Open agent settings' }).getAttribute('href')).toBe(
-      '/p/cezar/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 
@@ -226,11 +236,11 @@ describe('ProviderBanner', () => {
     )
   })
 
-  it('links to the active project Settings → Agent defaults providers anchor', () => {
+  it('links to the global Agents page from a project', () => {
     renderBanner()
 
     expect(screen.getByRole('link', { name: 'Configure providers' }).getAttribute('href')).toBe(
-      '/p/cezar/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 

@@ -1,10 +1,11 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { AnchorIcon, BrainIcon, FileTextIcon, FolderInputIcon, GlobeIcon, LoaderCircleIcon, MessageSquareIcon, SquarePenIcon, SquareTerminalIcon } from 'lucide-react'
 import { BotIcon, CheckIcon, CopyIcon, ListTodoIcon, PaperclipIcon, SearchIcon, Trash2Icon, WrenchIcon } from '@/components/design-icons'
 import { memo, useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { ZoomableImage } from '@/components/zoomable-image'
-import { Link } from '@/lib/project-router'
+import { HostLink } from '@/lib/project-router'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useProjectScope } from '@/api/project-scope-context'
 import { resolveTaskApiUrl } from '@/api/client-core'
@@ -435,12 +436,12 @@ export function ProviderAuthRequiredCard({
           ? `Recheck the ${label} account “${incident.profileId}” in agent settings.`
           : `Review ${label} settings before retrying.`}
       </p>
-      <Link
-        to="/settings/agent-defaults#providers"
+      <HostLink
+        to={GLOBAL_AGENTS_PATH}
         className="mt-2 inline-flex text-xs font-medium text-foreground underline-offset-2 hover:underline"
       >
         Open provider settings
-      </Link>
+      </HostLink>
     </div>
   )
 }

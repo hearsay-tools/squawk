@@ -463,7 +463,7 @@ function DefaultAgentField({
       !providerStatus.isError &&
       providerStatusFor(providerStatus.data, defaultRunner)?.enabled === false ? (
         <p data-slot="agents-runner-disabled" className="text-[13px] text-muted-foreground">
-          This provider is disabled. Enable it above or choose another provider.
+          This provider is disabled. Enable it in Global Settings → Agents or choose another provider.
         </p>
       ) : null}
       {hasAccounts ? (
@@ -505,7 +505,7 @@ const SETUP_LINK_CLASS =
 /**
  * Why a runner's saved model selector is disabled, beside it: a runner that is not installed or not
  * signed in links to its card on Global → Agents, where it is set up; a disabled provider points
- * at the Provider connections below. Nothing while the status is loading or connected.
+ * to Global Settings → Agents. Nothing while the status is loading or connected.
  */
 function RunnerSetupNote({ runner, providerStatus }: {
   runner: Runner
@@ -516,7 +516,7 @@ function RunnerSetupNote({ runner, providerStatus }: {
   if (state === 'disabled') {
     return (
       <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground">
-        Disabled. Enable it in Provider connections below.
+        Disabled. Enable it in Global Settings → Agents.
       </p>
     )
   }
@@ -534,7 +534,7 @@ function RunnerSetupNote({ runner, providerStatus }: {
 /**
  * The runners that are not set up and have no saved model, in one row instead of one disabled
  * select each: their names and states, one link to Global → Agents (straight to the card when only
- * one runner needs setup there), and one pointer to Provider connections for disabled runners.
+ * one runner needs setup there), and one pointer to global settings for disabled runners.
  */
 function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: RunnerSetupState }[] }) {
   const needSetup = entries.filter((entry) => entry.state !== 'disabled')
@@ -556,7 +556,7 @@ function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: R
             Set up in Global → Agents
           </GlobalLink>
         ) : null}
-        {needSetup.length < entries.length ? <p>Enable disabled runners in Provider connections below.</p> : null}
+        {needSetup.length < entries.length ? <p>Enable disabled runners in Global Settings → Agents.</p> : null}
       </div>
     </div>
   )

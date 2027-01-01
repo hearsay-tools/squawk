@@ -1,3 +1,4 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { useDecisionMutation, useMutationErrorToast } from '@/lib/decision-write'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { runAddress, type RunAddress } from '@/api/run-address'
@@ -196,12 +197,12 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
         >
           <span>{continuation.reason}</span>
           {!continuation.providerPending ? (
-            <Link
-              to="/settings/agent-defaults#providers"
+            <HostLink
+              to={GLOBAL_AGENTS_PATH}
               className="font-medium text-foreground underline underline-offset-4"
             >
               Configure providers
-            </Link>
+            </HostLink>
           ) : null}
         </p>
       ) : null}

@@ -1065,7 +1065,7 @@ describe('provider authentication gate', () => {
     expect((runnerPill() as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {
+  it('disables Start and Plan and links to global provider settings when none connect', async () => {
     serve({ providerStatus: PROVIDERS_NONE })
     renderNewTask('/p/acme/new')
 
@@ -1076,7 +1076,7 @@ describe('provider authentication gate', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
     expect((screen.getByRole('button', { name: 'Plan task' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByRole('link', { name: 'Configure providers' }).getAttribute('href')).toBe(
-      '/p/acme/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 
@@ -1089,7 +1089,7 @@ describe('provider authentication gate', () => {
     )
     expect((screen.getByRole('button', { name: 'Start task' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByRole('link', { name: 'Configure providers' }).getAttribute('href')).toBe(
-      '/settings/agent-defaults#providers',
+      '/settings/global/agents',
     )
   })
 

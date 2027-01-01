@@ -1,8 +1,9 @@
+import { GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
 import { XIcon } from 'lucide-react'
 
 import type { ProviderStatusResponse } from '@open-mercato/cezar-api-client'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
-import { Link } from '@/lib/project-router'
+import { HostLink } from '@/lib/project-router'
 import {
   type ProviderAuthDismissals,
   type ProviderAuthIncident,
@@ -41,6 +42,8 @@ export function ProviderBanner({
     return null
   }
 
+  if (normalized.providers.length > 0 && normalized.providers.every(row => !row.enabled)) return null
+
   const incidents = visibleProviderAuthIncidents(normalized, dismissals, runners)
   if (incidents.length > 0) {
     return (
@@ -54,12 +57,12 @@ export function ProviderBanner({
           Default account authentication failed during a task:{' '}
           {incidents.map(({ label }) => label).join(', ')}.
         </span>
-        <Link
-          to="/settings/agent-defaults#providers"
+        <HostLink
+          to={GLOBAL_AGENTS_PATH}
           className="ml-auto shrink-0 font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Open agent settings
-        </Link>
+        </HostLink>
         <button
           type="button"
           aria-label="Dismiss provider authentication alert"
@@ -77,15 +80,10 @@ export function ProviderBanner({
     (row) => row.enabled && runnerSignedIn(row, accounts),
   )
   if (usable) return null
-  const credentialsExist = normalized.providers.some(
-    (row) => runnerSignedIn(row, accounts),
-  )
-  const uncertain = normalized.providers.some((row) => row.status === 'unknown')
-  const message = credentialsExist
-    ? 'No agent provider is enabled.'
-    : uncertain
-      ? 'No connected provider could be verified.'
-      : 'No agent provider credentials were found.'
+  const uncertain = normalized.providers.some((row) => row.enabled && row.status === 'unknown')
+  const message = uncertain
+    ? 'No connected provider could be verified.'
+    : 'No agent provider credentials were found.'
 
   return (
     <div
@@ -95,12 +93,12 @@ export function ProviderBanner({
     >
       <StatusDot tone={uncertain ? 'danger' : 'pending'} />
       <span>{message}</span>
-      <Link
-        to="/settings/agent-defaults#providers"
+      <HostLink
+        to={GLOBAL_AGENTS_PATH}
         className="ml-auto shrink-0 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         Configure providers
-      </Link>
+      </HostLink>
     </div>
   )
 }

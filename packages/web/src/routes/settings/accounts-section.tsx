@@ -1,3 +1,4 @@
+import { ProviderSwitch, useProviderEnablement } from './provider-enablement'
 import { RunnerIcon } from '@/components/runner-icon'
 import { OptionSelect, type SelectOption } from '@/components/option-select'
 import { IdCardIcon } from 'lucide-react'
@@ -154,7 +155,8 @@ function useScrollToCard() {
 
 function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: RunnersResponse }) {
   const health = useHealth()
-  const providers = useProviderStatus()
+  const controls = useProviderEnablement()
+  const providers = controls.status
   const accounts = data.profiles.map(account => {
     const current = account.isDefault ? providerStatusFor(providers.data, account.provider) : undefined
     return current?.authFailureId ? { ...account, status: current } : account
@@ -170,7 +172,13 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
       data-slot="accounts-section"
       className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6 md:pb-6"
     >
-      <AgentsReadiness runners={runners} accounts={accounts} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <AgentsReadiness runners={runners} accounts={accounts} />
+        <Button type="button" size="sm" variant="outline" disabled={!controls.canDisable} onClick={controls.disableAll}>
+          Disable all providers
+        </Button>
+      </div>
+      {providers.isError ? <p role="alert">Provider settings could not be loaded. <button type="button" className="underline" onClick={() => void providers.refetch()}>Retry</button></p> : null}
       <RemoteSettingsNotice risk="Agent accounts run each CLI with the configured host folder" />
       {data.editable ? null : (
         <p data-slot="accounts-hosted" className="text-[13px] text-muted-foreground">
@@ -187,6 +195,7 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
           <AgentCard
             key={entry.id}
             entry={entry}
+            enablement={<ProviderSwitch entry={entry} controls={controls} />}
             // `checks` is read defensively: health is also patched in place from the WS topic and
             // seeded by route gates, so a partially-populated cache entry is a real state — and
             // "Checking…" is the honest thing to show for it.
@@ -275,6 +284,7 @@ function runnerReadiness(states: readonly (Readiness | undefined)[]): Readiness 
  *  setup, and how many are not set up yet. An account the listing served without a status reads the
  *  same cached per-account query its row asks, so the strip and the rows agree. */
 function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; accounts: readonly AgentProfile[] }) {
+  const providers = useProviderStatus()
   const missing = accounts.filter((account) => account.status === undefined)
   const probes = useQueries({
     queries: missing.map((account) => {
@@ -289,8 +299,12 @@ function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; acco
   })
   // Keyed by route id: every discovered account is `default`, so the id alone would mix providers.
   const probed = new Map(missing.map((account, index) => [agentAccountRouteId(account), probes[index]?.data?.status]))
-  const counts = { ready: 0, setup: 0, off: 0, checking: 0 }
+  const counts = { ready: 0, setup: 0, off: 0, checking: 0, disabled: 0 }
   for (const entry of runners.runners) {
+    if (providerStatusFor(providers.data, entry.id)?.enabled === false) {
+      counts.disabled += 1
+      continue
+    }
     const states = accounts
       .filter((account) => account.provider === entry.id)
       .map((account) => accountReadiness(account, runners, account.status ?? probed.get(agentAccountRouteId(account))))
@@ -302,6 +316,7 @@ function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; acco
       : null,
     counts.setup > 0 ? <>{counts.ready === 0 ? <StatusDot tone="pending" /> : null}{counts.setup} needs setup</> : null,
     `${counts.off} not set up`,
+    counts.disabled > 0 ? `${counts.disabled} disabled` : null,
     counts.checking > 0 ? `${counts.checking} checking` : null,
   ]
   return (
@@ -389,6 +404,7 @@ function AgentHead({ titleId, title, summary, actions }: {
  *  line carries its own login state, folder readiness and actions, so "signed in" never reads as
  *  "the folder is ready" and Recheck never reads as a check of the whole CLI. */
 function AgentCard({
+  enablement,
   entry,
   check,
   settingsAdmin,
@@ -400,6 +416,7 @@ function AgentCard({
   onRemove,
 }: {
   entry: RunnerEntry
+  enablement: ReactNode
   /** The `/api/v1/health` probe for this CLI — the ONE place a version can honestly come from. */
   check: BackendCheck | undefined
   settingsAdmin: boolean
@@ -442,7 +459,7 @@ function AgentCard({
       data-provider={provider}
       className="settings-agent-card flex flex-col rounded-lg border border-border bg-card"
     >
-      <AgentHead titleId={titleId} title={<><RunnerIcon logo={entry.logo} />{title}</>} summary={facts} actions={addButton} />
+      <AgentHead titleId={titleId} title={<><RunnerIcon logo={entry.logo} />{title}</>} summary={facts} actions={<>{enablement}{addButton}</>} />
       {managed ? <ManagedCli runner={provider} /> : null}
       {accounts.length > 0 ? (
         <ul className="settings-agent-accounts">
