@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
 import { PlusIcon } from '@/components/design-icons'
 import { BoardPage, PageShellEmptyState, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
-import { scopeTo } from '@/lib/project-router'
+import { Link, scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
+import { openFlight } from './open-flight'
 import { FlightLock } from './flight-lock'
 import { FlightList } from './flight-list'
 import { usePageWidth } from '@/lib/use-page-width'
@@ -28,6 +29,7 @@ interface FlightPageProps {
   data: ReturnType<typeof useFlightData>
   all: readonly Flight[]
   visible: readonly Flight[]
+  lastKnown?: readonly Flight[]
   /** The tasks that need the user, after search and filters. Only the scope shows them. */
   needsYou: readonly Flight[]
   unreadIds?: readonly string[] | undefined
@@ -88,18 +90,24 @@ function projectKnown(props: FlightPageProps, id: string) {
   return !project || (project.loaded && !project.unavailable)
 }
 
+function groupMemberKnown(props: FlightPageProps, key: string) {
+  const [first, second, third] = key.split('/')
+  if (!third) return projectKnown(props, first!)
+  const host = props.data.hosts?.hosts.find(item => item.id === first)
+  return Boolean(host && !host.stale && !host.truncated.includes(second!))
+}
+
 export function FlightPage(props: FlightPageProps) {
   const { projectId, name, data, all, group, unread } = props
   const page = usePageWidth()
   const wide = page.width >= 1100
   const grouped = group.members.size > 0
-  const visible = props.visible.filter(row => !grouped || (!row.global?.hostId && group.members.has(row.key)))
-  const local = all.filter(row => !row.global?.hostId)
+  const visible = props.visible.filter(row => !grouped || group.members.has(row.key))
   const incomplete = waitingForPage(props) || props.unread.length > 0
   // The two streams can arrive in either order. A single unmatched summary is not a read failure.
   const notice = flightNotice(data, unread.length > 0)
   // An unread project does not remove known workers from the other projects.
-  useWorkspaceCount(projectId === null && data.hasMembership && !props.pending && !props.failed ? local.length : undefined)
+  useWorkspaceCount(projectId === null && data.hasMembership && !props.pending && !props.failed ? all.length : undefined)
   const header = useStationPageHeading({
     station: 'working', scope: name, loadFailed: incomplete,
   })
@@ -122,25 +130,30 @@ function GroupChip({ group, count }: { group: FlightPageProps['group']; count: n
   </Button>
 }
 
+function listEmptyKnown(props: FlightPageProps) {
+  const incomplete = waitingForPage(props) || props.unread.length > 0
+  return !props.data.offline && !props.otherResults && (!incomplete || (props.filtered && props.all.length > 0))
+}
+
 function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible: Flight[]; wide: boolean }) {
   const { all, group, data } = props
   const grouped = group.members.size > 0
-  const incomplete = waitingForPage(props) || props.unread.length > 0
   const { activity, snapshot } = data
   const now = useServerNow(snapshot?.generatedAt, activity.dataUpdatedAt, [...all, ...props.needsYou])
   const keys = new Set(visible.map(row => row.key))
   const ordered = flightRows(all, now)
   const rows = ordered.filter(row => keys.has(row.key))
   const selection = useFlightSelection(ordered, rows, wide)
-  const groupReady = [...group.members].every(key => projectKnown(props, key.slice(0, key.lastIndexOf('/'))))
-  const count = grouped && groupReady ? all.filter(row => !row.global?.hostId && group.members.has(row.key)).length : undefined
-  const showEmpty = grouped ? groupReady : !data.offline && !props.otherResults && (!incomplete || (props.filtered && all.length > 0))
+  const listed = grouped || !props.lastKnown ? rows : [...rows, ...flightRows(props.lastKnown, now)]
+  const groupReady = [...group.members].every(key => groupMemberKnown(props, key))
+  const count = grouped && groupReady ? all.filter(row => group.members.has(row.key)).length : undefined
+  const showEmpty = grouped ? groupReady : listEmptyKnown(props)
   return <>
     {grouped && <GroupChip group={group} count={count} />}
     <div className={wide ? 'flex min-h-0 flex-1 gap-6' : 'flex items-start gap-6'}>
       <div ref={selection.list} tabIndex={-1} onKeyDown={selection.onKeyDown} className={`min-w-0 flex-1 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring ${wide ? 'overflow-y-auto' : ''}`}>
-        {rows.length > 0 && <FlightList selection={selection} rows={rows} total={all.length} />}
-        {!rows.length && showEmpty &&
+        {listed.length > 0 && <FlightList selection={selection} rows={listed} total={all.length} />}
+        {!listed.length && showEmpty &&
           <Empty {...props} filtered={grouped || props.filtered} />}
         {!grouped && props.extra}
       </div>
@@ -158,8 +171,8 @@ function FlightSide({ props, rows, now, selection }: {
   if (selection.pin) return <aside className="flight-side" aria-label="Lock">
     <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
   </aside>
-  if (!dial) return null
   const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
+  if (!dial && !(props.data.summaryDial && (rows.length || needsYou.length))) return null
   const layout = flightLayout(rows, needsYou.map(row => flightRow(row, now)), now, 400)
   const plotted = layout.marks.flatMap(mark => mark.members)
   const others = plotted.filter(task => !task.needsYou)
@@ -167,7 +180,9 @@ function FlightSide({ props, rows, now, selection }: {
   function activate(keys: string[]) {
     // A mark that needs the user names that task first. It can be absent from the list, so open it.
     const decision = needsYou.find(row => row.key === keys[0])
-    if (decision) void navigate(scopeTo(decision.projectId, `/tasks/${encodeURIComponent(decision.run.id)}`))
+    const remote = keys.length === 1 && rows.find(row => row.global?.hostId && row.key === keys[0])
+    if (decision) openFlight(decision, navigate)
+    else if (remote) openFlight(remote, navigate)
     else if (keys.length > 1) group.show(keys)
     else selection.activate(keys)
   }

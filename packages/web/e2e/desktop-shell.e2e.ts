@@ -373,7 +373,7 @@ describe('the project switch and Tower', () => {
     })()`)
     expect(facts.tower).toBe(`3· ${facts.rowAge}`)
     expect(facts.row).toContain('3 tasks need you')
-    expect(browser.evaluate(`[...document.querySelectorAll('${SWITCH_PANEL} [data-slot="switch-all-projects"] a')].map((link) => link.getAttribute('href'))`)).toEqual(['/finished', '/h/night-owl/finished'])
+    expect(browser.evaluate(`[...document.querySelectorAll('${SWITCH_PANEL} [data-slot="switch-all-projects"] a')].map((link) => link.getAttribute('href'))`)).toEqual(['/finished?scope=local', '/h/night-owl/finished'])
     expect(facts.far).toContain('night-harvest')
     expect(facts.far).toContain('counts unknown')
     expect(facts.chip).toBe('1 task in other projects needs you, 1 failed result unread in other projects')

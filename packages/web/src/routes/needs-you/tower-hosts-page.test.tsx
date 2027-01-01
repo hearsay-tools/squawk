@@ -2,7 +2,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import type { HostRunIndexEntry, HostRunsIndexState, HostState } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { mainQueryKeys } from '@/api/hosts'
@@ -19,6 +19,7 @@ import {
   makeHostsRunsIndexResponse, makeProject, makeProjectsResponse,
 } from '@/test/multi-host.testkit'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { project, run, snapshot } from '../working/activity.testkit'
 import { WorkspaceNeedsYouRoute } from './page'
 
 const at = (hour: number) => `2026-12-31T${String(hour).padStart(2, '0')}:00:00.000Z`
@@ -103,9 +104,24 @@ it('lists the decisions of all connected hosts, names the host of each, and coun
     expect(found).toHaveLength(3)
     return found
   })
-  expect(all[0]).toMatch(/^All projects3 tasks need you · All connected hosts/)
+  expect(document.querySelector('[data-slot="switch-all-hosts"]')?.textContent).toMatch(/^All hosts3 tasks need you/)
+  expect(all[0]).toMatch(/^All projects1 task needs you/)
   expect(all.slice(1)).toEqual([expect.stringMatching(/^All projects on build-box1 task needs you/), expect.stringMatching(/^All projects on lab1 task needs you/)])
   expect(document.querySelector('[data-slot="elsewhere-chip"]')).toBeNull()
+})
+
+it('limits Tower and its counts to this server after switching from a loaded combined index', async () => {
+  mount({ hosts: { lab: {} }, runs: [LAB] })
+  await waitFor(() => expect(heading()).toBe('2 decisions need you'))
+  expect(screen.getByText('Tower · All hosts')).toBeTruthy()
+  fireEvent.click(document.querySelector('[data-slot="project-switch-button"]')!)
+  fireEvent.click(document.querySelector('[data-slot="switch-all-projects"][data-host-id="local"] a')!)
+  await waitFor(() => expect(heading()).toBe('1 decision needs you'))
+  expect(listed()).toEqual([['Here', null]])
+  expect(barCount()).toMatch(/^Tower1/)
+  expect(document.querySelector('[data-station="working"]')?.getAttribute('href')).toBe('/working?scope=local')
+  expect(document.querySelector('[data-slot="elsewhere-chip"]')).toBeNull()
+  expect(screen.getByText('Tower · All projects')).toBeTruthy()
 })
 
 it('has the same list and count on a phone', async () => {
@@ -155,7 +171,7 @@ it('says that nothing needs the user only after every connected host answered; a
   await page.become({ lab: {}, attic: { ...away('paused'), loaded: false } }, [])
   expect([heading(), notes()]).toEqual(['No action needed', 'Tasks of attic are not counted: paused.'])
   expect(screen.getByRole('region', { name: 'No remaining decisions' })).toBeTruthy()
-  expect(document.querySelector('[data-slot="tower-side-scope"]')?.textContent).toBe('This server only')
+  expect(document.querySelector('[data-slot="tower-side-scope"]')).toBeNull()
 
   await page.become({}, [])
   expect([heading(), notes(), document.querySelector('[data-slot="tower-side-scope"]')]).toEqual(['No action needed', undefined, null])
@@ -263,4 +279,27 @@ it('asks for nothing of other hosts without a saved one, and never under a host'
   await waitFor(() => expect(heading()).toBe('1 decision needs you'))
   expect(listed()).toEqual([['Here', null]])
   expect(routes.requests.filter(({ url }) => url.includes('/hosts/runs-index'))).toEqual([])
+})
+
+it('plots identical task ids with no local projects, and removes stale marks and counts', async () => {
+  const wide = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
+  onTestFinished(() => wide.mockRestore())
+  const runs = [makeHostRunEntry('lab', 'acme', 't', { title: 'Packaging' }), makeHostRunEntry('build-box', 'acme', 't', { title: 'Pending', status: RUN_STATUS.queued })]
+  const page = mount({ local: [], hosts: { lab: {}, 'build-box': {} }, runs, first: [
+    { method: 'GET', path: '/api/v1/projects', respond: () => jsonResponse(makeProjectsResponse([])) },
+    { method: 'GET', path: '/api/v1/health', respond: () => jsonResponse(makeHealthResponse(null)) },
+    { method: 'GET', path: '/api/v1/hosts/lab/api/v1/workspace/activity', respond: () => jsonResponse(snapshot(project({ projectId: 'acme', tasks: [run({ runId: 't', stage: 'verify' })] }))) },
+    { method: 'GET', path: '/api/v1/hosts/build-box/api/v1/workspace/activity', respond: () => jsonResponse({}, 503) },
+  ] })
+  const dial = await screen.findByRole('group', { name: 'Tasks in flight' })
+  const marks = within(dial)
+  const plotted = () => document.querySelector('[data-slot="tower-scope-legend"] dl')?.textContent
+  await marks.findByRole('button', { name: /Packaging · lab · Verify · Running/ })
+  const pending = marks.getByRole('button', { name: /Pending · build-box · No stage · Holding/ })
+  fireEvent.mouseEnter(pending)
+  expect(marks.getByRole('tooltip').textContent).toContain('build-box')
+  expect(plotted()).toBe('Running1Holding1')
+  await page.become({ lab: {}, 'build-box': { stale: true } })
+  expect(plotted()).toBe('Running1Holding0')
+  expect(marks.queryByRole('button', { name: /build-box/ })).toBeNull()
 })

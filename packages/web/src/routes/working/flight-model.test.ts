@@ -83,6 +83,23 @@ describe('In flight order', () => {
     }
   })
 
+  it('isolates queue positions and compares output ages across hosts with different clocks', () => {
+    const queued = { status: RUN_STATUS.queued, createdAt: iso(-100) }
+    const local = toGlobalTasks([summary('root', -500), summary('next', -100, queued)].map(row => ({ ...row, projectId: 'p' })), [])
+    const lab = local.map(row => ({ ...row, hostId: 'lab' }))
+    const next = run({ runId: 'next', status: RUN_STATUS.queued })
+    const here = project({ projectId: 'p', tasks: [task('root', -60_000), next] })
+    const offset = 3_600_000
+    const there = project({ projectId: 'p', tasks: [next, {
+      ...task('root', offset - 120_000), workers: [worker({ ...queued, createdAt: iso(-200) })],
+    }] })
+    const remote = new Map([['lab', { projects: [there], offset }]])
+    const rows = flightRows(workspaceFlights([...local, ...lab], [here], { remote }), NOW)
+    expect(rows.map(row => [row.key, row.age || row.line])).toEqual([
+      ['lab/p/root', '2m'], ['p/root', '1m'], ['lab/p/next', 'Queued · #2'], ['p/next', 'Queued · #1'],
+    ])
+  })
+
   it('never promotes stale activity, missing summaries or decisions; only a real open worker counts in the index', () => {
     const completed = summary('root', -100, { status: RUN_STATUS.done })
     const index = toGlobalTasks([completed, summary('ask', -100, { status: RUN_STATUS.waiting }), summary('live', -100)]

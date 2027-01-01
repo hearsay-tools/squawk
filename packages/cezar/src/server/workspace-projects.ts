@@ -76,7 +76,8 @@ function classifyProjectBuildFailure(error: unknown) {
 
 /** Workspace identity and lookup rules shared by HTTP, live feeds, upgrades and registry edits. */
 export function createWorkspaceProjects(options: { bootRoot?: string | undefined; bootProjectId?: string | undefined; home: Home; workspaceEvents?: Pick<WorkspaceEventBus, 'emit'> | undefined }) {
-  const { bootRoot, bootProjectId, home, workspaceEvents } = options;
+  const { bootProjectId, home, workspaceEvents } = options;
+  let bootRoot = options.bootRoot;
   // ---- workspace boot-project identity (multi-project spec) ----------------
   // The boot flow (`initWorkspace` in src/index.ts) registers the boot repo
   // and plumbs its registry id in via `deps.bootProjectId`. Legacy callers and
@@ -88,18 +89,19 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
   // `resolveBootProject()` returns `null`.
   let bootProjectCache = bootRoot === undefined ? undefined : bootProjectId;
   const resolveBootProject = async (projects?: readonly Pick<WorkspaceProject, 'id' | 'root'>[]): Promise<string | null> => {
-    if (bootRoot === undefined) return null;
+    const root = bootRoot;
+    if (root === undefined) return null;
     if (bootProjectCache) return bootProjectCache;
     let registry = projects ?? [];
     try {
       registry = projects ?? (await loadWorkspaceConfig(home.workspaceConfig)).projects;
-      const real = await realpath(bootRoot).catch(() => bootRoot);
-      const match = registry.find((p) => p.root === real || p.root === bootRoot);
+      const real = await realpath(root).catch(() => root);
+      const match = registry.find((p) => p.root === real || p.root === root);
       if (match) bootProjectCache = match.id;
     } catch {
       // unreadable workspace — fall through to the slug fallback below
     }
-    return bootProjectCache ?? allocateProjectSlug(bootRoot, registry.map((project) => project.id));
+    return bootRoot === undefined ? null : bootProjectCache ?? allocateProjectSlug(root, registry.map((project) => project.id));
   };
   const canonicalProjectId = async (raw: string): Promise<string | null> => raw === 'default' ? await resolveBootProject() : raw;
   const validProjectId = (raw: string): boolean => projectIdSchema.safeParse(raw).success;
@@ -108,7 +110,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     removal = false,
   ): Promise<{ id: string; bootId?: string | null } | { error: string; code?: NoBootProjectErrorCode }> => {
     if (!validProjectId(raw)) return { error: `unknown project: ${raw}` };
-    // Removal also needs boot identity for its refusal; resolve it once, after validation.
+    // Removal also needs boot identity to detach the right context; resolve it once, after validation.
     if (removal) {
       const bootId = await resolveBootProject();
       if (raw === 'default') {
@@ -136,7 +138,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
    */
   const projectRoot = async (raw: string): Promise<string | null> => {
     if (!validProjectId(raw)) return null;
-    if (bootRoot !== undefined && (raw === 'default' || raw === await resolveBootProject())) return bootRoot;
+    if (bootRoot !== undefined && (raw === 'default' || raw === await resolveBootProject())) return bootRoot ?? null;
     return (await resolveRegistryEntry(raw))?.root ?? null;
   };
   // A reader was answered before `git` was: tell the cockpits to read the project again. One
@@ -153,6 +155,13 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
   const bindContexts = (boot: ProjectContext | undefined, contexts: Pick<ProjectContexts, 'context'> & Partial<Pick<ProjectContexts, 'peek'>>): void => {
     boundBoot = boot;
     boundContexts = contexts;
+  };
+  // Removal is final for this process. Adding a folder later creates an ordinary scoped project,
+  // never a new target for unscoped writes or the `default` alias.
+  const detachBoot = (): void => {
+    bootRoot = undefined;
+    boundBoot = undefined;
+    bootProjectCache = undefined;
   };
   const resolveProject = async (raw: string | undefined, cachedOnly = false): Promise<ProjectContext> => {
     if (raw === undefined) {
@@ -210,7 +219,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     if (failure.kind === 'missing-root') return { error: `project folder not found: ${failure.error.projectId}`, status: 409 };
     return { error: failure.error.message, status: failure.kind === 'unknown-project' ? 404 : 409 };
   };
-  return { resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home, detailsArrived), probeProject: (root: string) => probeProjectStatus(root, detailsArrived), registryEntry, resolveRegistryEntry, projectRoot, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
+  return { get boot() { return boundBoot; }, detachBoot, resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home, detailsArrived), probeProject: (root: string) => probeProjectStatus(root, detailsArrived), registryEntry, resolveRegistryEntry, projectRoot, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
 }
 
 export type WorkspaceProjects = ReturnType<typeof createWorkspaceProjects>;

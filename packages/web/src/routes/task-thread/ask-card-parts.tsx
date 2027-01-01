@@ -648,7 +648,7 @@ export function SingleAskFooterControls({
   onToggleComment: () => void
   onSend: () => void
   stopControl?: ReactNode | undefined
-  /** Phone pinned card (hearsay-tools/squawk#4584, hearsay-tools/squawk#4855): full-width hint above one button row. */
+  /** Phone pinned card (hearsay-tools/squawk#4584, hearsay-tools/squawk#4855): let the hint share a row with a lone comment button. */
   compact?: boolean | undefined
 }) {
   const label = sendLabel ?? (resuming ? 'Send answer & reopen' : 'Send answer')
@@ -657,7 +657,7 @@ export function SingleAskFooterControls({
   return (
     <div className={cn('flex flex-wrap items-center gap-x-2', compact ? 'gap-y-1' : 'gap-y-2')}>
       {compact ? (
-        <AskFooterHint resuming={resuming} oneTap={oneTap} compact className="basis-full" />
+        <AskFooterHint resuming={resuming} oneTap={oneTap} compact className="flex-1 has-[~div:not(:empty)]:basis-full" />
       ) : null}
 
       {allowComment ? (
@@ -678,7 +678,7 @@ export function SingleAskFooterControls({
         <AskFooterHint resuming={resuming} oneTap={oneTap} compact={false} />
       )}
 
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {stopControl}
         {showSend ? (
           <Button

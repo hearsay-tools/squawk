@@ -27,7 +27,7 @@ export function StationLink({ station, hint, current, children }: {
             data-station={id}
             aria-current={current ? 'page' : undefined}
             className={cn(
-              'relative flex items-center gap-2 px-3 text-[13px] font-semibold whitespace-nowrap text-muted-foreground group-data-[drop~=search]/bar:gap-1.5 group-data-[drop~=search]/bar:px-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-hover:text-foreground',
+              'relative flex items-center gap-2 px-3 text-[13px] font-semibold whitespace-nowrap text-muted-foreground group-data-[drop~=search]/bar:gap-1 group-data-[drop~=search]/bar:px-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-hover:text-foreground',
               'aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-foreground',
             )}
           >

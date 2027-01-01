@@ -19,6 +19,7 @@ import {
 import { isProjectListUnavailable, useHealth, useProjects } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
 import { rememberedPageAvailability, useCockpitScreens, useSettingsSections, useNavigationItems } from './lib/capabilities'
+import { useRootHostsDirectory } from './api/hosts'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
@@ -313,6 +314,7 @@ function restoreBareRoot(
 
 /** Restore this browser's saved page only on the exact bare root. */
 function RootLanding() {
+  const { hasHosts } = useRootHostsDirectory(isHostPrefixed())
   const location = useLocation()
   const health = useHealth()
   const navigation = useNavigationItems()
@@ -330,7 +332,7 @@ function RootLanding() {
 
   if (boot === null && projects.data === undefined && !projects.isError) return <ScopeResolving />
   const target = boot ?? firstUsableRegisteredProject(projects)
-  if (target === null) return <NoProjectsRoute />
+  if (target === null) return hasHosts ? <Redirect to="/needs-you" replace /> : <NoProjectsRoute />
   return <Redirect to={`/p/${encodeURIComponent(target)}/${location.search}${location.hash}`} replace />
 }
 

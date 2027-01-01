@@ -162,6 +162,7 @@ function serve(answers: Answers = {}) {
           const answer = answers.del ?? { status: 200, payload: { removed: true, id } }
           if (answer.status === 200) {
             registry.projects = registry.projects.filter((p) => p.id !== id)
+            if (registry.bootProject === id) registry.bootProject = null
           }
           return jsonResponse(answer.payload, answer.status)
         },
@@ -709,19 +710,20 @@ describe('Global settings → Projects', () => {
     })
   })
 
-  it('disables Remove for the project cezar is serving', async () => {
+  it('removes the startup project after confirmation and clears the boot identity', async () => {
     serve()
-    renderProjects()
+    const client = renderProjects()
     await waitFor(() => expect(rows()).toHaveLength(3))
-    // The server refuses it too (it re-registers at every start); disabling explains it first.
-    expect(removeButton('cezar')?.disabled).toBe(true)
-    // Disabled keeps more ink than the default half opacity, so it stays legible on dark cards.
-    expect(removeButton('cezar')?.className).toContain('disabled:opacity-70')
-    expect(removeButton('cezar')?.className).not.toContain('disabled:opacity-50')
-    expect(removeButton('cezar')?.title).toContain('re-registers')
-    // The reason is also on the card, so the disabled button does not read as a broken one.
-    expect(row('cezar')?.querySelector('[data-slot="project-remove-boot"]')?.textContent).toContain('re-registers')
-    expect(row('shop-backend')?.querySelector('[data-slot="project-remove-boot"]')).toBeNull()
+    fireEvent.click(removeButton('cezar')!)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('Restarting Squawk in this folder won’t add it back')
+    expect(deletes()).toEqual([])
+    fireEvent.click(confirmButton()!)
+    await waitFor(() => expect(row('cezar')).toBeNull())
+    expect(deletes().map(r => r.url)).toEqual(['/api/v1/projects/cezar'])
+    expect(client.getQueryData(workspaceQueryKeys.projects)).toMatchObject({ bootProject: null })
+    expect(client.getQueryData(queryKeys.health)).toMatchObject({ bootProject: null })
+    expect(rows()).toHaveLength(2)
   })
 
   // hearsay-tools/squawk#4936: Add project sits in the Registered projects title bar, above the list.

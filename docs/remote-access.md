@@ -67,9 +67,16 @@ Without a known Git remote, each project has its own row. If one host has two ch
 the same repository, all its checkouts on all hosts have separate rows. A missing folder
 does not count.
 
-Choosing another host opens its **New task** page with your draft text. If you attached
-files or chose a skill or workflow, Squawk asks before you leave. Attach the files and make
-those choices again on the other host. If the browser cannot save your text, you stay here.
+Choosing a host keeps the form, text and attachments on this page. The agent choices
+reload from the selected checkout. Review the host on **Start** before you send the task.
+If that host goes offline, Squawk does not switch to another. After starting a remote task,
+use **Open task** in the notice to go to it.
+
+The main server needs neither a local agent nor a project. In **Settings → Projects**, remove
+the startup project once it has no live tasks or writes. Its files and task history stay on disk.
+Restarting in that folder, even with `--repo`, does not register it again. **Add project** or
+`hsq projects add` restores its original id. Adding a project does not redirect the running
+server's default project address to it.
 
 ```bash
 hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]
@@ -87,7 +94,12 @@ starts it. The update refuses a host with a newer version, also with `--now`: up
 instead. To run this server's older version on such a host on purpose, run `hsq host stop <id>` and
 then `hsq host start <id>`. An older version may not open the tasks of a newer one.
 
-**Tower** on **All projects** lists the decisions of every connected host in one list, and you answer
+**All hosts** combines this server and the hosts it connects to directly. A server with no
+projects has no separate section in the picker. **All projects** shows just one server.
+The radars on **Tower** and **In flight** include running and held tasks in the selected scope.
+A task without a known stage appears on the dashed outer ring.
+
+**Tower** on **All hosts** lists the decisions of every connected host in one list, and you answer
 them there. A tag names the host of each. While a host is not connected, its last known decisions
 stand last, take no answer and are not counted.
 

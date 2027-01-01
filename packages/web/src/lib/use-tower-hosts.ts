@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
+import { useLocation } from 'react-router'
 
 import { useHostsRunsIndex, useRootHostsDirectory } from '@/api/hosts'
-import { isHostPrefixed } from '@/lib/host-context'
+import { isHostPrefixed, localWorkspace } from '@/lib/host-context'
 import { stableTowerHosts, type TowerHost } from '@/lib/tower-hosts'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 
@@ -17,7 +18,8 @@ export interface TowerHosts {
 
 /** The saved hosts as Tower on All projects sees them, from the two reads that the shell has already. */
 export function useTowerHosts(): TowerHosts {
-  const ofHost = isHostPrefixed()
+  const { search } = useLocation()
+  const ofHost = isHostPrefixed() || localWorkspace(search)
   const { mainHostsProjects, savedHosts, hasHosts } = useRootHostsDirectory(ofHost)
   const select = useMemo(() => stableTowerHosts(savedHosts), [savedHosts])
   const index = useHostsRunsIndex(hasHosts, select)
@@ -29,7 +31,7 @@ export function useTowerHosts(): TowerHosts {
     pending: !ofHost && (awaitingFirstAnswer(mainHostsProjects) || (hasHosts && awaitingFirstAnswer(index))),
     failed: !ofHost && ((mainHostsProjects.isError && !mainHostsProjects.data) || indexFailed),
     refresh: () => {
-      if (mainHostsProjects.isError) void mainHostsProjects.refetch()
+      if (!ofHost && mainHostsProjects.isError) void mainHostsProjects.refetch()
       if (hasHosts) void index.refetch()
     },
   }

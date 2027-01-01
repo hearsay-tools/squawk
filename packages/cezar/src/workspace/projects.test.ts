@@ -17,6 +17,7 @@ import {
   probeProjectStatus,
   registerProject,
   removeProject,
+  removedFromWorkspace,
   shouldRegisterProject,
   toProjectListEntry,
 } from './projects.ts';
@@ -316,6 +317,23 @@ describe('workspace projects', () => {
       expect((await loadWorkspaceConfig(testHome().workspaceConfig)).projects).toEqual([]);
       expect(readdirSync(root).sort()).toEqual(before);
       expect(execFileSync('git', ['-C', root, 'log', '--oneline'], { encoding: 'utf8' })).toContain('init');
+    });
+
+    it('remembers the last removal through backup recovery and reserves its id until explicitly added', async () => {
+      const root = makeDir('original', 'demo');
+      const alias = join(repos, 'alias');
+      symlinkSync(root, alias, 'junction');
+      const home = testHome();
+      const entry = await registerProject(alias, 'local', home);
+      await removeProject(entry.id, home);
+      rmSync(home.workspaceConfig);
+      expect(await removedFromWorkspace(alias, home)).toBe(true);
+      expect(await listProjects(home)).toEqual([]);
+      const other = await registerProject(makeDir('new', 'demo'), 'local', home);
+      expect(other.id).not.toBe(entry.id);
+      expect(await removedFromWorkspace(root, home)).toBe(true);
+      expect((await registerProject(root, 'local', home)).id).toBe(entry.id);
+      expect(await removedFromWorkspace(alias, home)).toBe(false);
     });
 
     it('returns false for an unknown id and keeps other entries', async () => {

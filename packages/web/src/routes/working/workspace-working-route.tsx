@@ -8,7 +8,8 @@ import { HostIndexStatusStrip, HostSearchMoreMatches, defaultNewTaskProject } fr
 import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import { flightGroup } from './flight-group'
-import { needsYouFlights } from './flight-model'
+import { flightHosts } from './flight-hosts'
+import { workspaceFlights } from './flight-model'
 import { FlightPage } from './flight-page'
 import { useFlightData } from './use-flight-data'
 
@@ -25,8 +26,10 @@ function unreadNames({ registry, index }: Workspace, { snapshot }: Data) {
   return Array.from(unread, id => names.get(id) ?? id)
 }
 
-function workspaceRows({ filters, indexRuns, registry, remote, taskFilters }: Workspace, data: Data) {
-  const tasks = toGlobalTasks(indexRuns, registry, remote.remoteInput)
+function workspaceRows({ filters, indexRuns, registry, taskFilters }: Workspace, data: Data) {
+  const indexed = toGlobalTasks(indexRuns, registry, data.hosts)
+  const tasks = indexed.filter(task => !task.hostStale)
+  const lastKnown = workspaceFlights(filterGlobalTasks(indexed.filter(task => task.hostStale), filters, 'active'))
   const all = data.workspace(tasks)
   const roots = all.map(row => row.global)
   const filtered = filterGlobalTasks(roots, filters, 'active')
@@ -34,16 +37,16 @@ function workspaceRows({ filters, indexRuns, registry, remote, taskFilters }: Wo
   const visible = all.filter(row => matches.has(row.global))
   const facet = tasksExcludingFacet(roots, filters, 'active', 'origin')
   const totals = originCounts(facet.map(task => task.run), 'active', taskFilters)
-  const local = filterGlobalTasks(tasks.filter(task => !task.hostId), filters, 'active')
-  const needsYou = needsYouFlights(local.map(({ run }) => ({ projectId: run.projectId, run })), data.snapshot?.projects)
-  return { all, visible, needsYou, roots, filtered, totals }
+  const needsYou = data.waiting(filterGlobalTasks(tasks, filters, 'active'))
+  return { all, visible, lastKnown, needsYou, roots, filtered, totals }
 }
 
 export function WorkspaceWorkingRoute() {
-  const data = useFlightData({ kind: 'workspace' })
   const workspace = useWorkspaceTasksBootstrap()
   const { health, index, projects, registry, remote, filters, taskFilters, originsKnown, commit, setFilters,
     toggle, clearFacet, narrowing, filterDetailsOpen, setFilterDetailsOpen, queryDraft, setQueryDraft } = workspace
+  const hosts = flightHosts(remote.hostsIndex.data, remote.savedHosts)
+  const data = useFlightData({ kind: 'workspace' }, hosts)
   const now = useNow(30_000)
   if (data.availability === 'unknown' && !health.isError) return <ActivityLoading route="global-working" />
 
@@ -59,11 +62,12 @@ export function WorkspaceWorkingRoute() {
     void projects.refetch()
     if (data.availability === 'available') void data.activity.refetch()
   }
-  const extra = remote.extraSearchHits.filter(hit => isWorkingRoot(hit.run))
+  const current = new Set(hosts?.hosts.filter(host => !host.stale).map(host => host.id))
+  const extra = remote.extraSearchHits.filter(hit => current.has(hit.run.hostId) && isWorkingRoot(hit.run))
   const origin = filters.origin ?? 'all'
   return (
-    <FlightPage group={group} projectId={null} name="All projects" newTaskProject={defaultNewTaskProject(projects.data)} data={data}
-      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} needsYou={rows.needsYou} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
+    <FlightPage group={group} projectId={null} name={workspace.scopeName} newTaskProject={defaultNewTaskProject(projects.data)} data={data}
+      unreadIds={index.data?.unread} truncated={index.data?.truncated} all={rows.all} visible={rows.visible} lastKnown={rows.lastKnown} needsYou={rows.needsYou} unread={unreadNames(workspace, data)} pending={index.isPending} failed={index.isError} retry={retry}
       filtered={hasActiveFilters(filters)} clear={clear} details={filterDetailsOpen}
       otherResults={extra.length > 0 || remote.hostStatusEntries.length > 0 || Boolean(remote.statusError)}
       extra={<HostSearchMoreMatches hits={extra} now={now} />}>

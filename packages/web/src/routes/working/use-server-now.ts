@@ -8,9 +8,9 @@ const MINUTE = 60_000
 /** Schedule the next change of any visible age. Under one minute this is also a sort boundary. */
 function nextTick(flights: readonly Flight[], now: number): number {
   let delay = MINUTE
-  for (const { live } of flights) {
+  for (const { live, offset = 0 } of flights) {
     if (!live?.lastOutputAt) continue
-    const elapsed = Math.max(0, now - Date.parse(live.lastOutputAt))
+    const elapsed = Math.max(0, now + offset - Date.parse(live.lastOutputAt))
     delay = Math.min(delay, MINUTE - elapsed % MINUTE)
   }
   return delay

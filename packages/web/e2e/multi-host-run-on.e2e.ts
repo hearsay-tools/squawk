@@ -17,6 +17,7 @@ let mainServer: ChildProcess
 let remoteServer: ChildProcess
 let mainOrigin: string
 let remoteOrigin: string
+let mainRepo: string
 let mainProjectId: string
 let remoteProjectId: string
 let reportsId: string
@@ -31,8 +32,8 @@ function addOriginRemote(dir: string, url: string): void {
   execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', url], { env })
 }
 
-async function registerProject(dir: string) {
-  const registerRemote = await fetch(`${remoteOrigin}/api/v1/projects`, {
+async function registerProject(dir: string, origin = remoteOrigin) {
+  const registerRemote = await fetch(`${origin}/api/v1/projects`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ root: dir }),
@@ -44,7 +45,8 @@ async function registerProject(dir: string) {
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-multi-host-run-on-e2e-'))
-  const mainRepo = join(root, 'main-repo')
+  const mainEnv = fixtureServeEnv(root, { HSQ_AUTONAME: '0' })
+  mainRepo = join(mainEnv.HOME!, 'projects', 'main-repo')
   const remoteData = join(root, 'remote-data')
   const fakeBinDir = join(root, 'fake-bin')
   const fakeSshConfigPath = join(root, 'fake-ssh.json')
@@ -86,7 +88,6 @@ beforeAll(async () => {
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
-  const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
   mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], {
     env: mainEnv,
@@ -138,8 +139,20 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
+const remoteStart = '[aria-label="Start on Remote Lab"]'
+
+function startOnRemote(stay: string, project: string) {
+  browser.waitForFunction(`document.querySelector('${remoteStart}')?.disabled === false`)
+  browser.click(remoteStart)
+  const notice = '[data-slot="toast-action"]'
+  browser.waitForFunction(`document.querySelector('${notice}')?.textContent === 'Open task'`)
+  urlShown(browser, stay)
+  browser.click(notice)
+  return pathShown(browser, path => path.startsWith(`/h/remote-b/p/${project}/tasks/`)).split('/').pop()
+}
+
 describe('Run on in the root composer across two servers (hearsay-tools/squawk#4542)', () => {
-  it('moves the draft from root to the matching host composer, leaves root empty, and creates the task on the host only', async () => {
+  it('keeps the editor and file here, sends the task only to the matching host, and links there', async () => {
     const draftText = 'mock:cezar-ask mock:resume-cezar-done — run on remote host'
 
     browser.goto(`${mainOrigin}/p/${mainProjectId}/new`)
@@ -148,7 +161,7 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
 
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', draftText)
-    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Start task"]'); return b !== null && !b.hasAttribute('disabled'); })()`)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label^="Start on "]'); return b !== null && !b.hasAttribute('disabled'); })()`)
 
     // Verify every agent-option pill keeps its field label at 1440px (no duplicate bare labels).
     const pillLabels = browser.waitForValue(`(() => {
@@ -156,10 +169,20 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
       const found = slots.map((s) => document.querySelector('[data-slot="' + s + '"]')?.textContent?.trim() ?? null);
       return found.every(Boolean) ? found : null;
     })()`) as string[]
-    expect(pillLabels[0]).toContain('Run on · This server')
+    expect(pillLabels[0]).toContain(new URL(mainOrigin).host)
     expect(pillLabels[1]).toContain('Runner ·')
     expect(pillLabels[2]).toContain('Model ·')
     expect(pillLabels[3]).toContain('Effort ·')
+
+    browser.evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+      const input = document.querySelector('[data-slot="composer"] input[type="file"]');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+    const file = '[aria-label="Remove notes.txt"]'
+    browser.waitForFunction(`document.querySelector('${file}') !== null`)
 
     // Open Run on and verify connected + disabled paused host with HostStatePill.
     browser.click('[data-slot="run-on-pill"]')
@@ -175,40 +198,26 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
         pausedState: pill.textContent ?? '',
       };
     })()`) as { text: string; pausedDisabled: string | null; pausedState: string }
-    expect(menuState.text).toContain('This server')
+    expect(menuState.text).toContain(new URL(mainOrigin).host)
     expect(menuState.text).toContain('Remote Lab')
     expect(menuState.text).toContain('Paused Box')
     expect(menuState.pausedDisabled).toBe('true')
     expect(menuState.pausedState).toBe('Paused')
 
-    // Choose the connected host -> full page load into /h/remote-b/p/<remoteProjectId>/new with no query string.
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
-    urlShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
-    const arrival = browser.waitForValue(`(() => {
-      const value = document.querySelector('[data-slot="composer"] textarea')?.value;
-      if (!value) return null;
-      return { value, dialog: document.querySelector('[data-slot="run-on-arrival-dialog"]') !== null };
-    })()`) as { value: string; dialog: boolean }
-    expect(arrival).toEqual({ value: draftText, dialog: false })
-    expect(browser.count('[data-slot="run-on-pill"]')).toBe(0)
-
-    // Wait for workflows/skills and composer readiness before starting the task on the host.
-    browser.waitForFunction(`(() => {
-      const s = document.querySelector('[aria-label="Choose a skill or workflow"]');
-      const b = document.querySelector('[aria-label="Start task"]');
-      return s !== null && !s.hasAttribute('disabled') && !s.textContent?.includes('…')
-        && b !== null && !b.hasAttribute('disabled');
-    })()`)
-    browser.click('[aria-label="Start task"]')
-    const runId = pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/tasks/`)).split('/').pop() ?? ''
-    expect(runId).not.toBe('')
+    browser.waitForFunction(`document.querySelector('${remoteStart}')?.disabled === false`)
+    urlShown(browser, `/p/${mainProjectId}/new`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="composer"] textarea').value`)).toBe(draftText)
+    expect(browser.count(file)).toBe(1)
+    expect(browser.count('[data-slot="run-on-arrival-dialog"]')).toBe(0)
+    const runId = startOnRemote(`/p/${mainProjectId}/new`, remoteProjectId)
 
     // Task exists on remote host and NOT on main server.
     expect(await getJson<unknown[]>(`${mainOrigin}/api/v1/p/${mainProjectId}/runs`)).toEqual([])
     const remoteRuns = await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${remoteProjectId}/runs`)
     expect(remoteRuns.map((run) => run.id)).toContain(runId)
 
-    // Root composer is empty after the move.
+    // Root composer is empty after the successful start.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/new`)
     const rootValue = browser.waitForValue(`(() => {
       const t = document.querySelector('[data-slot="composer"] textarea');
@@ -228,18 +237,35 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     const option = `[data-slot="project-option"][data-project-id="${reportsId}"]`
     expect(browser.waitForValue(`document.querySelector('${option}')?.textContent`)).toContain('Remote Lab')
     browser.click(option)
-    urlShown(browser, `/h/remote-b/p/${reportsId}/new`)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="composer"] textarea')?.value || null`)).toBe(draft)
-    browser.waitForFunction(`document.querySelector('[aria-label="Start task"]')?.disabled === false`)
-    browser.click('[aria-label="Start task"]')
-    const path = pathShown(browser, value => value.startsWith(`/h/remote-b/p/${reportsId}/tasks/`))
-    const id = path.split('/').pop()
+    browser.waitForFunction(`document.querySelector('${remoteStart}')?.disabled === false`)
+    expect(browser.evaluate(`document.querySelector('${PANEL_PROMPT}').value`)).toBe(draft)
+    const id = startOnRemote(`/p/${mainProjectId}/needs-you`, reportsId)
     const remote = await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${reportsId}/runs`)
     expect(remote.map(run => run.id)).toContain(id)
     expect(await getJson<unknown[]>(`${mainOrigin}/api/v1/p/${mainProjectId}/runs`)).toEqual([])
   }, 120_000)
 
-  it('shows the arrival dialog on the host when a host draft exists, returns to root on Cancel, and merges on Append', async () => {
+  it('starts on a connected host from All hosts after removing the last local project', async () => {
+    const removed = await fetch(`${mainOrigin}/api/v1/projects/${mainProjectId}`, { method: 'DELETE' })
+    expect(removed.status, await removed.text()).toBe(200)
+    try {
+      browser.goto(`${mainOrigin}/needs-you`)
+      waitForBar(browser)
+      browser.waitForFunction(`document.querySelector('${BAR_NEW_TASK}') !== null`)
+      browser.click(BAR_NEW_TASK)
+      waitForPanelPrompt(browser)
+      browser.fill(PANEL_PROMPT, 'mock:cezar-done — no local projects')
+      const project = browser.waitForValue(`document.querySelector('[data-slot="project-pill"]')?.textContent || null`)
+      const target = String(project).toLowerCase().includes('reports') ? reportsId : remoteProjectId
+      const id = startOnRemote('/needs-you', target)
+      const remote = await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${target}/runs`)
+      expect(remote.map(run => run.id)).toContain(id)
+    } finally {
+      expect(await registerProject(mainRepo, mainOrigin)).toBe(mainProjectId)
+    }
+  }, 120_000)
+
+  it('restores Run on with the text after reload and leaves a separate draft on the other server alone', async () => {
     const existingHostDraft = 'Existing unsent draft on remote'
     const movedRootDraft = 'New draft typed on root'
 
@@ -256,61 +282,16 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', movedRootDraft)
-    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Start task"]'); return b !== null && !b.hasAttribute('disabled'); })()`)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label^="Start on "]'); return b !== null && !b.hasAttribute('disabled'); })()`)
 
     browser.click('[data-slot="run-on-pill"]')
     browser.waitForFunction(`document.querySelector('[data-testid="run-on-pill-menu"]') !== null`)
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
-    pathShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
-
-    // Arrival dialog opens with focus on Cancel.
-    const dialogCheck = browser.waitForValue(`(() => {
-      const d = document.querySelector('[data-slot="run-on-arrival-dialog"]');
-      if (!d) return null;
-      const cancel = d.querySelector('[data-slot="run-on-cancel"]');
-      return { text: d.textContent ?? '', cancelFocused: document.activeElement === cancel };
-    })()`) as { text: string; cancelFocused: boolean }
-    expect(dialogCheck.text).toContain(existingHostDraft)
-    expect(dialogCheck.cancelFocused).toBe(true)
-
-    // Cancel discards handoff and returns to root with root draft intact.
-    browser.click('[data-slot="run-on-cancel"]')
-    pathShown(browser, `/p/${mainProjectId}/new`)
-    const keptRoot = browser.waitForValue(`(() => {
-      const t = document.querySelector('[data-slot="composer"] textarea');
-      return t && !t.disabled ? t.value : null;
-    })()`)
-    expect(keptRoot).toBe(movedRootDraft)
-
-    // Pick Remote Lab again and choose Append once the root composer has settled.
-    browser.waitForFunction(`document.querySelector('[data-slot="run-on-pill"]') !== null`)
-    browser.waitForFunction(`(() => {
-      const s = document.querySelector('[aria-label="Choose a skill or workflow"]');
-      const b = document.querySelector('[aria-label="Start task"]');
-      return s !== null && !s.hasAttribute('disabled') && !s.textContent?.includes('…')
-        && b !== null && !b.hasAttribute('disabled');
-    })()`)
-    browser.click('[data-slot="run-on-pill"]')
-    browser.waitForFunction(`(() => {
-      const menu = document.querySelector('[data-testid="run-on-pill-menu"]');
-      return menu !== null && menu.getAnimations().every((a) => a.playState !== 'running');
-    })()`)
-    browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
-    browser.waitForFunction(`document.querySelector('[data-slot="run-on-arrival-dialog"]') !== null`)
-    browser.click('[data-slot="run-on-append"]')
-
-    const appended = browser.waitForValue(`(() => {
-      if (document.querySelector('[data-slot="run-on-arrival-dialog"]')) return null;
-      return document.querySelector('[data-slot="composer"] textarea')?.value || null;
-    })()`)
-    expect(appended).toBe(`${existingHostDraft}\n\n${movedRootDraft}`)
-
-    // Root draft is now cleared.
+    browser.waitForFunction(`document.querySelector('${remoteStart}')?.disabled === false`)
     browser.goto(`${mainOrigin}/p/${mainProjectId}/new`)
-    const clearedRoot = browser.waitForValue(`(() => {
-      const t = document.querySelector('[data-slot="composer"] textarea');
-      return t && !t.disabled ? t.value : null;
-    })()`)
-    expect(clearedRoot).toBe('')
+    browser.waitForFunction(`document.querySelector('${remoteStart}')?.disabled === false`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="composer"] textarea').value`)).toBe(movedRootDraft)
+    browser.goto(`${mainOrigin}/h/remote-b/p/${remoteProjectId}/new`)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="composer"] textarea')?.value || null`)).toBe(existingHostDraft)
   }, 120_000)
 })

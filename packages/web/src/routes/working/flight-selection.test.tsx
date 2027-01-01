@@ -18,7 +18,7 @@ function row(id: string) {
   return flightRows([{ key: `p/${id}`, run: summary, projectId: 'p', position: undefined, live: run({ runId: id }) }], NOW)[0]!
 }
 const a = row('a'), b = row('b'), c = row('c')
-const remote: FlightRow = { ...a, key: 'host/p/a', group: 'On other hosts', global: {
+const remote: FlightRow = { ...a, run: { ...a.run, title: 'Elsewhere task' }, key: 'host/p/a', group: 'Running', global: {
   hostId: 'host', project: undefined, tags: [], projectName: 'Elsewhere', run: { ...a.run, projectId: 'p' },
 } }
 const all = [a, b, c, remote]
@@ -127,6 +127,21 @@ it('links hover both ways without selecting and ignores typing, overlays and Ent
   fireEvent.click(dot); press('Enter', document.body)
   expect(selected()).toBe(element(b))
   expect(press('Enter', element(a).querySelector('a')!)).toBe(true)
+})
+
+it('highlights only the matching host and never locks a remote mark with the same ids', () => {
+  render(draw())
+  const mark = screen.getByRole('button', { name: /Elsewhere task · host/ })
+  const local = screen.getByRole('button', { name: /Task a · This server/ })
+  const row = screen.getByRole('link', { name: 'Elsewhere task' }).closest('li')!
+  fireEvent.mouseEnter(row)
+  expect(mark.dataset.highlighted).toBe('true')
+  expect(local.dataset.highlighted).toBe('false')
+  fireEvent.mouseLeave(row); fireEvent.mouseEnter(mark)
+  expect(row.dataset.highlighted).toBe('true')
+  expect(element(a).dataset.highlighted).toBe('false')
+  fireEvent.click(mark)
+  expect(selected()).toBeNull()
 })
 
 it('clears selection on narrowing and only moves focus until the page widens again', () => {

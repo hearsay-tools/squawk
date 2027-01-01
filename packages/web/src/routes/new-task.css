@@ -75,12 +75,6 @@
 [data-new-task-form] .new-task-agent-options { gap: 10px; }
 /* Size against the composer: a wide sidebar can leave a desktop viewport narrow. */
 [data-new-task-form] [data-slot='composer-agent-options'] { container: engine-row / inline-size; }
-@container engine-row (min-width: 550px) {
-  /* With Run on, the pills wrap to a second row and keep their field labels. */
-  [data-new-task-form] .new-task-agent-options:has([data-slot='run-on-pill']) { display: flex; flex-wrap: wrap; align-items: center; }
-  [data-new-task-form] .new-task-agent-options:has([data-slot='run-on-pill']) > * { flex: 0 0 auto; width: auto; max-width: 100%; }
-  [data-new-task-form] .new-task-agent-options:has([data-slot='run-on-pill']) > [data-slot='model-pill'] { flex: 1 0 auto; }
-}
 [data-new-task-form] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
 [data-new-task-form] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
 [data-new-task-form] .new-task-agent-options [data-slot='model-pill'] > svg:first-child { width: 18px; height: 18px; }
@@ -157,3 +151,24 @@
 
 /* While a request runs, the composer makes its controls inert. Show that they are off. */
 [data-new-task-form] [inert]:not(.contents), [data-new-task-form] [inert].contents > * { opacity: 0.5; }
+
+.new-task-destination {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 12px;
+  margin-block-end: 16px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.new-task-destination > div { display: grid; min-inline-size: 0; gap: 6px; }
+.new-task-destination :is([data-slot='project-pill'], [data-slot='run-on-pill']) {
+  inline-size: 100%;
+  min-block-size: 40px;
+  border-color: var(--border);
+  border-radius: 9px;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.new-task-destination svg:first-child { color: var(--accent-text); inline-size: 17px; block-size: 17px; }
+.new-task-destination svg:last-child { margin-inline-start: auto; }
+.new-task-destination button:active { background: var(--muted); }

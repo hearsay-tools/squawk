@@ -5,7 +5,8 @@ import { GripVerticalIcon, XIcon } from '@/components/design-icons'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 
 import { ApiError, createWorkflow } from '@/api/client'
-import { useQueryScope } from '@/api/project-scope-context'
+import { hostScopedKey } from '@/api/query-keys'
+import { useHostScope, useQueryScope } from '@/api/project-scope-context'
 import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import {
   AlertDialog,
@@ -47,6 +48,7 @@ export interface PlanReviewProps {
   plan: PendingPlan
   /** True while ▶ Start's POST is in flight: the plan cannot change until it ends. */
   starting: boolean
+  startLabel?: string | undefined
   /** Why the plan cannot change or start now, while no start is in flight. */
   lockedReason?: string | undefined
   /** Provider status has confirmed at least one backend can start the reviewed plan. */
@@ -64,6 +66,7 @@ export interface PlanReviewProps {
 export function PlanReview({
   plan,
   starting,
+  startLabel = 'Start',
   lockedReason,
   startAvailable: providerAvailable,
   startUnavailableReason,
@@ -280,7 +283,7 @@ export function PlanReview({
             onClick={onStart}
           >
             <PlayIcon aria-hidden="true" className="size-3.5" />
-            {starting ? 'Starting…' : 'Start'}
+            {starting ? 'Starting…' : startLabel}
           </Button>
           <SaveAsChain steps={plan.steps} disabled={empty} review={reviewRef} />
           <Button type="button" variant="outline" disabled={frozen} onClick={onDiscard}>
@@ -305,6 +308,7 @@ function SaveAsChain({ steps, disabled, review }: { steps: WorkflowStepDef[]; di
   const button = useRef<HTMLButtonElement>(null)
   const queryClient = useQueryClient()
   const projectId = useQueryScope()
+  const hostId = useHostScope()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
@@ -319,10 +323,10 @@ function SaveAsChain({ steps, disabled, review }: { steps: WorkflowStepDef[]; di
         name: trimmed,
         steps,
         ...(overwrite ? { overwrite: true } : {}),
-      }, projectId)
+      }, projectId, hostId)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The picker on /new lists workflows from this cache — the new chain must appear.
-      void queryClient.invalidateQueries({ queryKey: [projectId, 'workflows'] })
+      void queryClient.invalidateQueries({ queryKey: hostScopedKey(hostId, [projectId, 'workflows']) })
       setConfirmOverwrite(false)
       setOpen(false)
       setName('')

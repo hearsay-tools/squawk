@@ -283,14 +283,13 @@ function RegistryList({
         onSelect={setSelectedId}
         empty={
           <p data-slot="projects-empty" className="text-[13px] text-soft-foreground">
-            No projects registered yet.
+            No local projects registered on this host.
           </p>
         }
         row={(project) => <ProjectRowSummary project={project} />}
         detail={(project) => (
           <ProjectDetail
             project={project}
-            isBoot={project.id === registry.bootProject}
             workspaceMax={workspaceMax}
             vocabulary={vocabulary}
             disabled={remove.isPending}
@@ -349,14 +348,12 @@ function ProjectRowSummary({ project }: { project: ProjectListEntry }) {
 /** One project's detail: where it lives, its tags and concurrency (both save on change), Open and Remove. */
 function ProjectDetail({
   project,
-  isBoot,
   workspaceMax,
   vocabulary,
   disabled,
   onRemove,
 }: {
   project: ProjectListEntry
-  isBoot: boolean
   workspaceMax: number
   vocabulary: readonly string[]
   disabled: boolean
@@ -402,19 +399,11 @@ function ProjectDetail({
           // word, so the accessible name contains the visible one (WCAG 2.5.3 Label in Name) and
           // speech input still reaches the control. Same shape as the General page's button.
           aria-label={`Remove ${project.name} from the workspace — unregisters it, no files are deleted`}
-          // The boot project is refused server-side too (it re-registers itself at every start);
-          // disabling here means the user gets the explanation before the click, not after.
-          title={isBoot ? `Squawk is serving this project — it re-registers itself at every start` : undefined}
-          disabled={disabled || isBoot}
+          disabled={disabled}
           onClick={onRemove}
         >
           Remove
         </Button>
-        {isBoot ? (
-          <span data-slot="project-remove-boot" className="text-xs text-soft-foreground">
-            Squawk is serving this project — it re-registers itself at every start.
-          </span>
-        ) : null}
       </div>
     </div>
   )

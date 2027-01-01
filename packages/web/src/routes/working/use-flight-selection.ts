@@ -23,7 +23,7 @@ export function useFlightSelection(ordered: FlightRow[], rows: FlightRow[], wide
   const local = rows.filter(row => !row.global?.hostId)
   const current = pin ? ordered.find(row => row.key === pin.key) : undefined
   if (!wide && pin) setPin(undefined)
-  if (hover && !local.some(row => row.key === hover)) setHover(null)
+  if (hover && !rows.some(row => row.key === hover)) setHover(null)
 
   function focusRow(row: FlightRow) {
     const elements = list.current?.querySelectorAll<HTMLElement>('[data-flight-key]') ?? []

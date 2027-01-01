@@ -19,7 +19,6 @@ import {
 import { isAbsoluteHostPath } from '../core/host-path.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
-import type { RunStatus } from '../runs/store.ts';
 import {
   defaultWorkspaceConfig,
   loadWorkspaceConfig,
@@ -29,7 +28,7 @@ import {
 import {
   normalizeProjectTags,
   registerProject,
-  removeProject,
+  removeProjectSync,
   shouldRegisterProject,
   toProjectListEntry,
   type ProjectListEntry,
@@ -39,7 +38,7 @@ import { checkoutRepo, type CloneRunner } from './checkout.ts';
 import type { CheckoutProgressCache } from './checkout-progress.ts';
 import { createProject, listGithubOwners, type CommandRunner } from './create-project.ts';
 import { isInsideBrowseRoot, isLexicallyInsideBrowseRoot, resolveBrowseRoot } from './fs-browse.ts';
-import type { ProjectContexts } from './project-context.ts';
+import { projectRemovalTaskCount, type ProjectContext, type ProjectContexts } from './project-context.ts';
 import {
   writeErrorMessage,
   type ProjectApiEnv,
@@ -51,12 +50,13 @@ import type { WorkspaceProjects } from './workspace-projects.ts';
 
 const HOSTED_GITHUB_CREATE_REFUSAL = 'Creating GitHub repositories is available from a local cockpit only';
 const HOSTED_GITHUB_OWNERS_REASON = 'GitHub repositories can be created from a local cockpit only';
-const ACTIVE_RUN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>(['queued', 'running', 'waiting']);
 
 export interface ProjectsRouteDeps {
   home: Home;
   capabilities: ServerCapabilitiesFn;
   contexts: ProjectContexts;
+  isWriting: (project: ProjectContext) => boolean;
+  disposeBoot: (project: ProjectContext) => void;
   workspaceProjects: WorkspaceProjects;
   workspaceEvents: WorkspaceEventBus;
   checkoutProgress: CheckoutProgressCache;
@@ -160,12 +160,6 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
     return { status: 200, body: { project }, existing: known };
   };
 
-  const activeRunCount = (projectId: string): number => {
-    const ctx = contexts.peek(projectId);
-    if (!ctx) return 0;
-    return ctx.store.queries.listRuns().filter((run) => ACTIVE_RUN_STATUSES.has(run.status)).length;
-  };
-
   const recordCheckoutProgress = (event: Parameters<CheckoutProgressCache['record']>[0]) => {
     checkoutProgress.record(event);
     workspaceEvents.emit('checkout-progress', event);
@@ -217,17 +211,12 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       }
       if (!entry) return c.json({ error: `unknown project: ${id}` }, 404);
 
-      if (bootId !== null && id === bootId) {
-        return c.json(
-          {
-            error: `Squawk is serving ${entry.name} right now — it re-registers itself at every start, so it cannot be removed from here`,
-          },
-          409,
-        );
-      }
-
       await contexts.settle(id);
-      const active = activeRunCount(id);
+      const boot = id === bootId ? workspaceProjects.boot : undefined;
+      const project = boot ?? contexts.peek(id);
+      if (project && deps.isWriting(project)) return c.json({ error: `${entry.name} has a change in progress. Try again when it finishes.` }, 409);
+      const active = projectRemovalTaskCount(entry.root, project);
+      if (active === undefined) return c.json({ error: `Cannot verify that ${entry.name} is idle. Check its task store and try again.` }, 409);
       if (active > 0) {
         return c.json(
           {
@@ -240,12 +229,15 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
 
       let removed: boolean;
       try {
-        removed = await removeProject(id, home);
+        removed = removeProjectSync(id, home, entry.root);
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
       }
       if (!removed) return c.json({ error: `unknown project: ${id}` }, 404);
-      contexts.dispose(id);
+      if (boot) {
+        workspaceProjects.detachBoot();
+        deps.disposeBoot(boot);
+      } else contexts.dispose(id);
       workspaceEvents.emit('project-removed', { id });
       const body: RemoveProjectResponse = { removed: true, id };
       return c.json(body);

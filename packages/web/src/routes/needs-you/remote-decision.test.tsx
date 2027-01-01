@@ -82,7 +82,7 @@ function server(base: string, run: ApiRun, name: string) {
   ]
 }
 
-const hostOf = (id: string): TowerHost => ({ id, label: id, state: 'connected', phase: 'live', runs: [], projects: null })
+const hostOf = (id: string): TowerHost => ({ id, label: id, state: 'connected', phase: 'live', inFlight: 0, runs: [], projects: null })
 
 function decisionsOf(run: ApiRun, hostId?: string): Decision[] {
   return needsYouGroups([toRunSummary(run)]).flatMap(group => group.rows.map(row => ({

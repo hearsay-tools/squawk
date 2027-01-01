@@ -206,7 +206,7 @@ describe('shell wiring', () => {
       serve({ '/api/v1/health': health })
       renderShell('/p/default/working')
       // Basename of the root, not the whole path.
-      await waitFor(() => expect(barProject()).toBe(`Switch project: ${name}`))
+      await waitFor(() => expect(barProject()).toBe(`Switch project: ${location.host} / ${name}`))
       await openGround()
       expect(slot('version-chip')?.textContent).toBe('v0.1.3')
       cleanup()
@@ -261,7 +261,7 @@ describe('shell wiring', () => {
     })
     renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(barProject()).toBe('Switch project: cezar'))
+    await waitFor(() => expect(barProject()).toBe(`Switch project: ${location.host} / cezar`))
     await openGround()
     expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
@@ -293,7 +293,7 @@ describe('shell wiring', () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderShell('/p/cezar/working')
 
-    expect(barProject()).toBe('Switch project: cezar')
+    expect(barProject()).toBe(`Switch project: ${location.host} / cezar`)
     expect(stations()).toEqual([])
     expect(screen.getByText('route content')).toBeTruthy()
   })
@@ -304,7 +304,7 @@ describe('shell wiring', () => {
 
     await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished']))
     // Squawk cannot answer what repo it is on, so it invents no name: the address has one.
-    expect(barProject()).toBe('Switch project: cezar')
+    expect(barProject()).toBe(`Switch project: ${location.host} / cezar`)
     await openGround()
     expect(slot('version-chip')).toBeNull()
     expect(screen.getByText('route content')).toBeTruthy()
@@ -578,7 +578,7 @@ describe('document title wiring', () => {
   it.each(['/settings', '/tasks/run-1/commits'])('does not open a project view for %s', async path => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
     renderShell(path)
-    await waitFor(() => expect(barProject()).toBe('Switch project: All projects'))
+    await waitFor(() => expect(barProject()).toBe(`Switch project: ${location.host} / All projects`))
     expect(document.title).toBe('Squawk')
     expect(document.querySelector('[data-slot="settings-nav"]')).toBeNull()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/runs/run-1'))).toBe(false)
@@ -618,7 +618,7 @@ describe('document title wiring', () => {
 
     await waitFor(() => expect(document.title).toBe(title))
     await waitFor(() => expect(stations()).toHaveLength(3))
-    expect(barProject()).toBe('Switch project: All projects')
+    expect(barProject()).toBe(`Switch project: ${location.host} / All projects`)
     expect(slot('station-bar')!.textContent).not.toMatch(/cezar|feat\/cockpit/)
   })
 
@@ -630,7 +630,7 @@ describe('document title wiring', () => {
     renderShell(`/p/cezar/${page}`)
 
     await waitFor(() => expect(document.title).toBe(title))
-    expect(barProject()).toBe('Switch project: cezar')
+    expect(barProject()).toBe(`Switch project: ${location.host} / cezar`)
   })
 
   it('keeps global settings and a no-repo task route free of invented project context', async () => {
@@ -765,7 +765,7 @@ describe('project switch wiring', () => {
     await openSwitch()
     expect(within(switchRow('cezar')).getByRole('link').getAttribute('aria-current')).toBe('page')
     fireEvent.click(within(switchRow('shop')).getByRole('link'))
-    await waitFor(() => expect(barProject()).toBe('Switch project: shop'))
+    await waitFor(() => expect(barProject()).toBe(`Switch project: ${location.host} / shop`))
     expect(slot('project-switch-panel')).toBeNull()
   })
 
@@ -775,7 +775,7 @@ describe('project switch wiring', () => {
       renderShell('/p/cezar/')
       await openSwitch()
       fireEvent.click(within(switchRow('shop')).getByRole('link'), modifier)
-      expect(barProject()).toBe('Switch project: cezar')
+      expect(barProject()).toBe(`Switch project: ${location.host} / cezar`)
     },
   )
 
@@ -1090,7 +1090,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
 
     await waitFor(() => expect(slot('mobile-tab-bar')).not.toBeNull())
     const top = slot('mobile-top-bar')!
-    const picker = within(top).getByRole('button', { name: 'Switch project: All projects' })
+    const picker = within(top).getByRole('button', { name: `Switch project: ${location.host} / All projects` })
     expect(top.textContent).not.toContain('cezar')
     expect(top.textContent).not.toContain('feat/cockpit')
     expect(slot('station-bar')).toBeNull()
@@ -1111,7 +1111,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
       '/api/v1/p/shop/run-summaries': [],
     })
     renderShell('/p/cezar/')
-    expect(await screen.findByRole('button', { name: 'Switch project: cezar' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: `Switch project: ${location.host} / cezar` })).toBeTruthy()
   })
 
   it('points to Hangar for unread failures even without decisions and scopes the counts to the route', async () => {

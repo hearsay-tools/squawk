@@ -35,6 +35,8 @@ export const HEALTH_MAX_STALE_MS = 60_000;
 export interface HealthCache<T> {
   /** Compute a new snapshot. Concurrent callers share ONE compute rather than racing two. */
   refresh(): Promise<T>;
+  /** Discard stale identity immediately, including any snapshot already computing. */
+  invalidate(): void;
   /**
    * The cached payload, revalidated behind the read when stale, awaited when too old or absent.
    * `serveCached` shapes only a payload served from the cache; a computed one is returned as is.
@@ -57,6 +59,7 @@ export function createHealthCache<T>(options: {
   const now = options.now ?? Date.now;
   let cache: { at: number; payload: T; body: string } | undefined;
   let inFlight: Promise<T> | undefined;
+  let generation = 0;
   const store = (payload: T, at: number): void => {
     const body = JSON.stringify(payload);
     const changed = body !== cache?.body;
@@ -65,19 +68,26 @@ export function createHealthCache<T>(options: {
   };
   const refresh = (): Promise<T> => {
     if (inFlight) return inFlight;
+    const started = generation;
     inFlight = (async () => {
       try {
         const payload = await options.snapshot();
+        if (started !== generation) return cache ? cache.payload : refresh();
         store(payload, now());
         return payload;
       } finally {
-        inFlight = undefined;
+        if (started === generation) inFlight = undefined;
       }
     })();
     return inFlight;
   };
   return {
     refresh,
+    invalidate() {
+      generation++;
+      cache = undefined;
+      inFlight = undefined;
+    },
     async read(serveCached = (payload) => payload) {
       if (!cache) return refresh();
       const age = now() - cache.at;

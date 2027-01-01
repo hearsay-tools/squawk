@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from 'lucide-react'
+import { ExternalLinkIcon, ServerIcon } from 'lucide-react'
 import * as React from 'react'
 import { useLocation } from 'react-router'
 
@@ -11,7 +11,7 @@ import type { MobileProjectNav } from '@/components/mobile-projects'
 import { ReorderableProjects, type ProjectSort } from '@/components/project-switch/reorderable-projects'
 import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow, type SwitchStation } from '@/components/project-switch/switch-row'
 import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
-import { getActiveHostId } from '@/lib/host-context'
+import { getActiveHostId, localWorkspace } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchAllProjects, type SwitchHost, type SwitchList, type SwitchProject } from '@/lib/project-switch-model'
 import { stationOfPathname, type StationId } from '@/lib/station-model'
@@ -51,10 +51,12 @@ export interface ProjectSwitchPanelProps {
  */
 export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwitchProject, onReorder, atHost, onClose, className }: ProjectSwitchPanelProps) {
   const now = useNow(30_000)
-  const here = stationOfPathname(useLocation().pathname)
+  const { pathname, search } = useLocation()
+  const here = stationOfPathname(pathname)
+  const local = localWorkspace(search)
   const panel = React.useRef<HTMLDivElement>(null)
   const [query, setQuery] = React.useState('')
-  const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId() }), [nav, currentProjectId])
+  const all = React.useMemo(() => nav && switchList(nav, { currentProjectId, activeHostId: getActiveHostId(), local }), [nav, currentProjectId, local])
   const list = React.useMemo(() => all && filterSwitchList(all, query), [all, query])
   const lead = list && [...list.needYou, ...list.results, ...list.hosts.flatMap((host) => host.projects)][0]
   const leadHost = lead ? undefined : leadAllProjects(list?.hosts ?? [])
@@ -87,6 +89,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
         />
       </label>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-2">
+        {list?.allHosts ? <AllProjectsRow row={list.allHosts} here={here} showHost={false} allHosts lead={!lead && !leadHost} onClose={onClose} /> : null}
         {list?.needYou.length ? (
           <Group heading={<><DiamondGlyph className="text-semantic-amber" />Need you</>} label="Need you" slot="switch-need-you">
             {list.needYou.map((row) => renderRow(row, 'needs-you'))}
@@ -97,15 +100,20 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
             {list.results.map((row) => renderRow(row, 'finished'))}
           </Group>
         ) : null}
-        {list?.hosts.map((host) => (
-          <Group key={host.id ?? 'local'} hostId={host.id} heading={<HostHeading host={host} />} label={host.label} slot="switch-host">
-            {host.open
-              ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
-              : host.projects.map((row) => renderRow(row))}
-            {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
-            {host.allProjects ? <AllProjectsRow row={host.allProjects} here={here} showHost={(all?.hosts.length ?? 0) > 1} lead={host === leadHost} onClose={onClose} /> : null}
-          </Group>
-        ))}
+        {list?.hosts.map((host) => {
+          const connected = Boolean(all?.allHosts)
+          const workspace = host.allProjects && <AllProjectsRow row={host.allProjects} here={here} showHost={connected} lead={host === leadHost} onClose={onClose} />
+          return (
+            <Group key={host.id ?? 'local'} hostId={host.id} heading={<HostHeading host={host} connected={connected} />} label={host.label} slot="switch-host">
+              {connected && workspace}
+              {host.open
+                ? <OpenProjects host={host} nav={nav} searching={query.trim() !== ''} onReorder={onReorder} renderRow={renderRow} />
+                : host.projects.map((row) => renderRow(row))}
+              {host.note ? <p className="px-2 py-1 text-xs text-soft-foreground">{host.note}</p> : null}
+              {!connected && workspace}
+            </Group>
+          )
+        })}
         {list ? <NoMatch list={list} /> : <LoadingProjects here={here} query={query} current={currentProjectId === null} onClose={onClose} />}
         {nav?.hostsData?.warning ? <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">{nav.hostsData.warning}</p> : null}
       </div>
@@ -138,7 +146,7 @@ function leadAllProjects(hosts: readonly SwitchHost[]): SwitchHost | undefined {
 }
 
 function NoMatch({ list }: { list: SwitchList }) {
-  if (list.hosts.length > 0) return null
+  if (list.allHosts || list.hosts.length > 0) return null
   return <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
 }
 
@@ -161,10 +169,11 @@ function Group({ heading, label, slot, hostId, children }: { heading: React.Reac
   )
 }
 
-function HostHeading({ host }: { host: SwitchHost }) {
+function HostHeading({ host, connected }: { host: SwitchHost; connected: boolean }) {
   return (
     <>
-      <HostHomeLink hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm touch:min-w-tap touch:py-[14px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
+      <ServerIcon aria-hidden="true" className="size-[1.25em] shrink-0 text-accent-text" />
+      <HostHomeLink connected={connected} hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm font-mono text-accent-text uppercase active:text-foreground touch:min-w-tap touch:py-[14px] pointer-hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
       {host.state ? <HostStatePill state={host.state} className="ms-auto shrink-0 px-2 py-px" /> : null}
     </>
   )

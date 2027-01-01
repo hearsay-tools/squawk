@@ -16,7 +16,29 @@ import type { DraftTaskSource as TaskSource } from './new-task-form'
  * Every entry point takes the id of the draft (`newTaskDraftId`): the project, or an issue or a pull
  * request in it — see `storageKey` below for what scopes what.
  */
+/** A checkout selected in this draft, never inferred again from directory order. */
+export interface TaskDestination {
+  hostId: string | null
+  hostLabel: string
+  projectId: string
+  name: string
+  repoIdentity: string | null
+}
+
+export function resetCheckout(destination: TaskDestination | null) {
+  return { destination, agentProfile: null, runner: null, model: null, effort: null, source: null }
+}
+
+function isDestination(value: unknown): value is TaskDestination {
+  if (!value || typeof value !== 'object') return false
+  const { hostId, hostLabel, projectId, name, repoIdentity } = value as Partial<TaskDestination>
+  return (hostId === null || typeof hostId === 'string') && typeof hostLabel === 'string'
+    && typeof projectId === 'string' && typeof name === 'string'
+    && (repoIdentity === null || typeof repoIdentity === 'string')
+}
+
 export interface NewTaskDraft {
+  destination?: TaskDestination | null
   text: string
   source: TaskSource | null
   runner: Runner | null
@@ -420,6 +442,7 @@ function normalize(raw: unknown): NewTaskDraft {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const versionedAccess = typeof obj.draftVersion === 'number' && obj.draftVersion >= DRAFT_VERSION
   return {
+    ...(isDestination(obj.destination) ? { destination: obj.destination } : {}),
     text: typeof obj.text === 'string' ? obj.text : '',
     source: isSource(obj.source) ? obj.source : null,
     runner: typeof obj.runner === 'string' ? (obj.runner as Runner) : null,

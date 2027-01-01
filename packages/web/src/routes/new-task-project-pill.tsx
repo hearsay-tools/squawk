@@ -64,10 +64,12 @@ function stepHost(event: KeyboardEvent<HTMLDivElement>) {
   buttons[buttons.indexOf(event.target) + step]?.focus()
 }
 
-/** A local pick changes the form's project. Only a remote pick starts the Run on handoff. */
-export function ProjectPill({ projects, projectId, hosts, moveDisabled, onPick, onSelectHost }: {
+/** A local pick changes the form's project. A remote pick names its exact checkout. */
+export function ProjectPill({ projects, projectId, selectedHost, selectedName, hosts, moveDisabled, onPick, onSelectHost }: {
   projects: readonly ProjectListEntry[]
   projectId: string | undefined
+  selectedHost?: string | null | undefined
+  selectedName?: string | undefined
   hosts: readonly HostProjectsEntry[]
   moveDisabled: boolean
   onPick: (projectId: string) => void
@@ -78,7 +80,7 @@ export function ProjectPill({ projects, projectId, hosts, moveDisabled, onPick, 
   const rows = useMemo(() => joinTaskProjects(orderProjects(projects, order), hosts), [projects, order, hosts])
   const [returning, setReturning] = useState(false)
   const [choosing, setChoosing] = useState<TaskProjectRow | null>(null)
-  if ((!open && rows.length <= 1) || projectId === undefined) return null
+  if ((!open && !selectedName && rows.length <= 1) || projectId === undefined) return null
   const selected = projects.find(project => project.id === projectId)
   const matched = matchProjects(rows, search)
   function toggle(next: boolean) {
@@ -104,6 +106,7 @@ export function ProjectPill({ projects, projectId, hosts, moveDisabled, onPick, 
     <Popover open={open} onOpenChange={toggle}>
       <PopoverTrigger asChild>
         <button
+          disabled={moveDisabled}
           type="button"
           data-slot="project-pill"
           aria-label="Project"
@@ -111,7 +114,7 @@ export function ProjectPill({ projects, projectId, hosts, moveDisabled, onPick, 
           className={cn(chipClass, 'border-foreground/60 font-semibold text-foreground')}
         >
           <FolderOpenIcon aria-hidden="true" className="size-3 shrink-0 text-soft-foreground" />
-          <span className="max-w-40 truncate">{selected?.name ?? projectId}</span>
+          <span className="max-w-40 truncate">{selectedName ?? selected?.name ?? projectId}</span>
           {chevron}
         </button>
       </PopoverTrigger>
@@ -151,14 +154,14 @@ export function ProjectPill({ projects, projectId, hosts, moveDisabled, onPick, 
                 <ProjectOption
                   key={row.key}
                   row={row}
-                  selected={row.local && row.project.id === projectId}
+                  selected={selectedHost ? row.copies.some(copy => copy.hostId === selectedHost && copy.project.id === projectId) : row.local && row.project.id === projectId}
                   disabled={moveDisabled}
                   pick={pick}
                 />
               ))}
             </CommandList>
             <p className="border-t border-border px-3 py-2 text-xs leading-snug text-soft-foreground">
-              Skills, workflows, settings and the draft re-resolve against the selected project.
+              {hosts.length ? 'Skills, workflows and settings come from the selected checkout.' : 'Skills, workflows, settings and the draft re-resolve against the selected project.'}
             </p>
           </Command>
         )}

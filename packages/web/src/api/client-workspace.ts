@@ -253,7 +253,7 @@ export async function getGithubOwners(opts?: ReadOptions): Promise<GithubOwnersR
  *
  * Registry-only by contract — the server deletes NOTHING under the project root — so this
  * never needs an "are you sure you have a backup" ceremony beyond the pane's own confirm.
- * Ordinary `unwrap`: the 409s (running tasks, the boot project) are real failures whose
+ * Ordinary `unwrap`: the 409s (live tasks or a busy store) are real failures whose
  * `{ error }` message is what the pane shows, and `errorFor` already surfaces it.
  */
 export async function removeProject(projectId: string): Promise<RemoveProjectResponse> {
@@ -324,7 +324,7 @@ export async function getWorkspaceResources(opts?: ReadOptions): Promise<Workspa
  */
 export async function getWorkspaceConfig(opts?: ReadOptions): Promise<WorkspaceConfigResponse> {
   const answer = await unwrap(
-    await cez.api.v1.workspace.config.$get({}, init(opts)),
+    await clientForHost(opts?.hostId).api.v1.workspace.config.$get({}, init(opts)),
     '/workspace/config',
   )
   return { ...answer, agentDefaults: answer.agentDefaults ?? {} }

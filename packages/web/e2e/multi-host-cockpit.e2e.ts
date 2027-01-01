@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
-import { pathShown } from './route-shown'
-import { BAR_NEW_TASK, openSwitchPanel, SWITCH_PANEL, switchRow, waitForBar } from './desktop-bar.testkit'
+import { pathShown, urlShown } from './route-shown'
+import { BAR_NEW_TASK, BAR_SWITCH, openSwitchPanel, station, SWITCH_PANEL, switchAllProjects, switchRow, waitForBar } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 let root: string
@@ -111,14 +111,29 @@ afterAll(async () => {
 })
 
 describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () => {
+  it('returns to All hosts from a proxied host and keeps the local scope between stations', () => {
+    browser.goto(`${mainOrigin}/h/remote-b/working`)
+    openSwitchPanel(browser)
+    browser.click(`${SWITCH_PANEL} [data-slot="switch-all-hosts"] a`)
+    pathShown(browser, '/working')
+    browser.waitForFunction(`document.querySelector('${BAR_SWITCH}')?.textContent === 'All hosts'`)
+    openSwitchPanel(browser)
+    browser.click(`${switchAllProjects()} a`)
+    urlShown(browser, '/working?scope=local')
+    browser.waitForFunction(`document.querySelector('${BAR_SWITCH} [data-slot="project-switch-host"]')?.textContent === location.host`)
+    browser.click(station('finished'))
+    urlShown(browser, '/finished?scope=local')
+  })
+
   it('shows hosts in the project switch, runs a remote task through the gateway without touching main routes or sockets, handles offline/reconnect, and renders unknown hosts', async () => {
-    // 1. Open main server root, open the switch, confirm "This server" + "Remote Lab" and cross-host <a>.
+    // 1. Identify both servers by name, and confirm the cross-host link keeps the station.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
     pathShown(browser, `/p/${mainProjectId}/needs-you`)
     openSwitchPanel(browser)
-    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="local"]')?.textContent?.includes('This server')`)
+    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="local"]')?.textContent?.includes(location.host)`)
     browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="remote-b"]')?.textContent?.includes('Remote Lab')`)
 
+    expect(browser.text(BAR_SWITCH)).toContain(new URL(mainOrigin).host)
     const remoteLink = `${switchRow(remoteProjectId, 'remote-b')} [data-slot="switch-link"]`
     const remoteHref = browser.waitForValue(`document.querySelector('${remoteLink}')?.getAttribute('href')`)
     // The link keeps the station of the open page: Tower.
@@ -132,6 +147,8 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       browser.click(remoteLink)
       pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`))
       waitForBar(browser)
+
+      browser.waitForFunction(`document.querySelector('${BAR_SWITCH} [data-slot="project-switch-host"]')?.textContent === 'Remote Lab'`)
 
       // Appearance comes from main server (compact), not remote server (ultra).
       browser.waitForFunction(`document.documentElement.dataset.density === 'compact'`)

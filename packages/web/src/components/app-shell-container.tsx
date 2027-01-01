@@ -296,7 +296,9 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections, search)
   const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
-  const hasProjects = sidebarProjectId !== null
+  const hasProjects = sidebarProjectId !== null || (!hostPrefixed && hostsData?.hosts.some(host =>
+    host.state === 'connected' && host.projects?.some(project => project.status !== 'missing'),
+  ) === true)
   const workspaceData = useWorkspaceData()
   // The index files the boot project's tasks under its id, never under the `default` alias.
   const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId

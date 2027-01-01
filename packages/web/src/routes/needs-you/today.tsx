@@ -41,7 +41,7 @@ function useRecovery(now: number, failedAt: number | undefined, refetch: (option
   }, [failedAt, now, retry])
 }
 
-export function Today({ projects, workspace }: { projects: Project[]; workspace: boolean }) {
+export function Today({ projects, workspace, localOnly }: { projects: Project[]; workspace: boolean; localOnly?: boolean }) {
   const health = useHealth()
   const now = useNow(30_000)
   const day = localDay(now)
@@ -73,5 +73,5 @@ export function Today({ projects, workspace }: { projects: Project[]; workspace:
   if (!result.isSuccess || 'unavailable' in result.data) return null
   const { count, costUsd } = result.data
   const showCost = health.data && usageMetricVisibility(health.data).cost
-  return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{showCost && costUsd !== undefined ? ` · $${costUsd.toFixed(2)}` : null}</dd></div>
+  return <div><dt>Today</dt><dd>{count} {count === 1 ? 'task' : 'tasks'} finished{showCost && costUsd !== undefined ? ` · $${costUsd.toFixed(2)}` : null}{localOnly && ' · This server only'}</dd></div>
 }

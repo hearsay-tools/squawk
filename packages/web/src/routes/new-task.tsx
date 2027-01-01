@@ -7,7 +7,10 @@ import { useLocation, useParams, useSearchParams } from 'react-router'
 
 import { Link, Redirect, useNavigate } from '@/lib/project-router'
 
-import { useProjectScope } from '@/api/project-scope-context'
+import { useRootHostsDirectory } from '@/api/hosts'
+import { HOSTS_DRAFT } from '@/lib/default-new-task-project'
+import { isHostPrefixed, localHostLabel } from '@/lib/host-context'
+import { BesideProjectScope } from '@/api/project-scope-context'
 import { isProjectListUnavailable, useConfig, useProjects, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { WorkflowDef } from '@open-mercato/cezar-api-client'
@@ -69,7 +72,7 @@ import {
   useSourceSelection,
 } from './new-task-controller'
 import { composerRunModeNote, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
-import { isFormDraftKept, taskText } from './new-task-item-draft'
+import { isFormDraftKept } from './new-task-item-draft'
 import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
 import { parseNewTaskParams } from './new-task-params'
 import {
@@ -78,8 +81,8 @@ import {
   ExecutionSettings,
 } from './new-task-sections'
 import { ProjectPill } from './new-task-project-pill'
-import type { RemoteCheckout } from './new-task-projects'
-import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
+import { resetCheckout, type TaskDestination } from './new-task-draft'
+import { checkoutDestination, RunOnArrivalDialog, RunOnPill, runOnSelection } from './new-task-run-on'
 import { CHECK_IN_FLIGHT, useNoAnswerYet } from './new-task-request'
 import { PlanReview } from './plan-review'
 import './new-task.css'
@@ -141,7 +144,7 @@ interface NewTaskFormProps {
   onPickProject: (projectId: string) => void
 }
 
-/** The full page: direct links, links from another host, a reload and Run on. */
+/** The full page for direct links and reloads. */
 export function NewTaskRoute() {
   const [search] = useSearchParams()
   const { projectId } = useParams()
@@ -204,23 +207,29 @@ function useFormFocus(contentKey: string) {
  * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx, and
  * what outlives the form in lib/new-task-content.ts.
  */
-function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProject, replacing, previousHolding, onHolding }: NewTaskFormProps) {
-  const [replacingOpenForm] = useState(replacing === true)
-  const agentOptionsRef = useRef<HTMLDivElement>(null)
+function NewTaskForm(props: NewTaskFormProps) {
+  const owner = useTaskOwner(props)
+  const { destination } = owner.state.draft
+  if (props.projectId === HOSTS_DRAFT && !destination) {
+    return <p role="status">No connected project available. Check the host connection.</p>
+  }
+  return (
+    <BesideProjectScope projectId={destination?.projectId ?? owner.form.projectId} hostId={destination?.hostId ?? undefined}>
+      <TaskEditor {...props} owner={owner} />
+    </BesideProjectScope>
+  )
+}
 
-  // The form's project (multi-project spec, step 3.4):
-  //  - `urlProjectId` is the project by name, boot included: the pill's value and what a swap leaves.
-  //  - `draftProjectId` is the API/cache scope — the same project, or `null` when rendered
-  //    unmounted in a standalone component test. It keys the draft
-  //    (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
-  const draftProjectId = useProjectScope().projectId
-  //  - `form` is the draft that the two show: the general one, or that of the item.
+/** This stays on the page host. A checkout change switches API scope, never draft or file ownership. */
+function useTaskOwner({ projectId: urlProjectId, replacing, item, link }: NewTaskFormProps) {
+  const [replacingOpenForm] = useState(replacing === true)
   const form = useFormDraft(urlProjectId, item)
   const { contentKey } = form
-  const { attachments, task } = useNewTaskContent(contentKey)
-  const { composerRef, planRef, focusPrompt } = useFormFocus(contentKey)
-  const { used, onUse } = useFormUse()
-
+  const { savedHosts, mainHostsProjects } = useRootHostsDirectory(isHostPrefixed())
+  const registry = useProjects({ retryOnMount: false }).data ?? mainHostsProjects.data?.local
+  const projects = registry?.projects ?? []
+  const origin = urlProjectId ?? registry?.bootProject ?? undefined
+  const first = urlProjectId === HOSTS_DRAFT ? firstCheckout(savedHosts) : undefined
   // Each link opens a fresh form. Keep the query while the page removes it from the address.
   const registered = useRunners().data
   const [linkSearch] = useState(() => link.toString())
@@ -230,6 +239,67 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   useLayoutEffect(() => locked ? holdFiles(contentKey) : undefined, [locked, contentKey])
   const linkedRunner = parseNewTaskParams(linkSearch, unlessLocked(reading, registered, undefined)).runner
 
+  const state = useNewTaskDraft(form, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey), replacingOpenForm, first)
+  const selection = runOnSelection(projects, savedHosts, origin, state.draft.destination)
+  return { form, deepLink, locked, replacingOpenForm, state, selection, projects, savedHosts }
+}
+
+function firstCheckout(hosts: ReturnType<typeof useRootHostsDirectory>['savedHosts']) {
+  for (const host of hosts) {
+    const project = host.projects?.find(entry => entry.status !== 'missing')
+    if (host.state === 'connected' && project) return checkoutDestination(project, host.id, host.label)
+  }
+  return undefined
+}
+
+type TaskEditorProps = NewTaskFormProps & { owner: ReturnType<typeof useTaskOwner> }
+
+function destinationControls({ owner, projectId: urlProjectId, item, onPickProject }: TaskEditorProps, disabled: boolean, release: () => void) {
+  const { selection, projects, savedHosts, form: { contentKey } } = owner
+  const { draft, submissionPending, update } = owner.state
+  const multi = savedHosts.length > 0 || !!draft.destination
+  function selectDestination(target: TaskDestination) {
+    if (disabled || submissionPending.current) return
+    if (target.hostId === (draft.destination?.hostId ?? null) && target.projectId === (draft.destination?.projectId ?? urlProjectId)) return
+    release()
+    updateNewTaskContent(contentKey, { options: new Map() })
+    update(resetCheckout(target))
+  }
+  const projectPicker = item === null ? (
+    <ProjectPill
+      projects={projects}
+      projectId={draft.destination?.projectId ?? urlProjectId}
+      selectedHost={draft.destination?.hostId}
+      selectedName={multi ? selection.project?.name ?? draft.destination?.name ?? urlProjectId : undefined}
+      onPick={(id) => {
+        if (!multi) return onPickProject(id)
+        const project = projects.find(entry => entry.id === id)
+        if (project) selectDestination(checkoutDestination(project, null, localHostLabel()))
+      }}
+      hosts={savedHosts}
+      onSelectHost={({ project, hostId, hostLabel }) => selectDestination(checkoutDestination(project, hostId, hostLabel))}
+      moveDisabled={multi && disabled}
+    />
+  ) : null
+  const action = draft.planFirst ? 'Plan' : 'Start'
+  return {
+    label: multi ? `${action} on ${selection.label}` : undefined,
+    footer: multi ? null : projectPicker,
+    header: multi ? (
+      <div className="new-task-destination">
+        {projectPicker && <div>Project{projectPicker}</div>}
+        <div>Run on<RunOnPill selection={selection} disabled={disabled} onSelect={selectDestination} /></div>
+      </div>
+    ) : null,
+  }
+}
+
+function useTaskEditor({ owner, surface, projectId: urlProjectId, item, previousHolding, onHolding }: TaskEditorProps) {
+  const { form, deepLink, locked, replacingOpenForm, selection } = owner
+  const { contentKey } = form
+  const focus = useFormFocus(contentKey)
+  const { composerRef, focusPrompt } = focus
+  const { used, onUse } = useFormUse()
   const repo = useRepo()
   const uiState = useUiState()
   // Settings → Agent defaults runner/model policy for this project. `/api/health` is boot-bound and
@@ -244,34 +314,16 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     clearStarted,
     submissionPending,
     submittingDraft,
-    onPendingChange,
     mounted,
-    pendingArrival,
     arrivalError,
-    clearArrivalError,
-    confirmArrival,
-    cancelArrival,
-  } = useNewTaskDraft(form, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey), replacingOpenForm)
-  // `update` writes the draft before it sets state, so this render sees the latest write.
-  const persisted = isFormDraftKept(form)
+  } = owner.state
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
   const { edit, answersReady } = draftWrites(locked, update, sourcesReady)
-  const composer = useComposerOptions(urlProjectId, draft.planFirst, item)
-  // The other host does not know the item, so its reference goes with the text.
-  const movedText = taskText(item, draft.text)
-  const runOn = useRunOnHost({
-    draftId: form.id,
-    urlProjectId,
-    localProjects: composer.projectList,
-    bootProject: composer.bootProject,
-    draftText: movedText,
-    draftSource: source,
-    attachmentCount: attachments.length,
-    submissionPending,
-  })
+  const composer = useComposerOptions(draft.destination?.projectId ?? urlProjectId, draft.planFirst, contentKey)
+  const unavailable = selection.available ? null : `${selection.label} · ${draft.destination?.name} is unavailable. Choose a connected checkout.`
   useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
@@ -279,11 +331,11 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
   const inheritedWakeLimit = resolveComposerWakeLimit(config.data, runWorkflow)
-  const { plan, setPlan, running, error, clearError, submit, startPlanned } = useNewTaskSubmit({
+  const request = useNewTaskSubmit({
     form,
     surface,
     draft,
-    engine,
+    engine: { ...engine, providersReady: engine.providersReady && selection.available },
     agentProfile: accounts.agentProfile,
     accountsSettled: accounts.accountsSettled,
     source,
@@ -293,36 +345,56 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
     mounted,
     clearStarted,
   })
+  const { running, error } = request
   useFocusAfterRequest(running)
   useNewTaskDeepLink({ deepLink, sourcesReady: answersReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, edits, used, update })
-  const { hold, holding, notice, changed, release } = useHeldStart({
+  const pending = useHeldStart({
     cancelledByLink: replacingOpenForm && previousHolding === true,
     form,
     surface,
     planFirst: draft.planFirst,
     sources,
     accountPending: isStartWaiting(draft, accounts, locked),
-    providersReady: engine.providersReady,
+    providersReady: engine.providersReady && selection.available,
     unavailableReason: providerUnavailableReason(engine.providers),
     repo: repo.data,
-    shown: [source, engine.runner, engine.modelsLocked, engine.model, engine.effort, shownAccount(draft, engine, accounts), runMode, shownAccess(draft, taskAccess, inheritedWakeLimit), ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
+    shown: [draft.destination, source, engine.runner, engine.modelsLocked, engine.model, engine.effort, shownAccount(draft, engine, accounts), runMode, shownAccess(draft, taskAccess, inheritedWakeLimit), ...shownRunFacts(repo.data, runWorkflow), composer.switchedOn],
     submit: () => composerRef.current?.submit(),
   })
+  const { holding, notice } = pending
   useLayoutEffect(() => onHolding?.(holding), [holding, onHolding])
   const templates = usePromptTemplates({ uiState, source, sourcesReady: answersReady, draftText: draft.text, item, submissionPending, holding, edits, update })
 
-  const { providers, providersReady } = engine
-  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, error, notice, locked })
-  const { mode } = view
-  function moveToHost(host: RemoteCheckout) {
-    if (view.moveDisabled) return
-    release()
-    runOn.selectHost(host)
-  }
+  const { providers } = engine
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: unavailable, error, notice, locked })
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
 
+  return {
+    composer, view, request, pending, focus, onUse, templates, sources, edit, engine, accounts,
+    unavailable, unavailableReason, repo, hasGit, runMode, taskAccess, inheritedWakeLimit, runWorkflow,
+  }
+}
+
+function TaskEditor(props: TaskEditorProps) {
+  const { surface, owner } = props
+  const { selection, projects, form, locked } = owner
+  const { draft, update, onPendingChange, pendingArrival, clearArrivalError, confirmArrival, cancelArrival } = owner.state
+  const { contentKey } = form
+  const { attachments, task } = useNewTaskContent(contentKey)
+  const agentOptionsRef = useRef<HTMLDivElement>(null)
+  const persisted = isFormDraftKept(form)
+  const {
+    composer, view, request, pending, focus, onUse, templates, sources, edit, engine, accounts,
+    unavailable, unavailableReason, repo, hasGit, runMode, taskAccess, inheritedWakeLimit, runWorkflow,
+  } = useTaskEditor(props)
+  const { plan, setPlan, running, error, clearError, submit, startPlanned } = request
+  const { hold, changed, release } = pending
+  const { composerRef, planRef, focusPrompt } = focus
+  const { providersReady, providers } = engine
+  const { mode } = view
+  const controls = destinationControls(props, view.moveDisabled || plan !== null, release)
   return (
     <div data-new-task-form={surface} {...onUse}>
       <OptionReview {...composer.review} locked={view.busy} />
@@ -333,6 +405,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
         style={plan !== null ? { display: 'none' } : undefined}
         className="relative z-[1] w-full"
       >
+        {controls.header}
         <Composer
           taskMentions
           ref={composerRef}
@@ -348,31 +421,20 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           onAttachmentRead={(file) => takeFiles({ key: contentKey, task }, [file])}
           clearOnSuccess={mode.clearOnSuccess}
           pending={view.busy}
-          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError, release) }}
+          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, release) }}
           value={draft.text}
-          onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); clearError(); update({ text }) }}
+          onValueChange={(text) => { clearArrivalError(); clearError(); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
           placeholder={TASK_PLACEHOLDER}
           ariaLabel="Describe a task for the agent"
-          sendAriaLabel={mode.sendAriaLabel}
-          disabled={!providersReady}
-          disabledReason={unavailableReason}
+          sendAriaLabel={controls.label ?? mode.sendAriaLabel}
+          disabled={!providersReady || !selection.available}
+          disabledReason={unavailable ?? unavailableReason}
           autocompleteSkills
           skillRunner={engine.displayRunner}
           skillAccount={accounts.agentProfile}
-          // The project pill leads the row (mockup new-task-project.html): everything to its right is
-          // resolved against it. With one project it offers nothing, and an item has one project.
-          footerScope={item === null ? (
-            <ProjectPill
-              projects={composer.projectList}
-              projectId={urlProjectId}
-              onPick={onPickProject}
-              hosts={runOn.savedHosts}
-              onSelectHost={moveToHost}
-              moveDisabled={view.moveDisabled}
-            />
-          ) : null}
+          footerScope={controls.footer}
           footerStart={
             <ComposerFooterStart
               templates={templates}
@@ -383,16 +445,8 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           }
           agentOptions={
             <AgentOptions
+              key={selection.label}
               groupRef={agentOptionsRef}
-              runOn={
-                <RunOnPill
-                  key="run-on"
-                  targets={runOn.targets}
-                  currentProject={runOn.currentProject}
-                  disabled={view.submitting}
-                  onSelectHost={moveToHost}
-                />
-              }
               engine={engine}
               accounts={accounts}
               draftEffort={draft.effort}
@@ -430,10 +484,11 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
         <PlanReview
           ref={planRef}
           plan={plan}
+          startLabel={controls.label ? `Start on ${selection.label}` : undefined}
           starting={running?.kind === 'start'}
           lockedReason={view.lockedReason}
-          startAvailable={providersReady && !composer.review.blocked}
-          startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
+          startAvailable={providersReady && selection.available && !composer.review.blocked}
+          startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailable ?? unavailableReason}
           startUnavailableAction={
             !providersReady && !providers.isPending ? (
               <Link to="/settings/agent-defaults#providers">Configure providers</Link>
@@ -447,18 +502,10 @@ function NewTaskForm({ surface, projectId: urlProjectId, item, link, onPickProje
           }}
         />
       ) : null}
-      <RunOnLeaveBehindDialog
-        pending={unlessLocked(locked, runOn.pendingLeaveBehind, null)}
-        draftText={movedText}
-        attachmentCount={attachments.length}
-        draftSource={source}
-        onCancel={runOn.cancelLeaveBehind}
-        onConfirm={runOn.confirmLeaveBehind}
-      />
       <RunOnArrivalDialog
         pending={unlessLocked(locked, pendingArrival, null)}
-        draftProjectId={draftProjectId}
-        projects={composer.projectList}
+        draftProjectId={form.projectId}
+        projects={projects}
         onCancel={cancelArrival}
         onConfirm={confirmArrival}
       />
