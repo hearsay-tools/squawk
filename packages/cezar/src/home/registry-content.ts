@@ -33,7 +33,7 @@ export function removedLastProject(previous: Buffer, observed: Buffer, source: '
   return projects.every(project => added.delete(key(project)));
 }
 
-/** A retained snapshot can establish the order even when the removal rotation was pruned. */
+/** Check whether the current registry still records the pinned removal. */
 export function recordsRemoval(removed: Buffer, snapshot: Buffer): boolean {
   const [project] = beforeRemoval.parse(JSON.parse(removed.toString('utf8'))).projects;
   const rows = z.object({ removedProjects: z.array(identity) }).safeParse(JSON.parse(snapshot.toString('utf8')));

@@ -97,6 +97,9 @@ export function listBackups(file: BackupFile | undefined, home: string | Home, {
   return (file ? [file] : backupFiles(home, readable)).flatMap((name) => listedEntries(home, name, readable));
 }
 
+/** Only this prefix is retained without gaps by daily pruning. */
+export const RECENT_ROTATIONS = 20;
+
 function prune(home: string | Home, file: BackupFile, now: Date): void {
   const days = new Set<string>();
   const cutoff = now.getTime() - 30 * 86_400_000;
@@ -104,7 +107,7 @@ function prune(home: string | Home, file: BackupFile, now: Date): void {
     const day = entry.time.slice(0, 10);
     const daily = Date.parse(entry.time) >= cutoff && !days.has(day);
     days.add(day);
-    if (index < 20 || daily) continue;
+    if (index < RECENT_ROTATIONS || daily) continue;
     assertSquawkHomeWriteIsSandboxed(entry.path);
     unlinkSync(entry.path);
   }

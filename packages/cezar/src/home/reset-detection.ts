@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { listBackups } from '../workspace/backups.ts';
+import { listBackups, RECENT_ROTATIONS } from '../workspace/backups.ts';
 import type { Home } from './home.ts';
 import { digest, type OutsideWrite, type VersionLog } from './version-log.ts';
 
@@ -25,24 +25,22 @@ export function flagResetFromBackup(log: VersionLog, bytes: Buffer | null, home:
 /** Older writers kept a removal warning even across later additions and losses.
  * Walk newest first: rotations stay ordered across clock changes, and a restore
  * can repeat identical bytes. Stop at the removal pair, not an earlier copy. */
-function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null, removed: Buffer): Buffer | undefined {
+function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | null, removed: Buffer): Buffer | null | undefined {
+  const rotations = listBackups('config.json', home).filter(entry => !entry.path.endsWith('.bak'));
   let next = current;
-  let loss: Buffer | undefined;
-  for (const entry of listBackups('config.json', home)) {
-    if (entry.path.endsWith('.bak')) continue; // Live mirror, not a rotation.
+  // Daily samples beyond this window can predate an accepted loss and a second
+  // removal with identical bytes. Never infer a transition across that gap.
+  for (const entry of rotations.slice(0, RECENT_ROTATIONS)) {
     const previous = readFileSync(entry.path);
     if (next && registryCount('config.json', next) === 0 && (registryCount('config.json', previous) ?? 0) > 0) {
-      if (digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return loss;
-      if (!loss && !removedLastProject(previous, next, 'rotations')) loss = previous;
+      if (digest(previous) === reset.restoreHash && digest(next) === reset.observedHash) return;
+      if (!removedLastProject(previous, next, 'rotations')) return previous;
     }
-    // If pruning dropped the pair, a retained removal record still places later
-    // snapshots after the removal. Never replay an unrelated older incident.
-    if (loss && recordsRemoval(removed, previous)) return loss;
     next = previous;
   }
-  // Re-registering the project removes its removal record. If pruning also
-  // erased the pair, that old removal cannot explain an unmarked empty file.
-  if (loss && current && registryCount('config.json', current) === 0 && !recordsRemoval(removed, current)) return loss;
+  // Re-registration clears the removal record. If pruning also erased the
+  // later project, keep the original pin rather than guessing from a daily sample.
+  if (current && registryCount('config.json', current) === 0 && !recordsRemoval(removed, current)) return null;
 }
 
 export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Home | string): void {
@@ -51,8 +49,8 @@ export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Ho
   if (!reset) return;
   const removed = log.removalBase(reset);
   if (!removed) return;
-  let lost: Buffer | undefined;
+  let lost: Buffer | null | undefined;
   try { lost = laterLoss(home, reset, bytes, removed); }
   catch { return; } // Leave the warning intact when history cannot be checked.
-  log.resolveRemoval(bytes, lost);
+  if (lost !== null) log.resolveRemoval(bytes, lost);
 }

@@ -141,6 +141,38 @@ it('recovers a re-registered project after pruning removes the original removal 
   expect(readFileSync(home.workspaceConfig)).toEqual(later);
 });
 
+it.each(['repeat removal', 'lost again'])('never restores an accepted daily snapshot after pruning: %s', mode => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-11-01T10:00:00Z'));
+    const home = Home.sandbox(storeRoot());
+    const store = new HomeStore(home);
+    const path = home.workspaceConfig;
+    const project = { id: 'one', root: '/one' };
+    const removedProjects = mode === 'repeat removal' ? [project] : [];
+    Home.seed(home, path, { projects: [{ id: 'old', root: '/old' }], removedProjects });
+    store.writeJson(path, { projects: [], removedProjects });
+    store.acceptRecovery(path);
+    vi.setSystemTime(new Date('2026-11-02T10:00:00Z'));
+    store.writeJson(path, { projects: [project] });
+    const pinned = readFileSync(path);
+    store.writeJson(path, { projects: [], removedProjects: [project] });
+    const log = new VersionLog(home.config, 'config.json');
+    const warning = log.reset()!;
+    if (mode === 'lost again') {
+      store.writeJson(path, { projects: [project], registeredAgain: true });
+      store.writeJson(path, { projects: [] });
+    }
+    for (let setting = 0; setting < 21; setting++) store.writeJson(path, { projects: [], removedProjects, setting });
+    log.setRecord('RESET', warning); // Older writer retained the removal warning.
+    if (mode === 'repeat removal') expect(store.recovery(path)).toBeUndefined();
+    else {
+      expect(store.restoreRecovery(path)).toBe(warning.detectedAt);
+      expect(readFileSync(path)).toEqual(pinned);
+    }
+  } finally { vi.useRealTimers(); }
+});
+
 it('does not replay a resolved loss after restoring and deliberately removing the same project', () => {
   const home = Home.sandbox(storeRoot());
   const store = new HomeStore(home);
