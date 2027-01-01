@@ -40,6 +40,9 @@ function laterLoss(home: Home | string, reset: OutsideWrite, current: Buffer | n
     if (loss && recordsRemoval(removed, previous)) return loss;
     next = previous;
   }
+  // Re-registering the project removes its removal record. If pruning also
+  // erased the pair, that old removal cannot explain an unmarked empty file.
+  if (loss && current && registryCount('config.json', current) === 0 && !recordsRemoval(removed, current)) return loss;
 }
 
 export function reconcileRemoval(log: VersionLog, bytes: Buffer | null, home: Home | string): void {

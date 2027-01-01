@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
 import { HomeStore } from './store.ts';
-import { removeProjectSync } from '../workspace/projects.ts';
+import { registerProject, removeProjectSync } from '../workspace/projects.ts';
 import { VersionLog } from './version-log.ts';
 import { acceptHomeRecovery, getHomeRecovery, restoreHomeRecovery } from './recovery.ts';
 import { subscribeHomeRecovery } from './recovery-watch.ts';
@@ -120,6 +120,36 @@ it.each(['inspect', 'direct restore', 'pruned removals', 'clock rollback', 'prun
   if (mode === 'inspect') expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
   store.restoreRecovery(home.workspaceConfig);
   expect(JSON.parse(readFileSync(home.workspaceConfig, 'utf8'))).toEqual(later);
+});
+
+it('recovers a re-registered project after pruning removes the original removal pair', async () => {
+  const home = Home.sandbox(storeRoot());
+  const store = new HomeStore(home);
+  const root = storeRoot();
+  const first = await registerProject(root, 'local', home);
+  expect(removeProjectSync(first.id, home)).toBe(true);
+  const log = new VersionLog(home.config, 'config.json');
+  const original = log.reset()!;
+  await registerProject(root, 'local', home);
+  for (let i = 0; i < 21; i++) await mergeWriteWorkspaceConfig(config => { config.archiveOnMerge = i % 2 === 0; }, home);
+  const later = readFileSync(home.workspaceConfig);
+  expect(JSON.parse(later.toString()).removedProjects).toBeUndefined();
+  await mergeWriteWorkspaceConfig(config => { config.projects = []; }, home);
+  log.setRecord('RESET', original); // Older writer retained the first warning.
+  expect(store.recovery(home.workspaceConfig)).toMatchObject({ reason: 'reset', canRestore: true });
+  store.restoreRecovery(home.workspaceConfig);
+  expect(readFileSync(home.workspaceConfig)).toEqual(later);
+});
+
+it('does not replay a resolved loss after restoring and deliberately removing the same project', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = new HomeStore(home);
+  const project = { id: 'one', root: '/one' };
+  Home.seed(home, home.workspaceConfig, { projects: [project] });
+  store.writeJson(home.workspaceConfig, { projects: [] });
+  store.restoreRecovery(home.workspaceConfig);
+  store.writeJson(home.workspaceConfig, { projects: [], removedProjects: [project] });
+  expect(store.recovery(home.workspaceConfig)).toBeUndefined();
 });
 
 it('keeps acceptance across settings writes to an empty registry and still detects a later real reset', () => {
