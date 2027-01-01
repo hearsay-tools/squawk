@@ -436,6 +436,7 @@ export function createApp(deps: ServerDeps): AppType {
   // Resolve default and boot ids to the boot context; context failures map through projectFailure.
   // A launch may be awaiting a provider or worktree before its first run exists.
   const writes = new WeakMap<ProjectContext, number>();
+  const retired = new WeakSet<ProjectContext>();
   const resolveProjectScope = async (c: Context<ProjectApiEnv>, next: Next): Promise<Response | void> => {
     const raw = c.req.param('projectId');
     // `v1` mounts on `/api/v1` ahead of `workspaceV1`, so this middleware also runs on workspace
@@ -451,6 +452,8 @@ export function createApp(deps: ServerDeps): AppType {
       const failure = workspaceProjects.projectFailure(err, raw ?? 'default');
       return c.json({ error: failure.error, ...(failure.code ? { code: failure.code } : {}) }, failure.status);
     }
+    // A concurrent DELETE can finish while this request awaits project resolution.
+    if (retired.has(project)) return c.json({ error: 'Project removed. Reload the project list.' }, 409);
     // The boot project's store could not open (#779): its runs are unknown, not absent, so its
     // routes answer with why rather than as an empty project.
     if (project.store.unavailable && servesProjectRoute(c)) return c.json({ error: project.store.unavailable.message }, 409);
@@ -858,6 +861,7 @@ export function createApp(deps: ServerDeps): AppType {
     serverPluginHost.runOnProjectContextBuilt(project);
   });
   const disposeProject = (project: ProjectContext) => {
+    retired.add(project);
     taskTabWatches.disposeProject(project);
     serverPluginHost.runOnProjectContextDisposed(project);
   };

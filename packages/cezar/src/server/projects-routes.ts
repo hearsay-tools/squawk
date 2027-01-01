@@ -32,7 +32,7 @@ import {
 import {
   normalizeProjectTags,
   registerProject,
-  removeProject,
+  removeProjectSync,
   shouldRegisterProject,
   toProjectListEntry,
   type ProjectListEntry,
@@ -249,7 +249,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
 
       let removed: boolean;
       try {
-        removed = await removeProject(id, home, entry.root);
+        removed = removeProjectSync(id, home, entry.root);
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
       }

@@ -10,6 +10,7 @@ import { createRootProbeCache, type LateListener } from './root-probe-cache.ts';
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import {
   mergeWriteWorkspaceConfig,
+  mergeWriteWorkspaceConfigSync,
   loadWorkspaceConfig,
   type WorkspaceProject,
 } from './config.ts';
@@ -343,9 +344,14 @@ export async function listProjects(home: Home, onLate?: LateListener): Promise<P
  * Pure unregistration: nothing inside the repo (worktrees, `.ai/cezar/`,
  * run history) is touched. Remember only the root and slug, not project settings or secrets.
  */
-export async function removeProject(id: string, home: Home, expectedRoot?: string): Promise<boolean> {
+export async function removeProject(id: string, home: Home): Promise<boolean> {
+  return removeProjectSync(id, home);
+}
+
+/** Do not yield between checking for writes and detaching the context in the HTTP handler. */
+export function removeProjectSync(id: string, home: Home, expectedRoot?: string): boolean {
   let removedRoot: string | undefined;
-  await mergeWriteWorkspaceConfig((config) => {
+  mergeWriteWorkspaceConfigSync((config) => {
     const entry = config.projects.find((p) => p.id === id);
     if (!entry || (expectedRoot !== undefined && entry.root !== expectedRoot)) return;
     removedRoot = entry.root;
