@@ -190,8 +190,13 @@ export function readManifestForMutation(home: Home): PluginsManifest {
 
 /** Re-read plugins.json, apply `change`, and write it through HomeStore (the `<config>` lock). */
 function commitManifest(home: Home, change: (current: PluginsManifest) => PluginsManifest): void {
-  const next = change(readManifestForMutation(home));
-  new HomeStore(home).writeJson(home.pluginsManifest, next);
+  // Backup restore and pinned recovery take this lock, not the plugin writer lock.
+  // writeJson reenters it on the same thread. Neither lock is released between check and write.
+  const store = new HomeStore(home);
+  store.transaction(() => {
+    const next = change(readManifestForMutation(home));
+    store.writeJson(home.pluginsManifest, next);
+  }, [home.pluginsManifest]);
 }
 
 /** The entry of `id`. Reads own keys only, so an id such as `constructor` never names an inherited property. */
@@ -845,10 +850,10 @@ export async function removePlugin(id: string, context: PluginCommandContext, ex
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
-    checkedEntry(context, manifest, id, 'remove', expectEntry);
+    const previous = checkedEntry(context, manifest, id, 'remove', expectEntry);
     cleanOrphanStages(context.home);
     commitManifest(context.home, current => {
-      checkedEntry(context, current, id, 'remove', expectEntry);
+      checkedEntry(context, current, id, 'remove', pluginEntryRevision(previous));
       return withoutEntry(current, id);
     });
     const pruned = prunePluginReleases(context.home, line => context.io.err(line));
