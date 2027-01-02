@@ -249,6 +249,28 @@ describe('the review_threads card', () => {
       expect(outcomes(id).threads).toEqual([{ threadId: 'A', outcome: 'resolve', url: `${PR_URL}#discussion_A-1` }]);
     });
 
+    it.each(['unchanged', 'edit after reply', 'edit during resolution'])('verifies the entire previous comment window on a long thread: %s', async (scenario) => {
+      const history: ReadThread['comments'] = Array.from({ length: 9 }, (_, i) => comment(`A-${i}`));
+      const edited = { ...history[4]!, editedAt: '2026-12-22T11:00:00Z' };
+      history[4] = edited; // Oldest of the five recent comments, displaced by the reply.
+      prReviewThreads.mockImplementation(async (_number, _ids, window) => {
+        const comments = [history[0]!, ...history.slice(window === 'after-reply' ? -6 : -5)];
+        threads.A = thread('A', { comments, commentCount: history.length, isResolved: mutate.mock.calls.length === 2 });
+        return { url: PR_URL, state: 'open', headSha: SHA, viewerLogin: 'operator', threads: [threads.A] };
+      });
+      mutate.mockImplementation(async (_number, input) => {
+        if (input.action === 'reply') history.push({ ...comment('posted'), author: 'operator', text: input.body });
+        if (scenario === (input.action === 'reply' ? 'edit after reply' : 'edit during resolution')) {
+          history[4] = { ...edited, editedAt: '2026-12-22T12:00:00Z' };
+        }
+        return { commentId: 'posted' };
+      });
+      const { id } = await attach(payload(['A']));
+      await submit(id, { ...values({ A: 'resolve' }), 'reply:A': 'Fixed.' });
+      expect(outcomes(id).threads[0]?.outcome).toBe(scenario === 'unchanged' ? 'resolve' : 'failed');
+      expect(mutate).toHaveBeenCalledTimes(scenario === 'edit after reply' ? 1 : 2);
+    });
+
     it.each<[string, () => void]>([
       ['another login', () => { pull.viewerLogin = 'other'; }],
       ['no permission', () => { threads.A = thread('A', { viewerCanResolve: false }); }],

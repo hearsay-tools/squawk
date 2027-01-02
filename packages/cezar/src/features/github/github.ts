@@ -252,7 +252,7 @@ export function createGithubProjectClient({ repoRoot, remote = null, login = HOS
       return fetchPrMergeState(project, ref, number, opts?.refresh);
     },
     prOverview: (number) => fetchGithubPrOverview(project, repoRef, number),
-    prReviewThreads: (number, threadIds) => fetchGithubReviewThreads(project, repoRef, number, threadIds),
+    prReviewThreads: (...args) => fetchGithubReviewThreads(project, repoRef, ...args),
     mutateReviewThread: async (number, input) => {
       try {
         return await mutateGithubReviewThread(project, repoRef, input);

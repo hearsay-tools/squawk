@@ -87,6 +87,15 @@ describe('the GitHub review threads of one card', () => {
     expect(short).toMatchObject({ commentCount: 5, comments: ['c0', 'c1', 'c2', 'c3', 'c4'].map((id) => ({ id })) });
   });
 
+  it('reads one more recent comment when verifying a posted reply', async () => {
+    const run = vi.fn(async () => JSON.stringify({ data: { repository: { pullRequest: PR }, t0: thread('A') } }));
+    const repo = { owner: 'o', repo: 'r' };
+    await readGithubReviewThreads(run, repo, 7, ['A']);
+    await readGithubReviewThreads(run, repo, 7, ['A'], 'after-reply');
+    expect(run).toHaveBeenNthCalledWith(1, expect.stringContaining('comments(last:5)'), expect.anything());
+    expect(run).toHaveBeenNthCalledWith(2, expect.stringContaining('comments(last:6)'), expect.anything());
+  });
+
   it('refuses a comment address on another host', async () => {
     for (const url of ['https://github.com.evil.example/o/r/pull/7#x', 'http://github.com/o/r/pull/7#x', 'javascript:alert(1)']) {
       expect((await read({ t0: thread('T0', {}, [comment('A1', { url })]) }).answer).threads[0]).toMatchObject({ state: 'unread' });

@@ -377,8 +377,9 @@ export interface ForgeProjectClientOptional {
   /** Size, reviews and review threads for a person who decides on the PR. Starts one read for each. */
   prOverview?(number: number): ForgePrOverview;
   /** The named review threads of the PR, read live: its state and head, and one entry for each id. Throws
-   *  when the PR cannot be read; a thread that cannot be read says so in its own entry. */
-  prReviewThreads?(number: number, threadIds: readonly string[]): Promise<PullRequestReviewThreads>;
+   *  when the PR cannot be read; a thread that cannot be read says so in its own entry.
+   *  After posting a reply, include one extra recent comment to retain the entire previous window. */
+  prReviewThreads?(number: number, threadIds: readonly string[], window?: 'after-reply'): Promise<PullRequestReviewThreads>;
   /** A single operator-confirmed mutation. Check the submission claim again at dispatch. */
   mutateReviewThread?(number: number, input: { threadId: string; canProceed: () => boolean } & (
     | { action: 'reply'; body: string }

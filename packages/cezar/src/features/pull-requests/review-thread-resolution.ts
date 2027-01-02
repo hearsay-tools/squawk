@@ -4,7 +4,6 @@ import {
   isReviewThreadSettled,
   reviewThreadChange,
   reviewThreadFieldId,
-  reviewThreadSeen,
   type PullRequestReviewThreads,
   type ReviewThreadOutcome,
   type ReviewThreadProposal,
@@ -20,7 +19,7 @@ export type Decision = { outcome: ReviewThreadOutcome; retry?: ReviewThreadPropo
 
 export const refusal = (code: Refusal['code'], message: string): Refusal => ({ ok: false, code, message });
 
-export async function readThreads(services: CardForgeServices | undefined, { pr, threads }: ReviewThreadsCardInput): Promise<Live | Refusal> {
+export async function readThreads(services: CardForgeServices | undefined, { pr, threads }: ReviewThreadsCardInput, window?: 'after-reply'): Promise<Live | Refusal> {
   try {
     const project = await services?.resolveProjectForge();
     if (!project) return refusal('unsupported_forge', 'This project has no supported forge remote.');
@@ -30,7 +29,7 @@ export async function readThreads(services: CardForgeServices | undefined, { pr,
     }
     if (!client.prReviewThreads) return refusal('unsupported_forge', `Forge \`${forge.id}\` cannot read review threads.`);
     const key = client.cacheContextKey?.().key;
-    const pull = await client.prReviewThreads(pr.number, threads.map(({ threadId }) => threadId));
+    const pull = await client.prReviewThreads(pr.number, threads.map(({ threadId }) => threadId), window);
     if (client.cacheContextKey?.().key !== key) return refusal('unavailable', 'The project login or remote changed.');
     const identity = pullRequestUrlParts(pull.url);
     if (!identity || pullRequestKey(identity) !== pullRequestKey(pr)) return refusal('unavailable', 'The forge returned a different pull request.');
@@ -63,7 +62,7 @@ type Snapshot = { client: ForgeProjectClient; thread: Thread };
 async function snapshot(request: Request, replied?: { id: string; before: Thread }): Promise<Snapshot | Decision> {
   const { input, proposal, submit, services } = request;
   const { threadId } = proposal;
-  const live = await readThreads(services, { ...input, threads: [proposal] });
+  const live = await readThreads(services, { ...input, threads: [proposal] }, replied ? 'after-reply' : undefined);
   const fail = (why: string, settled = false) => failed(proposal, replied ? `Reply posted. ${why}` : why, !!replied, settled);
   if (!live.ok) return fail('Could not verify the pull request. Check GitHub and try again.');
   const { pull, client } = live;
@@ -82,13 +81,17 @@ async function snapshot(request: Request, replied?: { id: string; before: Thread
   return { client, thread };
 }
 
+/** Compare every previously visible comment, not just the most recent edit timestamp. */
+function sameComments(before: Thread, now: Thread, added = 0): boolean {
+  return now.commentCount === before.commentCount + added && now.comments.length === before.comments.length + added
+    && before.comments.every(({ id, editedAt }, index) => id === now.comments[index]?.id && editedAt === now.comments[index]?.editedAt);
+}
+
 /** A concurrent comment, deletion or edit invalidates the operator's decision even after a successful reply. */
 function onlyReplyAdded(now: ReviewThreadRead, { id, before }: { id: string; before: Thread }, actor: string | undefined): boolean {
-  if (now.state !== 'read' || now.comments.length < 2 || now.commentCount !== before.commentCount + 1) return false;
+  if (now.state !== 'read' || now.isResolved || !sameComments(before, now, 1)) return false;
   const reply = now.comments.at(-1)!;
-  if (reply.id !== id || reply.author !== actor || reply.editedAt) return false;
-  const prior = { ...now, commentCount: now.commentCount - 1, comments: now.comments.slice(0, -1) };
-  return reviewThreadSeen(prior) === reviewThreadSeen(before);
+  return reply.id === id && reply.author === actor && !reply.editedAt;
 }
 
 async function resolve(request: Request, live: Snapshot, posted: boolean): Promise<Decision> {
@@ -98,13 +101,13 @@ async function resolve(request: Request, live: Snapshot, posted: boolean): Promi
   if (!canProceed()) return fail('The submission is no longer active.');
   // The mutation response alone cannot tell us whether the thread is still resolved.
   try { await live.client.mutateReviewThread!(input.pr.number, { action: 'resolve', threadId, canProceed }); } catch { /* verify below */ }
-  const after = await readThreads(services, { ...input, threads: [proposal] });
+  const after = await readThreads(services, { ...input, threads: [proposal] }, posted ? 'after-reply' : undefined);
   const now = after.ok ? after.pull.threads.find((thread) => thread.threadId === threadId) : undefined;
   if (!after.ok || !now || now.state === 'unread') return fail('Could not confirm resolution. Check GitHub before retrying.');
   if (now.state !== 'read') return fail('The thread is gone.', true);
   if (after.pull.headSha !== input.expectedHeadSha || after.pull.state !== 'open') return fail('The pull request changed. Verify resolution on GitHub.', now.isResolved || after.pull.state !== 'open');
   if (!now.isResolved) return fail('The thread is still open. Check GitHub and retry resolution.');
-  if (reviewThreadSeen({ ...now, isResolved: false }) !== reviewThreadSeen(live.thread)) return fail('The thread changed during resolution. Check GitHub.', true);
+  if (!sameComments(live.thread, now)) return fail('The thread changed during resolution. Check GitHub.', true);
   return { outcome: { threadId, url: now.comments[0]!.url, outcome: 'resolve' } };
 }
 

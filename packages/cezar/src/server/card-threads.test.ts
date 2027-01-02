@@ -91,9 +91,10 @@ describe('the cached threads of a card', () => {
     const read = reads();
     const { projectForge, client } = setup(read);
     await client.cardThreads(7, ['A']);
-    await client.prReviewThreads!(7, ['A']);
-    await wrapWriteThroughLiveProjectForge(projectForge, dir, coordinator).client.prReviewThreads!(7, ['A']);
+    await client.prReviewThreads!(7, ['A'], 'after-reply');
+    await wrapWriteThroughLiveProjectForge(projectForge, dir, coordinator).client.prReviewThreads!(7, ['A'], 'after-reply');
     expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls.slice(1)).toEqual([[7, ['A'], 'after-reply'], [7, ['A'], 'after-reply']]);
   });
 
   it('turns a failed read into a reason, and a rate limit stays a rate limit', async () => {

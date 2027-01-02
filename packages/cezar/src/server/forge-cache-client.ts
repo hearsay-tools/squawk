@@ -245,7 +245,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.commitPullRequests) target.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
     if (raw.openPullRequests) target.openPullRequests = () => raw.openPullRequests!();
     if (raw.prOverview) target.prOverview = (number) => raw.prOverview!(number);
-    if (raw.prReviewThreads) target.prReviewThreads = (number, threadIds) => raw.prReviewThreads!(number, threadIds);
+    if (raw.prReviewThreads) target.prReviewThreads = (...args) => raw.prReviewThreads!(...args);
   }
 
   private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
@@ -798,7 +798,7 @@ function forwardPullRequestReads(raw: ForgeProjectClient, client: ForgeProjectCl
   if (raw.openPullRequests) client.openPullRequests = () => raw.openPullRequests!();
   if (raw.prDiff) client.prDiff = (number, opts) => raw.prDiff!(number, opts);
   if (raw.prOverview) client.prOverview = (number) => raw.prOverview!(number);
-  if (raw.prReviewThreads) client.prReviewThreads = (number, threadIds) => raw.prReviewThreads!(number, threadIds);
+  if (raw.prReviewThreads) client.prReviewThreads = (...args) => raw.prReviewThreads!(...args);
 }
 
 function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {

@@ -46,13 +46,14 @@ const COMMENT = 'id url createdAt lastEditedAt body author{login __typename}';
 
 /** One request for every listed thread, by id: the number of threads in the pull request does not
  *  matter. Each thread is its own field, so an error of one leaves the others. */
-function threadsQuery(count: number): string {
+function threadsQuery(count: number, window?: 'after-reply'): string {
+  const recent = REVIEW_THREAD_LIMITS.lastComments + (window === 'after-reply' ? 1 : 0);
   const aliases = Array.from({ length: count }, (_, index) => `t${index}`);
   return `query($owner:String!,$name:String!,$number:Int!${aliases.map((alias) => `,$${alias}:ID!`).join('')}){
 viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){id url state headRefOid}}
 ${aliases.map((alias) => `${alias}:node(id:$${alias}){...Thread}`).join('\n')}}
 fragment Thread on Node{__typename ...on PullRequestReviewThread{id viewerCanResolve viewerCanReply isResolved isOutdated path line originalLine pullRequest{id}
-opening:comments(first:1){nodes{${COMMENT}}} comments(last:${REVIEW_THREAD_LIMITS.lastComments}){totalCount nodes{${COMMENT}}}}}`;
+opening:comments(first:1){nodes{${COMMENT}}} comments(last:${recent}){totalCount nodes{${COMMENT}}}}}`;
 }
 
 function toComment({ id, url, createdAt, lastEditedAt, body, author }: z.infer<typeof commentSchema>): ReviewThreadComment {
@@ -98,9 +99,10 @@ export async function readGithubReviewThreads(
   { owner, repo }: Repository,
   number: number,
   threadIds: readonly string[],
+  window?: 'after-reply',
 ): Promise<PullRequestReviewThreads> {
   const ids = Object.fromEntries(threadIds.map((id, index) => [`t${index}`, id]));
-  const out = await run(threadsQuery(threadIds.length), { owner, name: repo, number, ...ids }).catch((error: unknown) => {
+  const out = await run(threadsQuery(threadIds.length, window), { owner, name: repo, number, ...ids }).catch((error: unknown) => {
     if (error instanceof ForgeRateLimitedError) throw error;
     throw new Error(ghFailureReason(error), { cause: error });
   });
@@ -123,10 +125,11 @@ export async function fetchGithubReviewThreads(
   repository: Repository | null,
   number: number,
   threadIds: readonly string[],
+  window?: 'after-reply',
 ): Promise<PullRequestReviewThreads> {
   if (isGithubDryRun()) return mockReviewThreads(number, threadIds);
   if (!repository) throw new Error('This project has no GitHub remote.');
-  return readGithubReviewThreads(refStatusGraphql(project.repoRoot, githubContext(project), 'prReviewThreads'), repository, number, threadIds);
+  return readGithubReviewThreads(refStatusGraphql(project.repoRoot, githubContext(project), 'prReviewThreads'), repository, number, threadIds, window);
 }
 
 function mockReviewThreads(number: number, threadIds: readonly string[]): PullRequestReviewThreads {
