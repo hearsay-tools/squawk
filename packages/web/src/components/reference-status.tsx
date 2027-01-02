@@ -95,7 +95,8 @@ interface ReferenceStatusContextValue {
    *  surface stands in exactly one project, where repeating it per chip would be noise. */
   projectId?: string | undefined
   /** The repository `projectId` lives in — what tells a chip whether its reference is the project's
-   *  own, and so can open in the cockpit (#692). Absent = unknown, and every chip links out. */
+   *  own, and so can open in the cockpit (#692). Absent = unknown: a chip links out, or has no link
+   *  while `repoPending`. */
   repoBase?: RepoBase | undefined
   /** Whether a reference is the project's own is still being read. Until then it has no link:
    *  a GitHub link would change its target under the reader. */

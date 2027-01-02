@@ -40,7 +40,7 @@ import {
   defaultNewTaskProject,
   type HostIndexStatusEntry,
 } from './global-tasks-states'
-import { answeredOnce, awaitingFirstAnswer } from './task-list-parts'
+import { awaitingFirstAnswer } from './task-list-parts'
 import { useTaskRowActions } from './task-row-actions'
 import { buildGlobalReferenceRequests, RUNS_INDEX_POLL, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
 
@@ -139,7 +139,8 @@ function useWorkspaceFinishedSource(): FinishedSource {
     actions: useTaskRowActions(),
     references: {
       requests: React.useMemo(() => buildGlobalReferenceRequests(visible), [visible]),
-      repoPending: !answeredOnce(projects),
+      // Also during the automatic retry of a failed read: it can still answer.
+      repoPending: !projects.isFetched,
     },
     empty: unexplained ? workspaceEmpty(view, filtered, remote.hostStatusEntries) : undefined,
     footer: filtered

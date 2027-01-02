@@ -825,9 +825,15 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
   it('keeps the tasks when the projects cannot be read, links references to GitHub, and recovers on Retry', async () => {
     stubArchive({ projectsStatus: 500 })
-    renderPage(createQueryClient(), '/finished?archived=1')
-    const notice = await screen.findByText(/^Project names, tags and links can be incomplete, .*registry unreadable/, {}, { timeout: 5000 })
+    const client = createQueryClient()
+    renderPage(client, '/finished?archived=1')
+    await screen.findByText('Add checkout endpoint')
     const own = () => document.querySelector('[data-slot="global-task-row"][data-run-id="a1"] [data-slot="pr-chip"]')!
+    // The first attempt failed and the automatic retry can still answer: no link that changes later.
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.projects)?.fetchFailureCount).toBe(1))
+    expect(own().getAttribute('href')).toBeNull()
+
+    const notice = await screen.findByText(/^Project names, tags and links can be incomplete, .*registry unreadable/, {}, { timeout: 4000 })
     expect(own().getAttribute('href')).toBe('https://github.com/acme/api/pull/42')
 
     stubArchive()
