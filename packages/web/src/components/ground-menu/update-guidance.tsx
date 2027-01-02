@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { UpdateChannel, UpdateGuidance, UpdateGuidanceRequest } from '@open-mercato/cezar-api-client/contract/update-guidance'
 import { ApiError } from '@/api/client-core'
 import { onLiveReconcile } from '@/api/live-coordinator'
@@ -20,10 +20,14 @@ type State =
   | { kind: 'unavailable'; message: string; dev: boolean }
   | { kind: 'done'; message: string; command?: string }
 
-function errorText(error: unknown) {
-  if (!(error instanceof ApiError) || error.status !== 409) return failure
+function grantHelp(error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
   const port = /^Ask the host operator to run hsq remote-settings enable --port ([1-9]\d{0,4})\.$/.exec(error.message)?.[1]
-  return port && Number(port) <= 65535 ? error.message : expired
+  return port && Number(port) <= 65535 ? error.message : null
+}
+
+function errorText(error: unknown) {
+  return grantHelp(error) ?? (error instanceof ApiError && error.status === 409 ? expired : failure)
 }
 
 async function copy(command: string, instructions: string, deadline: number): Promise<State> {
@@ -64,6 +68,21 @@ async function step(body: Action, signal: AbortSignal, deadline: number, prior?:
   if (!('channel' in result) || result.channel !== (channel ?? 'stable') || result.dev !== session.dev || result.id === session.id) throw new Error()
   if (result.state === 'lower' && (!channel || request.action !== 'review')) throw new Error()
   return { kind: 'review', result }
+}
+
+function useDisconnect(onDisconnect: () => void) {
+  const disconnect = useEffectEvent(onDisconnect)
+  useEffect(() => {
+    const invalidate = () => disconnect()
+    const unsubscribe = onLiveReconcile((_, periodic) => { if (!periodic && !isHostPrefixed()) invalidate() })
+    window.addEventListener('offline', invalidate)
+    window.addEventListener('online', invalidate)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('offline', invalidate)
+      window.removeEventListener('online', invalidate)
+    }
+  }, [])
 }
 
 function useReview() {
@@ -115,16 +134,9 @@ function useReview() {
   }
   useEffect(() => {
     void send({ action: 'inspect' })
-    const unsubscribe = onLiveReconcile((_, periodic) => { if (!periodic && !isHostPrefixed()) invalidate() })
-    window.addEventListener('offline', invalidate)
-    window.addEventListener('online', invalidate)
-    return () => {
-      clear()
-      unsubscribe()
-      window.removeEventListener('offline', invalidate)
-      window.removeEventListener('online', invalidate)
-    }
+    return clear
   }, [])
+  useDisconnect(invalidate)
   return { state, send }
 }
 
@@ -159,7 +171,38 @@ function ReviewBody() {
   )
 }
 
-export function UpdateGuidanceDialog({ admin, onClose }: { admin: boolean; onClose: () => void }) {
+export type UpdateAccess = 'pending' | 'unavailable' | 'reader' | 'admin'
+type DialogProps = { access: UpdateAccess; onClose: () => void }
+
+function AccessNotice({ access, onClose }: DialogProps) {
+  const [help, setHelp] = useState<string | null>(null)
+  useDisconnect(onClose)
+  useEffect(() => {
+    if (access !== 'reader') return
+    const controller = new AbortController()
+    const { signal } = controller
+    // Only the server knows whether a grant applies and on which port. Never
+    // follow a successful inspection here, even if health was out of date.
+    // Let cleanup cancel the first mount during a Strict Mode replay.
+    queueMicrotask(() => {
+      if (signal.aborted) return
+      void requestUpdateGuidance({ action: 'inspect' }, signal).catch(error => {
+        if (!signal.aborted) setHelp(grantHelp(error))
+      })
+    })
+    const timeout = window.setTimeout(() => controller.abort(), 18_000)
+    return () => { controller.abort(); window.clearTimeout(timeout) }
+  }, [access])
+  const message = access === 'pending' ? 'Checking access to the main cockpit…' : failure
+  return (
+    <>
+      <p role="status" className="text-sm wrap-anywhere">{access === 'reader' ? help ?? 'Ask an administrator of the main cockpit to review updates.' : message}</p>
+      <DialogFooter showCloseButton />
+    </>
+  )
+}
+
+export function UpdateGuidanceDialog({ access, onClose }: DialogProps) {
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
       <DialogContent data-slot="update-guidance" showCloseButton={false} className="flex flex-col" onCloseAutoFocus={event => {
@@ -170,12 +213,7 @@ export function UpdateGuidanceDialog({ admin, onClose }: { admin: boolean; onClo
           <DialogTitle>Review updates</DialogTitle>
           <DialogDescription>For the main cockpit server only. Nothing installs or restarts here.</DialogDescription>
         </DialogHeader>
-        {admin ? <ReviewBody /> : (
-          <>
-            <p role="status" className="text-sm">Ask an administrator of the main cockpit to review updates.</p>
-            <DialogFooter showCloseButton />
-          </>
-        )}
+        {access === 'admin' ? <ReviewBody /> : <AccessNotice access={access} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   )

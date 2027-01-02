@@ -23,7 +23,7 @@ import { useKeyboardOpen } from '@/lib/keyboard-inset'
 import { useNewTaskPanelCovers } from '@/lib/new-task-panel'
 import { useBarPanels } from '@/lib/use-bar-panels'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { UpdateGuidanceDialog } from '@/components/ground-menu/update-guidance'
+import { UpdateGuidanceDialog, type UpdateAccess } from '@/components/ground-menu/update-guidance'
 import { mainRegionProps } from '@/components/app-shell-main-region'
 import { groundWithoutTabs, phoneTabs } from '@/lib/phone-shell'
 import { otherHostCounts, scopedSignal } from '@/lib/signal-scope'
@@ -42,7 +42,7 @@ export type AppShellProps = {
   version?: string | null
   /** The npm registry's newer version, when the server's update check found one (#368). */
   latestVersion?: string | null
-  updateAdmin?: boolean
+  updateAccess?: UpdateAccess
   /** The project's tasks, for the list beside a thread. */
   taskList?: ReactNode
   /** `stationOfTask(…)` of the open task: the station a thread belongs to. Null while it loads. */
@@ -182,6 +182,20 @@ function useScrollArrival(mainRef: React.RefObject<HTMLElement | null>, pathname
   }, [mainRef, scrollKey, routeOwnsArrival, gitRepositoryView])
 }
 
+/** Bind the main URL on open, but do not mistake the first health answer for
+ * a change of server. Once bound, even losing the answer ends the review. */
+function useUpdateDialog({ version, updateAccess = 'unavailable' }: AppShellProps) {
+  const base = getMainApiBaseUrl()
+  const identity = updateAccess === 'pending' ? null : `${version}:${updateAccess}`
+  const [review, setReview] = React.useState<{ base: string; identity: string | null } | null>(null)
+  if (review && review.base !== base) setReview(null)
+  else if (review && review.identity !== identity) setReview(review.identity === null ? { base, identity } : null)
+  return {
+    open: () => setReview({ base, identity }),
+    dialog: review && <UpdateGuidanceDialog access={updateAccess} onClose={() => setReview(null)} />,
+  }
+}
+
 /**
  * The cockpit's app shell: one bar, the task list beside a thread, and a single scrolling main region
  * (`.ai/specs/2026-12-18-four-stations-shell.md`).
@@ -218,12 +232,10 @@ export function AppShell(props: AppShellProps) {
   const nav = shellNav(props, pathname, search)
   const { activeTo, newTask, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, nav.routeItems)
   const panels = useBarPanels()
-  const [reviewing, setReviewing] = React.useState<string | null>(null)
-  const server = `${getMainApiBaseUrl()}:${props.version}:${props.updateAdmin}`
-  if (reviewing !== null && server !== reviewing) setReviewing(null)
+  const review = useUpdateDialog(props)
   const onReview = () => {
     panels.onOpenPanel(null)
-    setReviewing(server)
+    review.open()
   }
   const { openPanel, onOpenPanel } = panels
   const desktop = useIsDesktop()
@@ -323,7 +335,7 @@ export function AppShell(props: AppShellProps) {
         </div>
         {newTaskForm ? <NewTaskPanel form={newTaskForm} main={mainRef} allProjects={nav.workspace} /> : null}
       </div>
-      {reviewing && <UpdateGuidanceDialog admin={props.updateAdmin === true} onClose={() => setReviewing(null)} />}
+      {review.dialog}
       <MobileSheets
         openPanel={openPanel} onOpenPanel={onOpenPanel} opener={panels.opener}
         projectSwitch={switchPanel} ground={{ groups: nav.groundOffTabs, ...nav.about, onReview }}

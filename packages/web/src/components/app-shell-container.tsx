@@ -167,15 +167,21 @@ export function toHostsData(
   }
 }
 
-function shellBundleVersion(
-  shellHealth: HealthResponse | undefined,
-  health: { data: HealthResponse | undefined; isError: boolean },
-  mainHealth: { data: HealthResponse | undefined; isError: boolean },
-) {
+type MainHealth = AnswerState & { data: HealthResponse | undefined; isError: boolean }
+
+function reviewAccess(health: MainHealth): NonNullable<AppShellProps['updateAccess']> {
+  if (health.isError || health.failureCount > 0) return 'unavailable'
+  if (unanswered(health)) return 'pending'
+  const admin = health.data?.capabilities?.settingsAdmin
+  if (typeof admin !== 'boolean') return 'unavailable'
+  return admin ? 'admin' : 'reader'
+}
+
+function shellBundleVersion(shellHealth: HealthResponse | undefined, health: MainHealth, mainHealth: MainHealth) {
   const remote = isHostPrefixed()
   const source = remote ? mainHealth.data : shellHealth
   const current = remote ? mainHealth : health
-  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null, updateAdmin: !current.isError && current.data?.capabilities?.settingsAdmin === true }
+  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null, updateAccess: reviewAccess(current) }
 }
 
 function shellMobileProjects(
@@ -325,7 +331,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
-  const { version, latestVersion, updateAdmin } = shellBundleVersion(shellHealth, health, mainHealth)
+  const { version, latestVersion, updateAccess } = shellBundleVersion(shellHealth, health, mainHealth)
   const navPending = shellNavPending(shellHealth, health, projectsQuery)
   const hostOffline = hostConnection.offline
 
@@ -339,7 +345,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
           repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
           version={version}
           latestVersion={latestVersion}
-          updateAdmin={updateAdmin}
+          updateAccess={updateAccess}
           // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
           // the chips: the bar must not claim an Intake it cannot back. The Tools page says why
           // it is absent.
