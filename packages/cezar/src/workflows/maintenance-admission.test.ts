@@ -71,7 +71,8 @@ it('forces human Continue through its durable queue checkpoint without convertin
     return result;
   });
   expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
-  expect(commits[0]?.admission).toMatchObject({ boundary: gate.token, priorLive: false, rowRevision: commits[0]?.revision });
+  const accepted = commits.find(commit => commit.admission?.boundary === gate.token);
+  expect(accepted?.admission).toMatchObject({ boundary: gate.token, priorLive: false, rowRevision: accepted?.revision });
   expect(saved(run.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: { text: 'keep me', origin: 'human' } });
   const after = f.store.maintenance.admissionOrder(run.id)!;
   expect(after.acceptance).not.toBe(before.acceptance);
@@ -143,6 +144,56 @@ it('returns the typed maintenance refusal when Continue confirmation fails after
   const gate = close();
   expect(blockers()).toEqual([]);
   reopenMaintenance(testHome(), gate);
+});
+
+it('discards a failed owned spawn binding before an unrelated same-run flush', () => {
+  const run = start();
+  const before = f.store.maintenance.admissionOrder(run.id)!;
+  const arrival = f.store.maintenance.begin();
+  arrival.bind(run.id);
+  arrival.reject(run.id);
+  arrival.release();
+
+  f.store.updateRun(run.id, { title: 'unrelated flush after refused owned spawn' });
+  f.store.persistence.flush();
+  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
+    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
+  });
+});
+
+it('defers recovery before mutation when singleton admission metadata is unreadable', async () => {
+  const gate = close();
+  const run = start();
+  const before = database().get(run.id)!;
+  const read = vi.spyOn(f.store.persistence, 'admissionOrder').mockImplementation(() => { throw new Error('invalid admission metadata'); });
+  try {
+    await f.manager.recover();
+    expect(database().get(run.id)).toEqual(before);
+    expect(f.manager.isActive(run.id)).toBe(false);
+    expect(sessions).toHaveLength(0);
+  } finally { read.mockRestore(); }
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+});
+
+it('defers recovery before mutation when the initialized gate database is missing', async () => {
+  const gate = close();
+  const run = start();
+  const before = database().get(run.id)!;
+  const path = join(testHome().state, '.maintenance', 'gate.db');
+  renameSync(path, `${path}.unavailable`);
+  try {
+    await f.manager.recover();
+    expect(database().get(run.id)).toEqual(before);
+    expect(f.manager.isActive(run.id)).toBe(false);
+    expect(sessions).toHaveLength(0);
+  } finally { renameSync(`${path}.unavailable`, path); }
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
 });
 
 it('refuses closure during launch provisioning even after the queue releases its entry', async () => {

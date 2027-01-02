@@ -242,11 +242,12 @@ export function recoveryOrder(store: object, records: readonly { id: string; cre
     });
   });
   const maintenance = (store as AdmissionReader).maintenance;
-  const admissions = new Map(records.map(row => [row.id, maintenance?.admissionOrder(row.id)]));
-  const admission = (id: string) => admissions.has(id) ? admissions.get(id) : maintenance?.admissionOrder(id);
+  // Read every admission before sorting. Comparator-only reads can skip validation for a
+  // singleton, and a storage error must become a typed deferral before recovery mutates runs.
+  const admissions = new Map(requireState(() => records.map(row => [row.id, maintenance?.admissionOrder(row.id)] as const)));
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) => {
-    const left = admission(a.id);
-    const right = admission(b.id);
+    const left = admissions.get(a.id);
+    const right = admissions.get(b.id);
     if (left && !right) return 1;
     if (!left && right) return -1;
     return (left?.sequence ?? order.get(a.id) ?? 0) - (right?.sequence ?? order.get(b.id) ?? 0) || a.createdAt.localeCompare(b.createdAt);

@@ -51,5 +51,5 @@ export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Ar
   /** `RunManager.continueRun` past its ownership hold, which these tests never contend. */
   const continueRun = (runId: string, opts: ContinueRunOptions = {}, defer = false) =>
     acceptance.admitContinuation(runId, opts, defer, undefined);
-  return { acceptance, continueRun };
+  return { acceptance, line, continueRun };
 }

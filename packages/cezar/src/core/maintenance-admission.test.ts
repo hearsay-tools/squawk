@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
-import { beginArrival, registerAdmission, recoveryOrder, retireArrival, closeMaintenance, reopenMaintenance, maintenanceAttempt, dispatchPermit, setAdmissionPort } from './maintenance-admission.ts';
+import { beginArrival, MaintenanceStateUnavailable, registerAdmission, recoveryOrder, retireArrival, closeMaintenance, reopenMaintenance, maintenanceAttempt, dispatchPermit, setAdmissionPort } from './maintenance-admission.ts';
 import { beginPackageActivity } from './maintenance-packages.ts';
 
 afterEach(cleanStoreRoots);
@@ -147,7 +147,7 @@ it('validates singleton admission metadata before a comparator can skip the row'
   } };
   registerAdmission(store, home);
   close(home);
-  expect(() => recoveryOrder(store, [{ id: 'one', createdAt: '' }])).toThrow('Invalid run admission metadata');
+  expect(() => recoveryOrder(store, [{ id: 'one', createdAt: '' }])).toThrow(MaintenanceStateUnavailable);
 });
 
 it('orders prior work, closed arrivals and later open arrivals across an interrupted drain', () => {
@@ -203,8 +203,9 @@ it('sorts unmarked legacy rows before valid admission metadata and refuses inval
   const metadata = new Map([['marked', { acceptance: 'acceptance-1', sequence: 1, priorLive: false }]]);
   const store = { maintenance: { admissionOrder: (id: string) => metadata.get(id) } };
   const rows = [{ id: 'marked', createdAt: 'a' }, { id: 'legacy', createdAt: 'z' }];
-  expect(rows.sort(recoveryOrder(store)).map(row => row.id)).toEqual(['legacy', 'marked']);
-  expect(() => [{ id: 'bad', createdAt: '' }, { id: 'other', createdAt: '' }].sort(recoveryOrder({
+  expect(rows.sort(recoveryOrder(store, rows)).map(row => row.id)).toEqual(['legacy', 'marked']);
+  const invalid = [{ id: 'bad', createdAt: '' }, { id: 'other', createdAt: '' }];
+  expect(() => invalid.sort(recoveryOrder({
     maintenance: { admissionOrder: () => { throw new Error('Invalid run admission metadata'); } },
-  }))).toThrow('Invalid run admission metadata');
+  }, invalid))).toThrow(MaintenanceStateUnavailable);
 });

@@ -269,7 +269,10 @@ async function commitSupervisedRun(args: {
       });
       project.manager.enqueueOwnedRun(worker.id);
       return worker;
-    } finally { arrival.release(); }
+    } finally {
+      if (!accepted) arrival.reject(workspace.ownerRunId);
+      arrival.release();
+    }
   } finally {
     if (!accepted) await prepared?.discard();
   }

@@ -5,10 +5,11 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import type { ContinueRunOptions } from './continuation-admission.ts';
 import { acceptanceOver } from './continuation-acceptance-fakes.testkit.ts';
+import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 // Session affinity and model presets read the runner definitions, as the engine fixture registered them.
@@ -92,6 +93,31 @@ describe('ContinuationAcceptance: Continue override', () => {
 
     expect(manager.continueRun(id, { effort: 'xhigh' })).toEqual({ ok: true });
     expect(store.getRun(id)?.effort).toBe('xhigh');
+  });
+
+  it('builds an untouched queued job from the persisted Continue override', () => {
+    const run = store.createRun({ title: 't', workflow: 'quick-task', workflowDef: QUICK_TASK_WORKFLOW, task: 't',
+      runner: 'claude', model: 'sonnet', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
+    setRunStatus(store, run.id, RUN_STATUS.cancelled);
+
+    expect(manager.continueRun(run.id, { runner: 'codex', model: 'gpt-5.1-codex' })).toEqual({ ok: true });
+    expect(manager.line.enqueueJob).toHaveBeenCalledWith(run.id, expect.objectContaining({
+      input: expect.objectContaining({ runner: 'codex', model: 'gpt-5.1-codex' }),
+    }));
+  });
+
+  it('keeps an override when the later untouched checkpoint refuses', () => {
+    const run = store.createRun({ title: 't', workflow: 'quick-task', workflowDef: QUICK_TASK_WORKFLOW, task: 't',
+      runner: 'claude', model: 'sonnet', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
+    setRunStatus(store, run.id, RUN_STATUS.cancelled);
+    const refused = vi.spyOn(store, 'move').mockImplementationOnce(() => { throw new Error('checkpoint refused'); });
+
+    expect(() => manager.continueRun(run.id, { runner: 'codex', model: 'gpt-5.1-codex' })).toThrow('checkpoint refused');
+    refused.mockRestore();
+    store.persistence.flush();
+    expect(store.getRun(run.id)).toMatchObject({ status: RUN_STATUS.cancelled, runner: 'codex', model: 'gpt-5.1-codex' });
+    expect(store.getRun(run.id)?.runner).toBe('codex');
+    expect(manager.line.enqueueJob).not.toHaveBeenCalled();
   });
 
   it('rejects an effort override while modelsLocked (#45)', () => {
