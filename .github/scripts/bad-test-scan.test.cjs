@@ -1224,7 +1224,8 @@ test('the saved cursor of a pinned range loads, and its range is scanned to the 
   const base = repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1' });
   const pinned = repo.commit({ 'a.test.ts': '2', 'b.test.ts': '2' });
   repo.commit({ 'a.test.ts': '3' });
-  const saved = { lastProcessedSha: base, pinnedBaseSha: base, pinnedTargetSha: pinned, resumeAfterPath: 'a.test.ts', newFiles: { lastProcessedSha: pinned } };
+  for (let i = 0; i < 26; i += 1) repo.commit({ 'readme.md': `${i}` }); // the fallback window starts after the range
+  const saved = { lastProcessedSha: null, pinnedBaseSha: base, pinnedTargetSha: pinned, resumeAfterPath: 'a.test.ts', newFiles: { lastProcessedSha: pinned } };
   const github = makeGitHub({ number: 5, body: `<!-- bad-test-scan-state: ${JSON.stringify(saved)} -->` });
   assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, makeAnthropicFetch([])))), ['b.test.ts', 'a.test.ts']);
 });
@@ -1259,12 +1260,18 @@ test('a run closes a triage issue whose items are all ticked and continues in a 
 test('a triage issue stays open while an item is open, when it has no items, and in a dry run', async () => {
   const openComment = makeGitHub({ number: 7, body: doneBody });
   openComment.comments.push(botComment('- [x] done\n- [ ] open'));
+  const otherBullet = makeGitHub({ number: 7, body: `${doneBody}+ [ ] open\n` });
+  const reopened = makeGitHub({ number: 7, body: doneBody });
+  reopened.listIssueComments = async () => {
+    reopened.mutateBody((body) => body.replace('[x]', '[ ]'));
+    return [];
+  };
   const noItems = makeGitHub({ number: 7, body: serializeState({ lastProcessedSha: SHA_A }) });
   const dryRun = makeGitHub({ number: 7, body: doneBody });
-  await triageRun(openComment);
+  for (const github of [openComment, otherBullet, reopened]) await triageRun(github);
   await triageRun(noItems);
   await triageRun(dryRun, { dryRun: true });
-  for (const github of [openComment, noItems, dryRun]) {
+  for (const github of [openComment, otherBullet, reopened, noItems, dryRun]) {
     assert.deepEqual(github.closed, []);
     assert.equal(github.currentIssue().number, 7);
   }

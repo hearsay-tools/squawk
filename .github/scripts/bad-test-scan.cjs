@@ -114,7 +114,9 @@ function normalizeOptionalString(value) {
 
 function normalizeCursor(raw) {
   const cursor = raw && typeof raw === 'object' ? raw : {};
-  return cursorAt(normalizeSha(cursor.lastProcessedSha), normalizeOptionalString(cursor.resumeAfterPath));
+  // An unfinished range that was saved before hearsay-tools/squawk#6368 starts at its pinned base.
+  const start = normalizeSha(cursor.pinnedBaseSha) ?? normalizeSha(cursor.lastProcessedSha);
+  return cursorAt(start, normalizeOptionalString(cursor.resumeAfterPath));
 }
 
 function normalizeState(raw) {
@@ -1077,9 +1079,12 @@ async function persistIssueState(github, issue, state, runSection, batchMarker =
 /** True when the issue holds triage items and every one of them is ticked, in the body and in the comments. */
 async function isTriageDone(github, issue) {
   const comments = await github.listIssueComments(issue.number);
+  // Read the body last: someone can open an item again while the comments load.
+  const bodies = [await readFreshIssueBody(github, issue)];
   // Anyone can comment on a public issue; an outsider's checkbox must not hold the issue open.
-  const text = [issue, ...comments.filter(isTrustedIssueAuthor)].map(({ body }) => body ?? '').join('\n');
-  return /^\s*[-*] \[x\]/im.test(text) && !/^\s*[-*] \[ \]/m.test(text);
+  for (const comment of comments.filter(isTrustedIssueAuthor)) bodies.push(comment.body ?? '');
+  const boxes = [...bodies.join('\n').matchAll(/^[\s>]*(?:[-*+]|\d+[.)])\s+\[([ x])\]/gim)].map(([, mark]) => mark);
+  return boxes.length > 0 && !boxes.includes(' ');
 }
 
 /**
