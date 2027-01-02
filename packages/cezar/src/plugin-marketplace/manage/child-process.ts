@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChildProcess } from 'node:child_process';
-import { startOwnedGroup, stopGroup, type GroupLeader, type ReadStart } from '../../detached-process.ts';
+import { leaderWithChild, spawnOwnedGroup, startOwnedGroup, stopGroup, type GroupLeader, type ReadStart } from '../../detached-process.ts';
 import { squawkInvocation } from '../../home/squawk-command.ts';
 
 /**
@@ -37,19 +37,25 @@ export async function runPluginCommand(args: readonly string[], timeoutMs: numbe
   const [file, ...entry] = options.invocation ?? squawkInvocation();
   let started: Awaited<ReturnType<typeof startOwnedGroup>>;
   try {
-    started = await startOwnedGroup(file!, [...entry, ...args], {
-      env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
-      // Windows has no start identity. There the handle in `leader` proves the process.
-      requireStart: process.platform !== 'win32',
-      ...(options.readStart ? { readStart: options.readStart } : {}),
-    });
+    const argv = [...entry, ...args];
+    const env = options.env ?? process.env;
+    // Attach stdout, timeout and abort before waiting for admission: even the whole command
+    // can finish while the Windows keeper acknowledges the handoff.
+    const launch = { env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'],
+      ...(options.readStart ? { readStart: options.readStart } : {}) };
+    started = process.platform === 'win32' ? spawnOwnedGroup(file!, argv, launch)
+      : await startOwnedGroup(file!, argv, { ...launch, requireStart: true });
   } catch {
     return { kind: 'not-started' };
   }
   const { child } = started;
-  const leader: GroupLeader = { ...started.leader, child };
+  if (child.pid === undefined) { child.once('error', () => undefined); return { kind: 'not-started' }; }
+  const leader: GroupLeader = leaderWithChild(started.leader, child);
   const output = keepOutput(child);
-  const exited = new Promise<void>(resolve => { child.once('exit', () => { resolve(); }); });
+  const exited = new Promise<void>(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else child.once('exit', () => resolve());
+  });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -60,11 +66,13 @@ export async function runPluginCommand(args: readonly string[], timeoutMs: numbe
   if (stop.aborted) shutdown();
   try {
     await exited;
+    const admitted = await leader.handoff;
     clearTimeout(timer);
     // What the command left in its group ends too, so the next command never meets it.
     await stopGroup(leader, TIMEOUT_STOP);
     if (stop.aborted) return { kind: 'stopped' };
     if (timedOut) return { kind: 'timeout' };
+    if (admitted === false) return { kind: 'not-started' };
     const stdout = await output.text();
     return stdout === undefined ? { kind: 'too-large' } : { kind: 'exited', code: child.exitCode, stdout };
   } finally {

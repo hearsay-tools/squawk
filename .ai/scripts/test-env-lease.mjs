@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-import { exitedStat, groupExists, processStartToken, startOwnedGroup, stopGroup, watchGroup } from '../../packages/cezar/src/detached-process.ts';
+import { exitedStat, groupExists, isProcessJob, processStartToken, startOwnedGroup, stopGroup, watchGroup } from '../../packages/cezar/src/detached-process.ts';
 
 const windowsScript = resolve(import.meta.dirname, 'test-env-windows.ps1');
 function windowsProbe(mode, payload, timeout = 15_000) {
@@ -406,7 +406,7 @@ async function detachApp(args, root, effectiveEnv = process.env) {
     let watchFd;
     try {
       watchFd = openSync(resolve(dirname(resolve(root, args[0])), 'test-env-watch.log'), 'a');
-      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start, root, served], {
+      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start ?? '', root, served, ...(leader.job === undefined ? [] : [leader.job])], {
         cwd: tmpdir(), stdio: ['ignore', watchFd, watchFd], env, windowsHide: true, readStart,
       });
       watcher.child.unref();
@@ -428,22 +428,33 @@ function envNumber(env, name, fallback, min, max) {
   return value >= min && value <= max ? value : fallback;
 }
 
-/** The app `.ai/qa/test-env.json` names, when this checkout started it. A descriptor written before
- * hearsay-tools/cezarion#1717 has no `app.start`; `stopApp` leaves its app to its watcher. */
+// Keep job and start independent. Never turn a malformed job into PID stop authority.
+function appIdentity({ pid, start, job }) {
+  const app = { pid };
+  if (typeof start === 'string' && start) app.start = start;
+  if (process.platform === 'win32' && job !== undefined) {
+    if (!isProcessJob(job)) throw new Error('invalid cached-app job');
+    app.job = job;
+  }
+  return app;
+}
+
+/** Old PID-only records remain readable, but cannot authorize a stop. */
 function recordedApp(root) {
+  let descriptor;
   try {
-    const descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
-    const { pid, start } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
-    if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-    return typeof start === 'string' && start ? { pid, start } : { pid };
+    descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
   } catch { return undefined; /* absent or corrupt: nothing safe to stop */ }
+  const { pid, start, job } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
+  if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
+  return appIdentity({ pid, start, job });
 }
 
 /** Stops the app's whole process group, and only the recorded incarnation. Throws when it would not stop. */
 async function stopApp(app, graceMs) {
   const log = message => console.error(`[test-env] ${message}`);
   if (!app || !groupExists(app, readStart)) { log('app is already stopped'); return; }
-  if (!app.start) {
+  if (!app.start && !(process.platform === 'win32' && isProcessJob(app.job))) {
     // Its pid may name another process now, and nothing tells them apart.
     log(`not stopping cezar pid ${app.pid}: its descriptor records no start identity (written before hearsay-tools/cezarion#1717); its watcher stops it once idle`);
     return;
@@ -452,16 +463,17 @@ async function stopApp(app, graceMs) {
   if (!await stopGroup(app, { graceMs, readStart })) throw new Error(`cezar pid ${app.pid} did not stop`);
 }
 
-function markStopped(root, pid) {
+function markStopped(root, pid, job) {
   const file = resolve(root, '.ai/qa/test-env.json');
   try {
     const descriptor = JSON.parse(readFileSync(file, 'utf8'));
     // A later boot owns a descriptor naming another app; leave it alone.
-    if (descriptor?.app?.pid !== pid) return;
+    if (descriptor?.app?.pid !== pid || descriptor.app.job !== (job || undefined)) return;
     descriptor.status = 'stopped';
     // The pid is free for reuse now: teardown_stale and test-env-down.sh must not signal it.
     delete descriptor.app.pid;
     delete descriptor.app.start;
+    delete descriptor.app.job;
     writeFileSync(file, JSON.stringify(descriptor, null, 2) + '\n');
   } catch { /* absent or corrupt: test-env-up.sh treats it as stale */ }
 }
@@ -469,7 +481,7 @@ function markStopped(root, pid) {
 /** Stop the detached app when its checkout is deleted, or when no lease holder has existed for
  * the idle period (TEST_ENV_IDLE_EXIT_MINUTES, 0 = never). An app that exits on its own leaves
  * nothing behind: the rest of its group is stopped too. A stop that fails is tried again. */
-async function watchApp(pid, start, root, served, env = process.env) {
+async function watchApp(pid, start, root, served, job, env = process.env) {
   const idleMs = envNumber(env, 'TEST_ENV_IDLE_EXIT_MINUTES', IDLE_DEFAULT_MINUTES, 0, Infinity) * 60_000;
   // Node turns a timer delay outside its range into 1 ms, a busy loop: keep it inside 0.1–3600 s.
   const intervalMs = envNumber(env, 'TEST_ENV_WATCH_INTERVAL_SECONDS', INTERVAL_DEFAULT_SECONDS, 0.1, 3600) * 1000;
@@ -503,7 +515,7 @@ async function watchApp(pid, start, root, served, env = process.env) {
         settle(stopped) {
           try {
             // An app that could not be confirmed gone keeps its descriptor, so down can still stop it.
-            if (stopped) markStopped(root, pid);
+            if (stopped) markStopped(root, pid, job);
             else log(`could not confirm cezar pid ${pid} stopped; trying again at the next poll`);
           } finally {
             claim.prepare('DELETE FROM holders WHERE id = ?').run(`watcher-${process.pid}`);
@@ -518,7 +530,7 @@ async function watchApp(pid, start, root, served, env = process.env) {
     } finally { db?.close(); }
   };
   await watchGroup({
-    leader: { pid, start }, intervalMs, readStart, stop: { graceMs: STOP_GRACE_MS },
+    leader: { pid, start, ...(job ? { job } : {}) }, intervalMs, readStart, stop: { graceMs: STOP_GRACE_MS },
     decide: () => {
       // The lease database was inside the checkout: no holder can remain.
       if (!existsSync(root)) return stopping('checkout deleted');
@@ -528,6 +540,28 @@ async function watchApp(pid, start, root, served, env = process.env) {
     },
   });
 }
+// Two job probes, two keeper starts and two admission windows can exceed the old 15 s
+// request timeout. Until the client acknowledges this exact receipt the broker owns cleanup.
+const BROKER_WAIT_MS = 240_000;
+async function deliverApp(socket, app) {
+  const acknowledged = await new Promise(done => {
+    if (socket.destroyed) { done(false); return; }
+    let answer = '';
+    socket.once('close', () => done(false));
+    socket.on('data', chunk => {
+      answer += chunk;
+      if (answer.length > 64) socket.destroy();
+      else if (answer.includes('\n')) done(answer === `received ${app.pid}\n`);
+    });
+    socket.write(JSON.stringify(app) + '\n');
+  });
+  if (acknowledged) socket.end();
+  else {
+    socket.destroy();
+    await stopApp(app, STOP_GRACE_MS);
+  }
+}
+
 async function cachedAppBroker(root, token) {
   const pipe = `\\\\.\\pipe\\cez-test-env-${randomUUID()}`;
   const sockets = new Set();
@@ -545,6 +579,7 @@ async function cachedAppBroker(root, token) {
       if (Buffer.byteLength(data) > 65536) { socket.destroy(); return; }
       if (!data.includes('\n')) return;
       handled = true;
+      socket.setTimeout(BROKER_WAIT_MS);
       void (async () => {
         try {
           const request = JSON.parse(data);
@@ -554,7 +589,7 @@ async function cachedAppBroker(root, token) {
               !request.env || typeof request.env !== 'object' || Array.isArray(request.env) ||
               !Object.entries(request.env).every(([key, value]) => key && !/[=\0]/.test(key) && typeof value === 'string' && !value.includes('\0'))) throw new Error('invalid cached-app request');
           const app = await detachApp(request.args, root, request.env);
-          socket.end(JSON.stringify(app) + '\n');
+          await deliverApp(socket, app);
         } catch (error) { socket.end(JSON.stringify({ error: error.message }) + '\n'); }
       })();
     });
@@ -569,20 +604,26 @@ async function requestCachedApp(args) {
     const socket = connect(process.env.TEST_ENV_LEASE_BROKER);
     socket.setEncoding('utf8');
     let data = '';
-    socket.setTimeout(15_000, () => socket.destroy(new Error('cached-app broker timed out')));
+    socket.setTimeout(BROKER_WAIT_MS, () => socket.destroy(new Error('cached-app broker timed out')));
     socket.on('error', fail);
     socket.on('connect', () => socket.write(JSON.stringify({ operation: 'detach-app', token: process.env.TEST_ENV_LEASE_TOKEN, args, env }) + '\n'));
-    socket.on('data', chunk => { data += chunk; if (Buffer.byteLength(data) > 4096) socket.destroy(new Error('invalid cached-app receipt')); });
-    socket.on('end', () => {
+    let app;
+    socket.on('data', chunk => {
+      data += chunk;
+      if (Buffer.byteLength(data) > 4096) { socket.destroy(new Error('invalid cached-app receipt')); return; }
+      if (!data.includes('\n') || app) return;
       try {
         const receipt = JSON.parse(data);
         if (!Number.isSafeInteger(receipt.pid) || receipt.pid <= 0) throw new Error(receipt.error || 'invalid cached-app receipt');
-        done(typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start } : { pid: receipt.pid });
-      } catch (error) { fail(error); }
+        app = appIdentity(receipt);
+        if (!app.start && !app.job) throw new Error('missing cached-app identity');
+        socket.write(`received ${app.pid}\n`);
+      } catch (error) { socket.destroy(error); }
     });
+    socket.on('end', () => app ? done(app) : fail(new Error('cached-app broker closed without a receipt')));
   });
 }
-const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> | stop-app <grace-ms> [<pid> <start>]';
+const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> [<job>] | stop-app <grace-ms> [<pid> <start> [<job>]]';
 
 /** detach-app [--json] <log> <args...>: --json prints the app's start identity too, for the
  * descriptor; plain output is the bare pid. */
@@ -599,15 +640,16 @@ async function detachAppCommand(args, root) {
  * does not hold yet. */
 async function stopAppCommand(args, root) {
   const [graceMs, pid] = [Number(args[0]), Number(args[1])];
-  const named = args.length === 3 && Number.isSafeInteger(pid) && pid > 1;
+  const named = (args.length === 3 || args.length === 4) && Number.isSafeInteger(pid) && pid > 1;
   if (!Number.isSafeInteger(graceMs) || graceMs < 0 || (args.length !== 1 && !named)) throw new Error(USAGE);
-  await stopApp(named ? (args[2] ? { pid, start: args[2] } : { pid }) : recordedApp(root), graceMs);
+  await stopApp(named ? appIdentity({ pid, start: args[2], job: args[3] }) : recordedApp(root), graceMs);
 }
 
 async function watchAppCommand(args) {
   const pid = Number(args[0]);
-  if (!Number.isSafeInteger(pid) || pid <= 1 || !args[1] || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served>');
-  await watchApp(pid, args[1], args[2], args[3]);
+  const { start, job } = appIdentity({ pid, start: args[1], job: args[4] });
+  if (!Number.isSafeInteger(pid) || pid <= 1 || (!start && !job) || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served> [<job>]');
+  await watchApp(pid, start, args[2], args[3], job);
 }
 
 async function joinCommand(args, root) {

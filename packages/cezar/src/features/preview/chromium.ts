@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { processStartToken } from '../../core/process-stat.ts';
-import { spawnDetached, stopGroup } from '../../detached-process.ts';
+import { jobTargetMissing, leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { cdpOverPipe, type CdpConnection } from './cdp.ts';
 import { LAUNCH_HANG_GUARD_MS, watchChromiumLaunch, type chromiumProcessProgress } from './chromium-launch-progress.ts';
 
@@ -458,11 +458,13 @@ export async function launchChromium(
   }
 }
 
+const ownedBrowsers = new WeakMap<ChildProcess, GroupLeader>();
+
 /** Ends a launched Chromium and every helper it forked: SIGTERM to its process group, SIGKILL
  *  after `graceMs`. Resolves once no member runs. The helpers outlive the main process for a
  *  moment and still write the profile (hearsay-tools/squawk#2458). */
 export async function stopChromium(proc: ChildProcess, graceMs = 0): Promise<void> {
-  if (proc.pid !== undefined) await stopGroup({ pid: proc.pid, child: proc }, { graceMs });
+  if (proc.pid !== undefined) await stopGroup(ownedBrowsers.get(proc) ?? { pid: proc.pid, child: proc }, { graceMs });
 }
 
 /** SIGKILL for the whole group, then a wait until no member runs. The first signal goes while
@@ -470,9 +472,7 @@ export async function stopChromium(proc: ChildProcess, graceMs = 0): Promise<voi
  *  whose leader exited before the launch failed. */
 async function killChromium(proc: ChildProcess): Promise<void> {
   if (process.platform === 'win32') {
-    // `taskkill` finds the helpers through their leader, so the tree goes before the leader does.
     await stopChromium(proc);
-    proc.kill('SIGKILL');
     return;
   }
   const held = proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null;
@@ -484,23 +484,36 @@ async function killChromium(proc: ChildProcess): Promise<void> {
   await stopChromium(proc);
 }
 
+function spawnBrowser(bin: string, args: string[], profileDir: string): ChildProcess {
+  const stdio: ('ignore' | 'pipe')[] = ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'];
+  const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
+  const persist = ({ pid, start, job }: GroupLeader) => {
+    writeFileSync(record, JSON.stringify({ pid, startToken: start, job }), { mode: 0o600 });
+  };
+  const owned = process.platform === 'win32' ? spawnOwnedGroup(bin, args, { stdio, beforeJobCommit: persist }) : undefined;
+  const proc = owned?.child ?? spawnDetached(bin, args, { stdio });
+  const pid = proc.pid;
+  if (pid === undefined) return proc;
+  if (owned) ownedBrowsers.set(proc, leaderWithChild(owned.leader, proc));
+  const job = owned?.leader.job;
+  if (!owned?.leader.handoff) persist(owned?.leader ?? { pid, start: processStartToken(pid) });
+  proc.once('exit', async () => {
+    if (owned && !await stopGroup(ownedBrowsers.get(proc)!)) return;
+    try {
+      const saved = JSON.parse(readFileSync(record, 'utf8')) as { pid?: unknown; job?: unknown };
+      if (saved.pid === pid && saved.job === job) rmSync(record, { force: true });
+    } catch { /* absent or unreadable */ }
+  });
+  return proc;
+}
+
 /** One launch attempt. A timed-out attempt is killed and has exited (or had `KILLED_EXIT_WAIT_MS`
  *  to) before it rejects, so a retry does not share the profile with it. */
 async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, readProgress?: typeof chromiumProcessProgress, shutdown?: AbortSignal): Promise<{ proc: ChildProcess; browser: CdpConnection }> {
   // fd 3 carries commands into Chromium, fd 4 carries its replies and events out. Chromium leads
   // its own process group, so a stop reaches the helpers it forks (hearsay-tools/squawk#2458).
-  const proc = spawnDetached(bin, chromiumArgs(profileDir, env), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const proc = spawnBrowser(bin, chromiumArgs(profileDir, env), profileDir);
   const pid = proc.pid;
-  if (pid !== undefined) {
-    const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
-    writeFileSync(record, JSON.stringify({ pid, startToken: processStartToken(pid) }), { mode: 0o600 });
-    proc.once('exit', () => {
-      try {
-        if ((JSON.parse(readFileSync(record, 'utf8')) as { pid?: unknown }).pid !== pid) return;
-      } catch { /* gone or unreadable: nothing of ours to keep */ }
-      rmSync(record, { force: true });
-    });
-  }
   const watch = watchChromiumLaunch(pid, timeoutMs, readProgress);
   let tail = Buffer.alloc(0);
   const stderrProgress = (chunk: Buffer) => { if (chunk.length) watch.progress(); };
@@ -537,7 +550,7 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
     browser?.close();
     await killChromium(proc);
     const stderrTail = tail.toString('utf8');
-    if (missing) return new ChromiumError('not-installed', stderrTail, message);
+    if (jobTargetMissing(proc) ?? missing) return new ChromiumError('not-installed', stderrTail, message);
     const ErrorType = stalled ? ChromiumStallError : ChromiumError;
     return new ErrorType(SANDBOX_FAILURE.test(stderrTail) ? 'sandbox' : kind, stderrTail, message, kind === 'exited' ? ended : {});
   };
@@ -547,12 +560,14 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
   const pipeProgress = (chunk: Buffer) => { if (chunk.length) watch.progress(); };
   fromBrowser?.on('data', pipeProgress);
   const browser = toBrowser && fromBrowser ? cdpOverPipe(toBrowser, fromBrowser) : undefined;
-  // The first answer on the pipe is the ready signal; a closed pipe answers with an error.
+  // Keep the launch guard active until both the pipe and any Windows job are ready.
   let ready = false;
   let pipeClosed = !browser;
-  if (browser) void browser.call('Browser.getVersion', {}, undefined).then(reply => {
-    ready = !reply.error;
-    pipeClosed = !ready;
+  if (browser) void browser.call('Browser.getVersion', {}, undefined).then(async reply => {
+    pipeClosed = !!reply.error;
+    const admission = ownedBrowsers.get(proc)?.handoff;
+    if (!pipeClosed && admission && !await admission) exit ??= 'Chromium job admission failed';
+    ready = !pipeClosed && !exit;
     wake();
   }, error => {
     exit ??= `Chromium readiness probe failed: ${error instanceof Error ? error.message : String(error)}`;

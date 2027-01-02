@@ -9,6 +9,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.IO;
 
 public static class SquawkWorkerJob {
   const uint JobAssignProcess = 0x1, JobQuery = 0x4, JobTerminate = 0x8;
@@ -17,7 +18,7 @@ public static class SquawkWorkerJob {
   const uint ExtendedStartupInfoPresent = 0x80000, UseStdHandles = 0x100;
   const uint CreateNewProcessGroup = 0x00000200, DetachedProcess = 0x00000008, CreateBreakawayFromJob = 0x01000000;
   static readonly IntPtr JobListAttribute = (IntPtr)0x2000D;
-  const int NotFound = 2, AccessDenied = 5;
+  const int NotFound = 2, PathNotFound = 3, AccessDenied = 5;
 
   [StructLayout(LayoutKind.Sequential)] struct BasicLimit {
     public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags;
@@ -34,7 +35,7 @@ public static class SquawkWorkerJob {
     public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
   }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
-    public int Size; public string Reserved, Desktop, Title;
+    public int Size; public IntPtr Reserved, Desktop, Title;
     public int X, Y, XSize, YSize, XCount, YCount, FillAttribute, Flags; public short ShowWindow, Reserved2;
     public IntPtr Reserved3, StdInput, StdOutput, StdError;
   }
@@ -81,10 +82,45 @@ public static class SquawkWorkerJob {
     try { Console.In.ReadToEnd(); } finally { CloseHandle(job); }
   }
 
-  /** Starts `argv` inside one or more comma-separated named jobs with this process's standard
-   * handles and returns its exit code. Each job is opened, never created: a keeper that is not
-   * there yet is waited for, and a command whose job never appears does not run. */
-  public static int Run(string names, string[] argv, int waitMs) {
+  // Detached launches have no PowerShell host. Keep the payload out of both the
+  // wrapper command line and startup diagnostics, even when the argv file is unreadable.
+  public static int Main(string[] args) {
+    string phase = "dispatch";
+    try {
+      if (args.Length == 3 && args[0] == "keep-process") {
+        phase = "keeper";
+        KeepProcess(args[1], args[2]);
+        return 0;
+      }
+      if (args.Length != 4 || args[0] != "run") return 125;
+      phase = "arguments";
+      string[] argv = File.ReadAllText(args[2], Encoding.UTF8).Split((char)0);
+      File.Delete(args[2]);
+      phase = "assignment";
+      return Run(args[1], argv, 30000, args[3]);
+    } catch (Exception error) {
+      var win32 = error as Win32Exception;
+      Console.Error.WriteLine("Job helper {0} failed ({1}, code {2})", phase, error.GetType().Name,
+        win32 == null ? error.HResult : win32.NativeErrorCode);
+      return 126;
+    }
+  }
+
+  // Before commit, EOF (including starter death) closes the kill-on-close job. Once the
+  // controller confirms admission, the last member's exit releases it, never starter EOF.
+  public static void KeepProcess(string name, string marker) {
+    IntPtr job = CreateJob(name, KillOnJobClose);
+    try {
+      File.WriteAllText(marker, "ready");
+      if (Console.In.ReadLine() != "commit") return;
+      File.WriteAllText(marker, "owned");
+      while (Active(job) > 0) Thread.Sleep(100);
+    } finally { CloseHandle(job); }
+  }
+
+  /** Open every required job before creating the target. Publish admission only after
+   * CreateProcess succeeds. A missing admission never authorizes a second launch. */
+  public static int Run(string names, string[] argv, int waitMs, string marker) {
     string[] parts = names.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
     var handles = new List<IntPtr>(parts.Length);
     var deadline = DateTime.UtcNow.AddMilliseconds(waitMs);
@@ -97,10 +133,11 @@ public static class SquawkWorkerJob {
         }
         handles.Add(job);
       }
-      ProcessInformation info = StartIn(handles.ToArray(), argv);
-      foreach (IntPtr job in handles) CloseHandle(job);
-      handles.Clear();
+      ProcessInformation info = StartIn(handles.ToArray(), argv, marker);
       try {
+        foreach (IntPtr job in handles) CloseHandle(job);
+        handles.Clear();
+        if (!String.IsNullOrEmpty(marker)) File.WriteAllText(marker, "admitted");
         WaitForSingleObject(info.Process, 0xFFFFFFFF);
         uint code; GetExitCodeProcess(info.Process, out code);
         return (int)code;
@@ -127,7 +164,9 @@ public static class SquawkWorkerJob {
     return info.ProcessId;
   }
 
-  static ProcessInformation StartIn(IntPtr[] jobHandles, string[] argv) {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern void GetStartupInfoW(out StartupInfo info);
+
+  static ProcessInformation StartIn(IntPtr[] jobHandles, string[] argv, string marker = null) {
     IntPtr size = IntPtr.Zero;
     InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
     IntPtr list = Marshal.AllocHGlobal(size);
@@ -138,11 +177,20 @@ public static class SquawkWorkerJob {
         for (int i = 0; i < jobHandles.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, jobHandles[i]);
         if (!UpdateProcThreadAttribute(list, 0, JobListAttribute, jobs, (IntPtr)(IntPtr.Size * jobHandles.Length), IntPtr.Zero, IntPtr.Zero)) throw Last("UpdateProcThreadAttribute");
         var startup = new StartupInfoEx(); startup.Info.Size = Marshal.SizeOf(typeof(StartupInfoEx));
+        // libuv supplies the CRT descriptor table here (Chromium's CDP pipes are fd 3/4).
+        StartupInfo inherited; GetStartupInfoW(out inherited);
+        startup.Info.Reserved2 = inherited.Reserved2; startup.Info.Reserved3 = inherited.Reserved3;
         startup.Info.Flags = (int)UseStdHandles;
         startup.Info.StdInput = GetStdHandle(-10); startup.Info.StdOutput = GetStdHandle(-11); startup.Info.StdError = GetStdHandle(-12);
         startup.AttributeList = list;
         ProcessInformation info;
-        if (!CreateProcessW(null, new StringBuilder(CommandLine(argv)), IntPtr.Zero, IntPtr.Zero, true, ExtendedStartupInfoPresent, IntPtr.Zero, null, ref startup, out info)) throw Last("CreateProcess");
+        if (!CreateProcessW(null, new StringBuilder(CommandLine(argv)), IntPtr.Zero, IntPtr.Zero, true, ExtendedStartupInfoPresent, IntPtr.Zero, null, ref startup, out info)) {
+          var error = Last("CreateProcess");
+          // Only the target lookup can signal this, never a missing job, argv file or wrapper.
+          if (!String.IsNullOrEmpty(marker) && (error.NativeErrorCode == NotFound || error.NativeErrorCode == PathNotFound))
+            File.WriteAllText(marker, "target-missing");
+          throw error;
+        }
         CloseHandle(info.Thread);
         return info;
       } finally { DeleteProcThreadAttributeList(list); }
@@ -154,8 +202,9 @@ public static class SquawkWorkerJob {
     IntPtr job = OpenJobObjectW(JobTerminate | JobQuery, false, name);
     if (job == IntPtr.Zero) { if (Marshal.GetLastWin32Error() == NotFound) return "absent"; throw Last("OpenJobObject " + name); }
     try {
-      if (!TerminateJobObject(job, 1)) throw Last("TerminateJobObject");
       var deadline = DateTime.UtcNow.AddMilliseconds(waitMs);
+      while (Pending(job, name)) { if (DateTime.UtcNow >= deadline) return "busy"; Thread.Sleep(10); }
+      if (!TerminateJobObject(job, 1)) throw Last("TerminateJobObject");
       while (Active(job) > 0) { if (DateTime.UtcNow >= deadline) return "busy"; Thread.Sleep(10); }
       return "empty";
     } finally { CloseHandle(job); }
@@ -165,13 +214,19 @@ public static class SquawkWorkerJob {
   public static string Query(string name) {
     IntPtr job = OpenJobObjectW(JobQuery, false, name);
     if (job == IntPtr.Zero) { if (Marshal.GetLastWin32Error() == NotFound) return "absent"; throw Last("OpenJobObject " + name); }
-    try { return Active(job).ToString(); } finally { CloseHandle(job); }
+    try { return Pending(job, name) ? "pending" : Active(job).ToString(); } finally { CloseHandle(job); }
   }
 
-  static uint Active(IntPtr job) {
+  // An empty job before its one and only assignment is not proof of completion. This
+  // matters for a boot sweep that only holds the serialized preview descriptor.
+  static bool Pending(IntPtr job, string name) {
+    return name.StartsWith(@"Local\squawk-process-", StringComparison.Ordinal) && Counts(job).TotalProcesses == 0;
+  }
+  static uint Active(IntPtr job) { return Counts(job).ActiveProcesses; }
+  static Accounting Counts(IntPtr job) {
     Accounting info;
     if (!QueryInformationJobObject(job, BasicAccountingInformation, out info, Marshal.SizeOf(typeof(Accounting)), IntPtr.Zero)) throw Last("QueryInformationJobObject");
-    return info.ActiveProcesses;
+    return info;
   }
 
   /** Whether this host lets this user create a job, start a process inside it at creation, and end it. */

@@ -10,7 +10,7 @@ import { readPid, requirePid } from './pid-file.testkit.ts';
 import { ignoreTermPython, ignoreTermSource } from './stubborn-child.testkit.ts';
 
 import {
-  groupExists, groupRunning, leaderRunning, processStartToken, startAndForget, startOwnedGroup, stopGroup, watchGroup,
+  groupExists, groupRunning, leaderRunning, processStartToken, spawnOwnedGroup, startAndForget, startOwnedGroup, stopGroup, watchGroup,
   type GroupLeader,
 } from './detached-process.ts';
 
@@ -23,7 +23,15 @@ import {
 // The Windows cases stand in for `taskkill`; every other spawnSync runs as it is.
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+  return { ...actual, spawn: vi.fn(actual.spawn), spawnSync: vi.fn(actual.spawnSync) };
+});
+
+const { jobEmptyMock, terminateJobMock, probeJobsMock, spawnJobMock } = vi.hoisted(() => ({
+  jobEmptyMock: vi.fn(), terminateJobMock: vi.fn(), probeJobsMock: vi.fn(), spawnJobMock: vi.fn(),
+}));
+vi.mock('./core/os-win-job.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('./core/os-win-job.ts')>();
+  return { ...actual, spawnJobProcess: spawnJobMock, jobEmpty: (...args: unknown[]) => jobEmptyMock(...args), terminateJob: (...args: unknown[]) => terminateJobMock(...args), probeJobs: (...args: unknown[]) => probeJobsMock(...args) };
 });
 
 const hostPlatform = process.platform;
@@ -346,6 +354,7 @@ describe.runIf(posix)('on Windows', () => {
 
   beforeEach(async () => {
     taskkills = [];
+    jobEmptyMock.mockReset(); terminateJobMock.mockReset(); probeJobsMock.mockReset();
     const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     // `taskkill /pid N /t /f` ends a process tree; a SIGKILL of the group is its stand-in here.
     vi.mocked(spawnSync).mockImplementation(((file: string, args: readonly string[], options: object) => {
@@ -413,6 +422,108 @@ describe.runIf(posix)('on Windows', () => {
     const { leader: other } = await startLeader(IDLE);
     const reaped = { pid: other.pid, child: { exitCode: 0, signalCode: null } as ChildProcess };
     expect(await asWindows(() => stopGroup(reaped, { readStart }))).toBe(true);
+    expect(taskkills).toEqual([]);
+    expect(alive(other.pid)).toBe(true);
+  });
+
+
+  it('decides by job when a live PID cannot identify the original wrapper', async () => {
+    const leader = { pid: process.pid, job: '12345678-1234-4234-8234-123456789abc' };
+    const decide = vi.fn(() => ({ reason: 'idle' }));
+    jobEmptyMock.mockImplementationOnce(() => { throw new Error('probe failed'); })
+      .mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValue(true);
+    expect(await asWindows(() => watchGroup({ leader, intervalMs: 1, decide }))).toBe('idle');
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(terminateJobMock).toHaveBeenCalledTimes(1);
+    expect(taskkills).toEqual([]);
+  });
+
+  it('finishes a job-only watch when the job is empty despite a reused PID', async () => {
+    const leader = { pid: process.pid, job: '12345678-1234-4234-8234-123456789abc' };
+    const decide = vi.fn();
+    jobEmptyMock.mockReturnValue(true);
+    expect(await asWindows(() => watchGroup({ leader, intervalMs: 1, decide }))).toBe('exited');
+    expect(decide).not.toHaveBeenCalled();
+    expect(taskkills).toEqual([]);
+  });
+
+  it('refuses a nested launch rather than dropping the worker job on probe failure', async () => {
+    probeJobsMock.mockReturnValue({ reason: 'denied' });
+    await expect(asWindows(() => startOwnedGroup(process.execPath, ['-e', ''], { parentJobs: ['worker'] }))).rejects.toThrow('denied');
+  });
+
+  it('logs the reason once and uses the live PID tree when jobs are unavailable', async () => {
+    // The warning is intentionally module-scoped in production. Load a fresh test module so an
+    // earlier Windows fallback case cannot make this once-per-process assertion order-dependent.
+    vi.resetModules();
+    const { startOwnedGroup: isolatedStartOwnedGroup, stopGroup: isolatedStopGroup } = await import('./detached-process.ts');
+    probeJobsMock.mockReturnValue({ reason: 'not supported' });
+    const onWarning = vi.fn();
+    for (let i = 0; i < 2; i++) {
+      const { leader } = await asWindows(() => isolatedStartOwnedGroup(process.execPath, ['-e', IDLE], { readStart, onWarning, stdio: 'ignore' }));
+      expect(await asWindows(() => isolatedStopGroup(leader, { readStart }))).toBe(true);
+      expect(taskkills.at(-1)).toBe(leader.pid);
+    }
+    expect(onWarning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not supported'));
+  });
+
+  it.each(['probe', 'creation'])('preserves cmd quoting only for the shell fallback after %s failure', async failure => {
+    probeJobsMock.mockReturnValue(failure === 'probe' ? { reason: 'unavailable' } : { ok: true });
+    spawnJobMock.mockImplementation(() => { throw new Error('no keeper'); });
+    const shell = String.raw`C:\Windows\System32\cmd.exe`;
+    const command = String.raw`"C:\Program Files\nodejs\node.exe" "my server.js"`;
+    const options = { onWarning: vi.fn(), readStart: () => undefined };
+    const args = ['/d', '/s', '/c', command];
+    const mock = vi.mocked(spawn);
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    await asWindows(() => spawnOwnedGroup(shell, args, options));
+    expect(mock).toHaveBeenLastCalledWith(shell, ['/d', '/s', '/c', `"${command}"`], { detached: true, windowsVerbatimArguments: true });
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    await asWindows(() => spawnOwnedGroup('tool.exe', args, options));
+    expect(mock).toHaveBeenLastCalledWith('tool.exe', args, { detached: true });
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    spawnOwnedGroup(shell, args, options);
+    expect(mock).toHaveBeenLastCalledWith(shell, args, { detached: true });
+  });
+
+  it('does not treat a kernel job name as a stop capability or downgrade it to taskkill', async () => {
+    const { leader } = await startLeader(IDLE);
+    expect(await asWindows(() => stopGroup({ ...leader, job: 'worker' }, { readStart }))).toBe(false);
+    expect(terminateJobMock).not.toHaveBeenCalled();
+    expect(taskkills).toEqual([]);
+  });
+
+  it('ends a retained Job Object after its wrapper leader exits, without touching its PID', async () => {
+    const { leader: other } = await startLeader(IDLE);
+    const job = '12345678-1234-4234-8234-123456789abc';
+    jobEmptyMock.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    terminateJobMock.mockReturnValue(true);
+    const reaped = { pid: other.pid, job, child: { exitCode: 0, signalCode: null } as ChildProcess };
+    expect(await asWindows(() => stopGroup(reaped, { readStart }))).toBe(true);
+    expect(terminateJobMock).toHaveBeenCalledWith(expect.stringMatching(/^Local\\squawk-process-[a-f0-9]{64}$/), 1_000);
+    expect(taskkills).toEqual([]);
+    expect(alive(other.pid)).toBe(true);
+  });
+
+  it('reports an uncertain Job Object stop as incomplete and retries safely', async () => {
+    const { leader: other } = await startLeader(IDLE);
+    const job = '87654321-4321-4321-8321-abcdefabcdef';
+    jobEmptyMock.mockReturnValue(false);
+    terminateJobMock.mockReturnValue(false);
+    const reaped = { pid: other.pid, job };
+    expect(await asWindows(() => stopGroup(reaped, { readStart }))).toBe(false);
+    expect(await asWindows(() => stopGroup({ ...reaped, jobKeeper: undefined }, { readStart }))).toBe(false);
+    expect(taskkills).toEqual([]);
+    expect(alive(other.pid)).toBe(true);
+  });
+
+  it('does not terminate a second time when a retained Job Object is already empty', async () => {
+    const { leader: other } = await startLeader(IDLE);
+    const job = 'fedcba98-7654-4321-8765-fedcbafedcba';
+    jobEmptyMock.mockReturnValue(true);
+    const reaped = { pid: other.pid, job };
+    expect(await asWindows(() => stopGroup(reaped, { readStart }))).toBe(true);
+    expect(terminateJobMock).not.toHaveBeenCalled();
     expect(taskkills).toEqual([]);
     expect(alive(other.pid)).toBe(true);
   });

@@ -1312,6 +1312,18 @@ test('a watcher that cannot open its log never loses the started server', () => 
   assert.ok(!alive(pid));
 });
 
+test('a late watcher leaves a replacement descriptor with the same pid and a different job', async () => {
+  const { root, pid } = bootWatched({ TEST_ENV_IDLE_EXIT_MINUTES: '0.03' });
+  const watcher = await watcherPid(root);
+  const file = join(root, '.ai/qa/test-env.json');
+  const replacement = JSON.parse(readFileSync(file, 'utf8'));
+  replacement.app.job = '22345678-1234-4234-8234-123456789abc';
+  writeFileSync(file, JSON.stringify(replacement));
+  await waitForExit(pid, 'server', () => watchLog(root));
+  await waitForExit(watcher, 'watcher', () => watchLog(root));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), replacement);
+});
+
 test('an idle server with no lease holder exits and its descriptor reads stopped', async () => {
   const { root, pid } = bootWatched({ TEST_ENV_IDLE_EXIT_MINUTES: '0.01' });
   const watcher = await watcherPid(root);
