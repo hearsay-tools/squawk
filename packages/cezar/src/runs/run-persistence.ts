@@ -37,6 +37,51 @@ export type RunStorePersistence = (changes: RunDatabaseChanges, transaction: Run
  *  (`republish`) (in-process only). */
 export type CommitSource = 'delegation-checkpoint' | 'delegation-destroy-progress' | 'live-release';
 
+export type RunAdmissionOrder = { acceptance: string; sequence: number; boundary?: string; priorLive: boolean; rowRevision: number };
+export type RunAdmissionCommit = { id: string; acceptance: string; expectedAcceptance?: string; boundary?: string; priorLive: boolean };
+const ADMISSION_SEQUENCE_KEY = 'maintenance-admission-sequence';
+const admissionKey = (id: string) => `maintenance-admission:${id}`;
+
+function readAdmission(db: RunDatabase, id: string): RunAdmissionOrder | undefined {
+  const raw = db.getMeta(admissionKey(id));
+  if (raw === undefined) return undefined;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { throw new Error('Invalid run admission metadata'); }
+  if (!value || typeof value !== 'object' || typeof (value as RunAdmissionOrder).acceptance !== 'string' || !(value as RunAdmissionOrder).acceptance ||
+    !Number.isSafeInteger((value as RunAdmissionOrder).sequence) || (value as RunAdmissionOrder).sequence < 1 || typeof (value as RunAdmissionOrder).priorLive !== 'boolean' ||
+    !Number.isSafeInteger((value as RunAdmissionOrder).rowRevision) || (value as RunAdmissionOrder).rowRevision < 1 ||
+    ((value as RunAdmissionOrder).boundary !== undefined && typeof (value as RunAdmissionOrder).boundary !== 'string')) {
+    throw new Error('Invalid run admission metadata');
+  }
+  return value as RunAdmissionOrder;
+}
+
+// A new acceptance advances the queue exactly once. Repeating an acceptance
+// cannot change its cohort, even if its predecessor has since been replaced.
+function isNewAdmission(current: RunAdmissionOrder | undefined, item: RunAdmissionCommit): boolean {
+  if (current?.acceptance === item.acceptance) {
+    if (current.boundary !== item.boundary || current.priorLive !== item.priorLive) throw new Error('Conflicting admission retry');
+    return false;
+  }
+  if (current?.acceptance !== item.expectedAcceptance) throw new Error('Admission checkpoint was superseded');
+  return true;
+}
+
+/** Migration changes paths, not acceptance. Validate against the source row before
+ * advancing the marker inside the same transaction as the rewritten row. */
+export function movedAdmissionMetadata(db: RunDatabase, prior: ReadonlyMap<string, { revision: number }>, upserts: readonly RunRowInput[]) {
+  const meta: Record<string, string> = {};
+  for (const { id } of upserts) {
+    const current = readAdmission(db, id);
+    if (!current) continue;
+    if (current.rowRevision !== prior.get(id)?.revision) throw new Error('Stale run admission metadata');
+    const rowRevision = db.revisionOf(id);
+    if (rowRevision === undefined) throw new Error('Moved admission has no durable run row');
+    meta[admissionKey(id)] = JSON.stringify({ ...current, rowRevision });
+  }
+  return meta;
+}
+
 /** Make `target` hold exactly `source`'s fields, keeping the object every holder references. */
 export function replaceRecord(target: RunRecord, source: RunRecord): void {
   for (const key of Object.keys(target)) if (!(key in source)) delete (target as Record<string, unknown>)[key];
@@ -85,6 +130,7 @@ export interface PersistenceState {
 
 export class RunPersistenceTopic implements RunPersistence {
   private saveTimer: NodeJS.Timeout | null = null;
+  private readonly pendingAdmissions = new Map<string, RunAdmissionCommit>();
   /** The family of each pending deletion, whose claim the deleting write is fenced against. */
   private readonly deletedFamilies = new Map<string, string>();
   constructor(private readonly dataDir: string, private readonly persistence: RunStorePersistence | undefined,
@@ -123,7 +169,7 @@ export class RunPersistenceTopic implements RunPersistence {
    * remains best-effort.
    */
   commitIndex(input: ReadonlyMap<string, RunRecord | null>, source?: CommitSource,
-    write: { before?: ReadonlyMap<string, Readonly<RunRecord>>; exits?: ReadonlyMap<string, RunExitId | undefined>; archive?: ConversationArchiveWrite } = {}): void {
+    write: { before?: ReadonlyMap<string, Readonly<RunRecord>>; exits?: ReadonlyMap<string, RunExitId | undefined>; archive?: ConversationArchiveWrite; admission?: RunAdmissionCommit } = {}): void {
     const exits = new Map(write.exits);
     const staged = stageCommit(input, {
       peek: id => this.peek(id), held: id => this.held.get(id),
@@ -137,7 +183,7 @@ export class RunPersistenceTopic implements RunPersistence {
       const stageHistory = run && stageChange(run, before.get(id), this.repoHandle, this.state.latestStagePr);
       if (run && stageHistory) staged.set(id, { ...run, stageHistory });
     }
-    this.persist(staged, write.archive);
+    this.persist(staged, write.archive, write.admission);
     const committed = new Map([...staged].map(([id, next]) => [id, snapshotRun(next ?? undefined)]));
     // Preserve existing record references, but expose the entire transaction before its first event, which
     // carries the record this commit wrote (`committed`). A finished run is held until the next sweep.
@@ -160,6 +206,63 @@ export class RunPersistenceTopic implements RunPersistence {
       this.sweepIfSettled(staged.keys());
     }
     for (const [id, next] of staged) if (next?.archived) this.archive.compressor.enqueue(id);
+  }
+
+  admissionOrder(id: string): RunAdmissionOrder | undefined {
+    if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: admission order is unknown');
+    const value = readAdmission(this.db, id);
+    if (!value) return undefined;
+    if (this.db.get(id)?.revision !== value.rowRevision) throw new Error('Stale run admission metadata');
+    return value;
+  }
+
+  bindAdmission(admission: Omit<RunAdmissionCommit, 'expectedAcceptance'>): RunAdmissionCommit {
+    const current = this.admissionOrder(admission.id);
+    const bound = { ...admission, ...(current ? { expectedAcceptance: current.acceptance } : {}) };
+    this.pendingAdmissions.set(admission.id, bound);
+    return bound;
+  }
+
+  discardAdmission(admission: RunAdmissionCommit): void {
+    if (this.pendingAdmissions.get(admission.id)?.acceptance === admission.acceptance) this.pendingAdmissions.delete(admission.id);
+  }
+
+  private admissionBeforeCommit(admissions: readonly RunAdmissionCommit[], upserts: readonly RunRowInput[]): () => Readonly<Record<string, string>> | void {
+    return () => {
+      const meta: Record<string, string> = {};
+      let sequence = Number(this.db!.getMeta(ADMISSION_SEQUENCE_KEY) ?? '0');
+      const byId = new Map(admissions.map(item => [item.id, item]));
+      for (const row of upserts) {
+        const previousRevision = (this.base.get(row.id) ?? this.coldBase.get(row.id))?.revision ?? null;
+        const result = this.admissionMetaForRow(row.id, byId.get(row.id), previousRevision, sequence);
+        sequence = result.sequence;
+        if (result.value) meta[admissionKey(row.id)] = result.value;
+      }
+      if (sequence !== Number(this.db!.getMeta(ADMISSION_SEQUENCE_KEY) ?? '0')) meta[ADMISSION_SEQUENCE_KEY] = String(sequence);
+      if (Object.keys(meta).length === 0) return;
+      return meta;
+    };
+  }
+
+  private admissionMetaForRow(id: string, item: RunAdmissionCommit | undefined, previousRevision: number | null,
+    sequence: number): { sequence: number; value?: string } {
+    const current = readAdmission(this.db!, id);
+    if (current && current.rowRevision !== previousRevision) throw new Error('Stale run admission metadata');
+    const rowRevision = this.db!.get(id)?.revision;
+    if (rowRevision === undefined) throw new Error('Admission checkpoint has no durable run row');
+    if (!item || !isNewAdmission(current, item)) {
+      return current ? { sequence, value: JSON.stringify({ ...current, rowRevision }) } : { sequence };
+    }
+    const next = sequence + 1;
+    if (!Number.isSafeInteger(next) || next < 1) throw new Error('Invalid admission sequence');
+    return { sequence: next, value: JSON.stringify({ acceptance: item.acceptance, sequence: next, boundary: item.boundary,
+      priorLive: item.priorLive, rowRevision }) };
+  }
+
+  private assertAdmissionRows(admissions: readonly RunAdmissionCommit[], upserts: readonly RunRowInput[]): void {
+    for (const admission of admissions) {
+      if (!upserts.some(row => row.id === admission.id)) throw new Error('Admission checkpoint has no durable run row');
+    }
   }
 
   /**
@@ -270,27 +373,29 @@ export class RunPersistenceTopic implements RunPersistence {
    * carries this store's claim and every row is at the revision this store last saw. Otherwise
    * nothing is written and `handleConflicts` deals with the rows that changed under it.
    */
-  private persist(staged: ReadonlyMap<string, RunRecord | null>, archive?: ConversationArchiveWrite): void {
+  private persist(staged: ReadonlyMap<string, RunRecord | null>, archive?: ConversationArchiveWrite, admission?: RunAdmissionCommit): void {
+    const prepared = this.prepareRows(staged);
+    const admissions = this.prepareAdmissions(prepared.upserts, admission);
+    this.orderNewRows(prepared.upserts, staged);
+    this.claimMovedFamilies(prepared.families);
+    const commit = this.commitRows(prepared, admissions, archive, staged);
+    this.finishRows(prepared, admissions, staged, commit);
+  }
+
+  private prepareRows(staged: ReadonlyMap<string, RunRecord | null>) {
     const upserts: RunRowInput[] = [];
     const deletes: string[] = [];
     const families = new Map<string, string>();
     const extras = new Map<string, RawExtras | undefined>();
-    const encode = (run: RunRecord) => {
-      const encoded = encodeRawRecord(encodeStoredRunRecord(run), (this.base.get(run.id) ?? this.coldBase.get(run.id))?.extras);
-      extras.set(run.id, encoded.extras);
-      upserts.push({ ...encodeRunRow(run, encoded.data),
-        issueAttributionCurrent: isOriginatingIssueCurrent(run, this.referenceScope),
-        prReferenceCurrent: isPrReferenceCurrent(run, this.referenceScope) });
-    };
     for (const [id, next] of staged) {
-      if (next) encode(next);
+      if (next) this.stageUpsert(next, upserts, extras);
       else deletes.push(id);
       families.set(id, next ? familyKey(next) : this.familyOf(id));
     }
     for (const id of this.dirty) {
       const run = this.held.get(id);
       if (!run || staged.has(id)) continue;
-      encode(run);
+      this.stageUpsert(run, upserts, extras);
       families.set(id, familyKey(run));
     }
     for (const id of this.deleted) {
@@ -298,6 +403,29 @@ export class RunPersistenceTopic implements RunPersistence {
       deletes.push(id);
       families.set(id, this.familyOf(id));
     }
+    return { upserts, deletes, families, extras };
+  }
+
+  private stageUpsert(run: RunRecord, upserts: RunRowInput[], extras: Map<string, RawExtras | undefined>): void {
+    const encoded = encodeRawRecord(encodeStoredRunRecord(run), (this.base.get(run.id) ?? this.coldBase.get(run.id))?.extras);
+    extras.set(run.id, encoded.extras);
+    upserts.push({ ...encodeRunRow(run, encoded.data),
+      issueAttributionCurrent: isOriginatingIssueCurrent(run, this.referenceScope),
+      prReferenceCurrent: isPrReferenceCurrent(run, this.referenceScope) });
+  }
+
+  private prepareAdmissions(upserts: readonly RunRowInput[], admission?: RunAdmissionCommit): RunAdmissionCommit[] {
+    const admissions = [...this.pendingAdmissions.values()].filter(item => upserts.some(row => row.id === item.id));
+    if (admission) {
+      const current = admissions.findIndex(item => item.id === admission.id);
+      if (current < 0) admissions.push(admission);
+      else if (admissions[current]!.acceptance !== admission.acceptance) throw new Error('Admission checkpoint was superseded');
+    }
+    this.assertAdmissionRows(admissions, upserts);
+    return admissions;
+  }
+
+  private orderNewRows(upserts: RunRowInput[], staged: ReadonlyMap<string, RunRecord | null>): void {
     // A row's insertion order (`seq`) is the order this write inserts it in, and it is where the
     // run lists among runs created in the same millisecond. Insert new runs in creation order (the
     // held set's, then staged runs not held yet), whether staged or dirty brought them here.
@@ -306,26 +434,45 @@ export class RunPersistenceTopic implements RunPersistence {
       for (const id of [...this.held.keys(), ...staged.keys()]) if (!created.has(id)) created.set(id, created.size);
       upserts.sort((a, b) => created.get(a.id)! - created.get(b.id)!);
     }
+  }
+
+  private claimMovedFamilies(families: ReadonlyMap<string, string>): void {
     // A held run whose write moved it into a new family (a worker quarantined to `invalid`) takes
     // that family's claim first; one it cannot take fails the fence below as claim-lost.
     const moved = [...new Set(families.values())].filter((family) => !this.claimed.has(family) && !this.pendingClaims.has(family));
     if (moved.length > 0) this.claims.claimFamilies(moved, { allowLive: true });
+  }
+
+  private commitRows(prepared: ReturnType<RunPersistenceTopic['prepareRows']>, admissions: readonly RunAdmissionCommit[],
+    archive: ConversationArchiveWrite | undefined, staged: ReadonlyMap<string, RunRecord | null>): RunDatabaseCommit {
     let commit: RunDatabaseCommit;
     try {
-      commit = this.writeIndex({ upserts, deletes, ...archiveChange(archive), ...(this.owner ? { fence: this.fence(families) } : {}) });
+      const meta = Object.fromEntries(prepared.deletes.map(id => [admissionKey(id), null]));
+      const admissionIds = new Set(admissions.map(item => item.id));
+      const admissionRows = prepared.upserts.filter(row => admissionIds.has(row.id) || this.db!.getMeta(admissionKey(row.id)) !== undefined);
+      commit = this.writeIndex({ upserts: prepared.upserts, deletes: prepared.deletes, ...archiveChange(archive), meta,
+        ...(admissionRows.length ? { beforeCommit: this.admissionBeforeCommit(admissions, admissionRows) } : {}),
+        ...(this.owner ? { fence: this.fence(prepared.families) } : {}) });
     } catch (error) {
       if (error instanceof RunConflictError) this.handleConflicts(error, staged);
       throw error;
     }
+    return commit;
+  }
+
+  private finishRows(prepared: ReturnType<RunPersistenceTopic['prepareRows']>, admissions: readonly RunAdmissionCommit[],
+    staged: ReadonlyMap<string, RunRecord | null>, commit: RunDatabaseCommit): void {
+    for (const item of admissions) if (this.pendingAdmissions.get(item.id)?.acceptance === item.acceptance) this.pendingAdmissions.delete(item.id);
+    for (const id of prepared.deletes) this.pendingAdmissions.delete(id);
     this.installCodes(staged, commit);
     for (const [family, generation] of commit.claims) {
       this.claimed.set(family, generation);
       this.pendingClaims.delete(family);
     }
-    for (const row of upserts) {
-      this.base.set(row.id, { revision: commit.revisions.get(row.id)!, seq: commit.seqs.get(row.id)!, data: row.data, extras: extras.get(row.id) });
+    for (const row of prepared.upserts) {
+      this.base.set(row.id, { revision: commit.revisions.get(row.id)!, seq: commit.seqs.get(row.id)!, data: row.data, extras: prepared.extras.get(row.id) });
     }
-    for (const id of deletes) {
+    for (const id of prepared.deletes) {
       this.liveItems.forget(id);
       this.base.delete(id);
       this.deletedFamilies.delete(id);

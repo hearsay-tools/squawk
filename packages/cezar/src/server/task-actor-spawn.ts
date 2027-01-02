@@ -1,3 +1,4 @@
+import { beginArrival, MaintenanceStateUnavailable } from '../core/maintenance-admission.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import type { z } from 'zod';
@@ -179,6 +180,7 @@ function replayExistingSpawn(
   if (existing?.delegation?.role !== 'worker' || supervisorIdOf(existing) !== actorRun.id || !mayOperate(actorRun, existing, 'spawn')) {
     denyTaskScope();
   }
+  project.store.maintenance.confirm(existing.id);
   return existing;
 }
 
@@ -216,47 +218,65 @@ async function commitSupervisedRun(args: {
     const context = prepared?.recipe;
     const customWorkflow = (body.workflow !== undefined && body.workflow !== QUICK_TASK_WORKFLOW.name) || body.steps !== undefined;
     project.manager.setWorkerWorkspaces(workspaces.port);
-    const worker = project.store.createOwnedRun(
-      {
-        title: body.task.slice(0, 200),
-        task: context ? workspaces.formatContextTask(body.task, context) : body.task,
-        workflow: workflowDef.name,
-        runner: first.settings.runner,
-        model: first.settings.model,
-        effort: first.settings.effort,
-        agentProfile: identity.account.profileId,
-        systemPrompt: first.settings.systemPrompt,
-        workflowDef,
-        autonomous: body.autonomous ?? actorRun.autonomous,
-        steps: workflowDef.steps.map(step => ({
-          id: step.id,
-          name: step.name ?? step.id,
-          kind: stepKind(step),
-          ...(step.kind === 'plugin' ? { pluginKind: step.pluginKind } : {}),
-        })),
-      },
-      family.id,
-      requestId,
-      {
-        role: 'worker',
-        permissions: [...DEFAULT_GRANTS.worker.operate],
-        ...(spawnGrant ? { spawnGrant } : {}),
-        parentRunId: family.id,
-        ...(actorRun.id === family.id ? {} : { supervisorRunId: actorRun.id }),
-        workspace,
-        ...(context ? { context } : {}),
-      },
-      requestHash,
-      spawnCapacityRefusal,
-      {
-        ...identity,
-        ...(context ? { contextHash: workerContextHash(context) } : {}),
-        ...(customWorkflow ? { workflowHash: workerWorkflowHash(workflowDef) } : {}),
-      },
-    );
-    accepted = true;
-    project.manager.enqueueOwnedRun(worker.id);
-    return worker;
+    let arrival: ReturnType<typeof beginArrival>;
+    try { arrival = beginArrival(project); }
+    catch (error) {
+      if (error instanceof MaintenanceStateUnavailable) throw new DelegationPolicyError('incompatible_state', error.message);
+      throw error;
+    }
+    try {
+      arrival.bind(workspace.ownerRunId);
+      const worker = project.store.createOwnedRun(
+        {
+          title: body.task.slice(0, 200),
+          task: context ? workspaces.formatContextTask(body.task, context) : body.task,
+          workflow: workflowDef.name,
+          runner: first.settings.runner,
+          model: first.settings.model,
+          effort: first.settings.effort,
+          agentProfile: identity.account.profileId,
+          systemPrompt: first.settings.systemPrompt,
+          workflowDef,
+          autonomous: body.autonomous ?? actorRun.autonomous,
+          steps: workflowDef.steps.map(step => ({
+            id: step.id,
+            name: step.name ?? step.id,
+            kind: stepKind(step),
+            ...(step.kind === 'plugin' ? { pluginKind: step.pluginKind } : {}),
+          })),
+        },
+        family.id,
+        requestId,
+        {
+          role: 'worker',
+          permissions: [...DEFAULT_GRANTS.worker.operate],
+          ...(spawnGrant ? { spawnGrant } : {}),
+          parentRunId: family.id,
+          ...(actorRun.id === family.id ? {} : { supervisorRunId: actorRun.id }),
+          workspace,
+          ...(context ? { context } : {}),
+        },
+        requestHash,
+        spawnCapacityRefusal,
+        {
+          ...identity,
+          ...(context ? { contextHash: workerContextHash(context) } : {}),
+          ...(customWorkflow ? { workflowHash: workerWorkflowHash(workflowDef) } : {}),
+        },
+      );
+      accepted = true;
+      // The worker and parent receipt are already durable. The queue checks the
+      // pending checkpoint before dispatch; a receipt replay must not enqueue again.
+      try {
+        arrival.checkpoint(worker.id, admission => {
+          project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
+        });
+      } finally { project.manager.enqueueOwnedRun(worker.id); }
+      return worker;
+    } finally {
+      if (!accepted) arrival.reject(workspace.ownerRunId);
+      arrival.release();
+    }
   } finally {
     if (!accepted) await prepared?.discard();
   }
@@ -315,62 +335,75 @@ async function validateSpawnSkills(
  * Always sets `supervisorRunId: caller.runId` and keeps the flat-family `delegation` record +
  * receipt (Decision 1 Verification (a)) so `parent_run_id` and family readers remain consistent.
  */
-export function startSupervisedTask(
+export async function startSupervisedTask(
   project: SessionProject,
   caller: Caller,
   body: ParsedCreateRunInput,
   discovery?: HostDiscovery,
   rawBody?: string,
 ): Promise<{ run: RunRecord; status: 200 | 201 }> {
-  return serializedSpawn(`task-spawn:${project.id}:${caller.runId}`, async () => {
-    rejectForgedOwnershipFields(rawBody);
-    if (body.images?.length) {
-      throw new DelegationPolicyError('invalid_input', 'Task actors cannot attach images when starting a task; pass context files instead');
-    }
-    if (body.wakeLimit !== undefined) {
-      throw new DelegationPolicyError('invalid_input', 'Only the user sets wakeLimit; a worker keeps the default wake-up limit');
-    }
-    const actorRun = project.store.getRun(caller.runId);
-    authorizeTaskSpawnReplay(caller, actorRun, project.id);
-    const family = familyRecordOf(actorRun, id => project.store.getRun(id));
-    if (!family) denyTaskScope();
-    if (project.store.redaction.containsSessionSecret(JSON.stringify(body))) {
-      throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
-    }
-    const choice = resolveWorkspaceChoice(body, actorRun);
-    const sharedRefusal = sharedSpawnRefusal({ workspace: choice, baseline: body.baseline, context: body.context });
-    if (sharedRefusal) throw new DelegationPolicyError('invalid_input', sharedRefusal);
-    const requestId = body.clientRequestId ?? randomUUID();
-    const requestHash = spawnHash(body, choice);
-    if (body.clientRequestId !== undefined) {
-      const replayed = replayExistingSpawn(project, family, actorRun, requestId, requestHash);
-      if (replayed) return { run: replayed, status: 200 };
-    }
-    const kindId: WorkerWorkspace['kind'] = WORKSPACE_CHOICES[choice];
-    authorizeTaskSpawn(caller, actorRun, project.id, id => project.store.getRun(id), kindId);
-    const catalog = await resolveTaskWorkflow(project.root, body);
-    const resolvedSteps = await resolveSteps(project, actorRun.id, body, catalog, discovery);
-    const hostDirectory = actorRun.id === family.id ? resolvedSteps[0]!.settings.cwd : recordedDirectory(actorRun, project.root);
-    const skillCwd = choice === 'shared' ? await realpath(hostDirectory).catch(() => hostDirectory) : project.root;
-    await validateSpawnSkills(project, resolvedSteps, skillCwd);
-    const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
-    const workspaces = registeredTaskSpawnWorkspaces();
-    if (!workspaces) denyTaskScope();
-    const workspace = await workspaces.plan(kindId, { repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: directoryRunId(actorRun), hostDirectory });
-    const prepared = body.context === undefined
-      ? undefined
-      : await workspaces.prepareContext(kindId, {
-          repoRoot: project.root,
-          dataDir: projectPaths(project.root).write,
-          parentId: actorRun.id,
-          workspace,
-          parentCwd: hostDirectory,
-          context: body.context,
-          containsSecret: text => project.store.redaction.containsSessionSecret(text),
-        });
-    const run = await commitSupervisedRun({
-      project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspaces, workspace, prepared,
+  rejectForgedOwnershipFields(rawBody);
+  if (body.images?.length) {
+    throw new DelegationPolicyError('invalid_input', 'Task actors cannot attach images when starting a task; pass context files instead');
+  }
+  if (body.wakeLimit !== undefined) {
+    throw new DelegationPolicyError('invalid_input', 'Only the user sets wakeLimit; a worker keeps the default wake-up limit');
+  }
+  let arrival: ReturnType<typeof beginArrival>;
+  try { arrival = beginArrival(project); }
+  catch (error) {
+    if (error instanceof MaintenanceStateUnavailable) throw new DelegationPolicyError('incompatible_state', error.message);
+    throw error;
+  }
+  try {
+    return await serializedSpawn(`task-spawn:${project.id}:${caller.runId}`, async () => {
+      const { actorRun, family } = spawnSource(project, caller);
+      if (project.store.redaction.containsSessionSecret(JSON.stringify(body))) {
+        throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
+      }
+      const choice = resolveWorkspaceChoice(body, actorRun);
+      const sharedRefusal = sharedSpawnRefusal({ workspace: choice, baseline: body.baseline, context: body.context });
+      if (sharedRefusal) throw new DelegationPolicyError('invalid_input', sharedRefusal);
+      const requestId = body.clientRequestId ?? randomUUID();
+      const requestHash = spawnHash(body, choice);
+      if (body.clientRequestId !== undefined) {
+        const replayed = replayExistingSpawn(project, family, actorRun, requestId, requestHash);
+        if (replayed) return { run: replayed, status: 200 };
+      }
+      const kindId: WorkerWorkspace['kind'] = WORKSPACE_CHOICES[choice];
+      authorizeTaskSpawn(caller, actorRun, project.id, id => project.store.getRun(id), kindId);
+      const catalog = await resolveTaskWorkflow(project.root, body);
+      const resolvedSteps = await resolveSteps(project, actorRun.id, body, catalog, discovery);
+      const hostDirectory = actorRun.id === family.id ? resolvedSteps[0]!.settings.cwd : recordedDirectory(actorRun, project.root);
+      const skillCwd = choice === 'shared' ? await realpath(hostDirectory).catch(() => hostDirectory) : project.root;
+      await validateSpawnSkills(project, resolvedSteps, skillCwd);
+      const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
+      const workspaces = registeredTaskSpawnWorkspaces();
+      if (!workspaces) denyTaskScope();
+      const workspace = await workspaces.plan(kindId, { repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: directoryRunId(actorRun), hostDirectory });
+      const prepared = body.context === undefined
+        ? undefined
+        : await workspaces.prepareContext(kindId, {
+            repoRoot: project.root,
+            dataDir: projectPaths(project.root).write,
+            parentId: actorRun.id,
+            workspace,
+            parentCwd: hostDirectory,
+            context: body.context,
+            containsSecret: text => project.store.redaction.containsSessionSecret(text),
+          });
+      const run = await commitSupervisedRun({
+        project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspaces, workspace, prepared,
+      });
+      return { run, status: 201 };
     });
-    return { run, status: 201 };
-  });
+  } finally { arrival.release(); }
+}
+
+export function spawnSource(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller) {
+  const actorRun = project.store.getRun(caller.runId);
+  authorizeTaskSpawnReplay(caller, actorRun, project.id);
+  const family = familyRecordOf(actorRun, id => project.store.getRun(id));
+  if (!family) denyTaskScope();
+  return { actorRun, family };
 }

@@ -133,6 +133,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   const workerQuestionsRef = lateRef<WorkerQuestions>('workerQuestions');
   const waitRegistryRef = lateRef<WaitRegistry>('waitRegistry');
   const wakeAdmissionRef = lateRef<WakeAdmission>('wakeAdmission');
+  const recoveryRef = lateRef<Pick<RunRecovery, 'recovering' | 'recoveringRun'>>('recovery');
   const runControlRef = lateRef<RunControl>('runControl');
   const turnSettlerRef = lateRef<TurnSettler>('turnSettler');
   const runFinishRef = lateRef<RunFinish>('runFinish');
@@ -152,8 +153,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     maintenance: id => claimsRef.get().blocksStart(id) || !!claimsRef.get().autosaveStartBlocker(id),
     admitted: id => workerExecutionsRef.get().admitted(id),
     workerExecutionStopped: isWorkerExecutionStopped,
-    recovering: () => recoveryGate.recovering,
-    recoveringRun: run => recoveryGate.recoveringRun(run),
+    recovering: () => recoveryRef.get().recovering,
+    recoveringRun: run => recoveryRef.get().recoveringRun(run),
     reconcileAutoResumes: () => autoResumeScheduler.reconcileAutoResumes(),
     cancel: id => host.cancel(id),
     beginWorkerExecution: id => workerExecutionsRef.get().beginWorkerExecution(id),
@@ -351,7 +352,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reapTerminalScratch: id => taskCleanup.reapTerminalScratch(id),
     active: id => host.active.get(id),
     isActive: id => host.isActive(id),
-    recoveringRun: run => recoveryGate.recoveringRun(run),
+    recoveringRun: run => recoveryRef.get().recoveringRun(run),
     cancel: id => host.cancel(id),
     retireSettledQuestions: id => workerQuestions.retireSettledQuestions(id),
     closeRoutedQuestions: id => workerQuestions.closeRoutedQuestions(id),
@@ -402,7 +403,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     line,
     workerQuestions,
     humanWaits,
-    recoveryGate,
+    get recoveryGate() { return recoveryRef.get(); },
     workerExecutions,
     get turnSettler() { return turnSettlerRef.get(); },
     get inputDelivery() { return inputDeliveryRef.get(); },
@@ -435,7 +436,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     questionSettlement,
     waitEngine,
     questionCards,
-    recoveryGate,
+    get recoveryGate() { return recoveryRef.get(); },
     subagentWaits,
     turnSettler,
     turnNudges,
@@ -500,6 +501,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cardController,
     line,
   }, RESTART_CONTINUATION_PROMPT);
+  recoveryRef.set(recovery);
 
   const sessionHelperHost: sessionEvents.SessionHelperHost = {
     line,

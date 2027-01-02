@@ -1,3 +1,4 @@
+import { confirmArrival, dispatchPermit, retryMaintenance } from '../../core/maintenance-admission.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 
 import { atTaskHead } from './launch-read-resolver.ts';
@@ -294,13 +295,17 @@ export class RunLine {
       at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
       claim: () => {
         if (this.host.workerExecutionStopped(candidate)) { if (!this.host.cancel(candidate)) defer(); return; }
-        if (!this.checkpointQueuedWorker(candidate, next)) return;
-        const runId = this.queue.splice(next, 1)[0];
-        if (!runId) return;
-        const result = this.host.admitQueuedWaitWake(runId);
-        if (result === 'deferred') defer();
-        if (result === 'handled') this.arrivals.delete(runId);
-        if (result === 'none') this.launchQueuedRun(runId, forced);
+        const permit = this.claimAdmission(candidate);
+        if (!permit) { defer(); this.waitForMaintenance(); return; }
+        try {
+          if (!this.checkpointQueuedWorker(candidate, next)) return;
+          const runId = this.queue.splice(next, 1)[0];
+          if (!runId) return;
+          const result = this.host.admitQueuedWaitWake(runId);
+          if (result === 'deferred') defer();
+          if (result === 'handled') this.arrivals.delete(runId);
+          if (result === 'none') this.launchQueuedRun(runId, forced);
+        } finally { permit.release(); }
       },
     };
   }
@@ -417,6 +422,22 @@ export class RunLine {
   hasContinuation(id: string): boolean { return this.pendingContinuations.has(id); }
   continuation(id: string): PendingContinuation | undefined { return this.pendingContinuations.get(id); }
 
+  /** Put durable boot-recovery entries ahead of arrivals accepted while storage was unavailable. */
+  reorderRecoveredQueue(ids: readonly string[]): void {
+    const rank = new Map(ids.map((id, index) => [id, index]));
+    // Restoration can yield. Stable sort keeps arrivals after the snapshot in their
+    // own relative order, behind the earlier entries that restoration just queued.
+    const recovered = [...this.queue].sort((a, b) => (rank.get(a) ?? ids.length) - (rank.get(b) ?? ids.length));
+    if (recovered.every((id, index) => id === this.queue[index])) return;
+    // Reuse this manager's existing workspace arrival slots. Reallocating them would let one
+    // project's recovery move its entries around another project's queued work.
+    const slots = this.queue.map(id => this.arrivals.get(id)!).sort((a, b) => a - b);
+    recovered.forEach((id, index) => {
+      this.arrivals.set(id, slots[index]!);
+      this.queue[index] = id;
+    });
+  }
+
   /** A failed late check returns the original entry, not a fresh arrival. */
   private append(id: string): void {
     const order = this.arrivals.get(id);
@@ -476,7 +497,26 @@ export class RunLine {
     this.continuationArrival.delete(id);
     this.waiting.delete(id); this.monitoring.delete(id); this.waitWakeAdmitted.delete(id); this.removeWake(id);
   }
+  private claimAdmission(candidate: string) {
+    try {
+      confirmArrival(this.context.store, candidate);
+      return dispatchPermit(this.context);
+    } catch { return undefined; }
+  }
+
+  private retry?: (() => void) | undefined;
+
+  // Only blocked lines poll. Reopening may happen in another process; the ordinary pump
+  // rechecks cancellation, caps, ordering and the worker claim on every retry.
+  private waitForMaintenance(): void {
+    this.retry ??= retryMaintenance(() => {
+      this.retry = undefined;
+      void this.pump();
+    });
+  }
+
   dispose(): void {
+    this.retry?.();
     this.arrivals.clear();
     this.continuationArrival.clear();
     this.rootWaiters.clear(); this.waiting.clear(); this.starting.clear(); this.queue.length = 0;

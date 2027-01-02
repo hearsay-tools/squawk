@@ -44,7 +44,6 @@ import {
   authorizeTaskList,
   authorizeTaskOperation,
   authorizeTaskRetainedResult,
-  authorizeTaskSpawnReplay,
   authorizeTaskWait,
   denyTaskScope,
   requireWorkersAllowed,
@@ -78,6 +77,7 @@ import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts'
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import { addressedRunId } from './squawk-codes.ts';
+import { spawnSource } from './task-actor-spawn.ts';
 import {
   executeCardDismiss,
   executeCardSubmit,
@@ -438,10 +438,7 @@ export async function discoverForTaskActor(
   request: z.output<typeof hostDiscoveryRequestSchema>,
   discovery: HostDiscovery,
 ) {
-  const actorRun = project.store.getRun(caller.runId);
-  authorizeTaskSpawnReplay(caller, actorRun, project.id);
-  const family = familyRecordOf(actorRun, id => project.store.getRun(id));
-  if (!family) denyTaskScope();
+  const { family } = spawnSource(project, caller);
   requireWorkersAllowed(family);
   return request.kind === 'models'
     ? discovery.models.get(registeredRunnerId(request.runner), { cwd: project.root })

@@ -9,13 +9,14 @@ import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { createRunner } from '../core/runner-registry.ts';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { RUNS_DB_FILE } from '../runs/run-database.ts';
+import { RunStore } from '../runs/store.ts';
+import { RunDatabase, RUNS_DB_FILE } from '../runs/run-database.ts';
 import { CockpitOwnership, ProjectMigrationFencedError, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 import { ProjectContexts } from '../server/project-context.ts';
 import { migrateProject, resumeProjectMigration } from './engine.ts';
 import { Crash, crashAt, crashThenRecover, disposers, fence, beforeRepair, moved, owners, recordedMigration, rows, TIMEOUT } from './engine.testkit.ts';
 import { readProjectMigrationJournal } from './journal.ts';
-import { projectSnapshot, removeMigrationProject, TASK, type MigrationProject } from './project-migration.testkit.ts';
+import { projectSnapshot, removeMigrationProject, TASK, WORKER, type MigrationProject } from './project-migration.testkit.ts';
 import { createFakeRunManager } from '../server/fake-run-manager.testkit.ts';
 
 sealTestRunners(claudeRunner);
@@ -57,6 +58,57 @@ describe('crash recovery from the repair on', { timeout: TIMEOUT }, () => {
     const recovery = await fence(project);
     try { await resumeProjectMigration({ repoRoot: project.root, fence: recovery }); } finally { recovery.release(); }
     expect(projectSnapshot(project)).toEqual(reference);
+  });
+
+  const admissionKey = `maintenance-admission:${TASK}`;
+  function seedAdmission(stale = false) {
+    project.restore();
+    const db = RunDatabase.open(join(project.dataDir, RUNS_DB_FILE));
+    try {
+      const marker = { acceptance: 'before-move', sequence: 12, priorLive: true, boundary: 'active', rowRevision: db.revisionOf(TASK)! + Number(stale) };
+      db.transaction({ upserts: [], deletes: [], meta: { [admissionKey]: JSON.stringify(marker), 'maintenance-admission-sequence': '12' } });
+      return marker;
+    } finally { db.close(); }
+  }
+
+  it('preserves exact admission order through rollback, replay and reopening a moved project', async () => {
+    const marker = seedAdmission();
+    const held = await fence(project);
+    try {
+      await expect(migrateProject({ repoRoot: project.root, fence: held, fault: crashAt('run-store:commit') })).rejects.toThrow('run-store:commit');
+    } finally { held.release(); }
+    const path = join(project.newDir, RUNS_DB_FILE);
+    const rollback = RunDatabase.openReadOnly(path)!;
+    try {
+      expect(rollback.revisionOf(TASK)).toBe(marker.rowRevision);
+      expect(JSON.parse(rollback.getMeta(admissionKey)!)).toEqual(marker);
+    } finally { rollback.close(); }
+    const retry = await fence(project);
+    try { await expect(resumeProjectMigration({ repoRoot: project.root, fence: retry, fault: crashAt('run-store:after') })).rejects.toThrow(Crash); }
+    finally { retry.release(); }
+    const movedRevision = rows(path).find(row => row.id === TASK)!.revision;
+    expect(movedRevision).toBeGreaterThan(marker.rowRevision);
+    const resume = await fence(project);
+    try { await resumeProjectMigration({ repoRoot: project.root, fence: resume }); } finally { resume.release(); }
+    expect(rows(path).find(row => row.id === TASK)!.revision).toBe(movedRevision);
+    const store = RunStore.open(project.newDir);
+    try {
+      expect(store.maintenance.admissionOrder(TASK)).toEqual({ ...marker, rowRevision: store.persistence.artifactSource().db!.revisionOf(TASK) });
+      expect(store.maintenance.admissionOrder(WORKER)).toBeUndefined();
+      expect(store.getRun(TASK)?.worktreePath).toBe(moved(project, project.taskPath));
+    } finally { store.close(); }
+  });
+
+  it('refuses a stale admission marker instead of making it current during a project move', async () => {
+    const marker = seedAdmission(true);
+    const held = await fence(project);
+    try { await expect(migrateProject({ repoRoot: project.root, fence: held })).rejects.toThrow(/stale run admission metadata/i); }
+    finally { held.release(); }
+    const db = RunDatabase.openReadOnly(join(project.newDir, RUNS_DB_FILE))!;
+    try {
+      expect(db.revisionOf(TASK)).toBe(marker.rowRevision - 1);
+      expect(JSON.parse(db.getMeta(admissionKey)!)).toEqual(marker);
+    } finally { db.close(); }
   });
 
   // hearsay-tools/squawk#5693: a journal that an older build wrote names the worktree line of a handoff file.

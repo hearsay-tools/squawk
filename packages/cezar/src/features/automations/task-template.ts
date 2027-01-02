@@ -134,11 +134,13 @@ function startRun(manager: Pick<RunManager, 'startRun'>, workflow: WorkflowDef, 
  */
 function startClaimedRun(store: RunStore, receiptId: string, start: () => { id: string }): { runId: string } {
   assertBackgroundCurrent();
+  const previous = store.queries.findRunIdsByAutomationReceipt([receiptId]).get(receiptId);
+  if (previous) { store.maintenance.confirm(previous); return { runId: previous }; }
   try {
     return { runId: outsideBackground(start).id };
   } catch (error) {
     const runId = store.queries.findRunIdsByAutomationReceipt([receiptId]).get(receiptId);
-    if (runId) return { runId };
+    if (runId) { store.maintenance.confirm(runId); return { runId }; }
     throw error;
   }
 }
@@ -154,26 +156,29 @@ export async function launchAutomationRun(options: {
   /** The poller of the check that found the candidate; a launch without a check makes the project's own. */
   poller?: GithubPoller | undefined;
 }): Promise<{ runId: string; existing?: boolean }> {
-  const { definition, candidate } = options;
-  const workflow = await resolveWorkflow(options.root, definition);
-  const issueRepositories = candidate.event.startsWith('issue.') ? await issueRepositoryNames(options.root, candidate.repo) : [];
-  if (definition.filters.requireCurrentLabels && !await (await launchPoller(options)).matchesCurrentLabels(candidate, definition)) {
-    throw new AutomationCandidateChangedError();
-  }
-  // Check after workflow loading: no async gap between the final check and run creation.
-  // This shared launcher also covers manual execute checks and explicit receipt retries.
-  for (const repository of issueRepositories) {
-    const existing = options.store.queries.findNonArchivedRunByIssue(repository, candidate.number);
-    if (existing) return { runId: existing, existing: true };
-  }
-  const provenance = {
-    automationId: definition.id,
-    automationRevision: definition.revision,
-    receiptId: options.receiptId,
-    event: candidate.event,
-    githubUrl: candidate.url,
-  };
-  return startClaimedRun(options.store, options.receiptId, () => startRun(options.manager, workflow, definition, renderAutomationTask(definition, candidate), { automation: provenance }));
+  const arrival = options.store.maintenance.begin();
+  try {
+    const { definition, candidate } = options;
+    const workflow = await resolveWorkflow(options.root, definition);
+    const issueRepositories = candidate.event.startsWith('issue.') ? await issueRepositoryNames(options.root, candidate.repo) : [];
+    if (definition.filters.requireCurrentLabels && !await (await launchPoller(options)).matchesCurrentLabels(candidate, definition)) {
+      throw new AutomationCandidateChangedError();
+    }
+    // Check after workflow loading: no async gap between the final check and run creation.
+    // This shared launcher also covers manual execute checks and explicit receipt retries.
+    for (const repository of issueRepositories) {
+      const existing = options.store.queries.findNonArchivedRunByIssue(repository, candidate.number);
+      if (existing) { options.store.maintenance.confirm(existing); return { runId: existing, existing: true }; }
+    }
+    const provenance = {
+      automationId: definition.id,
+      automationRevision: definition.revision,
+      receiptId: options.receiptId,
+      event: candidate.event,
+      githubUrl: candidate.url,
+    };
+    return startClaimedRun(options.store, options.receiptId, () => startRun(options.manager, workflow, definition, renderAutomationTask(definition, candidate), { automation: provenance }));
+  } finally { arrival.release(); }
 }
 
 async function launchPoller({ root, logins, poller }: { root: string; logins: ProjectLogins; poller?: GithubPoller | undefined }): Promise<GithubPoller> {
@@ -204,17 +209,20 @@ export async function launchScheduledRun(options: {
   projectName: string;
   timeZone: string;
 }): Promise<{ runId: string }> {
-  const { definition, occurrence } = options;
-  const workflow = await resolveWorkflow(options.root, definition);
-  const task = renderScheduleTask(definition, occurrence, { projectName: options.projectName, timeZone: options.timeZone });
-  const provenance = {
-    automationId: definition.id,
-    automationRevision: definition.revision,
-    receiptId: options.receiptId,
-    trigger: PROVENANCE_TRIGGER[occurrence.trigger],
-    occurrenceAt: occurrence.at,
-  };
-  return startClaimedRun(options.store, options.receiptId, () => startRun(options.manager, workflow, definition, task, { automationTrigger: provenance }));
+  const arrival = options.store.maintenance.begin();
+  try {
+    const { definition, occurrence } = options;
+    const workflow = await resolveWorkflow(options.root, definition);
+    const task = renderScheduleTask(definition, occurrence, { projectName: options.projectName, timeZone: options.timeZone });
+    const provenance = {
+      automationId: definition.id,
+      automationRevision: definition.revision,
+      receiptId: options.receiptId,
+      trigger: PROVENANCE_TRIGGER[occurrence.trigger],
+      occurrenceAt: occurrence.at,
+    };
+    return startClaimedRun(options.store, options.receiptId, () => startRun(options.manager, workflow, definition, task, { automationTrigger: provenance }));
+  } finally { arrival.release(); }
 }
 
 /** Reserved receipts are reconciled against additive run provenance after restart. Reservations
@@ -230,6 +238,7 @@ export function reconcileAutomationReceipts(automationStore: AutomationStore, ru
   const byReceipt = runStore.queries.findRunIdsByAutomationReceipt(leftovers.map((receipt) => receipt.receiptId));
   for (const receipt of leftovers) {
     const runId = byReceipt.get(receipt.receiptId);
+    if (runId) runStore.maintenance.confirm(runId);
     const error = `No task was found for this interrupted launch; explicit retry is available.`;
     // A one-time schedule whose launch was lost is Failed, which has no automatic exit
     // (hearsay-tools/cezarion#1465). The stop lands before the receipt, as in the launcher: a crash
