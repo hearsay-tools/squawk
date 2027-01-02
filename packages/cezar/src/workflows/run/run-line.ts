@@ -425,6 +425,16 @@ export class RunLine {
   hasContinuation(id: string): boolean { return this.pendingContinuations.has(id); }
   continuation(id: string): PendingContinuation | undefined { return this.pendingContinuations.get(id); }
 
+  /** Put durable boot-recovery entries ahead of arrivals accepted while storage was unavailable. */
+  reorderRecoveredQueue(ids: readonly string[]): void {
+    const rank = new Map(ids.map((id, index) => [id, index]));
+    const recovered = this.queue.filter(id => rank.has(id)).sort((a, b) => rank.get(a)! - rank.get(b)!);
+    if (!recovered.length) return;
+    const recoveredIds = new Set(recovered);
+    this.queue.splice(0, this.queue.length, ...recovered, ...this.queue.filter(id => !recoveredIds.has(id)));
+    for (const id of this.queue) this.arrivals.set(id, this.context.semaphore.nextArrival());
+  }
+
   /** A failed late check returns the original entry, not a fresh arrival. */
   private append(id: string): void {
     const order = this.arrivals.get(id);

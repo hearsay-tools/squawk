@@ -114,7 +114,7 @@ export interface RunRecoveryPeers {
   readonly wakeAdmission: Pick<WakeAdmission, 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds'>;
   readonly runFinish: Pick<RunFinish, 'settleRequestedRootFinish' | 'settleSuccess'>;
   readonly cardController?: Pick<CardController, 'reconcileAll'> | undefined;
-  readonly line: Pick<RunLine, 'pump'>;
+  readonly line: Pick<RunLine, 'pump' | 'reorderRecoveredQueue'>;
 }
 
 /** Delivery alone is not acknowledgement. The opening turn consumes the input
@@ -255,10 +255,13 @@ export class RunRecovery {
         // Another process's tasks are its own to settle.
         this.settleOrphanGenerations(orphanIds, inScope);
         this.facade.reconcileWorkerWaits(familyRootId);
-        const live = this.context.store
+        const byCreation = this.context.store
           .queries.listRuns()
           .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
-          .sort(recoveryOrder(this.context.store));
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const queuedByAdmission = byCreation.filter(run => run.status === 'queued').sort(recoveryOrder(this.context.store));
+        let nextQueued = 0;
+        const live = byCreation.map(run => run.status === 'queued' ? queuedByAdmission[nextQueued++]! : run);
         recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);
         // Scratch cleanup discovers private evidence independently of the salvageable run index.
         // Terminal worker cleanup/retries and the generic orphan sweep share this boundary. An
@@ -275,6 +278,7 @@ export class RunRecovery {
             await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
           }
           await this.peers.familyReconciler.reconcileRecoveryWorkerFamilies();
+          this.peers.line.reorderRecoveredQueue(live.map(run => run.id));
         }
         return !this.context.disposed();
       } finally {
