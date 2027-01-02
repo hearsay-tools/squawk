@@ -73,7 +73,7 @@ In this order. A row without content is absent.
 ### 3. The decision
 
 - When a question or a card waits, the column shows it in place of the facts, in the frame of Tower. Order, arrival and the next card after an answer follow the rules of today's dock. One card is open; each other card is one folded card under "After this", and all manual items together are one, To do.
-- **A fold control closes the card.** Then each waiting card and To do is one folded card over the facts. It keeps the surface and the top line of the open card: the kind, the time it waits, Optional, and **Open** in the place of **Fold**. Its title is below that line. A click on it opens the card. So an optional item does not hide the facts for days.
+- **A fold control closes the card.** Then each waiting card and To do is one folded card over the facts. It keeps the surface and the top line of the open card: the kind, the time it waits, Optional, and **Open** in the place of **Fold**. Its title is below that line; To do with several items shows the first title and the number of the others. A click on it opens the card. So an optional item does not hide the facts for days.
 - A notice that a task could not resume stands over the facts until the user closes it.
 - Under the cards of "After this" stand two short rows, Task and Branch, that open the facts.
 - Where the column does not fit, the decision is in the dock.

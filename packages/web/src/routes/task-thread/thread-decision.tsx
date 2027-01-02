@@ -58,6 +58,7 @@ function DecisionRow({ children, onClick, slot }: {
 
 /** One folded decision. It keeps the surface and the head of the open frame, so a fold changes only its height. */
 function FoldedDecision({ tab, title, onOpen }: { tab: DockTab; title: string; onOpen: () => void }) {
+  const more = tab.kind === 'todo' ? tab.count - 1 : 0
   return <button type="button" data-card-row={tab.id} onClick={onOpen}
     className={cn('group/folded flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-4 pt-3 pb-3.5 text-start wrap-anywhere pointer-hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
       tab.blocking ? 'border-pending' : 'border-border')}>
@@ -68,7 +69,7 @@ function FoldedDecision({ tab, title, onOpen }: { tab: DockTab; title: string; o
       {tab.blocking ? null : <span className="rounded bg-muted px-1.5 py-0.5">Optional</span>}
       <span className="ms-auto px-2.5 text-[13px] font-semibold group-hover/folded:text-foreground">Open</span>
     </span>
-    <span className="text-sm font-semibold text-foreground">{title}</span>
+    <span className="text-sm font-semibold text-foreground">{title}{more > 0 ? <>{' '}<span className="font-normal text-muted-foreground">and {more} more</span></> : null}</span>
   </button>
 }
 
