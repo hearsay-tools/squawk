@@ -240,7 +240,9 @@ export function recoveryOrder(store: object, records: readonly { id: string; cre
     const directory = lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false });
     const witness = lstatSync(join(home.state, '.maintenance-initialized'), { throwIfNoEntry: false });
     if (!directory && !witness) return;
-    if (!directory || !witness) throw new Error('Missing maintenance database or witness');
+    // Publication renames the complete database before creating the witness. Let the
+    // normal transaction finish that step, but never initialize over a missing database.
+    if (!directory?.isDirectory()) throw new Error('Missing or invalid maintenance directory');
     const database = lstatSync(join(home.state, '.maintenance', 'gate.db'), { throwIfNoEntry: false });
     if (!database?.isFile()) throw new Error('Missing maintenance database');
     transaction([home.state], ([gate]) => {

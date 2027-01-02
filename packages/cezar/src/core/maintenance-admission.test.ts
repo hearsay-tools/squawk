@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { lstatSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
@@ -126,6 +126,87 @@ it('does not reinitialize missing state protection as first use', () => {
   close(home);
   rmSync(join(home.state, '.maintenance'), { recursive: true });
   expect(() => dispatchPermit({ home, store: {} })).toThrow();
+});
+
+it('recovers a published v1 gate after exit before the first witness or transaction', () => {
+  const root = storeRoot();
+  const home = Home.sandbox(root);
+  const store = {};
+  registerAdmission(store, home);
+  const directory = join(home.state, '.maintenance');
+  const witness = `${directory}-initialized`;
+  recoveryOrder(store);
+  expect(lstatSync(directory, { throwIfNoEntry: false })).toBeUndefined();
+  const source = `import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { Home } from '${new URL('../home/home.ts', import.meta.url).href}';
+    import { dispatchPermit } from '${new URL('./maintenance-admission.ts', import.meta.url).href}';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to === process.argv[2]) process.exit(42);
+    };
+    syncBuiltinESMExports();
+    dispatchPermit({ home: Home.sandbox(process.argv[1]), store: {} });`;
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source, root, directory], { encoding: 'utf8' });
+  expect(child.status, child.stderr).toBe(42);
+  expect(lstatSync(witness, { throwIfNoEntry: false })).toBeUndefined();
+  const db = new DatabaseSync(join(directory, 'gate.db'), { readOnly: true });
+  try {
+    const version = db.prepare('SELECT version FROM gate');
+    expect(version.get()?.version).toBe(1);
+    expect(() => recoveryOrder(store)).not.toThrow();
+    expect(lstatSync(witness).isDirectory()).toBe(true);
+    expect(version.get()?.version).toBe(2);
+    recoveryOrder(store);
+  } finally { db.close(); }
+  dispatchPermit({ home, store })!.release();
+});
+
+it('restores only the witness, preserving the closed fence, ticket and acceptance order', () => {
+  const home = Home.sandbox(storeRoot());
+  const target = { home, store: {} };
+  registerAdmission(target.store, home);
+  const attempt = close(home);
+  const crossing = beginArrival(target);
+  crossing.accepted('first');
+  crossing.accepted('second');
+  rmSync(join(home.state, '.maintenance-initialized'), { recursive: true });
+  const rows = [{ id: 'second', createdAt: 'a' }, { id: 'first', createdAt: 'z' }];
+  for (let restart = 0; restart < 2; restart++) {
+    expect([...rows].sort(recoveryOrder(target.store)).map(row => row.id)).toEqual(['first', 'second']);
+    expect(maintenanceAttempt(home)).toEqual(attempt);
+    expect(dispatchPermit(target)).toBeUndefined();
+  }
+  reopenMaintenance(home, attempt);
+  expect(() => close(home)).toThrow(/task activity/);
+  crossing.release();
+  expect(() => close(home)).not.toThrow();
+});
+
+it('defers damaged state instead of rebuilding it as an interrupted publication', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = {};
+  registerAdmission(store, home);
+  const directory = join(home.state, '.maintenance');
+  const witness = `${directory}-initialized`;
+  const path = join(directory, 'gate.db');
+  const defer = () => expect(() => recoveryOrder(store)).toThrow(MaintenanceStateUnavailable);
+  mkdirSync(witness, { recursive: true });
+  defer();
+  expect(lstatSync(directory, { throwIfNoEntry: false })).toBeUndefined();
+  rmSync(witness, { recursive: true });
+  writeFileSync(directory, 'invalid');
+  defer();
+  rmSync(directory);
+  mkdirSync(directory);
+  defer();
+  mkdirSync(path);
+  defer();
+  rmSync(path, { recursive: true });
+  writeFileSync(path, 'not sqlite');
+  defer();
+  defer();
 });
 
 it('defers singleton recovery when the initialized gate database is missing', () => {
