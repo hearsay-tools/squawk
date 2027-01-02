@@ -313,7 +313,7 @@ test('backup rotation and pinned recovery each expose a distinct unguarded packa
 test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the underlying store', () => {
   const inputs = ['workspace/backup-cli.ts', 'home/migration-cli.ts', 'home/recovery.ts', 'home/store.ts',
     'server/home-recovery-routes.ts', 'home/legacy-recovery.ts', 'home/backup-args.ts', 'core/product-env.ts',
-    'built-in-cli-commands.ts', 'home-migration.ts', 'home/file-location.ts'];
+    'built-in-cli-commands.ts', 'home-migration.ts', 'home/file-location.ts', 'home/reset-detection.ts'];
   const files = new Map(inputs.map(file => [file, source(production(file), file)]));
   recoveryDispatch(files);
   assert.throws(() => recoveryDispatch(new Map()), /recovery/);
@@ -334,6 +334,12 @@ test('restore dispatch distinguishes host CLI, task, legacy home, HTTP and the u
     [inputs[1], 'restorePinnedRecovery(file, legacy)', 'restorePinnedRecovery(file, target)'],
     [inputs[1], 'if (action) checkPluginRecovery', 'if (false) checkPluginRecovery'],
     [inputs[2], 'restorePinnedRecovery(file, home, detectedAt)', 'restorePinnedRecovery(file, home)'],
+    [inputs[3], 'this.inspectRecovery(log, path)', 'this.inspectRecovery(log, other)'],
+    [inputs[3], 'if (!outside) reconcileRemoval', 'if (outside) reconcileRemoval'],
+    [inputs[3], "from './reset-detection.ts'", "from './other.ts'"],
+    [inputs[3], "from './version-log.ts'", "from './other.ts'"],
+    [inputs[11], "if (log.relativePath !== 'config.json') return;", ''],
+    [inputs[11], 'if (lost === null)', 'if (false)'],
     [inputs[3], 'this.restoreFile(path,', 'this.restoreFile(other,'],
     [inputs[3], 'log.replace(path, bytes);\n      log.clearRecovery', 'log.replace(other, bytes);\n      log.clearRecovery'],
     [inputs[4], "body.file === 'plugins.json'", 'false'],

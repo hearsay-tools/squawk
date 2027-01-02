@@ -9,6 +9,10 @@ import type { RunRecord, RunStore } from './store.ts';
 import type { RunWrites, TranscriptFactsPort } from './ports.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
+const RUN_ADMISSION_KEY = 'maintenance-admission:';
+const runCheckpoint = Symbol('run admission checkpoint');
+type RunCheckpoint = unknown[] & { [runCheckpoint]?: Map<string, string> };
+
 /**
  * The one way tests put runs on disk and read them back (#779). Every test that seeded or read
  * `runs.json` goes through here, so the storage format lives in one test file, not forty.
@@ -31,10 +35,24 @@ export function seedRuns(dataDir: string, records: readonly unknown[]): void {
   const db = RunDatabase.open(join(dataDir, RUNS_DB_FILE));
   try {
     const kept = new Set(rows.map((row) => row.id));
+    const checkpoint = (records as RunCheckpoint)[runCheckpoint];
+    const oldAdmissionKeys = db.listAll().map(row => `${RUN_ADMISSION_KEY}${row.id}`)
+      .filter(key => db.getMeta(key) !== undefined);
     db.transaction({
       upserts: rows,
       deletes: db.listRevisions().map((row) => row.id).filter((id) => !kept.has(id)),
-      meta: { [RUNS_IMPORT_COMPLETE_KEY]: JSON.stringify({ source: 'test seed', records: rows.length }) },
+      meta: {
+        [RUNS_IMPORT_COMPLETE_KEY]: JSON.stringify({ source: 'test seed', records: rows.length }),
+        ...Object.fromEntries(oldAdmissionKeys.map(key => [key, null])),
+      },
+      ...(checkpoint ? { beforeCommit: () => Object.fromEntries([...checkpoint]
+        .filter(([id]) => kept.has(id))
+        .map(([id, raw]) => {
+          const value = JSON.parse(raw) as Record<string, unknown>;
+          const revision = db.get(id)?.revision;
+          if (revision === undefined) throw new Error(`Admission checkpoint has no seeded row: ${id}`);
+          return [`${RUN_ADMISSION_KEY}${id}`, JSON.stringify({ ...value, rowRevision: revision })];
+        })) } : {}),
     });
   } finally {
     db.close();
@@ -107,7 +125,22 @@ export function runIds(store: RunStore): string[] {
  * only, as another process would. `any`, exactly like the `JSON.parse` of `runs.json` it replaces.
  */
 export function readPersistedRuns(dataDir: string): any[] {
-  return persistedRows(dataDir).map((row) => JSON.parse(row.data));
+  const db = RunDatabase.openReadOnly(join(dataDir, RUNS_DB_FILE));
+  if (!db) return [];
+  try {
+    const rows = db.listAll();
+    const records = rows.map((row) => JSON.parse(row.data)) as RunCheckpoint;
+    const admissions = new Map<string, string>();
+    for (const row of rows) {
+      const raw = db.getMeta(`${RUN_ADMISSION_KEY}${row.id}`);
+      if (raw === undefined) continue;
+      const admission = JSON.parse(raw) as { rowRevision?: unknown };
+      if (admission.rowRevision !== row.revision) throw new Error(`Stale run admission metadata in test checkpoint for ${row.id}`);
+      admissions.set(row.id, raw);
+    }
+    Object.defineProperty(records, runCheckpoint, { value: admissions });
+    return records;
+  } finally { db.close(); }
 }
 
 /** Every persisted record AND its stored summary as text — what a test searches when it asserts

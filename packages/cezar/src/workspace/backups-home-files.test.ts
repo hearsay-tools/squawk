@@ -1,3 +1,5 @@
+import { proveCrossing } from '../core/maintenance-admission.testkit.ts';
+import { closeMaintenance, reopenMaintenance } from '../core/maintenance-admission.ts';
 import { createHash } from 'node:crypto';
 import { homeFileLocation } from '../home/file-location.ts';
 import { mkdirSync, readFileSync, rmSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -141,4 +143,32 @@ it('keeps the legacy direct backup helper usable for a root file', () => {
   Home.seed(home, home.workspaceUiState, { first: true });
   backupBeforeWrite(home.workspaceUiState, { next: true });
   expect(listBackups('ui-state.json', home)).toHaveLength(1);
+});
+
+it('protects both pinned and rotating plugin restores without blocking unrelated files', async () => {
+  const home = Home.sandbox(storeRoot());
+  const store = new HomeStore(home);
+  for (const path of [home.pluginsManifest, home.workspaceUiState]) {
+    store.writeJson(path, { version: 1 });
+    store.writeJson(path, { version: 2 });
+  }
+  const gate = closeMaintenance(home, 4101, 'restore');
+  await expect(restoreBackup('plugins.json', undefined, home)).rejects.toThrow(/Maintenance/);
+  await expect(restoreBackup('plugins.json', listBackups('plugins.json', home)[0]!.time, home)).rejects.toThrow(/Maintenance/);
+  await restoreBackup('ui-state.json', undefined, home);
+  reopenMaintenance(home, gate);
+  const pinned = HomeStore.prototype.restoreRecovery;
+  const rotating = HomeStore.prototype.restoreFile;
+  const recovery = vi.spyOn(HomeStore.prototype, 'restoreRecovery').mockImplementation(function (this: HomeStore, ...args) {
+    proveCrossing(home, 'package');
+    return pinned.apply(this, args);
+  });
+  const restore = vi.spyOn(HomeStore.prototype, 'restoreFile').mockImplementation(function (this: HomeStore, ...args) {
+    proveCrossing(home, 'package');
+    return rotating.apply(this, args);
+  });
+  await restoreBackup('plugins.json', undefined, home);
+  expect(recovery).toHaveBeenCalled();
+  expect(restore).toHaveBeenCalled();
+  expect(JSON.parse(readFileSync(home.pluginsManifest, 'utf8'))).toEqual({ version: 1 });
 });

@@ -1,3 +1,5 @@
+import { testHome } from '../../home/test-home.testkit.ts';
+import { registerAdmission } from '../../core/maintenance-admission.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -63,6 +65,12 @@ it('does not overwrite a concurrent history-policy edit during idle rebaseline',
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+function openStore(...args: Parameters<typeof RunStore.open>) {
+  const store = RunStore.open(...args);
+  registerAdmission(store, testHome());
+  return store;
+}
+
 function fakeManager(store: RunStore): RunManager {
   return {
     startRun: (workflow: { name: string; steps: Array<{ id: string; name?: string; command?: string }> }, input: Pick<StartRunInput, 'task' | 'automation' | 'automationTrigger'>) =>
@@ -87,7 +95,7 @@ describe('automation task templates', () => {
   it('launches through the ordinary manager and persists additive provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/squawk'));
+      const store = openStore(join(root, '.ai/squawk'));
       const manager = {
         startRun: (workflow: { name: string; steps: Array<{ id: string; name?: string; command?: string }> }, input: Pick<StartRunInput, 'task' | 'automation' | 'automationTrigger'>) =>
           store.createRun({ title: 'automation', workflow: workflow.name, task: input.task, automation: input.automation, automationTrigger: input.automationTrigger, steps: workflow.steps.map((step) => ({ id: step.id, name: step.name ?? step.id, kind: step.command ? 'check' as const : 'agent' as const })) }),
@@ -99,7 +107,7 @@ describe('automation task templates', () => {
 
   it.each(['marker', 'url', 'secondary', 'automation', 'prompt'] as const)('skips backfill when a non-archived task references the issue via %s', async (source) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-existing-issue-'));
-    let store = RunStore.open(join(root, '.ai/squawk'));
+    let store = openStore(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: source === 'prompt' ? `Fix ${candidate.url}` : 'Work', steps: [] });
       const references = {
@@ -111,8 +119,13 @@ describe('automation task templates', () => {
       };
       store.updateRun(existing.id, references[source]);
       store.close();
-      store = RunStore.open(join(root, '.ai/squawk'));
+      store = openStore(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
+      const confirm = vi.spyOn(store.maintenance, 'confirm').mockImplementationOnce(() => { throw new Error('disk full'); });
+      await expect(launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager,
+        definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
+      })).rejects.toThrow(/disk full/);
+      expect(confirm).toHaveBeenCalledWith(existing.id);
       const result = await launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
       });
@@ -127,12 +140,12 @@ describe('automation task templates', () => {
     execFileSync('git', ['init', '-q', root]);
     execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init']);
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/old-demo.git']);
-    let store = RunStore.open(join(root, '.ai/squawk'));
+    let store = openStore(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(existing.id, { referencedIssueUrl: 'https://github.com/acme/old-demo/issues/7' });
       store.close();
-      store = RunStore.open(join(root, '.ai/squawk'));
+      store = openStore(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
       const result = await launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
@@ -144,7 +157,7 @@ describe('automation task templates', () => {
 
   it('backfill skips a manual task with a secondary reference and audits each matching event', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-backfill-'));
-    const store = RunStore.open(join(root, '.ai/squawk'));
+    const store = openStore(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(existing.id, { issueNumber: 1216, referencedIssueCandidates: [candidate.url] });
@@ -179,7 +192,7 @@ describe('automation task templates', () => {
 
   it.each(['archived', 'foreign', 'pull-request', 'foreign-number', 'bare-number'] as const)('allows an issue launch when the other task reference is %s', async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-issue-guard-'));
-    const store = RunStore.open(join(root, '.ai/squawk'));
+    const store = openStore(join(root, '.ai/squawk'));
     try {
       const other = store.createRun({ title: 'Other task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(other.id, kind === 'archived' ? { archived: true, issueNumber: 7 }
@@ -197,7 +210,7 @@ describe('automation task templates', () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
       const dataDir = join(root, '.ai/squawk');
-      const runs = RunStore.open(dataDir);
+      const runs = openStore(dataDir);
       const run = runs.createRun({ title: 'x', workflow: 'quick-task', task: 'x', steps: [] });
       runs.updateRun(run.id, { automation: { automationId: 'one', automationRevision: 1, receiptId: 'receipt', event: 'issue.opened', githubUrl: candidate.url } });
       const automations = AutomationStore.open(dataDir);
@@ -213,7 +226,7 @@ describe('automation task templates', () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
       const dataDir = join(root, '.ai/squawk');
-      const runs = RunStore.open(dataDir);
+      const runs = openStore(dataDir);
       const automations = AutomationStore.open(dataDir);
       const key = `nightly:schedule:${occurrence.at}`;
       crashLeftover(automations, { receiptId: 'lost', receiptKey: key, eventId: `schedule:${occurrence.at}`, automationId: 'nightly', revision: 2, status: 'reserved', occurrenceAt: occurrence.at, observedAt: occurrence.at, updatedAt: occurrence.at });
@@ -235,7 +248,7 @@ describe('automation task templates', () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
       const dataDir = join(root, '.ai/squawk');
-      const runs = RunStore.open(dataDir);
+      const runs = openStore(dataDir);
       const launching = AutomationStore.open(dataDir);
       const reserved = launching.reserveReceipt({ automationId: 'nightly', revision: 2, eventId: `schedule:${occurrence.at}`, occurrenceAt: occurrence.at })!;
       // The lazily built context may hold a different store instance on the same directory.
@@ -288,7 +301,7 @@ describe('automation task templates', () => {
   it('stores late and retry starts under the existing provenance triggers (#1465)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/squawk'));
+      const store = openStore(join(root, '.ai/squawk'));
       const late = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence: { ...occurrence, trigger: 'late' }, receiptId: 'r1', projectName: 'demo', timeZone: 'UTC' });
       const retry = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence: { ...occurrence, trigger: 'retry' }, receiptId: 'r2', projectName: 'demo', timeZone: 'UTC' });
       expect(store.getRun(late.runId)?.automationTrigger?.trigger).toBe('catch-up');
@@ -299,7 +312,7 @@ describe('automation task templates', () => {
   it('launches a scheduled run with automationTrigger provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/squawk'));
+      const store = openStore(join(root, '.ai/squawk'));
       const launched = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
       const run = store.getRun(launched.runId);
       expect(run?.automationTrigger).toEqual({ automationId: 'nightly', automationRevision: 2, receiptId: 'receipt', trigger: 'schedule', occurrenceAt: occurrence.at });
@@ -312,7 +325,7 @@ describe('automation task templates', () => {
   it.each([true, false])('launches a scheduled run with autonomous %s from its definition', async (autonomous) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/squawk'));
+      const store = openStore(join(root, '.ai/squawk'));
       const startRun = vi.fn(fakeManager(store).startRun);
       const definition = { ...scheduled, task: { ...scheduled.task, autonomous } };
       await launchScheduledRun({ root, manager: { startRun } as unknown as RunManager, store, definition, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
@@ -324,12 +337,16 @@ describe('automation task templates', () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
       const dataDir = join(root, '.ai/squawk');
-      const runs = RunStore.open(dataDir);
+      const runs = openStore(dataDir);
       const run = runs.createRun({ title: 'x', workflow: 'quick-task', task: 'x', steps: [] });
       runs.updateRun(run.id, { automationTrigger: { automationId: 'nightly', automationRevision: 2, receiptId: 'sched-receipt', trigger: 'schedule', occurrenceAt: occurrence.at } });
       const automations = AutomationStore.open(dataDir);
       const key = `nightly:schedule:${occurrence.at}`;
       crashLeftover(automations, { receiptId: 'sched-receipt', receiptKey: key, eventId: `schedule:${occurrence.at}`, automationId: 'nightly', revision: 2, status: 'reserved', occurrenceAt: occurrence.at, observedAt: occurrence.at, updatedAt: occurrence.at });
+      const confirm = vi.spyOn(runs.maintenance, 'confirm').mockImplementationOnce(() => { throw new Error('disk full'); });
+      expect(() => reconcileAutomationReceipts(automations, runs)).toThrow(/disk full/);
+      expect(confirm).toHaveBeenCalledWith(run.id);
+      expect(automations.latestReceipts().get(key)?.status).toBe('reserved');
       expect(reconcileAutomationReceipts(automations, runs)).toBe(1);
       expect(automations.latestReceipts().get(key)).toMatchObject({ status: 'launched', runId: run.id });
     } finally { await rm(root, { recursive: true, force: true }); }
@@ -400,7 +417,7 @@ describe('automation task templates', () => {
 
 it('obsolete handling events cannot claim the issue before its current handler', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-current-route-'));
-  const store = RunStore.open(join(root, '.ai/squawk'));
+  const store = openStore(join(root, '.ai/squawk'));
   try {
     const automations = AutomationStore.open(join(root, '.ai/squawk'));
     const auto = automations.create({ ...definition, events: ['issue.labeled'], filters: { ...definition.filters, includeExisting: true,
@@ -435,7 +452,7 @@ it('obsolete handling events cannot claim the issue before its current handler',
 
 it('a current-label opt-in rechecks immediately before run creation, including receipt retries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-current-launch-'));
-  const store = RunStore.open(join(root, '.ai/squawk'));
+  const store = openStore(join(root, '.ai/squawk'));
   try {
     const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ state: 'open', labels: [{ name: 'friction-design' }] }) });
     await expect(launchAutomationRun({ logins: () => undefined, root, store, manager: fakeManager(store), receiptId: 'retry', poller,
@@ -449,7 +466,7 @@ it('a current-label opt-in rechecks immediately before run creation, including r
 it.each(['same', 'new'])('releases a late stale-route receipt so a %s event can launch after restart', async (next) => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-late-route-'));
   const dataDir = join(root, '.ai/squawk');
-  const store = RunStore.open(dataDir);
+  const store = openStore(dataDir);
   try {
     const automations = AutomationStore.open(dataDir);
     const rule = automations.create({ ...definition, filters: { ...definition.filters, includeExisting: true,
@@ -489,7 +506,7 @@ it.each(['same', 'new'])('releases a late stale-route receipt so a %s event can 
 
 it.each(['before reservation', 'before launch'])('skips a closed issue %s without retaining a claim', async (when) => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-closed-route-'));
-  const store = RunStore.open(join(root, '.ai/squawk'));
+  const store = openStore(join(root, '.ai/squawk'));
   try {
     const automations = AutomationStore.open(join(root, '.ai/squawk'));
     const rule = automations.create({ ...definition, filters: { ...definition.filters, includeExisting: true,

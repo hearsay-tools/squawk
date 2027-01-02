@@ -1,3 +1,4 @@
+import { beginPackageActivity } from '../../core/maintenance-packages.ts';
 import { randomUUID } from 'node:crypto';
 import type { PluginOperation, PluginOperationRequest, PluginsInstalledResponse } from '@open-mercato/cezar-contract/plugin-management';
 import type { Home } from '../../home/home.ts';
@@ -57,9 +58,14 @@ export class PluginManagement {
   start(request: PluginOperationRequest, view: View): StartAnswer {
     const command = this.admit(request);
     if (typeof command === 'string') return { ok: false, error: command };
+    let activity;
+    try { activity = beginPackageActivity(this.options.home); }
+    catch { return { ok: false, error: 'Package activity unavailable. Check maintenance and the Squawk home.' }; }
     const operation = { state: 'running', id: randomUUID(), request, startedAt: new Date().toISOString() } as const;
     this.operation = operation;
-    this.ended = this.finish(operation, command);
+    this.ended = this.finish(operation, command).finally(activity.release).catch(() => {
+      console.warn('[hsq] Cannot release package activity. Maintenance remains blocked.');
+    });
     return { ok: true, operation: operationAnswer(operation, view) };
   }
 

@@ -217,6 +217,18 @@ export class RunClaimsTopic implements RunAccess, RunClaims {
     }, families, opts);
   }
 
+  // Unlike the general sweep, this can release just the new family even when
+  // unrelated dirty rows still need their claims. Never mask the creation error.
+  releaseUnpublishedClaim(id: string): void {
+    if (this.state.held.has(id)) return;
+    this.state.pendingClaims.delete(id);
+    if (!this.db || !this.owner || !this.state.claimed.has(id)) return;
+    try {
+      this.db.releaseClaims(this.owner.session, [id]);
+      this.state.claimed.delete(id);
+    } catch { /* The scheduled claim sweep retries; close releases the session. */ }
+  }
+
   /** Release the claim of every family with nothing left in memory, once nothing is pending: a
    *  failed save keeps its families claimed until it succeeds. A failed release retries at the
    *  next sweep; `close()` releases the rest. */

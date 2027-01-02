@@ -75,14 +75,14 @@ const policies = {
       if (!entry) throw new Error(\`No backup for \${file}\${at ? \` at or before \${at}\` : ''}\`);
       const bytes = readFileSync(entry.path);
       const restored = restoreBytes(file, bytes);
-      store.restoreFile(homeFileLocation(home, file).path, restored);
+      restoreWithPackagePermit(home, file, () => store.restoreFile(homeFileLocation(home, file).path, restored));
       if (file === 'config.json') refreshSnapshot(store, home);
       return entry.time;
     }
     function restorePinnedRecovery(file, home, detectedAt?: string) {
       if (!isBackupFile(file)) throw new Error(\`Unsupported backup file: \${file}\`);
       const store = new HomeStore(home);
-      const recovered = store.restoreRecovery(homeFileLocation(home, file).path, detectedAt);
+      const recovered = restoreWithPackagePermit(home, file, () => store.restoreRecovery(homeFileLocation(home, file).path, detectedAt));
       if (recovered && file === 'config.json') refreshSnapshot(store, home);
       return recovered;
     }`,
@@ -144,6 +144,19 @@ const policies = {
       return entry.path !== 'plugins.json' && source.regular && source.bytes !== null && /\.json(?:\.bak)?$/.test(entry.path)
         && entry.target?.path === entry.path && entry.target.kind === homeFileKind(entry.path);
     }`,
+  'home/reset-detection.ts': `
+    function reconcileRemoval(log, bytes, home) {
+      if (log.relativePath !== 'config.json') return;
+      const reset = log.reset();
+      if (!reset || reset.ambiguous) return;
+      const removed = log.removalBase(reset);
+      if (!removed) return;
+      let lost;
+      try { lost = laterLoss(home, reset, bytes, removed); }
+      catch { log.retryRecovery = true; return; }
+      if (lost === null) log.setRecord('RESET', { ...reset, ambiguous: true });
+      else log.resolveRemoval(bytes, lost);
+    }`,
   'home/store.ts': `
     function assertRecoveryIncident(flag, detectedAt) {
       if (detectedAt !== undefined && flag.detectedAt !== detectedAt) {
@@ -152,11 +165,17 @@ const policies = {
     }
     class HomeStore {
       restoreOutsideWrite(path) { this.assertBoundary([path]); this.restoreRecovery(path); }
+      inspectRecovery(log, path) {
+        const bytes = readBytes(path);
+        const outside = log.inspect(bytes);
+        if (!outside) reconcileRemoval(log, bytes, this.home);
+        return outside;
+      }
       restoreRecovery(path, detectedAt?: string) {
         this.assertBoundary([path], true);
         return this.transaction(() => {
           const log = this.journal(path);
-          const outside = log.inspect(readBytes(path));
+          const outside = this.inspectRecovery(log, path);
           const reset = log.reset();
           const flag = outside ?? reset;
           if (!flag) return;
@@ -231,6 +250,8 @@ function callers(files) {
   const backup = files.get('workspace/backup-cli.ts');
   const migration = files.get('home/migration-cli.ts');
   return backups?.length === 1 && backups[0].properties.every(p => p.type === 'ObjectProperty' && !p.computed) &&
+    linked(files.get('home/store.ts'), './reset-detection.ts', 'reconcileRemoval') &&
+    linked(files.get('home/store.ts'), './version-log.ts', 'readBytes') &&
     linked(backup, './backups.ts', 'restoreRequest', 'isBackupFile', 'restoreLimit') &&
     linked(backup, '../home/legacy-recovery.ts', 'resolveLegacyRecovery') &&
     linked(files.get('server/home-recovery-routes.ts'), '../home/recovery.ts', 'restoreHomeRecovery') &&
@@ -239,6 +260,7 @@ function callers(files) {
       return (await import('./workspace/backup-cli.ts')).runBackupCommand(argv, env, selected);
     }`) && linked(backup, '../core/product-env.ts', 'inTaskContext') && linked(backup, '../home/store.ts', 'HomeStore') &&
     linked(backup, '../home/file-location.ts', 'homeFileLocation') &&
+    linked(backup, '../core/maintenance-packages.ts', 'restoreWithPackagePermit') &&
     linked(migration, '../workspace/backup-cli.ts', 'checkPluginRecovery', 'restorePinnedRecovery') &&
     linked(files.get('home/recovery.ts'), '../workspace/backup-cli.ts', 'restorePinnedRecovery');
 }

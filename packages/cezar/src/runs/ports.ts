@@ -325,7 +325,14 @@ export interface StoreHandle {
 /** Writing the pending rows out now, and what the artifact index reads the rows from (`runs/run-persistence.ts`, `store.persistence`). */
 export interface RunPersistence {
   flush(): void;
+  admissionOrder(id: string): import('./run-persistence.ts').RunAdmissionOrder | undefined;
   artifactSource(): { db: RunDatabase | null; dataDir: string; openFailure: RunStoreOpenError | undefined };
+}
+
+/** Durable maintenance facts attached to the same runs.db transaction as a run row. */
+export interface RunMaintenance {
+  admissionOrder(id: string): import('./run-persistence.ts').RunAdmissionOrder | undefined;
+  records(): { id: string; project: string; revision: number; live: boolean; admission?: import('./run-persistence.ts').RunAdmissionOrder }[];
 }
 
 /** A run's record patch, as `updateRun` takes it. */

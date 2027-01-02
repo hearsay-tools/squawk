@@ -1,3 +1,5 @@
+import { proveCrossing } from '../../core/maintenance-admission.testkit.ts';
+import { closeMaintenance, maintenanceAttempt, reopenMaintenance } from '../../core/maintenance-admission.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -91,4 +93,32 @@ describe('automation task templates', () => {
       await drainFixtureManagers(root);
     } finally { await rm(root, { recursive: true, force: true }); }
   });
+});
+
+it.each(['schedule', 'github'])('holds the %s preparation and refuses an uncommitted receipt even on retry', async kind => {
+  const root = await mkdtemp(join(tmpdir(), 'squawk-receipt-'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
+  const home = testHome();
+  const manager = createFixtureManager(store, root, { home, semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } }) });
+  const launch = () => kind === 'schedule'
+    ? launchScheduledRun({ root, manager, store, definition: scheduled, occurrence, receiptId: 'retry', projectName: 'demo', timeZone: 'UTC' })
+    : launchAutomationRun({ root, manager, store, definition, candidate, receiptId: 'retry', logins: () => undefined });
+  const failing = vi.spyOn(store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
+  try {
+    const starting = launch();
+    proveCrossing(home);
+    await expect(starting).rejects.toThrow(/disk full/);
+    await expect(launch()).rejects.toThrow(/disk full/);
+    failing.mockRestore();
+    const { runId } = await launch();
+    expect(store.queries.listRuns().map(run => run.id)).toEqual([runId]);
+    const gate = closeMaintenance(home, 4101, kind);
+    reopenMaintenance(home, gate);
+  } finally {
+    failing.mockRestore();
+    const gate = maintenanceAttempt(home);
+    if (gate) reopenMaintenance(home, gate);
+    await drainFixtureManagers(root);
+    await rm(root, { recursive: true, force: true });
+  }
 });

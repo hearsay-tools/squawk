@@ -22,6 +22,7 @@ type Args = ConstructorParameters<typeof ContinuationAcceptance>;
  */
 export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Args[9] = unsupervisedSettlement(store, new Map())): {
   acceptance: ContinuationAcceptance;
+  line: Args[3];
   continueRun: (runId: string, opts?: ContinueRunOptions, defer?: boolean) => ContinuationResult;
 } {
   const context = unused<RunModuleContext>('RunModuleContext', {
@@ -51,5 +52,5 @@ export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Ar
   /** `RunManager.continueRun` past its ownership hold, which these tests never contend. */
   const continueRun = (runId: string, opts: ContinueRunOptions = {}, defer = false) =>
     acceptance.admitContinuation(runId, opts, defer, undefined);
-  return { acceptance, continueRun };
+  return { acceptance, line, continueRun };
 }

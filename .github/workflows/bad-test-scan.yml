@@ -49,7 +49,7 @@ jobs:
     # Run only on the default branch (main) of the primary repository; never on pull requests or forks.
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.fork
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: write
@@ -112,6 +112,7 @@ jobs:
           ANTHROPIC_MODEL: ${{ vars.BAD_TEST_SCAN_MODEL }}
           REPOSITORY: ${{ github.repository }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+          MAX_BATCHES: ${{ vars.BAD_TEST_SCAN_MAX_BATCHES }}
           MAX_FILES: ${{ github.event_name == 'workflow_dispatch' && inputs.max_files || '15' }}
           BASE_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.base_sha || '' }}
           TARGET_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.target_sha || '' }}

@@ -1,3 +1,5 @@
+import { proveCrossing } from './core/maintenance-admission.testkit.ts';
+import { closeMaintenance, reopenMaintenance } from './core/maintenance-admission.ts';
 import './built-in-wait-kinds.testkit.ts';
 import { productIdentity } from './home/identity.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -306,4 +308,13 @@ describe('printHeadlessEvent', () => {
     printHeadlessEvent({ type: 'tool-call', tool: 'Write', input: circular }, output);
     expect(output.log).toHaveBeenCalledExactlyOnceWith('  → Write ');
   });
+});
+
+it('prevents a stop while an unattached headless caller prepares its workspace', async () => {
+  const f = fixture();
+  const run = f.run();
+  proveCrossing(f.home);
+  await run;
+  const attempt = closeMaintenance(f.home, 4101, 'preflight');
+  reopenMaintenance(f.home, attempt);
 });
