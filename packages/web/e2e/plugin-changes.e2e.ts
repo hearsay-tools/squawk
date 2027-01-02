@@ -6,8 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { NpmRegistry } from '../../cezar/src/plugin-marketplace/manage/npm-registry.testkit.ts'
 import { marketplace } from '../src/routes/settings/plugins/marketplace.testkit'
 import { AgentBrowser, fixtureServeEnv, squawkCli } from './agent-browser'
+import { withFiniteLive } from './finite-live'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { clickOperation, NAME, publishPackage } from './plugin-operations.testkit'
+import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 /**
@@ -16,6 +18,7 @@ import { clickOperation, NAME, publishPackage } from './plugin-operations.testki
  */
 
 const LIST_ROUTE = '*/api/v1/plugins/marketplace'
+const CAPACITY_ROUTE = '*/api/v1/workspace/capacity'
 
 let root: string
 let registry: NpmRegistry
@@ -71,6 +74,30 @@ const row = () => browser.waitForValue(`(() => {
 })()`, value => Array.isArray(value))
 
 const runOperation = (selector: string) => clickOperation(browser, url, selector)
+
+const DIRECT_BUTTON = '[data-slot="plugin-direct-source"] button'
+const DIRECT_TOP = `document.querySelector('${DIRECT_BUTTON}')?.getBoundingClientRect().top`
+
+/** Holds the plugin list in the page until the test calls `answerList()`. */
+const HOLD_LIST = `
+  const send = window.fetch.bind(window)
+  const released = new Promise(resolve => { window.answerList = () => resolve() })
+  window.fetch = async (input, init) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input, location.href)
+    if (pathname === '/api/v1/plugins/marketplace') await released
+    return send(input, init)
+  }`
+
+/** Keeps each new position of the button, read on every frame, in `window.directTops`. */
+const RECORD_TOPS = `(() => {
+  window.directTops = []
+  const read = () => {
+    const top = ${DIRECT_TOP}
+    if (top !== window.directTops.at(-1)) window.directTops.push(top)
+    requestAnimationFrame(read)
+  }
+  read()
+})()`
 
 /** Read the review, give the consent, and run the change. */
 async function acceptReview(version: string) {
@@ -135,4 +162,29 @@ describe('plugin changes', () => {
     browser.click('[data-slot="host-plugins"] [role="tab"]:first-child')
     waitForText('[data-slot="centered-state"] h2', 'No plugins installed')
   })
+
+  for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+    it(`keeps the controls in place when the plugin list answers, ${width}px`, async () => {
+      // A reading that arrives now can add a line to the host row above.
+      browser.routeJson(CAPACITY_ROUTE, { cpu: 'measuring', memory: 'measuring', ageMs: null })
+      try {
+        browser.setViewport(width, height)
+        await withFiniteLive(browser, () => {
+          browser.goto(`${url}/hosts`)
+          browser.click('#host-local [data-action="host-plugins"]')
+          browser.click('[data-slot="host-plugins"] [role="tab"]:last-child')
+          browser.waitForFunction(`document.querySelector('[data-slot="plugins-skeleton"]') !== null`)
+          browser.evaluate(`document.querySelector('${DIRECT_BUTTON}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+          const pending = waitForSettledSample<number>(browser, DIRECT_TOP)
+          browser.evaluate(RECORD_TOPS)
+          browser.evaluate('window.answerList()')
+          waitForText('[data-slot="centered-state"] h2', 'No plugins found')
+          waitForSettledSample<number>(browser, DIRECT_TOP)
+          expect(browser.evaluate('window.directTops')).toEqual([pending])
+        }, HOLD_LIST)
+      } finally {
+        browser.unroute(CAPACITY_ROUTE)
+      }
+    })
+  }
 })

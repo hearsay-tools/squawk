@@ -18,6 +18,8 @@ import { PluginSkeleton } from './plugin-skeleton'
 import { RetryButton } from './retry-button'
 
 const SEARCH_DELAY_MS = 300
+/** The height of the loading rows with their status line. A shorter answer would shorten the page, and a scrolled page then moves the controls above. */
+const RESULTS_HEIGHT = 'min-h-108.5'
 const NO_ANSWER_YET = { data: undefined, error: null }
 
 /** The search of the tab. The page holds it, so it outlives a look at the Installed tab. */
@@ -66,7 +68,7 @@ export function Marketplace({ state: { search, setSearch, filters, setFilters },
       ) : null}
       <MarketplaceFilters search={search} onSearch={setSearch} filters={filters} onFilters={setFilters} />
       {changes ? <DirectSource {...changes} /> : null}
-      <section ref={results} tabIndex={-1} aria-label="Marketplace results" aria-busy={searching || marketplace.isPending} className="flex flex-col gap-3 outline-hidden!">
+      <section ref={results} tabIndex={-1} aria-label="Marketplace results" aria-busy={searching || marketplace.isPending} className={cn('grid grid-cols-1 content-start gap-3 outline-hidden!', RESULTS_HEIGHT)}>
         <div className="flex flex-col gap-1">
           {/* The heading of an empty list says the same to the eye. */}
           <p role="status" className={cn('text-xs text-muted-foreground', empty && 'sr-only')}>{statusText(answer, searching, shown.length)}</p>
