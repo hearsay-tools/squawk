@@ -45,7 +45,10 @@ export function recoveryOver(
     cardController: unused<NonNullable<RunRecoveryPeers['cardController']>>('CardController', {
       reconcileAll: vi.fn(async () => undefined),
     }),
-    line: unused<RunRecoveryPeers['line']>('RunLine', { pump: vi.fn(async () => undefined) }),
+    line: unused<RunRecoveryPeers['line']>('RunLine', {
+      pump: vi.fn(async () => undefined),
+      reorderRecoveredQueue: vi.fn(),
+    }),
     ...overrides.peers,
   });
   const context = unused<RunModuleContext>('RunModuleContext', { store, disposed: () => false });

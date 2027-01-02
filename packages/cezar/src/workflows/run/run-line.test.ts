@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RunLine } from './run-line.ts';
 import { RunMemory } from './run-memory.ts';
+import type { RunModuleContext } from './types.ts';
 
 describe('RunLine', () => {
   it('keeps queue identity and only removes a queued entry with its wake marker', () => {
@@ -18,6 +19,32 @@ describe('RunLine', () => {
     line.forget('wake');
     expect(line.queue).toEqual([]);
     expect(line.queue).toBe(queue);
+  });
+
+  it('reorders recovered entries within their workspace slots and leaves other managers untouched', () => {
+    let arrival = 0;
+    const makeLine = () => new RunLine(new RunMemory(), {
+      semaphore: { nextArrival: () => ++arrival },
+    } as unknown as RunModuleContext);
+    const first = makeLine();
+    const second = makeLine();
+    first.enqueueWake('fresh', 1);
+    second.enqueueWake('other-project', 1);
+    first.enqueueWake('prior-recovery', 1);
+
+    first.reorderRecoveredQueue(['prior-recovery', 'fresh']);
+    expect(first.queue).toEqual(['prior-recovery', 'fresh']);
+    expect(second.queue).toEqual(['other-project']);
+    const firstArrivals = (first as unknown as { arrivals: Map<string, number> }).arrivals;
+    const secondArrivals = (second as unknown as { arrivals: Map<string, number> }).arrivals;
+    const workspaceOrder = [
+      ...[...firstArrivals].map(([id, order]) => ({ id, order })),
+      ...[...secondArrivals].map(([id, order]) => ({ id, order })),
+    ].sort((a, b) => a.order - b.order).map(({ id }) => id);
+    expect(workspaceOrder).toEqual(['prior-recovery', 'other-project', 'fresh']);
+    expect(arrival).toBe(3);
+    first.reorderRecoveredQueue(['prior-recovery', 'fresh']);
+    expect(arrival).toBe(3);
   });
 
   it('retains the existing teardown exceptions and clears only the owned transient state', () => {

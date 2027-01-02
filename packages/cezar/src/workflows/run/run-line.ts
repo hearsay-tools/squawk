@@ -428,11 +428,17 @@ export class RunLine {
   /** Put durable boot-recovery entries ahead of arrivals accepted while storage was unavailable. */
   reorderRecoveredQueue(ids: readonly string[]): void {
     const rank = new Map(ids.map((id, index) => [id, index]));
-    const recovered = this.queue.filter(id => rank.has(id)).sort((a, b) => rank.get(a)! - rank.get(b)!);
-    if (!recovered.length) return;
-    const recoveredIds = new Set(recovered);
-    this.queue.splice(0, this.queue.length, ...recovered, ...this.queue.filter(id => !recoveredIds.has(id)));
-    for (const id of this.queue) this.arrivals.set(id, this.context.semaphore.nextArrival());
+    const queued = this.queue.filter(id => rank.has(id));
+    const recovered = [...queued].sort((a, b) => rank.get(a)! - rank.get(b)!);
+    if (!recovered.length || recovered.every((id, index) => id === queued[index])) return;
+    // Reuse this manager's existing workspace arrival slots. Reallocating them would let one
+    // project's recovery move its entries around another project's queued work.
+    const slots = queued.map(id => this.arrivals.get(id)!).sort((a, b) => a - b);
+    recovered.forEach((id, index) => this.arrivals.set(id, slots[index]!));
+    let next = 0;
+    for (let index = 0; index < this.queue.length; index += 1) {
+      if (rank.has(this.queue[index]!)) this.queue[index] = recovered[next++]!;
+    }
   }
 
   /** A failed late check returns the original entry, not a fresh arrival. */
