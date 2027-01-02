@@ -114,7 +114,7 @@ export function beginArrival({ home, store }: Target) {
     bind(id: string, priorLive = false) {
       const current = bound.get(id);
       if (current) return current;
-      const admission = { id, acceptance, boundary: attempt?.token, priorLive };
+      const admission = { id, acceptance, ...(attempt ? { boundary: attempt.token } : {}), priorLive };
       const saved = requireState(() => (store as AdmissionReader).maintenance?.bindAdmission?.(admission));
       const result = saved ?? { ...admission, expectedAcceptance: requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id)?.acceptance) };
       bound.set(id, result);
@@ -185,7 +185,7 @@ export function readBlockers(home: Home, owner: MaintenanceAttempt, inventory: I
       return row.live && admission.priorLive;
     }
     if (witness?.prior === false) throw new Error('Missing maintenance arrival identity');
-    return row.live && witness?.prior !== false;
+      return row.live;
   });
   if (arrivals.size) throw new Error('Missing maintenance arrival');
   return blockers.sort((a, b) => a.id.localeCompare(b.id));
