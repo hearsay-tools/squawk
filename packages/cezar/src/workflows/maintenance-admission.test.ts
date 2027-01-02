@@ -60,19 +60,23 @@ it('forces human Continue through its durable queue checkpoint without convertin
   await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
   const gate = close();
   const before = f.store.maintenance.admissionOrder(run.id)!;
-  const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined }> = [];
+  const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined; status: string | undefined }> = [];
   const db = database();
   const transaction = db.transaction.bind(db);
   vi.spyOn(db, 'transaction').mockImplementation(changes => {
     const result = transaction(changes);
     if (changes.upserts.some(row => row.id === run.id)) {
-      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: db.get(run.id)?.revision });
+      const row = db.get(run.id);
+      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: row?.revision, status: row?.status });
     }
     return result;
   });
   expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
-  const accepted = commits.find(commit => commit.admission?.boundary === gate.token);
+  const queued = commits.filter(commit => commit.status === RUN_STATUS.queued);
+  const accepted = queued[0];
+  expect(accepted?.admission?.boundary).toBe(gate.token);
   expect(accepted?.admission).toMatchObject({ boundary: gate.token, priorLive: false, rowRevision: accepted?.revision });
+  expect(commits.slice(0, commits.indexOf(accepted!)).every(commit => commit.admission?.boundary !== gate.token)).toBe(true);
   expect(saved(run.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: { text: 'keep me', origin: 'human' } });
   const after = f.store.maintenance.admissionOrder(run.id)!;
   expect(after.acceptance).not.toBe(before.acceptance);
@@ -85,6 +89,31 @@ it('forces human Continue through its durable queue checkpoint without convertin
   reopenMaintenance(testHome(), gate);
   await waitForProduct(f.manager, f.store, () => sessions.length === 2);
   sessions[1]!.end();
+});
+
+it('rejects a bound Continue arrival when the row move throws before acceptance', async () => {
+  const run = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+  const gate = close();
+  const before = f.store.maintenance.admissionOrder(run.id)!;
+  const move = vi.spyOn(f.store, 'move').mockImplementationOnce(() => { throw new Error('row move failed'); });
+
+  expect(() => f.manager.continueRun(run.id, { text: 'continue' })).toThrow('row move failed');
+  move.mockRestore();
+  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
+    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
+  });
+
+  f.store.updateRun(run.id, { title: 'unrelated same-id flush' });
+  f.store.persistence.flush();
+  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
+    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
+  });
+  expect(f.store.maintenance.admissionOrder(run.id)?.boundary).not.toBe(gate.token);
+  expect(saved(run.id)?.status).toBe(RUN_STATUS.done);
+  reopenMaintenance(testHome(), gate);
 });
 
 it('rejects a stale admission retry after a newer same-run generation commits', () => {

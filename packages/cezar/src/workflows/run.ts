@@ -99,6 +99,16 @@ function beginContinueArrival(context: RunModuleContext, store: { maintenance: {
   }
 }
 
+function acceptContinueArrival(arrival: ReturnType<typeof beginArrival>, runId: string, accept: () => ContinuationResult): ContinuationResult {
+  try { return accept(); }
+  catch (error) {
+    // A throw before acceptance must not leave the bound token for a later flush.
+    // checkpoint() owns retries once an accepted row needs durable retry.
+    arrival.reject(runId);
+    throw error;
+  }
+}
+
 /**
  * The mini workflow engine: executes a `WorkflowDef` against a repo, one step
  * at a time, persisting every event to the RunStore (which the SSE endpoints
@@ -725,8 +735,8 @@ export class RunManager {
       const { arrival } = admission;
       try {
         const priorLive = !!record && isLiveRecord(record);
-        const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed,
-          () => arrival.bind(runId, priorLive));
+        const result = acceptContinueArrival(arrival, runId, () => this.#modules.continuationAcceptance.admitContinuation(
+          runId, opts, deferForCapacity, conversation, arrival.closed, () => arrival.bind(runId, priorLive)));
         if (result.ok) {
           arrival.checkpoint(runId, admission => {
             const current = this.#store.getRun(runId);
