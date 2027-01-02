@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { linkSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { registryCount } from './registry-content.ts';
+import { registryCount, removedLastProject } from './registry-content.ts';
 import { assertHomePath } from './boundary.ts';
 import { atomicTmpPath, replacePrivate, syncDirectory, type PrivateFileOptions } from './private-files.ts';
 
@@ -10,7 +10,7 @@ const hashSchema = z.string().regex(/^[a-f0-9]{64}$/).nullable();
 const versionSchema = z.object({ hash: hashSchema });
 const acceptedSchema = versionSchema.extend({ empty: z.boolean().optional() });
 const outsideSchema = z.object({ restoreHash: hashSchema, observedHash: hashSchema, detectedAt: z.iso.datetime() });
-const resetSchema = outsideSchema.extend({ pending: z.boolean().optional() });
+const resetSchema = outsideSchema.extend({ pending: z.boolean().optional(), ambiguous: z.boolean().optional() });
 export type OutsideWrite = z.infer<typeof outsideSchema>;
 type Hash = z.infer<typeof hashSchema>;
 export const OUTSIDE_WRITE_ENFORCEMENT = true;
@@ -29,6 +29,8 @@ export function digest(bytes: Buffer | null): Hash {
 /** A journal belongs to the root that owns the live file, independent of runtime/env paths. */
 export class VersionLog {
   readonly directory: string;
+  /** Transaction-local: a failed rotation read is not durable evidence of a gap. */
+  retryRecovery = false;
   /** Report-only journals run the same interpretation and keep every record change in memory. */
   private readonly overlay: Map<string, Buffer | null> | undefined;
   constructor(readonly root: string, readonly relativePath: string, private readonly privacy: PrivateFileOptions = {}, reportOnly = false) {
@@ -132,7 +134,7 @@ export class VersionLog {
     } finally { rmSync(stage, { force: true }); }
   }
 
-  reset(): OutsideWrite | undefined {
+  reset(): z.infer<typeof resetSchema> | undefined {
     const record = this.record('RESET');
     if (record === undefined) return;
     const reset = resetSchema.parse(record);
@@ -144,8 +146,28 @@ export class VersionLog {
     return reset;
   }
 
+  removalBase(reset: OutsideWrite): Buffer | undefined {
+    try {
+      const previous = this.recoveryBytes(reset);
+      const observed = this.pinnedBytes(reset.observedHash);
+      if (previous && observed && removedLastProject(previous, observed)) return previous;
+    } catch { return; } // Missing or malformed evidence must leave recovery available.
+  }
+
+  resolveRemoval(bytes: Buffer | null, lost: Buffer | undefined): void {
+    if (lost) {
+      this.recordReset(lost, bytes, false);
+      return;
+    }
+    this.setRecord('ACCEPTED', { hash: digest(bytes), empty: registryCount(this.relativePath, bytes) === 0 });
+    this.writeEntry('RESET', null);
+  }
+
   flagReset(previous: Buffer, observed: Buffer | null, pending = false): void {
-    if (this.reset()) return;
+    if (!this.reset()) this.recordReset(previous, observed, pending);
+  }
+
+  private recordReset(previous: Buffer, observed: Buffer | null, pending: boolean): void {
     this.setRecord('RESET', { restoreHash: this.store(previous), observedHash: digest(observed), detectedAt: new Date().toISOString(), pending });
   }
 
@@ -182,8 +204,15 @@ export class VersionLog {
   }
 
   recoveryBytes(flag: OutsideWrite): Buffer | null {
-    const bytes = flag.restoreHash === null ? null : this.readEntry(flag.restoreHash);
-    if (digest(bytes) !== flag.restoreHash) throw new Error(`Missing or corrupt pinned HomeStore version: ${this.relativePath}`);
+    if (this.retryRecovery || ('ambiguous' in flag && flag.ambiguous)) {
+      throw new Error('No safe automatic restore point. Select a dated backup with --at.');
+    }
+    return this.pinnedBytes(flag.restoreHash);
+  }
+
+  private pinnedBytes(hash: Hash): Buffer | null {
+    const bytes = hash === null ? null : this.readEntry(hash);
+    if (digest(bytes) !== hash) throw new Error(`Missing or corrupt pinned HomeStore version: ${this.relativePath}`);
     return bytes;
   }
 

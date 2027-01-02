@@ -2,7 +2,7 @@ import type { Home } from './home.ts';
 import { existsSync, rmSync } from 'node:fs';
 import { registryCount } from './registry-content.ts';
 import { homeChanged } from './changes.ts';
-import { flagResetFromBackup, flagResetOnWrite } from './reset-detection.ts';
+import { flagResetFromBackup, flagResetOnWrite, reconcileRemoval } from './reset-detection.ts';
 import { basename, dirname, join } from 'node:path';
 import { backupBeforeWrite } from '../workspace/backups.ts';
 import { assertSquawkHomeWriteIsSandboxed } from '../paths.ts';
@@ -151,6 +151,7 @@ export class HomeStore {
       const log = this.journal(path);
       const previous = readBytes(path);
       const restoredDeletion = this.checkOutside(path, log, previous, recoveredBase);
+      if (!restoredDeletion) reconcileRemoval(log, previous, this.home);
       backupBeforeWrite(path, bytes, { home: this.home, unavailable, required: this.options.requireBackup });
       const reset = log.reset(); // Finish any reset whose primary committed before a crash.
       const keepAcceptance = !reset && registryCount(log.relativePath, previous) === 0 && log.accepted(previous);
@@ -201,7 +202,7 @@ export class HomeStore {
   }
 
   /** Bounded flag reads; outside inspection still owns the normal per-file lock. */
-  recovery(path: string): { reason: 'outside-write' | 'reset'; detectedAt: string; canRestore: boolean; restoreHash: string | null } | undefined {
+  recovery(path: string): { reason: 'outside-write' | 'reset'; detectedAt: string; canRestore: boolean; retry?: boolean; restoreHash: string | null } | undefined {
     if (!this.canJournal()) return;
     this.assertBoundary([path]);
     // Observing a never-created optional file must not create its first journal.
@@ -210,11 +211,14 @@ export class HomeStore {
       const log = this.journal(path, reportOnly);
       const bytes = readBytes(path);
       const outside = log.inspect(bytes);
-      if (!outside) flagResetFromBackup(log, bytes, this.home);
+      if (!outside) {
+        reconcileRemoval(log, bytes, this.home);
+        flagResetFromBackup(log, bytes, this.home);
+      }
       const flag = outside ?? log.reset();
       let canRestore = true;
       if (flag) try { log.recoveryBytes(flag); } catch { canRestore = false; }
-      return flag ? { reason: outside ? 'outside-write' as const : 'reset' as const, detectedAt: flag.detectedAt, canRestore, restoreHash: flag.restoreHash } : undefined;
+      return flag ? { ...(log.retryRecovery ? { retry: true } : {}), reason: outside ? 'outside-write' as const : 'reset' as const, detectedAt: flag.detectedAt, canRestore, restoreHash: flag.restoreHash } : undefined;
     }, [path], true);
   }
 
@@ -231,11 +235,19 @@ export class HomeStore {
     }, [path]);
   }
 
+  /** A direct host action need not have been preceded by a cockpit snapshot. */
+  private inspectRecovery(log: VersionLog, path: string): OutsideWrite | undefined {
+    const bytes = readBytes(path);
+    const outside = log.inspect(bytes);
+    if (!outside) reconcileRemoval(log, bytes, this.home);
+    return outside;
+  }
+
   restoreRecovery(path: string, detectedAt?: string): string | undefined {
     this.assertBoundary([path], true);
     return this.transaction(() => {
       const log = this.journal(path);
-      const outside = log.inspect(readBytes(path));
+      const outside = this.inspectRecovery(log, path);
       const reset = log.reset();
       const flag = outside ?? reset;
       if (!flag) return;
@@ -251,7 +263,8 @@ export class HomeStore {
     this.assertBoundary([path]);
     this.transaction(() => {
       const log = this.journal(path);
-      const flag = log.inspect(readBytes(path)) ?? log.reset();
+      const outside = this.inspectRecovery(log, path);
+      const flag = outside ?? log.reset();
       if (!flag) return;
       assertRecoveryIncident(flag, detectedAt);
       this.acceptOutsideWrite(path);
