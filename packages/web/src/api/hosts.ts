@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { keepPreviousData, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 
 import type {
+  HostProjectsEntry,
   HostState,
   HostsProjectsResponse,
   HostsRunsIndexResponse,
@@ -365,6 +366,13 @@ export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
 /** Text, so an index event that changes no host state gives an equal value. */
 const selectHostStates = ({ hosts }: HostsRunsIndexResponse): string => JSON.stringify(hosts.map(({ id, state }) => [id, state]))
 
+/** A host that just connected and has no earlier project list still connects until its list is read:
+ *  an empty list would say that it has no projects. */
+function withIndexState(host: HostProjectsEntry, state: HostState): HostProjectsEntry {
+  const listUnread = state === 'connected' && host.state !== 'connected' && !host.projects?.length
+  return listUnread ? { id: host.id, label: host.label, state: 'connecting', projects: host.projects } : withHostState(host, state)
+}
+
 /**
  * The saved hosts in the states of the hosts runs index, which Tower and the task lists use too.
  * `GET /hosts/projects` waits up to 5 s for the project list of every connected host, so its
@@ -376,7 +384,8 @@ export function useCurrentHostsProjects(projects: HostsProjectsResponse | undefi
   return useMemo(() => {
     if (!projects || !indexed || states === undefined) return projects
     const byId = new Map(JSON.parse(states) as [string, HostState][])
-    return { ...projects, hosts: projects.hosts.map((host) => withHostState(host, byId.get(host.id) ?? host.state)) }
+    const hosts = projects.hosts.map((host) => withIndexState(host, byId.get(host.id) ?? host.state))
+    return hosts.every((host, at) => host === projects.hosts[at]) ? projects : { ...projects, hosts }
   }, [projects, indexed, states])
 }
 
