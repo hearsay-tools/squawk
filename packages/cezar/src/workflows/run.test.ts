@@ -725,7 +725,7 @@ describe('RunManager waiting recovery', () => {
       await vi.advanceTimersByTimeAsync(250);
       vi.useRealTimers();
       await waitFor(fresh.id, current => current?.status === 'waiting' || current?.status === 'done').catch(error => {
-        throw new Error(`${String(error)}; prior=${fixture.store.getRun(prior.id)?.status}/${fixture.manager.isActive(prior.id)}; fresh=${fixture.store.getRun(fresh.id)?.status}/${fixture.manager.isActive(fresh.id)}; starts=${order.join(',')}`);
+        throw new Error(`${String(error)}; prior=${fixture.store.getRun(prior.id)?.status}/${fixture.manager.isActive(prior.id)}/${JSON.stringify(fixture.manager.queueStatus(prior.id))}; fresh=${fixture.store.getRun(fresh.id)?.status}/${fixture.manager.isActive(fresh.id)}/${JSON.stringify(fixture.manager.queueStatus(fresh.id))}; starts=${order.join(',')}`);
       });
       expect(order).toEqual(['prior', 'fresh']);
     } finally {
