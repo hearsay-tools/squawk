@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ChevronRightIcon } from '@/components/design-icons'
-import { DecisionDiamond } from '@/components/decision-frame'
-import { defaultTabTitle, tabKindText } from '@/components/needs-you-card-selector'
+import { DecisionDiamond, DecisionTime } from '@/components/decision-frame'
+import { defaultTabTitle, tabCreatedAt, tabKindText } from '@/components/needs-you-card-selector'
 import type { useSupervisorCardStack } from '@/components/supervisor-card-stack'
 import type { DockTab } from '@/lib/card-dock-state'
+import { cn } from '@/lib/utils'
 import { TASK_STAGES } from '@/lib/task-stages'
 import { THREAD_FACTS_ID } from './preview/thread-right'
 import type { FactRow } from './thread-facts'
@@ -44,15 +45,31 @@ export function useColumnActions(tab: DockTab | undefined, click: (tab: DockTab)
 
 const rowClass = 'flex min-h-tap w-full min-w-0 items-center gap-1.5 border-t border-border py-2.5 text-start text-[13px] wrap-anywhere hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
 
-function DecisionRow({ children, onClick, id, slot }: {
+function DecisionRow({ children, onClick, slot }: {
   children: ReactNode
   onClick: () => void
-  id?: string
-  slot?: 'decision-task-row' | 'decision-branch-row'
+  slot: 'decision-task-row' | 'decision-branch-row'
 }) {
-  return <button type="button" className={rowClass} data-slot={slot} data-card-row={id} onClick={onClick}>
+  return <button type="button" className={rowClass} data-slot={slot} onClick={onClick}>
     <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground [:hover>&]:text-foreground" />
     {children}
+  </button>
+}
+
+/** One folded decision. It keeps the surface and the head of the open frame, so a fold changes only its height. */
+function FoldedDecision({ tab, title, onOpen }: { tab: DockTab; title: string; onOpen: () => void }) {
+  const more = tab.kind === 'todo' ? tab.count - 1 : 0
+  return <button type="button" data-card-row={tab.id} onClick={onOpen}
+    className={cn('group/folded flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-4 pt-3 pb-3.5 text-start wrap-anywhere pointer-hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
+      tab.blocking ? 'border-pending' : 'border-border')}>
+    <span className="flex min-h-8 w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <DecisionDiamond />
+      <span className="font-semibold">{tabKindText(tab)}</span>
+      <span className="px-1"><DecisionTime since={tabCreatedAt(tab, undefined)} failed={false} /></span>
+      {tab.blocking ? null : <span className="rounded bg-muted px-1.5 py-0.5">Optional</span>}
+      <span className="ms-auto px-2.5 text-[13px] font-semibold group-hover/folded:text-foreground">Open</span>
+    </span>
+    <span className="text-sm font-semibold text-foreground">{title}{more > 0 ? <>{' '}<span className="font-normal text-muted-foreground">and {more} more</span></> : null}</span>
   </button>
 }
 
@@ -60,14 +77,11 @@ function DecisionRow({ children, onClick, id, slot }: {
 export function WaitingRows({ decision }: { decision: ColumnDecision }) {
   if (!decision.rows.length) return null
   return (
-    <div data-slot="waiting-rows" className="min-w-0">
-      {decision.panel ? <h3 className="pb-2 font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">After this</h3> : null}
+    <div data-slot="waiting-rows" className={cn('flex min-w-0 flex-col gap-2', decision.panel ? 'pb-3' : 'pb-4')}>
+      {decision.panel ? <h3 className="font-mono text-xs font-semibold tracking-wide text-muted-foreground uppercase">After this</h3> : null}
       {decision.rows.map(tab => (
-        <DecisionRow key={tab.id} id={tab.id} onClick={() => decision.select(tab)}>
-          <DecisionDiamond />
-          <span className="min-w-0 flex-1 font-medium">{tab.kind === 'todo' ? tabKindText(tab) : decision.resolveTitle(tab) ?? defaultTabTitle(tab)}</span>
-          <span className="text-xs text-muted-foreground">Waiting</span>
-        </DecisionRow>
+        <FoldedDecision key={tab.id} tab={tab} onOpen={() => decision.select(tab)}
+          title={tab.kind === 'todo' ? defaultTabTitle(tab) : decision.resolveTitle(tab) ?? defaultTabTitle(tab)} />
       ))}
     </div>
   )

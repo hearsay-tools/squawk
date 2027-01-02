@@ -544,7 +544,7 @@ describe('decisions beside Session', () => {
     }
   })
 
-  it('folds every decision to one waiting row over the facts and keeps the fold across ]', () => {
+  it('folds every decision to one folded card over the facts and keeps the fold across ]', () => {
     open(MIXED, 1440, 900)
     expectOneQuestion('column')
     expect(browser.text('[data-slot="waiting-rows"] h3')).toMatch(/^After this$/i)
@@ -556,10 +556,10 @@ describe('decisions beside Session', () => {
       if (!facts) return null;
       return {
         width: facts.getBoundingClientRect().width,
-        rows: [...facts.querySelectorAll('button[data-card-row]')].filter(row => row.textContent.includes('Waiting')).map(row => row.dataset.cardRow),
+        rows: [...facts.querySelectorAll('button[data-card-row]')].filter(row => row.textContent.includes('waiting')).map(row => row.dataset.cardRow),
         panels: document.querySelectorAll('${COLUMN}, ${STRIP}').length,
       };
-    })()`)).toEqual({ width: 288, rows: [ASK, MERGE, '__todo__'], panels: 0 })
+    })()`)).toEqual({ width: 452, rows: [ASK, MERGE, '__todo__'], panels: 0 })
     folded()
     expect(browser.evaluate(`document.activeElement.dataset.cardRow`)).toBe(ASK)
     browser.press(']')

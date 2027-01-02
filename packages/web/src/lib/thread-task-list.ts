@@ -6,8 +6,8 @@ import { usePageMinWidth } from '@/lib/new-task-panel'
 /** One choice for the browser: not for each project, and not for each host. */
 export const THREAD_TASK_LIST_STORAGE_KEY = 'cez-thread-task-list'
 
-/** From this width the list, the 820px reading column and the 288px side column of task facts
- *  fit with their gutters (`.ai/specs/2026-12-18-four-stations-shell.md` §6). */
+/** From this width the list is open until the user chooses. The column beside the conversation
+ *  fits with it from 1,436px (`.ai/specs/2026-12-18-four-stations-shell.md` §6). */
 export const THREAD_TASK_LIST_MIN_WIDTH = 1404
 
 const { useChoice, saveChoice } = browserDisclosure(THREAD_TASK_LIST_STORAGE_KEY)

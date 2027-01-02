@@ -215,7 +215,7 @@ describe('supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641
   }
 
   it('the Activity popover: worker rows show model inline and navigate directly to /tasks/:workerId', () => {
-    openAt(route(parentId), { width: 1155, sidePane: false, theme: 'dark' })
+    openAt(route(parentId), { width: 1187, sidePane: false, theme: 'dark' })
     const trigger = '[data-slot="run-activity-trigger"]'
     browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
     clickOnScreen(trigger)

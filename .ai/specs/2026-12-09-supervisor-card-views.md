@@ -105,7 +105,7 @@ export interface CardViewDefinition<P = unknown> {
 - The registry is a static map built into the bundle: `fields`, `question`, `task-launch`, `checklist`.
 - `cardViewFor(card, ui)` returns the `fields` view when `ui.view` is absent, its id is unknown, or its `props` fail `propsSchema`. An error boundary around `Open` draws the `fields` view when a view throws.
 - The dock owns submit and dismiss calls, in-flight state, errors and resume-refusal notices. A view calls `submit()`; the dock sends the card's `values`, or the values the view passes, to `POST /runs/:id/cards/:cardId/submit`, with the `updatedAt` of the card it drew. A view adds no route and no authority.
-- Form edits and engine choices stay for the page by task and card id. They survive a switch to another card or a move between the column, dock and Needs you tab ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)).
+- Form edits and engine choices stay for the page by task and card id. They survive a switch to another card or a move between the column, dock and Needs you tab ([Thread §3](2026-12-28-thread-page.md#3-the-decision)).
 - **Errors:** the error boundary covers render errors only. A failed submit or dismiss is caught by the dock, as `handleSubmit` and `handleDismiss` do today: it clears `busy`, sets `error` and keeps the card's `values`. After `card_changed` it shows the changed-card notice instead of `error` ([Decision cards](2026-12-22-decision-cards.md) §3 "Stale display"). An error thrown in a view's own event handler is not caught and does not switch the card to the `fields` view.
 - **Submit label:** every view labels its submit button with `submitLabel`. The `& continue` rule of Supervisor Cards §5 and D1 holds in every view; in the `question` view it replaces `Send answer`.
 - **Host data:** a surface gives the dock what a view needs beyond the card through one typed `CardViewHost` value: `{ ask?: ThreadAsk; replyDelivery?: AskAnswerDelivery; onShowOrigin?; stop?; finish? }`. The thread passes its pinned ask and its reply delivery. The [Needs you page](2026-12-15-needs-you-page.md) loads the ask from the run's history context and passes the project's reply delivery.
@@ -128,7 +128,7 @@ The kind checks of §Evidence leave the generic code: the question draft binding
 
 ### 3. Card dock: one strip, one card
 
-On Session, [Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px) puts the decision in the column where it fits. The column shares the dock’s selection, order, arrival and fold memory. The following layout applies in the dock:
+On Session, [Thread §3](2026-12-28-thread-page.md#3-the-decision) puts the decision in the column where it fits. The column shares the dock’s selection, order, arrival and fold memory. The following layout applies in the dock:
 
 1. **The strip.** **Needs you · N**, then one link per card that has a form, then one **To do** link with a count for the cards of the `todo` group. A dot marks a link that holds a blocking card. On desktop the strip ends with the barrier text (`2 required before the task resumes`) when 2 or more blocking cards are open across all kinds (D4); the barrier header of Supervisor Cards §5 goes. The links are a `tablist`; arrow keys move between them. The link is the pill of `DesktopStepPills` (`ask-card-parts.tsx`), extracted as the shared `PillTab` (`packages/web/src/components/pill-tab.tsx`). On a phone the strip scrolls sideways.
 2. **At most one open card**, in its view. The **To do** link opens one checklist with every manual item, blocking items first.
@@ -190,8 +190,8 @@ Approved by the owner on 2026-12-09 (D1–D2) and 2026-12-10 (D3–D5, aligned w
 
 | # | Decision | Accepted choice |
 | --- | --- | --- |
-| D1 | How several cards on one task show | The dock shows one strip with a link per card kind and one open card. It has no folded rows. The column uses rows for other cards and for a folded decision ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). |
+| D1 | How several cards on one task show | The dock shows one strip with a link per card kind and one open card. It has no folded rows. The column uses folded cards for other cards and for a folded decision ([Thread §3](2026-12-28-thread-page.md#3-the-decision)). |
 | D2 | Where a card gets its view | The kind names the view in its descriptor; the cockpit registry draws it; the generic field grid is the fallback. |
 | D3 | After-settle progression across card types | General tab-level rule with zero `card.kind` checks: keep the active tab if it still holds a blocking card; else open the first blocking tab in strip order; else keep the active tab if it still exists (e.g. a grouped tab with remaining items); else open the next tab in strip order when the user settled the open card (owner, 2026-12-12), and fold to the strip when the card closed another way (rules 1–3 hold for both). |
 | D4 | Strip barrier counter threshold | Count all blocking cards equally regardless of kind; show `<N> required before the task resumes` on desktop only when 2 or more blocking cards are open (1 blocking card shows only the blocking dot on its tab). |
-| D5 | Fold control inside the dock | Clicking the active strip tab is the single fold control for every open card in the dock (including `question`; `AskCard` omits its internal fold chevron inside the dock). The column has a **Fold** button ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). |
+| D5 | Fold control inside the dock | Clicking the active strip tab is the single fold control for every open card in the dock (including `question`; `AskCard` omits its internal fold chevron inside the dock). The column has a **Fold** button ([Thread §3](2026-12-28-thread-page.md#3-the-decision)). |

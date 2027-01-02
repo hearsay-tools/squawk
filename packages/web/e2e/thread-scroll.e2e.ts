@@ -295,16 +295,27 @@ describe('thread virtualization on a 1,000-row transcript', () => {
       strip: !!document.querySelector('[data-slot="review-strip"]'), dock: !!document.querySelector('[data-slot="card-dock-strip"]'),
     })`)).toEqual({ focused: true, strip: true, dock: false })
     const arrived = readerPosition()
-    if (width === 'wide') expect(bubbleHeight()).toBeGreaterThan(message)
+    expect(bubbleHeight()).toBe(message)
     browser.evaluate(`window.__emitThreadEvent({
       type: 'user-message', seq: 100001, ts: new Date().toISOString(), stepId: 'task', text: 'Yes', askSeq: 100000, imageCount: 0,
     })`)
     browser.waitForFunction(`document.querySelector('[data-slot="column-panel"]') === null`)
     const answered = readerPosition()
-    writeFileSync(join(artifactsDir, `reader-${width}.json`), JSON.stringify({ before, arrived, answered }))
-    expect(arrived.width).toBeLessThan(before.width)
+    // Only hiding the column changes the width, so only that can wrap the text again.
+    browser.press(']')
+    browser.waitForFunction(`document.querySelector('#thread-facts') === null`)
+    const hidden = readerPosition()
+    if (width === 'wide') expect(bubbleHeight()).toBeLessThan(message)
+    browser.press(']')
+    browser.waitForFunction(`document.querySelector('#thread-facts') !== null`)
+    const shown = readerPosition()
+    writeFileSync(join(artifactsDir, `reader-${width}.json`), JSON.stringify({ before, arrived, answered, hidden, shown }))
     for (const sample of [arrived, answered]) {
-      if (width === 'normal') expect(sample.top).toBe(before.top)
+      expect(sample.width).toBe(before.width)
+      expect(sample.top).toBe(before.top)
+    }
+    expect(hidden.width).toBeGreaterThan(before.width)
+    for (const sample of [arrived, answered, hidden, shown]) {
       expect(sample.key).toBe(before.key)
       expect(Math.abs(sample.offset - before.offset)).toBeLessThan(2)
     }
@@ -444,8 +455,8 @@ describe('thread virtualization on a 1,000-row transcript', () => {
 describe('Activity header control (hearsay-tools/squawk#4374)', () => {
   const TRIGGER = '[data-slot="run-activity-trigger"]'
 
-  it('opens Activity from the header on 1155px without shifting the transcript or bottom dock', () => {
-    browser.setViewport(1155, 900)
+  it('opens Activity from the header on 1187px without shifting the transcript or bottom dock', () => {
+    browser.setViewport(1187, 900)
     openThread()
     const before = waitForSettledSample<{ dockTop: number; transcriptBottom: number; activityInDock: boolean }>(browser, `(() => {
       const dock = document.querySelector('[data-slot="thread-dock"]')

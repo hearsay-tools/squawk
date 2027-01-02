@@ -13,7 +13,7 @@ Visual target: `tower-alert`, `tower-calm` and `phone-tower` in [`docs/mockups/c
 
 - The rows and lists of In flight, Hangar and Intake (slices 3 and 4). They get only the page heading of §1.
 - [In flight §3](2026-12-28-in-flight-page.md) defines the shared scope, stages and time scale.
-- A decision card beside the conversation in a thread (slice 5, [Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)).
+- A decision card beside the conversation in a thread (slice 5, [Thread §3](2026-12-28-thread-page.md#3-the-decision)).
 - New card kinds, new card fields, several answers in one step.
 
 ## Done when
@@ -88,7 +88,7 @@ The sentence on Tower depends on what waits:
 
 One frame serves every kind, a permission, a review, a reply and a failure too: the diamond, the kind, the wait and "1 of 3"; the task title; the card title; the context; the body; a footer with **Peek at session** and **Open task**. An amber border marks a decision that blocks its task. A decision that does not block has a neutral border, the tag **Optional** and **Dismiss**. The tag **Required** goes.
 
-Show the position only for two or more decisions. The Needs you tab of a thread uses the same frame, counts the items in its selector and keeps **Peek at session**. It omits **Open task** because the task is already open. The decision beside Session uses this frame with **Fold** instead of the footer ([Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). Where the decision stays in the dock, the dock keeps its own layout.
+Show the position only for two or more decisions. The Needs you tab of a thread uses the same frame, counts the items in its selector and keeps **Peek at session**. It omits **Open task** because the task is already open. The decision beside Session uses this frame with **Fold** instead of the footer ([Thread §3](2026-12-28-thread-page.md#3-the-decision)). Where the decision stays in the dock, the dock keeps its own layout.
 
 ### 4. Answers as a list, and keys
 
