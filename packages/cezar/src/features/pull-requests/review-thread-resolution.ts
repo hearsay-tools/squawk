@@ -29,7 +29,9 @@ export async function readThreads(services: CardForgeServices | undefined, { pr,
       return refusal('invalid_request', `${pullRequestKey(pr)} is not a pull request of this project (${remote.owner}/${remote.repo}).`);
     }
     if (!client.prReviewThreads) return refusal('unsupported_forge', `Forge \`${forge.id}\` cannot read review threads.`);
+    const key = client.cacheContextKey?.().key;
     const pull = await client.prReviewThreads(pr.number, threads.map(({ threadId }) => threadId));
+    if (client.cacheContextKey?.().key !== key) return refusal('unavailable', 'The project login or remote changed.');
     const identity = pullRequestUrlParts(pull.url);
     if (!identity || pullRequestKey(identity) !== pullRequestKey(pr)) return refusal('unavailable', 'The forge returned a different pull request.');
     return { ok: true, forgeLabel: forge.label, client, pull };
@@ -69,7 +71,7 @@ async function snapshot(request: Request, replied?: { id: string; before: Thread
   if (pull.state !== 'open') return fail(`The pull request is ${pull.state}.`, true);
   if (!thread || thread.state === 'unread') return fail('Could not verify the thread. Check GitHub and try again.');
   if (replied) {
-    if (!onlyReplyAdded(thread, replied)) return fail('The thread changed or the reply is not visible yet. Check GitHub.', isReviewThreadSettled(thread));
+    if (!onlyReplyAdded(thread, replied, submit[reviewThreadFieldId('actor', threadId)])) return fail('The thread changed or the reply is not visible yet. Check GitHub.', isReviewThreadSettled(thread));
   } else {
     const reason = reviewThreadChange(submit[reviewThreadFieldId('seen', threadId)]!, thread);
     if (reason) return { outcome: { threadId, outcome: 'changed', reason }, ...(!isReviewThreadSettled(thread) ? { retry: proposal } : {}) };
@@ -81,8 +83,10 @@ async function snapshot(request: Request, replied?: { id: string; before: Thread
 }
 
 /** A concurrent comment, deletion or edit invalidates the operator's decision even after a successful reply. */
-function onlyReplyAdded(now: ReviewThreadRead, { id, before }: { id: string; before: Thread }): boolean {
-  if (now.state !== 'read' || now.comments.at(-1)?.id !== id || now.commentCount !== before.commentCount + 1) return false;
+function onlyReplyAdded(now: ReviewThreadRead, { id, before }: { id: string; before: Thread }, actor: string | undefined): boolean {
+  if (now.state !== 'read' || now.comments.length < 2 || now.commentCount !== before.commentCount + 1) return false;
+  const reply = now.comments.at(-1)!;
+  if (reply.id !== id || reply.author !== actor || reply.editedAt) return false;
   const prior = { ...now, commentCount: now.commentCount - 1, comments: now.comments.slice(0, -1) };
   return reviewThreadSeen(prior) === reviewThreadSeen(before);
 }
@@ -113,6 +117,10 @@ export async function resolveThread(request: Request): Promise<Decision> {
   const body = submit[reviewThreadFieldId('reply', threadId)];
   if (!body?.trim()) return resolve(request, before, false);
   if (before.thread.viewerCanReply === false) return failed(proposal, 'The cockpit account cannot reply to this thread.');
+  const actor = submit[reviewThreadFieldId('actor', threadId)];
+  if (before.thread.comments.some((comment) => comment.author === actor && !comment.cut && comment.text === body.trim())) {
+    return failed(proposal, 'This account has already posted this reply. Verify it and retry resolution only.', true);
+  }
   if (!canProceed()) return failed(proposal, 'The submission is no longer active.');
   let id: string | undefined;
   try {
@@ -122,7 +130,8 @@ export async function resolveThread(request: Request): Promise<Decision> {
   if (!id) {
     const check = await readThreads(request.services, { ...input, threads: [proposal] });
     const thread = check.ok && check.pull.threads.find((entry) => entry.threadId === threadId);
-    return failed(proposal, 'The reply may have been posted. Check GitHub. Retrying will not post another reply.', true, !!thread && isReviewThreadSettled(thread));
+    const settled = check.ok && (check.pull.state !== 'open' || (!!thread && isReviewThreadSettled(thread)));
+    return failed(proposal, 'The reply may have been posted. Check GitHub. Retrying will not post another reply.', true, settled);
   }
   const after = await snapshot(request, { id, before: before.thread });
   return 'outcome' in after ? after : resolve(request, after, true);

@@ -63,6 +63,22 @@ describe('the cached threads of a card', () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
+  it('forwards review writes through both wrappers and invalidates stale threads even on a lost response', async () => {
+    const read = reads();
+    const mutateReviewThread = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('timeout'));
+    const project = openedForge(fakeForge({ client: { prReviewThreads: read, mutateReviewThread } }), dir, FAKE_FORGE_REMOTE);
+    const client = wrapCachedProjectForge(project, dir, coordinator).client as CachedForgeClient;
+    const live = wrapWriteThroughLiveProjectForge(project, dir, coordinator).client;
+    const action = { action: 'resolve', threadId: 'A', canProceed: () => true } as const;
+    await client.cardThreads(7, ['A']);
+    await live.mutateReviewThread!(7, action);
+    await client.cardThreads(7, ['A']);
+    await expect(client.mutateReviewThread!(7, action)).rejects.toThrow('timeout');
+    await client.cardThreads(7, ['A']);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(mutateReviewThread.mock.calls).toEqual([[7, action], [7, action]]);
+  });
+
   it('does not keep an answer with a thread that it could not read', async () => {
     const read = vi.fn<ReadThreads>(async () => answer([thread('A'), { state: 'unread', threadId: 'B', reason: 'HTTP 502' }]));
     const { client } = setup(read);

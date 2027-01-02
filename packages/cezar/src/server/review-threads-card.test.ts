@@ -286,7 +286,7 @@ describe('the review_threads card', () => {
     it.each(['lost reply', 'lost read', 'changed head', 'another comment', 'resolve failed'])('never posts twice after %s', async (failure) => {
       const { id } = await attach();
       mutate.mockImplementationOnce(async () => {
-        threads.A = replied('A');
+        threads.A = thread('A', { commentCount: 2, comments: [comment('A-1'), { ...comment('A-2'), author: 'operator', text: 'Fixed.' }] });
         if (failure === 'lost reply') throw new Error('timeout');
         if (failure === 'lost read') prReviewThreads.mockRejectedValueOnce(new Error('timeout'));
         if (failure === 'changed head') pull.headSha = 'b'.repeat(40);
@@ -305,6 +305,33 @@ describe('the review_threads card', () => {
       await submit(retry.id, values({ A: 'resolve' }));
       expect(outcomes(retry.id).threads[0]).toMatchObject({ outcome: 'resolve' });
       expect(mutate.mock.calls.filter(([, action]) => action.action === 'reply')).toHaveLength(1);
+    });
+
+    it('refuses a duplicate reply from the same account and offers resolution only', async () => {
+      threads.A = thread('A', { commentCount: 2, comments: [comment('A-1'), { ...comment('A-2'), author: 'operator', text: 'Fixed.' }] });
+      const { id } = await attach(payload(['A']));
+      await submit(id, { ...values({ A: 'resolve' }), 'reply:A': 'Fixed.' });
+      expect(mutate).not.toHaveBeenCalled();
+      expect(cards()[1]?.payload).toMatchObject({ threads: [{ threadId: 'A', retryResolution: true }] });
+    });
+
+    it('requires a new decision when the operator saw the thread resolved and it reopened', async () => {
+      const { id } = await attach(payload(['A']));
+      const shown = { A: thread('A', { isResolved: true }) };
+      await submit(id, values({ A: 'leave' }, {}, shown));
+      expect(outcomes(id).threads).toMatchObject([{ outcome: 'changed', reason: 'reopened' }]);
+      expect(cards()[1]?.payload).toMatchObject({ follows: id, threads: [proposal('A')] });
+    });
+
+    it('does not trust a reply with the expected id but another author', async () => {
+      const { id } = await attach(payload(['A']));
+      mutate.mockImplementationOnce(async () => {
+        threads.A = replied('A');
+        return { commentId: 'A-2' };
+      });
+      await submit(id, { ...values({ A: 'resolve' }), 'reply:A': 'Fixed.' });
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(cards()[1]?.payload).toMatchObject({ threads: [{ threadId: 'A', retryResolution: true }] });
     });
 
     it('does not trust a successful mutation response without a live read', async () => {
@@ -609,6 +636,20 @@ describe('the review_threads card', () => {
       expect(cards()[1]?.payload).toMatchObject({ follows: id, threads: [{ threadId: 'A', retryResolution: true }] });
       expect(outcomes(id).threads[1]).toMatchObject({ outcome: 'return', operatorNote: 'Rework.' });
       expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('keeps the reply locked even when a sibling with no choice returns to its seen state', async () => {
+      const { id } = await attach(payload(['A', 'B']));
+      await crashInSubmit({ ...values({ A: 'resolve', B: '' }), 'reply:A': 'Fixed.' }, id);
+      expect(cards()[1]?.payload).toMatchObject({ follows: id, threads: [{ threadId: 'A', retryResolution: true }, { threadId: 'B' }] });
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('keeps a legacy interruption read-only without assuming that a proposal was submitted', async () => {
+      const { id } = await attach(payload(['A']));
+      await crashInSubmit({ 'seen:A': reviewThreadSeen(threads.A!), 'choice:A': 'resolve' }, id);
+      expect(mutate).not.toHaveBeenCalled();
+      expect(cards()[1]?.payload).toMatchObject({ follows: id, threads: [proposal('A')] });
     });
 
     it('does not reissue a confirmed write or reopen a settled thread on restart', async () => {

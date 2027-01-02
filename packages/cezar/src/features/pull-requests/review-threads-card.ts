@@ -29,7 +29,6 @@ import {
   type ReviewThreadsOutcomeData,
   type ReviewThreadsSubmit,
 } from '@hearsay-tools/squawk/plugin/contract/review-threads';
-
 import { returnedThreads, reviewAttentionAfter, reviewAttentionCheck } from './review-thread-attention.ts';
 import { failed, readThreads, refusal, resolveThread, type Decision } from './review-thread-resolution.ts';
 
@@ -109,7 +108,7 @@ function resultOf(card: SupervisorCard, input: ReviewThreadsCardInput, decisions
   const summary = returned
     ? `Rework only the ${plural(returned, 'returned review thread')} of ${pullRequestKey(input.pr)}. Follow each private operatorNote. Do not post or resolve anything.`
     : `Recorded ${plural(threads.length, 'review decision')} for ${pullRequestKey(input.pr)}.`;
-  const outcomeSummary = summary + (followUp ? ` Review ${plural(retries.length, 'thread')} again on the follow-up card.` : '');
+  const outcomeSummary = summary + (followUp ? ` A follow-up card asks the operator about ${plural(retries.length, 'thread')}.` : '');
   return { outcomeSummary, outcomeData, ...(followUp ? { followUp } : {}), ...(!returned ? { skipDelivery: true } : {}) };
 }
 
@@ -140,6 +139,14 @@ async function decide(card: SupervisorCard, submit: ReviewThreadsSubmit, service
   return resultOf(card, input, decisions, pull.state);
 }
 
+function interruptedResolution(proposal: ReviewThreadProposal, thread: ReviewThreadRead | undefined, submit: ReviewThreadsSubmit): Decision {
+  const { threadId } = proposal;
+  if (thread?.state === 'read' && thread.isResolved) return { outcome: { threadId, url: thread.comments[0]!.url, outcome: 'changed', reason: 'resolved' } };
+  if (thread && isReviewThreadGone(thread)) return { outcome: { threadId, outcome: 'deleted' } };
+  const attemptedReply = !!submit[reviewThreadFieldId('reply', threadId)]?.trim();
+  return failed(proposal, attemptedReply ? 'Interrupted. A reply may have been posted. Check GitHub before retrying resolution only.' : 'Interrupted. Check GitHub and decide again.', attemptedReply);
+}
+
 /** A crash can be either side of any mutation. Observe only; never replay an operator's write.
  *  An unread forge must not reopen an attempted reply or lose private work on another thread. */
 async function recover(card: SupervisorCard, submit: ReviewThreadsSubmit, services: CardForgeServices | undefined): Promise<CardExecutionResult> {
@@ -151,18 +158,19 @@ async function recover(card: SupervisorCard, submit: ReviewThreadsSubmit, servic
     const thread = pull?.threads.find((entry) => entry.threadId === threadId);
     const choice = submit[reviewThreadFieldId('choice', threadId)];
     const seen = submit[reviewThreadFieldId('seen', threadId)];
-    if (choice === 'resolve') {
-      if (thread?.state === 'read' && thread.isResolved) return { outcome: { threadId, url: thread.comments[0]!.url, outcome: 'changed', reason: 'resolved' } };
-      if (thread && isReviewThreadGone(thread)) return { outcome: { threadId, outcome: 'deleted' } };
-      const posted = !!submit[reviewThreadFieldId('reply', threadId)]?.trim();
-      return failed(proposal, posted ? 'Interrupted. A reply may have been posted. Check GitHub before retrying resolution only.' : 'Interrupted. Check GitHub and decide again.', posted);
-    }
+    if (choice === 'resolve') return interruptedResolution(proposal, thread, submit);
     if (!thread || thread.state === 'unread') {
       if (seen && (choice === 'return' || choice === 'leave')) return { outcome: privateChoice({ threadId }, choice, seen, submit) };
       return failed(proposal, 'Could not verify this thread. Check GitHub and decide again.');
     }
-    const outcome = outcomeOf(proposal, thread, submit, index + 1);
-    return outcome.outcome === 'changed' && !isReviewThreadSettled(thread) ? { outcome, retry: proposal } : { outcome };
+    try {
+      const outcome = outcomeOf(proposal, thread, submit, index + 1);
+      return outcome.outcome === 'changed' && !isReviewThreadSettled(thread) ? { outcome, retry: proposal } : { outcome };
+    } catch (error) {
+      // A stale sibling can have had no choice. Never reopen the whole card over it after a possible write.
+      if (!input.threads.some((entry) => submit[reviewThreadFieldId('choice', entry.threadId)] === 'resolve')) throw error;
+      return failed(proposal, 'Could not verify your choice. Decide again.', false, isReviewThreadSettled(thread));
+    }
   });
   return resultOf(card, input, decisions, pull?.state);
 }
