@@ -21,7 +21,7 @@ describe('RunLine', () => {
     expect(line.queue).toBe(queue);
   });
 
-  it('reorders recovered entries within their workspace slots and leaves other managers untouched', () => {
+  it.each([true, false])('reorders recovered entries within workspace slots (fresh in snapshot: %s)', inSnapshot => {
     let arrival = 0;
     const makeLine = () => new RunLine(new RunMemory(), {
       semaphore: { nextArrival: () => ++arrival },
@@ -32,7 +32,7 @@ describe('RunLine', () => {
     second.enqueueWake('other-project', 1);
     first.enqueueWake('prior-recovery', 1);
 
-    first.reorderRecoveredQueue(['prior-recovery', 'fresh']);
+    first.reorderRecoveredQueue(inSnapshot ? ['prior-recovery', 'fresh'] : ['prior-recovery']);
     expect(first.queue).toEqual(['prior-recovery', 'fresh']);
     expect(second.queue).toEqual(['other-project']);
     const firstArrivals = (first as unknown as { arrivals: Map<string, number> }).arrivals;
@@ -43,7 +43,7 @@ describe('RunLine', () => {
     ].sort((a, b) => a.order - b.order).map(({ id }) => id);
     expect(workspaceOrder).toEqual(['prior-recovery', 'other-project', 'fresh']);
     expect(arrival).toBe(3);
-    first.reorderRecoveredQueue(['prior-recovery', 'fresh']);
+    first.reorderRecoveredQueue(inSnapshot ? ['prior-recovery', 'fresh'] : ['prior-recovery']);
     expect(arrival).toBe(3);
   });
 
