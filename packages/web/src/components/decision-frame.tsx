@@ -92,7 +92,7 @@ function FrameHeader({ runId, failed, fold, tower, kind, since, blocking, positi
       <CodedHeading code={tower?.code} foreign={tower?.host !== undefined} className="gap-y-2" top={<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <DecisionOrigin failed={failed} {...tower} />
         <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
-        <DecisionTime since={since} failed={failed} />
+        <span className="px-1"><DecisionTime since={since} failed={failed} /></span>
         {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
         {tower ? <TowerSync {...tower} runId={runId} /> : null}
         {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}

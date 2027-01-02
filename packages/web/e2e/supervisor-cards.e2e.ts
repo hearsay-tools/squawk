@@ -532,7 +532,7 @@ describe('Supervisor Cards S1b', () => {
         const bounds = view.getBoundingClientRect();
         const actions = [...view.querySelectorAll('[data-slot="card-actions"] button, [data-slot="ask-footer"] button')];
         return {
-          width: document.querySelector('#thread-facts').getBoundingClientRect().width,
+          width: document.querySelector('#thread-facts')?.getBoundingClientRect().width ?? 0,
           pageOverflow: root.scrollWidth - root.clientWidth, cardOverflow: view.scrollWidth - view.clientWidth,
           visible: actions.length > 0 && actions.every(button => {
             const box = button.getBoundingClientRect();
@@ -599,10 +599,10 @@ describe('Supervisor Cards S1b', () => {
         return {
           value: field.value, focus: document.activeElement === field, copies: document.querySelectorAll('${title}').length,
           thread: document.querySelector('[data-slot="task-layout"]').clientWidth,
-          column: document.querySelector('#thread-facts').getBoundingClientRect().width,
+          column: document.querySelector('#thread-facts')?.getBoundingClientRect().width ?? 0,
           strip: !!document.querySelector('[data-slot="card-dock-strip"]'),
         };
-      })()`)).toEqual({ value: edit, focus: true, copies: 1, thread: width, column: width === 1187 ? 288 : 452, strip: width === 1187 })
+      })()`)).toEqual({ value: edit, focus: true, copies: 1, thread: width, column: width === 1187 ? 0 : 452, strip: width === 1187 })
     }
     browser.evaluate(`localStorage.removeItem('cez-thread-facts')`)
     try {

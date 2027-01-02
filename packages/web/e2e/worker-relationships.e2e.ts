@@ -337,7 +337,7 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   browser.evaluate(`(() => { const buttons = [...document.querySelectorAll('${parentRegion} button')]; buttons.find(button => button.textContent.includes('Retry')).click(); })()`)
   browser.waitForFunction(`document.querySelector('${parentRegion}').textContent.includes('Parent record unavailable')`)
   expect(browser.evaluate(`[...document.querySelectorAll('${parentRegion} a')].some(a => a.getAttribute('aria-label')?.includes('${absentId}'))`)).toBe(true)
-  browser.setViewport(1155, 900)
+  browser.setViewport(1187, 900)
   open(emptyId)
   browser.waitForFunction(`document.querySelector('${region}').textContent.includes('No workers')`)
   browser.setViewport(1440, 900)

@@ -118,7 +118,7 @@ export function ThreadFactsColumn(props: ColumnProps) {
   const open = Boolean(decision?.panel)
   return (
     <section ref={column} id={THREAD_FACTS_ID} aria-label={open ? 'Decision' : 'Task facts'} data-slot="run-activity-dock" data-presentation="column" data-state="open"
-      className={cn('flex shrink-0 flex-col overscroll-contain px-[18px] pb-4', open ? 'w-[452px] gap-3 pt-4' : 'w-[288px] overflow-y-auto pt-6')}>
+      className={cn('flex w-[452px] shrink-0 flex-col overscroll-contain px-[18px] pb-4', open ? 'gap-3 pt-4' : cn('overflow-y-auto', decision?.rows.length ? 'pt-5' : 'pt-6'))}>
       {decision?.notice ? <div className="flex max-h-[25%] shrink-0 flex-col gap-1.5 overflow-y-auto overscroll-contain">{decision.notice}</div> : null}
       {decision?.panel}
       <div data-slot="column-rows" className={open ? 'min-h-0 max-h-[32%] shrink-0 overflow-y-auto overscroll-contain' : 'contents'}>

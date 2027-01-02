@@ -23,14 +23,13 @@ export type ThreadRight = {
 
 /** Only a toggle control also handles `]`. Neither the column nor the side pane changes `width`. */
 export function threadRight({ width, route, side, choice }: Location & { width: number; choice: BrowserChoice }): ThreadRight {
-  // 820px reading column, 288px facts and two 24px gutters, even with wide reading enabled.
-  const fits = !side && route === 'session' && width >= 1156
+  // 692px of text, 18px on each side, an 8px scrollbar and the 452px column, even with wide reading enabled.
+  const fits = !side && route === 'session' && width >= 1188
   const facts = fits && choice !== 'closed'
   const control = fits ? 'toggle' : (side ?? route) === 'overview' ? 'inert' : 'popover'
   if (!side && route !== 'session') return { facts, control, notice: 'toast', decision: route === 'needs-you' ? page : null }
   const notice = facts ? 'column' : 'dock'
-  // 692px of text, 18px on each side, an 8px scrollbar and the 452px decision.
-  const decision = side === 'needs-you' ? pane : facts && width >= 1188 ? column : dock
+  const decision = side === 'needs-you' ? pane : facts ? column : dock
   return { facts, control, notice, decision }
 }
 

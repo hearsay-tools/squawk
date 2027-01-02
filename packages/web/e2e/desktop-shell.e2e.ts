@@ -231,19 +231,19 @@ describe('the width of the desktop shell', () => {
 
   const threadWidths = `(() => {
     const width = (selector) => document.querySelector(selector)?.getBoundingClientRect().width ?? 0
-    return { list: width('${TASK_LIST}'), main: width('[data-slot="main"]'), column: width('[data-slot="session-conversation"]'), facts: width('${FACTS}') }
+    return { list: width('${TASK_LIST}'), main: width('[data-slot="main"]'), column: width('[data-slot="session-conversation"]'), text: width('[data-slot="session-conversation"] > *'), facts: width('${FACTS}') }
   })()`
 
-  it('has the open task list and an 820 px reading column in a thread at 1440 px, and the whole window without the list', () => {
+  it('keeps 692 px of text beside the facts with the task list open from 1436 px, and an 820 px reading column without the list', () => {
     open(pagePath(BUSY, `tasks/${OPEN_TASK}`))
     browser.waitForFunction(`document.querySelector('${listRow(OPEN_TASK)}[data-active="true"]') !== null && document.querySelector('[data-slot="session-conversation"]') !== null`)
-    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1192, column: 820, facts: 288 })
-    browser.setViewport(1404, 900)
-    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1156, column: 820, facts: 288 })
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1192, column: 740, text: 692, facts: 452 })
+    browser.setViewport(1436, 900)
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 248, main: 1188, column: 736, text: 692, facts: 452 })
     browser.setViewport(1440, 900)
     browser.press('[')
     browser.waitForFunction(`document.querySelector('${TASK_LIST}') === null`)
-    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 0, main: 1440, column: 820, facts: 288 })
+    expect(waitForSettledSample(browser, threadWidths)).toEqual({ list: 0, main: 1440, column: 820, text: 692, facts: 452 })
     // The choice stays for the next page load.
     browser.goto(`${base}${pagePath(BUSY, 'tasks/parcel-asks')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="thread-task-list-toggle"]') !== null`)
@@ -289,31 +289,31 @@ describe('task facts beside Session', () => {
     expect(browser.count('[data-slot="run-activity-dock"]')).toBe(visible ? 1 : 0)
   }
 
-  it('switches at 1156px even with wide reading, closing an open popover without bringing it back', () => {
-    openThread('closed', 1155)
+  it('switches at 1188px even with wide reading, closing an open popover without bringing it back', () => {
+    openThread('closed', 1187)
     browser.evaluate(`document.documentElement.dataset.width = 'wide'`)
     waitForFacts(false)
     browser.press(']')
     expect(waitForSettledSample(browser, `localStorage.getItem('cez-thread-facts') === null`)).toBe(true)
     browser.click(ACTIVITY)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') !== null`)
-    browser.setViewport(1156, 900)
+    browser.setViewport(1188, 900)
     waitForFacts(true)
     expect(waitForSettledSample(browser, `getComputedStyle(document.documentElement).getPropertyValue('--measure').trim()`)).toBe('1180px')
-    browser.setViewport(1155, 900)
+    browser.setViewport(1187, 900)
     waitForFacts(false)
   })
 
   it('keeps keyboard focus on Activity across both width changes', () => {
-    openThread('closed', 1155)
+    openThread('closed', 1187)
     waitForFacts(false)
     browser.evaluate(`document.querySelector('${ACTIVITY}').focus()`)
     const focused = `document.activeElement === document.querySelector('${ACTIVITY}')`
     browser.waitForFunction(focused)
-    browser.setViewport(1156, 900)
+    browser.setViewport(1188, 900)
     waitForFacts(true)
     expect(browser.evaluate(focused)).toBe(true)
-    browser.setViewport(1155, 900)
+    browser.setViewport(1187, 900)
     waitForFacts(false)
     expect(browser.evaluate(focused)).toBe(true)
     browser.press('Enter')

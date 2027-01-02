@@ -3,7 +3,7 @@ Status: done
 
 ## Goal
 
-A thread answers "where does this task stand?" and "what must I decide?" without a click. A narrow column at the right shows the facts of the task. When a decision waits, the same column shows the decision, and the conversation it is about stays readable beside it.
+A thread answers "where does this task stand?" and "what must I decide?" without a click. A column at the right shows the facts of the task. When a decision waits, the same column shows the decision, and the conversation it is about stays readable beside it.
 
 This spec is slice 5 of [the four stations shell](2026-12-18-four-stations-shell.md).
 
@@ -20,7 +20,7 @@ Visual target: `thread` in [`fable-easy/`](../../docs/mockups/cockpit-concepts/f
 ## Done when
 
 - **Outcome:** On a desktop a thread shows its stage, waits, workers, branch and agent beside the conversation. An open question or card stands beside the conversation too, and its links open the evidence on the same screen. At 1,440 px the text of the conversation is 692 px wide with the facts and with the decision beside it.
-- **Proof:** Browser E2E with screenshots at 1440 × 900, light and dark: a running task; a task with one question; a task with a question and a merge card. One E2E measures an 820 px reading column with the task list and the facts open at 1,404 px. One E2E answers a question in the column and sees the facts return. One E2E opens a file from a card and sees card and file together. One E2E changes a field of a card, moves the card to the dock and back, and finds the edit. The phone pictures at 390 × 844 do not change.
+- **Proof:** Browser E2E with screenshots at 1440 × 900, light and dark: a running task; a task with one question; a task with a question and a merge card. One E2E measures 692 px of text with the task list and the facts open at 1,436 px. One E2E answers a question in the column and sees the facts return. One E2E opens a file from a card and sees card and file together. One E2E changes a field of a card, moves the card to the dock and back, and finds the edit. The phone pictures at 390 × 844 do not change.
 - **Failure:** With no live data the column shows the facts it has and leaves the stage out. While the server is lost, the last known facts stay and are marked "Last known facts", and the stage is left out until fresh data arrives (hearsay-tools/squawk#6188). A decision is never hidden: where the column does not fit, it is in the dock, as today.
 
 ## Evidence
@@ -40,14 +40,15 @@ Read on `main` at `b04139692`. Widths follow from the styles and constants.
 ### 1. The column
 
 - It is on the Session tab only, at the right of the conversation and the message field, under the header. The other tabs use the whole page.
-- **It shows from a page width of 1,156 px** (820 + 288 and two gutters of 24 px). This is the real width of the thread, without the task list and the New task panel. The side pane keeps its own rule: a window of 1,280 px or more, less the New task panel.
+- **It is 452 px wide** with the facts, with an open decision and with a folded one. So a fold, an arrival or an answer does not move the conversation.
+- **It shows from a page width of 1,188 px** (728 + 8 for a scrollbar + 452). The space beside the text shrinks from 64 to at least 18 px, so the text keeps its 692 px. This is the real width of the thread, without the task list and the New task panel. The side pane keeps its own rule: a window of 1,280 px or more, less the New task panel.
 - Below that width the thread is as today.
-- With the wide reading width of the settings, the conversation fills what the column leaves, up to 1,180 px. The two widths at which the column shows do not change.
+- With the wide reading width of the settings, the conversation fills what the column leaves, up to 1,180 px. The width at which the column shows does not change.
 - A thread that shows the column does not repeat the step, the workers and the cost in the Activity control. The status and the branch stay in the header.
 - **The side pane replaces it.** One thing stands at the right of the conversation at a time. When the side pane closes, the column is back.
 - The Activity control in the header, and the key `]`, hide and show it. The choice is stored for this browser, one choice for all tasks. Where the column does not fit or the side pane is open, the control opens the popover, as today, and `]` does nothing.
 
-### 2. The facts, 288 px
+### 2. The facts
 
 In this order. A row without content is absent.
 
@@ -69,13 +70,13 @@ In this order. A row without content is absent.
 - When the column is hidden, the Activity control shows its short facts again, as today. A click on it brings the column back (§1).
 - A worker task shows the same rows. The live data lists the workers of a root task in the entry of that task, each with its own stage; a worker shows that stage, never the stage of its root task. A worker of a worker is not in the live data, so it has no stage.
 
-### 3. The decision, 452 px
+### 3. The decision
 
-- When a question or a card waits, the column shows it in place of the facts, in the frame of Tower. Order, arrival and the next card after an answer follow the rules of today's dock. One card is open; each other card is one row under "After this", and all manual items together are one row, To do.
-- **A fold control closes the card.** Then the column is 288 px wide, and each waiting card and To do is one row over the facts. A click on a row opens that card at 452 px. So an optional item does not hide the facts for days.
+- When a question or a card waits, the column shows it in place of the facts, in the frame of Tower. Order, arrival and the next card after an answer follow the rules of today's dock. One card is open; each other card is one folded card under "After this", and all manual items together are one, To do.
+- **A fold control closes the card.** Then each waiting card and To do is one folded card over the facts. It keeps the surface and the top line of the open card: the kind, the time it waits, Optional, and **Open** in the place of **Fold**. Its title is below that line. A click on it opens the card. So an optional item does not hide the facts for days.
 - A notice that a task could not resume stands over the facts until the user closes it.
-- Under the rows of "After this" stand two short rows, Task and Branch, that open the facts.
-- **It shows from a page width of 1,188 px** (728 + 8 for a scrollbar + 452). The space beside the text shrinks from 64 to at least 18 px, so the text keeps its 692 px. Between 1,156 and 1,188 px the facts stay and the decision is in the dock.
+- Under the cards of "After this" stand two short rows, Task and Branch, that open the facts.
+- Where the column does not fit, the decision is in the dock.
 - The decision scrolls inside the column. Its buttons stay in view.
 - The message field and the line over it keep their text and their rules of today.
 - **Hidden with `]`,** or with the side pane open, the decision is in the dock, as today. So it is never out of sight.
@@ -133,7 +134,7 @@ The owner approved these, and the table of differences from the drawings, on 202
 | --- | --- | --- |
 | T1 | What stands beside the conversation | One thing at a time: the side pane, else a waiting decision, else the facts |
 | T2 | The width of the text | 692 px at 1,440 px with the task list open, with the facts and with a decision |
-| T3 | An optional item that waits for days | The user can fold a decision to a row over the facts |
+| T3 | An optional item that waits for days | The user can fold a decision to a small card over the facts |
 | T4 | Evidence of a decision | A link opens it in the side pane for a time; the stored choice of the pane does not change |
 | T5 | Work in a card | Edits stay when the card moves |
 
@@ -156,11 +157,10 @@ The owner approved these, and the table of differences from the drawings, on 202
 | 1,192 px | Off | No | No | Facts | None |
 | 1,192 px | Off | No | Yes | Decision | Column |
 | 1,192 px | Off | Yes | Yes | Nothing | Dock |
-| 1,160 px | Off | No | Yes | Facts | Dock |
-| 1,100 px | Off | No | Yes | Nothing | Dock |
+| 1,187 px | Off | No | Yes | Nothing | Dock |
 | 1,192 px | On, Changes | No | Yes | Changes | Dock |
 | 1,192 px | On, Changes | No | No | Changes | None |
-| 1,192 px | Off | No | Yes, folded | One row, then the facts | One row in the column |
+| 1,192 px | Off | No | Yes, folded | A folded card, then the facts | A folded card in the column |
 | 1,192 px | On, Needs you | No | Yes | The decision, as today | Side pane |
 | A phone | None | - | Yes | Nothing | Dock |
 
@@ -189,9 +189,9 @@ The rules of §2 decide each row; the table shows examples. A row that the table
 | [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 "Card dock": a task draws its open cards in the dock above the composer | Replaced by §3 where the column fits; it stays in the dock. |
 | Card views spec §2: form values stay in the dock, by card id | Extended by §3: they are stored for the page, so they also stay when the card moves. |
 | [Needs you spec](2026-12-15-needs-you-page.md) §3: beside the Needs you tab the dock shows only its strip | Stays. |
-| Shell spec §6, D21 and its case "A thread at 1440 px": the reading column is 820 px | Stays with the facts. With a decision in the column the box is at least 728 px and the text stays 692 px. |
+| Shell spec §6, D21 and its case "A thread at 1440 px": the reading column is 820 px | Stays without the column. With it the box is at least 728 px and the text stays 692 px. |
 | In flight spec §2: check states are read while somebody watches In flight or Tower | Gains a thread that shows the stage. |
-| Card views spec, D1: a list with folded rows was not chosen | Stays in the dock; in the column the other cards, and a folded decision, are rows (§3). |
+| Card views spec, D1: a list with folded rows was not chosen | Stays in the dock; in the column the other cards, and a folded decision, are folded cards (§3). |
 | Card views spec, D1: a stack with every card open and a next/previous pager were not chosen | D1 no longer lists these alternatives. Neither was chosen. |
 | Card views spec, D5: the active tab of the strip is the one fold control | Stays in the dock; the column has its own fold control. |
 | Shell spec §9: the table of keys and the list of bare keys | Both gain `]`. |
@@ -200,5 +200,6 @@ The rules of §2 decide each row; the table shows examples. A row that the table
 | Doc comment of `run-activity-header.tsx`: the Activity control opens the popover at every desktop width | Replaced by §1. |
 | Thread spec, Failure: while the local server is stopped and the browser is online, the last values stay | Replaced by Failure: while the server is lost, the column marks the facts "Last known facts" and omits the stage until fresh data arrives. |
 | Thread spec, the Stage row: Plan, Build, Verify, Land "with the current one marked" | Replaced on 2026-12-30: the row names the mark, its own bar color and full ink. |
+| Thread spec, §1 to §3: the facts and a folded decision are 288 px wide and show from 1,156 px; a folded decision is a flat row | Replaced on 2027-01-02, approved by the owner: the column is 452 px wide in every state, shows from 1,188 px, and a folded decision stays a card. |
 | Thread spec, §4: below the width of the side pane the link opens the page of the evidence | Replaced by §4: below that width the link keeps its usual destination. |
 | Thread spec, §4: the side pane opens for a time only | Limited by §4 to when the switch was off. An already open pane stays open. |

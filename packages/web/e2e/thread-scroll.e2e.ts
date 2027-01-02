@@ -444,8 +444,8 @@ describe('thread virtualization on a 1,000-row transcript', () => {
 describe('Activity header control (hearsay-tools/squawk#4374)', () => {
   const TRIGGER = '[data-slot="run-activity-trigger"]'
 
-  it('opens Activity from the header on 1155px without shifting the transcript or bottom dock', () => {
-    browser.setViewport(1155, 900)
+  it('opens Activity from the header on 1187px without shifting the transcript or bottom dock', () => {
+    browser.setViewport(1187, 900)
     openThread()
     const before = waitForSettledSample<{ dockTop: number; transcriptBottom: number; activityInDock: boolean }>(browser, `(() => {
       const dock = document.querySelector('[data-slot="thread-dock"]')
