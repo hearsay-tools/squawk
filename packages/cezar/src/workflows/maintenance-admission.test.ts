@@ -99,6 +99,19 @@ it('rejects a stale admission retry after a newer same-run generation commits', 
   reopenMaintenance(testHome(), gate);
 });
 
+it('does not replace a newer pending admission with a stale checkpoint for the same row', () => {
+  const gate = close();
+  const run = start();
+  const current = f.store.maintenance.admissionOrder(run.id)!;
+  const stale = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'stale-pending', boundary: gate.token, priorLive: false });
+  f.store.persistence.bindAdmission({ id: run.id, acceptance: 'newer-pending', boundary: gate.token, priorLive: false });
+  const revision = f.store.db!.get(run.id)?.revision;
+  expect(() => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: stale })).toThrow(/superseded/);
+  expect(f.store.db!.get(run.id)?.revision).toBe(revision);
+  expect(f.store.maintenance.admissionOrder(run.id)).toEqual(current);
+  reopenMaintenance(testHome(), gate);
+});
+
 it('fails closed when an older writer changes a marked row without advancing its witness', () => {
   close();
   const run = start();

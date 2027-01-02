@@ -396,7 +396,7 @@ export class RunPersistenceTopic implements RunPersistence {
     if (admission) {
       const current = admissions.findIndex(item => item.id === admission.id);
       if (current < 0) admissions.push(admission);
-      else if (admissions[current]!.acceptance !== admission.acceptance) admissions[current] = admission;
+      else if (admissions[current]!.acceptance !== admission.acceptance) throw new Error('Admission checkpoint was superseded');
     }
     this.assertAdmissionRows(admissions, upserts);
     return admissions;

@@ -109,6 +109,18 @@ it('routes default listener ports and treats unknown routing as a crossing', () 
   }
 });
 
+it('releases its crossing when binding an arrival is refused before checkpointing', () => {
+  const home = Home.sandbox(storeRoot());
+  const target = { home, store: { maintenance: {
+    bindAdmission: () => { throw new Error('unreadable admission'); },
+    admissionOrder: () => undefined,
+  } } };
+  const arrival = beginArrival(target);
+  expect(() => arrival.checkpoint('arrival', () => undefined)).toThrow(/maintenance state is unavailable/i);
+  arrival.release();
+  expect(() => close(home)).not.toThrow();
+});
+
 it('does not reinitialize missing state protection as first use', () => {
   const home = Home.sandbox(storeRoot());
   close(home);

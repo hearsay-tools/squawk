@@ -116,12 +116,14 @@ export function beginArrival({ home, store }: Target) {
       if (current) return current;
       const admission = { id, acceptance, ...(attempt ? { boundary: attempt.token } : {}), priorLive };
       const saved = requireState(() => (store as AdmissionReader).maintenance?.bindAdmission?.(admission));
-      const result = saved ?? { ...admission, expectedAcceptance: requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id)?.acceptance) };
+      const result = saved ?? (() => {
+        const expectedAcceptance = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id)?.acceptance);
+        return { ...admission, ...(expectedAcceptance ? { expectedAcceptance } : {}) };
+      })();
       bound.set(id, result);
       return result;
     },
     checkpoint(id: string, commit: (admission: AdmissionCommit) => void, priorLive = false) {
-      pending = true;
       const admission = this.bind(id, priorLive);
       const persisted = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id));
       if (persisted?.acceptance === admission.acceptance) {
@@ -133,6 +135,7 @@ export function beginArrival({ home, store }: Target) {
         this.release();
         return;
       }
+      pending = true;
       checkpointArrival(store, id, () => {
         commit(admission);
         pending = false;
