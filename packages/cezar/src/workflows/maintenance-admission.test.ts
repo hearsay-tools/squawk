@@ -59,14 +59,18 @@ it('forces human Continue through its durable queue checkpoint without convertin
   await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
   const gate = close();
   const before = f.store.maintenance.admissionOrder(run.id)!;
-  const commits: Array<ReturnType<typeof f.store.maintenance.admissionOrder>> = [];
-  const commitIndex = f.store.persistence.commitIndex.bind(f.store.persistence);
-  vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation((input, source, write) => {
-    commitIndex(input, source, write);
-    commits.push(f.store.maintenance.admissionOrder(run.id));
+  const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined }> = [];
+  const database = f.store.db!;
+  const transaction = database.transaction.bind(database);
+  vi.spyOn(database, 'transaction').mockImplementation(changes => {
+    const result = transaction(changes);
+    if (changes.upserts.some(row => row.id === run.id)) {
+      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: database.get(run.id)?.revision });
+    }
+    return result;
   });
   expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
-  expect(commits[0]).toMatchObject({ boundary: gate.token, priorLive: false });
+  expect(commits[0]?.admission).toMatchObject({ boundary: gate.token, priorLive: false, rowRevision: commits[0]?.revision });
   expect(saved(run.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: { text: 'keep me', origin: 'human' } });
   const after = f.store.maintenance.admissionOrder(run.id)!;
   expect(after.acceptance).not.toBe(before.acceptance);
