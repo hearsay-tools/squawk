@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Link, scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
 import { openFlight } from './open-flight'
-import { FlightLock } from './flight-lock'
 import { FlightList } from './flight-list'
 import { usePageWidth } from '@/lib/use-page-width'
 import { flightRow, flightRows, type Flight } from './flight-model'
@@ -19,6 +18,11 @@ import { FlightScope } from './flight-scope'
 import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
+import './flight-lock.css'
+
+/** The lock holds the thread's transcript, composer and markdown, so the page shows without it. */
+const loadFlightLock = () => import('./flight-lock')
+const FlightLock = lazy(() => loadFlightLock().then(module => ({ default: module.FlightLock })))
 
 interface FlightPageProps {
   group: ReturnType<typeof flightGroup>
@@ -168,8 +172,12 @@ function FlightSide({ props, rows, now, selection }: {
 }) {
   const { group, data: { snapshot, dial } } = props
   const navigate = useNavigate()
+  // Only a wide page has the lock. Fetch it now, so a selection also opens while the server is away.
+  useEffect(() => { void loadFlightLock().catch(() => undefined) }, [])
   if (selection.pin) return <aside className="flight-side" aria-label="Lock">
-    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading task…</p>}>
+      <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+    </Suspense>
   </aside>
   const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
   if (!dial && !(props.data.summaryDial && (rows.length || needsYou.length))) return null
