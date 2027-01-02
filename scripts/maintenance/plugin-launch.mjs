@@ -32,7 +32,7 @@ function imported(source, key, from) {
   return spec?.kind === 'ImportSpecifier' && !spec.typeOnly && spec.imported === key && spec.from === from;
 }
 
-// Block-scoped declarations affect the prefix only in the function body.
+// Check declarations in the launch function and its enclosing module.
 // A var in a later block also binds there, but not one in a nested function.
 function bindsInBody(parents, id, body) {
   let node = id;
@@ -44,9 +44,9 @@ function bindsInBody(parents, id, body) {
     parent = parents.get(node);
   }
   if (parent?.id !== node) return false;
-  if (parent.type !== 'VariableDeclarator') return parents.get(parent) === body;
+  if (parent.type !== 'VariableDeclarator') return declaredIn(parents, parent, body);
   const declaration = parents.get(parent);
-  if (declaration.kind !== 'var') return parents.get(declaration) === body;
+  if (declaration.kind !== 'var') return declaredIn(parents, declaration, body);
   for (let scope = parents.get(declaration); scope; scope = parents.get(scope)) {
     if (scope === body) return true;
     if (scope.params || scope.type === 'StaticBlock') return false;
@@ -54,7 +54,16 @@ function bindsInBody(parents, id, body) {
   return false;
 }
 
-function shadowsLaunch(source, body) {
+function declaredIn(parents, declaration, body) {
+  const scope = parents.get(declaration);
+  return scope?.type === 'ExportNamedDeclaration' || scope?.type === 'ExportDefaultDeclaration'
+    ? parents.get(scope) === body : scope === body;
+}
+
+function shadowsLaunch(source, fn) {
+  const body = fn.body;
+  const program = source.parentOf.get(source.parentOf.get(fn));
+  if (source.imports.has('process') || source.references.get('process')?.some(id => bindsInBody(source.parentOf, id, program))) return true;
   const names = ['squawkInvocation', 'startOwnedGroup', 'spawnOwnedGroup', 'process'];
   return names.some(key => source.references.get(key)?.some(id => bindsInBody(source.parentOf, id, body)));
 }
@@ -68,5 +77,5 @@ export function pluginLaunch(source) {
   if (windows && !imported(source, 'spawnOwnedGroup', group)) return false;
   const expected = windows ? split : inline;
   const prefix = fn.body.body.slice(0, expected.body.body.length);
-  return same(fn.params, expected.params) && same(prefix, expected.body.body) && !shadowsLaunch(source, fn.body);
+  return same(fn.params, expected.params) && same(prefix, expected.body.body) && !shadowsLaunch(source, fn);
 }

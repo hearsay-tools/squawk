@@ -95,3 +95,15 @@ test('later declarations cannot shadow imports used in the launch prefix', () =>
   ]);
   assert.doesNotThrow(() => check(split.replace(end, `${end} function nested() { var startOwnedGroup; }`)));
 });
+
+test('the platform test must read the global process, not a module binding', () => {
+  for (const binding of [
+    "const process = { platform: 'win32', env: {} };",
+    'export const { process } = other;',
+    "import { replacement as process } from './other.ts';",
+    'if (true) { var process = other; }',
+  ]) {
+    assert.throws(() => check(binding + split), /package dispatch changed/, binding);
+  }
+  assert.doesNotThrow(() => check('function unrelated(process) {}' + split));
+});
