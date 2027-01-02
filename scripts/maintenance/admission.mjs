@@ -177,9 +177,9 @@ function statements(code) {
 }
 
 function verifyStart(region, guarded, label) {
-  const [input, creation, bind, setup, result] = region.block.body;
+  const [input, creation, setup, result] = region.block.body;
   requireGuard(input?.declarations?.[0]?.id.name === 'effectiveInput' && creation?.declarations?.[0]?.init === guarded[0].node &&
-    creation.declarations[0].id.name === 'run' && matches(bind?.expression, 'arrival.bind(run.id)') &&
+    creation.declarations[0].id.name === 'run' && matches(guarded[0].node.arguments[1], 'id => arrival.bind(id)') &&
     setup?.type === 'TryStatement' && matches(result?.argument, 'run'), label);
   requireGuard(same(setup.finalizer?.body, statements(`
     try {
@@ -198,10 +198,11 @@ function verifyOwnedCommit(region, guarded, label) {
     creation.declarations[0].id.name === 'worker', `${label}: bound crossing`);
   requireGuard(same(tail, statements(`
     accepted = true;
-    arrival.checkpoint(worker.id, admission => {
-      project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
-    });
-    project.manager.enqueueOwnedRun(worker.id);
+    try {
+      arrival.checkpoint(worker.id, admission => {
+        project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
+      });
+    } finally { project.manager.enqueueOwnedRun(worker.id); }
     return worker;`)), `${label}: durable queue`);
 }
 
@@ -267,6 +268,26 @@ function guardedCalls(source, owner, acquire, names, refusal) {
 }
 
 function receiptPorts(store) {
+  const create = store.functions.get('createRun');
+  requireGuard(name(create?.params[1]) === 'bindAdmission' && same(create.body.body, statements(`
+    if (this.openFailure) throw this.openFailure;
+    const run = this.buildRun(input, randomUUID());
+    const admission = bindAdmission?.(run.id);
+    try {
+      if (this.db) {
+        if (!this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
+        assertProjectWritable(this.dataDir);
+        run.squawkCode = this.db.reserveRootCode(run.id);
+      }
+    } catch (error) {
+      if (admission) this.persistence.discardAdmission(admission);
+      this.releaseUnpublishedClaim(run.id);
+      throw error;
+    }
+    this.held.set(run.id, run);
+    this.retention.pruneOldRuns();
+    this.persistence.touch(run, undefined);
+    return run;`)), 'bind before root publication');
   const field = store.calls.find(c => name(c.node.callee) === 'beginRegisteredArrival')?.parents.findLast(node => node.type === 'ClassProperty');
   for (const [key, fn, expected] of [['begin', 'beginRegisteredArrival', '() => beginRegisteredArrival(this)'],
     ['confirm', 'confirmArrival', '(id: string) => confirmArrival(this, id)']]) {
@@ -350,6 +371,8 @@ export function taskProtection(files) {
     const found = source.calls.filter(c => c.owner === owner && source.code(c.node.callee) === call);
     requireGuard(found.length === 1 && matches(found[0].node, expected), `${source.file}:${owner}`);
   };
+  const replay = files.get('server/task-actor-spawn.ts').functions.get('replayExistingSpawn');
+  requireGuard(same(replay.body.body.slice(-2), statements('project.store.maintenance.confirm(existing.id); return existing;')), 'worker replay');
   expression(continuation, 'admitContinuation', 'this.acceptContinuation', 'this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, bindAdmission)');
   expression(continuation, 'acceptContinuation', 'this.acceptResumedContinuation', 'this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride, bindAdmission)');
   expression(continuation, 'acceptContinuation', 'this.acceptUntouchedContinuation', 'this.acceptUntouchedContinuation(runId, opts, admitted.supersedes, conversation, workerOverride, bindAdmission)');
@@ -419,21 +442,16 @@ export function beginArrival({ home, store }: Target) {
     },
     checkpoint(id: string, commit: (admission: AdmissionCommit) => void, priorLive = false) {
       const admission = this.bind(id, priorLive);
-      const persisted = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id));
-      if (persisted?.acceptance === admission.acceptance) {
-        if (persisted.boundary !== admission.boundary || persisted.priorLive !== admission.priorLive) {
-          throw new MaintenanceStateUnavailable(new Error('Conflicting admission retry'));
-        }
-        pending = false;
-        this.accepted(id, priorLive);
-        this.release();
-        return;
-      }
       pending = true;
       checkpointArrival(store, id, () => {
-        commit(admission);
-        pending = false;
+        const persisted = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id));
+        if (persisted?.acceptance !== admission.acceptance) {
+          commit(admission);
+        } else if (persisted.boundary !== admission.boundary || persisted.priorLive !== admission.priorLive) {
+          throw new MaintenanceStateUnavailable(new Error('Conflicting admission retry'));
+        }
         this.accepted(id, priorLive);
+        pending = false;
         this.release();
       });
     },

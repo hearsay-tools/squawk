@@ -60,7 +60,7 @@ import { RunEventLogTopic } from './event-log.ts';
 import { RunRedaction } from './run-redaction.ts';
 import { RunArchiveTopic } from './run-archive.ts';
 import { RunReadFlagsTopic } from './run-read-flags.ts';
-import { replaceRecord, RunPersistenceTopic, type RunStorePersistence } from './run-persistence.ts';
+import { replaceRecord, RunPersistenceTopic, type RunAdmissionCommit, type RunStorePersistence } from './run-persistence.ts';
 import { closeClaimSession, openClaimSession, type ClaimOwner } from './run-claims.ts';
 import { RunColdReadsTopic } from './run-cold-reads.ts';
 import { RunQueriesTopic, sortNewestFirst } from './run-queries.ts';
@@ -408,8 +408,8 @@ export class RunStore {
     begin: () => beginRegisteredArrival(this),
     confirm: (id: string) => confirmArrival(this, id),
     admissionOrder: (id: string) => this.persistence.admissionOrder(id),
-    bindAdmission: (admission: import('./run-persistence.ts').RunAdmissionCommit) => this.persistence.bindAdmission(admission),
-    discardAdmission: (admission: import('./run-persistence.ts').RunAdmissionCommit) => this.persistence.discardAdmission(admission),
+    bindAdmission: (admission: RunAdmissionCommit) => this.persistence.bindAdmission(admission),
+    discardAdmission: (admission: RunAdmissionCommit) => this.persistence.discardAdmission(admission),
     records: () => {
       if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
         throw new Error('Unknown or uncommitted maintenance inventory');
@@ -463,19 +463,38 @@ export class RunStore {
     titleSummary?: string | undefined;
     titleOrigin?: RunRecord['titleOrigin'];
     steps: Array<Pick<StepState, 'id' | 'name' | 'kind' | 'pluginKind' | 'skillPath'>>;
-  }): RunRecord {
+  }, bindAdmission?: (id: string) => RunAdmissionCommit): RunRecord {
     if (this.openFailure) throw this.openFailure;
     const run = this.buildRun(input, randomUUID());
-    // A new family, so nobody else can hold it; claimed before anything (an NDJSON event) is written.
-    if (this.db && !this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
-    if (this.db) {
-      assertProjectWritable(this.dataDir);
-      run.squawkCode = this.db.reserveRootCode(run.id);
+    // Bind before taking a family claim or reserving a permanent code. Neither a
+    // failed bind nor a failed reservation may expose a partially accepted task.
+    const admission = bindAdmission?.(run.id);
+    try {
+      if (this.db) {
+        if (!this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
+        assertProjectWritable(this.dataDir);
+        run.squawkCode = this.db.reserveRootCode(run.id);
+      }
+    } catch (error) {
+      if (admission) this.persistence.discardAdmission(admission);
+      this.releaseUnpublishedClaim(run.id);
+      throw error;
     }
     this.held.set(run.id, run);
     this.retention.pruneOldRuns();
     this.persistence.touch(run, undefined);
     return run;
+  }
+
+  // Unlike the general sweep, this can release just the new family even when
+  // unrelated dirty rows still need their claims. Never mask the creation error.
+  private releaseUnpublishedClaim(id: string): void {
+    this.pendingClaims.delete(id);
+    if (!this.db || !this.owner || !this.claimed.has(id)) return;
+    try {
+      this.db.releaseClaims(this.owner.session, [id]);
+      this.claimed.delete(id);
+    } catch { /* The scheduled claim sweep retries; close releases the session. */ }
   }
 
   /** Build without publishing: owned creation must commit its receipt and run together. */

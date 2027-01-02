@@ -180,6 +180,7 @@ function replayExistingSpawn(
   if (existing?.delegation?.role !== 'worker' || supervisorIdOf(existing) !== actorRun.id || !mayOperate(actorRun, existing, 'spawn')) {
     denyTaskScope();
   }
+  project.store.maintenance.confirm(existing.id);
   return existing;
 }
 
@@ -264,10 +265,13 @@ async function commitSupervisedRun(args: {
         },
       );
       accepted = true;
-      arrival.checkpoint(worker.id, admission => {
-        project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
-      });
-      project.manager.enqueueOwnedRun(worker.id);
+      // The worker and parent receipt are already durable. The queue checks the
+      // pending checkpoint before dispatch; a receipt replay must not enqueue again.
+      try {
+        arrival.checkpoint(worker.id, admission => {
+          project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
+        });
+      } finally { project.manager.enqueueOwnedRun(worker.id); }
       return worker;
     } finally {
       if (!accepted) arrival.reject(workspace.ownerRunId);

@@ -1050,8 +1050,8 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
 
       // 1. Pre-existing branch collision: branch tip stays untouched and run fails start.
       const originalCreate = store.createRun.bind(store);
-      createSpy.mockImplementationOnce(input => {
-        const created = originalCreate(input);
+      createSpy.mockImplementationOnce((...args) => {
+        const created = originalCreate(...args);
         git(root, 'branch', `cez/${created.id.slice(0, 8)}`, 'main');
         return created;
       });
@@ -1063,8 +1063,8 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
 
       // 2. Pre-existing non-empty path collision: existing file stays untouched and run fails start.
       let collidingFile = '';
-      createSpy.mockImplementationOnce(input => {
-        const created = originalCreate(input);
+      createSpy.mockImplementationOnce((...args) => {
+        const created = originalCreate(...args);
         const dir = created.workspace?.kind === 'owned' ? created.workspace.path : '';
         mkdirSync(dir, { recursive: true });
         collidingFile = join(dir, 'keep.txt');

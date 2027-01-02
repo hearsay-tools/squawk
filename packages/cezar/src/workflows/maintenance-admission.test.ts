@@ -417,3 +417,47 @@ it('refuses new work with actionable guidance while maintenance state is unavail
   } finally { renameSync(path + '.unavailable', path); }
   reopenMaintenance(testHome(), gate);
 });
+
+it.each(['bind', 'reserve'])('discards unpublished admission on %s failure, even with other writes pending', phase => {
+  const gate = close();
+  const other = f.store.createRun({ title: 'other', task: 'other', workflow: 'quick-task', steps: [] });
+  const bind = vi.spyOn(f.store.persistence, 'bindAdmission');
+  const reserve = vi.spyOn(database(), 'reserveRootCode');
+  const fail = () => { throw new Error('unavailable'); };
+  if (phase === 'bind') bind.mockImplementationOnce(fail);
+  else reserve.mockImplementationOnce(fail);
+  expect(start).toThrow(phase === 'bind' ? MaintenanceStateUnavailable : 'unavailable');
+  expect(bind).toHaveBeenCalledOnce();
+  const failed = bind.mock.calls[0]![0].id;
+  expect(reserve).toHaveBeenCalledTimes(phase === 'bind' ? 0 : 1);
+  expect(database().getClaims([failed]).size).toBe(0);
+  expect(database().squawkCode(failed)).toBeUndefined();
+  expect(f.manager.isActive(failed)).toBe(false);
+  f.store.persistence.flush();
+  const fresh = RunStore.open(join(f.repoRoot, '.ai/squawk'), { keepLive: true });
+  try {
+    expect(fresh.getRun(other.id)).toBeDefined();
+    expect(fresh.getRun(failed)).toBeUndefined();
+    expect(fresh.maintenance.admissionOrder(failed)).toBeUndefined();
+  } finally { fresh.close(); }
+  const retry = start();
+  expect(saved(retry.id)?.workflowDef).toEqual(f.SINGLE_STEP);
+  expect(blockers().map(row => row.id)).toEqual([other.id]);
+  expect(f.manager.cancel(retry.id)).toBe(true);
+  reopenMaintenance(testHome(), gate);
+});
+
+it('never acknowledges a failed checkpoint read on a request replay', () => {
+  close();
+  const request = { id: 'read-error', hash: 'same' };
+  const create = () => f.manager.startRunIdempotent(f.SINGLE_STEP, { task: 'hello', runner: 'claude', worktree: false }, request);
+  const read = vi.spyOn(f.store.maintenance, 'admissionOrder').mockImplementation(() => { throw new Error('admission unavailable'); });
+  expect(create).toThrow(MaintenanceStateUnavailable);
+  expect(create).toThrow(MaintenanceStateUnavailable);
+  read.mockRestore();
+  const replay = create();
+  if ('conflict' in replay) throw new Error('unexpected conflict');
+  expect(replay.created).toBe(false);
+  expect(saved(replay.run.id)).toMatchObject({ status: RUN_STATUS.queued, workflowDef: f.SINGLE_STEP });
+  expect(blockers()).toEqual([]);
+});
