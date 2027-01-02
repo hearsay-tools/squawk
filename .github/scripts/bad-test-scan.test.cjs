@@ -36,9 +36,11 @@ const SHA_C = 'cccccccccccccccccccccccccccccccccccccccc';
 const SHA_FALLBACK = 'dddddddddddddddddddddddddddddddddddddddd';
 
 function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), changed = [], changedByRange = null, files = {}, knownCommits = null, strictFiles = false } = {}) {
+  let rangeStart = null;
   return {
     revParse(ref) {
       if (ref === 'HEAD') return head;
+      if (ref === `${head}^`) return rangeStart;
       return ref.replace(/\^\{commit\}$/, '');
     },
     resolveCommit(ref) {
@@ -51,7 +53,11 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
       if (changedByRange && changedByRange[`${fromSha}:${toSha}`]) return changedByRange[`${fromSha}:${toSha}`];
       return changed;
     },
-    fileEvents(fromSha, toSha) { return new Map(this.changedFiles(fromSha, toSha).map((file) => [file, 'M'])); },
+    /** One commit at the end of the range edits every changed file. */
+    commitLog(fromSha, toSha) {
+      rangeStart = fromSha;
+      return [{ sha: toSha, files: this.changedFiles(fromSha, toSha).map((file) => ({ status: 'M', file })) }];
+    },
     fileDiff(_from, _to, file) {
       if (strictFiles) return files[file]?.diff ?? null;
       return files[file]?.diff ?? `+expect(true).toBe(true); // ${file}`;
@@ -63,14 +69,16 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
   };
 }
 
-function makeGitHub(initialIssue = null, { failComment = false, onComment = null, failUpdateAfterWriteOnCall = null } = {}) {
+function makeGitHub(initialIssue = null, { failComment = false, onComment = null, failUpdateAfterWriteOnCall = null, failClose = false } = {}) {
   let issue = initialIssue ? { ...initialIssue } : null;
   const writes = [];
   const comments = [];
+  const closed = [];
   let updateCalls = 0;
   const api = {
     writes,
     comments,
+    closed,
     currentIssue: () => issue,
     mutateBody: (fn) => { if (issue) issue = { ...issue, body: fn(issue.body) }; },
     async findTriageIssue() { return issue ? { ...issue } : null; },
@@ -93,8 +101,11 @@ function makeGitHub(initialIssue = null, { failComment = false, onComment = null
       if (failComment) throw new Error('comment API 503');
       comments.push({ user: { login: 'github-actions[bot]' }, body });
     },
-    async hasIssueCommentMarker(_number, marker) {
-      return comments.some((c) => c.user?.login === 'github-actions[bot]' && c.body.includes(marker));
+    async listIssueComments() { return [...comments]; },
+    async closeIssue(number) {
+      if (failClose) throw new Error('close API 503');
+      writes.push({ op: 'closeIssue', number });
+      closed.push(number);
     },
   };
   return api;
@@ -128,9 +139,9 @@ function makeAnthropicFetch(findingsOrRaw, { status = 200, stopReason = 'end_tur
 
 test('parseState and serializeState roundtrip safely and escape comment closers', () => {
   const state = {
-    schemaVersion: 1, rubricVersion: 1, lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B,
+    schemaVersion: 1, rubricVersion: 1, lastProcessedSha: SHA_A,
     resumeAfterPath: 'packages/cezar/src/weird-->.test.ts', remainingCount: 4, activeBatchId: 'batch-1',
-    newFiles: { lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B, resumeAfterPath: 'packages/new.test.ts' },
+    newFiles: { lastProcessedSha: SHA_A, resumeAfterPath: 'packages/new.test.ts' },
     lease: { runId: 'run-1', startedAt: '2026-12-23T02:17:00.000Z' },
     lastRunAt: '2026-12-23T02:17:00.000Z',
     stats: { runs: 2, consecutiveEmptyRuns: 0, totalCandidates: 3 },
@@ -191,7 +202,7 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
     head: SHA_B, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed,
     files: { 'a.test.ts': { content: "// header\nit('echoes mock', () => {});" } },
   });
-  const initialBody = `${serializeState({ lastProcessedSha: SHA_A, stats: { runs: 1, consecutiveEmptyRuns: 0, totalCandidates: 0 } })}\n\n- [x] Existing human triage item\n`;
+  const initialBody = `${serializeState({ lastProcessedSha: SHA_A, stats: { runs: 1, consecutiveEmptyRuns: 0, totalCandidates: 0 } })}\n\n- [x] Existing human triage item\n- [ ] Open item\n`;
   const github = makeGitHub({ number: 7, body: initialBody });
   const anthropic = makeAnthropicFetch([
     { file: 'a.test.ts', testName: 'echoes mock', line: 10, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Asserts mocked return value only.', evidence: 'vi.fn().mockReturnValue(1)' },
@@ -206,7 +217,7 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
   assert.deepEqual(first.scannedFiles, ['a.test.ts', 'b.test.ts']);
   assert.deepEqual(first.remainingFiles, ['c.test.ts']);
   assert.equal(first.state.lastProcessedSha, SHA_A, 'must not advance before pendingFiles empties');
-  assert.equal(first.state.pinnedTargetSha, SHA_B);
+  assert.equal(first.state.resumeAfterPath, 'b.test.ts');
   assert.equal(first.state.lease, null);
   assert.deepEqual(first.findings.map(f => f.file), ['a.test.ts']);
   assert.ok(github.currentIssue().body.includes('- [ ] `a.test.ts:2` “echoes mock” (repair / `mock-echo`): Asserts mocked return value only.'));
@@ -219,14 +230,13 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
     git: makeGit({
       head: SHA_C,
       ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
-      changedByRange: { [`${SHA_A}:${SHA_B}`]: changed, [`${SHA_B}:${SHA_C}`]: ['d.test.ts'] },
+      changed: [...changed, 'd.test.ts'],
     }),
     github, fetchImpl: secondFetch.fetchImpl,
   });
-  assert.deepEqual(second.scannedFiles, ['c.test.ts']);
+  assert.deepEqual(second.scannedFiles, ['c.test.ts', 'd.test.ts']);
   assert.deepEqual(second.remainingFiles, []);
-  assert.equal(second.state.lastProcessedSha, SHA_B, 'advances to pinnedTargetSha once batch finishes');
-  assert.equal(second.state.pinnedTargetSha, null);
+  assert.equal(second.state.lastProcessedSha, SHA_C, 'advances to HEAD once nothing is left');
   assert.equal(second.state.resumeAfterPath, null);
 });
 
@@ -426,12 +436,11 @@ test('malformed Anthropic output releases lease while preserving selected plan f
     github, fetchImpl: anthropic.fetchImpl,
   });
   assert.equal(result.status, 'error-malformed-output');
-  assert.equal(result.state.lastProcessedSha, SHA_A);
+  assert.equal(result.state.lastProcessedSha, SHA_FALLBACK);
   assert.equal(result.state.lease, null);
   const persisted = parseState(github.currentIssue().body).state;
   assert.equal(persisted.lease, null);
-  assert.equal(persisted.pinnedBaseSha, SHA_FALLBACK, 'failed fallback run must preserve pinnedBaseSha');
-  assert.equal(persisted.pinnedTargetSha, SHA_B, 'failed fallback run must preserve pinnedTargetSha');
+  assert.equal(persisted.lastProcessedSha, SHA_FALLBACK, 'a failed run keeps the fallback start, which later commits would move');
   assert.equal(persisted.remainingCount, 2);
   assert.ok(persisted.activeBatchId, 'failed batch must preserve activeBatchId for retry dedup');
 });
@@ -497,7 +506,6 @@ test('re-reads live issue body before and after overflow comment, and posts over
   const saved = parseState(failingGh.currentIssue().body).state;
   assert.equal(saved.lastProcessedSha, SHA_A, 'cursor must not advance when overflow comment fails');
   assert.equal(saved.lease, null, 'lease must be released after overflow comment failure');
-  assert.equal(saved.pinnedTargetSha, SHA_B, 'failed overflow preserves pinned range');
   assert.equal(saved.remainingCount, 1);
 });
 
@@ -518,11 +526,10 @@ test('lease-release cleanup never rolls back an already-committed cursor, and ac
 
   // Retry with the same activeBatchId deduplicates the overflow comment; a fresh base_sha dispatch posts a new comment.
   const retryGh = makeGitHub({ number: 31, body: hugeBody });
-  const pinnedWithBatch = serializeState({
-    lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B,
-    resumeAfterPath: null, remainingCount: 1, activeBatchId: 'batch-same',
+  const failedBatch = serializeState({
+    lastProcessedSha: SHA_A, remainingCount: 1, activeBatchId: 'batch-same',
   });
-  retryGh.mutateBody(() => `${pinnedWithBatch}\n\n${'x'.repeat(48_500)}\n`);
+  retryGh.mutateBody(() => `${failedBatch}\n\n${'x'.repeat(48_500)}\n`);
   await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-r1',
     git: makeGit({ changed: ['a.test.ts'] }), github: retryGh, fetchImpl: makeAnthropicFetch(findings).fetchImpl,
@@ -530,7 +537,7 @@ test('lease-release cleanup never rolls back an already-committed cursor, and ac
   assert.equal(retryGh.comments.length, 1);
 
   // Simulate retry of the exact same unfinished batchId -> marker deduplicates (no 2nd comment).
-  retryGh.mutateBody(() => `${pinnedWithBatch}\n\n${'x'.repeat(48_500)}\n`);
+  retryGh.mutateBody(() => `${failedBatch}\n\n${'x'.repeat(48_500)}\n`);
   await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-r2',
     git: makeGit({ changed: ['a.test.ts'] }), github: retryGh, fetchImpl: makeAnthropicFetch(findings).fetchImpl,
@@ -637,23 +644,6 @@ test('stale rerun behind saved cursor skips without writes, and base_sha overrid
   assert.equal(staleOverride.status, 'skipped-stale-head', 'base_sha override must not bypass stale-head guard');
   assert.equal(staleGh.writes.length, 0);
 
-  const pages = [];
-  const ghClient = createGitHubClient({
-    token: 't', repo: 'hearsay-tools/squawk',
-    fetchImpl: async (url) => {
-      pages.push(url);
-      const list = url.endsWith('&page=1')
-        ? [
-          { user: { login: 'outsider' }, body: '<!-- bad-test-scan-batch: abc -->' },
-          ...Array.from({ length: 99 }, () => ({ user: { login: 'github-actions[bot]' }, body: 'other' })),
-        ]
-        : [{ user: { login: 'github-actions[bot]' }, body: '<!-- bad-test-scan-batch: abc -->' }];
-      return { ok: true, status: 200, async json() { return list; } };
-    },
-  });
-  assert.equal(await ghClient.hasIssueCommentMarker(7, '<!-- bad-test-scan-batch: abc -->'), true);
-  assert.equal(pages.length, 2, 'must ignore outsider marker on page 1 and match github-actions[bot] on page 2');
-
   const overrideGh = makeGitHub({ number: 16, body: serializeState({ lastProcessedSha: SHA_B }) });
   const git = makeGit({
     head: SHA_C, ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
@@ -663,13 +653,14 @@ test('stale rerun behind saved cursor skips without writes, and base_sha overrid
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 1, baseShaOverride: SHA_A,
     runId: 'run-ov-1', git, github: overrideGh, fetchImpl: makeAnthropicFetch([]).fetchImpl,
   });
-  assert.equal(part1.state.pinnedBaseSha, SHA_A);
+  assert.equal(part1.state.lastProcessedSha, SHA_A);
   const part2 = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 1,
     runId: 'run-ov-2', git, github: overrideGh, fetchImpl: makeAnthropicFetch([]).fetchImpl,
   });
-  assert.equal(part2.rangeStart, SHA_A, 'resumed batch must reuse pinnedBaseSha from override');
-  assert.equal(part2.state.pinnedBaseSha, null);
+  assert.equal(part2.rangeStart, SHA_A, 'the next run continues from the override');
+  assert.deepEqual(part2.scannedFiles, ['old2.test.ts']);
+  assert.equal(part2.state.lastProcessedSha, SHA_C);
 });
 
 test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-only guard, and no PR trigger', () => {
@@ -1041,20 +1032,17 @@ const scannedPerBatch = (results) => results.map((result) => result.scannedFiles
 test('a run scans new test files first, then edited ones, and reads each file as it is on HEAD', async (t) => {
   const repo = makeRepo(t);
   const base = repo.commit({ 'a-old.test.ts': 'old v1', 'b-old.test.ts': 'old v1', 'gone.test.ts': 'v1' });
-  const pinned = repo.commit({ 'a-old.test.ts': 'old v2', 'b-old.test.ts': 'old v2', 'gone.test.ts': 'v2', 'm-new.test.ts': 'new in the pinned range' });
-  const head = repo.commit({ 'b-old.test.ts': 'old v3 fixed on main', 'gone.test.ts': null, 'z-new.test.ts': 'new after the pinned range' });
-  // The state the live issue holds: a pinned range, one file done, and no newFiles cursor.
-  const github = makeGitHub({ number: 5, body: serializeState({ pinnedBaseSha: base, pinnedTargetSha: pinned, resumeAfterPath: 'a-old.test.ts' }) });
+  repo.commit({ 'a-old.test.ts': 'old v2', 'b-old.test.ts': 'old v2', 'gone.test.ts': 'v2', 'm-new.test.ts': 'new in the first commit' });
+  const head = repo.commit({ 'b-old.test.ts': 'old v3 fixed on main', 'gone.test.ts': null, 'z-new.test.ts': 'new in the last commit' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base, resumeAfterPath: 'a-old.test.ts' }) });
   const anthropic = makeAnthropicFetch([]);
 
   const results = await runScanBatches(scanOptions(repo, github, anthropic));
 
-  assert.deepEqual(scannedPerBatch(results), ['m-new.test.ts', 'z-new.test.ts', 'b-old.test.ts', ''], 'each file once, although b-old changed in two ranges');
-  assert.ok(results[3].notes.some((note) => /gone\.test\.ts.*deleted/.test(note)));
-  assert.equal(anthropic.calls.length, 3, 'a batch with only deleted files makes no API call');
+  assert.deepEqual(scannedPerBatch(results), ['m-new.test.ts', 'z-new.test.ts', 'b-old.test.ts'], 'each file once, although b-old changed twice, and no deleted file');
   assert.match(promptOf(anthropic.calls[2]), /old v3 fixed on main/);
   assert.match(promptOf(anthropic.calls[0]), /DIFF:\n\(new file: every line/);
-  assert.equal(promptOf(anthropic.calls[0]).split('new in the pinned range').length, 2, 'a new file is sent once, not again as a diff');
+  assert.equal(promptOf(anthropic.calls[0]).split('new in the first commit').length, 2, 'a new file is sent once, not again as a diff');
   const { state } = parseState(github.currentIssue().body);
   assert.equal(state.lastProcessedSha, head);
   assert.equal(state.newFiles.lastProcessedSha, head);
@@ -1145,11 +1133,11 @@ test('a small diff leaves its unused room to the file content', () => {
 test('a file edited after its scan and then reverted is scanned again', async (t) => {
   const repo = makeRepo(t);
   const base = repo.commit({ 'a.test.ts': 'v0', 'z.test.ts': 'v0' });
-  const pinned = repo.commit({ 'a.test.ts': 'v1', 'z.test.ts': 'v1' });
-  repo.commit({ 'a.test.ts': 'v2' });
-  const github = makeGitHub({ number: 5, body: serializeState({ pinnedBaseSha: base, pinnedTargetSha: pinned }) });
+  repo.commit({ 'a.test.ts': 'v1', 'z.test.ts': 'v1' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
   const anthropic = makeAnthropicFetch([]);
   assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['a.test.ts']);
+  repo.commit({ 'a.test.ts': 'v2' });
   repo.commit({ 'a.test.ts': 'v1' });
   assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['z.test.ts', 'a.test.ts']);
 });
@@ -1166,8 +1154,11 @@ test('without a saved cursor, new files that fill the run keep the start of the 
   assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['old.test.ts']);
 });
 
-/** Random adds, edits, reverts and deletes between capped runs. Returns the files whose last version was never scanned. */
-async function missedFiles(t, seed) {
+/**
+ * Random adds, edits, reverts and deletes between capped runs. Returns the files whose last version was
+ * never scanned, and the scans of an edited file that had not changed since its last scan as one.
+ */
+async function scanFaults(t, seed) {
   let random = seed;
   const next = (n) => {
     random = (random * 48271) % 2147483647;
@@ -1181,9 +1172,18 @@ async function missedFiles(t, seed) {
   const anthropic = makeAnthropicFetch([]);
   const touchedAt = new Map();
   const scannedAt = new Map();
+  const editedScanAt = new Map();
+  const repeated = [];
   const scan = async (step, maxBatches) => {
     const results = await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches }));
-    for (const file of results.flatMap((result) => result.scannedFiles)) scannedAt.set(file, step);
+    for (const { lane, scannedFiles } of results) {
+      for (const file of scannedFiles) {
+        scannedAt.set(file, step);
+        if (lane !== 'changed') continue;
+        if (editedScanAt.get(file) >= touchedAt.get(file)) repeated.push(file);
+        editedScanAt.set(file, step);
+      }
+    }
   };
   for (let step = 1; step <= 12; step += 1) {
     const file = names[next(names.length)];
@@ -1196,11 +1196,113 @@ async function missedFiles(t, seed) {
     if (next(2) === 0) await scan(step, 1);
   }
   for (let i = 0; i < 4; i += 1) await scan(13, 10);
-  return [...live.keys()].filter((file) => touchedAt.has(file) && !(scannedAt.get(file) >= touchedAt.get(file)));
+  const missed = [...live.keys()].filter((file) => touchedAt.has(file) && !(scannedAt.get(file) >= touchedAt.get(file)));
+  return { missed, repeated };
 }
 
 for (const seed of [23758, 182138, 221733]) {
-  test(`no last version of a test file is missed over random history (seed ${seed})`, async (t) => {
-    assert.deepEqual(await missedFiles(t, seed), []);
+  test(`no last version is missed, and no edited file is scanned twice for one edit (seed ${seed})`, async (t) => {
+    assert.deepEqual(await scanFaults(t, seed), { missed: [], repeated: [] });
   });
 }
+
+test('an edited file that changes again while it waits is scanned once, after the older edits', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1', 'c.test.ts': '1' });
+  repo.commit({ 'a.test.ts': '2', 'b.test.ts': '2', 'c.test.ts': '2' });
+  const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+  const anthropic = makeAnthropicFetch([]);
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic, { maxBatches: 1 }))), ['a.test.ts']);
+
+  const head = repo.commit({ 'b.test.ts': '3' });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, anthropic))), ['c.test.ts', 'b.test.ts']);
+  assert.equal(parseState(github.currentIssue().body).state.lastProcessedSha, head);
+});
+
+test('the saved cursor of a pinned range loads, and its range is scanned to the end', async (t) => {
+  const repo = makeRepo(t);
+  const base = repo.commit({ 'a.test.ts': '1', 'b.test.ts': '1' });
+  const pinned = repo.commit({ 'a.test.ts': '2', 'b.test.ts': '2' });
+  repo.commit({ 'a.test.ts': '3' });
+  const saved = { lastProcessedSha: base, pinnedBaseSha: base, pinnedTargetSha: pinned, resumeAfterPath: 'a.test.ts', newFiles: { lastProcessedSha: pinned } };
+  const github = makeGitHub({ number: 5, body: `<!-- bad-test-scan-state: ${JSON.stringify(saved)} -->` });
+  assert.deepEqual(scannedPerBatch(await runScanBatches(scanOptions(repo, github, makeAnthropicFetch([])))), ['b.test.ts', 'a.test.ts']);
+});
+
+const FINDING = { file: 'a.test.ts', testName: 'works', badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes mock.' };
+const doneBody = `${serializeState({ lastProcessedSha: SHA_A, stats: { runs: 4 } })}\n\n- [x] handled in the body\n`;
+const botComment = (body) => ({ user: { login: 'github-actions[bot]' }, body });
+const triageRun = (github, extra = {}) => runScanBatches({
+  repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-triage',
+  git: makeGit({ changed: ['a.test.ts'] }), github, fetchImpl: makeAnthropicFetch([FINDING]).fetchImpl, ...extra,
+});
+
+test('a run closes a triage issue whose items are all ticked and continues in a new one', async () => {
+  const github = makeGitHub({ number: 7, body: doneBody });
+  github.comments.push(botComment('- [x] handled in a comment'), { user: { login: 'outsider' }, author_association: 'NONE', body: '- [ ] spam' });
+
+  const [result] = await triageRun(github);
+
+  assert.deepEqual(github.closed, [7]);
+  assert.deepEqual(github.writes.map(({ op }) => op).slice(0, 3), ['ensureLabel', 'createIssue', 'closeIssue'], 'the new issue holds the cursor before the old one closes');
+  const { number, body } = github.currentIssue();
+  assert.equal(number, 42);
+  assert.equal(result.issueNumber, 42);
+  assert.match(body, /Continues hearsay-tools\/squawk#7,/);
+  assert.match(body, /- \[ \] `a\.test\.ts:1`/);
+  assert.doesNotMatch(body, /handled in the body/);
+  const { state } = parseState(body);
+  assert.equal(state.lastProcessedSha, SHA_B);
+  assert.equal(state.stats.runs, 5, 'the new issue continues the saved state');
+});
+
+test('a triage issue stays open while an item is open, when it has no items, and in a dry run', async () => {
+  const openComment = makeGitHub({ number: 7, body: doneBody });
+  openComment.comments.push(botComment('- [x] done\n- [ ] open'));
+  const noItems = makeGitHub({ number: 7, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const dryRun = makeGitHub({ number: 7, body: doneBody });
+  await triageRun(openComment);
+  await triageRun(noItems);
+  await triageRun(dryRun, { dryRun: true });
+  for (const github of [openComment, noItems, dryRun]) {
+    assert.deepEqual(github.closed, []);
+    assert.equal(github.currentIssue().number, 7);
+  }
+});
+
+test('an old issue that does not close fails the run, and the new issue keeps the cursor', async () => {
+  const github = makeGitHub({ number: 7, body: doneBody }, { failClose: true });
+  await assert.rejects(() => triageRun(github), /go to hearsay-tools\/squawk#42, but hearsay-tools\/squawk#7 did not close; close it by hand\. close API 503/);
+  assert.equal(parseState(github.currentIssue().body).state.lastProcessedSha, SHA_A);
+});
+
+test('the GitHub client finds the newest triage issue, reads every comment page and closes an issue', async () => {
+  const requests = [];
+  const client = createGitHubClient({
+    token: 't', repo: 'hearsay-tools/squawk',
+    fetchImpl: async (url, { method, body }) => {
+      requests.push({ url, method, body: body && JSON.parse(body) });
+      const comments = url.endsWith('&page=1') ? Array.from({ length: 100 }, (_, id) => ({ id })) : [{ id: 100 }];
+      const issues = [5, 9].map((number) => ({ number, title: ISSUE_TITLE, body: `issue ${number}` }));
+      return { ok: true, status: 200, async json() { return url.includes('/comments') ? comments : issues; } };
+    },
+  });
+  assert.equal((await client.findTriageIssue()).number, 9);
+  assert.deepEqual((await client.listIssueComments(9)).map(({ id }) => id), Array.from({ length: 101 }, (_, id) => id));
+  await client.closeIssue(5);
+  const { url, method, body } = requests.at(-1);
+  assert.deepEqual([method, new URL(url).pathname, body], ['PATCH', '/repos/hearsay-tools/squawk/issues/5', { state: 'closed', state_reason: 'completed' }]);
+});
+
+test('MAX_BATCHES limits a run, and an unset variable gives the default', async (t) => {
+  const files = (version) => Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`f${String(i).padStart(2, '0')}.test.ts`, version]));
+  const repo = makeRepo(t);
+  const base = repo.commit(files('1'));
+  repo.commit(files('2'));
+  const batchesWith = async (MAX_BATCHES) => {
+    const github = makeGitHub({ number: 5, body: serializeState({ lastProcessedSha: base }) });
+    return (await runScanBatches(scanOptions(repo, github, makeAnthropicFetch([]), { env: { MAX_BATCHES } }))).length;
+  };
+  assert.equal(await batchesWith('3'), 3);
+  assert.equal(await batchesWith(''), 30);
+});
