@@ -135,6 +135,7 @@ it('returns the typed maintenance refusal when Continue confirmation fails after
   expect(f.manager.continueRun(run.id, { text: 'continue' })).toEqual({ ok: false, error: unavailable.message });
   const before = f.store.maintenance.admissionOrder(run.id)!;
   f.store.updateRun(run.id, { title: 'unrelated write after refused Continue' });
+  f.store.persistence.flush();
   const after = f.store.maintenance.admissionOrder(run.id)!;
   expect(after).toMatchObject({ acceptance: before.acceptance, sequence: before.sequence,
     priorLive: before.priorLive, rowRevision: database().get(run.id)?.revision });

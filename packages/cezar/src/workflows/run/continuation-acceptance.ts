@@ -151,7 +151,7 @@ export class ContinuationAcceptance {
     supersedes: boolean,
     conversation: continuation.ContinuationConversation,
     workerOverride?: WorkerIdentityOverride,
-    acceptedOverridePatch?: Partial<RunRecord>,
+    acceptedOverridePatch?: ReturnType<typeof continuation.overridePatch>,
     bindAdmission?: () => void,
   ): continuation.ContinuationResult {
     const current = this.context.store.getRun(runId)!;
@@ -210,7 +210,7 @@ export class ContinuationAcceptance {
     workerOverride: WorkerIdentityOverride | undefined,
     identityStaged: boolean,
     attempt: ContinueRunOptions['cardMessage'],
-    acceptedOverridePatch?: Partial<RunRecord>,
+    acceptedOverridePatch?: ReturnType<typeof continuation.overridePatch>,
     bindAdmission?: () => void,
   ): continuation.ContinuationRefusal | undefined {
     const receipt = this.messageCheckpoint(runId, attempt, identityStaged ? workerOverride : undefined);
@@ -286,7 +286,7 @@ export class ContinuationAcceptance {
 
   private acceptResumedContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
     conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean,
-    workerOverride?: WorkerIdentityOverride, acceptedOverridePatch?: Partial<RunRecord>, bindAdmission?: () => void): continuation.ContinuationResult {
+    workerOverride?: WorkerIdentityOverride, acceptedOverridePatch?: ReturnType<typeof continuation.overridePatch>, bindAdmission?: () => void): continuation.ContinuationResult {
     const { run, supersedes } = admitted;
     const toLine = closed || this.shouldQueueContinuation(admitted, deferForCapacity);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
