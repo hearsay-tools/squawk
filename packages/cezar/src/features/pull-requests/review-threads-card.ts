@@ -29,33 +29,10 @@ import {
   type ReviewThreadsSubmit,
 } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 
-/**
- * The `review_threads` operator card kind (`.ai/specs/2026-12-22-decision-cards.md` §3). The operator
- * decides on review threads of one pull request; the agent acts on the answer with its own tools.
- * Every step here only reads the forge.
- */
+import { failed, readThreads, refusal, resolveThread, type Decision } from './review-thread-resolution.ts';
 
 type KnownThread = Exclude<ReviewThreadRead, { state: 'unread' }>;
-type Refusal = Extract<CardCreateCheck, { ok: false }>;
-type Read = { readonly ok: true; readonly forgeLabel: string; readonly pull: PullRequestReviewThreads } | Refusal;
-
-const refusal = (code: Refusal['code'], message: string): Refusal => ({ ok: false, code, message });
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-
-async function readThreads(services: CardForgeServices | undefined, { pr, threads }: ReviewThreadsCardInput): Promise<Read> {
-  try {
-    const project = await services?.resolveProjectForge();
-    if (!project) return refusal('unsupported_forge', 'This project has no supported forge remote.');
-    const { forge, remote, client } = project;
-    if (pullRequestKey({ ...remote, number: pr.number }) !== pullRequestKey(pr)) {
-      return refusal('invalid_request', `${pullRequestKey(pr)} is not a pull request of this project (${remote.owner}/${remote.repo}).`);
-    }
-    if (!client.prReviewThreads) return refusal('unsupported_forge', `Forge \`${forge.id}\` cannot read review threads.`);
-    return { ok: true, forgeLabel: forge.label, pull: await client.prReviewThreads(pr.number, threads.map(({ threadId }) => threadId)) };
-  } catch (error) {
-    return refusal('unavailable', `Squawk could not read the review threads: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
 
 /** Why a new card cannot ask about this thread. */
 function createProblem(thread: ReviewThreadRead): string | undefined {
@@ -64,6 +41,9 @@ function createProblem(thread: ReviewThreadRead): string | undefined {
 }
 
 async function checkCreate(input: ReviewThreadsCardInput, services: CardForgeServices | undefined): Promise<CardCreateCheck> {
+  if (input.threads.some((thread) => thread.retryResolution !== undefined || thread.retryReason !== undefined)) {
+    return refusal('invalid_request', 'Only Squawk can set review thread retry fields.');
+  }
   if (input.follows !== undefined) return refusal('invalid_request', '`follows` is set by Squawk only.');
   const read = await readThreads(services, input);
   if (!read.ok) return read;
@@ -89,70 +69,100 @@ function outcomeOf(proposal: ReviewThreadProposal, thread: KnownThread, submit: 
   const choice = reviewThreadChoiceSchema.safeParse(submit[reviewThreadFieldId('choice', threadId)]);
   if (!choice.success) throw invalid(`Choose what to do with thread ${number}.`);
   if (choice.data === 'resolve' && isReviewThreadSettled(thread)) throw invalid(`Thread ${number} is already resolved. Choose another action for it.`);
+  if (choice.data === 'resolve') {
+    if (!submit[reviewThreadFieldId('actor', threadId)]?.trim()) throw invalid(`Confirm the cockpit login for thread ${number}.`);
+    if (proposal.retryResolution && submit[reviewThreadFieldId('reply', threadId)]?.trim()) throw invalid(`Thread ${number} can only retry resolution without a reply.`);
+  }
+  return privateChoice(base, choice.data, seen, submit);
+}
+
+function privateChoice(base: { threadId: string; url?: string }, choice: 'resolve' | 'leave' | 'return', seen: string, submit: ReviewThreadsSubmit): ReviewThreadOutcome {
+  const { threadId } = base;
   const operatorNote = submit[reviewThreadFieldId('note', threadId)]?.trim();
   return {
     ...base,
-    outcome: choice.data,
-    ...(operatorNote ? { operatorNote } : {}),
-    ...(choice.data === 'resolve' && proposal.proposedReply ? { agentReply: proposal.proposedReply } : {}),
+    outcome: choice,
+    ...(choice === 'return' && operatorNote ? { operatorNote } : {}),
+    ...(choice === 'leave' ? { seen } : {}),
   };
 }
 
 const LOOK_AGAIN = 'Look again: ';
 
-function followUpOf(card: SupervisorCard, input: ReviewThreadsCardInput, undecided: ReadonlySet<string>): NonNullable<CardExecutionResult['followUp']> {
+function followUpOf(card: SupervisorCard, input: ReviewThreadsCardInput, threads: ReviewThreadProposal[]): NonNullable<CardExecutionResult['followUp']> {
   const title = card.title.startsWith(LOOK_AGAIN) ? card.title : `${LOOK_AGAIN}${card.title}`;
   return {
     id: randomUUID(),
     title: title.slice(0, CARD_TITLE_MAX).trimEnd(),
-    payload: { ...input, threads: input.threads.filter(({ threadId }) => undecided.has(threadId)), follows: card.id },
+    payload: { ...input, threads, follows: card.id },
   };
 }
 
-/** What the agent does with each outcome. The text goes in front of the outcome data. */
-const INSTRUCTIONS = {
-  resolve: '"resolve": post agentReply (your own proposed reply), or a reply that follows operatorNote, then resolve the thread. If this repository does not let you resolve it, only reply, and give the operator the link.',
-  return: '"return": do not resolve it. Rework it as operatorNote says.',
-  leave: '"leave": do nothing on it.',
-} as const;
-
-function summaryOf(input: ReviewThreadsCardInput, pull: PullRequestReviewThreads, outcomes: readonly ReviewThreadOutcome[], followUpId: string | undefined): string {
-  const count = (outcome: ReviewThreadOutcome['outcome']) => outcomes.filter((entry) => entry.outcome === outcome).length;
-  const choices = reviewThreadChoiceSchema.options.filter((choice) => count(choice) > 0);
-  const others = (['changed', 'deleted'] as const).filter((outcome) => count(outcome) > 0);
-  return [
-    `${plural(outcomes.length, 'review thread')} of ${pullRequestKey(input.pr)}: ${[...choices, ...others].map((outcome) => `${count(outcome)} ${outcome}`).join(', ')}.`,
-    ...(pull.state === 'open' ? [] : [`The pull request is ${pull.state} now.`]),
-    ...choices.map((choice) => INSTRUCTIONS[choice]),
-    ...(count('changed') > 0 ? [`"changed": the thread changed before the operator sent the choices, so its choice does not count. Do nothing on it.${followUpId
-      ? ` The card ${followUpId} asks the operator again: do not set a card for this pull request now.` : ''}`] : []),
-  ].join(' ');
+function resultOf(card: SupervisorCard, input: ReviewThreadsCardInput, decisions: Decision[], state?: PullRequestReviewThreads['state']): CardExecutionResult {
+  const threads = decisions.map(({ outcome }) => outcome);
+  const retries = decisions.flatMap(({ retry }) => retry ?? []);
+  const followUp = retries.length && (!state || state === 'open') ? followUpOf(card, input, retries) : undefined;
+  const outcomeData: ReviewThreadsOutcomeData = { threads, ...(followUp ? { followUpCardId: followUp.id } : {}) };
+  const returned = threads.filter(({ outcome }) => outcome === 'return').length;
+  const summary = returned
+    ? `Rework only the ${plural(returned, 'returned review thread')} of ${pullRequestKey(input.pr)}. Follow each private operatorNote. Do not post or resolve anything.`
+    : `Recorded ${plural(threads.length, 'review decision')} for ${pullRequestKey(input.pr)}.`;
+  const outcomeSummary = summary + (followUp ? ` Review ${plural(retries.length, 'thread')} again on the follow-up card.` : '');
+  return { outcomeSummary, outcomeData, ...(followUp ? { followUp } : {}), ...(!returned ? { skipDelivery: true } : {}) };
 }
 
-async function decide(
-  card: SupervisorCard,
-  submit: ReviewThreadsSubmit,
-  services: CardForgeServices | undefined,
-): Promise<CardExecutionResult> {
+async function decide(card: SupervisorCard, submit: ReviewThreadsSubmit, services: CardForgeServices | undefined, canProceed: () => boolean): Promise<CardExecutionResult> {
   const input = reviewThreadsCardInputSchema.parse(card.payload);
   const read = await readThreads(services, input);
   const unavailable = (message: string) => new CardSubmitRefusalError('threads_unavailable', `${message.replace(/[.\s]+$/, '')}. Nothing was sent. Try again.`);
   if (!read.ok) throw unavailable(read.message);
   const { pull } = read;
-  const outcomes = input.threads.map((proposal, index) => {
+  // Validate every choice before the first irreversible action. Never revert after dispatch.
+  const decisions = input.threads.map((proposal, index): Decision => {
     const thread = pull.threads.find(({ threadId }) => threadId === proposal.threadId);
     if (!thread || thread.state === 'unread') {
       throw unavailable(`${read.forgeLabel} did not answer about thread ${index + 1}${thread ? `: ${thread.reason}` : '.'}`);
     }
-    return outcomeOf(proposal, thread, submit, index + 1);
+    const outcome = outcomeOf(proposal, thread, submit, index + 1);
+    if (outcome.outcome === 'changed' && !isReviewThreadSettled(thread)) return { outcome, retry: proposal };
+    return { outcome };
   });
-  const changed = new Set(outcomes.filter(({ outcome }) => outcome === 'changed').map(({ threadId }) => threadId));
-  const undecided = pull.threads.filter((thread) => changed.has(thread.threadId) && !isReviewThreadSettled(thread));
-  const followUp = pull.state === 'open' && undecided.length > 0
-    ? followUpOf(card, input, new Set(undecided.map(({ threadId }) => threadId)))
-    : undefined;
-  const outcomeData: ReviewThreadsOutcomeData = { threads: outcomes, ...(followUp ? { followUpCardId: followUp.id } : {}) };
-  return { outcomeSummary: summaryOf(input, pull, outcomes, followUp?.id), outcomeData, ...(followUp ? { followUp } : {}) };
+  for (const [index, proposal] of input.threads.entries()) {
+    if (decisions[index]!.outcome.outcome !== 'resolve') continue;
+    if (pull.state !== 'open' || pull.headSha !== input.expectedHeadSha) {
+      decisions[index] = failed(proposal, 'The pull request changed. Check its state and head before resolving.');
+      continue;
+    }
+    decisions[index] = await resolveThread({ input, proposal, services, submit, canProceed });
+  }
+  return resultOf(card, input, decisions, pull.state);
+}
+
+/** A crash can be either side of any mutation. Observe only; never replay an operator's write.
+ *  An unread forge must not reopen an attempted reply or lose private work on another thread. */
+async function recover(card: SupervisorCard, submit: ReviewThreadsSubmit, services: CardForgeServices | undefined): Promise<CardExecutionResult> {
+  const input = reviewThreadsCardInputSchema.parse(card.payload);
+  const read = await readThreads(services, input);
+  const pull = read.ok ? read.pull : undefined;
+  const decisions = input.threads.map((proposal, index): Decision => {
+    const { threadId } = proposal;
+    const thread = pull?.threads.find((entry) => entry.threadId === threadId);
+    const choice = submit[reviewThreadFieldId('choice', threadId)];
+    const seen = submit[reviewThreadFieldId('seen', threadId)];
+    if (choice === 'resolve') {
+      if (thread?.state === 'read' && thread.isResolved) return { outcome: { threadId, url: thread.comments[0]!.url, outcome: 'changed', reason: 'resolved' } };
+      if (thread && isReviewThreadGone(thread)) return { outcome: { threadId, outcome: 'deleted' } };
+      const posted = !!submit[reviewThreadFieldId('reply', threadId)]?.trim();
+      return failed(proposal, posted ? 'Interrupted. A reply may have been posted. Check GitHub before retrying resolution only.' : 'Interrupted. Check GitHub and decide again.', posted);
+    }
+    if (!thread || thread.state === 'unread') {
+      if (seen && (choice === 'return' || choice === 'leave')) return { outcome: privateChoice({ threadId }, choice, seen, submit) };
+      return failed(proposal, 'Could not verify this thread. Check GitHub and decide again.');
+    }
+    const outcome = outcomeOf(proposal, thread, submit, index + 1);
+    return outcome.outcome === 'changed' && !isReviewThreadSettled(thread) ? { outcome, retry: proposal } : { outcome };
+  });
+  return resultOf(card, input, decisions, pull?.state);
 }
 
 async function checkOpen(card: SupervisorCard, services: CardForgeServices): Promise<CardOpenCheck> {
@@ -171,7 +181,7 @@ const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0,
 
 /** The cockpit's `review-threads` view draws these. A choice belongs to one proposal: another reply or
  *  fix gives another label, so an earlier choice is dropped. */
-function threadFields({ threadId, recommendation, proposedReply, fixCommit }: ReviewThreadProposal, index: number, preselect: boolean): CardField[] {
+function threadFields({ threadId, recommendation, proposedReply, fixCommit }: ReviewThreadProposal, index: number): CardField[] {
   const proposal = [
     ...(proposedReply ? [`The agent's reply: ${proposedReply}`] : []),
     ...(fixCommit ? [`The agent's fix: ${fixCommit}`] : []),
@@ -187,10 +197,11 @@ function threadFields({ threadId, recommendation, proposedReply, fixCommit }: Re
         label: value === recommendation ? `${CHOICE_LABELS[value]} (the agent recommends this)` : CHOICE_LABELS[value],
         ...(value === 'resolve' && proposal ? { description: cut(proposal, ASK_LIMITS.description) } : {}),
       })),
-      ...(preselect ? { defaultValue: recommendation } : {}),
       required: true,
     },
     { id: reviewThreadFieldId('note', threadId), type: 'text', label: `Note for thread ${index + 1}`, multiline: true },
+    { id: reviewThreadFieldId('reply', threadId), type: 'text', label: `Public reply to thread ${index + 1}`, multiline: true, advanced: true, defaultValue: proposedReply ?? '' },
+    { id: reviewThreadFieldId('actor', threadId), type: 'text', label: `Cockpit account for thread ${index + 1}`, advanced: true, defaultValue: '' },
     { id: reviewThreadFieldId('seen', threadId), type: 'text', label: `Latest comment seen in thread ${index + 1}`, required: true, advanced: true },
   ];
 }
@@ -215,7 +226,7 @@ export const reviewThreadsCardKind: CardKindDefinition<ReviewThreadsCardInput, R
   describeUi(input) {
     return {
       view: { id: 'review-threads', props: input },
-      fields: input.threads.flatMap((proposal, index) => threadFields(proposal, index, input.follows === undefined)),
+      fields: input.threads.flatMap(threadFields),
       tabLabel: 'Review threads',
       advancedLabel: 'What you saw',
       submitLabel: `Send ${plural(input.threads.length, 'choice')}`,
@@ -223,16 +234,15 @@ export const reviewThreadsCardKind: CardKindDefinition<ReviewThreadsCardInput, R
     };
   },
 
-  async execute({ actor, card, submit, services }) {
+  async execute({ actor, card, submit, services, canProceed }) {
     if (actor.kind !== 'operator') throw new CardSubmitRefusalError('denied_scope', 'Only an operator can submit review_threads cards.');
-    return decide(card, submit, services?.forge);
+    return decide(card, submit, services?.forge, canProceed ?? (() => false));
   },
 
-  /** The submit only reads, so an interrupted one runs again. */
   async reconcileSubmitting(card, ctx) {
     try {
       const submit = reviewThreadsSubmitSchema.parse(card.submittedValues);
-      return { state: 'submitted', result: await decide(card, submit, ctx?.services?.forge) };
+      return { state: 'submitted', result: await recover(card, submit, ctx?.services?.forge) };
     } catch (error) {
       return { state: 'open', note: `Your choices on "${card.title}" were not sent: ${error instanceof Error ? error.message : String(error)}` };
     }

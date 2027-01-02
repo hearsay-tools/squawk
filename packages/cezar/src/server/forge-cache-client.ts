@@ -165,6 +165,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   readonly prMergeState?: NonNullable<ForgeProjectClient['prMergeState']>;
   readonly prOverview?: NonNullable<ForgeProjectClient['prOverview']>;
   readonly prReviewThreads?: NonNullable<ForgeProjectClient['prReviewThreads']>;
+  readonly mutateReviewThread?: NonNullable<ForgeProjectClient['mutateReviewThread']>;
   readonly readyPR?: NonNullable<ForgeProjectClient['readyPR']>;
   readonly mergePR?: NonNullable<ForgeProjectClient['mergePR']>;
   readonly enqueuePR?: NonNullable<ForgeProjectClient['enqueuePR']>;
@@ -209,6 +210,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   private attachPassthroughMethods(raw: ForgeProjectClient, mutations: ForgeProjectClient): void {
     const target = this as {
       branchPushed?: ForgeProjectClient['branchPushed'];
+      mutateReviewThread?: ForgeProjectClient['mutateReviewThread'];
       readyPR?: ForgeProjectClient['readyPR'];
       mergePR?: ForgeProjectClient['mergePR'];
       enqueuePR?: ForgeProjectClient['enqueuePR'];
@@ -227,6 +229,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       prReviewThreads?: ForgeProjectClient['prReviewThreads'];
     };
     if (mutations.branchPushed) target.branchPushed = mutations.branchPushed;
+    if (mutations.mutateReviewThread) target.mutateReviewThread = mutations.mutateReviewThread;
     if (mutations.readyPR) target.readyPR = mutations.readyPR;
     if (mutations.mergePR) target.mergePR = mutations.mergePR;
     if (mutations.enqueuePR) target.enqueuePR = mutations.enqueuePR;
@@ -908,6 +911,17 @@ export function wrapWriteThroughLiveProjectForge(
       return coordinator.observeMerge(mergeKey(ctx, number), () => raw.prMergeState!(number, { refresh: true }), (result, current) => {
         if (current && result.available) writeMergeState(number, result.mergeState, ctx);
       });
+    };
+  }
+  if (raw.mutateReviewThread) {
+    wrapped.mutateReviewThread = async (number, input) => {
+      const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+      try {
+        return await raw.mutateReviewThread!(number, input);
+      } finally {
+        // A lost response can mean a successful mutation.
+        invalidateForgeCacheForMutation(coordinator, projectForge, repoRoot, { kind: 'mutateReviewThread', prNumber: number }, ctx);
+      }
     };
   }
   if (raw.readyPR) {

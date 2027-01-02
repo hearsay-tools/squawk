@@ -5,7 +5,7 @@ import { parse as parseYaml } from 'yaml';
 import type { ForgeProjectLogin, ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
-import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, repeatRefused, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
+import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, repeatRefused, runGh, runGithubRequest, withGithubDispatchCheck, type GithubCallLogin } from '../../core/github-request-gate.ts';
 import { projectOrigin, projectRemote, setProjectRemote, type GitRemoteAnswer } from './project-remote.ts';
 
 const DEFAULT_GITHUB_HOST = 'github.com';
@@ -15,7 +15,7 @@ export interface GithubAuthFingerprint {
   persistOnDisk: boolean;
 }
 
-export { githubCallLogin, HOST_LOGIN };
+export { githubCallLogin, HOST_LOGIN, withGithubDispatchCheck };
 
 /** One project as the driver calls GitHub for it. */
 export interface GithubProject {

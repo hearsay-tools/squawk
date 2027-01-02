@@ -379,6 +379,11 @@ export interface ForgeProjectClientOptional {
   /** The named review threads of the PR, read live: its state and head, and one entry for each id. Throws
    *  when the PR cannot be read; a thread that cannot be read says so in its own entry. */
   prReviewThreads?(number: number, threadIds: readonly string[]): Promise<PullRequestReviewThreads>;
+  /** A single operator-confirmed mutation. Check the submission claim again at dispatch. */
+  mutateReviewThread?(number: number, input: { threadId: string; canProceed: () => boolean } & (
+    | { action: 'reply'; body: string }
+    | { action: 'resolve' }
+  )): Promise<{ commentId?: string }>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
   mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
   /** Enqueue the PR into its base branch's merge queue with expected head verification. */

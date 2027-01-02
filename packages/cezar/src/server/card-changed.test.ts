@@ -52,7 +52,7 @@ const KINDS: Record<string, KindRow> = {
   question: { read: question(['East', 'West']), changed: question(['East', 'North']), values: { q_0: 'East' } },
   start_task: { read: { task: 'Fix the export' }, changed: { task: 'Fix the import' }, values: {} },
   merge_pr: { read: merge('Fixes the export.'), changed: merge('Fixes the import.'), values: {} },
-  review_threads: { read: threads('Fixed.'), changed: threads('Not a bug.'), values: { 'choice:T1': 'resolve', 'seen:T1': reviewThreadSeen(THREAD) } },
+  review_threads: { read: threads('Fixed.'), changed: threads('Not a bug.'), values: { 'choice:T1': 'return', 'seen:T1': reviewThreadSeen(THREAD) } },
 };
 const ROWS = Object.entries(KINDS);
 

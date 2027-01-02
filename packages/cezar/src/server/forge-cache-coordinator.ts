@@ -39,6 +39,7 @@ export type ForgeCacheMutation =
   | { readonly kind: 'branchPushed'; readonly prNumbers: readonly number[] }
   | { readonly kind: 'createPullRequest'; readonly prNumber?: number | undefined }
   | { readonly kind: 'mergePR'; readonly prNumber: number }
+  | { readonly kind: 'mutateReviewThread'; readonly prNumber: number }
   | { readonly kind: 'readyPR'; readonly prNumber: number }
   | { readonly kind: 'enqueuePR'; readonly prNumber: number }
   | { readonly kind: 'enableAutoMerge'; readonly prNumber: number };
