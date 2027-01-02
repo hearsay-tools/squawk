@@ -1,5 +1,5 @@
 import { ATTENTION_RANK, deriveAttention } from '@open-mercato/cezar-api-client/contract/attention'
-import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasAttentionCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 /**
@@ -40,5 +40,5 @@ export {
  */
 export function wantsAttention(run: RunSummary): boolean {
   if (ATTENTION_RANK[deriveAttention(run).bucket] <= ATTENTION_RANK.waiting) return true
-  return !run.archived && run.delegation?.role !== 'worker' && hasOpenCard(run)
+  return !run.archived && run.delegation?.role !== 'worker' && hasAttentionCard(run)
 }

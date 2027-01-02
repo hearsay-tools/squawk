@@ -106,6 +106,16 @@ export interface CardControllerHost {
   isLiveNativeSession?: ((runId: string) => boolean) | undefined;
 }
 
+function latestDecision(run: RunRecord, key: string | undefined): string | undefined {
+  return run.cards?.filter(card => card.key === key && card.phase === 'submitted').at(-1)?.id;
+}
+
+function cardAttentionDeadline(matched: SupervisorCard | undefined, requested: string | undefined): string | undefined {
+  if (!matched) return requested;
+  if (!matched.attentionAfter || !requested) return undefined;
+  return matched.attentionAfter < requested ? matched.attentionAfter : requested;
+}
+
 function runContextOf(run: RunRecord): CardRunContext {
   return {
     id: run.id,
@@ -302,7 +312,7 @@ export class CardController {
     initialRun: RunRecord,
     request: SquawkActionSetRequest,
   ): Promise<
-    | { ok: true; pr?: CardPullRequestIdentity | undefined }
+    | { ok: true; pr?: CardPullRequestIdentity | undefined; attentionAfter?: string | undefined }
     | { ok: false; answer: SquawkActionAnswer }
   > {
     const initial = this.validateSetRequest(initialRun, request);
@@ -313,17 +323,20 @@ export class CardController {
       if (refused) return { ok: false, answer: { ok: false, ...refused, open_cards: openCardsOf(initialRun) } };
     }
     const createCtx = this.createContext(initialRun);
+    let attentionAfter: string | undefined;
     if (initial.kindDef.checkCreate) {
-      const check = await initial.kindDef.checkCreate(initial.payload, createCtx);
+      const previous = initialRun.cards?.filter(card => card.kind === initial.kindDef.kind && card.key === initial.key && (card.phase === 'submitted' || card.phase === 'open'));
+      const check = await initial.kindDef.checkCreate(initial.payload, { ...createCtx, previous });
       if (!check.ok) {
         return { ok: false, answer: { ok: false, code: check.code, message: check.message, open_cards: openCardsOf(initialRun) } };
       }
+      attentionAfter = check.attentionAfter;
     }
     const pr = initial.kindDef.extractPr
       ? await initial.kindDef.extractPr(initial.payload, createCtx)
       : cardPullRequestFromRecord(initial.payload);
 
-    return { ok: true, pr };
+    return { ok: true, pr, attentionAfter };
   }
 
   private revalidateSetAfterPrepare(
@@ -360,10 +373,16 @@ export class CardController {
     const revalidated = this.revalidateSetAfterPrepare(initialRun.id, request, generation, signal);
     if (!revalidated.ok) return revalidated.answer;
     const { run, validated } = revalidated;
+    // A decision made during the forge read can leave a retry card or an instruction not to ask again.
+    if (validated.key && latestDecision(run, validated.key) !== latestDecision(initialRun, validated.key)) {
+      return { ok: false, code: 'invalid_request', message: 'The card was submitted during the check. Read the decision before setting another card.', open_cards: openCardsOf(run) };
+    }
     const { pr } = prepared;
     const { matched } = validated;
     const existingCards = run.cards ?? [];
     const baseCard = this.buildNextCard(run, request, { ...validated, pr });
+    // A repeat may shorten the delay, but never postpone a decision or hide a visible card.
+    baseCard.attentionAfter = cardAttentionDeadline(matched, prepared.attentionAfter);
     let nextCard = baseCard;
     let downgradedBlockingId: string | undefined;
     if (validated.blocking) {
@@ -631,6 +650,7 @@ export class CardController {
         resumed: barrier.barrierResolved && !isQuestionPending(latestRun),
       };
     }
+    if (cardKind(submittedCard.kind)?.agentOutcome?.(submittedCard) === null) return { submitted: true, card: submittedCard, resumed: false };
     if (submittedCard.notify === 'always' && runStatus === 'cancelled') {
       return { submitted: true, card: submittedCard, resumed: false, resumeRefusal: 'cancelled' };
     }
@@ -924,7 +944,7 @@ export class CardController {
       resolvedBy: resolverOf(actor),
       outcomeSummary: result.outcomeSummary,
       outcomeData: result.outcomeData,
-      deliveryPending: card.blocking ? undefined : deliveryIntentFor(card, run.status),
+      deliveryPending: card.blocking || result.skipDelivery ? undefined : deliveryIntentFor(card, run.status),
       pr: cardPullRequestFromRecord(card.effectiveTarget),
       followUp: (closed) => (followUp = followUpCard(closed, result)),
     }]);

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { cardOpenPhaseSchema, type SupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { runSummarySchema, toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
@@ -35,6 +35,17 @@ function rows(overrides: Partial<RunSummary>) {
 }
 
 describe('needsYouGroups', () => {
+  it('hides a pending review app alert, not other decisions, and shows it at the deadline', ({ onTestFinished }) => {
+    vi.useFakeTimers({ now: 0 })
+    onTestFinished(() => { vi.useRealTimers() })
+    const deferred = card('review_threads', { authority: 'operator', attentionAfter: late })
+    const status = RUN_STATUS.running
+    expect(rows({ status, openCards: [deferred] })).toEqual([])
+    expect(rows({ status, openCards: [deferred, manual] }).map(row => row.kind)).toEqual(['manual'])
+    vi.setSystemTime(new Date(late))
+    expect(rows({ status, openCards: [deferred] }).map(row => row.kind)).toEqual(['review_threads'])
+  })
+
   it('orders root tasks by the five sidebar tiers then oldest state first, ignoring pins', () => {
     const runs = [
       run('failure', { status: RUN_STATUS.failed }),

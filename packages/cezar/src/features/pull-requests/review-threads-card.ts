@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   CardSubmitRefusalError,
   type CardCreateCheck,
+  type CardCreateContext,
   type CardExecutionResult,
   type CardForgeServices,
   type CardKindDefinition,
@@ -29,6 +30,7 @@ import {
   type ReviewThreadsSubmit,
 } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 
+import { returnedThreads, reviewAttentionAfter, reviewAttentionCheck } from './review-thread-attention.ts';
 import { failed, readThreads, refusal, resolveThread, type Decision } from './review-thread-resolution.ts';
 
 type KnownThread = Exclude<ReviewThreadRead, { state: 'unread' }>;
@@ -40,19 +42,19 @@ function createProblem(thread: ReviewThreadRead): string | undefined {
   return thread.state === 'read' && thread.isResolved ? `${thread.threadId} is already resolved.` : undefined;
 }
 
-async function checkCreate(input: ReviewThreadsCardInput, services: CardForgeServices | undefined): Promise<CardCreateCheck> {
+async function checkCreate(input: ReviewThreadsCardInput, ctx: CardCreateContext): Promise<CardCreateCheck> {
   if (input.threads.some((thread) => thread.retryResolution !== undefined || thread.retryReason !== undefined)) {
     return refusal('invalid_request', 'Only Squawk can set review thread retry fields.');
   }
   if (input.follows !== undefined) return refusal('invalid_request', '`follows` is set by Squawk only.');
-  const read = await readThreads(services, input);
+  const read = await readThreads(ctx.services?.forge, input);
   if (!read.ok) return read;
   const { state, threads } = read.pull;
   if (state !== 'open') return refusal('invalid_request', `${pullRequestKey(input.pr)} is ${state}.`);
   const problems = threads.flatMap((thread) => createProblem(thread) ?? []);
   if (problems.length > 0) return refusal('invalid_request', problems.join(' '));
   const unread = threads.flatMap((thread) => (thread.state === 'unread' ? [`${thread.threadId}: ${thread.reason}`] : []));
-  return unread.length > 0 ? refusal('unavailable', `${read.forgeLabel} did not answer about ${unread.join(' ')}`) : { ok: true };
+  return unread.length > 0 ? refusal('unavailable', `${read.forgeLabel} did not answer about ${unread.join(' ')}`) : reviewAttentionCheck(input, read.pull, ctx.previous);
 }
 
 /** One thread of a submit, in the words of the view, which numbers the threads. */
@@ -167,12 +169,15 @@ async function recover(card: SupervisorCard, submit: ReviewThreadsSubmit, servic
 
 async function checkOpen(card: SupervisorCard, services: CardForgeServices): Promise<CardOpenCheck> {
   const input = reviewThreadsCardInputSchema.safeParse(card.payload);
-  const read = input.success ? await readThreads(services, input.data) : undefined;
-  if (!read?.ok) return { state: 'unknown' };
+  if (!input.success) return { state: 'unknown' };
+  const read = await readThreads(services, input.data);
+  if (!read.ok) return { state: 'unknown' };
   const { state, threads } = read.pull;
   if (state !== 'open') return { state: 'blocked', reason: `The pull request is ${state}.` };
   if (threads.every(isReviewThreadSettled)) return { state: 'blocked', reason: 'Every listed thread is resolved.' };
-  return { state: threads.some((thread) => thread.state === 'unread') ? 'unknown' : 'ok' };
+  if (threads.some(thread => thread.state === 'unread')) return { state: 'unknown' };
+  if (card.attentionAfter && !reviewAttentionAfter(input.data, read.pull)) return { state: 'ok', alert: true };
+  return { state: 'ok' };
 }
 
 const CHOICE_LABELS = { resolve: 'Resolve', return: 'Return to the agent', leave: 'Leave' } as const;
@@ -220,7 +225,8 @@ export const reviewThreadsCardKind: CardKindDefinition<ReviewThreadsCardInput, R
     return `review-threads:${createHash('sha256').update(pullRequestKey(pr)).digest('hex').slice(0, 16)}`;
   },
 
-  checkCreate: (input, ctx) => checkCreate(input, ctx.services?.forge),
+  checkCreate,
+  agentOutcome: returnedThreads,
   checkOpen: (card, ctx) => checkOpen(card, ctx.forge),
 
   describeUi(input) {

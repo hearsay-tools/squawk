@@ -7,7 +7,7 @@ import {
   type AttentionRung,
   type TaskState,
 } from './attention-constants.ts';
-import { hasBlockingOpenCard, hasOpenCard, type CardPresenceInput } from './cards.ts';
+import { hasBlockingOpenCard, hasAttentionCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
 import type { RunStatus } from './run-status.ts';
@@ -295,7 +295,7 @@ export function rungNeedsYou(rung: AttentionRung): boolean {
 /** Whether a run sits under "Needs you" and counts toward its dots. An archived run never does.
  *  Notifications (`wantsAttention`) and `hsq task wait --for attention` keep their wider rule. */
 export function needsYou(run: AttentionInput & { archived?: boolean }): boolean {
-  return run.archived !== true && (rungNeedsYou(deriveAttention(run).rung) || hasOpenCard(run));
+  return run.archived !== true && (rungNeedsYou(deriveAttention(run).rung) || hasAttentionCard(run));
 }
 
 /**

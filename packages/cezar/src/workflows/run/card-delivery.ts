@@ -4,6 +4,7 @@ import {
   type CardResumeRefusal,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
+import { cardKind } from '../../core/card-kind-registry.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { INBOX_LIMIT } from '../../core/uuid-from.ts';
 import { pullRequestKey } from '../../runs/pull-requests.ts';
@@ -92,14 +93,16 @@ export function deliverCardOutcome(
   if (card.phase !== 'submitted') {
     return { resumed: false };
   }
-  if (hasAcceptedCardContinuation(run, card)) {
+  const outcome = cardKind(card.kind)?.agentOutcome?.(card);
+  if (outcome === null || hasAcceptedCardContinuation(run, card)) {
     deps.clearDeliveryPending(runId, cardId);
     return { resumed: false };
   }
+  const message = outcome ? { ...card, ...outcome } : card;
   if (card.deliveryPending === 'continue' || (!LIVE_STATUSES.has(run.status) && card.notify === 'always')) {
-    return deliverContinueOutcome(deps, run, card, deferContinue);
+    return deliverContinueOutcome(deps, run, message, deferContinue);
   }
-  return deliverNoticeOutcome(deps, run, card);
+  return deliverNoticeOutcome(deps, run, message);
 }
 
 function isRunActiveForNotice(run: RunRecord, statuses: ReadonlySet<RunRecord['status']>): boolean {

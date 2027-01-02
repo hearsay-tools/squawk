@@ -1,5 +1,5 @@
 import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { openCardsOf, type SupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
+import { attentionCardsOf, type SupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { needsYouSince } from '@open-mercato/cezar-api-client/contract/project-signal'
 import { deriveAttention } from './attention'
 import { isOwnedWorker, needsYouTier } from './task-groups'
@@ -49,7 +49,7 @@ function dockOrder(row: NeedsYouRow): number {
 }
 
 function decisionRows(run: RunSummary): NeedsYouRow[] {
-  const cards = openCardsOf(run)
+  const cards = attentionCardsOf(run)
   const rows: NeedsYouRow[] = cards.map(card => ({
     id: card.id, kind: card.kind, required: card.blocking, title: card.title, card,
   }))

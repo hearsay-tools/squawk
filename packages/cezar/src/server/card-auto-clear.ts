@@ -1,5 +1,6 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
+  cardNeedsAttention,
   pruneClosedCards,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
@@ -15,6 +16,7 @@ import {
   commitAutoClearedCards,
   formatAutoClearCardNotice,
   noticeParentRunId,
+  laterTimestamp,
   type AutoClearMatch,
 } from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
@@ -219,6 +221,22 @@ export function applyBlockedClearToRun(
   }), manager);
 }
 
+/** Publish the alert transition to connected clients. Never apply an old read to a new decision. */
+function releaseAttention(store: RunStore, target: OpenCheckTarget): void {
+  const { runId, card } = target;
+  const run = store.getRun(runId);
+  if (!run || store.claims.writeRefusal(runId)) return;
+  const family = familyOf(run);
+  if (!store.claims.claimFamilies([family]).has(family)) return;
+  const fresh = store.getRun(runId);
+  if (!fresh?.cards || fresh.archived || fresh.pendingFinish?.prKey === target.prKey) return;
+  const current = fresh.cards.find(entry => entry.id === card.id);
+  if (current?.phase !== 'open' || !current.attentionAfter || cardWriting(current) !== cardWriting(card)) return;
+  const { attentionAfter: _after, ...visible } = current;
+  store.updateRun(runId, { cards: fresh.cards.map(entry => entry.id === card.id
+    ? { ...visible, touchedAt: laterTimestamp(visible.touchedAt) } : entry) });
+}
+
 /** Open cards on `runIds` whose kind re-checks them; never a `submitting` card or the Pending Finish PR. */
 function openCheckTargets(store: RunStore, runIds: readonly string[], sweep: CardSweep): OpenCheckTarget[] {
   const targets: OpenCheckTarget[] = [];
@@ -336,9 +354,14 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       }
       if (check.state !== 'blocked') {
         this.streaks.delete(streakKey(target));
+        if (target.card.attentionAfter && (check.state === 'unknown' || check.alert || cardNeedsAttention(target.card))) {
+          await this.deps.withStore(project, async (store, valid) => {
+            if (current() && valid()) releaseAttention(store, target);
+          });
+        }
         continue;
       }
-      if (this.countBlocked(project.id, target)) await this.clearBlocked(project, { ...target, reason: check.reason }, current);
+      if (target.card.attentionAfter || this.countBlocked(project.id, target)) await this.clearBlocked(project, { ...target, reason: check.reason }, current);
     }
   }
 

@@ -1,7 +1,7 @@
 import {
   CARD_CHANGED_CODE,
   cardFieldSchema,
-  isOpenCardPhase,
+  cardNeedsAttention,
   type CardField,
   type CardResumeRefusal,
   type CardUiDescriptor,
@@ -36,7 +36,7 @@ const SETTLED_CONTINUABLE_STATUSES: ReadonlySet<RunStatus> = new Set(['done', 'r
 export function groupOpenCards(cards: readonly SupervisorCard[] | undefined): GroupedSupervisorCards {
   const grouped: GroupedSupervisorCards = { blocking: [], operator: [], supervisor: [] }
   for (const card of cards ?? []) {
-    if (!isOpenCardPhase(card.phase)) continue
+    if (!cardNeedsAttention(card)) continue
     if (card.blocking) grouped.blocking.push(card)
     else if (card.authority === 'operator') grouped.operator.push(card)
     else grouped.supervisor.push(card)

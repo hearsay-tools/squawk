@@ -54,7 +54,7 @@ export type ReviewThreadChoice = z.infer<typeof reviewThreadChoiceSchema>;
 export const reviewThreadChangeSchema = z.enum(['new_comment', 'edited', 'comment_deleted', 'resolved', 'reopened', 'deleted']);
 export type ReviewThreadChange = z.infer<typeof reviewThreadChangeSchema>;
 
-/** One thread in the outcome that the agent gets. A `changed` thread carries no choice and no note. A
+/** One thread in the saved outcome. Only returned threads go to the agent. A `changed` thread carries no choice and no note. A
  *  thread that the person already saw as deleted is `deleted`. */
 export const reviewThreadOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({
@@ -63,6 +63,8 @@ export const reviewThreadOutcomeSchema = z.discriminatedUnion('outcome', [
     url: z.string().optional(),
     outcome: reviewThreadChoiceSchema,
     operatorNote: z.string().optional(),
+    /** Version the operator chose to leave open. */
+    seen: z.string().optional(),
     /** Old cards only, from before Squawk resolved the thread. */
     agentReply: z.string().optional(),
   }),

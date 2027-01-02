@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardNeedsAttention } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { useDecisionTarget, type Evidence } from './decision-target'
 import { useDecisionHistory } from './decision-history'
@@ -10,7 +10,7 @@ export function decisions(run: ApiRun, accepted: ReadonlySet<string>, pinned?: s
   const pending = new Set<string>()
   const settled = new Set(accepted)
   for (const card of run.cards ?? []) {
-    const open = isOpenCardPhase(card.phase)
+    const open = cardNeedsAttention(card)
     if (open && !accepted.has(card.id)) pending.add(card.id)
     else {
       settled.add(card.id)

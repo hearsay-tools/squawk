@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cardUiDescriptorSchema, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import { attentionCardsOf, hasCardArchiveBlocker, cardUiDescriptorSchema, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import {
   REVIEW_THREAD_LIMITS,
   reviewThreadSeen,
@@ -15,6 +15,7 @@ import {
   type PullRequestReviewThreads,
   type ReviewThreadRead,
 } from '@open-mercato/cezar-contract/review-threads';
+import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { CardForgeServices } from '../core/card-kind-registry.ts';
 import type { ForgeProjectClient } from '../core/forge-registry.ts';
@@ -489,6 +490,48 @@ describe('the review_threads card', () => {
   }
 
   describe('both ends', () => {
+    it.each([RUN_STATUS.running, RUN_STATUS.done, RUN_STATUS.cancelled])('%s: Resolve and Leave need neither a notice nor a continuation', async value => {
+      const { id } = await attach(payload(['A', 'B']));
+      status(value);
+      const answer = await submit(id, values({ A: 'resolve', B: 'leave' }));
+      expect(answer.resumed).toBe(false);
+      expect(answer.resumeRefusal).toBeUndefined();
+      expect(card(id).deliveryPending).toBeUndefined();
+      expect(inputs()).toEqual([]);
+      expect(continueRun).not.toHaveBeenCalled();
+    });
+
+    it('sends only returned threads to the agent, even after restart with an old pending notice', async () => {
+      const { id } = await attach();
+      status(RUN_STATUS.done);
+      await submit(id, values({ A: 'resolve', B: 'return', C: 'leave' }, { B: 'Change it.' }));
+      store.updateRun(run.id, { cards: [{ ...card(id), outcomeSummary: 'post agentReply', deliveryPending: 'continue' }] });
+      restart();
+      await controller.reconcileAll();
+      expect(continueRun).toHaveBeenCalledTimes(2);
+      for (const [, { text }] of continueRun.mock.calls) {
+        expect(text).toContain('Change it.');
+        expect(text).not.toMatch(/"threadId":"[AC]"|post agentReply/);
+      }
+      expect(outcomes(id).threads).toHaveLength(3);
+    });
+
+    it('respects Leave across restart until the thread changes', async () => {
+      const { id } = await attach(payload(['A']));
+      await submit(id, values({ A: 'leave' }));
+      restart();
+      expect(await set(payload(['A']))).toMatchObject({ ok: false, message: expect.stringContaining('left A open') });
+      threads.A = replied('A');
+      expect(await set(payload(['A']))).toMatchObject({ ok: true });
+    });
+
+    it('does not let a fresh proposal erase a resolution-only retry', async () => {
+      const { id } = await attach(payload(['A']));
+      mutate.mockRejectedValueOnce(new Error('timeout'));
+      await submit(id, { ...values({ A: 'resolve' }), 'reply:A': 'Fixed.' });
+      expect(await set(payload(['A']))).toMatchObject({ ok: false, message: expect.stringContaining('pending resolution retry') });
+    });
+
     it.each([RUN_STATUS.queued, RUN_STATUS.running, RUN_STATUS.waiting])('%s: the outcome is an input of the live task', async (value) => {
       const { answer } = await submitIn(value);
       expect(answer).toMatchObject({ submitted: true, resumed: false });
@@ -602,6 +645,69 @@ describe('the review_threads card', () => {
       coordinator.stop();
     }
   }
+
+  describe('a review app can close its own finding', () => {
+    const answeredAt = '2026-12-22T10:00:00.000Z';
+    const deadline = '2026-12-22T10:05:00.000Z';
+    const answered = { threadId: 'A', recommendation: 'resolve', answeredAt };
+    const waiting = payload([], { threads: [answered] });
+    const app = { ...comment('A-1'), author: 'app', authorIsBot: true };
+    const reply = comment('A-2');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(answeredAt) + 60_000 });
+      threads.A = thread('A', { comments: [app, reply], commentCount: 2 });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('counts elapsed time, keeps the original deadline on update and restart and never creates a barrier', async () => {
+      const first = await attach(waiting);
+      expect(first).toMatchObject({ attentionAfter: deadline, blocking: false });
+      expect(first.waitId).toBeUndefined();
+      const later = new Date(Date.now()).toISOString();
+      threads.A = thread('A', { comments: [app, { ...reply, createdAt: later }], commentCount: 2 });
+      const repeated = await attach(payload([], { threads: [{ ...answered, answeredAt: later }] }));
+      expect(repeated.attentionAfter).toBe(deadline);
+      restart();
+      const summary = toRunSummary(store.getRun(run.id)!);
+      expect(hasCardArchiveBlocker(summary)).toBe(true);
+      expect(attentionCardsOf(summary)).toEqual([]);
+      vi.setSystemTime(new Date(deadline));
+      expect(attentionCardsOf(summary)).toHaveLength(1);
+      await sweep(1);
+      expect(card(first.id).attentionAfter).toBeUndefined();
+      expect(inputs()).toEqual([]);
+      expect(mutate).not.toHaveBeenCalled();
+    });
+
+    it('clears a confirmed app resolution without ever alerting or waking the agent', async () => {
+      const { id } = await attach(waiting);
+      threads.A = thread('A', { isResolved: true });
+      await sweep(1);
+      expect(card(id).phase).toBe(PHASE.cleared);
+      expect(inputs()).toEqual([]);
+    });
+
+    it.each(['new objection', 'edited', 'unavailable', 'new head'])('alerts early on %s and does not hide the card again', async change => {
+      const { id } = await attach(waiting);
+      if (change === 'new objection') threads.A = thread('A', { comments: [app, reply, { ...app, id: 'later' }], commentCount: 3 });
+      if (change === 'edited') threads.A = thread('A', { comments: [{ ...app, editedAt: new Date().toISOString() }, reply], commentCount: 2 });
+      if (change === 'unavailable') prReviewThreads.mockRejectedValueOnce(new Error('offline'));
+      if (change === 'new head') pull.headSha = 'b'.repeat(40);
+      await sweep(1);
+      expect(card(id).attentionAfter).toBeUndefined();
+      threads.A = thread('A', { comments: [app, reply], commentCount: 2 });
+      pull.headSha = SHA;
+      expect((await attach(waiting)).attentionAfter).toBeUndefined();
+    });
+
+    it.each(['human', 'mixed', 'draft', 'return', 'expired'])('never delays a %s decision', async kind => {
+      if (kind === 'human') threads.A = replied('A');
+      if (kind === 'expired') vi.setSystemTime(new Date(deadline));
+      const proposals = kind === 'mixed' ? [answered, proposal('B')] : [{ ...answered,
+        ...(kind === 'draft' ? { proposedReply: 'Not sent' } : {}), ...(kind === 'return' ? { recommendation: 'return' } : {}) }];
+      expect((await attach(payload([], { threads: proposals }))).attentionAfter).toBeUndefined();
+    });
+  });
 
   describe('the sweep', () => {
     it.each<[string, () => void, number, SupervisorCard['phase'], string | undefined]>([
