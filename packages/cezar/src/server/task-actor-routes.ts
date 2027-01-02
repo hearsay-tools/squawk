@@ -23,6 +23,7 @@ import { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wai
 import { capabilitiesSealed, registeredCapabilities } from '../core/capability-registry.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
+import type { Caller } from '../core/session-credentials.ts';
 import type {
   CoreSessionController,
   SessionProject,
@@ -92,6 +93,20 @@ function taskActorErrorResponse(c: Context<TaskActorRouteEnv>, error: unknown) {
   }
   const failure = delegationFailure(error);
   return c.json(failure.body, failure.status);
+}
+
+async function answerConversation<Request, Answer extends object>(
+  c: Context<TaskActorRouteEnv>,
+  address: string,
+  request: Request,
+  read: (project: SessionProject, caller: Caller, id: string, request: Request, signal: AbortSignal) => Promise<Answer>,
+) {
+  const project = c.get('sessionProject');
+  try {
+    return c.json(await read(project, c.get('caller'), addressedRunId(project, address), request, c.req.raw.signal));
+  } catch (error) {
+    return taskActorErrorResponse(c, error);
+  }
 }
 
 function createTaskActorReadRoutes(briefForge: ProjectForgeResolver) {
@@ -179,22 +194,10 @@ function createTaskActorReadRoutes(briefForge: ProjectForgeResolver) {
         return taskActorErrorResponse(c, error);
       }
     })
-    .get('/runs/:id/conversation', queryZodValidator(taskHistoryReadQuerySchema), async (c) => {
-      const project = c.get('sessionProject');
-      try {
-        return c.json(await readTaskActorConversation(project, c.get('caller'), addressedRunId(project, c.req.param('id')), c.req.valid('query'), c.req.raw.signal));
-      } catch (error) {
-        return taskActorErrorResponse(c, error);
-      }
-    })
-    .get('/runs/:id/conversation/search', queryZodValidator(taskHistorySearchQuerySchema), async (c) => {
-      const project = c.get('sessionProject');
-      try {
-        return c.json(await searchTaskActorConversation(project, c.get('caller'), addressedRunId(project, c.req.param('id')), c.req.valid('query'), c.req.raw.signal));
-      } catch (error) {
-        return taskActorErrorResponse(c, error);
-      }
-    })
+    .get('/runs/:id/conversation', queryZodValidator(taskHistoryReadQuerySchema), c =>
+      answerConversation(c, c.req.param('id'), c.req.valid('query'), readTaskActorConversation))
+    .get('/runs/:id/conversation/search', queryZodValidator(taskHistorySearchQuerySchema), c =>
+      answerConversation(c, c.req.param('id'), c.req.valid('query'), searchTaskActorConversation))
     .get('/runs/:id/diff', async (c) => {
       try {
         return c.text(await getTaskActorDiff(c.get('sessionProject'), c.get('caller'), c.req.param('id')));

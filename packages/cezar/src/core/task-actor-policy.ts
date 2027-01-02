@@ -235,15 +235,10 @@ export function authorizeTaskBrief(
 /** Another task's conversation (`GET /runs/:id/conversation`, `/conversation/search`): a target the
  *  actor may `inspect`, checked at every read. A task reads its own through its live session, so
  *  this route refuses it. */
-export function authorizeTaskConversation(
-  caller: Caller,
-  actorRun: RunRecord | undefined,
-  target: { id: string; run: RunRecord | undefined },
-  projectId: string,
-  getRun: Lookup,
-): asserts actorRun is RunRecord {
+export function authorizeTaskConversation(...request: Parameters<typeof authorizeTaskBrief>): void {
+  const [caller, , target] = request;
   if (target.id === caller.runId) denyTaskScope();
-  authorizeTaskBrief(caller, actorRun, target, projectId, getRun);
+  authorizeTaskBrief(...request);
 }
 
 /** Direct-supervisor answer to a supervised task's open `pendingAsk` (`POST /runs/:id/messages` with `askSeq`). */
