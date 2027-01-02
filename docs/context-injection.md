@@ -21,6 +21,9 @@ context. Native compaction inside a session does not add it again.
 
 ## The task brief
 
+The brief holds selected messages only. An agent finds the others with
+[`squawk_history_search` and `squawk_history_read`](workers.md#search-and-read-a-conversation).
+
 A fresh session on a task that did work before opens with a `brief` block: how the task stood when
 this session started (hearsay-tools/squawk#5701). It has the goal and the current step, the latest
 operator message before this session, the agent's last report, the facts that Squawk knows (pull requests, workers, open

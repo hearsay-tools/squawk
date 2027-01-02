@@ -1,5 +1,11 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { z } from 'zod';
+import {
+  addressedHistoryReadRequestSchema,
+  addressedHistorySearchRequestSchema,
+  taskHistoryPageSchema,
+  taskHistorySearchResultSchema,
+} from '@open-mercato/cezar-contract/task-history';
 import { invokeRemoteTool } from '../ci-wait/client.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
 import { SESSION_TASK_AGENT_TOOL_ORDER, type AgentToolDefinition, type AgentToolResult, type JsonObject } from '../ci-wait/tool-registry.ts';
@@ -11,9 +17,11 @@ import {
   type Cockpit,
   type FetchFn,
 } from './http.ts';
+import { HISTORY_READ_HELP, HISTORY_READ_PROPS, HISTORY_SEARCH_HELP, HISTORY_SEARCH_PROPS, historyInputSchema } from './history-tools.ts';
 import {
   archiveTask,
   finishTask,
+  getTaskConversation,
   getTaskStatus,
   listAllProjectsTasks,
   listProjects,
@@ -54,7 +62,6 @@ import {
   sessionTaskDiffInputSchema,
   sessionTaskIdInputSchema,
   sessionTaskListInputSchema,
-  sessionTaskLogInputSchema,
   sessionTaskRemoveInputSchema,
   sessionTaskResultInputSchema,
   sessionTaskSendInputSchema,
@@ -645,18 +652,22 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
       run: (cockpit, args, signal) => getTaskStatus(cockpit, { id: args.id, full: args.full, includeBrief: args.includeBrief, signal }),
     }, options),
     buildSessionTaskTool({
-      name: 'task_log',
-      label: 'Task log',
-      description: 'Read a bounded snapshot of recent transcript events from a supervised task.',
-      trigger: 'load when reading recent transcript events from a supervised worker.',
-      inputSchema: {
-        type: 'object',
-        required: ['id'],
-        additionalProperties: false,
-        properties: { ...SHARED_LOG_PROPS },
-      },
-      schema: sessionTaskLogInputSchema,
-      run: runLog,
+      name: 'task_history_search',
+      label: 'Search task history',
+      description: `Find text in the whole conversation of a task you supervise. ${HISTORY_SEARCH_HELP}`,
+      trigger: 'load when looking for what was said or done earlier in the conversation of a supervised worker.',
+      inputSchema: historyInputSchema(HISTORY_SEARCH_PROPS, ['query'], TASK_ID_PROP),
+      schema: addressedHistorySearchRequestSchema,
+      run: (cockpit, { id, ...input }, signal) => getTaskConversation(cockpit, id, '/conversation/search', input, taskHistorySearchResultSchema, signal),
+    }, options),
+    buildSessionTaskTool({
+      name: 'task_history_read',
+      label: 'Read task history',
+      description: `Read the conversation of a task you supervise. ${HISTORY_READ_HELP}`,
+      trigger: 'load when reading the conversation or the recent work of a supervised worker.',
+      inputSchema: historyInputSchema(HISTORY_READ_PROPS, [], TASK_ID_PROP),
+      schema: addressedHistoryReadRequestSchema,
+      run: (cockpit, { id, ...input }, signal) => getTaskConversation(cockpit, id, '/conversation', input, taskHistoryPageSchema, signal),
     }, options),
     buildSessionTaskTool({
       name: 'task_diff',

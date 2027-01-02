@@ -28,7 +28,7 @@ const tools = squawkToolDefinitions(FULL_SESSION_ENV);
 
 it('keeps every fully qualified Squawk tool name within the native 64-character limit', () => {
   expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
-    'squawk_wait', 'task_start', 'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list',
+    'squawk_wait', 'task_start', 'task_wait', 'task_status', 'task_history_search', 'task_history_read', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list',
   ]));
   const qualified = tools.map(tool => `mcp_${ANTIGRAVITY_MCP_NAME}_${tool.name}`);
   expect(Math.max(...qualified.map(name => name.length))).toBeLessThanOrEqual(64);

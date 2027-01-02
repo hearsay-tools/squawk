@@ -449,6 +449,8 @@ export const surface = {
       'GET /runs/:id/result',
       'GET /runs/:id/summary',
       'GET /runs/:id/brief',
+      'GET /runs/:id/conversation',
+      'GET /runs/:id/conversation/search',
       'GET /runs/:id/diff',
       'GET /runs/:id/changes',
     ],

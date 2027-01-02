@@ -427,7 +427,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Unrelated and absent targets uniformly answer 403 denied_scope across all read endpoints.
     for (const target of [unrelated.id, randomUUID()]) {
-      for (const suffix of ['', '/history', '/history-context', '/result', '/summary', '/diff', '/changes']) {
+      for (const suffix of ['', '/history', '/history-context', '/result', '/summary', '/diff', '/changes', '/conversation', '/conversation/search?query=a']) {
         const res = await harness.request('GET', `/api/v1/runs/${target}${suffix}`);
         expect(res.status, `GET /runs/${target}${suffix}`).toBe(403);
         expect(await res.json()).toMatchObject({ code: 'denied_scope' });
@@ -456,6 +456,10 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const selfHistory = await harness.request('GET', `/api/v1/runs/${harness.parent.id}/history`);
     expect(selfHistory.status).toBe(403);
     expect(await selfHistory.json()).toMatchObject({ code: 'denied_scope' });
+    for (const suffix of ['/conversation', '/conversation/search?query=a']) {
+      expect((await harness.request('GET', `/api/v1/runs/${child.id}${suffix}`)).status).toBe(200);
+      expect((await harness.request('GET', `/api/v1/runs/${harness.parent.id}${suffix}`)).status).toBe(403);
+    }
     const context = await harness.request('GET', `/api/v1/runs/${child.id}/history-context`);
     expect(context.status).toBe(200);
     expect(await context.text()).not.toContain('PRIVATE');
@@ -646,6 +650,13 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       model: 'sonnet',
       effort: 'low',
     }, true);
+    // hearsay-tools/squawk#6369: the worker's transcript keeps the instruction, as it does for a live steer.
+    expect(harness.store.eventLog.readEvents(child.id).filter(event => event.type === 'agent-input').at(-1))
+      // oxlint-disable-next-line cez/test-enum-literal -- who sent an agent input, not a wait or run value
+      .toMatchObject({ input: { source: 'agent', parentRunId: harness.parent.id, text: 'do round 2' } });
+    continueSpy.mockReturnValueOnce({ ok: false, error: 'refused' });
+    expect((await harness.request('POST', `/api/v1/runs/${child.id}/continue`, { body: { text: 'refused text' } })).status).toBe(409);
+    expect(JSON.stringify(harness.store.eventLog.readEvents(child.id))).not.toContain('refused text');
 
     // Default-account continue validates explicit models against a fresh nonempty host catalog before mutation; named accounts bypass it.
     const catalogHarness = await createSessionHarness({
@@ -1383,7 +1394,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     });
   });
 
-  it('enforces exact 22-route bidirectional parity between TASK_ACTOR_ALLOWED_ROUTES, createTaskActorRoutes, and createRunsRoutes', () => {
+  it('enforces exact 24-route bidirectional parity between TASK_ACTOR_ALLOWED_ROUTES, createTaskActorRoutes, and createRunsRoutes', () => {
     const taskRouter = createTaskActorRoutes({
       home: harness.home,
       modelCatalog: emptyDiscovery.modelCatalog,
@@ -1393,12 +1404,12 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     // 1. No ALL or wildcard (*) routes on the task-actor router.
     expect(taskRouter.routes.some(route => route.method === 'ALL' || route.path.includes('*'))).toBe(false);
 
-    // 2. Deduplicated normalized (method, path) set of mounted routes equals TASK_ACTOR_ALLOWED_ROUTES (22 entries, no duplicates).
+    // 2. Deduplicated normalized (method, path) set of mounted routes equals TASK_ACTOR_ALLOWED_ROUTES (24 entries, no duplicates).
     const normalizePath = (path: string) => (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path);
     const allowlistKeys = TASK_ACTOR_ALLOWED_ROUTES.map(route => `${route.method} ${normalizePath(route.path)}`);
     const allowlistSet = new Set(allowlistKeys);
-    expect(TASK_ACTOR_ALLOWED_ROUTES).toHaveLength(22);
-    expect(allowlistSet.size).toBe(22);
+    expect(TASK_ACTOR_ALLOWED_ROUTES).toHaveLength(24);
+    expect(allowlistSet.size).toBe(24);
 
     const mountedSet = new Set(taskRouter.routes.map(route => `${route.method} ${normalizePath(route.path)}`));
     expect([...mountedSet].sort()).toEqual([...allowlistSet].sort());
@@ -1437,6 +1448,8 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       'POST /runs/cancel-wait',
       'POST /discover',
       'POST /runs/:id/result/acknowledge',
+      'GET /runs/:id/conversation',
+      'GET /runs/:id/conversation/search',
     ]) {
       expect(operatorSet.has(taskOnly), `operator router must omit ${taskOnly}`).toBe(false);
       expect(mountedSet.has(taskOnly), `task-actor router must mount ${taskOnly}`).toBe(true);

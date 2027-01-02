@@ -31,6 +31,7 @@ import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attach
 import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-core.ts';
 import { readOwnedDiff, readOwnedHead } from '../workspaces/workspace.ts';
 import { workspaceChangeReport } from '../workspaces/workspace-state.ts';
+import { topLevelAssistantText } from './assistant-text.ts';
 import { workerObservation } from './delegation-state.ts';
 import type { RunAccess, RunEventLog, TaskExecutions, TaskResults } from './ports.ts';
 import type { RunEvent, RunRecord } from './store.ts';
@@ -104,20 +105,6 @@ export function taskExecutionOutcome(status: RunRecord['status']): TaskExecution
 export function nonWorkerObservation(run: RunRecord, isActive: boolean): { settled: boolean; partial: boolean } {
   const settled = SETTLED_STATUSES.has(run.status) && !isActive;
   return { settled, partial: !settled || run.status === 'failed' || run.status === 'cancelled' };
-}
-
-/**
- * The text of a top-level assistant message event, v1 `text` or v2 `item.completed`; the newest
- * one is what result collection reports and what a park notice quotes (hearsay-tools/cezarion#1327).
- */
-export function topLevelAssistantText(event: RunEvent): string | undefined {
-  const item = event.item as { kind?: string; role?: string; text?: string; parentItemId?: string } | undefined;
-  const text = event.type === 'text' && !event.parentItemId
-    ? event.text
-    : event.type === 'item.completed' && item?.kind === 'message' && item.role === 'assistant' && item.parentItemId === undefined
-      ? item.text
-      : undefined;
-  return typeof text === 'string' ? text : undefined;
 }
 
 /** Result and summary reads need image URLs, assistant text and every sequence number

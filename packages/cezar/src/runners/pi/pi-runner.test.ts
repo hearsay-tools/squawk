@@ -1138,7 +1138,7 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
     const withCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: credEnv });
     expect(withCreds[withCreds.indexOf('--tools') + 1]!.split(',')).toEqual(['read', ...squawkToolNames(credEnv)]);
     expect(withCreds[withCreds.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining([
-      'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result',
+      'task_wait', 'task_status', 'task_history_search', 'task_history_read', 'task_diff', 'task_result',
       'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start',
     ]));
     const withoutCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { HSQ_AUTOMATIONS: '0' } });

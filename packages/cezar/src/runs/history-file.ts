@@ -28,7 +28,7 @@ import {
   type BigIntStats,
   type Stats,
 } from 'node:fs';
-import { open, readFile, stat, type FileHandle } from 'node:fs/promises';
+import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -454,6 +454,16 @@ export function removeHistory(dataDir: string, id: string): void {
     }
   } catch (error) {
     if (!isNotFound(error)) throw error;
+  }
+}
+
+/** True when Squawk set aside a saved archive that it could not decode, or that the live transcript does not continue. */
+export async function hasSetAsideHistory(dataDir: string, id: string): Promise<boolean> {
+  const archive = `${id}.ndjson.br`;
+  try {
+    return (await readdir(join(runDataDir(dataDir, id), 'runs'))).some(name => name.startsWith(`${archive}.orphaned`) || name.startsWith(`${archive}.corrupt`));
+  } catch {
+    return false;
   }
 }
 

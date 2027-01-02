@@ -122,6 +122,10 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     `task_result`, `task_send`, `task_stop`, `task_remove`, `task_list`, plus `task_start`
     registered only by `src/features/workers/`), omitting `project`, `project_list`, `task_finish`,
     and `task_archive`. Sessions without a task credential advertise no `task_*` tool.
+    *Amended 2027-01-02 (hearsay-tools/squawk#6369):* in sessions, `task_history_search` and
+    `task_history_read` replace `task_log`, over the task-actor routes `GET /runs/:id/conversation`
+    and `/conversation/search`. Every session, with or without a credential, also gets
+    `squawk_history_search` and `squawk_history_read` for its own task. Outside MCP keeps `task_log`.
   - `task_start`, `task_wait`, `task_result`, and `task_remove` share contract output shapes across
     both surfaces (outside MCP adds top-level `project`). Input schemas remain surface-specific
     (`src/task-cli/task-tools-schemas.ts`): session `task_start` accepts `workspace: 'owned' |
