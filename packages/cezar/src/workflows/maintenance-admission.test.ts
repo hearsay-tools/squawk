@@ -33,6 +33,9 @@ it('separates pre-close work from durable arrivals and leaves cancelled entries 
   const cancelled = start();
   const next = start();
   expect(saved(next.id)).toMatchObject({ status: RUN_STATUS.queued, task: 'hello', workflowDef: f.SINGLE_STEP });
+  const admitted = f.store.maintenance.admissionOrder(next.id);
+  expect(admitted).toMatchObject({ boundary: gate.token, priorLive: false });
+  expect(f.store.maintenance.records().find(row => row.id === next.id)?.admission).toEqual(admitted);
   await f.semaphore.release();
   expect(blockers().map(b => b.id)).toEqual([older.id]);
   expect(f.manager.cancel(cancelled.id)).toBe(true);
@@ -54,12 +57,38 @@ it('forces human Continue through its durable queue checkpoint without convertin
   sessions[0]!.end();
   await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
   const gate = close();
+  const before = f.store.maintenance.admissionOrder(run.id)!;
+  const commits: Array<ReturnType<typeof f.store.maintenance.admissionOrder>> = [];
+  const commitIndex = f.store.persistence.commitIndex.bind(f.store.persistence);
+  vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation((input, source, write) => {
+    commitIndex(input, source, write);
+    commits.push(f.store.maintenance.admissionOrder(run.id));
+  });
   expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
+  expect(commits[0]).toMatchObject({ boundary: gate.token, priorLive: false });
   expect(saved(run.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: { text: 'keep me', origin: 'human' } });
+  const after = f.store.maintenance.admissionOrder(run.id)!;
+  expect(after.acceptance).not.toBe(before.acceptance);
+  expect(after.sequence).toBeGreaterThan(before.sequence);
+  expect(after.boundary).toBe(gate.token);
+  expect(f.store.maintenance.records().find(row => row.id === run.id)?.admission).toEqual(after);
   expect(blockers()).toEqual([]);
   reopenMaintenance(testHome(), gate);
   await waitForProduct(f.manager, f.store, () => sessions.length === 2);
   sessions[1]!.end();
+});
+
+it('rejects a stale admission retry after a newer same-run generation commits', () => {
+  const gate = close();
+  const run = start();
+  const first = f.store.maintenance.admissionOrder(run.id)!;
+  const stale = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'stale-retry', boundary: gate.token, priorLive: false });
+  const newer = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'new-generation', boundary: gate.token, priorLive: false });
+  f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: newer });
+  expect(f.store.maintenance.admissionOrder(run.id)?.acceptance).toBe('new-generation');
+  expect(() => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: stale })).toThrow(/superseded/);
+  expect(f.store.maintenance.admissionOrder(run.id)?.sequence).toBeGreaterThan(first.sequence);
+  reopenMaintenance(testHome(), gate);
 });
 
 it('returns the typed maintenance refusal when Continue confirmation fails after its arrival starts', async () => {
@@ -207,6 +236,8 @@ it('releases the failed creation ticket when cancellation is durable and nothing
   const failure = vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation(() => { throw new Error('disk full'); });
   expect(start).toThrow(/disk full/);
   const id = f.store.queries.listRuns()[0]!.id;
+  expect(saved(id)).toBeUndefined();
+  expect(f.store.maintenance.admissionOrder(id)).toBeUndefined();
   failure.mockRestore();
   expect(f.manager.cancel(id)).toBe(true);
   await f.semaphore.release();

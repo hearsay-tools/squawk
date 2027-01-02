@@ -35,6 +35,12 @@ function requireState<T>(read: () => T): T {
 }
 
 type Target = { home: Home; store: object };
+type AdmissionOrder = { acceptance: string; sequence: number; boundary?: string; priorLive: boolean };
+type AdmissionCommit = { id: string; acceptance: string; expectedAcceptance?: string; boundary?: string; priorLive: boolean };
+type AdmissionReader = { maintenance?: {
+  admissionOrder(id: string): AdmissionOrder | undefined;
+  bindAdmission?(admission: Omit<AdmissionCommit, 'expectedAcceptance'>): AdmissionCommit;
+} };
 const roots = (home: Home) => [...packageRoots(home), home.state];
 
 /** B calls this on the target, before counting. The opaque attempt must survive until verified
@@ -100,28 +106,40 @@ export function beginArrival({ home, store }: Target) {
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
   }));
   const acceptance = randomUUID();
+  const bound = new Map<string, AdmissionCommit>();
   let released = false;
   let pending = false;
   return {
     closed: !!attempt,
-    checkpoint(id: string, commit: () => void) {
+    bind(id: string, priorLive = false) {
+      const current = bound.get(id);
+      if (current) return current;
+      const admission = { id, acceptance, boundary: attempt?.token, priorLive };
+      const saved = requireState(() => (store as AdmissionReader).maintenance?.bindAdmission?.(admission));
+      const result = saved ?? { ...admission, expectedAcceptance: requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id)?.acceptance) };
+      bound.set(id, result);
+      return result;
+    },
+    checkpoint(id: string, commit: (admission: AdmissionCommit) => void, priorLive = false) {
       pending = true;
+      const admission = this.bind(id, priorLive);
       checkpointArrival(store, id, () => {
-        commit();
+        commit(admission);
         pending = false;
+        this.accepted(id, priorLive);
         this.release();
       });
     },
     accepted(id: string, priorLive = false) {
       transaction([home.state], ([gate]) => {
-        // Retry of this checkpoint retains its sequence. A later admission of the same
-        // run is a new queue entry, even when it shares the same maintenance attempt.
+        // Keep the gate-side witness for target reconciliation. The run order itself commits
+        // atomically in runs.db with the exact row.
         gate!.db.prepare('DELETE FROM queue_order WHERE id=? AND acceptance<>?').run(id, acceptance);
         gate!.db.prepare('INSERT OR IGNORE INTO queue_order(id,acceptance) VALUES(?,?)').run(id, acceptance);
         if (!attempt || !gate!.attempt) return;
         verify(gate!, attempt);
         gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND boundary<>?').run(id, attempt.token);
-        gate!.db.prepare('INSERT OR IGNORE INTO arrivals(id,prior,boundary) VALUES(?,?,?)')
+        gate!.db.prepare('INSERT INTO arrivals(id,prior,boundary) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET prior=excluded.prior,boundary=excluded.boundary')
           .run(id, priorLive ? 'live' : null, attempt.token);
       });
     },
@@ -133,7 +151,7 @@ export function beginArrival({ home, store }: Target) {
   };
 }
 
-type Inventory = { complete: boolean; stores: readonly { maintenance: { records(): { id: string; project: string; revision: number; live: boolean }[] } }[] };
+type Inventory = { complete: boolean; stores: readonly { maintenance: { records(): { id: string; project: string; revision: number; live: boolean; admission?: AdmissionOrder }[] } }[] };
 
 /** Target only. Supply every project, including detached and cold projects, or complete=false.
  * Recheck immediately before intent. Never reinterpret an exception as an empty cohort. */
@@ -147,9 +165,17 @@ export function readBlockers(home: Home, owner: MaintenanceAttempt, inventory: I
   const blockers = rows.filter(row => {
     if (seen.has(row.id)) throw new Error('Ambiguous maintenance identity');
     seen.add(row.id);
-    const prior = arrivals.get(row.id);
+    const witness = arrivals.get(row.id);
     arrivals.delete(row.id);
-    return row.live && prior !== false;
+    const admission = row.admission;
+    if (admission?.boundary === expected.token) {
+      if (witness && (witness.prior !== admission.priorLive || witness.acceptance !== admission.acceptance)) {
+        throw new Error('Maintenance arrival identity changed');
+      }
+      return row.live && admission.priorLive;
+    }
+    if (witness?.prior === false) throw new Error('Missing maintenance arrival identity');
+    return row.live && witness?.prior !== false;
   });
   if (arrivals.size) throw new Error('Missing maintenance arrival');
   return blockers.sort((a, b) => a.id.localeCompare(b.id));
@@ -158,7 +184,7 @@ export function readBlockers(home: Home, owner: MaintenanceAttempt, inventory: I
 // Never hold a gate transaction across a project scan. An arrival that starts and finishes
 // between reads changes the revision; an unfinished one still owns a crossing.
 function inventoryFence(home: Home, expected: MaintenanceAttempt): number;
-function inventoryFence(home: Home, expected: MaintenanceAttempt, revision: number): Map<string, boolean>;
+function inventoryFence(home: Home, expected: MaintenanceAttempt, revision: number): Map<string, { prior: boolean; acceptance: string | undefined }>;
 function inventoryFence(home: Home, expected: MaintenanceAttempt, revision?: number) {
   return transaction(roots(home), gates => {
     for (const gate of gates) {
@@ -168,10 +194,11 @@ function inventoryFence(home: Home, expected: MaintenanceAttempt, revision?: num
     const gate = gates.at(-1)!;
     if (revision === undefined) return gate.revision;
     if (revision !== gate.revision) throw new Error('Maintenance inventory changed');
-    const arrivals = new Map<string, boolean>();
+    const arrivals = new Map<string, { prior: boolean; acceptance: string | undefined }>();
     for (const { id, prior } of gate.db.prepare(`SELECT * FROM ${gate.schema}.arrivals WHERE boundary=?`).all(expected.token)) {
       if (typeof id !== 'string' || (prior !== null && prior !== 'live')) throw new Error('Invalid maintenance arrival');
-      arrivals.set(id, prior === 'live');
+      const order = gate.db.prepare(`SELECT acceptance FROM ${gate.schema}.queue_order WHERE id=?`).get(id)?.acceptance;
+      arrivals.set(id, { prior: prior === 'live', acceptance: typeof order === 'string' ? order : undefined });
     }
     return arrivals;
   });
@@ -187,12 +214,20 @@ export function recoveryOrder(store: object) {
     const witness = lstatSync(join(home.state, '.maintenance-initialized'), { throwIfNoEntry: false });
     if (!directory && !witness) return;
     if (!directory || !witness) throw new Error('Missing maintenance database or witness');
+    const maintenance = (store as AdmissionReader).maintenance;
+    if (maintenance?.admissionOrder) return;
     transaction([home.state], ([gate]) => {
       for (const { id } of gate!.db.prepare('SELECT id FROM queue_order ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
   });
-  return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) =>
-    (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.createdAt.localeCompare(b.createdAt);
+  const admission = (id: string) => (store as AdmissionReader).maintenance?.admissionOrder(id);
+  return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) => {
+    const left = admission(a.id);
+    const right = admission(b.id);
+    if (left && !right) return 1;
+    if (!left && right) return -1;
+    return (left?.sequence ?? order.get(a.id) ?? 0) - (right?.sequence ?? order.get(b.id) ?? 0) || a.createdAt.localeCompare(b.createdAt);
+  };
 }
 
 // A throwing save leaves the normal row dirty. Neither a request replay nor the pump

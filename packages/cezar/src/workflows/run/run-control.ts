@@ -93,6 +93,7 @@ export class RunControl {
     try {
       const effectiveInput = atTaskHead.acceptInput(this.context.repoRoot, input, this.context.home);
       const run = this.context.store.createRun(atTaskHead.acceptedRunFields(input, workflow, effectiveInput, clientRequest, this.context.repoRoot));
+      arrival.bind(run.id);
       // The row exists from here on. A later write that throws still queues the job, so the caller
       // that sees the throw finds a run that starts now, not one only a restart would start (#1465).
       try {
@@ -126,9 +127,8 @@ export class RunControl {
         if (!input.title?.trim()) void this.peers.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
       } finally {
         try {
-          arrival.checkpoint(run.id, () => {
-            this.context.store.persistence.commitIndex(new Map());
-            arrival.accepted(run.id);
+          arrival.checkpoint(run.id, admission => {
+            this.context.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission });
           });
         } finally {
           this.peers.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));

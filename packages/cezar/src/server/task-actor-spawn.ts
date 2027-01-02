@@ -224,6 +224,7 @@ async function commitSupervisedRun(args: {
       throw error;
     }
     try {
+      arrival.bind(workspace.ownerRunId);
       const worker = project.store.createOwnedRun(
         {
           title: body.task.slice(0, 200),
@@ -263,7 +264,9 @@ async function commitSupervisedRun(args: {
         },
       );
       accepted = true;
-      arrival.accepted(worker.id);
+      arrival.checkpoint(worker.id, admission => {
+        project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
+      });
       project.manager.enqueueOwnedRun(worker.id);
       return worker;
     } finally { arrival.release(); }

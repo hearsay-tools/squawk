@@ -407,6 +407,8 @@ export class RunStore {
   readonly maintenance = {
     begin: () => beginRegisteredArrival(this),
     confirm: (id: string) => confirmArrival(this, id),
+    admissionOrder: (id: string) => this.persistence.admissionOrder(id),
+    bindAdmission: (admission: import('./run-persistence.ts').RunAdmissionCommit) => this.persistence.bindAdmission(admission),
     records: () => {
       if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
         throw new Error('Unknown or uncommitted maintenance inventory');
@@ -416,7 +418,7 @@ export class RunStore {
         if (!run || run.id !== row.id || run.status !== row.status || run.delegation?.role === 'invalid' || isLiveRecord(run) !== row.live) {
           throw new Error('Unreadable maintenance record');
         }
-        return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live };
+        return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live, admission: this.persistence.admissionOrder(row.id) };
       });
     },
     leftQueue: (id: string) => {

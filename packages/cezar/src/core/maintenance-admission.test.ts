@@ -164,3 +164,13 @@ it('keeps deferred order and never retires a replacement accepted during a stale
   } } } }, 'older');
   expect(order()).toEqual(['newer', 'older']);
 });
+
+it('sorts unmarked legacy rows before valid admission metadata and refuses invalid metadata', () => {
+  const metadata = new Map([['marked', { acceptance: 'acceptance-1', sequence: 1, priorLive: false }]]);
+  const store = { maintenance: { admissionOrder: (id: string) => metadata.get(id) } };
+  const rows = [{ id: 'marked', createdAt: 'a' }, { id: 'legacy', createdAt: 'z' }];
+  expect(rows.sort(recoveryOrder(store)).map(row => row.id)).toEqual(['legacy', 'marked']);
+  expect(() => [{ id: 'bad', createdAt: '' }, { id: 'other', createdAt: '' }].sort(recoveryOrder({
+    maintenance: { admissionOrder: () => { throw new Error('Invalid run admission metadata'); } },
+  }))).toThrow('Invalid run admission metadata');
+});
