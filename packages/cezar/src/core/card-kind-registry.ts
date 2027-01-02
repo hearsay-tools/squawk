@@ -89,7 +89,7 @@ export type CardCreateCheck =
 /** Result of a kind's re-check on an open card (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
  *  `unknown` (a failed or unconfirmed read) never counts toward a clear and resets the card's count. */
 export type CardOpenCheck =
-  | { readonly state: 'ok'; readonly alert?: boolean }
+  | { readonly state: 'ok'; readonly alert?: boolean; readonly refreshHeadSha?: string }
   | { readonly state: 'blocked'; readonly reason: string }
   | { readonly state: 'unknown' };
 

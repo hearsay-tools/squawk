@@ -9,6 +9,18 @@ import { closeCards, stripDeliveryPending, type CardExit } from './card-exits.ts
  * `workflows/run/card-helpers.ts` so `runs/` stays free of `workflows/` imports.
  */
 
+export function formatCardOutcomeText(card: SupervisorCard): string {
+  const who = card.resolvedBy === 'parent' ? 'supervisor' : 'operator';
+  const summary = card.outcomeSummary?.trim() || `Submitted "${card.title}"`;
+  const lines = [
+    `Supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was submitted by the ${who}: ${summary}`,
+  ];
+  if (card.outcomeData && Object.keys(card.outcomeData).length > 0) {
+    lines.push(`Outcome data: ${JSON.stringify(card.outcomeData)}`);
+  }
+  return lines.join('\n');
+}
+
 export function cardOutcomeNoticeId(runId: string, cardId: string): string {
   return uuidFrom(`supervisor-card-outcome:${runId}:${cardId}`);
 }

@@ -441,6 +441,7 @@ An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kin
 - **Checks.** `checkCreate` can refuse a card. `checkOpen` checks an open card again, and two `blocked` results in a row
   close it. A non-blocking card can delay its alert with an ISO `attentionAfter` from `checkCreate`. While deferred,
   a confirmed `blocked` result clears the card immediately; `unknown` or `alert: true` releases the alert.
+  For a retry bound to a PR head, `refreshHeadSha` updates `expectedHeadSha` and requires a fresh decision.
   The check runs only for a card that a `sweep` includes, so also give the kind a `sweep` (a field of the type
   `CardKindDefinition`).
 

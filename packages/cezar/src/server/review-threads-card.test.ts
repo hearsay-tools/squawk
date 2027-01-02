@@ -24,7 +24,7 @@ import { OPERATOR_ACTOR, taskActorFromCaller } from '../core/task-actor-policy.t
 import { reviewThreadsCardKind } from '../features/pull-requests/review-threads-card.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { CardController } from '../workflows/run/card-controller.ts';
+import { CardController, cardOutcomeNoticeId } from '../workflows/run/card-controller.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
 import { CardAutoClearCoordinator } from './card-auto-clear.ts';
@@ -301,7 +301,12 @@ describe('the review_threads card', () => {
       const retry = cards()[1]!;
       expect(retry.payload).toMatchObject({ threads: [{ threadId: 'A', retryResolution: true }] });
       expect(retry.payload).not.toHaveProperty('threads.0.proposedReply');
-      pull.headSha = SHA;
+      if (failure === 'changed head') {
+        await sweep(1);
+        expect(card(retry.id).payload).toMatchObject({ expectedHeadSha: pull.headSha, threads: [{ retryResolution: true }] });
+        await expect(controller.submitCard(run.id, retry.id, { updatedAt: retry.updatedAt, values: values({ A: 'resolve' }) }, OPERATOR_ACTOR))
+          .rejects.toMatchObject({ code: 'card_changed' });
+      }
       await expect(submit(retry.id, { ...values({ A: 'resolve' }), 'reply:A': 'Fixed.' })).rejects.toMatchObject({ code: 'invalid_request' });
       await submit(retry.id, values({ A: 'resolve' }));
       expect(outcomes(retry.id).threads[0]).toMatchObject({ outcome: 'resolve' });
@@ -542,6 +547,21 @@ describe('the review_threads card', () => {
         expect(text).not.toMatch(/"threadId":"[AC]"|post agentReply/);
       }
       expect(outcomes(id).threads).toHaveLength(3);
+    });
+
+    it('removes queued legacy writes on load even after deliveryPending cleared, keeping only private returns', async () => {
+      const first = await attach(payload(['A']));
+      await submit(first.id, values({ A: 'resolve' }));
+      const mixed = await attach(payload(['B', 'C']));
+      await submit(mixed.id, values({ B: 'resolve', C: 'return' }, { C: 'Rework C.' }));
+      const old = store.getRun(run.id)!.agentInputs![0]!;
+      expect(cards().every(entry => !entry.deliveryPending)).toBe(true);
+      store.commitAgentInputs(run.id, [first, mixed].map(entry => ({
+        ...old, id: cardOutcomeNoticeId(run.id, entry.id), text: 'post agentReply and resolve',
+      })));
+      restart();
+      expect(inputs()).toEqual([expect.stringContaining('Rework C.')]);
+      expect(inputs()[0]).not.toMatch(/agentReply|"threadId":"[AB]"/);
     });
 
     it('respects Leave across restart until the thread changes', async () => {

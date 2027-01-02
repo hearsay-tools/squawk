@@ -222,7 +222,7 @@ export function applyBlockedClearToRun(
 }
 
 /** Publish the alert transition to connected clients. Never apply an old read to a new decision. */
-function releaseAttention(store: RunStore, target: OpenCheckTarget): void {
+function refreshOpenCard(store: RunStore, target: OpenCheckTarget, head?: string): void {
   const { runId, card } = target;
   const run = store.getRun(runId);
   if (!run || store.claims.writeRefusal(runId)) return;
@@ -231,10 +231,13 @@ function releaseAttention(store: RunStore, target: OpenCheckTarget): void {
   const fresh = store.getRun(runId);
   if (!fresh?.cards || fresh.archived || fresh.pendingFinish?.prKey === target.prKey) return;
   const current = fresh.cards.find(entry => entry.id === card.id);
-  if (current?.phase !== 'open' || !current.attentionAfter || cardWriting(current) !== cardWriting(card)) return;
+  if (current?.phase !== 'open' || cardWriting(current) !== cardWriting(card)) return;
   const { attentionAfter: _after, ...visible } = current;
-  store.updateRun(runId, { cards: fresh.cards.map(entry => entry.id === card.id
-    ? { ...visible, touchedAt: laterTimestamp(visible.touchedAt) } : entry) });
+  // A head change invalidates every choice on the card. Alert-only changes keep the same content version.
+  const next = head
+    ? { ...visible, payload: { ...visible.payload, expectedHeadSha: head }, updatedAt: laterTimestamp(visible.updatedAt) }
+    : { ...visible, touchedAt: laterTimestamp(visible.touchedAt) };
+  store.updateRun(runId, { cards: fresh.cards.map(entry => entry.id === card.id ? next : entry) });
 }
 
 /** Open cards on `runIds` whose kind re-checks them; never a `submitting` card or the Pending Finish PR. */
@@ -295,7 +298,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     await this.deps.withStore(project, async (store, valid) => {
       if (!current() || !valid()) return;
       for (const target of openCheckTargets(store, runIds, sweep)) {
-        if (target.card.attentionAfter) releaseAttention(store, target);
+        if (target.card.attentionAfter) refreshOpenCard(store, target);
       }
     });
   }
@@ -365,9 +368,10 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       }
       if (check.state !== 'blocked') {
         this.streaks.delete(streakKey(target));
-        if (target.card.attentionAfter && (check.state === 'unknown' || check.alert || cardNeedsAttention(target.card))) {
+        const head = check.state === 'ok' ? check.refreshHeadSha : undefined;
+        if (head || (target.card.attentionAfter && (check.state === 'unknown' || check.alert || cardNeedsAttention(target.card)))) {
           await this.deps.withStore(project, async (store, valid) => {
-            if (current() && valid()) releaseAttention(store, target);
+            if (current() && valid()) refreshOpenCard(store, target, head);
           });
         }
         continue;

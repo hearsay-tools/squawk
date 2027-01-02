@@ -185,6 +185,11 @@ async function checkOpen(card: SupervisorCard, services: CardForgeServices): Pro
   if (threads.length !== input.data.threads.length) return { state: 'unknown' };
   if (threads.every(isReviewThreadSettled)) return { state: 'blocked', reason: 'Every listed thread is resolved.' };
   if (threads.some(thread => thread.state === 'unread')) return { state: 'unknown' };
+  // A reply may already be public. Refresh this decision in place, never replace the locked proposal.
+  const head = read.pull.headSha.toLowerCase();
+  if (input.data.expectedHeadSha !== head && /^[0-9a-f]{40}$/.test(head) && input.data.threads.some(thread => thread.retryResolution)) {
+    return { state: 'ok', refreshHeadSha: head };
+  }
   if (card.attentionAfter && !reviewAttentionAfter(input.data, read.pull)) return { state: 'ok', alert: true };
   return { state: 'ok' };
 }

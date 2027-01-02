@@ -16,7 +16,7 @@ import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { familyOf } from './run-guards.ts';
 
-export { cardAutoClearNoticeId, cardOutcomeNoticeId } from '../../runs/pr-card-clear.ts';
+export { cardAutoClearNoticeId, cardOutcomeNoticeId, formatCardOutcomeText } from '../../runs/pr-card-clear.ts';
 
 /** Pure helpers for `CardController` (`card-controller.ts`). */
 
@@ -127,18 +127,6 @@ export function formatWorkerCardNotice(workerId: string, card: SupervisorCard): 
     `Submit it with POST /runs/${workerId}/cards/${card.id}/submit and the body {"updatedAt":"${card.updatedAt}","values":{…}}, or dismiss it with POST /runs/${workerId}/cards/${card.id}/dismiss.`,
     `updatedAt names the content you read. When the card changed since, the submit is refused with ${CARD_CHANGED_CODE}: read the card again with GET /runs/${workerId}.`,
   ];
-  return lines.join('\n');
-}
-
-export function formatCardOutcomeText(card: SupervisorCard): string {
-  const who = card.resolvedBy === 'parent' ? 'supervisor' : 'operator';
-  const summary = card.outcomeSummary?.trim() || `Submitted "${card.title}"`;
-  const lines = [
-    `Supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was submitted by the ${who}: ${summary}`,
-  ];
-  if (card.outcomeData && Object.keys(card.outcomeData).length > 0) {
-    lines.push(`Outcome data: ${JSON.stringify(card.outcomeData)}`);
-  }
   return lines.join('\n');
 }
 

@@ -170,7 +170,8 @@ changes independently of card delivery.
   never extends this time or hides a visible card. The card stays open for sweeps and archive guards.
   No blocking wait, check, merge readiness or review-app status gates this deadline.
 - Squawk refuses unchanged threads the operator left open while their decisions are retained. It also
-  refuses to overwrite an open resolution-only retry with a new proposal.
+  refuses to overwrite an open resolution-only retry with a new proposal. After a push, the sweep updates
+  the retry head and invalidates earlier choices without permitting a second reply.
 
 ### Draw
 
