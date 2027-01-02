@@ -120,6 +120,23 @@ it('rejects a bound Continue arrival when the row move throws before acceptance'
   reopenMaintenance(testHome(), gate);
 });
 
+it('preserves order on an exact retry and rolls back a changed boundary or prior cohort', () => {
+  const gate = close();
+  const run = start();
+  const original = f.store.maintenance.admissionOrder(run.id)!;
+  const retry = { id: run.id, acceptance: original.acceptance, boundary: gate.token, priorLive: false };
+  const save = (admission: typeof retry) => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission });
+  save(retry);
+  const revision = database().get(run.id)!.revision;
+  expect(revision).toBeGreaterThan(original.rowRevision);
+  expect(f.store.maintenance.admissionOrder(run.id)).toEqual({ ...original, rowRevision: revision });
+  expect(() => save({ ...retry, boundary: 'another' })).toThrow(/conflicting admission retry/i);
+  expect(() => save({ ...retry, priorLive: true })).toThrow(/conflicting admission retry/i);
+  expect(database().get(run.id)?.revision).toBe(revision);
+  expect(f.store.maintenance.admissionOrder(run.id)).toEqual({ ...original, rowRevision: revision });
+  expect(f.store.maintenance.admissionOrder(start().id)?.sequence).toBe(original.sequence + 1);
+});
+
 it('rejects a stale admission retry after a newer same-run generation commits', () => {
   const gate = close();
   const run = start();

@@ -56,6 +56,17 @@ function readAdmission(db: RunDatabase, id: string): RunAdmissionOrder | undefin
   return value as RunAdmissionOrder;
 }
 
+// A new acceptance advances the queue exactly once. Repeating an acceptance
+// cannot change its cohort, even if its predecessor has since been replaced.
+function isNewAdmission(current: RunAdmissionOrder | undefined, item: RunAdmissionCommit): boolean {
+  if (current?.acceptance === item.acceptance) {
+    if (current.boundary !== item.boundary || current.priorLive !== item.priorLive) throw new Error('Conflicting admission retry');
+    return false;
+  }
+  if (current?.acceptance !== item.expectedAcceptance) throw new Error('Admission checkpoint was superseded');
+  return true;
+}
+
 /** Migration changes paths, not acceptance. Validate against the source row before
  * advancing the marker inside the same transaction as the rewritten row. */
 export function movedAdmissionMetadata(db: RunDatabase, prior: ReadonlyMap<string, { revision: number }>, upserts: readonly RunRowInput[]) {
@@ -239,20 +250,13 @@ export class RunPersistenceTopic implements RunPersistence {
     if (current && current.rowRevision !== previousRevision) throw new Error('Stale run admission metadata');
     const rowRevision = this.db!.get(id)?.revision;
     if (rowRevision === undefined) throw new Error('Admission checkpoint has no durable run row');
-    if (item && current?.acceptance !== item.acceptance && current?.acceptance !== item.expectedAcceptance) {
-      throw new Error('Admission checkpoint was superseded');
+    if (!item || !isNewAdmission(current, item)) {
+      return current ? { sequence, value: JSON.stringify({ ...current, rowRevision }) } : { sequence };
     }
-    if (item && current?.acceptance === item.acceptance) {
-      if (current.boundary !== item.boundary || current.priorLive !== item.priorLive) throw new Error('Conflicting admission retry');
-      return { sequence, value: JSON.stringify({ ...current, rowRevision }) };
-    }
-    if (item) {
-      const next = sequence + 1;
-      if (!Number.isSafeInteger(next) || next < 1) throw new Error('Invalid admission sequence');
-      return { sequence: next, value: JSON.stringify({ acceptance: item.acceptance, sequence: next, boundary: item.boundary,
-        priorLive: item.priorLive, rowRevision }) };
-    }
-    return current ? { sequence, value: JSON.stringify({ ...current, rowRevision }) } : { sequence };
+    const next = sequence + 1;
+    if (!Number.isSafeInteger(next) || next < 1) throw new Error('Invalid admission sequence');
+    return { sequence: next, value: JSON.stringify({ acceptance: item.acceptance, sequence: next, boundary: item.boundary,
+      priorLive: item.priorLive, rowRevision }) };
   }
 
   private assertAdmissionRows(admissions: readonly RunAdmissionCommit[], upserts: readonly RunRowInput[]): void {
