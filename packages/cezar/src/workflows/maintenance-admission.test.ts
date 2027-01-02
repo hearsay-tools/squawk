@@ -4,7 +4,7 @@ import { renameSync } from 'node:fs';
 import { createFixtureManager } from './fixture-manager.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -60,20 +60,21 @@ it('forces human Continue through its durable queue checkpoint without convertin
   await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
   const gate = close();
   const before = f.store.maintenance.admissionOrder(run.id)!;
-  const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined; status: string | undefined }> = [];
+  const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined; status: string | undefined; input?: string }> = [];
   const db = database();
   const transaction = db.transaction.bind(db);
   vi.spyOn(db, 'transaction').mockImplementation(changes => {
     const result = transaction(changes);
     if (changes.upserts.some(row => row.id === run.id)) {
       const row = db.get(run.id);
-      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: row?.revision, status: row?.status });
+      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: row?.revision, status: row?.status, input: saved(run.id)?.continuationMessage?.text });
     }
     return result;
   });
   expect(f.manager.continueRun(run.id, { text: 'keep me' })).toEqual({ ok: true });
   const queued = commits.filter(commit => commit.status === RUN_STATUS.queued);
   const accepted = queued[0];
+  expect(accepted?.input).toBe('keep me');
   expect(accepted?.admission?.boundary).toBe(gate.token);
   expect(accepted?.admission).toMatchObject({ boundary: gate.token, priorLive: false, rowRevision: accepted?.revision });
   expect(commits.slice(0, commits.indexOf(accepted!)).every(commit => commit.admission?.boundary !== gate.token)).toBe(true);
@@ -102,16 +103,18 @@ it('rejects a bound Continue arrival when the row move throws before acceptance'
 
   expect(() => f.manager.continueRun(run.id, { text: 'continue' })).toThrow('row move failed');
   move.mockRestore();
-  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
-    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
-  });
+  const afterFailure = f.store.maintenance.admissionOrder(run.id);
+  expect(afterFailure).toMatchObject({ acceptance: before.acceptance, sequence: before.sequence, priorLive: before.priorLive });
+  expect(afterFailure?.boundary).toBe(before.boundary);
+  expect(afterFailure?.rowRevision).toBe(database().get(run.id)?.revision);
 
   f.store.updateRun(run.id, { title: 'unrelated same-id flush' });
   f.store.persistence.flush();
-  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
-    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
-  });
-  expect(f.store.maintenance.admissionOrder(run.id)?.boundary).not.toBe(gate.token);
+  const afterFlush = f.store.maintenance.admissionOrder(run.id);
+  expect(afterFlush).toMatchObject({ acceptance: before.acceptance, sequence: before.sequence, priorLive: before.priorLive });
+  expect(afterFlush?.boundary).toBe(before.boundary);
+  expect(afterFlush?.boundary).not.toBe(gate.token);
+  expect(afterFlush?.rowRevision).toBe(database().get(run.id)?.revision);
   expect(saved(run.id)?.status).toBe(RUN_STATUS.done);
   reopenMaintenance(testHome(), gate);
 });
@@ -185,9 +188,10 @@ it('discards a failed owned spawn binding before an unrelated same-run flush', (
 
   f.store.updateRun(run.id, { title: 'unrelated flush after refused owned spawn' });
   f.store.persistence.flush();
-  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({
-    acceptance: before.acceptance, sequence: before.sequence, boundary: before.boundary, priorLive: before.priorLive,
-  });
+  const after = f.store.maintenance.admissionOrder(run.id);
+  expect(after).toMatchObject({ acceptance: before.acceptance, sequence: before.sequence, priorLive: before.priorLive });
+  expect(after?.boundary).toBe(before.boundary);
+  expect(after?.rowRevision).toBe(database().get(run.id)?.revision);
 });
 
 it('defers recovery before mutation when singleton admission metadata is unreadable', async () => {
@@ -195,16 +199,20 @@ it('defers recovery before mutation when singleton admission metadata is unreada
   const run = start();
   const before = database().get(run.id)!;
   const read = vi.spyOn(f.store.persistence, 'admissionOrder').mockImplementation(() => { throw new Error('invalid admission metadata'); });
+  await f.semaphore.release();
+  f.manager.dispose();
+  const recovered = createFixtureManager(f.store, f.repoRoot, { semaphore: f.semaphore });
+  onTestFinished(() => recovered.dispose());
   try {
-    await f.manager.recover();
+    await recovered.recover();
     expect(database().get(run.id)).toEqual(before);
-    expect(f.manager.isActive(run.id)).toBe(false);
+    expect(recovered.isActive(run.id)).toBe(false);
     expect(sessions).toHaveLength(0);
   } finally { read.mockRestore(); }
   reopenMaintenance(testHome(), gate);
-  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  await waitForProduct(recovered, f.store, () => sessions.length === 1);
   sessions[0]!.end();
-  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+  await waitForProduct(recovered, f.store, () => !recovered.isActive(run.id));
 });
 
 it('defers recovery before mutation when the initialized gate database is missing', async () => {
@@ -212,17 +220,21 @@ it('defers recovery before mutation when the initialized gate database is missin
   const run = start();
   const before = database().get(run.id)!;
   const path = join(testHome().state, '.maintenance', 'gate.db');
+  await f.semaphore.release();
+  f.manager.dispose();
+  const recovered = createFixtureManager(f.store, f.repoRoot, { semaphore: f.semaphore });
+  onTestFinished(() => recovered.dispose());
   renameSync(path, `${path}.unavailable`);
   try {
-    await f.manager.recover();
+    await recovered.recover();
     expect(database().get(run.id)).toEqual(before);
-    expect(f.manager.isActive(run.id)).toBe(false);
+    expect(recovered.isActive(run.id)).toBe(false);
     expect(sessions).toHaveLength(0);
   } finally { renameSync(`${path}.unavailable`, path); }
   reopenMaintenance(testHome(), gate);
-  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  await waitForProduct(recovered, f.store, () => sessions.length === 1);
   sessions[0]!.end();
-  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+  await waitForProduct(recovered, f.store, () => !recovered.isActive(run.id));
 });
 
 it('refuses closure during launch provisioning even after the queue releases its entry', async () => {

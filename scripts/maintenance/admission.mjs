@@ -172,26 +172,67 @@ function requireGuard(ok, label) {
   if (!ok) throw new Error(`maintenance guard changed: ${label}`);
 }
 
-function verifyCheckpoint(owner, guarded, label) {
-  if (owner === 'startSupervisedTask') {
-    requireGuard(guarded[0].parents.at(-1).type === 'AwaitExpression' && guarded[0].parents.at(-2).type === 'ReturnStatement', label);
-    requireGuard(guarded.at(-1).parents.at(-1).type === 'AwaitExpression', label);
-  }
-  if (owner === 'startRun') {
-    const checkpoint = guarded[1];
-    requireGuard(matches(checkpoint.node, `arrival.checkpoint(run.id, () => {
-      this.context.store.persistence.commitIndex(new Map()); arrival.accepted(run.id);
-    })`), label);
-    requireGuard(checkpoint.parents.at(-1).type === 'ExpressionStatement' && checkpoint.parents.at(-2).type === 'BlockStatement' &&
-      checkpoint.parents.at(-2).body.length === 1 && checkpoint.parents.at(-3).type === 'TryStatement' &&
-      checkpoint.parents.at(-4).body.length === 1 && checkpoint.parents.at(-5).finalizer === checkpoint.parents.at(-4), label);
-  }
+function statements(code) {
+  return parseSource('policy.ts', `class Guard { #context; #store; #modules; async run(){ ${code} } }`).functions.get('run').body.body;
+}
+
+function verifyStart(region, guarded, label) {
+  const [input, creation, bind, setup, result] = region.block.body;
+  requireGuard(input?.declarations?.[0]?.id.name === 'effectiveInput' && creation?.declarations?.[0]?.init === guarded[0].node &&
+    creation.declarations[0].id.name === 'run' && matches(bind?.expression, 'arrival.bind(run.id)') &&
+    setup?.type === 'TryStatement' && matches(result?.argument, 'run'), label);
+  requireGuard(same(setup.finalizer?.body, statements(`
+    try {
+      arrival.checkpoint(run.id, admission => {
+        this.context.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission });
+      });
+    } finally {
+      this.peers.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));
+      void this.peers.line.pump();
+    }`)), `${label}: durable queue`);
+}
+
+function verifyOwnedCommit(region, guarded, label) {
+  const [bind, creation, ...tail] = region.block.body;
+  requireGuard(matches(bind?.expression, 'arrival.bind(workspace.ownerRunId)') && creation?.declarations?.[0]?.init === guarded[1].node &&
+    creation.declarations[0].id.name === 'worker', `${label}: bound crossing`);
+  requireGuard(same(tail, statements(`
+    accepted = true;
+    arrival.checkpoint(worker.id, admission => {
+      project.store.persistence.commitIndex(new Map([[worker.id, worker]]), undefined, { admission });
+    });
+    project.manager.enqueueOwnedRun(worker.id);
+    return worker;`)), `${label}: durable queue`);
 }
 
 function verifyImport(source, owner, acquire, label) {
-  const link = source.imports.get(acquire.split('(')[0]);
+  const method = owner === 'continueRun' ? 'beginArrival' : acquire.split('(')[0];
+  const link = source.imports.get(method);
   const path = '../'.repeat(source.file.split('/').length - 1) || './';
-  if (!acquire.includes('.maintenance.') && owner !== 'offer') requireGuard(link?.from === path + gateFile && !link.typeOnly && link.imported === acquire.split('(')[0], label);
+  if (!acquire.includes('.maintenance.') && owner !== 'offer') requireGuard(link?.from === path + gateFile && !link.typeOnly && link.imported === method, label);
+}
+
+function typedAcquisition(owner, acquire) {
+  const refusal = owner === 'startOperatorRun'
+    ? 'return { error: error.message, status: 409 };'
+    : "throw new DelegationPolicyError('incompatible_state', error.message);";
+  return `let arrival;
+    try { arrival = ${acquire}; }
+    catch (error) { if (error instanceof MaintenanceStateUnavailable) ${refusal} throw error; }`;
+}
+
+function guardPrefix(owner, acquire, variable, refusal) {
+  if (['startOperatorRun', 'startSupervisedTask', 'commitSupervisedRun'].includes(owner)) return typedAcquisition(owner, acquire);
+  if (owner === 'continueRun') return `const admission = ${acquire};
+    if ('error' in admission) return { ok: false, error: admission.error };
+    const { arrival } = admission;`;
+  return `const ${variable} = ${acquire}; ${refusal ? `if (!permit) ${refusal}` : ''}`;
+}
+
+function guardCleanup(owner, variable) {
+  if (owner === 'offer') return `try { permit.release(); } catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }`;
+  if (owner === 'commitSupervisedRun') return 'if (!accepted) arrival.reject(workspace.ownerRunId); arrival.release();';
+  return `${variable}.release();`;
 }
 
 // A matching call anywhere in the function is not proof. Require the exact acquisition
@@ -203,66 +244,123 @@ function guardedCalls(source, owner, acquire, names, refusal) {
   const guarded = calls.filter(({node}) => names.includes(source.code(node.callee)));
   requireGuard(guarded.length === names.length && guarded.every(({node}, i) => source.code(node.callee) === names[i]), label);
   verifyImport(source, owner, acquire, label);
-  verifyCheckpoint(owner, guarded, label);
   const region = guarded[0].parents.findLast(p => p.type === 'TryStatement');
   const body = source.parentOf.get(region)?.body;
   const index = body?.indexOf(region);
   requireGuard(region && index >= 0 && guarded.every(call => call.parents.includes(region.block)), label);
-  const prefix = `const ${variable} = ${acquire}; ${refusal ? `if (!permit) ${refusal}` : ''}`;
-  const cleanup = owner === 'offer' ? `try { permit.release(); } catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }` : `${variable}.release();`;
-  const policy = parseSource('policy.ts', `class Guard { #context; async check(){ while (true) { ${prefix} try {} finally { ${cleanup} } } } }`);
-  const expected = policy.functions.get('check').body.body[0].body.body;
+  const prefix = guardPrefix(owner, acquire, variable, refusal);
+  const cleanup = guardCleanup(owner, variable);
+  const expected = statements(`while (true) { ${prefix} try {} finally { ${cleanup} } }`)[0].body.body;
   const finalizer = expected.pop().finalizer;
   if (owner === 'runWorkflowSteps') requireGuard(body[index - 1].declarations?.[0]?.id.name === 'pending', label);
   const end = owner === 'runWorkflowSteps' ? index - 1 : index;
   requireGuard(same(body.slice(end - expected.length, end), expected) && same(region.finalizer, finalizer), label);
+  if (owner === 'startRun') verifyStart(region, guarded, label);
+  if (owner === 'commitSupervisedRun') verifyOwnedCommit(region, guarded, label);
+  if (owner === 'continueRun') continueCheckpoint(source, region);
+  if (owner === 'startSupervisedTask') {
+    requireGuard(guarded[0].parents.at(-1).type === 'AwaitExpression' && guarded[0].parents.at(-2).type === 'ReturnStatement', label);
+    requireGuard(guarded.at(-1).parents.at(-1).type === 'AwaitExpression', label);
+  }
   const releases = calls.filter(({node}) => source.code(node.callee) === `${variable}.release`);
   requireGuard(releases.length === (owner === 'runHeadless' ? 2 : 1) && releases[0].node.start > guarded.at(-1).node.end, label);
 }
 
 function receiptPorts(store) {
+  const field = store.calls.find(c => name(c.node.callee) === 'beginRegisteredArrival')?.parents.findLast(node => node.type === 'ClassProperty');
   for (const [key, fn, expected] of [['begin', 'beginRegisteredArrival', '() => beginRegisteredArrival(this)'],
     ['confirm', 'confirmArrival', '(id: string) => confirmArrival(this, id)']]) {
     const link = store.imports.get(fn);
     requireGuard(link?.from === '../' + gateFile && link.imported === fn && !link.typeOnly, fn);
     const calls = store.calls.filter(c => name(c.node.callee) === fn);
-    const field = calls[0]?.parents.findLast(node => node.type === 'ClassProperty');
-    requireGuard(calls.length === 1 && name(field?.key) === 'maintenance' && matches(property(field.value, key), expected), fn);
+    requireGuard(calls.length === 1 && calls[0].parents.includes(field) && name(field?.key) === 'maintenance' && matches(property(field.value, key), expected), fn);
+  }
+  for (const method of ['admissionOrder', 'bindAdmission', 'discardAdmission']) {
+    const arg = method === 'admissionOrder' ? 'id' : 'admission';
+    requireGuard(matches(property(field.value, method), `${arg} => this.persistence.${method}(${arg})`), method);
   }
 }
 
-function continueCheckpoint(admit) {
-  const block = admit.parents.findLast(p => p.type === 'BlockStatement');
-  const policy = parseSource('policy.ts', `class Guard { #store; run(){
+function continueCheckpoint(source, region) {
+  const helpers = parseSource('policy.ts', `function beginContinueArrival(context: RunModuleContext, store: { maintenance: { confirm(id: string): void } }, runId: string) {
+  let arrival: ReturnType<typeof beginArrival> | undefined;
+  try {
+    arrival = beginArrival(context);
+    try { store.maintenance.confirm(runId); }
+    catch (error) { throw error instanceof MaintenanceStateUnavailable ? error : new MaintenanceStateUnavailable(error); }
+    return { arrival } as const;
+  } catch (error) {
+    arrival?.release();
+    if (error instanceof MaintenanceStateUnavailable) return { error: error.message } as const;
+    throw error;
+  }
+}
+
+function acceptContinueArrival(arrival: ReturnType<typeof beginArrival>, runId: string, accept: () => ContinuationResult): ContinuationResult {
+  try { return accept(); }
+  catch (error) {
+    arrival.reject(runId);
+    throw error;
+  }
+}
+`);
+  for (const [id, fn] of helpers.functions) requireGuard(same(source.functions.get(id), fn), id);
+  requireGuard(same(region.block.body, statements(`
+    const priorLive = !!record && isLiveRecord(record);
+    const result = acceptContinueArrival(arrival, runId, () => this.#modules.continuationAcceptance.admitContinuation(
+      runId, opts, deferForCapacity, conversation, arrival.closed, () => arrival.bind(runId, priorLive)));
     if (result.ok) {
-      arrival.checkpoint(runId, () => {
-        this.#store.persistence.commitIndex(new Map());
-        arrival.accepted(runId, priorLive);
-      });
-    }
-    return result;
-  } }`);
-  requireGuard(same(block.body.slice(-2), policy.functions.get('run').body.body), 'Continue checkpoint');
+      arrival.checkpoint(runId, admission => {
+        const current = this.#store.getRun(runId);
+        if (!current) throw new Error('Continuation run disappeared before admission checkpoint');
+        this.#store.persistence.commitIndex(new Map([[runId, current]]), undefined, { admission });
+      }, priorLive);
+    } else arrival.reject(runId);
+    return result;`)), 'Continue checkpoint');
+}
+
+// A worker binds before its atomic continuation record. A root binds immediately before
+// move, never before restoring the archive flag (that write can commit on its own).
+function checkBinding(continuation, owner) {
+  const untouched = owner === 'commitUntouchedContinuation';
+  const record = untouched ? 'current' : 'run';
+  const body = continuation.functions.get(owner).body.body;
+  const [worker, root] = body.slice(untouched ? -3 : -2);
+  requireGuard(matches(worker.test, `${record}.delegation?.role === 'worker'`) && !worker.alternate, owner);
+  const [attempt, commit] = worker.consequent.body;
+  requireGuard(same(attempt, statements(`try { bindAdmission?.(); } catch (error) {
+    ${untouched ? 'if (identityStaged && workerOverride) this.finalizeWorkerIdentity(runId, workerOverride.previous);' : ''}
+    void this.host.finishWorkerExecution(runId);
+    return admissionRefusal(error, checkpointUnavailable(${record}));
+  }`)[0]) && commit?.type === 'ReturnStatement' &&
+    matches(commit.argument.callee, 'this.commitWorkerContinuationRecord'), owner);
+  const prior = untouched ? 'this.context.store.archive.setArchived(runId, false);' : '';
+  const move = untouched
+    ? "'continue-line', { stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) }"
+    : 'exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) }';
+  requireGuard(same(root.block?.body, statements(`${prior} bindAdmission?.(); this.context.store.move(runId, ${move});
+    ${untouched ? 'this.context.store.persistence.flush();' : ''}`)), owner);
 }
 
 export function taskProtection(files) {
   receiptPorts(files.get('runs/store.ts'));
   for (const [file, ...rule] of taskGuards) guardedCalls(files.get(file), ...rule);
-  const manager = files.get('workflows/run.ts');
   const continuation = files.get(acceptance);
   const expression = (source, owner, call, expected) => {
     const found = source.calls.filter(c => c.owner === owner && source.code(c.node.callee) === call);
     requireGuard(found.length === 1 && matches(found[0].node, expected), `${source.file}:${owner}`);
   };
-  expression(continuation, 'admitContinuation', 'this.acceptContinuation', 'this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed)');
-  expression(continuation, 'acceptContinuation', 'this.acceptResumedContinuation', 'this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride)');
+  expression(continuation, 'admitContinuation', 'this.acceptContinuation', 'this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, bindAdmission)');
+  expression(continuation, 'acceptContinuation', 'this.acceptResumedContinuation', 'this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride, bindAdmission)');
+  expression(continuation, 'acceptContinuation', 'this.acceptUntouchedContinuation', 'this.acceptUntouchedContinuation(runId, opts, admitted.supersedes, conversation, workerOverride, bindAdmission)');
+  expression(continuation, 'acceptUntouchedContinuation', 'this.commitUntouchedContinuation', 'this.commitUntouchedContinuation(runId, current, message, conversation, workerOverride, identityStaged, opts.cardMessage, bindAdmission)');
+  expression(continuation, 'acceptResumedContinuation', 'this.checkpointContinuation', `this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride, bindAdmission)`);
+  checkBinding(continuation, 'checkpointContinuation');
+  checkBinding(continuation, 'commitUntouchedContinuation');
   expression(continuation, 'acceptResumedContinuation', 'this.dispatchAcceptedContinuation', 'this.dispatchAcceptedContinuation(runId, toLine, stepId, admitted.resumeSessionId, admitted.targetRunner, prompt, images)');
   requireGuard(matches(continuation.bindings.get('toLine'), 'closed || this.shouldQueueContinuation(admitted, deferForCapacity)'), acceptance);
   const branch = continuation.functions.get('dispatchAcceptedContinuation').body.body[0];
   requireGuard(matches(branch.test, 'toLine') && matches(branch.consequent?.body.at(-1).argument, '{ ok: true }'), acceptance);
-  const admit = manager.calls.find(c => c.owner === 'continueRun' && name(c.node.callee) === 'admitContinuation');
-  requireGuard(matches(admit?.node.arguments[4], 'arrival.closed'), 'Continue');
-  continueCheckpoint(admit);
   const compose = files.get('workflows/run/compose.ts');
   expression(compose, 'composeRunModules', 'host.runContinuation', 'host.runContinuation(...args)');
   expression(compose, 'composeRunModules', 'runControlRef.get().launchQueuedRun', 'runControlRef.get().launchQueuedRun(id, job, continuation)');
@@ -293,37 +391,66 @@ export function dispatchPermit({ home, store }: Target): Permit | undefined {
   });
 }
 
-/** An arrival owns a crossing even while closed. The caller must checkpoint its normal run
- * before recording acceptance. A crash between those writes leaves a crossing, not idle.
- * Preflight callers need only release; the nested synchronous admission identifies the row. */
 export function beginArrival({ home, store }: Target) {
   const port = ports.get(store) ?? 0;
   const crossing = ticket('task', port);
-  const attempt = transaction([home.state], ([gate]) => {
+  const attempt = requireState(() => transaction([home.state], ([gate]) => {
     crossing.acquire(gate!);
     if (gate!.attempt) gate!.db.exec('UPDATE gate SET revision=revision+1');
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
-  });
+  }));
+  const acceptance = randomUUID();
+  const bound = new Map<string, AdmissionCommit>();
   let released = false;
   let pending = false;
   return {
     closed: !!attempt,
-    checkpoint(id: string, commit: () => void) {
+    bind(id: string, priorLive = false) {
+      const current = bound.get(id);
+      if (current) return current;
+      const admission = { id, acceptance, ...(attempt ? { boundary: attempt.token } : {}), priorLive };
+      const saved = requireState(() => (store as AdmissionReader).maintenance?.bindAdmission?.(admission));
+      const result = saved ?? (() => {
+        const expectedAcceptance = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id)?.acceptance);
+        return { ...admission, ...(expectedAcceptance ? { expectedAcceptance } : {}) };
+      })();
+      bound.set(id, result);
+      return result;
+    },
+    checkpoint(id: string, commit: (admission: AdmissionCommit) => void, priorLive = false) {
+      const admission = this.bind(id, priorLive);
+      const persisted = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id));
+      if (persisted?.acceptance === admission.acceptance) {
+        if (persisted.boundary !== admission.boundary || persisted.priorLive !== admission.priorLive) {
+          throw new MaintenanceStateUnavailable(new Error('Conflicting admission retry'));
+        }
+        pending = false;
+        this.accepted(id, priorLive);
+        this.release();
+        return;
+      }
       pending = true;
       checkpointArrival(store, id, () => {
-        commit();
+        commit(admission);
         pending = false;
+        this.accepted(id, priorLive);
         this.release();
       });
     },
+    reject(id: string) {
+      const admission = bound.get(id);
+      if (admission) (store as AdmissionReader).maintenance?.discardAdmission?.(admission);
+      pending = false;
+      this.release();
+    },
     accepted(id: string, priorLive = false) {
-      if (!attempt) return;
       transaction([home.state], ([gate]) => {
-        // A refusal may already have reopened. A new attempt cannot close over this ticket.
-        if (!gate!.attempt) return;
+        gate!.db.prepare('DELETE FROM queue_order WHERE id=? AND acceptance<>?').run(id, acceptance);
+        gate!.db.prepare('INSERT OR IGNORE INTO queue_order(id,acceptance) VALUES(?,?)').run(id, acceptance);
+        if (!attempt || !gate!.attempt) return;
         verify(gate!, attempt);
         gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND boundary<>?').run(id, attempt.token);
-        gate!.db.prepare('INSERT OR IGNORE INTO arrivals(id,prior,boundary) VALUES(?,?,?)')
+        gate!.db.prepare('INSERT INTO arrivals(id,prior,boundary) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET prior=excluded.prior,boundary=excluded.boundary')
           .run(id, priorLive ? 'live' : null, attempt.token);
       });
     },
@@ -334,6 +461,7 @@ export function beginArrival({ home, store }: Target) {
     },
   };
 }
+
 
 function checkpointArrival(store: object, id: string, commit: () => void): void {
   const pending = uncommitted.get(store) ?? new Map();
