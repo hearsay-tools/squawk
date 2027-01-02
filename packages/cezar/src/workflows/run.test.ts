@@ -15,7 +15,7 @@ import { beginUsageInvocation, recordUsageUiEvent } from './run/usage-accounting
 import { createActiveRun } from './active-run.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork } from './fixture-manager.testkit.ts';
 import { unused } from './unused.testkit.ts';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, readFileSync, symlinkSync, renameSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest';
@@ -32,7 +32,6 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_VIA, WAIT_SOURCE } from '@open-mercato/ceza
 import { createWorktree } from '../git-worktree.ts';
 import { resolveAttachmentPath } from './attachment-path.ts';
 import { registerRunProcess, unregisterRunProcess } from '../core/process-usage.ts';
-import { closeMaintenance, reopenMaintenance } from '../core/maintenance-admission.ts';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { needsYouSince } from '@open-mercato/cezar-contract/project-signal';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
@@ -680,62 +679,6 @@ describe('a single agent step plus a check step gets NO chain note (#410)', () =
 describe('RunManager waiting recovery', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
-  it('holds a fresh arrival after maintenance state returns until deferred boot recovery retries', async () => {
-    const previousRunner = runnerHook.runner;
-    let owner: ReturnType<typeof closeMaintenance> | undefined;
-    const gate = join(fixture.home.state, '.maintenance');
-    const savedGate = `${gate}-saved-for-recovery-test`;
-    let ownerClosed = false;
-    vi.useFakeTimers();
-    try {
-      fixture.manager.dispose();
-      const blockedSemaphore = new WorkspaceSemaphore({ home: fixture.home, initial: { maxParallel: 0 } });
-      fixture.manager = createFixtureManager(fixture.store, fixture.repoRoot, { home: fixture.home, semaphore: blockedSemaphore });
-      owner = closeMaintenance(fixture.home, 4101, 'recovery-order-test');
-      ownerClosed = true;
-      const prior = fixture.manager.startRun(SINGLE_STEP, { task: 'prior queued task', runner: 'claude', worktree: false });
-      expect(prior.status).toBe('queued');
-      fixture.manager.dispose();
-      const recoverySemaphore = new WorkspaceSemaphore({ home: fixture.home, initial: { maxParallel: 1 } });
-      fixture.manager = createFixtureManager(fixture.store, fixture.repoRoot, { home: fixture.home, semaphore: recoverySemaphore });
-
-      renameSync(gate, savedGate);
-      await fixture.manager.recover();
-      renameSync(savedGate, gate);
-      reopenMaintenance(fixture.home, owner);
-      ownerClosed = false;
-
-      const order: string[] = [];
-      runnerHook.runner = {
-        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
-        run: async () => ({ text: 'done', toolCalls: [], tokensUsed: 0 }),
-        interrupt: async () => {},
-        startSession: spec => {
-          order.push(spec.userPrompt.includes('prior queued task') ? 'prior' : 'fresh');
-          return { open: false, result: Promise.resolve({ text: 'done', toolCalls: [], tokensUsed: 0 }),
-            sendMessage: () => false, sendAgentMessage: () => false, end: () => {}, interrupt: () => {},
-            discardQueuedMessages: () => {}, holdsHumanInput: () => false };
-        },
-      };
-      const fresh = fixture.manager.startRun(SINGLE_STEP, { task: 'fresh after restore', runner: 'claude', worktree: false });
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(order).toEqual([]);
-
-      await vi.advanceTimersByTimeAsync(250);
-      vi.useRealTimers();
-      await waitFor(fresh.id, current => current?.status === 'waiting' || current?.status === 'done').catch(error => {
-        throw new Error(`${String(error)}; prior=${fixture.store.getRun(prior.id)?.status}/${fixture.manager.isActive(prior.id)}/${JSON.stringify(fixture.manager.queueStatus(prior.id))}; fresh=${fixture.store.getRun(fresh.id)?.status}/${fixture.manager.isActive(fresh.id)}/${JSON.stringify(fixture.manager.queueStatus(fresh.id))}; starts=${order.join(',')}`);
-      });
-      expect(order).toEqual(['prior', 'fresh']);
-    } finally {
-      if (existsSync(savedGate) && !existsSync(gate)) renameSync(savedGate, gate);
-      if (ownerClosed && owner && existsSync(gate)) reopenMaintenance(fixture.home, owner);
-      vi.useRealTimers();
-      runnerHook.runner = previousRunner;
-    }
-  }, 30_000);
-
   it('does not Continue or Finish an inactive wait without durable idle-close proof', async () => {
     process.env.HSQ_DRY_RUN = '0';
     process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');

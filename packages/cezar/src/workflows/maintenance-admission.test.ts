@@ -216,10 +216,11 @@ it('releases the failed creation ticket when cancellation is durable and nothing
   close();
 });
 
-it('defers boot recovery while maintenance state is unavailable and resumes after it returns', async () => {
+it('defers boot recovery and keeps a fresh arrival behind the recovered prior run', async () => {
   const gate = close();
-  const run = start();
+  const prior = start();
   await f.semaphore.release();
+  expect(sessions).toHaveLength(0);
   f.manager.dispose();
   const path = join(testHome().state, '.maintenance', 'gate.db');
   renameSync(path, path + '.unavailable');
@@ -227,12 +228,16 @@ it('defers boot recovery while maintenance state is unavailable and resumes afte
   try {
     await expect(recovered.recover()).resolves.toBeUndefined();
     expect(sessions).toHaveLength(0);
-    expect(saved(run.id)?.status).toBe(RUN_STATUS.queued);
+    expect(saved(prior.id)?.status).toBe(RUN_STATUS.queued);
   } finally { renameSync(path + '.unavailable', path); }
   reopenMaintenance(testHome(), gate);
-  await waitForProduct(recovered, f.store, () => sessions.length === 1);
+  const fresh = recovered.startRun(f.SINGLE_STEP, { task: 'hello fresh', runner: 'claude', worktree: false });
+  await f.semaphore.release();
+  await waitForProduct(recovered, f.store, () => sessions.length === 1 && f.store.getRun(prior.id)?.status === RUN_STATUS.running);
   sessions[0]!.end();
-  await waitForProduct(recovered, f.store, () => !recovered.isActive(run.id));
+  await waitForProduct(recovered, f.store, () => sessions.length === 2 && f.store.getRun(fresh.id)?.status === RUN_STATUS.running);
+  sessions[1]!.end();
+  await waitForProduct(recovered, f.store, () => !recovered.isActive(fresh.id));
 });
 
 
