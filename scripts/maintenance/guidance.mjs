@@ -13,12 +13,21 @@ const roles = new Map([
 export function guidanceReferences(source) {
   const errors = [];
   for (const [id, files] of roles) {
-    if (files.includes(source.file) || source.file === 'server/app-type.ts') continue;
+    if (files.includes(source.file) || (source.file === 'server/app-type.ts' && id === 'createUpdateGuidanceRoutes')) continue;
     if (source.references.has(id) || [...source.imports.values()].some(spec => spec.imported === id && !spec.typeOnly)) {
       errors.push(`${source.file}: unreviewed guidance entry ${id}`);
     }
   }
+  if (source.file === 'update-check.ts' && !stableDiscovery(source)) errors.push('guidance: startup must only resolve Stable');
   return errors;
+}
+
+function stableDiscovery(source) {
+  const entry = source.functions.get('resolveUpdate');
+  const call = source.calls.find(({ node }) => node.callee.name === 'resolveUpdate');
+  if ([...source.imports.values()].some(spec => spec.imported === 'resolveUpdate')) return false;
+  return source.references.get('resolveUpdate')?.length === 2 && entry?.id && call?.owner === 'checkForUpdate' &&
+    matches(call.node, "resolveUpdate('stable')");
 }
 
 function imports(source, expected) {
@@ -141,6 +150,18 @@ function lookup(source) {
     unavailable?.type === 'IfStatement' && matches(unavailable.test, '!build') && !unavailable.alternate &&
     unavailable.consequent.type === 'ReturnStatement' && same(advance.slice(6, 7), guards.get('recheck').body.body);
 }
+// Only the checked factory initializer may use the imported resolver at runtime.
+// A reference count alone would allow replacing a type query with a second lookup.
+function resolverReferences(source, initializer) {
+  const refs = source.references.get('resolveUpdate') ?? [];
+  if (refs.length !== 4 || !refs.includes(initializer?.right)) return false;
+  if ([...source.imports.values()].filter(spec => spec.imported === 'resolveUpdate').length !== 1) return false;
+  const query = refs.map(ref => source.parentOf.get(ref)).find(node => node?.type === 'TSTypeQuery');
+  const field = source.parentOf.get(source.parentOf.get(query));
+  return field?.type === 'TSPropertySignature' && field.key.name === 'resolve' &&
+    refs.filter(ref => source.parentOf.get(ref)?.type === 'ImportSpecifier').length === 2 &&
+    source.references.get('resolve')?.length === 4;
+}
 function sequence(source) {
   const factory = source?.functions.get('createUpdateReview');
   if (!factory || !imports(source, { resolveUpdate: '../update-check.ts', randomUUID: 'node:crypto' })) return false;
@@ -151,7 +172,7 @@ function sequence(source) {
   if (!local.every((id, i) => body[i + 5] === source.functions.get(id))) return false;
   const outer = { ...factory, body: { ...factory.body, body: [...body.slice(0, 5), ...body.slice(9)] } };
   return same(outer, guards.get('createUpdateReview')) && guarded(source, ['selection', 'sameRelease', 'current', 'inspect', 'unchanged']) &&
-    source.references.get('resolve')?.length === 4 && lookup(source);
+    resolverReferences(source, body[3].declarations[0].init) && lookup(source);
 }
 export function guidancePolicy(files) {
   const errors = [];
