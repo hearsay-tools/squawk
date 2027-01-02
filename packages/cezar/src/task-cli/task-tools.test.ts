@@ -559,6 +559,9 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
     const sent = await callSession('task_send', { id: childCode, resume: true, text: 'follow-up without project' });
     expect(sent.isError, sent.text).toBe(false);
+    // The worker's conversation holds what its supervisor sent, with the supervisor as its sender.
+    const resumed = await callSession('task_history_search', { id: childId, query: 'follow-up without' });
+    expect(resumed.json).toMatchObject({ matches: [{ speaker: 'agent', from: h.parentId, excerpt: 'follow-up without project' }] });
     expect(sent.json).toMatchObject({ id: childId, delivery: expect.any(String) });
 
     // 2. Both surfaces reject `park` input.

@@ -625,6 +625,14 @@ export async function continueTaskActorRun(
   if (!result.ok) {
     throw new DelegationPolicyError('incompatible_state', result.error ?? 'Worker could not be continued');
   }
+  // The engine shows no message for this Continue, since no person wrote it. The transcript keeps
+  // the instruction as it keeps a live steer (hearsay-tools/squawk#6369).
+  if (body.text?.trim()) {
+    project.store.eventLog.appendEvent(id, {
+      type: 'agent-input',
+      input: { id: randomUUID(), source: 'agent', parentRunId: caller.runId, text: body.text, createdAt: new Date().toISOString() },
+    });
+  }
   return { continued: true };
 }
 

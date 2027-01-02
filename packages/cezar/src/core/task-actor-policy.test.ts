@@ -650,6 +650,13 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       model: 'sonnet',
       effort: 'low',
     }, true);
+    // hearsay-tools/squawk#6369: the worker's transcript keeps the instruction, as it does for a live steer.
+    expect(harness.store.eventLog.readEvents(child.id).filter(event => event.type === 'agent-input').at(-1))
+      // oxlint-disable-next-line cez/test-enum-literal -- who sent an agent input, not a wait or run value
+      .toMatchObject({ input: { source: 'agent', parentRunId: harness.parent.id, text: 'do round 2' } });
+    continueSpy.mockReturnValueOnce({ ok: false, error: 'refused' });
+    expect((await harness.request('POST', `/api/v1/runs/${child.id}/continue`, { body: { text: 'refused text' } })).status).toBe(409);
+    expect(JSON.stringify(harness.store.eventLog.readEvents(child.id))).not.toContain('refused text');
 
     // Default-account continue validates explicit models against a fresh nonempty host catalog before mutation; named accounts bypass it.
     const catalogHarness = await createSessionHarness({
