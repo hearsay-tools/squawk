@@ -9,7 +9,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { closeMaintenance, reopenMaintenance, maintenanceAttempt, readBlockers } from '../core/maintenance-admission.ts';
+import { closeMaintenance, MaintenanceStateUnavailable, reopenMaintenance, maintenanceAttempt, readBlockers } from '../core/maintenance-admission.ts';
 import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 import { useBoundaryRunner } from './boundary-runner.testkit.ts';
 import * as sessionEvents from './run/session-events.ts';
@@ -60,6 +60,20 @@ it('forces human Continue through its durable queue checkpoint without convertin
   reopenMaintenance(testHome(), gate);
   await waitForProduct(f.manager, f.store, () => sessions.length === 2);
   sessions[1]!.end();
+});
+
+it('returns the typed maintenance refusal when Continue confirmation fails after its arrival starts', async () => {
+  const run = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id));
+  const unavailable = new MaintenanceStateUnavailable(new Error('maintenance read failed'));
+  vi.spyOn(f.store.maintenance, 'confirm').mockImplementationOnce(() => { throw unavailable; });
+
+  expect(f.manager.continueRun(run.id, { text: 'continue' })).toEqual({ ok: false, error: unavailable.message });
+  const gate = close();
+  expect(blockers()).toEqual([]);
+  reopenMaintenance(testHome(), gate);
 });
 
 it('refuses closure during launch provisioning even after the queue releases its entry', async () => {

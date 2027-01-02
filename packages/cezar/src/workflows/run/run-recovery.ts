@@ -133,12 +133,24 @@ export class RunRecovery {
   /** Adoptions of dead processes' runs, one at a time (`adoptOrphanedRun`). */
   private adoptionTail: Promise<unknown> = Promise.resolve();
   private readonly deferredRecovery: (string | undefined)[] = [];
+  private deferredRecoveryIdle: Promise<void> | undefined;
+  private resolveDeferredRecoveryIdle: (() => void) | undefined;
   private recoveryRetry: (() => void) | undefined;
   private recoveryDelay = 250;
 
   private deferRecovery(familyRootId: string | undefined): void {
+    if (!this.deferredRecoveryIdle) {
+      this.deferredRecoveryIdle = new Promise(resolve => { this.resolveDeferredRecoveryIdle = resolve; });
+    }
     if (!this.deferredRecovery.includes(familyRootId)) this.deferredRecovery.push(familyRootId);
     this.scheduleRecovery();
+  }
+
+  private settleDeferredRecoveryIfIdle(): void {
+    if (this.deferredRecovery.length || this.peers.recoveryGate.recovering) return;
+    this.resolveDeferredRecoveryIdle?.();
+    this.resolveDeferredRecoveryIdle = undefined;
+    this.deferredRecoveryIdle = undefined;
   }
 
   private scheduleRecovery(): void {
@@ -149,8 +161,13 @@ export class RunRecovery {
       if (this.context.disposed()) { this.deferredRecovery.length = 0; return; }
       if (this.peers.recoveryGate.recovering) { this.scheduleRecovery(); return; }
       const next = this.deferredRecovery.shift();
-      void this.recover(next).catch(error => console.warn('[hsq] Deferred task recovery failed:', error))
-        .finally(() => this.scheduleRecovery());
+      void this.recover(next).then(() => {
+        if (this.context.store.unavailable && !this.context.disposed()) this.deferRecovery(next);
+      }).catch(error => {
+        console.warn('[hsq] Deferred task recovery failed:', error);
+        this.deferRecovery(next);
+      })
+        .finally(() => { this.settleDeferredRecoveryIfIdle(); this.scheduleRecovery(); });
     }, this.recoveryDelay, false);
     this.recoveryDelay = Math.min(this.recoveryDelay * 2, 30_000);
   }
@@ -159,6 +176,9 @@ export class RunRecovery {
     this.recoveryRetry?.();
     this.recoveryRetry = undefined;
     this.deferredRecovery.length = 0;
+    this.resolveDeferredRecoveryIdle?.();
+    this.resolveDeferredRecoveryIdle = undefined;
+    this.deferredRecoveryIdle = undefined;
   }
 
   constructor(
@@ -175,7 +195,23 @@ export class RunRecovery {
 
   /** Whether a recovery in progress holds this run. */
   recoveringRun(run: RunRecord | string | undefined): boolean {
-    return this.deferredRecovery.length > 0 || this.peers.recoveryGate.recoveringRun(run);
+    if (this.peers.recoveryGate.recoveringRun(run)) return true;
+    if (this.deferredRecovery.includes(undefined)) return true;
+    if (run === undefined || !this.deferredRecovery.length) return false;
+    const record = typeof run === 'string' ? this.context.store.getRun(run) : run;
+    return !!record && this.deferredRecovery.includes(familyOf(record));
+  }
+
+  private async waitForRecoveryIdle(): Promise<void> {
+    while (!this.context.disposed()) {
+      if (this.peers.recoveryGate.recovering) {
+        await this.peers.recoveryGate.waitIdle();
+        continue;
+      }
+      const idle = this.deferredRecoveryIdle;
+      if (!idle) return;
+      await idle;
+    }
   }
 
   private workerStopped(runId: string): boolean {
@@ -277,7 +313,7 @@ export class RunRecovery {
 
   adoptOrphanedRun(runId: string, opts: { stop?: boolean } = {}): Promise<boolean> {
     const adoption = this.adoptionTail.then(async () => {
-      await this.peers.recoveryGate.waitIdle();
+      await this.waitForRecoveryIdle();
       if (this.context.disposed()) return false;
       const family = this.context.store.claims.adoptFamily(runId, opts);
       if (family === undefined) return false;

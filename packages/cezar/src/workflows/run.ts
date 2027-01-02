@@ -68,6 +68,7 @@ export { contentBlocksOf, highestImageSeq, mediaTypeFor, pastedAttachmentsNote, 
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { isTerminalStatus } from './run/task-execution-ended.ts';
 import type { RunStatusCause, RunUpdateSource } from '../runs/lifecycle.ts';
+
 import { type QueuedMessage, type RunRecord, type RunStore } from '../runs/store.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../runs/run-claims-topic.ts';
 import type { RunWrites } from '../runs/ports.ts';
@@ -83,6 +84,20 @@ export { AUTONOMOUS_NUDGE, NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NO
 /** Bounded FIFO size of recent non-worker `run.execution-ended` emissions per RunManager. */
 const MAX_PUBLISHED_EXECUTION_ENDS = 256;
 const uuidSchema = z.uuid();
+
+function beginContinueArrival(context: RunModuleContext, store: { maintenance: { confirm(id: string): void } }, runId: string) {
+  let arrival: ReturnType<typeof beginArrival> | undefined;
+  try {
+    arrival = beginArrival(context);
+    try { store.maintenance.confirm(runId); }
+    catch (error) { throw error instanceof MaintenanceStateUnavailable ? error : new MaintenanceStateUnavailable(error); }
+    return { arrival } as const;
+  } catch (error) {
+    arrival?.release();
+    if (error instanceof MaintenanceStateUnavailable) return { error: error.message } as const;
+    throw error;
+  }
+}
 
 /**
  * The mini workflow engine: executes a `WorkflowDef` against a repo, one step
@@ -705,13 +720,9 @@ export class RunManager {
       return { ok: false, error: this.#store.getRun(runId) ? this.#store.claims.writeRefusal(runId) ?? RUN_IN_USE_ELSEWHERE : 'not found' };
     }
     try {
-      this.#store.maintenance.confirm(runId);
-      let arrival: ReturnType<typeof beginArrival>;
-      try { arrival = beginArrival(this.#context); }
-      catch (error) {
-        if (error instanceof MaintenanceStateUnavailable) return { ok: false, error: error.message };
-        throw error;
-      }
+      const admission = beginContinueArrival(this.#context, this.#store, runId);
+      if ('error' in admission) return { ok: false, error: admission.error };
+      const { arrival } = admission;
       try {
         const priorLive = !!record && isLiveRecord(record);
         const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed);

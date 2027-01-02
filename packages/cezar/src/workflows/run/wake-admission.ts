@@ -47,7 +47,7 @@ export interface WakeAdmissionPeers {
   readonly line: RunLine;
   readonly workerQuestions: WorkerQuestions;
   readonly humanWaits: HumanWaits;
-  readonly recoveryGate: RecoveryGate;
+  readonly recoveryGate: Pick<RecoveryGate, 'recoveringRun'>;
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'armIdleTimer'>;
   readonly inputDelivery: Pick<InputDelivery, 'flushAgentInputs' | 'answerRoutedQuestion'>;

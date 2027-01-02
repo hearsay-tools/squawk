@@ -15,7 +15,7 @@ import { beginUsageInvocation, recordUsageUiEvent } from './run/usage-accounting
 import { createActiveRun } from './active-run.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork } from './fixture-manager.testkit.ts';
 import { unused } from './unused.testkit.ts';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, readFileSync, symlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, afterAll, beforeAll } from 'vitest';
@@ -679,6 +679,36 @@ describe('a single agent step plus a check step gets NO chain note (#410)', () =
 describe('RunManager waiting recovery', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
+  it('holds a fresh arrival after maintenance state returns until deferred boot recovery retries', async () => {
+    vi.useFakeTimers();
+    const gate = join(fixture.home.state, '.maintenance');
+    const savedGate = `${gate}-saved-for-recovery-test`;
+    renameSync(gate, savedGate);
+    await fixture.manager.recover();
+    renameSync(savedGate, gate);
+
+    let started = 0;
+    runnerHook.runner = {
+      backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+      run: async () => { started += 1; return { text: '', toolCalls: [], tokensUsed: 0 }; },
+      interrupt: async () => {},
+      startSession: () => {
+        started += 1;
+        return { open: false, result: Promise.resolve({ text: '', toolCalls: [], tokensUsed: 0 }),
+          sendMessage: () => false, sendAgentMessage: () => false, end: () => {}, interrupt: () => {},
+          discardQueuedMessages: () => {}, holdsHumanInput: () => false };
+      },
+    };
+    const run = fixture.manager.startRun(SINGLE_STEP, { task: 'fresh after restore', runner: 'claude', worktree: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(started).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(250);
+    await waitFor(run.id, current => current?.status === 'waiting' || current?.status === 'done');
+    expect(started).toBe(1);
+  }, 30_000);
+
   it('does not Continue or Finish an inactive wait without durable idle-close proof', async () => {
     process.env.HSQ_DRY_RUN = '0';
     process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
