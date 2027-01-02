@@ -262,3 +262,21 @@ export const sites = {
     'queueSessionlessWaitWake:this.facade.continueRun',
   ],
 };
+
+// The 1A ledger tracks the real edges until 2A. These additional checks prove the
+// guards on those same edges today, without granting an exception to the inventory.
+export const taskGuards = [
+  ['features/automations/task-template.ts', 'launchAutomationRun', 'options.store.maintenance.begin()', ['resolveWorkflow', 'startClaimedRun']],
+  ['features/automations/task-template.ts', 'launchScheduledRun', 'options.store.maintenance.begin()', ['resolveWorkflow', 'startClaimedRun']],
+  ['headless-run.ts', 'runHeadless', 'beginArrival({ home, store: {} })', ['deps.initWorkspace', 'manager.startRun']],
+  ['server/start-run-options.ts', 'startOperatorRun', 'beginArrival({ home: deps.home, store: project.store })', ['resolveStartWorkflow', 'launchRun']],
+  ['server/task-actor-spawn.ts', 'startSupervisedTask', 'beginArrival(project)', ['serializedSpawn', 'resolveTaskWorkflow', 'commitSupervisedRun']],
+  ['server/task-actor-spawn.ts', 'commitSupervisedRun', 'beginArrival(project)', ['arrival.bind', 'project.store.createOwnedRun', 'arrival.checkpoint', 'project.store.persistence.commitIndex', 'project.manager.enqueueOwnedRun']],
+  ['workflows/run.ts', 'continueRun', 'beginContinueArrival(this.#context, this.#store, runId)', ['this.#modules.continuationAcceptance.admitContinuation', 'arrival.bind', 'arrival.checkpoint', 'this.#store.persistence.commitIndex', 'arrival.reject']],
+  ['workflows/run/run-control.ts', 'startRun', 'beginArrival(this.context)', ['this.context.store.createRun', 'arrival.bind', 'arrival.checkpoint', 'this.context.store.persistence.commitIndex', 'this.peers.line.enqueueJob']],
+  ['workflows/run/run-line.ts', 'offer', 'this.claimAdmission(candidate)', ['this.checkpointQueuedWorker', 'this.queue.splice', 'this.host.admitQueuedWaitWake', 'this.launchQueuedRun'], '{ defer(); this.waitForMaintenance(); return; }'],
+  ['workflows/run/wake-admission.ts', 'queueWaitWake', 'tryDispatch(this.context)', ['this.deliverAdmittedWake', 'this.peers.line.admitWake', 'this.deliverAdmittedWake'], 'return;'],
+  ['workflows/run/step-loop.ts', 'runWorkflowSteps', 'tryDispatch(this.context) ?? await awaitDispatch(this.context, () => state.liveSession.cancelled || this.context.disposed() || workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)))', ['definition.execute'], 'break;'],
+  ['workflows/run/session-runtime.ts', 'runAgentStep', 'tryDispatch(this.context) ?? await awaitDispatch(this.context, () => state.liveSession.cancelled || this.context.disposed() || this.isWorkerStopped(runId))', ['sessionEvents.launchPreamble', 'this.startStepSession'], '{ if (this.isWorkerStopped(runId)) state.liveSession.cancel(); state.liveSession.clearStep(); return null; }'],
+  ['workflows/run/session-runtime.ts', 'launchContinuation', 'tryDispatch(this.context) ?? await awaitDispatch(this.context, () => state.liveSession.cancelled || this.context.disposed() || this.isWorkerStopped(runId))', ['sessionEvents.launchPreamble', 'this.startContinuationSession'], '{ if (!this.context.disposed()) this.settleStaleContinuationLaunch(runId, stepId, state, { stepId, sessionId, backend, prompt: resolvedPrompt, images }); return; }'],
+];

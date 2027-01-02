@@ -1,3 +1,4 @@
+import { beginArrival, MaintenanceStateUnavailable, registerAdmission, retireArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
@@ -67,6 +68,7 @@ export { contentBlocksOf, highestImageSeq, mediaTypeFor, pastedAttachmentsNote, 
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { isTerminalStatus } from './run/task-execution-ended.ts';
 import type { RunStatusCause, RunUpdateSource } from '../runs/lifecycle.ts';
+
 import { type QueuedMessage, type RunRecord, type RunStore } from '../runs/store.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../runs/run-claims-topic.ts';
 import type { RunWrites } from '../runs/ports.ts';
@@ -82,6 +84,30 @@ export { AUTONOMOUS_NUDGE, NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NO
 /** Bounded FIFO size of recent non-worker `run.execution-ended` emissions per RunManager. */
 const MAX_PUBLISHED_EXECUTION_ENDS = 256;
 const uuidSchema = z.uuid();
+
+function beginContinueArrival(context: RunModuleContext, store: { maintenance: { confirm(id: string): void } }, runId: string) {
+  let arrival: ReturnType<typeof beginArrival> | undefined;
+  try {
+    arrival = beginArrival(context);
+    try { store.maintenance.confirm(runId); }
+    catch (error) { throw error instanceof MaintenanceStateUnavailable ? error : new MaintenanceStateUnavailable(error); }
+    return { arrival } as const;
+  } catch (error) {
+    arrival?.release();
+    if (error instanceof MaintenanceStateUnavailable) return { error: error.message } as const;
+    throw error;
+  }
+}
+
+function acceptContinueArrival(arrival: ReturnType<typeof beginArrival>, runId: string, accept: () => ContinuationResult): ContinuationResult {
+  try { return accept(); }
+  catch (error) {
+    // A throw before acceptance must not leave the bound token for a later flush.
+    // checkpoint() owns retries once an accepted row needs durable retry.
+    arrival.reject(runId);
+    throw error;
+  }
+}
 
 /**
  * The mini workflow engine: executes a `WorkflowDef` against a repo, one step
@@ -180,6 +206,7 @@ export class RunManager {
     options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined; heldPullRequests?: HeldPullRequestReader | undefined; briefForge?: TaskBriefSources['resolveForge'] | undefined },
   ) {
     this.#store = store;
+    registerAdmission(store, options.home);
     this.#repoRoot = repoRoot;
     this.#dataDir = projectPaths(repoRoot).write;
     /** Quiet window before unread input is resubmitted or left unconfirmed (#505). */
@@ -254,7 +281,10 @@ export class RunManager {
         'run.deleted': ({ runId }) => this.#modules.familyReconciler.onRunDeleted(runId),
       }),
       this.#store.lifecycle.subscribe({
-        'run.status-changed': ({ run, from, to, exit }) => this.#onNonWorkerStatusChanged(run, from, to, exit),
+        'run.status-changed': ({ run, from, to, exit }) => {
+          if (from === 'queued') retireArrival(this.#context, run.id);
+          this.#onNonWorkerStatusChanged(run, from, to, exit);
+        },
         'run.execution-ended': ({ runId, run, revision, settled }) => {
           if (run && run.delegation?.role !== 'worker') {
             this.#rememberPublishedExecutionEnd(runId, { revision, settled });
@@ -320,6 +350,7 @@ export class RunManager {
     this.#modules.autoResumeScheduler.dispose();
     this.#lastPublishedExecutionEnd.clear();
     this.#active.clear();
+    this.#modules.recovery.dispose();
     this.#modules.line.dispose();
     this.#modules.memory.dispose();
     this.#modules.worktreeAutosave.dispose();
@@ -336,7 +367,10 @@ export class RunManager {
    * `cez automation` reaches the cockpit without probing ports. A headless `cez run` never
    * sets it, so it is also the "a cockpit is attached" signal for the automations gate.
    */
-  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void { this.#modules.launchSettings.setCockpitAddress(address); }
+  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void {
+    setAdmissionPort(this.#store, address?.origin);
+    this.#modules.launchSettings.setCockpitAddress(address);
+  }
   cockpitAddress(): { origin: string; projectId: string } | undefined { return this.#modules.launchSettings.cockpitAddress(); }
 
   /**
@@ -696,7 +730,22 @@ export class RunManager {
       return { ok: false, error: this.#store.getRun(runId) ? this.#store.claims.writeRefusal(runId) ?? RUN_IN_USE_ELSEWHERE : 'not found' };
     }
     try {
-      return this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation);
+      const admission = beginContinueArrival(this.#context, this.#store, runId);
+      if ('error' in admission) return { ok: false, error: admission.error };
+      const { arrival } = admission;
+      try {
+        const priorLive = !!record && isLiveRecord(record);
+        const result = acceptContinueArrival(arrival, runId, () => this.#modules.continuationAcceptance.admitContinuation(
+          runId, opts, deferForCapacity, conversation, arrival.closed, () => arrival.bind(runId, priorLive)));
+        if (result.ok) {
+          arrival.checkpoint(runId, admission => {
+            const current = this.#store.getRun(runId);
+            if (!current) throw new Error('Continuation run disappeared before admission checkpoint');
+            this.#store.persistence.commitIndex(new Map([[runId, current]]), undefined, { admission });
+          }, priorLive);
+        } else arrival.reject(runId);
+        return result;
+      } finally { arrival.release(); }
     } finally {
       this.#store.runPins.unpin(runId, 'continue');
     }

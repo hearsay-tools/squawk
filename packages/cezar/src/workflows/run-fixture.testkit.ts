@@ -51,6 +51,7 @@ export function setupMonitoringFixture(resources: Pick<WorkspaceSemaphoreOptions
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager;
+  let home: ReturnType<typeof testHome>;
   let semaphore: WorkspaceSemaphore;
   let currentId: string | undefined;
   const clocks: Array<ReturnType<typeof observationClock>> = [];
@@ -69,7 +70,8 @@ export function setupMonitoringFixture(resources: Pick<WorkspaceSemaphoreOptions
     copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' } });
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     semaphore = new WorkspaceSemaphore({ home: testHome(), ...resources });
-    manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
+    home = testHome();
+    manager = createFixtureManager(store, repoRoot, { home, semaphore });
     currentId = undefined;
   });
 
@@ -121,6 +123,7 @@ export function setupMonitoringFixture(resources: Pick<WorkspaceSemaphoreOptions
     get store() { return store; },
     get manager() { return manager; },
     get semaphore() { return semaphore; },
+    get home() { return home; },
     set manager(value: RunManager) { manager = value; },
     get currentId() { return currentId; },
     set currentId(value: string | undefined) { currentId = value; },

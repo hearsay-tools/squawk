@@ -75,14 +75,14 @@ const policies = {
       if (!entry) throw new Error(\`No backup for \${file}\${at ? \` at or before \${at}\` : ''}\`);
       const bytes = readFileSync(entry.path);
       const restored = restoreBytes(file, bytes);
-      store.restoreFile(homeFileLocation(home, file).path, restored);
+      restoreWithPackagePermit(home, file, () => store.restoreFile(homeFileLocation(home, file).path, restored));
       if (file === 'config.json') refreshSnapshot(store, home);
       return entry.time;
     }
     function restorePinnedRecovery(file, home, detectedAt?: string) {
       if (!isBackupFile(file)) throw new Error(\`Unsupported backup file: \${file}\`);
       const store = new HomeStore(home);
-      const recovered = store.restoreRecovery(homeFileLocation(home, file).path, detectedAt);
+      const recovered = restoreWithPackagePermit(home, file, () => store.restoreRecovery(homeFileLocation(home, file).path, detectedAt));
       if (recovered && file === 'config.json') refreshSnapshot(store, home);
       return recovered;
     }`,
@@ -260,6 +260,7 @@ function callers(files) {
       return (await import('./workspace/backup-cli.ts')).runBackupCommand(argv, env, selected);
     }`) && linked(backup, '../core/product-env.ts', 'inTaskContext') && linked(backup, '../home/store.ts', 'HomeStore') &&
     linked(backup, '../home/file-location.ts', 'homeFileLocation') &&
+    linked(backup, '../core/maintenance-packages.ts', 'restoreWithPackagePermit') &&
     linked(migration, '../workspace/backup-cli.ts', 'checkPluginRecovery', 'restorePinnedRecovery') &&
     linked(files.get('home/recovery.ts'), '../workspace/backup-cli.ts', 'restorePinnedRecovery');
 }

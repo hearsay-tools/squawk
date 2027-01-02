@@ -1,3 +1,4 @@
+import { beginPackageActivity } from '../core/maintenance-packages.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -159,22 +160,25 @@ const sleep = (ms: number) => new Promise(resolveSleep => setTimeout(resolveSlee
 /** Run `operation` while holding `<data>/plugins/.lock`; release it on success and on every failure. */
 export async function withPluginsLock<T>(context: PluginCommandContext, operation: () => Promise<T>): Promise<T> {
   const { home } = context;
-  const path = assertHomePath(home.data, pluginsLockPath(home));
-  privateDirectory(home.installedPlugins);
-  const deadline = Date.now() + (context.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
-  for (;;) {
-    const owner = tryTakeLock(home, path);
-    if (owner === undefined) break;
-    if (Date.now() >= deadline) {
-      throw new PluginCommandError(`Another \`hsq plugins\` command (pid ${owner.pid}) holds ${path}. Wait for it to finish, then try again.`, 'locked');
-    }
-    await sleep(50);
-  }
+  const activity = beginPackageActivity(home);
   try {
-    return await operation();
-  } finally {
-    releaseLock(home, path);
-  }
+    const path = assertHomePath(home.data, pluginsLockPath(home));
+    privateDirectory(home.installedPlugins);
+    const deadline = Date.now() + (context.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
+    for (;;) {
+      const owner = tryTakeLock(home, path);
+      if (owner === undefined) break;
+      if (Date.now() >= deadline) {
+        throw new PluginCommandError(`Another \`hsq plugins\` command (pid ${owner.pid}) holds ${path}. Wait for it to finish, then try again.`, 'locked');
+      }
+      await sleep(50);
+    }
+    try {
+      return await operation();
+    } finally {
+      releaseLock(home, path);
+    }
+  } finally { activity.release(); }
 }
 
 // ---- plugins.json ------------------------------------------------------------------------

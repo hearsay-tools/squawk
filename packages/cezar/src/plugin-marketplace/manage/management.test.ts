@@ -1,3 +1,5 @@
+import { proveCrossing } from '../../core/maintenance-admission.testkit.ts';
+import { closeMaintenance, reopenMaintenance } from '../../core/maintenance-admission.ts';
 // real-clock: compares fixed trust times with nothing but the start of the manager
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pluginOperationSchema, pluginsInstalledResponseSchema, type PluginOperationRequest } from '@open-mercato/cezar-contract/plugin-management';
@@ -230,4 +232,16 @@ it('lists no installed plugin of a legacy home, whose file has another meaning',
   const home = seedPlugins(NPM, Home.sandbox(storeRoot(), { layout: 'legacy' }));
   expect(manager({ home: seedPlugins(NPM) }).management.installed(LOCAL).plugins.map(plugin => plugin.id)).toEqual(['notes']);
   expect(manager({ home }).management.installed(LOCAL)).toEqual({ plugins: [] });
+});
+
+it('counts an inspection through child exit and refuses to publish a new operation during maintenance', async () => {
+  const home = seedPlugins(NPM);
+  const { management, settled, run } = manager({ home });
+  expect(management.start(REVIEW, LOCAL).ok).toBe(true);
+  proveCrossing(home, 'package');
+  await settled(exited(1, {}));
+  const gate = closeMaintenance(home, 4101, 'review');
+  expect(management.start(REVIEW, LOCAL)).toMatchObject({ ok: false });
+  expect(run).toHaveBeenCalledTimes(1);
+  reopenMaintenance(home, gate);
 });

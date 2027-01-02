@@ -372,7 +372,7 @@ export interface InputDeliveryPeers {
   readonly questionSettlement: Pick<QuestionSettlement, 'answered' | 'accepted'>;
   readonly waitEngine: WaitEngine;
   readonly questionCards: Pick<QuestionCards, 'answerQuestionCard' | 'reconcileAnswerTarget'>;
-  readonly recoveryGate: RecoveryGate;
+  readonly recoveryGate: Pick<RecoveryGate, 'recoveringRun'>;
   readonly subagentWaits: Pick<SubagentWaits, 'endParkHold'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'settleTurn' | 'boundaryTurn'>;
   readonly turnNudges: Pick<TurnNudges, 'canAutoContinue' | 'armNoWaitNudgeReplyTimer' | 'awaitCompletionNudgeReply' | 'acknowledgeNudge' | 'noteNudgeActivity' | 'noteNoWaitNudgeContent'>;

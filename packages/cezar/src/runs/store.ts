@@ -1,3 +1,5 @@
+import { beginRegisteredArrival, confirmArrival } from '../core/maintenance-admission.ts';
+import { isLiveRecord } from './run-row.ts';
 import { initialRunOptions, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
 import type { RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
 import { RunCodesTopic } from './run-codes.ts';
@@ -58,7 +60,7 @@ import { RunEventLogTopic } from './event-log.ts';
 import { RunRedaction } from './run-redaction.ts';
 import { RunArchiveTopic } from './run-archive.ts';
 import { RunReadFlagsTopic } from './run-read-flags.ts';
-import { replaceRecord, RunPersistenceTopic, type RunStorePersistence } from './run-persistence.ts';
+import { replaceRecord, RunPersistenceTopic, type RunAdmissionCommit, type RunStorePersistence } from './run-persistence.ts';
 import { closeClaimSession, openClaimSession, type ClaimOwner } from './run-claims.ts';
 import { RunColdReadsTopic } from './run-cold-reads.ts';
 import { RunQueriesTopic, sortNewestFirst } from './run-queries.ts';
@@ -401,6 +403,33 @@ export class RunStore {
     return this.rows.unreadable.has(id) && !this.held.has(id) && !this.deleted.has(id);
   }
 
+  /** Strict read port: unlike a page query this cannot omit cold or invalid rows. */
+  readonly maintenance = {
+    begin: () => beginRegisteredArrival(this),
+    confirm: (id: string) => confirmArrival(this, id),
+    admissionOrder: (id: string) => this.persistence.admissionOrder(id),
+    bindAdmission: (admission: RunAdmissionCommit) => this.persistence.bindAdmission(admission),
+    discardAdmission: (admission: RunAdmissionCommit) => this.persistence.discardAdmission(admission),
+    records: () => {
+      if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
+        throw new Error('Unknown or uncommitted maintenance inventory');
+      }
+      return this.db.listAll().map(row => {
+        const run = decodeRunRow(row.data)?.run;
+        if (!run || run.id !== row.id || run.status !== row.status || run.delegation?.role === 'invalid' || isLiveRecord(run) !== row.live) {
+          throw new Error('Unreadable maintenance record');
+        }
+        const admission = this.persistence.admissionOrder(row.id);
+        return { id: row.id, project: this.dataDir, revision: row.revision, live: row.live, ...(admission ? { admission } : {}) };
+      });
+    },
+    leftQueue: (id: string) => {
+      if (!this.db || this.dirty.has(id) || this.quarantined.has(id)) return false;
+      const row = this.db.get(id);
+      return !row || row.status !== 'queued';
+    },
+  };
+
   createRun(input: Pick<RunRecord, 'allowWorkers' | 'allowMessaging' | 'wakeLimit'> & {
     title: string;
     systemPrompt?: string | undefined;
@@ -434,14 +463,22 @@ export class RunStore {
     titleSummary?: string | undefined;
     titleOrigin?: RunRecord['titleOrigin'];
     steps: Array<Pick<StepState, 'id' | 'name' | 'kind' | 'pluginKind' | 'skillPath'>>;
-  }): RunRecord {
+  }, bindAdmission?: (id: string) => RunAdmissionCommit): RunRecord {
     if (this.openFailure) throw this.openFailure;
     const run = this.buildRun(input, randomUUID());
-    // A new family, so nobody else can hold it; claimed before anything (an NDJSON event) is written.
-    if (this.db && !this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
-    if (this.db) {
-      assertProjectWritable(this.dataDir);
-      run.squawkCode = this.db.reserveRootCode(run.id);
+    // Bind before taking a family claim or reserving a permanent code. Neither a
+    // failed bind nor a failed reservation may expose a partially accepted task.
+    const admission = bindAdmission?.(run.id);
+    try {
+      if (this.db) {
+        if (!this.claims.claimFamilies([run.id]).has(run.id)) throw new RunWriteRefusedError(run.id, 'foreign');
+        assertProjectWritable(this.dataDir);
+        run.squawkCode = this.db.reserveRootCode(run.id);
+      }
+    } catch (error) {
+      if (admission) this.persistence.discardAdmission(admission);
+      this.claims.releaseUnpublishedClaim(run.id);
+      throw error;
     }
     this.held.set(run.id, run);
     this.retention.pruneOldRuns();

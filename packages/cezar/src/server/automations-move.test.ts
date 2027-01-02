@@ -1,3 +1,4 @@
+import { registerAdmission } from '../core/maintenance-admission.ts';
 import '../features/github/built-in-forges.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import '../features/automations/http-routes.testkit.ts';
@@ -58,6 +59,7 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
   const dataDir = join(root, '.ai/squawk');
   mkdirSync(dataDir, { recursive: true });
   const runs = RunStore.open(dataDir);
+  registerAdmission(runs, home);
   const initial = AutomationStore.open(dataDir);
   const stale = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const occurrence = new Date(Date.now() - 180_000).toISOString();
@@ -133,6 +135,7 @@ it('writes boot API state and refuses scheduled-task tools under a fence', async
   const dataDir = join(root, '.ai/squawk');
   mkdirSync(dataDir, { recursive: true });
   const runs = RunStore.open(dataDir);
+  registerAdmission(runs, home);
   const initial = AutomationStore.open(dataDir);
   initial.create({ name: 'Boot schedule', kind: 'schedule', enabled: true,
     schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Scheduled task' } }, 'boot-schedule');

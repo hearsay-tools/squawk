@@ -1,3 +1,4 @@
+import { tryDispatch } from '../../core/maintenance-admission.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { restartWakeBudget, timerLimitReached, wakeBudgetSpent, wakeLimitOf, wakeSourceOf } from './wake-budget.ts';
@@ -46,7 +47,7 @@ export interface WakeAdmissionPeers {
   readonly line: RunLine;
   readonly workerQuestions: WorkerQuestions;
   readonly humanWaits: HumanWaits;
-  readonly recoveryGate: RecoveryGate;
+  readonly recoveryGate: Pick<RecoveryGate, 'recoveringRun'>;
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'armIdleTimer'>;
   readonly inputDelivery: Pick<InputDelivery, 'flushAgentInputs' | 'answerRoutedQuestion'>;
@@ -378,22 +379,26 @@ export class WakeAdmission {
     // Settlement ends the watcher. Keep a bounded-rate wake source until ACK,
     // cancellation or termination, including refusals with no runner-ready callback.
     this.retryWaitAdmission(runId);
-    if (this.peers.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
-    // A pool member's wake is admitted at once, unless its account is on a usage-limit hold: then
-    // it waits in the line, keeping its monitoring slot, until the hold lifts (hearsay-tools/cezarion#1236).
-    if (state && this.peers.line.inPool(runId) && !this.wakeHeld(run) && !this.context.semaphore.admission().reason) {
-      this.peers.line.removeWake(runId);
-      this.peers.line.admitWake(runId);
-      this.deliverAdmittedWake(runId);
-      return;
-    }
-    if (this.peers.line.hasWake(runId)) { this.peers.line.releaseSlot(); return; }
-    if (state) {
-      this.peers.line.enqueueWake(runId, Date.now());
-    } else if (!this.facade.isActive(runId)) {
-      if (!this.queueSessionlessWaitWake(runId, resolved)) return;
-    }
-    this.peers.line.releaseSlot();
+    const permit = tryDispatch(this.context);
+    if (!permit) return;
+    try {
+      if (this.peers.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
+      // A pool member's wake is admitted at once, unless its account is on a usage-limit hold: then
+      // it waits in the line, keeping its monitoring slot, until the hold lifts (hearsay-tools/cezarion#1236).
+      if (state && this.peers.line.inPool(runId) && !this.wakeHeld(run) && !this.context.semaphore.admission().reason) {
+        this.peers.line.removeWake(runId);
+        this.peers.line.admitWake(runId);
+        this.deliverAdmittedWake(runId);
+        return;
+      }
+      if (this.peers.line.hasWake(runId)) { this.peers.line.releaseSlot(); return; }
+      if (state) {
+        this.peers.line.enqueueWake(runId, Date.now());
+      } else if (!this.facade.isActive(runId)) {
+        if (!this.queueSessionlessWaitWake(runId, resolved)) return;
+      }
+      this.peers.line.releaseSlot();
+    } finally { permit.release(); }
   }
 
   /** Reject only the same durable and manager-level holds before restoring wake inputs. */

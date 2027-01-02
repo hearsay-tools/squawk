@@ -6,6 +6,7 @@ import { readOwnedWorkspaceRecord, replaceOwnedWorkspaceRecord } from '../worksp
 import type { WorktreeGit } from '../git-worktree-lock.ts';
 import { pathPresent, projectMovedMarker, projectMoveMarked, realDirectory } from '../project-paths.ts';
 import { forgetLegacyRunIds, LEGACY_RUNS_FILE, legacyItemOwner } from '../legacy-runs.ts';
+import { movedAdmissionMetadata } from '../runs/run-persistence.ts';
 import { RUNS_DB_FILE, RunDatabase, type RunRowInput } from '../runs/run-database.ts';
 import { notRegularFile, outsideOf, receiptDirectory, runStoreFiles } from './containment.ts';
 import { replaceAtomically, settle } from './durable.ts';
@@ -251,7 +252,11 @@ function runStoreStep(journal: ProjectMigrationJournal, fault: MigrationFault): 
         prReferenceCurrent: db.getMeta(`pr-reference-heal:${id}`) === String(revision),
         conversationMembers: db.indexRows(CONVERSATION_MEMBERS_INDEX, id)?.map(([member]) => member!) ?? null, automationRuns: db.indexRows(AUTOMATION_RUNS_INDEX, id) });
     }
-    if (upserts.length > 0) db.transaction({ upserts, deletes: [], beforeCommit: () => { fault('run-store:commit'); } });
+    if (upserts.length > 0) db.transaction({ upserts, deletes: [], beforeCommit: () => {
+      const meta = movedAdmissionMetadata(db, rows, upserts);
+      fault('run-store:commit');
+      return meta;
+    } });
   } finally { db.close(); }
   // The last connection's close checkpoints the WAL into the database and removes the WAL file.
   settle(dirname(journal.destination), path, { data: true });

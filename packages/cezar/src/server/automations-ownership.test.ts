@@ -213,10 +213,11 @@ it.each(['startup', 'added'])('resets an idle poll after deferred reservation re
   store.endReservation(receipt.receiptId);
   const projects = moment === 'startup' ? [project] : [];
   const events = new WorkspaceEventBus();
+  const confirm = vi.fn();
   const find = vi.fn(() => new Map([[receipt.receiptId, 'run']]));
   let offline = true;
   const resolve = vi.fn(async () => ({ ...project, dataDir, store: offline
-    ? { unavailable: new Error('offline') } : { queries: { findRunIdsByAutomationReceipt: find } } }));
+    ? { unavailable: new Error('offline') } : { maintenance: { confirm }, queries: { findRunIdsByAutomationReceipt: find } } }));
   const poll = vi.fn(async () => ({ candidates: [], pages: 1, truncated: false }));
   vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
   const runtime = getAutomationsServerRuntime({
@@ -233,9 +234,11 @@ it.each(['startup', 'added'])('resets an idle poll after deferred reservation re
     }
     expect(resolve).toHaveBeenCalled();
     expect(store.logs()).toEqual([]);
+    expect(confirm).not.toHaveBeenCalled();
     offline = false;
     await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
     expect(find).toHaveBeenCalledWith([receipt.receiptId]);
+    expect(confirm.mock.calls).toEqual([['run']]);
     expect(poll).not.toHaveBeenCalled();
     expect(store.logs({ result: 'baseline' })).toHaveLength(1);
   } finally { runtime.onServerStop(); }
@@ -251,9 +254,10 @@ it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before p
   const receipt = store.reserveReceipt({ automationId: 'poll', revision: 1, eventId: candidate.eventId, candidate })!;
   store.endReservation(receipt.receiptId);
   owner(process.ppid);
+  const confirm = vi.fn();
   const find = vi.fn(() => new Map(scenario === 'existing' ? [[receipt.receiptId, 'run']] : []));
   let unavailable = scenario === 'unavailable';
-  const resolve = vi.fn(async () => ({ ...project, dataDir, store: unavailable ? { unavailable: new Error('offline') } : { queries: { findRunIdsByAutomationReceipt: find } } }));
+  const resolve = vi.fn(async () => ({ ...project, dataDir, store: unavailable ? { unavailable: new Error('offline') } : { maintenance: { confirm }, queries: { findRunIdsByAutomationReceipt: find } } }));
   const poll = vi.fn(async () => ({ candidates: [candidate], pages: 1, truncated: false }));
   vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
   const launch = vi.spyOn(tasks, 'launchAutomationRun').mockResolvedValue({ runId: 'duplicate' });
@@ -271,10 +275,12 @@ it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before p
       expect(poll).not.toHaveBeenCalled();
       expect(store.receipts()).toEqual([receipt]);
       expect(store.logs()).toEqual([]);
+      expect(confirm).not.toHaveBeenCalled();
       unavailable = false;
       await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
     }
     expect(find).toHaveBeenCalledWith([receipt.receiptId]);
+    expect(confirm.mock.calls).toEqual(scenario === 'existing' ? [['run']] : []);
     expect(poll).toHaveBeenCalledOnce();
     expect(launch).not.toHaveBeenCalled();
     expect(store.latestReceipts().get(receipt.receiptKey)).toMatchObject(scenario === 'existing'

@@ -264,6 +264,49 @@ async function stagePluginSource(request, stage, options) {
 }`;
 
 const installer = `
+async function withPluginsLock<T>(context: PluginCommandContext, operation: () => Promise<T>): Promise<T> {
+  const { home } = context;
+  const activity = beginPackageActivity(home);
+  try {
+    const path = assertHomePath(home.data, pluginsLockPath(home));
+    privateDirectory(home.installedPlugins);
+    const deadline = Date.now() + (context.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
+    for (;;) {
+      const owner = tryTakeLock(home, path);
+      if (owner === undefined) break;
+      if (Date.now() >= deadline) {
+        throw new PluginCommandError(\`Another \\\`hsq plugins\\\` command (pid \${owner.pid}) holds \${path}. Wait for it to finish, then try again.\`, 'locked');
+      }
+      await sleep(50);
+    }
+    try {
+      return await operation();
+    } finally {
+      releaseLock(home, path);
+    }
+  } finally { activity.release(); }
+}
+
+async function installPlugin(sourceText: string, options: InstallOptions, context: PluginCommandContext): Promise<InstalledResult> {
+  assertNotInTaskContext(context.env, 'install');
+  assertSplitHome(context.home);
+  const request = parseInstallRequest(sourceText, options.name, context.cwd);
+  return withPluginsLock(context, async () => {
+    readManifestForMutation(context.home);
+    const warn = warnOnce(context);
+    cleanBeforeCommand(context, warn);
+    const candidate = await stageCandidate(context, request, options.expectDigest);
+    try {
+      const result = await installCandidate(context, candidate, options);
+      prunePluginReleases(context.home, warn);
+      return result;
+    } finally {
+      removeTree(context.home, candidate.stage);
+    }
+  });
+}
+
+
 function assertSplitHome(home) {
   if (home.layout === 'legacy') {
     throw new PluginCommandError(\`This Squawk home (\${home.root}) uses the legacy layout, where installed and manual plugins share one folder. \`
@@ -465,12 +508,81 @@ export function directPackages(files) {
   decisions(files.get('server/plugin-marketplace-routes.ts'), target);
 }
 
-export const writerFiles = ['plugin/cli.ts', 'plugin/installer.ts', 'plugin/inspection.ts', 'plugin/sources.ts', 'plugin-marketplace/manage/command.ts'];
+export const writerFiles = ['plugin/cli.ts', 'plugin/installer.ts', 'plugin/inspection.ts', 'plugin/sources.ts', 'plugin-marketplace/manage/command.ts', 'plugin-marketplace/manage/management.ts', 'core/maintenance-packages.ts'];
 
 // The entry-bound inspection owns the lock (including its directory and lock
 // file) but stages in tmpdir. It may neither activate a release nor commit a
 // manifest. Prove this before classifying that single lock as a non-writer.
 export function packageWriters(files) {
+  decisions(files.get('core/maintenance-packages.ts'), `function packageRoots(home: PackageHome): string[] {
+  return [dirname(home.pluginsManifest), dirname(home.installedPlugins)];
+}
+
+function ticket(kind: 'package' | 'task', port = 0) {
+  const claim = { token: randomUUID(), pid: process.pid, startToken: ownProcessStartToken(), port, kind };
+  return {
+    acquire({ db, schema }: Gate) {
+      db.prepare(\`INSERT INTO \${schema}.tickets VALUES(?,?)\`).run(claim.token, JSON.stringify(claim));
+    },
+    release({ db, schema }: Gate) {
+      if (!db.prepare(\`DELETE FROM \${schema}.tickets WHERE token=?\`).run(claim.token).changes) throw new Error('Lost maintenance ticket');
+    },
+  };
+}
+
+/** A shared permit, not the CLI writer mutex. A cockpit and its child each hold one. */
+function beginPackageActivity(home: PackageHome): Permit {
+  const roots = [...new Set(packageRoots(home))];
+  const activity = ticket('package');
+  transaction(roots, gates => {
+    for (const gate of gates) {
+      if (gate.attempt) throw new Error('Maintenance in progress. Try again after the restart.');
+      activity.acquire(gate);
+    }
+  });
+  return { release: () => transaction(roots, gates => gates.forEach(activity.release)) };
+}
+
+function restoreWithPackagePermit<T>(home: Home, file: string, restore: () => T): T {
+  const permit = file === 'plugins.json' ? beginPackageActivity(home) : undefined;
+  try { return restore(); } finally { permit?.release(); }
+}
+`);
+  const manage = files.get('plugin-marketplace/manage/management.ts');
+  linked(manage, '../../core/maintenance-packages.ts', 'beginPackageActivity');
+  const management = parseSource('policy.ts', `class PluginManagement {
+  start(request: PluginOperationRequest, view: View): StartAnswer {
+    const command = this.admit(request);
+    if (typeof command === 'string') return { ok: false, error: command };
+    let activity;
+    try { activity = beginPackageActivity(this.options.home); }
+    catch { return { ok: false, error: 'Package activity unavailable. Check maintenance and the Squawk home.' }; }
+    const operation = { state: 'running', id: randomUUID(), request, startedAt: new Date().toISOString() } as const;
+    this.operation = operation;
+    this.ended = this.finish(operation, command).finally(activity.release).catch(() => {
+      console.warn('[hsq] Cannot release package activity. Maintenance remains blocked.');
+    });
+    return { ok: true, operation: operationAnswer(operation, view) };
+  }
+
+
+  private async finish(operation: Extract<StoredOperation, { state: 'running' }>, command: PluginOperationRequest): Promise<void> {
+    const end = await this.outcome(command).catch(() => ({ state: 'failed' as const, failure: { code: 'failed' as const } }));
+    this.operation = this.stopping.signal.aborted ? null : { ...operation, ...end, endedAt: new Date().toISOString() };
+  }
+
+  private async outcome(request: PluginOperationRequest) {
+    const outcome = readOutcome(request, await this.run(commandArguments(request), commandTimeout(request), this.stopping.signal));
+    if (!outcome.ok) return { state: 'failed' as const, failure: outcome.failure };
+    const { result } = outcome;
+    return { state: 'succeeded' as const, result: result.kind === 'review' ? { ...result, proof: await this.proof.check(result.inspection) } : result };
+  }
+
+}`);
+  for (const [id, fn] of management.functions) {
+    if (!same(manage.functions.get(id), fn)) throw new Error(`package management: ${id} changed`);
+  }
+  linked(files.get('plugin/installer.ts'), '../core/maintenance-packages.ts', 'beginPackageActivity');
   const inspect = files.get('plugin/inspection.ts');
   linked(inspect, './installer.ts', 'withPluginsLock checkedEntry readManifestForMutation buildCandidate assertSamePackage reviewedPackage compareRelease assertSplitHome');
   linked(inspect, './sources.ts', 'requestForSource runCommand');
