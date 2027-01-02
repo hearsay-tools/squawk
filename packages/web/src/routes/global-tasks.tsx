@@ -196,13 +196,13 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
-/** `staleError`: both reads answered before, and the last one of either failed, so the list is old.
+/** `staleError`: the last read of a list that answered before failed, so the page shows an old list.
  *  `projectsError`: the projects never answered. The tasks still show, without project details. */
 function useListErrors({ index, projects }: WorkspaceData): { staleError?: string | undefined; projectsError?: string | undefined } {
   const indexFailure = useFailedRead(workspaceQueryKeys.runsIndex, RUNS_INDEX_POLL)
   const projectsFailure = useFailedRead(workspaceQueryKeys.projects)
   if (index.data === undefined) return {}
-  if (projects.data === undefined) return { projectsError: projectsFailure?.message }
+  if (projects.data === undefined) return { staleError: indexFailure?.message, projectsError: projectsFailure?.message }
   return { staleError: (indexFailure ?? projectsFailure)?.message }
 }
 

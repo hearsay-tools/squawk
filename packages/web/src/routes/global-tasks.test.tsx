@@ -842,6 +842,22 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     expect(screen.queryByText(/^Project names, tags and links can be incomplete/)).toBeNull()
   })
 
+  it('keeps the loaded tasks when a later read of them fails and the projects never answered', async () => {
+    stubArchive({ projectsStatus: 500 })
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderPage(client, '/finished?archived=1')
+    await screen.findByText(/^Project names, tags and links can be incomplete/)
+    const loaded = rowIds()
+    expect(loaded).toContain('a1')
+
+    stubArchive({ projectsStatus: 500, indexStatus: 500 })
+    await act(async () => { await client.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex }) })
+    await waitFor(() => expect(document.body.textContent).toMatch(/task list could not be read again|Tasks across projects did not load/))
+    expect(rowIds()).toEqual(loaded)
+    expect(screen.getByText(/^The task list could not be read again, so it can be old: /)).toBeTruthy()
+  })
+
   it('shows every reference a task has, not just the strongest', async () => {
     stubArchive()
     renderPage(createQueryClient(), '/finished?archived=1')
