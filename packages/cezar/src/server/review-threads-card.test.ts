@@ -198,6 +198,7 @@ describe('the review_threads card', () => {
       expect(descriptor.fields).toContainEqual(expect.objectContaining({ id: `reply:${ids[0]}`, advanced: true, defaultValue: long }));
       expect(descriptor.fields).toContainEqual(expect.objectContaining({ id: `actor:${ids[0]}`, advanced: true, defaultValue: '' }));
       expect(ui(`${long.slice(1)}y`).fields[0]).not.toEqual(descriptor.fields[0]);
+      expect(ui(long, { expectedHeadSha: 'b'.repeat(40) }).fields[0]).not.toEqual(descriptor.fields[0]);
       expect(ui(long, { follows: randomUUID() }).fields[0]).not.toHaveProperty('defaultValue');
     });
   });
@@ -728,11 +729,12 @@ describe('the review_threads card', () => {
       expect(inputs()).toEqual([]);
     });
 
-    it.each(['new objection', 'edited', 'unavailable', 'new head'])('alerts early on %s and does not hide the card again', async change => {
+    it.each(['new objection', 'edited', 'unavailable', 'lookup failed', 'new head'])('alerts early on %s and does not hide the card again', async change => {
       const { id } = await attach(waiting);
       if (change === 'new objection') threads.A = thread('A', { comments: [app, reply, { ...app, id: 'later' }], commentCount: 3 });
       if (change === 'edited') threads.A = thread('A', { comments: [{ ...app, editedAt: new Date().toISOString() }, reply], commentCount: 2 });
       if (change === 'unavailable') prReviewThreads.mockRejectedValueOnce(new Error('offline'));
+      if (change === 'lookup failed') vi.spyOn(forge, 'lookupMergedPullRequests').mockRejectedValueOnce(new Error('offline'));
       if (change === 'new head') pull.headSha = 'b'.repeat(40);
       await sweep(1);
       expect(card(id).attentionAfter).toBeUndefined();

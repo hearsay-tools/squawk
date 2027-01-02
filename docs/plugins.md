@@ -434,10 +434,14 @@ An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kin
 - **Who answers.** Only the user answers a card with the authority `operator`. The parent task can also answer a card of its
   worker with the authority `supervisor`.
 - **Blocking.** A blocking card holds the task until it is closed, and needs `defaultNotify: 'while-open'`.
-- **The answer.** `submitSchema` validates it, and then `execute` does the work. The agent reads `outcomeSummary`. A
+- **The answer.** `submitSchema` validates it, and then `execute` does the work. The agent reads `outcomeSummary`. A non-blocking
+  kind can set `skipDelivery` if no agent work is needed. `agentOutcome` projects only the data the agent needs on
+  delivery and recovery, or returns `null` to suppress delivery. A
   `CardSubmitRefusalError` shows its message and keeps the card open.
 - **Checks.** `checkCreate` can refuse a card. `checkOpen` checks an open card again, and two `blocked` results in a row
-  close it. It runs only for a card that a `sweep` includes, so also give the kind a `sweep` (a field of the type
+  close it. A non-blocking card can delay its alert with an ISO `attentionAfter` from `checkCreate`. While deferred,
+  a confirmed `blocked` result clears the card immediately; `unknown` or `alert: true` releases the alert.
+  The check runs only for a card that a `sweep` includes, so also give the kind a `sweep` (a field of the type
   `CardKindDefinition`).
 
 ### Browser screens
@@ -861,7 +865,7 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
   `until: "merge"`.
 - **Optional members.** Every other member adds one ability, such as `readChecks` for
   `until: "checks"`, `readLifecycle` / `readFeedback` for Standing PR Watch (`watch`), `prOverview` for the size,
-  reviews and threads on a merge card, `prReviewThreads` for the `review_threads` card, or `mergePR` /
+  reviews and threads on a merge card, `prReviewThreads` and `mutateReviewThread` for the `review_threads` card, or `mergePR` /
   `enqueuePR` / `enableAutoMerge` for merge actions.
   Without it, a read route answers `{ available: false, reason }`, the merge route answers
   HTTP 409 with `{ error }`, auto-merge blocks with "forge `<id>` cannot merge pull

@@ -182,6 +182,7 @@ async function checkOpen(card: SupervisorCard, services: CardForgeServices): Pro
   if (!read.ok) return { state: 'unknown' };
   const { state, threads } = read.pull;
   if (state !== 'open') return { state: 'blocked', reason: `The pull request is ${state}.` };
+  if (threads.length !== input.data.threads.length) return { state: 'unknown' };
   if (threads.every(isReviewThreadSettled)) return { state: 'blocked', reason: 'Every listed thread is resolved.' };
   if (threads.some(thread => thread.state === 'unread')) return { state: 'unknown' };
   if (card.attentionAfter && !reviewAttentionAfter(input.data, read.pull)) return { state: 'ok', alert: true };
@@ -194,12 +195,12 @@ const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0,
 
 /** The cockpit's `review-threads` view draws these. A choice belongs to one proposal: another reply or
  *  fix gives another label, so an earlier choice is dropped. */
-function threadFields({ threadId, recommendation, proposedReply, fixCommit }: ReviewThreadProposal, index: number): CardField[] {
+function threadFields({ threadId, recommendation, proposedReply, fixCommit }: ReviewThreadProposal, index: number, head: string): CardField[] {
   const proposal = [
     ...(proposedReply ? [`The agent's reply: ${proposedReply}`] : []),
     ...(fixCommit ? [`The agent's fix: ${fixCommit}`] : []),
   ].join('\n');
-  const version = proposal ? ` (proposal ${createHash('sha256').update(proposal).digest('hex').slice(0, 6)})` : '';
+  const version = ` (proposal ${createHash('sha256').update(head).update(proposal).digest('hex').slice(0, 12)})`;
   return [
     {
       id: reviewThreadFieldId('choice', threadId),
@@ -240,7 +241,7 @@ export const reviewThreadsCardKind: CardKindDefinition<ReviewThreadsCardInput, R
   describeUi(input) {
     return {
       view: { id: 'review-threads', props: input },
-      fields: input.threads.flatMap(threadFields),
+      fields: input.threads.flatMap((proposal, index) => threadFields(proposal, index, input.expectedHeadSha)),
       tabLabel: 'Review threads',
       advancedLabel: 'What you saw',
       submitLabel: `Send ${plural(input.threads.length, 'choice')}`,

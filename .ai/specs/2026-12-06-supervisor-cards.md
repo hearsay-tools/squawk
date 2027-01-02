@@ -164,7 +164,7 @@ Built-in kinds by layer (`packages/cezar/src/lint/layers.json`):
 - `manual` — registered in `core/` (no external dependencies; `execute` records completion).
 - `start_task` — registered in `shell` (`server/`; `execute` invokes operator `createRun` with `proposedByRunId`, using a fresh UUID `clientRequestId = submitToken`, and returns `{ taskId }`).
 - `merge_pr` — registered in `shell` (`server/`, over the core forge seam `ForgeProjectClient.mergePR`, reusing `CompletionActionCoordinator`'s ownership check, `mergeBlocker`, draft-ready promotion, `expectedHeadSha`/`expectedHeadRef`/`requirePassingChecks`, and already-merged handling at `server/completion-actions.ts:145-206`). Because `ForgeProjectClient.mergePR` is optional (`core/forge-registry.ts:181,210`), `merge_pr` card creation refuses with `brief_required` without a `brief` and an `expectedHeadSha` ([Decision Cards](2026-12-22-decision-cards.md) §1), and with `unsupported_forge` when the project's forge cannot merge PRs (and Submit re-checks capability cleanly).
-- `review_threads` — registered by the pull requests feature, over the optional read `ForgeProjectClient.prReviewThreads` ([Decision Cards](2026-12-22-decision-cards.md) §3).
+- `review_threads` — registered by the pull requests feature, over `ForgeProjectClient.prReviewThreads` and `mutateReviewThread` ([Decision Cards](2026-12-22-decision-cards.md) §3).
 - `question` — registered in `core/` in Slice 4 (converging `squawk_ask`).
 
 ### 5. Declarative UI schema and grouped card stack

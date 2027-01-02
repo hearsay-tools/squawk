@@ -32,7 +32,7 @@ import { BoundedProjectPoller } from './bounded-project-poller.ts';
  * with `notify: 'while-open'`, and NEVER triggers `Continue` on settled tasks.
  *
  * It also re-runs a kind's `checkOpen` on open cards and clears a card after
- * `BLOCKED_READS_TO_CLEAR` blocked reads in a row (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
+ * one confirmed blocked read for deferred alerts, otherwise `BLOCKED_READS_TO_CLEAR` in a row (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
  */
 
 const PAGE_LIMIT = 64;
@@ -268,8 +268,9 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
   }
 
   private async sweepProject(sweep: CardSweep, project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
+    let collected: CandidateCollection | undefined;
     try {
-      const collected = await this.collectCandidates(project, current, sweep.batch());
+      collected = await this.collectCandidates(project, current, sweep.batch());
       if (!collected || !current()) return;
       if (collected.runIds.length === 0) {
         this.setCursor(project.id, collected.nextCursor);
@@ -284,9 +285,19 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     } catch (error) {
       // A failed lookup or store error breaks consecutive blocked reads.
       this.breakStreaks(project.id);
-      if (error instanceof ForgeRateLimitedError) return;
-      this.recordFailure(project.id);
+      if (!(error instanceof ForgeRateLimitedError)) this.recordFailure(project.id);
+      // Do not let a failed merge lookup or its backoff hide a decision on an open thread.
+      if (collected && current()) await this.releaseUnread(project, collected.runIds, sweep, current);
     }
+  }
+
+  private async releaseUnread(project: ArchiveProject, runIds: readonly string[], sweep: CardSweep, current: () => boolean): Promise<void> {
+    await this.deps.withStore(project, async (store, valid) => {
+      if (!current() || !valid()) return;
+      for (const target of openCheckTargets(store, runIds, sweep)) {
+        if (target.card.attentionAfter) releaseAttention(store, target);
+      }
+    });
   }
 
   private readonly streaks = new Map<string, BlockedStreak>();
@@ -332,7 +343,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
 
   /**
    * Read open cards' `checkOpen`; clear a card at once when it has `BLOCKED_READS_TO_CLEAR` blocked
-   * reads in a row. A stale tick stops reading; only the card whose read outlasted it resets.
+   * reads in a row (one for a deferred alert). A stale tick stops reading; only the card whose read outlasted it resets.
    */
   private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], sweep: CardSweep, current: () => boolean): Promise<void> {
     const forge = this.deps.forge?.(project);
