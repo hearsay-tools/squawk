@@ -71,6 +71,8 @@ export interface CardViewDefinition<P = unknown> {
   fallbackFields?: ((card: SupervisorCard) => CardField[] | undefined) | undefined
   /** The name the dock tab and the card heading show, from the card and its live form values. */
   cardName?: ((card: SupervisorCard, values: Record<string, unknown>) => string) | undefined
+  /** A dock view can keep draft values for unselected options out of the submission. */
+  submitValues?: ((props: P, values: CardViewProps['values']) => Record<string, unknown>) | undefined
   /** What to tell the person about an accepted submit that did not take every answer. */
   submittedNotice?: ((card: SupervisorCard) => string | undefined) | undefined
   Open: ComponentType<CardViewProps<P>>

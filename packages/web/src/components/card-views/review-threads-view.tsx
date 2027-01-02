@@ -1,12 +1,13 @@
 import { useTaskDiff } from '@/routes/task-git/task-diff'
 import { useDecisionRun, useEvidence } from '@/routes/task-thread/decision-links'
 import { worktreeRemoved } from '@/routes/task-thread/preview/preview-state'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLinkIcon } from 'lucide-react'
-import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import {
+  REVIEW_THREAD_LIMITS,
   isReviewThreadGone,
   reviewThreadChange,
   reviewThreadFieldId,
@@ -21,31 +22,26 @@ import {
 } from '@open-mercato/cezar-api-client/contract/review-threads'
 import { queryKeys, useCardThreads, useFileLink } from '@/api/queries'
 import { Avatar, Path, RelativeTime, Sha } from '@/components/data-primitives'
-import { BotIcon, PlusIcon, RefreshCwIcon } from '@/components/design-icons'
+import { BotIcon, RefreshCwIcon } from '@/components/design-icons'
 import { SegmentedControl } from '@/components/facet-filter'
 import { GithubSync } from '@/components/github-sync'
 import { Pill } from '@/components/pill'
-import { CardFieldControl } from '@/components/supervisor-card-fields'
 import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
+import { Textarea } from '@/components/ui/textarea'
 import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
 import { TaskFileContext } from '@/routes/task-thread/file-links'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { CardNotice } from './card-notice'
-import { chooseForThread, followThread, REVIEW_THREAD_CHANGE_TEXT, reviewThreadValue } from './review-thread-answer'
+import { CardDockReadyContext } from './fields-view'
+import { chooseForThread, followThread, REVIEW_THREAD_CHANGE_TEXT, reviewThreadSubmission, reviewThreadValue, threadAnswer, type ThreadAnswer } from './review-thread-answer'
 import type { CardViewDefinition, CardViewProps } from './types'
 
 type ReadThread = Extract<ReviewThreadRead, { state: 'read' }>
 type ViewProps = CardViewProps<ReviewThreadsCardInput>
 
 const CHOICES: Record<ReviewThreadChoice, string> = { resolve: 'Resolve', return: 'Return to agent', leave: 'Leave open' }
-/** What the pressed choice makes the agent do. Resolve with a reply says it with the reply. */
-const EFFECTS: Record<ReviewThreadChoice, string> = {
-  resolve: 'The agent resolves the thread. If you write a note, it first posts a reply that follows the note.',
-  return: 'The agent works on this thread again. Your note tells it what to change.',
-  leave: 'The agent does nothing on this thread.',
-}
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** An address that the forge gave, or that names a commit of this repository. One tap opens it. */
@@ -146,62 +142,53 @@ function AgentLine({ proposal: { recommendation, fixCommit }, repository, about 
   )
 }
 
-function ChoiceEffect({ choice, proposedReply }: { choice: ReviewThreadChoice; proposedReply: string | undefined }) {
-  const reply = choice === 'resolve' ? proposedReply : undefined
+function ChoiceEffect({ number, answer, props }: { number: number; answer: ThreadAnswer; props: ViewProps }) {
+  const { choice, proposal: { threadId, retryResolution }, actor, cannotReply, hasReply } = answer
+  const { values, setValue, busy } = props
+  const id = useId()
+  const resolve = choice === 'resolve'
+  const name = resolve ? 'reply' : 'note'
+  const text = reviewThreadValue(values, name, threadId)
+  const action = hasReply ? 'posts this reply and resolves the thread' : 'resolves the thread'
   return (
-    <div data-slot="review-thread-effect" className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
-      <p>{reply ? 'The agent posts this reply, then resolves the thread:' : EFFECTS[choice]}</p>
-      {reply ? (
-        <div className="min-w-0 border-s-2 border-border ps-2.5 text-[13px] text-foreground wrap-anywhere">
-          <ForeignText>{reply}</ForeignText>
-        </div>
+    <div data-slot="review-thread-effect" className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground wrap-anywhere">
+      {choice === 'return' ? <p>The agent works on this thread again. Squawk keeps your instructions off GitHub.</p> : null}
+      {choice === 'leave' ? <p>No action on this thread.</p> : null}
+      {resolve ? <p>When you send, Squawk {action} as <strong className="font-semibold text-foreground">@{actor}</strong>{hasReply ? '.' : ' without posting a reply.'}</p> : null}
+      {choice === 'return' || (resolve && !retryResolution && !cannotReply) ? (
+        <>
+          <label htmlFor={id} className="font-medium text-foreground">
+            {resolve ? 'Public reply on GitHub' : 'Private instructions for the agent'} <span className="sr-only">for thread {number} </span>(optional)
+          </label>
+          <Textarea
+            key={name}
+            id={id}
+            rows={2}
+            maxLength={resolve ? REVIEW_THREAD_LIMITS.proposedReply : REVIEW_THREAD_LIMITS.note}
+            className="min-h-tap bg-background text-base text-foreground md:text-[13px]"
+            placeholder={resolve ? 'Leave empty to resolve without a reply' : 'What should the agent change?'}
+            value={text}
+            disabled={busy}
+            onChange={(event) => setValue(reviewThreadFieldId(name, threadId), event.target.value)}
+          />
+        </>
       ) : null}
     </div>
   )
 }
 
-/** The note field opens on request, for Return to agent, and whenever it has text. */
-function Note({ field, value, choice, disabled, onChange }: {
-  field: CardField
-  value: string
-  choice: string
-  disabled: boolean
-  onChange: (next: unknown) => void
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  // Also set by typing, so that the field does not close under the person who empties it.
-  const [asked, setAsked] = useState(false)
-  useEffect(() => {
-    if (asked) ref.current?.querySelector('textarea')?.focus()
-  }, [asked])
-  if (!asked && !value && choice !== 'return') {
-    return (
-      <Button type="button" size="sm" variant="ghost" className="-ms-2.5 self-start" disabled={disabled} onClick={() => setAsked(true)}>
-        <PlusIcon aria-hidden="true" className="size-3.5" />Add a note
-      </Button>
-    )
-  }
-  return (
-    <div ref={ref}>
-      <CardFieldControl field={field} value={value} disabled={disabled} onChange={(next) => { setAsked(true); onChange(next) }} />
-    </div>
-  )
-}
-
-/** The operator's answer for one thread: the choice, what it does, and the note. */
-function Answer({ number, proposal, thread, props }: {
-  number: number
-  proposal: ReviewThreadProposal
-  thread: ReviewThreadRead | undefined
-  props: ViewProps
-}) {
-  const { fields, values, setValue, busy } = props
-  const { threadId, proposedReply } = proposal
+function Answer({ number, answer, props }: { number: number; answer: ThreadAnswer; props: ViewProps }) {
+  const { thread, proposal, problem, choice, actor, login } = answer
   const resolved = thread?.state === 'read' && thread.isResolved
-  const choice = reviewThreadValue(values, 'choice', threadId)
-  const note = fields.find(({ id }) => id === reviewThreadFieldId('note', threadId))
   return (
     <>
+      {proposal.retryReason || proposal.retryResolution ? (
+        <CardNotice slot="review-thread-retry">
+          {proposal.retryReason} {proposal.retryResolution ? 'Resolve will not post another reply.' : null}
+        </CardNotice>
+      ) : null}
+      {answer.cannotReply && !problem && !proposal.retryResolution ? <p className="text-xs text-muted-foreground wrap-anywhere">@{login} can resolve this thread but cannot post a reply.</p> : null}
+      {actor && login && actor !== login ? <CardNotice slot="review-thread-login">The GitHub account changed from @{actor} to @{login}. Choose again.</CardNotice> : null}
       <div className="flex max-w-full overflow-x-auto">
         <SegmentedControl<ReviewThreadChoice>
           slot="review-thread-choice"
@@ -211,22 +198,14 @@ function Answer({ number, proposal, thread, props }: {
           options={(['resolve', 'return', 'leave'] as const).map((value) => ({
             value,
             label: value === 'leave' && resolved ? 'Leave as it is' : CHOICES[value],
-            disabled: busy || (value === 'resolve' && resolved),
-            ...(value === 'resolve' && resolved ? { title: 'This thread is already resolved' } : {}),
+            disabled: props.busy || thread?.state !== 'read' || (value === 'resolve' && Boolean(problem)),
+            ...(value === 'resolve' && problem ? { title: problem } : {}),
           }))}
-          onChange={(next) => chooseForThread(proposal, thread, next, { setValue })}
+          onChange={(next) => chooseForThread(answer, next, props.setValue)}
         />
       </div>
-      {choice ? <ChoiceEffect choice={choice as ReviewThreadChoice} proposedReply={proposedReply} /> : null}
-      {note ? (
-        <Note
-          field={{ ...note, label: `Your note for thread ${number}` }}
-          value={reviewThreadValue(values, 'note', threadId)}
-          choice={choice}
-          disabled={busy}
-          onChange={(next) => setValue(note.id, next)}
-        />
-      ) : null}
+      {problem && !resolved && thread?.state === 'read' ? <p className="text-xs text-muted-foreground wrap-anywhere">{problem}</p> : null}
+      {choice && choice === answer.next ? <ChoiceEffect number={number} answer={answer} props={props} /> : null}
     </>
   )
 }
@@ -288,16 +267,15 @@ function ThreadHeading({ thread, forge, about }: { thread: ReviewThreadRead | un
   )
 }
 
-function Thread({ number, proposal, thread, forge, repository, props }: {
+function Thread({ number, answer, forge, repository, props }: {
   number: number
-  proposal: ReviewThreadProposal
-  thread: ReviewThreadRead | undefined
+  answer: ThreadAnswer
   forge: string
   repository: string
   props: ViewProps
 }) {
   const about = `Thread ${number}`
-  const seen = reviewThreadValue(props.values, 'seen', proposal.threadId)
+  const { proposal, thread, seen } = answer
   const change = thread && thread.state !== 'unread' && seen ? reviewThreadChange(seen, thread) : undefined
   return (
     <li data-slot="review-thread" data-thread={number} className="flex min-w-0 flex-col divide-y divide-border rounded-lg border border-border bg-background">
@@ -310,7 +288,7 @@ function Thread({ number, proposal, thread, forge, repository, props }: {
       ) : null}
       <div className="flex min-w-0 flex-col gap-2.5 p-3">
         <AgentLine proposal={proposal} repository={repository} about={about} />
-        {thread && isReviewThreadGone(thread) ? null : <Answer number={number} proposal={proposal} thread={thread} props={props} />}
+        {thread && isReviewThreadGone(thread) ? null : <Answer number={number} answer={answer} props={props} />}
       </div>
     </li>
   )
@@ -334,14 +312,16 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
   const { data } = query
   const pull: PullRequestReviewThreads | undefined = data?.available === true ? data : undefined
   const reason = data && !data.available ? data.reason : query.isError ? 'The cockpit did not answer.' : undefined
-  const syncOffersRetry = data?.sync?.status === 'stale' || data?.sync?.status === 'rate-limited'
+  const sync = data?.sync
+  const syncOffersRetry = sync?.status === 'stale' || sync?.status === 'rate-limited'
   return (
     // "Go to the answer" skips this section by its slot.
     <section data-slot="review-threads-now" aria-label="Pull request" className="flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         {name}
         {pull ? <span>head <Sha sha={pull.headSha} variant="inline" /></span> : null}
-        <GithubSync sync={data?.sync} pending={query.isFetching} retry={retry} />
+        {pull?.viewerLogin ? <span className="min-w-0 wrap-anywhere">GitHub account: @{pull.viewerLogin}</span> : null}
+        <GithubSync sync={sync} pending={query.isFetching} retry={retry} />
         {(data || reason) && !syncOffersRetry ? (
           <Button type="button" size="sm" variant="ghost" className="ms-auto" disabled={query.isFetching} onClick={retry}>
             <RefreshCwIcon aria-hidden="true" className="size-3.5" />Read again
@@ -354,6 +334,18 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
   )
 }
 
+function WriteSummary({ answers }: { answers: ThreadAnswer[] }) {
+  const resolutions = answers.filter(({ choice }) => choice === 'resolve')
+  if (!resolutions.length) return <p role="status" className="text-[13px] text-muted-foreground">Squawk will not change anything on GitHub.</p>
+  const replies = resolutions.filter(({ hasReply }) => hasReply).length
+  const posts = replies === 0 ? 'post no replies' : `post ${replies} ${replies === 1 ? 'reply' : 'replies'}`
+  return (
+    <p role="status" data-slot="review-threads-writes" className="text-[13px] font-medium wrap-anywhere">
+      Squawk will {posts} and resolve {plural(resolutions.length, 'thread')} on GitHub as @{resolutions[0]!.actor}.
+    </p>
+  )
+}
+
 function ReviewThreadsCardView(props: ViewProps) {
   const { viewProps: { pr, threads, expectedHeadSha, follows }, run, projectId, hostId, card, values, setValue, busy } = props
   const client = useQueryClient()
@@ -361,14 +353,21 @@ function ReviewThreadsCardView(props: ViewProps) {
   const query = useCardThreads(address, card)
   const pull = query.data?.available ? query.data : undefined
   const diff = useTaskDiff(run, Boolean(useDecisionRun() && pull))
-  const current = pull && !busy && !query.isFetching && pull.sync?.status !== 'refreshing' ? pull : undefined
+  const answers = threads.map(proposal => threadAnswer(proposal, pull, expectedHeadSha, values))
+  const current = pull && !query.isError && !query.isFetching && (!pull.sync || pull.sync.status === 'fresh')
+  const ready = Boolean(current && answers.every(({ now, next, choice }) => now && next && choice === next))
+  const reportReady = useContext(CardDockReadyContext)
+  useLayoutEffect(() => {
+    reportReady?.(ready)
+    return () => reportReady?.(true)
+  }, [reportReady, ready])
   useEffect(() => {
-    for (const thread of current?.threads ?? []) followThread(thread, { values, setValue })
+    if (current && !busy) for (const answer of answers) followThread(answer, setValue)
   })
   const host = pr.host ?? DEFAULT_PULL_REQUEST_HOST
   const forge = host === DEFAULT_PULL_REQUEST_HOST ? 'GitHub' : host
   const repository = `https://${host}/${pr.owner}/${pr.repo}`
-  const open = threads.flatMap(({ threadId }, index) => (reviewThreadValue(values, 'choice', threadId) ? [] : [index + 1]))
+  const open = answers.flatMap(({ choice }, index) => choice ? [] : [index + 1])
   return (
     <div data-slot="review-threads-view" className="flex min-w-0 flex-col gap-3">
       <ReadState
@@ -376,37 +375,38 @@ function ReviewThreadsCardView(props: ViewProps) {
         name={<ForgeLink href={pull?.url ?? `${repository}/pull/${pr.number}`}>{`${pr.owner}/${pr.repo}#${pr.number}`}</ForgeLink>}
         retry={() => void client.invalidateQueries({ queryKey: queryKeys.cardThreads(address, card.id, card.updatedAt) })}
       />
-      {follows ? <CardNotice slot="review-threads-follows">{threads.length === 1 ? 'This thread' : 'These threads'} changed before you sent your choices, so the agent did nothing on {threads.length === 1 ? 'it' : 'them'}. Look again and choose.</CardNotice> : null}
+      {follows ? <CardNotice slot="review-threads-follows">Review the latest comments and choose again for the remaining {threads.length === 1 ? 'thread' : 'threads'}.</CardNotice> : null}
       {pull ? <PullRequestNotices pull={pull} expected={expectedHeadSha} /> : null}
       <ReviewDiff.Provider value={diff}><ol className="flex min-w-0 flex-col gap-3">
-        {threads.map((proposal, index) => (
+        {answers.map((answer, index) => (
           <Thread
-            key={proposal.threadId}
+            key={answer.proposal.threadId}
             number={index + 1}
-            proposal={proposal}
-            thread={pull?.threads.find(({ threadId }) => threadId === proposal.threadId)}
+            answer={answer}
             forge={forge}
             repository={repository}
             props={props}
           />
         ))}
       </ol></ReviewDiff.Provider>
+      {ready ? <WriteSummary answers={answers} /> : null}
       {open.length > 0 ? <p data-slot="review-threads-open" role="status" className="text-xs text-muted-foreground">Choose for {open.length === 1 ? 'thread' : 'threads'} {open.join(', ')} before you send.</p> : null}
     </div>
   )
 }
 
-/** Said after a submit when a thread changed before it: the choice for that thread did not count. */
-function changedThreadsNotice({ outcomeData }: SupervisorCard): string | undefined {
+/** The card can close while individual choices still need attention. */
+function submissionNotice({ outcomeData }: SupervisorCard): string | undefined {
   const outcome = reviewThreadsOutcomeDataSchema.safeParse(outcomeData)
   if (!outcome.success) return undefined
   const { threads, followUpCardId } = outcome.data
   const changed = threads.flatMap((thread) => (thread.outcome === 'changed' ? [REVIEW_THREAD_CHANGE_TEXT[thread.reason]] : []))
-  if (changed.length === 0) return undefined
-  const what = changed.length === 1
+  const messages = threads.flatMap((thread, index) => thread.outcome === 'failed' ? [`Thread ${index + 1}: ${thread.message}`] : [])
+  if (changed.length > 0) messages.push(changed.length === 1
     ? `One thread ${changed[0]} before you sent your choices, so your choice for it does not count.`
-    : `${changed.length} threads changed before you sent your choices, so your choices for them do not count.`
-  return followUpCardId ? `${what} A new card asks you again.` : what
+    : `${changed.length} threads changed before you sent your choices, so your choices for them do not count.`)
+  if (followUpCardId) messages.push('A new card asks you again.')
+  return messages.join(' ') || undefined
 }
 
 /** Review threads of one pull request to decide on (`.ai/specs/2026-12-22-decision-cards.md` §3). */
@@ -414,6 +414,7 @@ export const reviewThreadsView: CardViewDefinition<ReviewThreadsCardInput> = {
   id: 'review-threads',
   propsSchema: reviewThreadsCardInputSchema,
   frame: 'dock',
-  submittedNotice: changedThreadsNotice,
+  submitValues: reviewThreadSubmission,
+  submittedNotice: submissionNotice,
   Open: ReviewThreadsCardView,
 }

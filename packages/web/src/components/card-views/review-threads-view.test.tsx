@@ -40,7 +40,7 @@ type Pull = Extract<CardThreadsResponse, { available: true }>
 
 const comment = (id: string, text = `Text of ${id}.`) => ({ id, url: `${PR_URL}#discussion_${id}`, author: 'ada', createdAt: TS, text, cut: false })
 const thread = (threadId: string, patch: Partial<ReadThread> = {}): ReadThread => ({
-  state: 'read', threadId, isResolved: false, isOutdated: false, path: 'src/a.ts', line: 3, commentCount: 1, comments: [comment(`${threadId}1`)], ...patch,
+  state: 'read', threadId, viewerCanResolve: true, isResolved: false, isOutdated: false, path: 'src/a.ts', line: 3, commentCount: 1, comments: [comment(`${threadId}1`)], ...patch,
 })
 const replied = (threadId: string) => thread(threadId, { commentCount: 2, comments: [comment(`${threadId}1`), comment(`${threadId}2`)] })
 const input: ReviewThreadsCardInput = {
@@ -88,13 +88,21 @@ function draw(over: { thread?: boolean; removed?: boolean; input?: Partial<Revie
 
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
 const effect = (number: number) => document.querySelector<HTMLElement>(`[data-thread="${number}"] [data-slot="review-thread-effect"]`)
-const addNote = (number: number) => fireEvent.click(box(number).getByRole('button', { name: 'Add a note' }))
+const reply = (number: number) => box(number).getByRole<HTMLTextAreaElement>('textbox', { name: /Public reply on GitHub/ })
+const note = (number: number) => box(number).getByRole<HTMLTextAreaElement>('textbox', { name: /Private instructions/ })
+const edit = (field: HTMLTextAreaElement, value: string) => fireEvent.change(field, { target: { value } })
 const box = (number: number) => within(document.querySelector<HTMLElement>(`[data-thread="${number}"]`)!)
 const send = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Send 2 choices/ })
 const choice = (number: number, name: string) => box(number).getByRole<HTMLButtonElement>('button', { name })
 const chosen = (number: number) => box(number).queryAllByRole('button', { pressed: true }).map((button) => button.textContent)
 const ready = () => waitFor(() => expect(send().disabled).toBe(false))
 const again = () => client.invalidateQueries()
+const loaded = () => waitFor(() => expect(choice(1, 'Return to agent').disabled).toBe(false))
+async function leaveBoth() {
+  await loaded()
+  fireEvent.click(choice(1, 'Leave open'))
+  fireEvent.click(choice(2, 'Leave open'))
+}
 async function submitted() {
   await ready()
   fireEvent.click(send())
@@ -105,7 +113,7 @@ async function submitted() {
 beforeEach(() => {
   pull = { threads: [thread('A'), thread('B')] }
   outcome = { threads: [] }
-  answer = () => jsonResponse({ available: true, url: PR_URL, state: 'open', headSha: HEAD, threads: [], ...pull })
+  answer = () => jsonResponse({ available: true, viewerLogin: 'alex', url: PR_URL, state: 'open', headSha: HEAD, threads: [], ...pull })
   api = installApiRoutes([
     { method: 'POST', path: /\/submit$/, respond: () => jsonResponse({ submitted: true, card: { ...makeCard(input), phase: PHASE.submitted, outcomeData: outcome }, resumed: true }) },
     { path: /\/p\/acme\/runs\/[^/]+\/cards\/[^/]+\/threads/, respond: () => answer() },
@@ -117,22 +125,21 @@ describe('review threads card view', () => {
   it('shows the place, the state, every comment and the agent\'s part of a thread', async () => {
     pull.threads = [thread('A', { isOutdated: true, commentCount: 9, comments: [comment('A1'), { ...comment('A9', 'Last **word**.'), author: 'bo', editedAt: TS }] }), thread('B', { line: undefined })]
     draw()
-    await ready()
+    await loaded()
     const text = document.querySelector('[data-thread="1"]')!.textContent
     for (const part of ['Thread 1', 'src/a.ts:3', 'Outdated', 'ada', 'Text of A1.', '7 comments between these are not shown.', 'bo', 'edited', 'Last word.']) expect(text).toContain(part)
     expect(box(1).getByText('word').tagName).not.toBe('P')
     expect(box(2).getByText('src/a.ts')).toBeTruthy()
     const agent = document.querySelector('[data-thread="1"] [data-slot="review-thread-agent"]')!
     expect(agent.textContent).toContain('The agent recommends Resolve.')
-    expect(box(1).getByText('The agent posts this reply, then resolves the thread:')).toBeTruthy()
-    expect(effect(1)!.textContent).toContain('Fixed, thanks.')
+    expect(slot('review-threads-now')?.textContent).toContain('GitHub account: @alex')
     expect(slot('review-threads-older')).toBeNull()
   })
 
   it('links the pull request, each thread, each comment and the fix to their own address', async () => {
     pull.threads = [thread('A', { commentCount: 2, comments: [comment('A1'), { ...comment('A2'), cut: true }] }), thread('B')]
     draw()
-    await ready()
+    await loaded()
     const links = box(1).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
     expect(links).toEqual([
       ['Open thread on GitHub: Thread 1', `${PR_URL}#discussion_A1`],
@@ -148,52 +155,117 @@ describe('review threads card view', () => {
     expect(within(slot('review-threads-now')!).getByRole('link', { name: 'acme/app#12' }).getAttribute('href')).toBe(PR_URL)
   })
 
-  it('says what each pressed choice does, and shows the reply only for Resolve', async () => {
+  it('requires explicit choices and sends only the visible public reply and private instructions', async () => {
     draw()
-    await ready()
-    fireEvent.click(choice(1, 'Return to agent'))
-    expect(effect(1)!.textContent).toBe('The agent works on this thread again. Your note tells it what to change.')
-    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
-    fireEvent.click(choice(1, 'Leave open'))
-    expect(effect(1)!.textContent).toBe('The agent does nothing on this thread.')
-    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
-    fireEvent.click(choice(1, 'Resolve'))
-    expect(box(1).getByText('Fixed, thanks.')).toBeTruthy()
-    fireEvent.click(choice(2, 'Resolve'))
-    expect(effect(2)!.textContent).toBe('The agent resolves the thread. If you write a note, it first posts a reply that follows the note.')
-  })
-
-  it('says nothing about an effect while no choice is pressed', async () => {
-    draw({ input: { follows: CARD } })
-    await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
+    await loaded()
+    expect([chosen(1), chosen(2)]).toEqual([[], []])
     expect(effect(1)).toBeNull()
-    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
+    expect(send().disabled).toBe(true)
+    fireEvent.click(choice(1, 'Return to agent'))
+    edit(note(1), 'Private, not for GitHub.')
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(reply(1).value).toBe('Fixed, thanks.')
+    const text = '  New **reply**.\nThanks!  '
+    edit(reply(1), text)
+    expect(effect(1)!.textContent).toContain('Squawk posts this reply and resolves the thread as @alex.')
+    expect(send().disabled).toBe(true)
+    fireEvent.click(choice(2, 'Resolve'))
+    edit(reply(2), 'Do not post this.')
+    fireEvent.click(choice(2, 'Return to agent'))
+    edit(note(2), 'Use a map.')
+    expect(effect(2)!.textContent).toContain('The agent works on this thread again.')
+    expect(slot('review-threads-writes')?.textContent).toBe('Squawk will post 1 reply and resolve 1 thread on GitHub as @alex.')
+    expect(api.requests.some(({ url }) => url.endsWith('/submit'))).toBe(false)
+    expect(await submitted()).toEqual({
+      'choice:A': 'resolve', 'actor:A': 'alex', 'reply:A': text, 'seen:A': reviewThreadSeen(thread('A')),
+      'choice:B': 'return', 'note:B': 'Use a map.', 'seen:B': reviewThreadSeen(thread('B')),
+    })
   })
 
-  it('opens the note on request, for Return to agent, and keeps a field that has text', async () => {
+  it('keeps a removed reply empty and drops both drafts for Leave open', async () => {
     draw()
-    await ready()
-    const note = (number: number) => box(number).queryByLabelText<HTMLTextAreaElement>(`Your note for thread ${number}`)
-    expect(note(1)).toBeNull()
-    expect(note(2)).toBeTruthy()
-    expect(box(2).queryByRole('button', { name: 'Add a note' })).toBeNull()
-    fireEvent.click(choice(2, 'Leave open'))
-    expect(note(2)).toBeNull()
-    fireEvent.click(box(1).getByRole('button', { name: 'Add a note' }))
-    expect(document.activeElement).toBe(note(1))
-    fireEvent.change(note(1)!, { target: { value: 'Keep it.' } })
-    fireEvent.change(note(1)!, { target: { value: '' } })
-    expect(note(1)).toBeTruthy()
+    await loaded()
+    fireEvent.click(choice(1, 'Resolve'))
+    edit(reply(1), '')
+    fireEvent.click(choice(1, 'Return to agent'))
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(reply(1).value).toBe('')
+    expect(effect(1)!.textContent).toContain('without posting a reply')
     fireEvent.click(choice(2, 'Return to agent'))
-    fireEvent.change(note(2)!, { target: { value: 'Use a map.' } })
+    edit(note(2), 'Keep this private.')
     fireEvent.click(choice(2, 'Leave open'))
-    expect(note(2)!.value).toBe('Use a map.')
+    expect(effect(2)!.textContent).toBe('No action on this thread.')
+    expect(box(2).queryByRole('textbox')).toBeNull()
+    expect(slot('review-threads-writes')?.textContent).toContain('post no replies')
+    expect(await submitted()).toEqual({
+      'choice:A': 'resolve', 'actor:A': 'alex', 'reply:A': '', 'seen:A': reviewThreadSeen(thread('A')),
+      'choice:B': 'leave', 'seen:B': reviewThreadSeen(thread('B')),
+    })
+  })
+
+  it('shows why a retry is needed and never offers to post the reply again', async () => {
+    draw({ input: { follows: CARD, threads: [{ ...input.threads[0]!, retryResolution: true, retryReason: 'Reply posted. Resolution failed.' }, input.threads[1]!] } })
+    await loaded()
+    expect(slot('review-thread-retry')?.textContent).toContain('Reply posted. Resolution failed.')
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(box(1).queryByRole('textbox')).toBeNull()
+    fireEvent.click(choice(2, 'Leave open'))
+    expect(await submitted()).toMatchObject({ 'choice:A': 'resolve', 'actor:A': 'alex', 'reply:A': '' })
+  })
+
+  it('can resolve without replying when only the reply permission is missing', async () => {
+    pull.threads = [thread('A', { viewerCanReply: false }), thread('B')]
+    draw()
+    await loaded()
+    expect(box(1).getByText(/cannot post a reply/)).toBeTruthy()
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(box(1).queryByRole('textbox')).toBeNull()
+    fireEvent.click(choice(2, 'Leave open'))
+    expect(await submitted()).toMatchObject({ 'choice:A': 'resolve', 'actor:A': 'alex', 'reply:A': '' })
+  })
+
+  it('requires a new choice after a login change instead of authorizing a different account', async () => {
+    draw()
+    await loaded()
+    fireEvent.click(choice(1, 'Resolve'))
+    fireEvent.click(choice(2, 'Leave open'))
+    await ready()
+    pull.viewerLogin = 'bo'
+    await again()
+    await waitFor(() => expect(chosen(1)).toEqual([]))
+    expect(slot('review-thread-login')?.textContent).toContain('from @alex to @bo')
+    expect(send().disabled).toBe(true)
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(await submitted()).toMatchObject({ 'actor:A': 'bo', 'reply:A': 'Fixed, thanks.' })
+  })
+
+  it.each([
+    ['the head changes', () => { pull.headSha = 'b'.repeat(40) }],
+    ['the account is unknown', () => { pull.viewerLogin = undefined }],
+    ['permission is unknown', () => { pull.threads = [thread('A', { viewerCanResolve: undefined }), thread('B')] }],
+    ['permission is denied', () => { pull.threads = [thread('A', { viewerCanResolve: false }), thread('B')] }],
+  ])('takes back Resolve when %s and allows a non-writing choice', async (_name, update) => {
+    draw()
+    await loaded()
+    fireEvent.click(choice(1, 'Resolve'))
+    fireEvent.click(choice(2, 'Leave open'))
+    await ready()
+    update()
+    await again()
+    await waitFor(() => expect(chosen(1)).toEqual([]))
+    expect(choice(1, 'Resolve').disabled).toBe(true)
+    expect(send().disabled).toBe(true)
+    fireEvent.click(choice(1, 'Leave open'))
+    expect(await submitted()).toEqual({
+      'choice:A': 'leave', 'seen:A': reviewThreadSeen(thread('A')),
+      'choice:B': 'leave', 'seen:B': reviewThreadSeen(thread('B')),
+    })
   })
 
   it('names the icon link of a comment, and draws its author without an image', async () => {
     pull.threads = [thread('A', { comments: [{ ...comment('A1'), avatarUrl: 'https://img.example.com/a.png' } as ReturnType<typeof comment>] }), thread('B')]
     draw()
-    await ready()
+    await loaded()
     const link = box(1).getByRole('link', { name: 'Open comment on GitHub: Thread 1, ada' })
     expect(link.getAttribute('href')).toBe(`${PR_URL}#discussion_A1`)
     expect(link.querySelector('svg')).toBeTruthy()
@@ -205,7 +277,7 @@ describe('review threads card view', () => {
   it('shows a comment as untrusted text, and says when there is nothing to show', async () => {
     pull.threads = [thread('A', { comments: [comment('A1', '<img src=x onerror=go()> ![shot](https://img.example.com/a.png) [go](https://evil.example.com) [file](src/a.ts)')] }), thread('B', { comments: [comment('B1', '')] })]
     draw()
-    await ready()
+    await loaded()
     const text = document.querySelector<HTMLElement>('[data-thread="1"] [data-slot="review-thread-text"]')!
     expect(text.querySelector('img')).toBeNull()
     expect(text.textContent).toContain('<img src=x onerror=go()>')
@@ -217,22 +289,10 @@ describe('review threads card view', () => {
     expect(box(2).getByText('This comment has no text to show here.')).toBeTruthy()
   })
 
-  it('sends the recommendation, the choices, the notes and what the person saw', async () => {
-    draw()
-    await ready()
-    expect([chosen(1), chosen(2)]).toEqual([['Resolve'], ['Return to agent']])
-    fireEvent.click(choice(1, 'Leave open'))
-    fireEvent.change(box(2).getByLabelText('Your note for thread 2'), { target: { value: 'Use a map.' } })
-    expect(await submitted()).toEqual({
-      'choice:A': 'leave', 'note:A': '', 'seen:A': reviewThreadSeen(thread('A')),
-      'choice:B': 'return', 'note:B': 'Use a map.', 'seen:B': reviewThreadSeen(thread('B')),
-    })
-  })
-
   it('needs no click for a thread that is resolved or gone', async () => {
     pull.threads = [thread('A', { isResolved: true }), { state: 'deleted', threadId: 'B' }]
     draw()
-    await ready()
+    await loaded()
     expect(chosen(1)).toEqual(['Leave as it is'])
     expect(choice(1, 'Resolve').disabled).toBe(true)
     expect(box(2).queryAllByRole('button')).toEqual([])
@@ -242,23 +302,24 @@ describe('review threads card view', () => {
 
   it('takes a choice back when its thread changes on the screen, and keeps the note and the other choices', async () => {
     draw()
-    await ready()
-    addNote(1)
-    fireEvent.change(box(1).getByLabelText('Your note for thread 1'), { target: { value: 'Good.' } })
+    await loaded()
+    fireEvent.click(choice(1, 'Return to agent'))
+    fireEvent.click(choice(2, 'Return to agent'))
+    edit(note(1), 'Good.')
     pull.threads = [replied('A'), thread('B')]
     fireEvent.click(screen.getByRole('button', { name: 'Read again' }))
     await waitFor(() => expect(slot('review-thread-changed')?.textContent).toBe('This thread got a new comment after you read it. Choose again.'))
     expect([chosen(1), chosen(2)]).toEqual([[], ['Return to agent']])
     expect(slot('review-threads-open')!.textContent).toBe('Choose for thread 1 before you send.')
     expect(send().disabled).toBe(true)
-    fireEvent.click(choice(1, 'Resolve'))
+    fireEvent.click(choice(1, 'Return to agent'))
     expect(slot('review-thread-changed')).toBeNull()
-    expect(await submitted()).toMatchObject({ 'choice:A': 'resolve', 'note:A': 'Good.', 'seen:A': reviewThreadSeen(replied('A')) })
+    expect(await submitted()).toMatchObject({ 'choice:A': 'return', 'note:A': 'Good.', 'seen:A': reviewThreadSeen(replied('A')) })
   })
 
   it('a thread that is resolved while it is on the screen needs no click, and still counts as changed', async () => {
     draw()
-    await ready()
+    await leaveBoth()
     pull.threads = [thread('A'), thread('B', { isResolved: true })]
     await again()
     await waitFor(() => expect(slot('review-thread-changed')?.textContent).toBe('This thread was resolved after you read it.'))
@@ -272,15 +333,29 @@ describe('review threads card view', () => {
     await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
     expect(send().disabled).toBe(true)
     pull = { threads: [replied('A'), thread('B')] }
-    await ready()
+    await waitFor(() => expect(box(1).getByText('Text of A2.')).toBeTruthy())
+    await leaveBoth()
     expect(slot('review-thread-changed')).toBeNull()
     expect(await submitted()).toMatchObject({ 'seen:A': reviewThreadSeen(replied('A')) })
+  })
+
+  it('blocks an approved write if the current read fails', async () => {
+    draw()
+    await loaded()
+    fireEvent.click(choice(1, 'Resolve'))
+    fireEvent.click(choice(2, 'Leave open'))
+    await ready()
+    answer = () => jsonResponse({ available: false, reason: 'GitHub unavailable' })
+    await again()
+    await waitFor(() => expect(slot('review-threads-unavailable')?.textContent).toContain('GitHub unavailable'))
+    expect(send().disabled).toBe(true)
+    expect(slot('review-threads-writes')).toBeNull()
   })
 
   it('preselects nothing on a card that asks again', async () => {
     draw({ input: { follows: CARD } })
     await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
-    expect(slot('review-threads-follows')!.textContent).toContain('These threads changed before you sent your choices')
+    expect(slot('review-threads-follows')!.textContent).toContain('Review the latest comments')
     expect(slot('review-threads-open')!.textContent).toBe('Choose for threads 1, 2 before you send.')
     expect(send().disabled).toBe(true)
   })
@@ -304,26 +379,29 @@ describe('review threads card view', () => {
     draw()
     await waitFor(() => expect(slot(name)?.textContent).toContain(reason))
     expect(send().disabled).toBe(true)
-    expect(box(1).getByText('Fixed, thanks.')).toBeTruthy()
+    expect(box(1).queryByRole('textbox')).toBeNull()
     pull = { threads: [thread('A'), thread('B')] }
     answer = working
     fireEvent.click(screen.getByRole('button', { name: 'Read again' }))
-    await ready()
+    await waitFor(() => expect(choice(2, 'Resolve').disabled).toBe(false))
     expect(api.requests.at(-1)!.url).toContain('refresh=1')
   })
 
   it.each<[string, typeof outcome, string]>([
+    ['a failed write', { threads: [{ threadId: 'A', outcome: 'failed', message: 'Resolution failed.' }], followUpCardId: CARD }, 'Thread 1: Resolution failed. A new card asks you again.'],
     ['one thread', { threads: [{ threadId: 'A', outcome: 'changed', reason: 'new_comment' }], followUpCardId: CARD }, 'One thread got a new comment before you sent your choices, so your choice for it does not count. A new card asks you again.'],
     ['two threads', { threads: [{ threadId: 'A', outcome: 'changed', reason: 'resolved' }, { threadId: 'B', outcome: 'changed', reason: 'deleted' }] }, '2 threads changed before you sent your choices, so your choices for them do not count.'],
-  ])('says after the submit that %s changed', async (_name, data, text) => {
+  ])('reports %s after the submit', async (_name, data, text) => {
     outcome = data
     draw()
+    await leaveBoth()
     await submitted()
     expect(await screen.findByText(text)).toBeTruthy()
   })
 
   it('reads and sends through the host of a task on another host', async () => {
     draw({ hostId: 'lab' })
+    await leaveBoth()
     await submitted()
     const paths = api.requests.filter(({ url }) => url.includes('/cards/')).map(({ url }) => new URL(url, 'http://localhost').pathname)
     expect(paths).toEqual([`/api/v1/hosts/lab/api/v1/p/acme/runs/${RUN}/cards/${CARD}/threads`, `/api/v1/hosts/lab/api/v1/p/acme/runs/${RUN}/cards/${CARD}/submit`])
@@ -331,7 +409,7 @@ describe('review threads card view', () => {
 
   it('takes "Go to the answer" to the first choice', async () => {
     const { container } = draw({ place: 'page' })
-    await ready()
+    await loaded()
     expect(firstActionControl(container)).toBe(choice(1, 'Resolve'))
   })
 })
@@ -348,7 +426,7 @@ it.each([
     return jsonResponse({ files: state === 'changed' ? [{ path: 'src/a.ts' }] : [] })
   } }, { path: /\/file-link/, respond: () => state === 'failure' ? jsonResponse({ error: 'Offline' }, 503) : jsonResponse({ type: 'file' }) })
   draw({ thread: true })
-  await ready()
+  await loaded()
   if (state !== 'unknown') await waitFor(() => expect(client.isFetching()).toBe(0))
   await waitFor(() => expect(api.requests.filter(r => r.url.includes('/file-link'))).toHaveLength(reads))
   expect(pathLink().title).toBe('Open file in the side pane')
@@ -360,7 +438,7 @@ it.each([true, false])('keeps the edit and native thread link for an unavailable
   api.prepend({ path: /\/changes$/, respond: () => jsonResponse({ files: [] }) },
     { path: /\/file-link/, respond: () => jsonResponse({ type: 'unavailable', reason: 'Missing' }) })
   draw({ thread: true, removed })
-  await ready()
+  await loaded()
   await waitFor(() => expect(client.isFetching()).toBe(0))
   fireEvent.click(choice(1, 'Return to agent'))
   const link = pathLink()
@@ -384,7 +462,7 @@ it('takes a review path to its stored change even after worktree removal', async
       diff: { state: 'available', truncated: false, bytes: patch.length, patch, patchTruncated: false },
     }) })
   draw({ thread: true, removed: true })
-  await ready()
+  await loaded()
   await waitFor(() => expect(api.requests.some(r => r.url.includes('/result?'))).toBe(true))
   await waitFor(() => expect(client.isFetching()).toBe(0))
   fireEvent.click(pathLink())

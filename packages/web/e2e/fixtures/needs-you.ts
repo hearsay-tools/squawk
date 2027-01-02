@@ -115,14 +115,14 @@ const reviewThreads: ReviewThreadsCardInput = {
 }
 const discussion = `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}#discussion_r`
 const threadsRead: CardThreadsResponse = {
-  available: true, url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`, state: 'open', headSha: head,
+  available: true, viewerLogin: 'alex', url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`, state: 'open', headSha: head,
   sync: { status: 'fresh', syncedAt: ago(1) },
   threads: [
-    { state: 'read', threadId: 'PRRT_totals', isResolved: false, isOutdated: true, path: 'packages/export/csv-totals.ts', line: 48, commentCount: 2, comments: [
+    { state: 'read', viewerCanResolve: true, threadId: 'PRRT_totals', isResolved: false, isOutdated: true, path: 'packages/export/csv-totals.ts', line: 48, commentCount: 2, comments: [
       { id: 'C1', url: `${discussion}1`, author: 'reviewer-one', createdAt: ago(40), cut: false, text: '**The totals row adds two currencies.**\n\nA list with EUR and USD gets one sum. Give each currency its own line.' },
       { id: 'C2', url: `${discussion}2`, author: 'reviewer-two', createdAt: ago(30), cut: false, text: 'I see the same in `monthlyTotals()`.' },
     ] },
-    { state: 'read', threadId: 'PRRT_rounding', isResolved: false, isOutdated: false, path: 'packages/export/round.ts', line: 12, commentCount: 1, comments: [
+    { state: 'read', viewerCanResolve: true, threadId: 'PRRT_rounding', isResolved: false, isOutdated: false, path: 'packages/export/round.ts', line: 12, commentCount: 1, comments: [
       { id: 'C3', url: `${discussion}3`, author: 'reviewer-one', createdAt: ago(35), cut: false, text: 'JPY has no decimals. This prints `1200.00`.' },
     ] },
   ],
@@ -132,10 +132,12 @@ function threadsTask(): ApiRun {
   const threads = card(ids.threads, 'review_threads', 'Two findings on the billing export', { authority: 'operator', notify: 'always', pr, payload: reviewThreads })
   return task(ids.release, 'Release billing exports', 35, { cards: [threads], cardUis: { [threads.id]: {
     view: { id: 'review-threads', props: reviewThreads }, submitLabel: 'Send 2 choices', tabLabel: 'Review threads',
-    fields: reviewThreads.threads.flatMap(({ threadId, recommendation }) => [
-      { id: reviewThreadFieldId('choice', threadId), type: 'single_select' as const, label: threadId, required: true, defaultValue: recommendation,
+    fields: reviewThreads.threads.flatMap(({ threadId, proposedReply }) => [
+      { id: reviewThreadFieldId('choice', threadId), type: 'single_select' as const, label: threadId, required: true,
         options: ['resolve', 'return', 'leave'].map((value) => ({ value, label: value })) },
       { id: reviewThreadFieldId('note', threadId), type: 'text' as const, label: 'Note', multiline: true },
+      { id: reviewThreadFieldId('reply', threadId), type: 'text' as const, label: 'Reply', defaultValue: proposedReply ?? '', multiline: true, advanced: true },
+      { id: reviewThreadFieldId('actor', threadId), type: 'text' as const, label: 'Account', advanced: true },
       { id: reviewThreadFieldId('seen', threadId), type: 'text' as const, label: 'Seen', required: true, advanced: true },
     ]),
   } } })

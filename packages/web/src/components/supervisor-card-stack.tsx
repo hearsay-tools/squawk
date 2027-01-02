@@ -658,7 +658,7 @@ function DockCardShell({
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
   const missingRequired = hasMissingRequiredField(fields, values) || !viewReady
-  const actionLabel = submitting ? submittingButtonLabel(card, run.status) : submitLabel
+  const actionLabel = submitting ? submittingButtonLabel(card, run.status, values) : submitLabel
   const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
   const ViewOpen = view.Open
@@ -673,7 +673,7 @@ function DockCardShell({
       submitting={submitting}
       dismissing={dismissing}
       missingRequired={missingRequired}
-      onSubmit={() => void submit()}
+      onSubmit={() => void submit(view.submitValues?.(viewProps, values))}
       onDismiss={dismiss}
     />
   )
@@ -751,7 +751,7 @@ function SupervisorCardItem({
     ? rawFields.filter((field) => !(field.type === 'display' && field.href === link.href))
     : rawFields
   const busy = inFlight !== undefined || card.phase === 'submitting'
-  const submitLabel = submitButtonLabel(card, run.status, ui)
+  const submitLabel = submitButtonLabel(card, run.status, ui, values)
   const { view, viewProps } = cardViewFor(card, ui, host)
 
   const baseViewProps: Omit<CardViewProps<unknown>, 'viewProps'> = {

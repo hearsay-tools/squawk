@@ -46,10 +46,12 @@ export function groupOpenCards(cards: readonly SupervisorCard[] | undefined): Gr
 
 /** True when submitting `card` can invoke `Continue` on a settled task (Decision D1). */
 export function cardWillContinueOnSubmit(
-  card: Pick<SupervisorCard, 'notify'>,
+  card: Pick<SupervisorCard, 'notify'> & { kind?: string },
   runStatus: RunStatus,
+  values?: Readonly<Record<string, unknown>>,
 ): boolean {
-  return card.notify === 'always' && SETTLED_CONTINUABLE_STATUSES.has(runStatus)
+  if (card.notify !== 'always' || !SETTLED_CONTINUABLE_STATUSES.has(runStatus)) return false
+  return card.kind !== 'review_threads' || Object.entries(values ?? {}).some(([id, value]) => id.startsWith('choice:') && value === 'return')
 }
 
 const KIND_SUBMIT_LABEL: Record<string, string> = {
@@ -65,18 +67,20 @@ export function submitButtonLabel(
   card: Pick<SupervisorCard, 'kind' | 'notify'>,
   runStatus: RunStatus,
   ui?: CardUiDescriptor,
+  values?: Readonly<Record<string, unknown>>,
 ): string {
   const base = ui?.submitLabel?.trim() || KIND_SUBMIT_LABEL[card.kind] || 'Submit'
-  if (!cardWillContinueOnSubmit(card, runStatus)) return base
+  if (!cardWillContinueOnSubmit(card, runStatus, values)) return base
   return /\s&\scontinue$/i.test(base) ? base : `${base} & continue`
 }
 
 /** In-flight label shown while a card submission is running. */
 export function submittingButtonLabel(
-  card: Pick<SupervisorCard, 'notify'>,
+  card: Pick<SupervisorCard, 'notify'> & { kind?: string },
   runStatus: RunStatus,
+  values?: Readonly<Record<string, unknown>>,
 ): string {
-  return cardWillContinueOnSubmit(card, runStatus) ? 'Continuing…' : 'Submitting…'
+  return cardWillContinueOnSubmit(card, runStatus, values) ? 'Continuing…' : 'Submitting…'
 }
 
 /** Desktop strip barrier copy when 2 or more blocking cards are open across all kinds (D4). */
