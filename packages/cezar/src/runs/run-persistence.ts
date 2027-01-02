@@ -37,7 +37,7 @@ export type RunStorePersistence = (changes: RunDatabaseChanges, transaction: Run
  *  (`republish`) (in-process only). */
 export type CommitSource = 'delegation-checkpoint' | 'delegation-destroy-progress' | 'live-release';
 
-export type RunAdmissionOrder = { acceptance: string; sequence: number; boundary?: string; priorLive: boolean };
+export type RunAdmissionOrder = { acceptance: string; sequence: number; boundary?: string; priorLive: boolean; rowRevision: number };
 export type RunAdmissionCommit = { id: string; acceptance: string; expectedAcceptance?: string; boundary?: string; priorLive: boolean };
 const ADMISSION_SEQUENCE_KEY = 'maintenance-admission-sequence';
 const admissionKey = (id: string) => `maintenance-admission:${id}`;
@@ -170,12 +170,20 @@ export class RunPersistenceTopic implements RunPersistence {
 
   admissionOrder(id: string): RunAdmissionOrder | undefined {
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: admission order is unknown');
-    const raw = this.db.getMeta(admissionKey(id));
+    const value = this.readAdmission(id);
+    if (!value) return undefined;
+    if (this.db.get(id)?.revision !== value.rowRevision) throw new Error('Stale run admission metadata');
+    return value;
+  }
+
+  private readAdmission(id: string): RunAdmissionOrder | undefined {
+    const raw = this.db!.getMeta(admissionKey(id));
     if (raw === undefined) return undefined;
     let value: unknown;
     try { value = JSON.parse(raw); } catch { throw new Error('Invalid run admission metadata'); }
     if (!value || typeof value !== 'object' || typeof (value as RunAdmissionOrder).acceptance !== 'string' || !(value as RunAdmissionOrder).acceptance ||
       !Number.isSafeInteger((value as RunAdmissionOrder).sequence) || (value as RunAdmissionOrder).sequence < 1 || typeof (value as RunAdmissionOrder).priorLive !== 'boolean' ||
+      !Number.isSafeInteger((value as RunAdmissionOrder).rowRevision) || (value as RunAdmissionOrder).rowRevision < 1 ||
       ((value as RunAdmissionOrder).boundary !== undefined && typeof (value as RunAdmissionOrder).boundary !== 'string')) {
       throw new Error('Invalid run admission metadata');
     }
@@ -189,27 +197,40 @@ export class RunPersistenceTopic implements RunPersistence {
     return bound;
   }
 
-  private admissionBeforeCommit(admissions: readonly RunAdmissionCommit[]): () => Readonly<Record<string, string>> | void {
-    return () => {
+  private admissionBeforeCommit(admissions: readonly RunAdmissionCommit[]): (context: { revision: number; previousRevisions: ReadonlyMap<string, number | null> }) => Readonly<Record<string, string>> | void {
+    return ({ revision, previousRevisions }) => {
       const meta: Record<string, string> = {};
       let sequence = Number(this.db!.getMeta(ADMISSION_SEQUENCE_KEY) ?? '0');
-      for (const item of admissions) {
-      const current = this.admissionOrder(item.id);
-      if (current?.acceptance !== item.acceptance && current?.acceptance !== item.expectedAcceptance) {
-        throw new Error('Admission checkpoint was superseded');
+      const byId = new Map(admissions.map(item => [item.id, item]));
+      for (const id of previousRevisions.keys()) {
+        const result = this.admissionMetaForRow(id, byId.get(id), previousRevisions.get(id), revision, sequence);
+        sequence = result.sequence;
+        if (result.value) meta[admissionKey(id)] = result.value;
       }
-      if (current?.acceptance === item.acceptance) {
-        if (current.boundary !== item.boundary || current.priorLive !== item.priorLive) throw new Error('Conflicting admission retry');
-        continue;
-      }
-      sequence++;
-      if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error('Invalid admission sequence');
-      meta[admissionKey(item.id)] = JSON.stringify({ acceptance: item.acceptance, sequence, boundary: item.boundary, priorLive: item.priorLive });
-      }
+      if (sequence !== Number(this.db!.getMeta(ADMISSION_SEQUENCE_KEY) ?? '0')) meta[ADMISSION_SEQUENCE_KEY] = String(sequence);
       if (Object.keys(meta).length === 0) return;
-      meta[ADMISSION_SEQUENCE_KEY] = String(sequence);
       return meta;
     };
+  }
+
+  private admissionMetaForRow(id: string, item: RunAdmissionCommit | undefined, previousRevision: number | null | undefined,
+    revision: number, sequence: number): { sequence: number; value?: string } {
+    const current = this.readAdmission(id);
+    if (current && current.rowRevision !== previousRevision) throw new Error('Stale run admission metadata');
+    if (item && current?.acceptance !== item.acceptance && current?.acceptance !== item.expectedAcceptance) {
+      throw new Error('Admission checkpoint was superseded');
+    }
+    if (item && current?.acceptance === item.acceptance) {
+      if (current.boundary !== item.boundary || current.priorLive !== item.priorLive) throw new Error('Conflicting admission retry');
+      return { sequence, value: JSON.stringify({ ...current, rowRevision: revision }) };
+    }
+    if (item) {
+      const next = sequence + 1;
+      if (!Number.isSafeInteger(next) || next < 1) throw new Error('Invalid admission sequence');
+      return { sequence: next, value: JSON.stringify({ acceptance: item.acceptance, sequence: next, boundary: item.boundary,
+        priorLive: item.priorLive, rowRevision: revision }) };
+    }
+    return current ? { sequence, value: JSON.stringify({ ...current, rowRevision: revision }) } : { sequence };
   }
 
   private assertAdmissionRows(admissions: readonly RunAdmissionCommit[], upserts: readonly RunRowInput[]): void {
@@ -377,7 +398,8 @@ export class RunPersistenceTopic implements RunPersistence {
     try {
       const meta = Object.fromEntries(deletes.map(id => [admissionKey(id), null]));
       commit = this.writeIndex({ upserts, deletes, ...archiveChange(archive), meta,
-        ...(admissions.length ? { beforeCommit: this.admissionBeforeCommit(admissions) } : {}),
+        ...(admissions.length || upserts.some(row => this.db!.getMeta(admissionKey(row.id)) !== undefined)
+          ? { beforeCommit: this.admissionBeforeCommit(admissions) } : {}),
         ...(this.owner ? { fence: this.fence(families) } : {}) });
     } catch (error) {
       if (error instanceof RunConflictError) this.handleConflicts(error, staged);

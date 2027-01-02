@@ -123,6 +123,16 @@ export function beginArrival({ home, store }: Target) {
     checkpoint(id: string, commit: (admission: AdmissionCommit) => void, priorLive = false) {
       pending = true;
       const admission = this.bind(id, priorLive);
+      const persisted = requireState(() => (store as AdmissionReader).maintenance?.admissionOrder(id));
+      if (persisted?.acceptance === admission.acceptance) {
+        if (persisted.boundary !== admission.boundary || persisted.priorLive !== admission.priorLive) {
+          throw new MaintenanceStateUnavailable(new Error('Conflicting admission retry'));
+        }
+        pending = false;
+        this.accepted(id, priorLive);
+        this.release();
+        return;
+      }
       checkpointArrival(store, id, () => {
         commit(admission);
         pending = false;

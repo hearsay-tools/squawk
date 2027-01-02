@@ -9,6 +9,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { encodeRunRow } from '../runs/run-row.ts';
 import { closeMaintenance, MaintenanceStateUnavailable, reopenMaintenance, maintenanceAttempt, readBlockers } from '../core/maintenance-admission.ts';
 import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 import { useBoundaryRunner } from './boundary-runner.testkit.ts';
@@ -71,6 +72,8 @@ it('forces human Continue through its durable queue checkpoint without convertin
   expect(after.acceptance).not.toBe(before.acceptance);
   expect(after.sequence).toBeGreaterThan(before.sequence);
   expect(after.boundary).toBe(gate.token);
+  expect(after.rowRevision).toBe(f.store.db!.get(run.id)?.revision);
+  expect(saved(run.id)?.status).toBe(RUN_STATUS.queued);
   expect(f.store.maintenance.records().find(row => row.id === run.id)?.admission).toEqual(after);
   expect(blockers()).toEqual([]);
   reopenMaintenance(testHome(), gate);
@@ -85,10 +88,22 @@ it('rejects a stale admission retry after a newer same-run generation commits', 
   const stale = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'stale-retry', boundary: gate.token, priorLive: false });
   const newer = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'new-generation', boundary: gate.token, priorLive: false });
   f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: newer });
-  expect(f.store.maintenance.admissionOrder(run.id)?.acceptance).toBe('new-generation');
+  const committed = f.store.maintenance.admissionOrder(run.id);
+  expect(committed).toMatchObject({ acceptance: 'new-generation', rowRevision: f.store.db!.get(run.id)?.revision });
   expect(() => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: stale })).toThrow(/superseded/);
   expect(f.store.maintenance.admissionOrder(run.id)?.sequence).toBeGreaterThan(first.sequence);
   reopenMaintenance(testHome(), gate);
+});
+
+it('fails closed when an older writer changes a marked row without advancing its witness', () => {
+  close();
+  const run = start();
+  const marked = f.store.maintenance.admissionOrder(run.id)!;
+  const before = f.store.db!.get(run.id)!;
+  f.store.db!.transaction({ upserts: [encodeRunRow(run)], deletes: [] });
+  expect(f.store.db!.get(run.id)?.revision).toBeGreaterThan(before.revision);
+  expect(() => f.store.maintenance.admissionOrder(run.id)).toThrow(/stale run admission metadata/i);
+  expect(marked.rowRevision).toBe(before.revision);
 });
 
 it('returns the typed maintenance refusal when Continue confirmation fails after its arrival starts', async () => {
@@ -127,6 +142,9 @@ it('refuses incomplete inventory and an uncommitted queue checkpoint', async () 
   expect(blockers).toThrow();
   vi.restoreAllMocks();
   f.store.maintenance.confirm(f.store.queries.listRuns()[0]!.id);
+  const id = f.store.queries.listRuns()[0]!.id;
+  expect(f.store.maintenance.admissionOrder(id)?.rowRevision).toBe(f.store.db!.get(id)?.revision);
+  expect(saved(id)).toBeDefined();
   await f.semaphore.release();
   expect(blockers()).toEqual([]);
 });
