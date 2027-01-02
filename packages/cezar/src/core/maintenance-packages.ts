@@ -85,10 +85,19 @@ export function transaction<T>(roots: readonly string[], work: (gates: Gate[]) =
       return `gate${i}`;
     });
     db.exec('BEGIN IMMEDIATE');
+    for (const schema of schemas) initializeQueueOrder(db, schema);
     const result = work(files.map(path => readGate(db, schemas[order.indexOf(path)]!)));
     db.exec('COMMIT');
     return result;
   } finally { db.close(); }
+}
+
+// Upgrade existing gates atomically. Legacy arrivals keep their existing order.
+function initializeQueueOrder(db: DatabaseSync, schema: string): void {
+  const exists = db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type='table' AND name='queue_order'`).get();
+  if (exists) return;
+  db.exec(`CREATE TABLE ${schema}.queue_order(sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, acceptance TEXT NOT NULL) STRICT`);
+  db.exec(`INSERT INTO ${schema}.queue_order(id, acceptance) SELECT id, 'legacy:' || sequence FROM ${schema}.arrivals ORDER BY sequence`);
 }
 
 export function packageRoots(home: PackageHome): string[] {

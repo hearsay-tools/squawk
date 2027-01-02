@@ -88,6 +88,7 @@ export function beginArrival({ home, store }: Target) {
     if (gate!.attempt) gate!.db.exec('UPDATE gate SET revision=revision+1');
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
   });
+  const acceptance = randomUUID();
   let released = false;
   let pending = false;
   return {
@@ -101,10 +102,12 @@ export function beginArrival({ home, store }: Target) {
       });
     },
     accepted(id: string, priorLive = false) {
-      if (!attempt) return;
       transaction([home.state], ([gate]) => {
-        // A refusal may already have reopened. A new attempt cannot close over this ticket.
-        if (!gate!.attempt) return;
+        // Retry of this checkpoint retains its sequence. A later admission of the same
+        // run is a new queue entry, even when it shares the same maintenance attempt.
+        gate!.db.prepare('DELETE FROM queue_order WHERE id=? AND acceptance<>?').run(id, acceptance);
+        gate!.db.prepare('INSERT OR IGNORE INTO queue_order(id,acceptance) VALUES(?,?)').run(id, acceptance);
+        if (!attempt || !gate!.attempt) return;
         verify(gate!, attempt);
         gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND boundary<>?').run(id, attempt.token);
         gate!.db.prepare('INSERT OR IGNORE INTO arrivals(id,prior,boundary) VALUES(?,?,?)')
@@ -170,7 +173,7 @@ export function recoveryOrder(store: object) {
   const home = homes.get(store);
   if (home && lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) {
     transaction([home.state], ([gate]) => {
-      for (const { id } of gate!.db.prepare('SELECT id FROM arrivals ORDER BY sequence').all()) order.set(String(id), order.size + 1);
+      for (const { id } of gate!.db.prepare('SELECT id FROM queue_order ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
   }
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) =>
@@ -229,10 +232,16 @@ export function retireArrival(target: Target & { store: { maintenance: { leftQue
   try {
     if (!lstatSync(join(target.home.state, '.maintenance'), { throwIfNoEntry: false })) return;
     confirmArrival(target.store, id);
-    const sequence = transaction([target.home.state], ([gate]) =>
-      gate!.db.prepare('SELECT sequence FROM arrivals WHERE id=?').get(id)?.sequence);
-    if (sequence === undefined || !target.store.maintenance.leftQueue(id)) return;
-    transaction([target.home.state], ([gate]) =>
-      gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND sequence=?').run(id, sequence));
+    const sequence = transaction([target.home.state], ([gate]) => ({
+      order: gate!.db.prepare('SELECT sequence FROM queue_order WHERE id=?').get(id)?.sequence,
+      blocker: gate!.db.prepare('SELECT sequence FROM arrivals WHERE id=?').get(id)?.sequence,
+    }));
+    if (sequence.order === undefined || !target.store.maintenance.leftQueue(id)) return;
+    transaction([target.home.state], ([gate]) => {
+      const removed = gate!.db.prepare('DELETE FROM queue_order WHERE id=? AND sequence=?').run(id, sequence.order);
+      if (removed.changes && sequence.blocker !== undefined) {
+        gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND sequence=?').run(id, sequence.blocker);
+      }
+    });
   } catch { /* Leave the marker in place on uncertain storage. */ }
 }
