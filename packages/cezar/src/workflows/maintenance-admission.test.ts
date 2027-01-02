@@ -133,6 +133,10 @@ it('returns the typed maintenance refusal when Continue confirmation fails after
   vi.spyOn(f.store.maintenance, 'confirm').mockImplementationOnce(() => { throw unavailable; });
 
   expect(f.manager.continueRun(run.id, { text: 'continue' })).toEqual({ ok: false, error: unavailable.message });
+  const before = f.store.maintenance.admissionOrder(run.id)!;
+  f.store.updateRun(run.id, { title: 'unrelated write after refused Continue' });
+  expect(f.store.maintenance.admissionOrder(run.id)).toMatchObject({ acceptance: before.acceptance, sequence: before.sequence,
+    boundary: before.boundary, priorLive: before.priorLive, rowRevision: database().get(run.id)?.revision });
   const gate = close();
   expect(blockers()).toEqual([]);
   reopenMaintenance(testHome(), gate);

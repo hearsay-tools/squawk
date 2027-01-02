@@ -197,6 +197,10 @@ export class RunPersistenceTopic implements RunPersistence {
     return bound;
   }
 
+  discardAdmission(admission: RunAdmissionCommit): void {
+    if (this.pendingAdmissions.get(admission.id)?.acceptance === admission.acceptance) this.pendingAdmissions.delete(admission.id);
+  }
+
   private admissionBeforeCommit(admissions: readonly RunAdmissionCommit[], upserts: readonly RunRowInput[]): () => Readonly<Record<string, string>> | void {
     return () => {
       const meta: Record<string, string> = {};

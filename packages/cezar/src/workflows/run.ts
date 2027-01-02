@@ -725,15 +725,15 @@ export class RunManager {
       const { arrival } = admission;
       try {
         const priorLive = !!record && isLiveRecord(record);
-        arrival.bind(runId, priorLive);
-        const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed);
+        const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed,
+          () => arrival.bind(runId, priorLive));
         if (result.ok) {
           arrival.checkpoint(runId, admission => {
             const current = this.#store.getRun(runId);
             if (!current) throw new Error('Continuation run disappeared before admission checkpoint');
             this.#store.persistence.commitIndex(new Map([[runId, current]]), undefined, { admission });
           }, priorLive);
-        }
+        } else arrival.reject(runId);
         return result;
       } finally { arrival.release(); }
     } finally {

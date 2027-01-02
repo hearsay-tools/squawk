@@ -409,6 +409,7 @@ export class RunStore {
     confirm: (id: string) => confirmArrival(this, id),
     admissionOrder: (id: string) => this.persistence.admissionOrder(id),
     bindAdmission: (admission: import('./run-persistence.ts').RunAdmissionCommit) => this.persistence.bindAdmission(admission),
+    discardAdmission: (admission: import('./run-persistence.ts').RunAdmissionCommit) => this.persistence.discardAdmission(admission),
     records: () => {
       if (!this.db || this.dirty.size || this.deleted.size || this.quarantined.size || this.rows.unreadable.size) {
         throw new Error('Unknown or uncommitted maintenance inventory');

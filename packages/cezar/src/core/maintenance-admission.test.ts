@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
@@ -126,6 +126,28 @@ it('does not reinitialize missing state protection as first use', () => {
   close(home);
   rmSync(join(home.state, '.maintenance'), { recursive: true });
   expect(() => dispatchPermit({ home, store: {} })).toThrow();
+});
+
+it('defers singleton recovery when the initialized gate database is missing', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = { maintenance: { records: () => [], admissionOrder: () => undefined } };
+  registerAdmission(store, home);
+  close(home);
+  const path = join(home.state, '.maintenance', 'gate.db');
+  rmSync(path);
+  expect(() => recoveryOrder(store)).toThrow(/missing maintenance database/i);
+  expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
+});
+
+it('validates singleton admission metadata before a comparator can skip the row', () => {
+  const home = Home.sandbox(storeRoot());
+  const store = { maintenance: {
+    records: () => [{ id: 'one', admission: undefined }],
+    admissionOrder: () => { throw new Error('Invalid run admission metadata'); },
+  } };
+  registerAdmission(store, home);
+  close(home);
+  expect(() => recoveryOrder(store)).toThrow('Invalid run admission metadata');
 });
 
 it('orders prior work, closed arrivals and later open arrivals across an interrupted drain', () => {

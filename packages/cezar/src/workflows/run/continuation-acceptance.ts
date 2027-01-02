@@ -82,6 +82,7 @@ export class ContinuationAcceptance {
     deferForCapacity: boolean,
     conversation: continuation.ContinuationConversation,
     closed = false,
+    bindAdmission?: () => void,
   ): continuation.ContinuationResult {
     const error = scratchAdmissionError(this.context.dataDir, runId);
     if (error) return { ok: false, error };
@@ -107,21 +108,23 @@ export class ContinuationAcceptance {
       sessionId: step => workflowPosition.resumableSessionId(this.context.store, runId, step),
     }, this.context.home).prepare();
     if (!admitted.ok) return admitted;
-    return this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed);
+    return this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, bindAdmission);
   }
 
   /** Overrides still persist before the execution checkpoint, even if that checkpoint refuses. */
   private acceptContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
-    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean): continuation.ContinuationResult {
+    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean,
+    bindAdmission?: () => void): continuation.ContinuationResult {
     const workerOverride = this.prepareWorkerOverride(runId, opts, admitted);
     if (workerOverride && 'ok' in workerOverride) return workerOverride;
+    let acceptedOverridePatch: Partial<RunRecord> | undefined;
     if (admitted.identity === undefined && continuation.hasOverrides(opts)) {
       const refusal = continuation.modelRefusal(opts, admitted.targetRunner);
       if (refusal) return refusal;
-      this.context.store.updateRun(runId, continuation.overridePatch(admitted.run, opts, admitted.targetRunner, admitted.originalRunner));
+      acceptedOverridePatch = continuation.overridePatch(admitted.run, opts, admitted.targetRunner, admitted.originalRunner);
     }
-    if (admitted.untouched) return this.acceptUntouchedContinuation(runId, opts, admitted.supersedes, conversation, workerOverride);
-    return this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride);
+    if (admitted.untouched) return this.acceptUntouchedContinuation(runId, opts, admitted.supersedes, conversation, workerOverride, acceptedOverridePatch, bindAdmission);
+    return this.acceptResumedContinuation(runId, opts, deferForCapacity, conversation, admitted, closed, workerOverride, acceptedOverridePatch, bindAdmission);
   }
 
   private prepareWorkerOverride(
@@ -148,6 +151,8 @@ export class ContinuationAcceptance {
     supersedes: boolean,
     conversation: continuation.ContinuationConversation,
     workerOverride?: WorkerIdentityOverride,
+    acceptedOverridePatch?: Partial<RunRecord>,
+    bindAdmission?: () => void,
   ): continuation.ContinuationResult {
     const current = this.context.store.getRun(runId)!;
     let job: { workflow: WorkflowDef; input: StartRunInput };
@@ -169,7 +174,8 @@ export class ContinuationAcceptance {
     }
     const content = continuation.content(opts);
     const message = content.length ? this.queuedInput.toQueuedMessage(runId, content) : undefined;
-    const refusal = this.commitUntouchedContinuation(runId, current, message, conversation, workerOverride, identityStaged, opts.cardMessage);
+    const refusal = this.commitUntouchedContinuation(runId, current, message, conversation, workerOverride, identityStaged, opts.cardMessage,
+      acceptedOverridePatch, bindAdmission);
     if (refusal) return refusal;
     if (supersedes) this.workerQuestions.supersedeWorkerFallback(runId);
     this.autoResumeScheduler.clearAutoResume(runId);
@@ -204,6 +210,8 @@ export class ContinuationAcceptance {
     workerOverride: WorkerIdentityOverride | undefined,
     identityStaged: boolean,
     attempt: ContinueRunOptions['cardMessage'],
+    acceptedOverridePatch?: Partial<RunRecord>,
+    bindAdmission?: () => void,
   ): continuation.ContinuationRefusal | undefined {
     const receipt = this.messageCheckpoint(runId, attempt, identityStaged ? workerOverride : undefined);
     if ('ok' in receipt) return receipt;
@@ -215,6 +223,7 @@ export class ContinuationAcceptance {
     if (current.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, 'continue-line', {
         ...(workerOverride ? workerOverride.runPatch : {}),
+        ...acceptedOverridePatch,
         stopping: undefined,
         archived: false,
         archivedAt: undefined,
@@ -223,8 +232,9 @@ export class ContinuationAcceptance {
       }, undefined, conversation, workerOverride, identityStaged);
     }
     try {
+      bindAdmission?.();
       this.context.store.archive.setArchived(runId, false);
-      this.context.store.move(runId, 'continue-line', { stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
+      this.context.store.move(runId, 'continue-line', { ...acceptedOverridePatch, stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
       this.context.store.persistence.flush();
     } catch (error) {
       void this.host.finishWorkerExecution(runId);
@@ -275,7 +285,8 @@ export class ContinuationAcceptance {
   }
 
   private acceptResumedContinuation(runId: string, opts: ContinueRunOptions, deferForCapacity: boolean,
-    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean, workerOverride?: WorkerIdentityOverride): continuation.ContinuationResult {
+    conversation: continuation.ContinuationConversation, admitted: continuation.ContinuationAdmission, closed: boolean,
+    workerOverride?: WorkerIdentityOverride, acceptedOverridePatch?: Partial<RunRecord>, bindAdmission?: () => void): continuation.ContinuationResult {
     const { run, supersedes } = admitted;
     const toLine = closed || this.shouldQueueContinuation(admitted, deferForCapacity);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
@@ -299,6 +310,7 @@ export class ContinuationAcceptance {
     if ('ok' in receipt) return receipt;
     const acceptedPatch = {
       ...receipt,
+      ...acceptedOverridePatch,
       ...(workerOverride ? workerOverride.runPatch : {}),
       continuationMessage: continuation.acceptedMessage(message, stepId, prompt, resumeContext, recovered, conversation, opts, deferForCapacity, run.task),
       ...(!opts.providerRetry && run.autoResumeReason !== undefined ? { autoResumeReason: undefined } : {}),
@@ -308,7 +320,7 @@ export class ContinuationAcceptance {
       archived: false,
       archivedAt: undefined,
     };
-    const refusal = this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride);
+    const refusal = this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride, bindAdmission);
     if (refusal) return refusal;
     this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity, toLine, stepId, opts, conversation);
     // Resolve waits/restart budgets only with or after the dependent answer (hearsay-tools/cezarion#1805).
@@ -360,7 +372,8 @@ export class ContinuationAcceptance {
     acceptedPatch: Parameters<RunWrites['commitWorkerContinuation']>[2],
     continuationStep: Parameters<RunWrites['commitWorkerContinuation']>[3],
     conversation: continuation.ContinuationConversation,
-    workerOverride?: WorkerIdentityOverride): continuation.ContinuationRefusal | undefined {
+    workerOverride?: WorkerIdentityOverride, bindAdmission?: () => void): continuation.ContinuationRefusal | undefined {
+    bindAdmission?.();
     if (run.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, exit, acceptedPatch, continuationStep, conversation, workerOverride, false);
     }

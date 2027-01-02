@@ -40,6 +40,8 @@ type AdmissionCommit = { id: string; acceptance: string; expectedAcceptance?: st
 type AdmissionReader = { maintenance?: {
   admissionOrder(id: string): AdmissionOrder | undefined;
   bindAdmission?(admission: Omit<AdmissionCommit, 'expectedAcceptance'>): AdmissionCommit;
+  records?(): { id: string; admission?: AdmissionOrder }[];
+  discardAdmission?(admission: AdmissionCommit): void;
 } };
 const roots = (home: Home) => [...packageRoots(home), home.state];
 
@@ -143,6 +145,12 @@ export function beginArrival({ home, store }: Target) {
         this.release();
       });
     },
+    reject(id: string) {
+      const admission = bound.get(id);
+      if (admission) (store as AdmissionReader).maintenance?.discardAdmission?.(admission);
+      pending = false;
+      this.release();
+    },
     accepted(id: string, priorLive = false) {
       transaction([home.state], ([gate]) => {
         // Keep the gate-side witness for target reconciliation. The run order itself commits
@@ -227,13 +235,16 @@ export function recoveryOrder(store: object) {
     const witness = lstatSync(join(home.state, '.maintenance-initialized'), { throwIfNoEntry: false });
     if (!directory && !witness) return;
     if (!directory || !witness) throw new Error('Missing maintenance database or witness');
-    const maintenance = (store as AdmissionReader).maintenance;
-    if (maintenance?.admissionOrder) return;
+    const database = lstatSync(join(home.state, '.maintenance', 'gate.db'), { throwIfNoEntry: false });
+    if (!database?.isFile()) throw new Error('Missing maintenance database');
     transaction([home.state], ([gate]) => {
       for (const { id } of gate!.db.prepare('SELECT id FROM queue_order ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
   });
-  const admission = (id: string) => (store as AdmissionReader).maintenance?.admissionOrder(id);
+  const maintenance = (store as AdmissionReader).maintenance;
+  const records = maintenance?.records?.();
+  const admissions = new Map(records?.map(row => [row.id, maintenance.admissionOrder?.(row.id) ?? row.admission]));
+  const admission = (id: string) => records ? admissions.get(id) : maintenance?.admissionOrder(id);
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) => {
     const left = admission(a.id);
     const right = admission(b.id);
