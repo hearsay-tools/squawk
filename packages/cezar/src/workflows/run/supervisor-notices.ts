@@ -4,7 +4,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunEventLog, RunLookup } from '../../runs/ports.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
-import { topLevelAssistantText } from '../../runs/task-result-builder.ts';
+import { topLevelAssistantText } from '../../runs/assistant-text.ts';
 import { describeWait, isSquawkHumanWait } from '../waits.ts';
 import { waitKindForWait } from './wait-kind-registry.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';

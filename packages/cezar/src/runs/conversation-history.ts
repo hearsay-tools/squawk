@@ -2,10 +2,10 @@ import { agentInputEventSchema, conversationMessageEventSchema } from '@open-mer
 import { askOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { TaskHistoryEntry, TaskHistoryState } from '@open-mercato/cezar-contract/task-history';
 import { toolDisplay } from '@open-mercato/cezar-contract/tool-display';
+import { topLevelAssistantText } from './assistant-text.ts';
 import { canonicalSessionItems } from './event-history.ts';
 import { hasSetAsideHistory, readHistoryLines } from './history-file.ts';
 import type { RunEvent, RunRecord } from './store.ts';
-import { topLevelAssistantText } from './task-result-builder.ts';
 
 /**
  * A task's saved conversation, oldest entry first (hearsay-tools/squawk#6369): the first prompt
@@ -82,6 +82,18 @@ function runsNestedAgent(name: unknown, toolKind?: unknown): boolean {
   return toolKind === 'task' || (typeof name === 'string' && toolDisplay(name).toolKind === 'task');
 }
 
+/** What a runner saved about a tool later than the tool's own first or last event. */
+interface LateTools {
+  /** Items that turned out to belong to a nested agent. */
+  nested: Set<string>;
+  /** Results that arrived after the tool ended. */
+  results: Map<string, StoredItem>;
+}
+
+function itemKey(event: RunEvent, item: StoredItem): string {
+  return `${event.stepId ?? ''}:${plain(item.id)}`;
+}
+
 type Shaped = Pick<ConversationEntry, 'kind' | 'speaker' | 'text'> & { from?: string; to?: string };
 
 /** Turns saved events into entries. One turn is held at a time, since a v1 event can repeat a v2 one. */
@@ -94,10 +106,11 @@ class ConversationProjection {
   /** A runner with v2 events is between `turn.started` and `turn.completed`. */
   private turnOpen = false;
 
-  constructor(private readonly run: ConversationRun, private readonly includeTools: boolean, private readonly emit: (entry: ConversationEntry) => void) {}
+  constructor(private readonly run: ConversationRun, private readonly late: LateTools | undefined, private readonly emit: (entry: ConversationEntry) => void) {}
 
   add(event: RunEvent): void {
-    if (event.type === 'user-message' || event.type === 'turn.started') this.flush();
+    // A message that the user sends during a turn does not end it: a v2 twin can still follow.
+    if (event.type === 'turn.started' || (event.type === 'user-message' && !this.turnOpen)) this.flush();
     if (event.type === 'turn.started') this.turnOpen = true;
     if (event.type === 'turn.completed') this.turnOpen = false;
     this.turn.push(event);
@@ -116,7 +129,7 @@ class ConversationProjection {
     this.turn = [];
     if (events.length === 0) return;
     // A v2 snapshot before the last one repeats it, and `started` holds no whole text.
-    const compared = events.filter(event => !event.type.startsWith('item.') || event.type === 'item.completed' || itemOf(event)?.kind === 'tool');
+    const compared = events.filter(event => event.type !== 'user-message').filter(event => !event.type.startsWith('item.') || event.type === 'item.completed' || itemOf(event)?.kind === 'tool');
     const kept = new Set(canonicalSessionItems(compared).filter(item => item.key.startsWith('v1-')).flatMap(item => [item.firstSeq, item.lastSeq]));
     const errors = new Set<string>();
     for (const event of events) {
@@ -145,7 +158,7 @@ class ConversationProjection {
       case 'human-input-delivered': return this.supervisorAnswer(event);
       case 'text': return { kind: 'message', speaker: 'assistant', text: topLevelAssistantText(event) ?? '' };
       case 'item.started': case 'item.completed': return this.item(event);
-      default: return this.includeTools ? this.toolEvent(event) : undefined;
+      default: return this.late ? this.toolEvent(event) : undefined;
     }
   }
 
@@ -179,15 +192,19 @@ class ConversationProjection {
     const text = topLevelAssistantText(event);
     if (text !== undefined) return { kind: 'message', speaker: 'assistant', text };
     const item = itemOf(event);
-    if (!this.includeTools || item?.kind !== 'tool' || item.parentItemId !== undefined) return undefined;
-    const call = `call:${event.stepId ?? ''}:${plain(item.id)}`;
+    if (!this.late || item?.kind !== 'tool' || item.parentItemId !== undefined) return undefined;
+    const key = itemKey(event, item);
+    if (this.late.nested.has(key)) return undefined;
+    const call = `call:${key}`;
     if (event.type === 'item.started') {
       this.seen.add(call);
       return { kind: 'tool-call', speaker: 'assistant', text: lines(item.name, item.input) };
     }
     const started = this.seen.delete(call);
-    const output = item.output !== undefined && runsNestedAgent(item.name, item.toolKind) ? NESTED_ANSWER : item.output;
-    return { kind: 'tool-result', speaker: 'tool', text: lines(`${plain(item.title) || plain(item.name)} (${plain(item.status)})`, started ? undefined : item.input, output, item.error) };
+    const { output, error } = item.output === undefined && item.error === undefined ? this.late.results.get(key) ?? item : item;
+    const answered = output !== undefined || error !== undefined;
+    const result = answered && runsNestedAgent(item.name, item.toolKind) ? [NESTED_ANSWER] : [output, error];
+    return { kind: 'tool-result', speaker: 'tool', text: lines(`${plain(item.title) || plain(item.name)} (${plain(item.status)})`, started ? undefined : item.input, ...result) };
   }
 
   private toolEvent(event: RunEvent): Shaped | undefined {
@@ -224,6 +241,21 @@ function parsed(line: string): RunEvent | undefined {
   } catch { return undefined; }
 }
 
+/** Reads only the tool records that correct an earlier one. They can come after the turn ended. */
+async function readLateTools(dataDir: string, id: string, check: () => void): Promise<LateTools> {
+  const late: LateTools = { nested: new Set(), results: new Map() };
+  await readHistoryLines(dataDir, id, line => {
+    check();
+    if (!line.includes('"type":"item.') || !ITEM_TOOL.test(line) || !/"parentItemId"|"late":true/.test(line)) return;
+    const event = parsed(line);
+    const item = event && itemOf(event);
+    if (!event || item?.kind !== 'tool') return;
+    if (item.parentItemId !== undefined) late.nested.add(itemKey(event, item));
+    else if (event.late === true) late.results.set(itemKey(event, item), { output: item.output, error: item.error });
+  });
+  return late;
+}
+
 class StopReading extends Error {}
 
 /**
@@ -239,15 +271,18 @@ export async function readConversation(
   const includeTools = options.includeTools === true;
   const deadline = performance.now() + (options.timeoutMs ?? READ_TIMEOUT_MS);
   const emit = (entry: ConversationEntry) => { if (!visit(entry)) throw new StopReading(); };
-  const projection = new ConversationProjection(run, includeTools, emit);
   let damaged = 0;
-  let late = false;
+  let outOfTime = false;
+  const check = () => {
+    options.signal?.throwIfAborted();
+    if (performance.now() > deadline) { outOfTime = true; throw new StopReading(); }
+  };
   try {
     const opening = openingPrompt(run);
     if (opening) emit(opening);
+    const projection = new ConversationProjection(run, includeTools ? await readLateTools(dataDir, run.id, check) : undefined, emit);
     await readHistoryLines(dataDir, run.id, line => {
-      options.signal?.throwIfAborted();
-      if (performance.now() > deadline) { late = true; throw new StopReading(); }
+      check();
       if (!line.trim()) return;
       const wanted = relevant(line, includeTools);
       const event = wanted ? parsed(line) : undefined;
@@ -259,7 +294,7 @@ export async function readConversation(
     options.signal?.throwIfAborted();
     if (!(error instanceof StopReading)) return unreadable(run, error);
   }
-  if (late) return { state: 'incomplete', reason: 'Reading took too long. Later messages are missing.' };
+  if (outOfTime) return { state: 'incomplete', reason: 'Reading took too long. Later messages are missing.' };
   if (damaged > 0) return { state: 'incomplete', reason: `${damaged} damaged record(s) in the saved history could not be read.` };
   if (await hasSetAsideHistory(dataDir, run.id)) return { state: 'incomplete', reason: 'Squawk could not read an older part of the saved history and set it aside.' };
   return { state: 'complete' };

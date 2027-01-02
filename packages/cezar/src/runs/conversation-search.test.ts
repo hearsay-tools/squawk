@@ -98,6 +98,28 @@ describe('what the conversation holds', () => {
     expect((await search('SECRET', { includeTools: true })).matches).toEqual([]);
   });
 
+  it('hides the answer of a nested agent that failed', async () => {
+    save({ type: 'item.completed', item: { id: 'task-1', kind: 'tool', name: 'Agent', toolKind: 'task', title: 'Agent: Audit', error: 'SECRET nested failure' } });
+    const { entries } = await read({ includeTools: true, after: 0 });
+    expect(entries).toMatchObject([{ kind: 'tool-result' }]);
+    expect(JSON.stringify(entries)).not.toContain('SECRET');
+  });
+
+  it('uses what a runner saved about a tool after the tool ended', async () => {
+    const child = { id: 'child-1', kind: 'tool', name: 'Bash', title: 'SECRET child', input: { command: 'SECRET' } };
+    const own = { id: 'own-1', kind: 'tool', name: 'Read', title: 'Read a.ts' };
+    save({ type: 'turn.started' });
+    for (const value of [child, own]) { save({ type: 'item.started', item: value }); save({ type: 'item.completed', item: value }); }
+    save({ type: 'turn.completed' });
+    user('Next');
+    save({ type: 'item.updated', late: true, item: { ...child, parentItemId: 'task-1', output: 'SECRET' } });
+    save({ type: 'item.updated', late: true, item: { ...own, output: 'late contents' } });
+    const { entries } = await read({ includeTools: true, after: 0 });
+    expect(entries.map(entry => entry.kind)).toEqual(['tool-call', 'tool-result', 'message']);
+    expect(entries[1]?.text).toContain('late contents');
+    expect(JSON.stringify(entries)).not.toContain('SECRET');
+  });
+
   it('reads v1 tool events of a turn that has no v2 items', async () => {
     save({ type: 'tool-call', id: 'a', tool: 'Read', input: { path: 'a.ts' } });
     save({ type: 'tool-result', toolCallId: 'a', result: 'contents' });
@@ -200,6 +222,17 @@ describe('reading', () => {
     expect((await read({ after: 1 }, running)).entries).toMatchObject([{ number, text: 'The reply.' }]);
     save({ type: 'turn.completed' });
     expect((await read({ after: 1 }, running)).entries).toMatchObject([{ number, text: 'The reply.' }]);
+  });
+
+  it('shows a reply once when the user writes during the turn', async () => {
+    save({ type: 'turn.started' });
+    save({ type: 'text', text: 'The reply.' });
+    user('One more thing');
+    const number = reply('The reply.');
+    save({ type: 'turn.completed' });
+    const { entries } = await read({ after: 0 });
+    expect(said(entries)).toEqual(['user: One more thing', 'assistant: The reply.']);
+    expect(entries.at(-1)).toMatchObject({ number });
   });
 
   it('shows a reply that has one form only after its turn ends', async () => {

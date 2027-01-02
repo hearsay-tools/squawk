@@ -2,7 +2,7 @@ import { userMessageText } from '../../runs/conversation-history.ts';
 import { linesFromEnd } from '../../runs/event-history.ts';
 import { openHistorySource } from '../../runs/history-file.ts';
 import type { RunEvent } from '../../runs/store.ts';
-import { topLevelAssistantText } from '../../runs/task-result-builder.ts';
+import { topLevelAssistantText } from '../../runs/assistant-text.ts';
 
 export interface Said { at: string; text: string }
 /** What a task's transcript says about its earlier sessions; each list is newest first. */
