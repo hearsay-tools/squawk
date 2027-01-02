@@ -32,6 +32,33 @@ function imported(source, key, from) {
   return spec?.kind === 'ImportSpecifier' && !spec.typeOnly && spec.imported === key && spec.from === from;
 }
 
+// Block-scoped declarations affect the prefix only in the function body.
+// A var in a later block also binds there, but not one in a nested function.
+function bindsInBody(parents, id, body) {
+  let node = id;
+  let parent = parents.get(node);
+  while (['ArrayPattern', 'ObjectPattern', 'RestElement', 'AssignmentPattern', 'ObjectProperty'].includes(parent?.type)) {
+    if (parent.type === 'ObjectProperty' && parent.value !== node) return false;
+    if (parent.type === 'AssignmentPattern' && parent.left !== node) return false;
+    node = parent;
+    parent = parents.get(node);
+  }
+  if (parent?.id !== node) return false;
+  if (parent.type !== 'VariableDeclarator') return parents.get(parent) === body;
+  const declaration = parents.get(parent);
+  if (declaration.kind !== 'var') return parents.get(declaration) === body;
+  for (let scope = parents.get(declaration); scope; scope = parents.get(scope)) {
+    if (scope === body) return true;
+    if (scope.params || scope.type === 'StaticBlock') return false;
+  }
+  return false;
+}
+
+function shadowsLaunch(source, body) {
+  const names = ['squawkInvocation', 'startOwnedGroup', 'spawnOwnedGroup', 'process'];
+  return names.some(key => source.references.get(key)?.some(id => bindsInBody(source.parentOf, id, body)));
+}
+
 export function pluginLaunch(source) {
   const fn = source.functions.get('runPluginCommand');
   if (!fn?.async || fn.generator || source.parentOf.get(fn)?.type !== 'ExportNamedDeclaration') return false;
@@ -41,5 +68,5 @@ export function pluginLaunch(source) {
   if (windows && !imported(source, 'spawnOwnedGroup', group)) return false;
   const expected = windows ? split : inline;
   const prefix = fn.body.body.slice(0, expected.body.body.length);
-  return same(fn.params, expected.params) && same(prefix, expected.body.body);
+  return same(fn.params, expected.params) && same(prefix, expected.body.body) && !shadowsLaunch(source, fn.body);
 }

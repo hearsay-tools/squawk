@@ -84,3 +84,14 @@ test('the single-launch form still requires the imported, awaited command and in
     ['...entry, ...args', '...args'],
   ]);
 });
+
+test('later declarations cannot shadow imports used in the launch prefix', () => {
+  const end = 'const { child } = started;';
+  reject(split, [
+    [end, `${end} function spawnOwnedGroup() {}`],
+    [end, `${end} const startOwnedGroup = other;`],
+    [end, `${end} if (false) { var { invoke: squawkInvocation } = other; }`],
+    [end, `${end} class process {}`],
+  ]);
+  assert.doesNotThrow(() => check(split.replace(end, `${end} function nested() { var startOwnedGroup; }`)));
+});
