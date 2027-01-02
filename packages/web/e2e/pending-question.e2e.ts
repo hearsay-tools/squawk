@@ -170,7 +170,6 @@ describe('the pending question in the column', () => {
     browser.click(`${PINNED} [data-slot="ask-mode-reply"]`)
     browser.fill(reply, 'Keep this reply')
     browser.press(']')
-    expect(waitForSettledSample(browser, `document.querySelector('#thread-facts')?.getBoundingClientRect().width`)).toBe(288)
     browser.evaluate(`document.querySelector('${reply}').setSelectionRange(1, 4, 'backward')`)
     browser.setViewport(1440, 600)
     expect(visible(SCROLLER)).toEqual(expected)

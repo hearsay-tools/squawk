@@ -55,7 +55,7 @@ function show(task: ApiRun = active, complete = true, costs = true, thread = def
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="cezarion">
         <MemoryRouter><ServerOfflineContext.Provider value={offline}>
-          <ThreadRightContext.Provider value={threadRight({ route: 'session', side: panel ? 'changes' : null, width: 1156, choice: null })}>
+          <ThreadRightContext.Provider value={threadRight({ route: 'session', side: panel ? 'changes' : null, width: 1188, choice: null })}>
             <ThreadStageScope run={run ?? undefined}>
               {run && <Profiler id="column" onRender={() => commits.push(currentStage()?.textContent ?? '')}>
                 {panel ? <RunActivityDock run={run} currentThread={thread} presentation="panel" /> :

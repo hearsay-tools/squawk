@@ -59,7 +59,7 @@ import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
 /**
  * Session keeps one stack. Its form moves between the dock, the decision column and the
- * Needs you pane. The dock uses a strip and the column uses waiting rows for the same selection.
+ * Needs you pane. The dock uses a strip and the column uses folded cards for the same selection.
  * The whole Needs you page mounts its own stack. Both read drafts keyed by task and card id
  * for the life of the page (`.ai/specs/2026-12-28-thread-page.md` §3).
  */

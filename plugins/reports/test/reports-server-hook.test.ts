@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import setup, { reportsServerHook } from '@hearsay-tools/squawk-plugin-reports';
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
+import { artifactIndex } from '@hearsay-tools/squawk/plugin/feature';
 import { RUN_STATUS, reportsHost } from './reports-host.testkit.ts';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -12,12 +13,14 @@ async function unindexed() {
     setup(api);
     api.registerServerHook({ id: 'context-probe', onAppCreated: created => { context = created; } });
   });
+  const artifacts = artifactIndex(context.projects.boot!.store);
   const run = await reports.task('Settled', { status: RUN_STATUS.done });
+  // Let the task's completion scan finish before there is a report for it to find.
+  await artifacts.idle();
   const { id } = await reports.publish(run.id);
   const indexed = () => reports.host.indexedArtifactIds();
-  /** Waits for the index's queue without a backfill of its own: a task tab read scans only its task. */
-  const idle = await reports.task('Idle', { status: RUN_STATUS.done });
-  const settled = async () => { await reports.host.taskTabs(idle.id); return indexed(); };
+  expect(indexed()).toEqual([]);
+  const settled = async () => { await artifacts.idle(); return indexed(); };
   return { ...reports, id, context, indexed, settled };
 }
 const running = { stopped: () => false } as Parameters<NonNullable<typeof reportsServerHook.onServerStart>>[1];

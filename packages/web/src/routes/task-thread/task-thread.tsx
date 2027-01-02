@@ -173,7 +173,7 @@ export function ThreadView({ run, thread, currentThread = thread, history }: Thr
         desktop={<DesktopActivityHeaderControl {...control} />}
         mobile={<MobileActivityHeaderControl {...control} />}
       />
-      <div data-slot="thread-workspace" data-decision={cards.column.panel ? 'open' : undefined}>
+      <div data-slot="thread-workspace" data-facts={facts ? 'open' : undefined}>
         <div data-slot="thread-main">
           {pending ? <ThreadLoadingState /> : (
             <Conversation {...content} {...{ asks, sectionsAskId, history, viewportRef, cards }} />

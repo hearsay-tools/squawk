@@ -159,7 +159,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     const thread = reduceThread(subagentEvents)
     const changePopover = vi.fn()
     const view = (facts: boolean) => wrap(
-      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1156, choice: facts ? 'open' : 'closed' })}>
+      <ThreadRightContext.Provider value={threadRight({ route: 'session', side: null, width: 1188, choice: facts ? 'open' : 'closed' })}>
         <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={changePopover} />
       </ThreadRightContext.Provider>,
     )
@@ -188,16 +188,16 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         <DesktopActivityHeaderControl run={run} thread={thread} currentThread={thread} currentComplete open={false} onOpenChange={vi.fn()} />
       </ThreadRightContext.Provider>,
     )
-    const { rerender } = render(view(1155))
+    const { rerender } = render(view(1187))
     const trigger = () => screen.getByRole('button', { name: /Session activity/ })
     trigger().focus()
-    rerender(view(1156))
+    rerender(view(1188))
     expect(document.activeElement).toBe(trigger())
-    rerender(view(1155))
+    rerender(view(1187))
     expect(document.activeElement).toBe(trigger())
     const reply = screen.getByRole('textbox')
     reply.focus()
-    rerender(view(1156))
+    rerender(view(1188))
     expect(document.activeElement).toBe(reply)
   })
 

@@ -32,12 +32,12 @@ describe('What stands beside the conversation', () => {
     // Real width, side pane, hidden, column visible, open decision, folded decision.
     [1192, null, false, true, 'column', 'rows'],
     [1192, null, true, false, 'dock', 'strip'],
-    [1160, null, false, true, 'dock', 'strip'],
+    [1160, null, false, false, 'dock', 'strip'],
     [1100, null, false, false, 'dock', 'strip'],
     [1192, 'changes', false, false, 'dock', 'strip'],
     [1192, 'needs-you', false, false, 'pane', 'pane'],
     [390, null, false, false, 'dock', 'strip'],
-    [1187, null, false, true, 'dock', 'strip'],
+    [1187, null, false, false, 'dock', 'strip'],
     [1188, null, false, true, 'column', 'rows'],
   ] as const)('at %i px, side %s, hidden %s: column %s, open in %s, folded in %s', (width, side, hidden, facts, open, folded) => {
     const right = threadRight({ ...session, width, side, choice: hidden ? 'closed' : null })
@@ -49,7 +49,7 @@ describe('What stands beside the conversation', () => {
     const wide = { ...session, width: 1192 }
     expect(threadRight(wide).notice).toBe('column')
     for (const route of ['needs-you', 'files', 'overview'] as const) expect(threadRight({ ...wide, route }).notice).toBe('toast')
-    expect(threadRight({ ...wide, width: 1156 }).notice).toBe('column')
+    expect(threadRight({ ...wide, width: 1188 }).notice).toBe('column')
     expect(threadRight({ ...wide, choice: 'closed' }).notice).toBe('dock')
     expect(threadRight({ ...wide, side: 'files' }).notice).toBe('dock')
     expect(threadRight({ ...wide, width: 390 }).notice).toBe('dock')
@@ -65,10 +65,10 @@ describe('What stands beside the conversation', () => {
     expect(threadRight({ ...session, width: 1440, route: 'needs-you' }).decision).toEqual({ open: 'page', folded: 'page' })
   })
 
-  it('uses the popover below 1,156px, even after a choice to show facts', () => {
-    expect(threadRight({ ...session, width: 1155, choice: 'open' })).toMatchObject({ facts: false, control: 'popover' })
-    expect(threadRight({ ...session, width: 1156 })).toMatchObject({ facts: true, control: 'toggle' })
-    expect(threadRight({ ...session, width: 1156, choice: 'closed' })).toMatchObject({ facts: false, control: 'toggle' })
+  it('uses the popover below 1,188px, even after a choice to show facts', () => {
+    expect(threadRight({ ...session, width: 1187, choice: 'open' })).toMatchObject({ facts: false, control: 'popover' })
+    expect(threadRight({ ...session, width: 1188 })).toMatchObject({ facts: true, control: 'toggle' })
+    expect(threadRight({ ...session, width: 1188, choice: 'closed' })).toMatchObject({ facts: false, control: 'toggle' })
   })
 
   it('keeps the popover on other tabs and an inert chip with Overview in either place', () => {
@@ -96,7 +96,7 @@ describe('What stands beside the conversation', () => {
     page.rerender(<Layout commit={commit} side="changes" />)
     page.rerender(<Layout commit={commit} />)
     expect(commits).toEqual(['changes', 'facts'])
-    measure(1155)
+    measure(1187)
     act(resize)
     expect(screen.getByText('popover')).toBeTruthy()
     page.unmount()

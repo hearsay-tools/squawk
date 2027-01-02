@@ -352,9 +352,9 @@
 /* The composer's Continue/Send label matches the 13px primary call to action. */
 [data-route='task-thread'] [data-slot='composer-submit-row'] > button { font-size: 13px; }
 
-/* Preserve the reading measure beside a decision. Reduce both gutters together before
+/* Preserve the reading measure beside the column. Reduce both gutters together before
  * narrowing the text. Wide reading keeps its own maximum. */
-[data-slot='thread-workspace'][data-decision] :is([data-slot='session-conversation'], [data-slot='thread-footer-content']) {
+[data-slot='thread-workspace'][data-facts] :is([data-slot='session-conversation'], [data-slot='thread-footer-content']) {
   padding-inline: clamp(18px, calc((100% - var(--measure)) / 2 + 64px), 64px);
 }
 

@@ -244,7 +244,7 @@ describe('the Agents dock against a replayed fan-out', () => {
   }, 120_000)
 
   it('collapses to a one-line odometer in the popover', () => {
-    browser.setViewport(1155, 900)
+    browser.setViewport(1187, 900)
     browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     revealSubagentSection()
     clickThreadControl(`${DOCK} > button`)
