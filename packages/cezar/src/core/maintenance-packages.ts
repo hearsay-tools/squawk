@@ -66,7 +66,7 @@ export interface Gate {
 
 function readGate(db: DatabaseSync, schema: string): Gate {
   const row = db.prepare(`SELECT * FROM ${schema}.gate WHERE id=1`).get();
-  if (row?.version !== 1 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision)) throw new Error('Unknown maintenance state');
+  if (row?.version !== 2 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision)) throw new Error('Unknown maintenance state');
   const attempt = row.attempt === null ? undefined : attemptSchema.parse(JSON.parse(String(row.attempt)));
   return { db, schema, attempt, revision: row.revision };
 }
@@ -94,10 +94,13 @@ export function transaction<T>(roots: readonly string[], work: (gates: Gate[]) =
 
 // Upgrade existing gates atomically. Legacy arrivals keep their existing order.
 function initializeQueueOrder(db: DatabaseSync, schema: string): void {
+  const state = db.prepare(`SELECT version FROM ${schema}.gate WHERE id=1`).get();
   const exists = db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type='table' AND name='queue_order'`).get();
-  if (exists) return;
+  if (state?.version === 2 && exists) return;
+  if (state?.version !== 1 || exists) throw new Error('Unknown maintenance queue state');
   db.exec(`CREATE TABLE ${schema}.queue_order(sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, acceptance TEXT NOT NULL) STRICT`);
   db.exec(`INSERT INTO ${schema}.queue_order(id, acceptance) SELECT id, 'legacy:' || sequence FROM ${schema}.arrivals ORDER BY sequence`);
+  db.exec(`UPDATE ${schema}.gate SET version=2 WHERE id=1`);
 }
 
 export function packageRoots(home: PackageHome): string[] {
