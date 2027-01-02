@@ -97,6 +97,9 @@ interface ReferenceStatusContextValue {
   /** The repository `projectId` lives in — what tells a chip whether its reference is the project's
    *  own, and so can open in the cockpit (#692). Absent = unknown, and every chip links out. */
   repoBase?: RepoBase | undefined
+  /** Whether a reference is the project's own is still being read. Until then it has no link:
+   *  a GitHub link would change its target under the reader. */
+  repoPending?: boolean | undefined
 }
 
 const ReferenceStatusContext = createContext<ReferenceStatusContextValue | null>(null)
@@ -104,6 +107,7 @@ const ReferenceStatusContext = createContext<ReferenceStatusContextValue | null>
 export function ReferenceStatusProvider({
   projectId,
   repoBase,
+  repoPending = false,
   requests: supplied,
   allLoadedPages = false,
   children,
@@ -112,6 +116,8 @@ export function ReferenceStatusProvider({
   /** The project's repository URL, for the chips' in-app item links (#692). A nested provider for
    *  the SAME project inherits it, so a surface that only narrows the request list need not repeat it. */
   repoBase?: RepoBase | undefined
+  /** The repositories of this surface's own projects are not known yet. */
+  repoPending?: boolean | undefined
   /** Every reference on this surface. Stable content matters, not identity — the hook keys off
    *  what is IN the list, so rebuilding it each render is free. */
   requests: readonly ReferenceStatusRequest[]
@@ -148,7 +154,7 @@ export function ReferenceStatusProvider({
   const own = useReferenceStatuses(registry ? EMPTY_REQUESTS : requests)
   const lookup = registry?.lookup ?? own
   const ownRepoBase = repoBase ?? (parent && parent.projectId === projectId ? parent.repoBase : undefined)
-  const value = useMemo(() => ({ lookup, projectId, repoBase: ownRepoBase }), [lookup, projectId, ownRepoBase])
+  const value = useMemo(() => ({ lookup, projectId, repoBase: ownRepoBase, repoPending }), [lookup, projectId, ownRepoBase, repoPending])
   return <ReferenceStatusContext.Provider value={value}>{children}</ReferenceStatusContext.Provider>
 }
 
@@ -200,9 +206,9 @@ export function useConflictingPullRequests(numbers: readonly number[], projectId
  *  stable identity rather than a new object per render. */
 /** The project and repository the surrounding provider stands in, for building a chip's in-app link
  *  (#692). Both undefined outside a provider, which leaves every chip linking to GitHub. */
-export function useReferenceScope(): { projectId?: string | undefined; repoBase?: RepoBase | undefined } {
+export function useReferenceScope(): Pick<ReferenceStatusContextValue, 'projectId' | 'repoBase' | 'repoPending'> {
   const context = useContext(ReferenceStatusContext)
-  return { projectId: context?.projectId, repoBase: context?.repoBase }
+  return { projectId: context?.projectId, repoBase: context?.repoBase, repoPending: context?.repoPending }
 }
 
 const IDLE: ReferenceStatusEntry = Object.freeze({ state: 'idle' })

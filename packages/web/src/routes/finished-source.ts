@@ -54,6 +54,8 @@ export interface FinishedSource {
   references: {
     projectId?: string | undefined
     repoBase?: string | undefined
+    /** The read that names each project's repository has not answered yet. */
+    repoPending?: boolean | undefined
     requests: readonly ReferenceStatusRequest[]
   }
   /** The unread results. They stand before the list, but not in the archive. */
