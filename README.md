@@ -341,7 +341,7 @@ Read more: [Write a Squawk plugin](docs/plugin-guide.md) · [Plugin reference](d
 
 Squawk checks for a newer Stable release in the background. Open **Ground → Review updates** as an administrator to review the main cockpit, even when viewing a connected host. Squawk never installs or restarts anything. For a confirmed interactive npx launch in a supported POSIX shell, copy the exact command and run it manually in the named directory and shell environment. An exact pin stays in place. If Squawk cannot confirm how it started, check the original installation instead.
 
-Select Nightly or Dev explicitly. To offer Dev, start this cockpit with `HSQ_ENABLE_DEV_CHANNEL=1`. Squawk checks the npm publication and registry provenance against the successful GitHub Actions run on `main`. It does not independently verify signatures or installed files. Restarting without the flag hides Dev and clears pending reviews, not the installed build. A lower build on another channel requires separate confirmation. Copy rechecks the build. Review again after a change or five minutes.
+Select Nightly or Dev explicitly. To offer Dev, start this cockpit with `HSQ_ENABLE_DEV_CHANNEL=1`. For Stable and Nightly, Squawk checks only the npm registry record. For Dev, Squawk also checks the publication and registry provenance against the successful GitHub Actions run on `main`. It does not independently verify signatures or installed files. Restarting without the flag hides Dev and clears pending reviews, not the installed build. A lower build on another channel requires separate confirmation. Copy rechecks the build. Review again after a change or five minutes.
 
 Manual npm commands do not depend on this setting:
 
