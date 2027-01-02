@@ -221,7 +221,7 @@ export class RunRecovery {
   async recover(familyRootId?: string): Promise<void> {
     // A store that could not open (#779) knows none of its runs: recovering it would read "none".
     if (this.context.disposed() || this.peers.recoveryGate.recovering || this.context.store.unavailable) return;
-    try { recoveryOrder(this.context.store); } catch (error) {
+    try { recoveryOrder(this.context.store, this.context.store.queries.listRuns()); } catch (error) {
       if (!(error instanceof MaintenanceStateUnavailable)) throw error;
       this.deferRecovery(familyRootId);
       return;
@@ -242,7 +242,7 @@ export class RunRecovery {
         await this.context.store.transcriptFacts.prepareTranscriptFacts(orphanFactIds);
         if (this.context.disposed()) return false;
         this.peers.familyReconciler.setRecoveryFactsPending(false);
-        recoveryOrder(this.context.store);
+        recoveryOrder(this.context.store, this.context.store.queries.listRuns());
         // Recovery reads the live set (#779): `listRuns()` is the runs `open` loaded by the `live`
         // column, and finished runs have nothing to recover. The orphan passes below also scan
         // `runs/*.execution.json` and indexed worker IDs.
@@ -259,7 +259,7 @@ export class RunRecovery {
           .queries.listRuns()
           .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        const queuedByAdmission = byCreation.filter(run => run.status === 'queued').sort(recoveryOrder(this.context.store));
+        const queuedByAdmission = byCreation.filter(run => run.status === 'queued').sort(recoveryOrder(this.context.store, byCreation));
         let nextQueued = 0;
         const live = byCreation.map(run => run.status === 'queued' ? queuedByAdmission[nextQueued++]! : run);
         recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);

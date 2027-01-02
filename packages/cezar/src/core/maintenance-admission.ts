@@ -227,7 +227,7 @@ function inventoryFence(home: Home, expected: MaintenanceAttempt, revision?: num
 
 /** A Continue can have an older creation time than every other arrival. Keep admission
  * order until dequeue, not just until reopen: another restart can interrupt the drain. */
-export function recoveryOrder(store: object) {
+export function recoveryOrder(store: object, records: readonly { id: string; createdAt: string }[] = []) {
   const order = new Map<string, number>();
   const home = homes.get(store);
   if (home) requireState(() => {
@@ -242,9 +242,8 @@ export function recoveryOrder(store: object) {
     });
   });
   const maintenance = (store as AdmissionReader).maintenance;
-  const records = maintenance?.records?.();
-  const admissions = new Map(records?.map(row => [row.id, maintenance.admissionOrder?.(row.id) ?? row.admission]));
-  const admission = (id: string) => records ? admissions.get(id) : maintenance?.admissionOrder(id);
+  const admissions = new Map(records.map(row => [row.id, maintenance?.admissionOrder(row.id)]));
+  const admission = (id: string) => admissions.has(id) ? admissions.get(id) : maintenance?.admissionOrder(id);
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) => {
     const left = admission(a.id);
     const right = admission(b.id);

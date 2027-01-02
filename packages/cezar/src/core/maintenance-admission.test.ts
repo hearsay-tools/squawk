@@ -135,7 +135,7 @@ it('defers singleton recovery when the initialized gate database is missing', ()
   close(home);
   const path = join(home.state, '.maintenance', 'gate.db');
   rmSync(path);
-  expect(() => recoveryOrder(store)).toThrow(/missing maintenance database/i);
+  expect(() => recoveryOrder(store)).toThrow(/maintenance state is unavailable/i);
   expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
 });
 
@@ -147,7 +147,7 @@ it('validates singleton admission metadata before a comparator can skip the row'
   } };
   registerAdmission(store, home);
   close(home);
-  expect(() => recoveryOrder(store)).toThrow('Invalid run admission metadata');
+  expect(() => recoveryOrder(store, [{ id: 'one', createdAt: '' }])).toThrow('Invalid run admission metadata');
 });
 
 it('orders prior work, closed arrivals and later open arrivals across an interrupted drain', () => {

@@ -117,7 +117,7 @@ export class ContinuationAcceptance {
     bindAdmission?: () => void): continuation.ContinuationResult {
     const workerOverride = this.prepareWorkerOverride(runId, opts, admitted);
     if (workerOverride && 'ok' in workerOverride) return workerOverride;
-    let acceptedOverridePatch: Partial<RunRecord> | undefined;
+    let acceptedOverridePatch: ReturnType<typeof continuation.overridePatch> | undefined;
     if (admitted.identity === undefined && continuation.hasOverrides(opts)) {
       const refusal = continuation.modelRefusal(opts, admitted.targetRunner);
       if (refusal) return refusal;
@@ -220,6 +220,7 @@ export class ContinuationAcceptance {
       ...receipt,
     } : {};
     const clearPendingFinish = current.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
+    bindAdmission?.();
     if (current.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, 'continue-line', {
         ...(workerOverride ? workerOverride.runPatch : {}),
@@ -232,7 +233,6 @@ export class ContinuationAcceptance {
       }, undefined, conversation, workerOverride, identityStaged);
     }
     try {
-      bindAdmission?.();
       this.context.store.archive.setArchived(runId, false);
       this.context.store.move(runId, 'continue-line', { ...acceptedOverridePatch, stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
       this.context.store.persistence.flush();
