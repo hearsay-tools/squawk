@@ -60,9 +60,7 @@ function declaredIn(parents, declaration, body) {
     ? parents.get(scope) === body : scope === body;
 }
 
-function shadowsLaunch(source, fn) {
-  const body = fn.body;
-  const program = source.parentOf.get(source.parentOf.get(fn));
+function shadowsLaunch(source, body, program) {
   if (source.imports.has('process') || source.references.get('process')?.some(id => bindsInBody(source.parentOf, id, program))) return true;
   const names = ['squawkInvocation', 'startOwnedGroup', 'spawnOwnedGroup', 'process'];
   return names.some(key => source.references.get(key)?.some(id => bindsInBody(source.parentOf, id, body)));
@@ -70,12 +68,15 @@ function shadowsLaunch(source, fn) {
 
 export function pluginLaunch(source) {
   const fn = source.functions.get('runPluginCommand');
-  if (!fn?.async || fn.generator || source.parentOf.get(fn)?.type !== 'ExportNamedDeclaration') return false;
+  const declaration = source.parentOf.get(fn);
+  if (!fn?.async || fn.generator || declaration?.type !== 'ExportNamedDeclaration') return false;
+  const program = source.parentOf.get(declaration);
+  if (program?.type !== 'Program') return false;
   const group = '../../detached-process.ts';
   if (!imported(source, 'squawkInvocation', '../../home/squawk-command.ts') || !imported(source, 'startOwnedGroup', group)) return false;
   const windows = source.imports.has('spawnOwnedGroup');
   if (windows && !imported(source, 'spawnOwnedGroup', group)) return false;
   const expected = windows ? split : inline;
   const prefix = fn.body.body.slice(0, expected.body.body.length);
-  return same(fn.params, expected.params) && same(prefix, expected.body.body) && !shadowsLaunch(source, fn);
+  return same(fn.params, expected.params) && same(prefix, expected.body.body) && !shadowsLaunch(source, fn.body, program);
 }

@@ -40,6 +40,13 @@ test('Windows dispatch preserves the admission inventory and all gap IDs', () =>
   assert.deepEqual(check(split), check(read(child)));
 });
 
+function rejectNamespaceDecoy(text) {
+  const decoy = text.replace('export async function', `
+    export async function runPluginCommand() { return { kind: 'not-started' }; }
+    namespace Decoy { export async function`);
+  assert.throws(() => check(`${decoy} }`), /package dispatch changed/);
+}
+
 function reject(text, changes) {
   assert.doesNotThrow(() => check(text));
   for (const [before, after] of changes) {
@@ -50,6 +57,7 @@ function reject(text, changes) {
 }
 
 test('the executable and argument list must reach both reviewed launchers', () => {
+  rejectNamespaceDecoy(split);
   reject(split, [
     ['../../detached-process.ts', './other.ts'],
     ['../../home/squawk-command.ts', './other.ts'],
@@ -77,6 +85,7 @@ test('the single-launch form still requires the imported, awaited command and in
       requireStart: process.platform !== 'win32',
       ...(options.readStart ? { readStart: options.readStart } : {}),
     });`);
+  rejectNamespaceDecoy(inline);
   reject(inline, [
     ['startOwnedGroup }', 'other as startOwnedGroup }'],
     ['await startOwnedGroup', 'startOwnedGroup'],
