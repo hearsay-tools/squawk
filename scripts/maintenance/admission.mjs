@@ -1,3 +1,4 @@
+import { pluginLaunch } from './plugin-launch.mjs';
 import { recoveryDispatch, recoveryFiles } from './recovery.mjs';
 import { packageWriters, writerFiles } from './packages.mjs';
 import { sites } from './sites.mjs';
@@ -114,7 +115,7 @@ function packageDispatch(files) {
     !manage.calls.some(({owner, node}) => owner === 'finish' && matches(node, 'this.outcome(command)')) ||
     !manage.assignments.some(node => matches(node, 'this.run = options.run ?? runPluginCommand')) ||
     !manage.calls.some(({node}) => matches(node, 'this.run(commandArguments(request), commandTimeout(request), this.stopping.signal)')) ||
-    !child.calls.some(({node}) => name(node.callee) === 'startOwnedGroup' && matches(node.arguments[1], '[...entry, ...args]')) ||
+    !pluginLaunch(child) ||
     !matches(cli.bindings.get('MANAGEMENT'), '{ inspect: inspectCommand, install: installCommand, update: updateCommand, remove: removeCommand }') ||
     !cli.calls.some(({node}) => matches(node, 'MANAGEMENT[args.verb](args, context)'))) {
     throw new Error('package dispatch changed: cockpit -> plugins command -> CLI writer');
