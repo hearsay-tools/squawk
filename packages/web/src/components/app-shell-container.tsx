@@ -3,7 +3,7 @@ import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
 import { useHostConnection } from '@/api/host-connection'
-import { useActiveHostStatus, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
+import { useActiveHostStatus, useCurrentHostsProjects, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { isHostPrefixed } from '@/lib/host-context'
 import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -35,6 +35,7 @@ import { indexOwnership, indexRuns, mergeStationData, stableStationData, withOpe
 import { WorkspaceProjectContext, useActiveProjectId } from '@/lib/project-router'
 import { stationOfTask, type StationId } from '@/lib/station-model'
 import { runTitle } from '@/lib/task-groups'
+import { withHostState } from '@/lib/host-state'
 import { waitingTasks, withTowerHosts } from '@/lib/tower-hosts'
 import { useTowerHosts } from '@/lib/use-tower-hosts'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
@@ -147,16 +148,7 @@ export function toHostsData(
             : !activeHostStatus.offline && reportedConnected
               ? 'connected'
               : host.state
-        const previousState = nextState === 'connecting'
-          ? host.state === 'connecting' ? host.previousState : host.state
-          : undefined
-        if (nextState === host.state && previousState === host.previousState) return host
-        const { previousState: _oldPreviousState, ...hostWithoutPreviousState } = host
-        return {
-          ...hostWithoutPreviousState,
-          state: nextState,
-          ...(previousState !== undefined ? { previousState } : {}),
-        }
+        return withHostState(host, nextState)
       })
     : response.hosts
   return {
@@ -286,7 +278,7 @@ export function AppShellContainer({ children, newTaskForm }: { children: ReactNo
   // Align the open remote host's state with `useActiveHostStatus()` so the host chip
   // and the offline banner never disagree (one fact, one treatment).
   const hostsData = toHostsData(
-    useMainHostsProjects().data,
+    useCurrentHostsProjects(useMainHostsProjects().data),
     activeHostStatus,
     hostConnection.reportedState === 'connected',
     switchHostSignals,

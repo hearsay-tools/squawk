@@ -3,11 +3,11 @@ import type { QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import type { ApiRun, HostsRunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { ApiRun, HostProjectsEntry, HostsRunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { ApiError, errorFor, formatApiError, registerHostLabels } from './client-core'
 import { createWorkspaceSeqFence, parseHostWorkspaceEvent } from './events'
-import { mainQueryKeys } from './hosts'
+import { mainQueryKeys, useRootHostsDirectory } from './hosts'
 import { queryKeys } from './query-keys'
 import { useMarkRunSeen, useMarkRunUnseen } from './queries-runs'
 import { projectAddress, runAddress } from './run-address'
@@ -21,10 +21,11 @@ import { toGlobalTasks } from '@/lib/global-tasks'
 import { globalTaskToTaskModel } from '@/lib/task-model'
 import { groupTaskRows } from '@/lib/task-origin'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
+import { resolveRunOnTargets } from '@/routes/new-task-run-on'
 import { resumeAfterIdleTeardown, useAskAnswer } from '@/routes/task-thread/ask-answer'
 import {
   createDeferred, createQueryWrapper, hostSlice, jsonResponse, makeHostRunEntry, makeHostRunSummary,
-  makeHostRunsIndexState, makeHostsRunsIndexResponse, makeProject, observeHostsIndex,
+  makeHostRunsIndexState, makeHostsRunsIndexResponse, makeHostProjectsEntry, makeHostsProjectsResponse, makeProject, observeHostsIndex,
   setupFakeRafEnv, stubAskGatewayFetch, stubFetchUrls, twoHostIndex,
 } from './hosts-sync.testkit'
 
@@ -54,6 +55,39 @@ describe('parseHostWorkspaceEvent and seq fence', () => {
     expect([49, 50, 51, 53].map((s) => seededFence.frame(s))).toEqual([false, false, false, true])
     const plainFence = createWorkspaceSeqFence()
     expect([5, 5].map((s) => plainFence.frame(s))).toEqual([false, true])
+  })
+})
+
+describe('useRootHostsDirectory: the index tells the host states', () => {
+  const app = makeProject('p1', 'App', { repoIdentity: 'github.com/acme/app' })
+  const fast = makeHostProjectsEntry('fast', 'connected', [app])
+  const answer = (lab: HostProjectsEntry) => act(() => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ hosts: [fast, lab] }))
+    vi.advanceTimersByTime(10)
+  })
+  const states = { fast: 'connected', lab: 'connected' } as const
+  const mount = (lab: HostProjectsEntry) => {
+    client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, makeHostsRunsIndexResponse({ hosts: Object.entries(states).map(([id, state]) => makeHostRunsIndexState(id, { state })) }))
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ hosts: [fast, lab] }))
+    const { result } = renderHook(() => useRootHostsDirectory(false), { wrapper })
+    return () => result.current.savedHosts.find(({ id }) => id === 'lab')
+  }
+  const targets = (lab: HostProjectsEntry | undefined) => {
+    const { connected, unavailable } = resolveRunOnTargets(app, [fast, lab!])
+    return [connected.map(({ hostId }) => hostId), unavailable.map(({ id }) => id)]
+  }
+
+  it('keeps a host without an earlier project list connecting until its list is read, so Run on does not hide it', () => {
+    const lab = mount(makeHostProjectsEntry('lab', 'unreachable', []))
+    expect(lab()).toEqual(makeHostProjectsEntry('lab', 'connecting', []))
+    expect(targets(lab())).toEqual([['fast'], ['lab']])
+    answer(makeHostProjectsEntry('lab', 'connected', [app]))
+    expect(targets(lab())).toEqual([['fast', 'lab'], []])
+  })
+
+  it('offers the earlier project list of a host at once when it is connected again', () => {
+    const lab = mount(makeHostProjectsEntry('lab', 'unreachable', [app]))
+    expect(targets(lab())).toEqual([['fast', 'lab'], []])
   })
 })
 
