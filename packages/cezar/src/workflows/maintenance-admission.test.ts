@@ -201,3 +201,22 @@ it('releases the failed creation ticket when cancellation is durable and nothing
   reopenMaintenance(testHome(), gate);
   close();
 });
+
+it('defers boot recovery while maintenance state is unavailable and resumes after it returns', async () => {
+  const gate = close();
+  const run = start();
+  await f.semaphore.release();
+  f.manager.dispose();
+  const path = join(testHome().state, '.maintenance', 'gate.db');
+  renameSync(path, path + '.unavailable');
+  const recovered = createFixtureManager(f.store, f.repoRoot, { semaphore: f.semaphore });
+  try {
+    await expect(recovered.recover()).resolves.toBeUndefined();
+    expect(sessions).toHaveLength(0);
+    expect(saved(run.id)?.status).toBe(RUN_STATUS.queued);
+  } finally { renameSync(path + '.unavailable', path); }
+  reopenMaintenance(testHome(), gate);
+  await waitForProduct(recovered, f.store, () => sessions.length === 1);
+  sessions[0]!.end();
+  await waitForProduct(recovered, f.store, () => !recovered.isActive(run.id));
+});
