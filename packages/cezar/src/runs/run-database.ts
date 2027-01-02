@@ -122,9 +122,9 @@ export interface RunDatabaseChanges {
    *  step 4) — a check made before the lock is only a hint. */
   onlyIfMetaAbsent?: string;
   /** Runs inside the transaction after every write, just before COMMIT; throwing rolls it all
-   *  back. `previousRevisions` records each row before this transaction's writes. What it returns
-   *  is private metadata written with the new row revision in the same commit. */
-  beforeCommit?: (context: { revision: number; previousRevisions: ReadonlyMap<string, number | null> }) => Readonly<Record<string, string>> | void;
+   *  back. The last moment a caller can still refuse what it wrote. What it returns is more
+   *  private metadata, written in the same commit. */
+  beforeCommit?: () => Readonly<Record<string, string>> | void;
   /** Explicit adoption only (`store.claims.adoptFallbackFamily`): fallback families to copy in first. */
   adoptFallback?: readonly string[];
   /** Ledger entries a root's upsert in this change no longer holds (hearsay-tools/squawk#4192). */
@@ -810,8 +810,6 @@ export class RunDatabase {
           this.derived.deleteRun(id);
         }
         this.derived.writeArchive(changes.conversationArchive);
-        const previousRevisions = new Map<string, number | null>();
-        for (const row of changes.upserts) previousRevisions.set(row.id, this.statements.get.get(row.id)?.revision as number | undefined ?? null);
         const revision = changes.upserts.length > 0 ? this.nextSequence(COMMIT_SEQ_KEY) : 0;
         for (const row of changes.upserts) {
           this.artifacts.markDirty(row.id, row.live, revision);
@@ -827,7 +825,7 @@ export class RunDatabase {
         }
         codes = this.codes.assign(changes.upserts, adopted);
         writeMetadata(this.statements, changes.meta ?? {});
-        writeMetadata(this.statements, changes.beforeCommit?.({ revision, previousRevisions }) ?? {});
+        writeMetadata(this.statements, changes.beforeCommit?.() ?? {});
         this.db.exec('COMMIT');
         this.project?.commitFiles();
       } catch (error) {
