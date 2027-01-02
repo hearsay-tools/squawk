@@ -1,4 +1,4 @@
-import { dispatchPermit, awaitDispatch } from '../../core/maintenance-admission.ts';
+import { tryDispatch, awaitDispatch } from '../../core/maintenance-admission.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
@@ -349,7 +349,7 @@ export class StepLoop {
           return { kind: after };
         },
       });
-      const permit = dispatchPermit(this.context) ?? await awaitDispatch(this.context,
+      const permit = tryDispatch(this.context) ?? await awaitDispatch(this.context,
         () => state.liveSession.cancelled || this.context.disposed() || workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)));
       if (!permit) break;
       let pending;

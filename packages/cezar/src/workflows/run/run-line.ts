@@ -305,10 +305,7 @@ export class RunLine {
           if (result === 'deferred') defer();
           if (result === 'handled') this.arrivals.delete(runId);
           if (result === 'none') this.launchQueuedRun(runId, forced);
-        } finally {
-          try { permit.release(); }
-          catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }
-        }
+        } finally { permit.release(); }
       },
     };
   }

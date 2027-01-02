@@ -231,7 +231,6 @@ function guardPrefix(owner, acquire, variable, refusal) {
 }
 
 function guardCleanup(owner, variable) {
-  if (owner === 'offer') return `try { permit.release(); } catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }`;
   if (owner === 'commitSupervisedRun') return 'if (!accepted) arrival.reject(workspace.ownerRunId); arrival.release();';
   return `${variable}.release();`;
 }
@@ -404,13 +403,24 @@ function verifyGate(source) {
   if (!home) throw new Error('Missing maintenance registration');
   return beginArrival({ home, store });
 }
+// A failed cleanup leaves the ticket as evidence. Never turn a live session
+// into a launch failure, or replace a refusal with its cleanup error.
+function releaseCrossing(home: Home, crossing: ReturnType<typeof ticket>): void {
+  try { transaction([home.state], ([gate]) => crossing.release(gate!)); }
+  catch { console.warn('[hsq] Cannot release task admission. Maintenance remains blocked.'); }
+}
+
+export function tryDispatch(target: Target): Permit | undefined {
+  try { return dispatchPermit(target); } catch { return undefined; }
+}
+
 export function dispatchPermit({ home, store }: Target): Permit | undefined {
   const port = ports.get(store) ?? 0;
   const crossing = ticket('task', port);
   return transaction([home.state], ([gate]) => {
     if (gate!.attempt && (!port || gate!.attempt.port === port)) return;
     crossing.acquire(gate!);
-    return { release: () => transaction([home.state], ([current]) => crossing.release(current!)) };
+    return { release: () => releaseCrossing(home, crossing) };
   });
 }
 
@@ -474,7 +484,7 @@ export function beginArrival({ home, store }: Target) {
     },
     release() {
       if (released || pending) return;
-      transaction([home.state], ([gate]) => crossing.release(gate!));
+      releaseCrossing(home, crossing);
       released = true;
     },
   };
@@ -502,7 +512,7 @@ export async function awaitDispatch(target: Target, stopped: () => boolean) {
   while (!stopped()) {
     await new Promise<void>(resolve => retryMaintenance(resolve));
     if (stopped()) return;
-    const permit = dispatchPermit(target);
+    const permit = tryDispatch(target);
     if (permit) return permit;
   }
 }

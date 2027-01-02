@@ -1,4 +1,4 @@
-import { dispatchPermit, awaitDispatch } from '../../core/maintenance-admission.ts';
+import { tryDispatch, awaitDispatch } from '../../core/maintenance-admission.ts';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
@@ -385,8 +385,13 @@ export class SessionRuntime {
     state.liveSession.selectStep(step.id);
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'reset-step', session: state.liveSession.session });
     beginUsageInvocation(this.context.store, runId, state, step.id);
-    const permit = dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed);
-    if (!permit) return null;
+    const permit = tryDispatch(this.context) ?? await awaitDispatch(this.context,
+      () => state.liveSession.cancelled || this.context.disposed() || this.isWorkerStopped(runId));
+    if (!permit) {
+      if (this.isWorkerStopped(runId)) state.liveSession.cancel();
+      state.liveSession.clearStep();
+      return null;
+    }
     try {
       const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, stepProfile.env, stepBackend);
       const { launchParts, ciTools, scope } = launch;
@@ -1011,8 +1016,12 @@ export class SessionRuntime {
     // The transcript retains the user's text. Only the runner receives the native trigger.
     state.liveSession.recordSessionError(undefined);
     if (this.isWorkerStopped(runId)) { state.liveSession.cancel(); throw new Error('Worker stopped before launch'); }
-    const permit = dispatchPermit(this.context) ?? await awaitDispatch(this.context, this.context.disposed);
-    if (!permit) return;
+    const permit = tryDispatch(this.context) ?? await awaitDispatch(this.context,
+      () => state.liveSession.cancelled || this.context.disposed() || this.isWorkerStopped(runId));
+    if (!permit) {
+      if (!this.context.disposed()) this.settleStaleContinuationLaunch(runId, stepId, state, { stepId, sessionId, backend, prompt: resolvedPrompt, images });
+      return;
+    }
     try {
       const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend, { resume: sessionId !== undefined, message: opening.shown });
       const { launchParts, ciTools, scope } = launch;

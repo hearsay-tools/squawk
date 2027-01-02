@@ -11,9 +11,10 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { encodeRunRow } from '../runs/run-row.ts';
 import { closeMaintenance, MaintenanceStateUnavailable, reopenMaintenance, maintenanceAttempt, readBlockers } from '../core/maintenance-admission.ts';
-import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 import { useBoundaryRunner } from './boundary-runner.testkit.ts';
 import * as sessionEvents from './run/session-events.ts';
+import * as usageAccounting from './run/usage-accounting.ts';
 sealTestRunners();
 const f = setupMonitoringFixture({ initial: { maxParallel: 1 } });
 const { sessions } = useBoundaryRunner([]);
@@ -460,4 +461,48 @@ it('never acknowledges a failed checkpoint read on a request replay', () => {
   expect(replay.created).toBe(false);
   expect(saved(replay.run.id)).toMatchObject({ status: RUN_STATUS.queued, workflowDef: f.SINGLE_STEP });
   expect(blockers()).toEqual([]);
+});
+
+it.each([false, true])('settles Stop during the final admission wait without reopening (Continue: %s)', async resume => {
+  const previous = resume ? start() : undefined;
+  if (previous) {
+    await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+    sessions[0]!.end();
+    await waitForProduct(f.manager, f.store, () => !f.manager.isActive(previous.id));
+  }
+  const ready = Promise.withResolvers<ReturnType<typeof close>>();
+  const begin = usageAccounting.beginUsageInvocation;
+  vi.spyOn(usageAccounting, 'beginUsageInvocation').mockImplementationOnce((...args) => {
+    begin(...args);
+    ready.resolve(close());
+  });
+  const run = previous ?? start();
+  if (previous) expect(f.manager.continueRun(run.id, { text: 'again' })).toEqual({ ok: true });
+  const gate = await ready.promise;
+  try {
+    expect(f.manager.cancel(run.id)).toBe(true);
+    await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id) && f.store.getRun(run.id)?.status === RUN_STATUS.cancelled);
+    expect(sessions).toHaveLength(resume ? 1 : 0);
+  } finally { reopenMaintenance(testHome(), gate); }
+});
+
+it('keeps ownership of a launched session when release cannot reach the gate', async () => {
+  const path = join(testHome().state, '.maintenance', 'gate.db');
+  const runner = runnerHook.runner!;
+  const launch = runner.startSession!;
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(runner, 'startSession').mockImplementationOnce((...args) => {
+    const session = launch(...args);
+    renameSync(path, `${path}.offline`);
+    queueMicrotask(() => renameSync(`${path}.offline`, path));
+    return session;
+  });
+  const run = start();
+  await waitForProduct(f.manager, f.store, () => sessions.length === 1);
+  try {
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Cannot release task admission'));
+    expect(close).toThrow(/task activity/);
+    expect(f.manager.isActive(run.id)).toBe(true);
+  } finally { sessions[0]!.end(); }
+  await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id) && f.store.getRun(run.id)?.status !== RUN_STATUS.failed);
 });

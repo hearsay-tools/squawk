@@ -1,4 +1,4 @@
-import { dispatchPermit } from '../../core/maintenance-admission.ts';
+import { tryDispatch } from '../../core/maintenance-admission.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { restartWakeBudget, timerLimitReached, wakeBudgetSpent, wakeLimitOf, wakeSourceOf } from './wake-budget.ts';
@@ -379,7 +379,7 @@ export class WakeAdmission {
     // Settlement ends the watcher. Keep a bounded-rate wake source until ACK,
     // cancellation or termination, including refusals with no runner-ready callback.
     this.retryWaitAdmission(runId);
-    const permit = dispatchPermit(this.context);
+    const permit = tryDispatch(this.context);
     if (!permit) return;
     try {
       if (this.peers.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
