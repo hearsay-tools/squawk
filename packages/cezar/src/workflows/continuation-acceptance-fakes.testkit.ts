@@ -22,6 +22,7 @@ type Args = ConstructorParameters<typeof ContinuationAcceptance>;
  */
 export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Args[9] = unsupervisedSettlement(store, new Map())): {
   acceptance: ContinuationAcceptance;
+  line: Args[3];
   continueRun: (runId: string, opts?: ContinueRunOptions, defer?: boolean) => ContinuationResult;
 } {
   const context = unused<RunModuleContext>('RunModuleContext', {
