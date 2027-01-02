@@ -252,10 +252,11 @@ export function retireArrival(target: Target & { store: { maintenance: { leftQue
       order: gate!.db.prepare('SELECT sequence FROM queue_order WHERE id=?').get(id)?.sequence,
       blocker: gate!.db.prepare('SELECT sequence FROM arrivals WHERE id=?').get(id)?.sequence,
     }));
-    if (sequence.order === undefined || !target.store.maintenance.leftQueue(id)) return;
+    if ((typeof sequence.order !== 'number' && typeof sequence.order !== 'bigint')
+      || !target.store.maintenance.leftQueue(id)) return;
     transaction([target.home.state], ([gate]) => {
       const removed = gate!.db.prepare('DELETE FROM queue_order WHERE id=? AND sequence=?').run(id, sequence.order);
-      if (removed.changes && sequence.blocker !== undefined) {
+      if (removed.changes && (typeof sequence.blocker === 'number' || typeof sequence.blocker === 'bigint')) {
         gate!.db.prepare('DELETE FROM arrivals WHERE id=? AND sequence=?').run(id, sequence.blocker);
       }
     });
