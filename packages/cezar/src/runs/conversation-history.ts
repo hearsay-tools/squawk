@@ -1,6 +1,7 @@
 import { agentInputEventSchema, conversationMessageEventSchema } from '@open-mercato/cezar-contract/events';
 import { askOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { TaskHistoryEntry, TaskHistoryState } from '@open-mercato/cezar-contract/task-history';
+import { toolDisplay } from '@open-mercato/cezar-contract/tool-display';
 import { canonicalSessionItems } from './event-history.ts';
 import { hasSetAsideHistory, readHistoryLines } from './history-file.ts';
 import type { RunEvent, RunRecord } from './store.ts';
@@ -13,7 +14,7 @@ import { topLevelAssistantText } from './task-result-builder.ts';
  */
 
 export type ConversationEntry = Omit<TaskHistoryEntry, 'fullLength'>;
-type ConversationRun = Pick<RunRecord, 'id' | 'task' | 'createdAt' | 'status' | 'queuedMessages' | 'taskImages'>;
+type ConversationRun = Pick<RunRecord, 'id' | 'task' | 'createdAt' | 'status' | 'startedAt' | 'queuedMessages' | 'continuationMessage' | 'taskImages'>;
 
 export interface ReadConversationOptions {
   includeTools?: boolean | undefined;
@@ -24,8 +25,9 @@ export interface ReadConversationOptions {
 
 const READ_TIMEOUT_MS = 20_000;
 const ATTACHMENTS_ONLY = 'Attachments without text';
+const NESTED_ANSWER = 'The output of a nested agent is not shown.';
 /** The lines this reader parses: tool output and other large records stay unparsed unless asked for. */
-const MESSAGE_LINE = /"type":"(?:user-message|turn\.started|text|ask\.requested|agent-input|conversation-message|human-input-delivered)"/;
+const MESSAGE_LINE = /"type":"(?:user-message|turn\.started|turn\.completed|text|ask\.requested|agent-input|conversation-message|human-input-delivered)"/;
 const TOOL_LINE = /"type":"(?:tool-call|tool-result|error|session\.error|step-end)"/;
 const ITEM_MESSAGE = /"kind":"message"/;
 const ITEM_TOOL = /"kind":"tool"/;
@@ -36,14 +38,21 @@ export function userMessageText(event: RunEvent): string {
   return Array.isArray(event.images) && event.images.length ? ATTACHMENTS_ONLY : '';
 }
 
-/** The prompt as the agent got it: messages added while the task was queued belong to it. */
+/**
+ * The prompt as the agent got it: messages added while the task waited for its first start belong
+ * to it. Later ones, and a task edited while a Continue waits, are in that Continue's message.
+ */
 function openingPrompt(run: ConversationRun): ConversationEntry | undefined {
-  const queued = (run.queuedMessages ?? []).filter(message => !message.replayAfterOpen).map(message => message.text);
-  const text = [run.task, ...queued].filter(part => part.trim()).join('\n\n') || (run.taskImages?.length ? ATTACHMENTS_ONLY : '');
+  const { startedAt } = run;
+  const queued = (run.queuedMessages ?? [])
+    .filter(message => !message.replayAfterOpen && (startedAt === undefined || message.createdAt <= startedAt))
+    .map(message => message.text);
+  const task = (startedAt === undefined ? undefined : run.continuationMessage?.task) ?? run.task;
+  const text = [task, ...queued].filter(part => part.trim()).join('\n\n') || (run.taskImages?.length ? ATTACHMENTS_ONLY : '');
   return text ? { number: 0, at: run.createdAt, kind: 'message', speaker: 'user', text } : undefined;
 }
 
-interface StoredItem { id?: unknown; kind?: unknown; name?: unknown; title?: unknown; status?: unknown; input?: unknown; output?: unknown; error?: unknown; parentItemId?: unknown }
+interface StoredItem { id?: unknown; kind?: unknown; toolKind?: unknown; name?: unknown; title?: unknown; status?: unknown; input?: unknown; output?: unknown; error?: unknown; parentItemId?: unknown }
 
 function itemOf(event: RunEvent): StoredItem | undefined {
   return event.item && typeof event.item === 'object' ? event.item as StoredItem : undefined;
@@ -68,6 +77,11 @@ function askText(event: RunEvent): string {
   ]));
 }
 
+/** A call that runs a nested agent: its result is that agent's answer. */
+function runsNestedAgent(name: unknown, toolKind?: unknown): boolean {
+  return toolKind === 'task' || (typeof name === 'string' && toolDisplay(name).toolKind === 'task');
+}
+
 type Shaped = Pick<ConversationEntry, 'kind' | 'speaker' | 'text'> & { from?: string; to?: string };
 
 /** Turns saved events into entries. One turn is held at a time, since a v1 event can repeat a v2 one. */
@@ -75,15 +89,29 @@ class ConversationProjection {
   private turn: RunEvent[] = [];
   /** Delivery steps and replays save one message more than once. */
   private readonly seen = new Set<string>();
+  /** v1 calls that run a nested agent: a v1 result does not name its tool. */
+  private readonly nestedCalls = new Set<unknown>();
+  /** A runner with v2 events is between `turn.started` and `turn.completed`. */
+  private turnOpen = false;
 
   constructor(private readonly run: ConversationRun, private readonly includeTools: boolean, private readonly emit: (entry: ConversationEntry) => void) {}
 
   add(event: RunEvent): void {
     if (event.type === 'user-message' || event.type === 'turn.started') this.flush();
+    if (event.type === 'turn.started') this.turnOpen = true;
+    if (event.type === 'turn.completed') this.turnOpen = false;
     this.turn.push(event);
   }
 
-  flush(): void {
+  /**
+   * Ends the conversation. A v1 event of a turn that still runs can get its v2 twin at any moment,
+   * and the twin gives the number. So such an event waits, and no number changes after it was read.
+   */
+  finish(): void {
+    this.flush(this.turnOpen && this.run.status === 'running');
+  }
+
+  private flush(twinsCanFollow = false): void {
     const events = this.turn;
     this.turn = [];
     if (events.length === 0) return;
@@ -92,7 +120,8 @@ class ConversationProjection {
     const kept = new Set(canonicalSessionItems(compared).filter(item => item.key.startsWith('v1-')).flatMap(item => [item.firstSeq, item.lastSeq]));
     const errors = new Set<string>();
     for (const event of events) {
-      const repeated = (event.type === 'text' || event.type === 'tool-call' || event.type === 'tool-result') && !kept.has(event.seq);
+      const v1 = event.type === 'text' || event.type === 'tool-call' || event.type === 'tool-result';
+      const repeated = v1 && (twinsCanFollow || !kept.has(event.seq));
       const shaped = repeated ? undefined : this.shape(event);
       // A v1 `error` and a v2 `session.error` report one failure.
       if (shaped?.kind === 'error' && errors.size === errors.add(shaped.text).size) continue;
@@ -116,7 +145,7 @@ class ConversationProjection {
       case 'human-input-delivered': return this.supervisorAnswer(event);
       case 'text': return { kind: 'message', speaker: 'assistant', text: topLevelAssistantText(event) ?? '' };
       case 'item.started': case 'item.completed': return this.item(event);
-      default: return this.includeTools ? toolEvent(event) : undefined;
+      default: return this.includeTools ? this.toolEvent(event) : undefined;
     }
   }
 
@@ -157,23 +186,26 @@ class ConversationProjection {
       return { kind: 'tool-call', speaker: 'assistant', text: lines(item.name, item.input) };
     }
     const started = this.seen.delete(call);
-    return { kind: 'tool-result', speaker: 'tool', text: lines(`${plain(item.title) || plain(item.name)} (${plain(item.status)})`, started ? undefined : item.input, item.output, item.error) };
+    const output = item.output !== undefined && runsNestedAgent(item.name, item.toolKind) ? NESTED_ANSWER : item.output;
+    return { kind: 'tool-result', speaker: 'tool', text: lines(`${plain(item.title) || plain(item.name)} (${plain(item.status)})`, started ? undefined : item.input, output, item.error) };
+  }
+
+  private toolEvent(event: RunEvent): Shaped | undefined {
+    if (event.parentItemId !== undefined) return undefined;
+    switch (event.type) {
+      case 'tool-call':
+        if (runsNestedAgent(event.tool)) this.nestedCalls.add(event.id);
+        return { kind: 'tool-call', speaker: 'assistant', text: lines(event.tool, event.input) };
+      case 'tool-result': return { kind: 'tool-result', speaker: 'tool', text: this.nestedCalls.has(event.toolCallId) ? NESTED_ANSWER : plain(event.result) };
+      case 'error': case 'session.error': return { kind: 'error', speaker: 'squawk', text: plain(event.message) };
+      case 'step-end': return event.status === 'failed' ? { kind: 'error', speaker: 'squawk', text: lines('Step failed', event.error) } : undefined;
+      default: return undefined;
+    }
   }
 }
 
 function addressOf(code: string | undefined, id: string): string {
   return code === undefined ? id : `@${code}`;
-}
-
-function toolEvent(event: RunEvent): Shaped | undefined {
-  if (event.parentItemId !== undefined) return undefined;
-  switch (event.type) {
-    case 'tool-call': return { kind: 'tool-call', speaker: 'assistant', text: lines(event.tool, event.input) };
-    case 'tool-result': return { kind: 'tool-result', speaker: 'tool', text: plain(event.result) };
-    case 'error': case 'session.error': return { kind: 'error', speaker: 'squawk', text: plain(event.message) };
-    case 'step-end': return event.status === 'failed' ? { kind: 'error', speaker: 'squawk', text: lines('Step failed', event.error) } : undefined;
-    default: return undefined;
-  }
 }
 
 function relevant(line: string, includeTools: boolean): boolean {
@@ -222,7 +254,7 @@ export async function readConversation(
       if (event) projection.add(event);
       else if (wanted || !line.startsWith('{') || !line.trimEnd().endsWith('}')) damaged += 1;
     });
-    projection.flush();
+    projection.finish();
   } catch (error) {
     options.signal?.throwIfAborted();
     if (!(error instanceof StopReading)) return unreadable(run, error);
@@ -235,7 +267,7 @@ export async function readConversation(
 
 function unreadable(run: ConversationRun, error: unknown): TaskHistoryState {
   const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-  // A task that waits for its first turn has nothing saved yet.
-  if (missing && run.status === 'queued') return { state: 'complete' };
+  // A task that waits for its first start has nothing saved yet.
+  if (missing && run.status === 'queued' && run.startedAt === undefined && run.continuationMessage === undefined) return { state: 'complete' };
   return { state: 'unavailable', reason: missing ? 'The saved history of this task is missing.' : 'The saved history of this task could not be read.' };
 }

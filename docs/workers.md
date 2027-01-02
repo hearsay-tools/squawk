@@ -387,11 +387,13 @@ An agent can search and read the original messages of a task, those of earlier s
 The tools return the first prompt, user messages, the agent's replies and questions, and messages
 from other agents, each once and with its speaker. Squawk's own notices stay out. With
 `includeTools: true` they also return tool calls, tool results and errors. They never return
-private reasoning, nested agent output or the contents of attachments.
+private reasoning, nested agent output or the contents of attachments. The result of a call that ran
+a nested agent says only that it ran.
 
-Each message has a number, counted from the start of the task, that never changes. Search looks for
-literal text in any letter case and returns short excerpts with these numbers. Read takes `around`,
-`before` or `after` a number. Without one it returns the latest messages.
+Each message has a number, counted from the start of the task, that never changes. Number 0 is the
+first prompt. A reply of a turn that still runs can appear a moment after the agent wrote it. Search
+looks for literal text in any letter case and returns short excerpts with these numbers. Read takes
+`around`, `before` or `after` a number. Without one it returns the latest messages.
 
 | Limit | Default | Maximum |
 | --- | --- | --- |

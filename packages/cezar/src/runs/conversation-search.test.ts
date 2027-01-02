@@ -85,6 +85,19 @@ describe('what the conversation holds', () => {
     expect((await search('3 passed', { includeTools: true })).matches).toMatchObject([{ kind: 'tool-result' }]);
   });
 
+  it('says that a nested agent ran, without what it answered', async () => {
+    const task = { id: 'task-1', kind: 'tool', name: 'Task', toolKind: 'task', title: 'Task: Audit auth flow' };
+    save({ type: 'item.started', item: { ...task, input: { prompt: 'Audit it' } } });
+    save({ type: 'item.completed', item: { ...task, output: 'SECRET nested answer' } });
+    user('Again');
+    save({ type: 'tool-call', id: 'v1-task', tool: 'Agent', input: { prompt: 'Audit it again' } });
+    save({ type: 'tool-result', toolCallId: 'v1-task', result: 'SECRET nested v1 answer' });
+    const { entries } = await read({ includeTools: true });
+    expect(entries.map(entry => entry.kind)).toEqual(['message', 'tool-call', 'tool-result', 'message', 'tool-call', 'tool-result']);
+    expect(JSON.stringify(entries)).not.toContain('SECRET');
+    expect((await search('SECRET', { includeTools: true })).matches).toEqual([]);
+  });
+
   it('reads v1 tool events of a turn that has no v2 items', async () => {
     save({ type: 'tool-call', id: 'a', tool: 'Read', input: { path: 'a.ts' } });
     save({ type: 'tool-result', toolCallId: 'a', result: 'contents' });
@@ -159,7 +172,44 @@ describe('search', () => {
   });
 });
 
+describe('the first prompt', () => {
+  const queued = (text: string, createdAt: string) => ({ id: text, text, createdAt });
+  const LATER = '2098-01-02T00:00:00.000Z';
+
+  it('holds the messages that waited for the first start, and none that came later', async () => {
+    user('Continue.\n\nMessages sent while this task waited:\n\nlater');
+    const started = { ...run, startedAt: '2098-01-01T12:00:00.000Z', queuedMessages: [queued('early', AT), queued('later', LATER)] };
+    expect((await read({ around: 0 }, started)).entries[0]).toMatchObject({ number: 0, text: 'Build the settings page\n\nearly' });
+  });
+
+  it('stays the original when the task is edited while a Continue waits', async () => {
+    user('Go on');
+    const edited = { ...run, startedAt: AT, task: 'Edited task', continuationMessage: { ...queued('Continue.', LATER), task: run.task } };
+    expect((await read({ around: 0 }, edited)).entries[0]).toMatchObject({ number: 0, text: run.task });
+  });
+});
+
 describe('reading', () => {
+  it('gives a reply its number only when the running turn has saved it in its last form', async () => {
+    const running = { ...run, status: RUN_STATUS.running } as RunRecord;
+    user('Go on');
+    save({ type: 'turn.started' });
+    save({ type: 'text', text: 'The reply.' });
+    expect(said((await read({ after: 0 }, running)).entries)).toEqual(['user: Go on']);
+    const number = reply('The reply.');
+    expect((await read({ after: 1 }, running)).entries).toMatchObject([{ number, text: 'The reply.' }]);
+    save({ type: 'turn.completed' });
+    expect((await read({ after: 1 }, running)).entries).toMatchObject([{ number, text: 'The reply.' }]);
+  });
+
+  it('shows a reply that has one form only after its turn ends', async () => {
+    const running = { ...run, status: RUN_STATUS.running } as RunRecord;
+    save({ type: 'turn.started' });
+    const number = save({ type: 'text', text: 'Only v1.' });
+    save({ type: 'turn.completed' });
+    expect((await read({ after: 0 }, running)).entries).toMatchObject([{ number, text: 'Only v1.' }]);
+  });
+
   it('pages back from the latest entries, and a number keeps its meaning while the task goes on', async () => {
     for (let index = 1; index <= 9; index += 1) user(`message ${index}`);
     const latest = await read({ maxChars: 27 });
@@ -205,6 +255,12 @@ describe('history that cannot be read whole', () => {
     appendFileSync(paths.plain, '{"type":"user-message","text":"torn\n');
     user('also kept');
     expect(await search('kept')).toMatchObject({ history: { state: 'incomplete' }, matches: [{}, {}] });
+  });
+
+  it('calls a missing transcript complete only for a task that never started', async () => {
+    const queued = { ...run, status: RUN_STATUS.queued } as RunRecord;
+    expect((await read({}, queued)).history).toEqual({ state: 'complete' });
+    expect((await read({}, { ...queued, startedAt: AT })).history).toMatchObject({ state: 'unavailable' });
   });
 
   it('reports an older transcript that Squawk set aside', async () => {
