@@ -729,7 +729,7 @@ describe('In flight scope and group address', () => {
     const { client, setOffline } = renderWorking('/working?flight=alpha/a1')
     const mark = await screen.findByRole('button', { name: /Porting upstream SSE/ })
     fireEvent.click(mark)
-    const lock = screen.getByRole('region', { name: 'Lock' })
+    const lock = await screen.findByRole('region', { name: 'Lock' })
     expect(within(lock).getByText('Requests')).toBeTruthy()
     const key = activityQueryKey({ kind: 'workspace' })
     const updatedAt = client.getQueryState(key)!.dataUpdatedAt

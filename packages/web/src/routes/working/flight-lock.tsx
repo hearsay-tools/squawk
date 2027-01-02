@@ -23,7 +23,6 @@ import { tallyWorkers, workerTallyTexts } from '@/routes/task-thread/worker-rost
 import { FlightDetail } from './flight-composer'
 import { waitLabel, type FlightRow } from './flight-model'
 import type { FlightSelection } from './use-flight-selection'
-import './flight-lock.css'
 
 /** A fact with nothing to unfold: the list knows only this much. */
 function Fact({ label, title, children }: { label: string; title?: string | undefined; children: ReactNode }) {

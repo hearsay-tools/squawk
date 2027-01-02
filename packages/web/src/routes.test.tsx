@@ -14,6 +14,11 @@ import { ThemeProvider } from './components/theme-provider'
 import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
 import { AppRoutes, appRouteTree, matchProjectRoute, pageTitleContext } from './routes'
 import { resetDraft } from './routes/new-task-draft'
+// The first page to load evaluates the markdown and transcript modules that these three share. Here
+// that cost is part of loading this file, not of one test's time limit. `AppRoutes` stays lazy.
+import './routes/global-tasks'
+import './routes/needs-you/page'
+import './routes/working/workspace-working-route'
 
 const loadScreen = vi.fn(async (url: string) => {
   if (url !== automationsScreen.entryUrl) throw new Error(url)

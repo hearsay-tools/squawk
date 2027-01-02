@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Link, scopeTo } from '@/lib/project-router'
 import { WorkspaceUnreadNotice } from '@/routes/global-tasks-states'
 import { openFlight } from './open-flight'
-import { FlightLock } from './flight-lock'
 import { FlightList } from './flight-list'
 import { usePageWidth } from '@/lib/use-page-width'
 import { flightRow, flightRows, type Flight } from './flight-model'
@@ -19,6 +18,7 @@ import { FlightScope } from './flight-scope'
 import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
+import './flight-lock.css'
 
 interface FlightPageProps {
   group: ReturnType<typeof flightGroup>
@@ -162,14 +162,36 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   </>
 }
 
+/** The lock holds the thread's transcript, composer and markdown, so the page shows without it. A wide
+ *  page fetches it at once, so a selection also opens while the server is away. Chrome remembers a
+ *  failed import until the page reloads, so there is no second try. */
+function useFlightLock() {
+  const [lock, setLock] = useState<{ FlightLock?: typeof import('./flight-lock').FlightLock; failed?: boolean }>({})
+  useEffect(() => {
+    import('./flight-lock').then(({ FlightLock }) => setLock({ FlightLock }), () => setLock({ failed: true }))
+  }, [])
+  return lock
+}
+
+function LockNotLoaded({ failed, close }: { failed: boolean | undefined; close: () => void }) {
+  return <div className="flex items-start gap-2 rounded-xl border border-border bg-card p-4 text-sm">
+    {failed
+      ? <div className="grid flex-1 justify-items-start gap-2"><p role="alert">Could not load the task details.</p><Button variant="outline" size="sm" onClick={() => window.location.reload()}>Reload page</Button></div>
+      : <p role="status" className="flex-1 text-muted-foreground">Loading task details…</p>}
+    <Button variant="ghost" size="icon-sm" className="-me-2 -my-2 shrink-0" aria-label="Close" title="Close (Esc)" onClick={close}><XIcon aria-hidden="true" /></Button>
+  </div>
+}
+
 /** The selected task takes the place of the dial until the user closes it. */
 function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
   const { group, data: { snapshot, dial } } = props
   const navigate = useNavigate()
+  const { FlightLock, failed } = useFlightLock()
   if (selection.pin) return <aside className="flight-side" aria-label="Lock">
-    <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+    {FlightLock ? <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+      : <LockNotLoaded failed={failed} close={selection.close} />}
   </aside>
   const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
   if (!dial && !(props.data.summaryDial && (rows.length || needsYou.length))) return null
