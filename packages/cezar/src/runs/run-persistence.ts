@@ -42,6 +42,35 @@ export type RunAdmissionCommit = { id: string; acceptance: string; expectedAccep
 const ADMISSION_SEQUENCE_KEY = 'maintenance-admission-sequence';
 const admissionKey = (id: string) => `maintenance-admission:${id}`;
 
+function readAdmission(db: RunDatabase, id: string): RunAdmissionOrder | undefined {
+  const raw = db.getMeta(admissionKey(id));
+  if (raw === undefined) return undefined;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { throw new Error('Invalid run admission metadata'); }
+  if (!value || typeof value !== 'object' || typeof (value as RunAdmissionOrder).acceptance !== 'string' || !(value as RunAdmissionOrder).acceptance ||
+    !Number.isSafeInteger((value as RunAdmissionOrder).sequence) || (value as RunAdmissionOrder).sequence < 1 || typeof (value as RunAdmissionOrder).priorLive !== 'boolean' ||
+    !Number.isSafeInteger((value as RunAdmissionOrder).rowRevision) || (value as RunAdmissionOrder).rowRevision < 1 ||
+    ((value as RunAdmissionOrder).boundary !== undefined && typeof (value as RunAdmissionOrder).boundary !== 'string')) {
+    throw new Error('Invalid run admission metadata');
+  }
+  return value as RunAdmissionOrder;
+}
+
+/** Migration changes paths, not acceptance. Validate against the source row before
+ * advancing the marker inside the same transaction as the rewritten row. */
+export function movedAdmissionMetadata(db: RunDatabase, prior: ReadonlyMap<string, { revision: number }>, upserts: readonly RunRowInput[]) {
+  const meta: Record<string, string> = {};
+  for (const { id } of upserts) {
+    const current = readAdmission(db, id);
+    if (!current) continue;
+    if (current.rowRevision !== prior.get(id)?.revision) throw new Error('Stale run admission metadata');
+    const rowRevision = db.revisionOf(id);
+    if (rowRevision === undefined) throw new Error('Moved admission has no durable run row');
+    meta[admissionKey(id)] = JSON.stringify({ ...current, rowRevision });
+  }
+  return meta;
+}
+
 /** Make `target` hold exactly `source`'s fields, keeping the object every holder references. */
 export function replaceRecord(target: RunRecord, source: RunRecord): void {
   for (const key of Object.keys(target)) if (!(key in source)) delete (target as Record<string, unknown>)[key];
@@ -170,24 +199,10 @@ export class RunPersistenceTopic implements RunPersistence {
 
   admissionOrder(id: string): RunAdmissionOrder | undefined {
     if (!this.db) throw this.openFailure ?? new Error('runs database unavailable: admission order is unknown');
-    const value = this.readAdmission(id);
+    const value = readAdmission(this.db, id);
     if (!value) return undefined;
     if (this.db.get(id)?.revision !== value.rowRevision) throw new Error('Stale run admission metadata');
     return value;
-  }
-
-  private readAdmission(id: string): RunAdmissionOrder | undefined {
-    const raw = this.db!.getMeta(admissionKey(id));
-    if (raw === undefined) return undefined;
-    let value: unknown;
-    try { value = JSON.parse(raw); } catch { throw new Error('Invalid run admission metadata'); }
-    if (!value || typeof value !== 'object' || typeof (value as RunAdmissionOrder).acceptance !== 'string' || !(value as RunAdmissionOrder).acceptance ||
-      !Number.isSafeInteger((value as RunAdmissionOrder).sequence) || (value as RunAdmissionOrder).sequence < 1 || typeof (value as RunAdmissionOrder).priorLive !== 'boolean' ||
-      !Number.isSafeInteger((value as RunAdmissionOrder).rowRevision) || (value as RunAdmissionOrder).rowRevision < 1 ||
-      ((value as RunAdmissionOrder).boundary !== undefined && typeof (value as RunAdmissionOrder).boundary !== 'string')) {
-      throw new Error('Invalid run admission metadata');
-    }
-    return value as RunAdmissionOrder;
   }
 
   bindAdmission(admission: Omit<RunAdmissionCommit, 'expectedAcceptance'>): RunAdmissionCommit {
@@ -220,7 +235,7 @@ export class RunPersistenceTopic implements RunPersistence {
 
   private admissionMetaForRow(id: string, item: RunAdmissionCommit | undefined, previousRevision: number | null,
     sequence: number): { sequence: number; value?: string } {
-    const current = this.readAdmission(id);
+    const current = readAdmission(this.db!, id);
     if (current && current.rowRevision !== previousRevision) throw new Error('Stale run admission metadata');
     const rowRevision = this.db!.get(id)?.revision;
     if (rowRevision === undefined) throw new Error('Admission checkpoint has no durable run row');
