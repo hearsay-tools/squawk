@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { proveCrossing } from '../core/maintenance-admission.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { startOperatorRun } from './start-run-options.ts';
@@ -47,4 +49,13 @@ it('excludes a second process through HTTP task preparation before manager admis
   const pending = startOperatorRun(project, { task: 'work', workflow: 'absent-workflow' }, deps);
   proveCrossing(home);
   expect(await pending).toHaveProperty('error');
+});
+
+it('rejects malformed operator options before preparing maintenance state', async () => {
+  const home = testHome({ HSQ_HOME: join(testHome().root, 'unused') });
+  const project = { store: {} } as unknown as Parameters<typeof startOperatorRun>[0];
+  const deps = { home } as Parameters<typeof startOperatorRun>[2];
+  expect(await startOperatorRun(project, { task: 'work', workspace: 'shared' }, deps)).toMatchObject({ status: 400 });
+  expect(existsSync(join(home.state, '.maintenance'))).toBe(false);
+  expect(existsSync(join(home.state, '.maintenance-initialized'))).toBe(false);
 });

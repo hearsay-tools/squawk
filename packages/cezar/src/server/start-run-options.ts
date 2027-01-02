@@ -228,6 +228,8 @@ export async function startOperatorRun(
     resolveWorkspaceProfile: ProfileResolver;
   },
 ): Promise<{ run: RunRecord; status: 200 | 201 } | StartRunRefusal> {
+  const normalized = normalizeOperatorStartOptions(parsedBody);
+  if ('error' in normalized) return normalized;
   let arrival: ReturnType<typeof beginArrival>;
   try { arrival = beginArrival({ home: deps.home, store: project.store }); }
   catch (error) {
@@ -235,8 +237,6 @@ export async function startOperatorRun(
     throw error;
   }
   try {
-    const normalized = normalizeOperatorStartOptions(parsedBody);
-    if ('error' in normalized) return normalized;
     const body = normalized.body;
     const { id: projectId, root: repoRoot, manager, store } = project;
     const clientRequest = clientRequestOf(body);
