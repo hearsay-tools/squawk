@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { admission } from './maintenance/admission.mjs';
+import { admission, protectedFiles } from './maintenance/admission.mjs';
 import { recoveryFiles } from './maintenance/recovery.mjs';
 import { writerFiles } from './maintenance/packages.mjs';
 import { sites } from './maintenance/sites.mjs';
@@ -31,7 +31,7 @@ const split = fixture('spawnOwnedGroup, startOwnedGroup', `
     started = process.platform === 'win32' ? spawnOwnedGroup(file!, argv, launch)
       : await startOwnedGroup(file!, argv, { ...launch, requireStart: true });`);
 
-const files = new Set([...Object.keys(sites).map(key => key.split(':')[1]), ...writerFiles, ...recoveryFiles]);
+const files = new Set([...Object.keys(sites).map(key => key.split(':')[1]), ...writerFiles, ...recoveryFiles, ...protectedFiles]);
 files.delete(child);
 const rest = [...files].map(file => parseSource(file, read(file)));
 const check = text => admission([...rest, parseSource(child, text)]);
