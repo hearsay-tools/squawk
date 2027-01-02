@@ -55,6 +55,27 @@ test('a mounted router alias cannot hide a new entry behind a path variable', ()
   }
 });
 
+test('task conversation reads keep their reviewed place, method and router', () => {
+  const file = 'server/task-actor-routes.ts';
+  const inspect = text => {
+    const parsed = source(text, file);
+    return routePolicy(parsed, registrations(parsed)).join();
+  };
+  const text = production(file);
+  assert.equal(inspect(text), '');
+  const read = ".get('/runs/:id/conversation',";
+  const search = ".get('/runs/:id/conversation/search',";
+  for (const [from, to] of [
+    [read, ".post('/runs/:id/conversation',"],
+    [search, ".get('/runs/:id/conversation/all',"],
+    [search, `.get('/runs/:id/conversation/extra', apply)${search}`],
+    [read, `${search.slice(0, -1)}, apply)${read}`],
+  ]) {
+    assert.equal(text.split(from).length, 2, from);
+    assert.match(inspect(text.replace(from, () => to)), /createTaskActorReadRoutes: unreviewed route or mount order/);
+  }
+});
+
 test('Hosts retry checks admin before entry and again on the same saved connection', () => {
   const file = 'features/hosts/routes.ts';
   const text = production(file);
