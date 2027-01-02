@@ -220,3 +220,15 @@ it('defers boot recovery while maintenance state is unavailable and resumes afte
   sessions[0]!.end();
   await waitForProduct(recovered, f.store, () => !recovered.isActive(run.id));
 });
+
+
+it('refuses new work with actionable guidance while maintenance state is unavailable', () => {
+  const gate = close();
+  const path = join(testHome().state, '.maintenance', 'gate.db');
+  renameSync(path, path + '.unavailable');
+  try {
+    expect(start).toThrow(/maintenance state.*unavailable/i);
+    expect(f.store.queries.listRuns()).toHaveLength(0);
+  } finally { renameSync(path + '.unavailable', path); }
+  reopenMaintenance(testHome(), gate);
+});

@@ -23,6 +23,17 @@ export function setAdmissionPort(store: object, origin: string | undefined): voi
   if (protocol === 'http:' || protocol === 'https:') ports.set(store, port ? Number(port) : protocol === 'https:' ? 443 : 80);
 }
 
+export class MaintenanceStateUnavailable extends Error {
+  constructor(cause: unknown) {
+    super('Maintenance state is unavailable. Restore access to the home state directory and retry.', { cause });
+    this.name = 'MaintenanceStateUnavailable';
+  }
+}
+
+function requireState<T>(read: () => T): T {
+  try { return read(); } catch (error) { throw new MaintenanceStateUnavailable(error); }
+}
+
 type Target = { home: Home; store: object };
 const roots = (home: Home) => [...packageRoots(home), home.state];
 
@@ -83,11 +94,11 @@ export function dispatchPermit({ home, store }: Target): Permit | undefined {
 export function beginArrival({ home, store }: Target) {
   const port = ports.get(store) ?? 0;
   const crossing = ticket('task', port);
-  const attempt = transaction([home.state], ([gate]) => {
+  const attempt = requireState(() => transaction([home.state], ([gate]) => {
     crossing.acquire(gate!);
     if (gate!.attempt) gate!.db.exec('UPDATE gate SET revision=revision+1');
     return !port || gate!.attempt?.port === port ? gate!.attempt : undefined;
-  });
+  }));
   const acceptance = randomUUID();
   let released = false;
   let pending = false;
@@ -171,11 +182,12 @@ function inventoryFence(home: Home, expected: MaintenanceAttempt, revision?: num
 export function recoveryOrder(store: object) {
   const order = new Map<string, number>();
   const home = homes.get(store);
-  if (home && lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) {
+  if (home) requireState(() => {
+    if (!lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) return;
     transaction([home.state], ([gate]) => {
       for (const { id } of gate!.db.prepare('SELECT id FROM queue_order ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
-  }
+  });
   return (a: { id: string; createdAt: string }, b: { id: string; createdAt: string }) =>
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.createdAt.localeCompare(b.createdAt);
 }

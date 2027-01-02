@@ -131,10 +131,10 @@ it('orders prior work, closed arrivals and later open arrivals across an interru
   accept('after');
   // Continue retains its old task creation date. Acceptance determines its queue position.
   const rows = [
-    { id: 'legacy', createdAt: '2026-01-01' },
-    { id: 'before', createdAt: '2026-03-01' },
-    { id: 'closed', createdAt: '2026-02-01' },
-    { id: 'after', createdAt: '2026-04-01' },
+    { id: 'legacy', createdAt: 'a' },
+    { id: 'before', createdAt: 'c' },
+    { id: 'closed', createdAt: 'b' },
+    { id: 'after', createdAt: 'd' },
   ];
   for (let restart = 0; restart < 2; restart++) {
     expect([...rows].reverse().sort(recoveryOrder(target.store)).map(row => row.id))
