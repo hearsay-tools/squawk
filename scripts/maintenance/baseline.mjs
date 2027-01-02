@@ -2,7 +2,7 @@ import { compare } from './source.mjs';
 
 // Advance in the delivery PR, not with a flag or an edit to the ledger. Remove
 // an allowance and its ledger row together once the check observes the proof.
-export const currentStep = '1A';
+export const currentStep = '1B';
 const steps = '1A 1B 1C 2A 2B 2C 2D 3A 3B 3C 3D 4A 4B 4C 5A 5B 5C'.split(' ');
 const scopes = ['routes', 'admission', 'coverage'];
 
@@ -30,7 +30,6 @@ allow('admission', 'Runtime', '2A', `
   task:workflows/run/session-runtime.ts:spawnManagedSession:startManagedSession
   task:workflows/run/step-loop.ts:runWorkflowSteps:definition.execute
 `);
-allow('coverage', 'Web', '1B', `test:stable-default test:dev-missing test:dev-invalid test:dev-zero test:dev-one test:pins test:offline`);
 allow('coverage', 'API', '1C', 'test:launch-capabilities test:stale-review');
 allow('coverage', 'Web', '1C', 'test:hosts-ui');
 allow('coverage', 'Runtime', '2A', 'test:admission-races test:package-lock test:queue test:busy test:unknown');

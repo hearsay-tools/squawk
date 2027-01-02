@@ -50,7 +50,7 @@ const groups = [
     settings-resources settings-session-context settings-sidebar settings-skills
     settings-task-archiving sidebar-project-header smoke supervisor-cards tab-coordination
     task-actions task-header-phone task-list-virtualization task-list-workload task-side-pane
-    thread-scroll tools-menu touch-targets visible-transitions workers-conversations-absent
+    thread-scroll tools-menu touch-targets update-guidance visible-transitions workers-conversations-absent
     workflows`],
 ];
 

@@ -37,3 +37,12 @@ export function inTaskContext(env: NodeJS.ProcessEnv = process.env): boolean {
 export function hasNonEmptyProductEnv(suffix: string, env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(productEnv(suffix, env)?.trim());
 }
+
+/** A launch decision, not an inherited setting. Strip shadow spellings too. */
+export function consumeDevChannel(env: NodeJS.ProcessEnv, windows = process.platform === 'win32'): boolean {
+  const key = 'HSQ_ENABLE_DEV_CHANNEL';
+  const keys = Object.keys(env).filter(name => name.toUpperCase() === key);
+  const enabled = keys.length === 1 && (windows || keys[0] === key) && env[keys[0]!] === '1';
+  for (const name of keys) delete env[name];
+  return enabled;
+}

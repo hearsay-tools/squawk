@@ -23,4 +23,14 @@ for (const row of profiles) {
 
 // Add { id, file, test } or { id, file, signedBy } only after review. One case per
 // native record: Case: <id>, Result: pass, Log: <reference>, Signed-off-by: <name>.
-export const evidence = [];
+const discovery = 'packages/cezar/src/update-check.test.ts';
+const review = 'packages/cezar/src/update-check/review.test.ts';
+export const evidence = [
+  { id: 'stable-default', file: discovery, test: 'checks only the public Stable tag at startup and compares against prereleases' },
+  { id: 'dev-missing', file: review, test: 'hides Dev and refuses lookups with no launcher flag' },
+  { id: 'dev-invalid', file: review, test: 'hides Dev and refuses lookups with an invalid launcher flag' },
+  { id: 'dev-zero', file: review, test: 'hides Dev and refuses lookups with a zero launcher flag' },
+  { id: 'dev-one', file: review, test: 'unlocks Dev only for explicit review on the opted-in launcher' },
+  { id: 'pins', file: review, test: 'never offers a replacement for a pinned build' },
+  { id: 'offline', file: discovery, test: 'leaves discovery silent offline, on timeout and on malformed or excessive replies' },
+];

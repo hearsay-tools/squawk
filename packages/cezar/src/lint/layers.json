@@ -113,7 +113,7 @@
     "feature:server-install": ["server-install/"],
     "feature:skills": ["skills*"],
     "feature:task-cli": ["task-cli/"],
-    "feature:update-check": ["update-check.ts"],
+    "feature:update-check": ["update-check.ts", "update-check/"],
     "feature:workers": ["features/workers/"]
   }
 }

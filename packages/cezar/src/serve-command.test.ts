@@ -413,12 +413,29 @@ describe('serveCommand', () => {
 
   it('leaves update discovery in the background and announces an available version', async () => {
     const f = fixture();
+    f.deps.launch = { terminal: true, reason: 'Unsupported', inspect: async () => ({
+      cwd: '/launch', options: " serve --repo 'other repo' --port 0", identity: 'same', pin: null,
+    }) };
+    f.deps.machine = () => 'studio';
     f.effects.checkForUpdate.mockResolvedValue('2.0.0');
     await f.run();
-    expect(f.effects.console.log).toHaveBeenCalledWith(`\n  ⬆ Squawk 2.0.0 is available (running 1.2.3) — restart with: npx -p @hearsay-tools/squawk@latest hsq\n`);
+    expect(f.effects.console.log).toHaveBeenCalledWith("This server: studio (127.0.0.1:4322). Running 1.2.3. Stable: 2.0.0. Run manually in /launch with the same shell environment.\nnpx -p @hearsay-tools/squawk@2.0.0 hsq serve --repo 'other repo' --port 0");
     expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ update: { latest: '2.0.0' } }), 0, f.listener);
     const pending = fixture();
     pending.effects.checkForUpdate.mockReturnValue(new Promise(() => {}));
+    await pending.run();
+    expect(pending.effects.printServeBanner).toHaveBeenCalledOnce();
+  });
+
+  it('announces an unknown launch without guessing a command or waiting on launch evidence', async () => {
+    const f = fixture();
+    f.effects.checkForUpdate.mockResolvedValue('2.0.0');
+    await f.run();
+    expect(f.effects.console.log).toHaveBeenCalledWith(expect.stringContaining('Cannot confirm'));
+    expect(f.effects.console.log).not.toHaveBeenCalledWith(expect.stringContaining('npx -p'));
+    const pending = fixture();
+    pending.deps.launch = { terminal: true, reason: 'Unsupported', inspect: () => new Promise(() => {}) };
+    pending.effects.checkForUpdate.mockResolvedValue('2.0.0');
     await pending.run();
     expect(pending.effects.printServeBanner).toHaveBeenCalledOnce();
   });

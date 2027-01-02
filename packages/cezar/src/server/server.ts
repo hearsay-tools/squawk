@@ -77,6 +77,8 @@ import {
 } from './static-ui.ts';
 import { compression, createStaticAssets, isFile } from './static-assets.ts';
 import { registerBrandFileRoutes } from './brand-file-routes.ts';
+import { createUpdateGuidanceRoutes } from './update-guidance-routes.ts';
+import type { UpdateSource } from '../update-check/review.ts';
 import { createProjectsRoutes } from './projects-routes.ts';
 import { createAgentProfilesRoutes, createProvidersRoutes } from './providers-routes.ts';
 import { WorkspaceEventBus, type ProjectApiEnv } from './server-types.ts';
@@ -109,6 +111,7 @@ export interface ServerDeps {
   /** Mutable holder for the async npm-registry update check (#368) —
    *  `latest` appears once the registry answers with a newer version. */
   update?: { latest?: string };
+  guidance?: UpdateSource;
   /** Host the HTTP server binds (default 127.0.0.1). A non-loopback host
    *  implies hosted mode — `capabilities.localHandoff:false`. */
   bindHost?: string | undefined;
@@ -333,6 +336,9 @@ export function createApp(deps: ServerDeps): AppType {
   });
   // Flatten V8 ConsString from randomUUID() so JSON.stringify of large index snapshots stays on FastJsonStringifier.
   const serverGeneration = Buffer.from(randomUUID(), 'utf8').toString('utf8');
+  const guidanceRoutes = createUpdateGuidanceRoutes({
+    source: deps.guidance, generation: serverGeneration, capabilities, port: deps.squawkPort, bindHost, home: deps.home,
+  });
   const checkoutProgress = new CheckoutProgressCache();
 
   const providerRuntimeAuth = deps.providerRuntimeAuth
@@ -961,6 +967,7 @@ export function createApp(deps: ServerDeps): AppType {
   const workspaceV1 = new Hono()
     .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
+    .route('/', guidanceRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
     .route('/', createPluginMarketplaceRoutes({
       discovery: pluginDiscovery, management: pluginManagement,

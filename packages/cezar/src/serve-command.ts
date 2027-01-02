@@ -2,7 +2,9 @@ import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
 import { removedFromWorkspace } from './workspace/projects.ts';
 import { projectPaths } from './project-paths.ts';
-import { npxCommand } from './home/identity.ts';
+import { hostname } from 'node:os';
+import type { UpdateLaunch } from './update-check/launch.ts';
+import { announceStable, type UpdateSource } from './update-check/review.ts';
 import { once } from 'node:events';
 import { createHostDiscovery } from './discovery/catalog.ts';
 import { CoreSessionController } from './core/session-controller.ts';
@@ -54,6 +56,9 @@ export type ServeDeps = typeof defaultServeDeps & {
   initWorkspace: (repoRoot: string | undefined, home: Home) => Promise<string | undefined>;
   openBootStore: (repoRoot: string) => RunStore;
   readOwnVersion: () => string;
+  dev?: boolean;
+  launch?: UpdateLaunch;
+  machine?: () => string;
   /** The process entry's task cleanup, so session and delegation controllers can destroy workers. */
   workerCleanup: TaskCleanupFactory;
 };
@@ -302,15 +307,8 @@ async function bootServe(
   }
   if (stop.stopping) return;
 
-  // Update discovery (#368) — fire-and-forget; the banner prints whenever the
-  // registry answers and /api/v1/health reports it as `latestVersion`.
   const update: { latest?: string } = {};
-  void deps.checkForUpdate(version).then((latest) => {
-    if (!latest) return;
-    update.latest = latest;
-    deps.console.log(`\n  ⬆ Squawk ${latest} is available (running ${version}) — restart with: ${npxCommand('latest')}\n`);
-  });
-
+  const guidance = updateSource(deps, listener, version, startClaim, stop);
   const port = preferredPort;
   deps.warnServeBind(bindHost, port);
   const server = deps.startServer({
@@ -325,6 +323,7 @@ async function bootServe(
       : {}),
     version,
     update,
+    guidance,
     semaphore,
     bindHost,
     providerAuth,
@@ -345,6 +344,12 @@ async function bootServe(
   const url = `http://${boundHost.includes(':') ? `[${boundHost}]` : boundHost}:${boundPort}`;
 
   ownership.publishUrl(url);
+  // Neither launch verification nor npm may delay listening or browser startup.
+  void deps.checkForUpdate(version).then(async latest => {
+    if (!latest || stop.stopping) return;
+    update.latest = latest;
+    await announceStable(guidance, latest);
+  }).catch(() => {});
 
   deps.printServeBanner(version, repoRoot, repo, checks, url);
   await printPluginNotices(home, deps);
@@ -352,4 +357,21 @@ async function bootServe(
   // Open the browser only once the server actually answers, so the first
   // paint is the cockpit and never a connection error.
   await openBrowserWhenHealthy(openBrowser, url, deps);
+}
+
+function updateSource(deps: ServeDeps, listener: Awaited<ReturnType<ServeDeps['acquireServeListener']>>,
+  version: string, startClaim: string | undefined, stop: ServeStop): UpdateSource {
+  const launch = startClaim === undefined ? deps.launch : undefined;
+  return {
+    dev: deps.dev === true,
+    launch: launch ?? { terminal: false, inspect: async () => null,
+      reason: 'Cannot confirm an interactive npx launch. Check the original installation before updating manually.' },
+    target() {
+      const address = listener.address();
+      if (!address || typeof address === 'string' || stop.stopping) throw new Error('No active listener');
+      const host = address.address.includes(':') ? `[${address.address}]` : address.address;
+      return { machine: (deps.machine ?? hostname)(), listener: `${host}:${address.port}`, version };
+    },
+    log(line) { if (!stop.stopping) deps.console.log(line); },
+  };
 }

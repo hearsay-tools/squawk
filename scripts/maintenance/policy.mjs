@@ -403,6 +403,7 @@ export const surface = {
     workspaceV1: [
       'ROUTE / createCockpitScreenRoutes',
       'ROUTE / createWorkspaceLiveRoutes',
+      'ROUTE / createUpdateGuidanceRoutes',
       'ROUTE / healthRoutes',
       'ROUTE / createRunnersRoutes',
       'ROUTE / createPluginMarketplaceRoutes',
@@ -489,6 +490,7 @@ export const surface = {
       'ROUTE / createWorkspaceIdentityRoutes',
     ],
   },
+  'server/update-guidance-routes.ts': { createUpdateGuidanceRoutes: ['POST /update-guidance'] },
   'server/workspace-routes.ts': {
     createWorkspaceConfigRoutes: [
       'GET /workspace/config',

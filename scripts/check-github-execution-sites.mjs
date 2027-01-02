@@ -26,6 +26,8 @@ export const API_ADDRESS = [
   'packages/cezar/src/features/github/github-app.ts',
   // Reads public data, with no login.
   'packages/cezar/src/plugin-marketplace/discovery/discovery.ts',
+  // Reads public Actions run and job evidence for Dev builds, with no login.
+  'packages/cezar/src/update-check/provenance.ts',
 ];
 
 const NAMES_API = /https:\/\/api\.github\.com/;

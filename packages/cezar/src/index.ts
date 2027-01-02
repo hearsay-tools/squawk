@@ -10,6 +10,17 @@ import { prepareCommandRuntime } from './subcommands.ts';
 import { onTerminal } from './serve-listener.ts';
 import { installWindowsIdentityStore } from './workspaces/windows-identity-store.ts';
 
+import { consumeDevChannel } from './core/product-env.ts';
+import { captureUpdateLaunch } from './update-check/launch.ts';
+
+// Snapshot once, before command preparation can start plugins or children.
+const dev = consumeDevChannel(process.env);
+function launchDirectory() {
+  try { return process.cwd(); } catch { return ''; }
+}
+const launch = captureUpdateLaunch({ argv: process.argv, env: process.env, entry: fileURLToPath(import.meta.url),
+  cwd: launchDirectory(), terminal: Boolean(process.stdin.isTTY && process.stdout.isTTY) });
+
 // Workspace receipts and markers use the host's identity store (ADR 0032).
 installWindowsIdentityStore();
 
@@ -132,7 +143,7 @@ main({
         return RunStore.unavailable(projectPaths(repoRoot).write, error);
       }
     };
-    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnVersion, workerCleanup: taskCleanups() }, options);
+    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, launch, dev, initWorkspace, openBootStore, readOwnVersion, workerCleanup: taskCleanups() }, options);
   },
 }).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));
